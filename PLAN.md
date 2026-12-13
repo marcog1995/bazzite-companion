@@ -1,4 +1,51 @@
-# BCM Experimental 1.1.0
+# Bazzite Companion Experimental 1.2.2
+
+- [x] Align streaming controls and rename the Remote guides. Preserve installed identities and stage only the selected package using its validated extension.
+
+- [x] Pass 270 Python and 25 JavaScriptCore tests. Check ZIP and PYZ uploads beside unrelated archives, Remote controls at 260, 320 and 400 pixels, Manager WebKitGTK and the packaged 1.2.1 browser upgrade.
+- [x] Verify both ZIPs, match all 117 rebuilt main PYZ entries and update the local installation from 1.2.1. Match the launcher hash, 32 Remote files and Decky version. Preserve the existing main history and keep collaboration files experimental.
+- [ ] Physical streaming and mobile device acceptance remain open.
+
+## 1.2.1
+
+- [x] Reproduce the unconfigured native provider classification on 1.2.0. Exercise the installed native Sunshine binary under a temporary profile with loopback HTTPS login, invalid login rejection and profile recreation.
+- [x] Fit dashboard actions to panel widths, collapse secondary settings, refine analog travel and require a two-second press to close standalone Virtual Pad.
+- [x] Pass 270 Python and 25 JavaScriptCore tests, Manager and Remote WebKitGTK checks and a 1.2.0 to 1.2.1 upgrade in one isolated web profile. Exercise eight panel arrangements at five viewport sizes, Settings disclosures, cancellation and timed closure, and congested input with a simulated socket.
+- [x] Verify the packaged Manager loopback feed and File Transfer. Match 117 PYZ entries, 22 ZIP entries and 32 Remote assets. The installed listener served 1.2.0. The isolated Remote build is `9dde6d13029ffd01`.
+- [x] Run the packaged streaming module with native Sunshine 2026.914.233613 and Moonlight Web Stream v3.0.2 on Xvfb with temporary storage, direct child processes and software H.264. Verify Desktop discovery after fresh setup, ordinary removal, missing credentials, private profile cleanup and rejected credentials. Verify 1,000 worker reports through a pipe. Physical video and cursor tests remain open.
+- [ ] Check physical streaming and display recovery on both desktops, real Steam cursor response and mobile PWA behavior.
+
+## 1.2.0
+
+## Project identity and Remote controls
+
+- [x] Verify the existing GitHub repository and both branch tips. Keep the HTTPS origin, update its slug and leave publishing to the owner.
+- [x] Keep installed roots, the desktop ID, Decky folder, service IDs, authorization scopes, PWA identity and storage stable. Update visible names and validate both package generations. Require matching service markers and commands during maintenance.
+- [x] Derive shortcuts and menu preferences from the scoped catalog. Preserve per-PC choices and dashboard arrangement. Reuse the touch editor in the viewer, support multi-selection and preview the real signed axis values locally.
+- [x] Sample existing WebRTC reports only while viewing. Use sustained loss, jitter or latency for the warning and route confirmed disconnection through normal teardown. Retain the host recovery journal and the original Gamescope pipeline.
+- [x] Inventory 146 files, check 12 shell scripts and review the 37 Remote routes. Pass 267 Python and 25 JavaScriptCore tests, Manager and Remote WebKitGTK checks, two WebKit upgrade scenarios including the 1.1.1 archive, and ten isolated Gamescope text layouts. Wait for native pointer motion before clicking the range control. The Remote suite passed three consecutive runs. WebRTC and controller events used fixtures.
+- [x] Match 117 PYZ entries, 22 ZIP entries and all 32 Remote assets against the build inputs. Verify both update previews against the installed 1.1.1 backend and run the final 1.2.0 PYZ with an isolated home for the authenticated loopback feed and File Transfer. Remote build `508fe9abd87c89b5` remains local. The live Tailscale HTTPS listener served 1.1.1 during review.
+- [x] Require exactly one Manager PYZ at the ZIP root. Test missing, nested and extra executables and report direct PYZ validation errors in the updater. Rebuild both 1.2.0 packages after 268 Python tests passed.
+- [x] Move the linked experimental checkout to `bazzite-companion-experimental` using Git's worktree metadata. Preserve the existing working changes and leave the stable checkout in place.
+- [ ] On isolated hardware check in-place update and removal, Steam Input cursor feel, physical gamepads, Decky, real session loss and physical display restoration. Test trusted HTTPS installation on Android and iOS.
+
+## 1.1.1
+
+## Shared Bluetooth wake setup
+
+- [x] Compare five controlled deep sleep trials with disconnected controllers and unchanged USB hub policy. The user confirmed Xbox wake twice at 60 ms and twice at 160 ms, including one 329-second sleep. At 1280 ms the PC button was needed. Preserve the 11.25 ms scan window observed on this adapter. Restore test settings and keep raw HCI records private.
+- [x] Use the paired controller identity to select the radio, share the setting across Bluetooth profiles and verify only the suspend interval. Use a bounded pre-sleep check for resets. Keep Game Mode selection independent. Expose one optional override per managed adapter in the Manager panel. Start collapsed with a live controller count and separate Game Mode status.
+- [x] Pass 263 Python tests including 62 controller wake cases, 22 JavaScriptCore tests, Manager and Remote WebKitGTK checks, the offline upgrade and ten isolated Gamescope text layouts. Check the collapsed summary, enable count, shared adapter setup and interval reset in WebKit. Inspect light and dark screenshots at 620 and 1024 pixels. Exercise privileged changes only in fixtures.
+- [x] Build and verify the experimental 1.1.1 PYZ and ZIP. Match the extracted UI, Manager and wake helper to the source, verify the unit with systemd-analyze and read the actual adapter through the extracted helper. Keep installed 1.1.0 and host settings intact.
+- [ ] Check the packaged privileged setup, actual suspend, adapter reinitialization, power consumption, repeated overnight wakes and final restoration on hardware. Include Classic, LE and multiple radios. Keep physical wake separate from reconnection.
+
+## Bluetooth wake verification on 1.1.0 sources
+
+- [x] Match the installed wake module to the experimental source. Compare eight manual suspend cycles on Bazzite KDE with Intel AX200, BlueZ 5.87 and Linux 7.3.6. Keep captures and device identifiers outside the repository.
+- [x] Confirm Xbox HID over LE wake with the USB root hub policy enabled and disabled in deep sleep and disabled in s2idle. Two deep sleep attempts required the power button, one with an active link and one with disconnection verified before suspend. Restore the original hub policy and deep sleep. Leave adapter policy, pairing and scan parameters unchanged.
+- [x] Compare Classic HID connection events from DualSense and DualShock with the filtered Xbox advertising reports. Confirm the DualShock PS-button wake and automatic Gamescope startup. Keep the DualSense physical trigger unconfirmed. Verify that disabled Game Mode switching on Xbox is respected.
+- [x] Protect LE eligibility through a disabled root hub and distinguish adapter preparation from peer attribution. Pass 55 wake tests and 256 Python tests overall. Clarify the physical verification procedure.
+- [x] Follow up with controlled disconnected trials in the 1.1.1 investigation. No shared hub change is justified.
 
 ## 1.1.0 Shared pad editor and Remote guide
 
@@ -133,7 +180,7 @@
 - [ ] Verify iOS Safari and Home Screen, iPadOS, Android, real Wi-Fi loss and changes, physical input alongside Remote Input, KDE Wayland and Steam Game Mode.
 - [ ] Verify real installation, repair and selective removal from a clean Bazzite deployment, including systemd, layered RPM activation and Decky in Game Mode.
 
-Work on `experimental` coordinates Marco G. (`marcog1995`) and Alberto (`AlbiB97`). Alberto's independent listener, tailnet, DNS and Ethernet wake work remains part of the shared implementation. The desktop, Game Mode and streaming work use the same installed backend. The canonical repository is `marcog1995/bazzite-companion-manager`.
+Work on `experimental` coordinates Marco G. (`marcog1995`) and Alberto (`AlbiB97`). Alberto's independent listener, tailnet, DNS and Ethernet wake work remains part of the shared implementation. The desktop, Game Mode and streaming work use the same installed backend. The canonical repository is `marcog1995/bazzite-companion`.
 
 ## Current scope
 

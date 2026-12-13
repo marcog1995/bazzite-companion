@@ -1,9 +1,9 @@
 ---
 trigger: always_on
-description: Shared collaboration workflow for Bazzite Companion Manager experimental branches.
+description: Shared collaboration workflow for Bazzite Companion experimental branches.
 ---
 
-# BCM Experimental Branch — Shared AI Collaboration Rule
+# Bazzite Companion Experimental Branch — Shared AI Collaboration Rule
 
 1. Read the root `AGENTS.md` and `PLAN.md` before editing. They define scope, branch policy, architecture and verification.
 2. Update both documents when a significant change affects their contents. Record completed work, evidence and open checks in the plan at each milestone.
