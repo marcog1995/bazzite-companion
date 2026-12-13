@@ -6,6 +6,12 @@
 - [x] Verify both ZIPs, match all 117 rebuilt main PYZ entries and update the local installation from 1.2.1. Match the launcher hash, 32 Remote files and Decky version. Preserve the existing main history and keep collaboration files experimental.
 - [ ] Physical streaming and mobile device acceptance remain open.
 
+### Local DNS fix after 1.2.2
+
+- [x] Reproduce the worker startup failure with loopback in the published PYZ. Import the worker from the archive or backend directory in isolated Python. Preserve process limits and credential handling.
+- [x] Pass 15 targeted tests and verify the active LAN IPv4 through the locally patched Manager. Only remote_acme.py changed inside the installed PYZ. Published artifacts remain unchanged.
+- [ ] Verify provider publication and certificate issuance during an explicit Local HTTPS setup.
+
 ## 1.2.1
 
 - [x] Reproduce the unconfigured native provider classification on 1.2.0. Exercise the installed native Sunshine binary under a temporary profile with loopback HTTPS login, invalid login rejection and profile recreation.

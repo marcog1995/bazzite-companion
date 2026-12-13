@@ -233,7 +233,7 @@ class BackendPackagingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'missing required'):
                     release_manager.inspect_pyz(candidate)
 
-    def test_zip_launcher_uses_extracted_wake_helper(self):
+    def test_zip_launcher_runs_dns_and_wake_helpers(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         archive = build_pyz(current_version(), directory)
         home = directory / 'home'
@@ -254,6 +254,20 @@ run_path = runpy.run_path
 
 def exercise_manager(filename, *, run_name):
     manager = run_path(filename)
+    acme = manager['remote_acme']
+    assert acme.__file__.startswith(archive + '/')
+    # Both requests must reach the worker and stop before any provider call.
+    for check, expected in [
+        (lambda: acme.resolve_address('127.0.0.1'), 'The DNS name must point'),
+        (lambda: acme.configure_dns('duckdns','example.duckdns.org','127.0.0.1','fixture'),
+         'Choose this PC’s private LAN IPv4 address.'),
+    ]:
+        try:
+            check()
+        except acme.SetupError as error:
+            assert str(error).startswith(expected), error
+        else:
+            raise AssertionError('The DNS worker accepted a loopback address')
     wake = manager['wake_on_controller']
     assert wake.__file__.startswith(archive + '/')
     key = 'adapter-' + '0' * 32

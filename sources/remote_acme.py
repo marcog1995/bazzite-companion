@@ -236,7 +236,12 @@ def _stop_request(process):
 def _dns_step(operation, hostname, *, provider=None, address=None, token=None):
     """Run resolver and provider calls outside the Manager thread."""
     timeout = PROVIDER_TIMEOUT if operation == 'publish' else DNS_CHECK_TIMEOUT if address else HTTP_TIMEOUT
-    args = [sys.executable,str(Path(__file__).resolve())]
+    # The module's parent is either the installed backend directory or the PYZ
+    # itself. Python can import from both, but cannot open a ZIP member as a script.
+    args = [sys.executable, '-I', '-c',
+            "import runpy, sys; sys.path.insert(0, sys.argv[1]); "
+            "runpy.run_module('remote_acme', run_name='__main__')",
+            str(Path(__file__).resolve().parent)]
     data = json.dumps([operation,hostname,provider,address,token])
     with subprocess.Popen(args,start_new_session=True,stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,text=True) as process:
