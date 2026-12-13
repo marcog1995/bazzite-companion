@@ -213,10 +213,24 @@ def active_plasma():
 
 
 def mode():
-    # Prioritize Gamescope: an outdated WAYLAND_DISPLAY must not imply Plasma.
-    if gamescope_active() and not active_plasma():
-        return 'game'
-    if active_plasma():
+    # A compositor from the previous desktop can still be exiting during a
+    # session switch. Ask logind which desktop is active if both are present.
+    plasma = active_plasma()
+    if gamescope_active():
+        if not plasma:
+            return 'game'
+        try:
+            session = run(['loginctl','show-user',str(os.getuid()),'-p','Display','--value'],timeout=1)
+            if session.returncode == 0 and session.stdout.strip():
+                status = run(['loginctl','show-session',session.stdout.decode().strip(),
+                              '-p','Desktop','-p','Active','-p','Remote'],timeout=1)
+                fields = dict(line.split(b'=',1) for line in status.stdout.splitlines() if b'=' in line)
+                if (status.returncode == 0 and fields.get(b'Active') == b'yes' and fields.get(b'Remote') == b'no'
+                        and fields.get(b'Desktop',b'').lower() in (b'gamescope',b'steam',b'steam gamescope')):
+                    return 'game'
+        except (OSError,subprocess.TimeoutExpired):
+            pass
+    if plasma:
         return 'plasma'
     return 'plasma' if plasma_wayland() else 'game'
 
@@ -229,7 +243,8 @@ def session_environment():
             r=run([systemctl,'--user','show-environment'], timeout=2)
             for line in r.stdout.decode(errors='replace').splitlines():
                 key, _, value = line.partition('=')
-                if key in {'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'}:
+                if key in {'DISPLAY', 'WAYLAND_DISPLAY', 'GAMESCOPE_WAYLAND_DISPLAY', 'XAUTHORITY',
+                           'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'}:
                     env[key] = value
         except (OSError, subprocess.TimeoutExpired):
             pass
@@ -339,13 +354,20 @@ def insert_text(data):
     if not data:
         raise RuntimeError('Empty text: no keys will be sent')
     if mode() == 'game':
-        # Game Mode requires direct text injection with ydotool, not Ctrl+V.
-        ydo('type','--file','-',input=data)
-        print('GAME MODE: text typed with ydotool (without Ctrl+V)')
+        from gamescope_keyboard import TextUnavailable, text_events, insert_edits
+        if insert_edits([(0,data,None)],session_environment().get('GAMESCOPE_WAYLAND_DISPLAY',''),max_commits=400):
+            return
+        text = data.decode('utf-8')
+        chords = game_chords()
+        if not set(text).issubset(chords):
+            raise TextUnavailable('Some characters are unavailable on the active Gamescope keyboard layout.')
+        for offset in range(0,len(text),640):
+            send_game_keys(text_events(text[offset:offset+640],chords))
+        print('Text sent to the focused Game Mode field.')
     else:
         write_plasma_clipboard(data)
         ydo('key','29:1','47:1','47:0','29:0')
-        print('PLASMA: wl-copy and Ctrl+V via ydotool')
+        print('Text pasted into the focused desktop field.')
 
 
 def live_edits(raw):
@@ -371,7 +393,38 @@ def live_edits(raw):
     return edits
 
 
+def game_chords():
+    from gamescope_keyboard import focused_group, layout_chords, seat_keymap
+
+    env = session_environment()
+    mapping = seat_keymap(env.get('GAMESCOPE_WAYLAND_DISPLAY',''))
+    return layout_chords(mapping,focused_group(env.get('DISPLAY','')))
+
+
+def send_game_keys(events):
+    from gamescope_keyboard import TextUnavailable
+
+    if mode() != 'game':
+        raise TextUnavailable('The active graphical session changed during text entry.')
+    ydo('key','--key-delay','0',*events)
+
+
 def insert_live_edits(edits):
+    if mode() == 'game':
+        from gamescope_keyboard import text_events, insert_edits
+        if insert_edits(edits,session_environment().get('GAMESCOPE_WAYLAND_DISPLAY','')):
+            return
+        # Plan every character before deleting any existing text.
+        chords = game_chords() if any(data for _,data,_ in edits) else {}
+        events = []
+        for erase,data,key in edits:
+            events.extend(['14:1','14:0']*erase)
+            events.extend(text_events(data.decode('utf-8'),chords))
+            if key:
+                code = '28' if key == 'Enter' else '111'
+                events.extend((code+':1',code+':0'))
+        send_game_keys(events)
+        return
     for erase,data,key in edits:
         keys = ['14:1','14:0']*erase
         if keys:
@@ -406,7 +459,7 @@ def main():
     if argv and argv[0]=='--':
         insert_text(phone_text_from_argv(argv[1:]))
         return
-    if argv and argv[0] not in ('--paste','--copy','--probe','--read','--plain','--live-edits','--text','--help','-h'):
+    if argv and argv[0] not in ('--paste','--copy','--probe','--read','--write','--plain','--live-edits','--text','--help','-h'):
         insert_text(phone_text_from_argv(argv))
         return
     ap=argparse.ArgumentParser(description='Clipboard bridge: phone text as arguments or stdin; local copy/paste')
@@ -415,6 +468,7 @@ def main():
     group.add_argument('--copy',action='store_true',help='send Ctrl+C to the PC focus')
     group.add_argument('--probe',action='store_true',help='check prerequisites without showing text or typing')
     group.add_argument('--read',action='store_true',help='print PC clipboard text to SSH stdout')
+    group.add_argument('--write',action='store_true',help='write plain UTF-8 stdin to the Plasma clipboard')
     group.add_argument('--plain',action='store_true',help='use plain UTF-8 stdin as entered')
     group.add_argument('--live-edits',action='store_true',help='apply an ordered batch of UTF-8 keyboard edits from stdin')
     group.add_argument('--text',metavar='TEXT',help='one explicitly passed text argument (do not interpolate untrusted shell input)')
@@ -440,19 +494,31 @@ def main():
         insert_text(normalize_received_text(data))
     elif args.text is not None:
         insert_text(phone_text_from_argv([args.text]))
-    elif args.plain:
+    elif args.plain or args.write:
         data=sys.stdin.buffer.read(MAX_BYTES+1)
         try:
             data.decode('utf-8')
         except UnicodeDecodeError as exc:
             raise RuntimeError('Input is not valid UTF-8') from exc
-        insert_text(data)
+        if args.write:
+            if b'\0' in data or len(data)>MAX_BYTES:
+                raise RuntimeError('Only plain text up to 128 KiB without NUL bytes is supported')
+            if mode() != 'plasma':
+                raise RuntimeError('Writing the PC clipboard is available in Plasma.')
+            write_plasma_clipboard(data)
+        else:
+            insert_text(data)
     elif args.live_edits:
         try:
             edits = live_edits(sys.stdin.buffer.read(MAX_RAW_BYTES+1))
         except (ValueError,TypeError) as exc:
             raise RuntimeError('Invalid remote keyboard edits') from exc
-        insert_live_edits(edits)
+        from gamescope_keyboard import TextUnavailable
+        try:
+            insert_live_edits(edits)
+        except TextUnavailable as error:
+            print(error,file=sys.stderr)
+            raise SystemExit(3) from None
     else:
         # Compatible with Android/Termux pipe and iOS SSH "to stdin".
         insert_text(normalize_received_text(sys.stdin.buffer.read(MAX_RAW_BYTES+1)))

@@ -1,5 +1,123 @@
 # Release notes
 
+## 1.2.2
+
+- Align the streaming settings buttons and update Manager and Remote guide names.
+- Keep PYZ updates in their original format when selected in Manager.
+
+## 1.2.1
+
+- Initialize a private streaming profile when the native Sunshine package is already available on a clean installation.
+- Improve Virtual Pad stick response and hold Close for two seconds to exit.
+- Fit Favorites and Quick Access to their panel widths and group Remote settings under expandable headings.
+
+## 1.2.0
+
+- Use the Bazzite Companion name across the project and Decky, with Manager and Remote as its applications.
+- Arrange Dashboard panels, choose menu pages and pin action categories or Virtual Pad.
+- Move several pad controls together, tune each stick with a local preview and edit during streaming.
+- Show sustained connection trouble and close the viewer when the video connection ends.
+
+## 1.1.1
+
+- Enable Bluetooth adapter wake automatically when a controller needs it. Adjust the shared suspend scan interval on supported adapters.
+- Find Wake on Controller at the top of Controllers, with separate controls for switching to Game Mode.
+
+## 1.1.0
+
+- Open the Virtual Pad layout editor directly from Remote Input or Controllers.
+- Find the same Virtual Pad instructions in both sections of the offline guide.
+
+## 1.0.15
+
+- Customize Virtual Pad positions, sizes and visibility for each orientation. Enable touch feedback on supported devices.
+- Use small stick movements for precision and full travel for speed. Streaming pad controls stay visible for ten seconds after release.
+- Connect automatically in Remote Input. Hold a mouse button while moving on the touchpad and type with the device keyboard without a visible text box.
+
+## 1.0.14
+
+- Customize Quick Access from available pages and keep shortcuts when access changes.
+- Use touch or standard browser gamepads with Remote Streaming and Remote Input.
+- Move the floating controls across the viewer and choose custom video dimensions, frame rate and bitrate.
+
+## 1.0.13
+
+- Request temporary Gamescope composition for experimental managed capture. Distinguish lost capture, dark frames and stalled playback.
+- Support browser installation prompts and maskable Android icons. Keep the offline app and paired PCs on the same origin.
+- Show Bluetooth HID services, distinguish post-resume activity from verified wake and keep controller tests open when an excluded device reconnects first.
+- Release the Remote Input connection on suspension and recheck streaming authorization during startup.
+
+## 1.0.12
+
+- Send literal text from both remote keyboards through the focused session. Preserve physical shortcuts and account for the active keyboard group in Game Mode.
+- Stage the native Sunshine package for managed Game Mode capture on compatible Bazzite deployments. Game Mode streaming remains experimental.
+
+## 1.0.11
+
+- Add an offline **BCM Remote Guide** with topics for app controls, permissions and synchronization.
+- Add literal **Symbols** and a physical **AltGr** modifier to the BCM System Keyboard. Use the active Gamescope keymap for Clipboard and keyboard text.
+- Use Adaptive Streaming with a compatible native Sunshine KMS service in Game Mode. Keep the physical layout in place and offer the existing video quality controls, including **60 fps**.
+
+## 1.0.10
+
+- Launch the latest validated BCM Remote shell offline. Prevent stale server packages and older cached shells from rolling back an installed update.
+- Use the Gamescope seat keymap for Device Keyboard text in Game Mode. Keep the integrated keyboard's physical key and modifier controls.
+- Restore saved display layouts automatically when KDE becomes ready after an interrupted stream or reboot. Wait for a compatible monitor topology, verify the result and maintain a bounded correction budget.
+- Show the Manager's synchronized action categories as separate collapsible panels under **Actions**. Keep existing commands, Favorites and Search.
+- Put **Display Profiles** first on the Remote Displays page and add **Apply** beside each saved profile name.
+- Give **Actions** distinct category icons and keep alias editing in **Settings** under **Check aliases**. Search and Favorites still use the full authorized catalog.
+- Show **Host status** only on request, with separate sections for component activation, services and controller wake. Read Controller Input installation and activation from the host.
+
+## 1.0.9
+
+- Reconcile pending display recovery against the live KDE layout, including after a reboot. Clear the saved recovery state when the original layout is already active or after a selected BCM display profile is verified.
+- Add **Retry Display Recovery** and **Keep Current Display Layout** to BCM Remote. Keep streaming available on the current layout while recovery is pending.
+- Check synchronization on foregrounding, network recovery and host changes, with a lightweight periodic fallback. Keep configuration drafts and local preferences independent of live status.
+- Retain a complete previous PWA shell, validate the synchronized offline configuration and show cached mappings, profiles, aliases and component information when the PC is unreachable.
+- Make the Remote Input touchpad and keyboard controls immediately accessible on small screens. Move sensitivity into **Pointer** and keep both keyboard modes on the existing connection.
+
+## 1.0.8
+
+- Refine **Manager Settings** and **Install & updates** with compact activation controls, clearer package states and one place for repair and removal.
+- Save pointer sensitivity per paired PC in BCM Remote. Give the slider a full-width track and a live multiplier. Keep Super and generic PC and KDE controls in the integrated keyboard.
+- Group installation under **System Features**, **Additional Interfaces** and **Input Methods**. A complete BCM Remote install includes streaming, Remote Input, File Transfer and remote Clipboard.
+- Add activation controls in **Manager Settings → Installed Components**. Preserve shared dependencies, pairings and preferences when deactivating features or removing a Remote installation.
+- Give **Clipboard**, **Remote Input** and **File Transfer** their own Remote navigation entries. Remote Input retains both the redesigned **BCM System Keyboard** and the native **Device Keyboard**.
+- Keep Remote Input connected through idle periods using heartbeat messages and reconnect with the saved pairing after brief network interruptions. Input events are never replayed after reconnecting.
+- Validate previous launchers according to their own release requirements when updating the Manager.
+- Apply Clipboard permission and activation checks to Remote action requests. Keep dependencies when cleanup cannot stop an owned service.
+
+## 1.0.7
+
+- Add **Remote Input** for authenticated, session-scoped pointer and keyboard control from BCM Remote, independent of desktop streaming.
+- Combine Clipboard and Remote Input in one BCM Remote destination when both are installed and authorized; keep File Transfer separate and preserve independent permission checks.
+- Reuse ydotool/uinput, install its shared input daemon only when needed, and keep the feature behind a separate per-device pairing permission.
+- Add bounded WebSocket event validation, touchpad gestures, a virtual keyboard and disconnect-driven worker cleanup.
+- Keep the 1.0.7 updater compatible with valid 1.0.6 launchers by applying required-payload checks according to each package's release version.
+
+## 1.0.6
+
+- Add contextual offline guides with wider tables and scrollable command blocks. Refine the light theme and the native window minimum.
+- Adapt the Manager and BCM Remote menus to installed components and device permissions. Keep saved settings when features are temporarily unavailable.
+- Include File Transfer with BCM Remote and keep Clipboard independently installable. Use one **Share or Save File** action from each Remote file preview.
+- Combine action alias editing, SSH copy controls and SSH PDF export in **Action Aliases & SSH**.
+- Add **Restore Saved Display Layout** to BCM Remote when display recovery is pending. Require an explicit confirmation, retry under the display-operation lock and retain the original snapshot unless KDE verifies the restored layout.
+
+## 1.0.5
+
+- Refine the Dashboard, profile layout and shared navigation. Add themes, window startup preferences and BCM service controls under Manager Settings.
+- Open the built-in manual at the top of each selected guide. Give the desktop Manager a dedicated File Transfer page and keep Clipboard & File Transfer in BCM Remote.
+- Combine BCM Remote's PC preferences and authorized host tools under Settings.
+- Deliver live pairing, transfer and configuration changes from the standalone PYZ. Share a three-file activity history between the Dashboard and file page while keeping all pending offers available.
+- Add configurable outgoing expiry and explicit temporary storage cleanup. Open file previews inside BCM Remote with a visible return button and browser-supported save options.
+
+## 1.0.4
+
+- Give the Manager the BCM Remote palette, typography and controls, with layouts that adapt to the window and keep the Operation Log above the current page.
+- Start new pairing invitations with every available permission selected. Keep installation choices empty until the user selects components or chooses Install All.
+- Send files in both directions through Clipboard & File Transfer. Keep PC-to-device offers available to one paired recipient for seven days, with a separate device permission and no new service.
+- Preserve exact KScreen mode and scale values in a per-session journal. Confirm a stable layout after capture stops and bound automatic corrective changes across restarts.
+
 ## 1.0.3
 
 - Complete stream shutdown after the current start or quality change settles, then release the viewer and allow pending PWA updates.

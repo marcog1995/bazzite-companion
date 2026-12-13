@@ -54,20 +54,20 @@ def pairing_lock():
 
 def read(path, default):
     if path.is_symlink():
-        raise ValueError('Unsafe BCM Remote configuration path')
+        raise ValueError('Unsafe Remote configuration path')
     if not path.exists():
         return default
     if not path.is_file() or path.stat().st_mode & 0o077:
-        raise ValueError('BCM Remote configuration must be a private regular file')
+        raise ValueError('Remote configuration must be a private regular file')
     value = json.loads(path.read_text(encoding='utf-8'))
     if not isinstance(value, dict):
-        raise ValueError('Invalid BCM Remote configuration')
+        raise ValueError('Invalid Remote configuration')
     return value
 
 
 def write(path, data):
     if ROOT.is_symlink() or path.is_symlink():
-        raise ValueError('Unsafe BCM Remote configuration path')
+        raise ValueError('Unsafe Remote configuration path')
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     release_manager._atomic_bytes(path, json.dumps(data, ensure_ascii=False).encode(), 0o600)
 
@@ -369,7 +369,7 @@ def setup_defaults(lan_ip):
     if not readable_file(certificate) or not readable_file(key):
         hints.append('Use Automatic HTTPS setup to obtain a trusted certificate. You can also use an existing certificate here.')
     if not addon_installed():
-        hints.append('Install BCM Remote under Optional interfaces to deploy the phone app.')
+        hints.append('Install Remote under Additional Interfaces to deploy the phone app.')
     return {'name': pc_name or 'Bazzite PC', 'bind': bind, 'endpoint': endpoint, 'app': endpoint + '/',
             'certificate': str(certificate), 'key': str(key),
             'staticDirectory': str(static)}, hints
@@ -465,10 +465,10 @@ def install_addon(source, *, interactive=False):
     for name in (*STATIC,'LICENSE'):
         path = source / name
         if not path.is_file() or path.is_symlink():
-            raise ValueError('Missing BCM Remote package file: ' + name)
+            raise ValueError('Missing Remote package file: ' + name)
     target = app_directory()
     if target.is_symlink() or (target.exists() and not target.is_dir()):
-        raise ValueError('Unsafe BCM Remote installation directory')
+        raise ValueError('Unsafe Remote installation directory')
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.remote-app-', dir=target.parent) as stage:
         staged = Path(stage) / 'app'
@@ -508,7 +508,7 @@ def configure(data):
     if origin == endpoint:
         static = Path(config['staticDirectory'])
         if app_parts.path not in ('', '/') or not static.is_absolute() or not (static / 'index.html').is_file():
-            raise ValueError('Same-origin hosting needs the installed BCM Remote app directory')
+            raise ValueError('Same-origin hosting needs the installed Remote app directory')
     elif config['staticDirectory']:
         raise ValueError('A local static directory requires the PWA address to match the endpoint')
     tls_context(config)
@@ -523,12 +523,14 @@ def configure(data):
     return config
 
 
+def public_devices():
+    return [{'id':key,'name':entry['name'],'scopes':entry['scopes'],'realm':entry.get('realm','https')}
+            for key,entry in devices().items()]
+
+
 def public_settings(*, lan_ip=None):
     entries = connections()
-    result = {'connections': entries, 'installed': addon_installed(), 'devices': [
-        {'id': key, 'name': entry['name'], 'scopes': entry['scopes'], 'realm':entry.get('realm','https')}
-        for key, entry in devices().items()
-    ], 'qrAvailable': qr_library() is not None, 'networks':networks()}
+    result = {'connections': entries, 'installed': addon_installed(), 'devices':public_devices(), 'qrAvailable': qr_library() is not None, 'networks':networks()}
     result['httpsConfig'] = entries.get('https',{})
     if lan_ip is not None and not result['httpsConfig']:
         result['defaults'], result['setupHints'] = setup_defaults(lan_ip)
@@ -564,14 +566,14 @@ def qr_matrix(value):
 
 def invite(request, *, owner=None, config=None):
     code = secrets.token_urlsafe(32)
-    scopes = ['configuration'] + [name for name in ('control', 'clipboard', 'custom', 'streaming') if request.get(name) is True]
+    scopes = (['configuration'] if request.get('configuration') is not False else []) + [name for name in ('control', 'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input') if request.get(name) is True]
     with pairing_lock():
         if config is None:
             selected = request.get('connection')
             config = (connection(selected) if selected else
                       next((row for row in connections().values() if row.get('enabled')),{}))
         if config.get('enabled') is not True or not config.get('app') or not config.get('endpoint'):
-            raise ValueError('Enable BCM Remote first')
+            raise ValueError('Enable Remote first')
         payload = {'endpoint': config['endpoint'], 'name': config['name']}
         def link(data):
             encoded = base64.urlsafe_b64encode(json.dumps(data, ensure_ascii=True, separators=(',', ':')).encode())
@@ -655,14 +657,20 @@ def revoke(key):
 
 
 def streaming_permission(key, enabled):
+    set_device_permission(key, enabled, 'streaming')
+
+
+def set_device_permission(key, enabled, permission):
+    if permission not in ('streaming', 'file-transfer', 'remote-input'):
+        raise ValueError('Choose an available device permission.')
     with pairing_lock():
         registered = devices()
         if not isinstance(key, str) or key not in registered or type(enabled) is not bool:
-            raise ValueError('Choose a paired device and its streaming permission.')
+            raise ValueError('Choose a paired device and its permission.')
         entry = registered[key]
-        scopes = [scope for scope in entry['scopes'] if scope != 'streaming']
+        scopes = [scope for scope in entry['scopes'] if scope != permission]
         if enabled:
-            scopes.append('streaming')
+            scopes.append(permission)
         entry['scopes'] = scopes
         write(DEVICES, registered)
 

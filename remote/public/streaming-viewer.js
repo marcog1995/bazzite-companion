@@ -1,23 +1,49 @@
-import {DesktopKeyboard} from './desktop-keyboard.js';
+import {StreamingKeyboard} from './streaming-keyboard.js';
+
+// Probe only until the first visible Game Mode picture. Keep no image data.
+export function playbackState(video, probe, game) {
+  if (!video || video.readyState < 2 || !video.videoWidth || video.paused || video.ended) return 'waiting';
+  const quality = video.getVideoPlaybackQuality?.();
+  const frames = quality?.totalVideoFrames ? quality.totalVideoFrames - quality.droppedVideoFrames :
+    video.webkitDecodedFrameCount || video.currentTime;
+  if (!(frames > 0) || frames === probe.frames) return 'waiting';
+  probe.frames = frames;
+  if (game && !probe.visible) {
+    try {
+      const canvas = video.ownerDocument.createElement('canvas');
+      canvas.width = 24;
+      canvas.height = 14;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video,0,0,24,14);
+      const pixels = ctx.getImageData(0,0,24,14).data;
+      if (!pixels.some((level,i) => i % 4 !== 3 && level > 12)) return 'dark';
+      probe.visible = true;
+    } catch {
+      // A protected video surface may be playable but unreadable.
+      return 'unreadable';
+    }
+  }
+  return 'playing';
+}
 
 function fullscreenElement() {
   return document.fullscreenElement || document.webkitFullscreenElement || document.webkitCurrentFullScreenElement;
 }
 
 function immersive(stage, enabled) {
-  stage.classList.toggle('desktop-immersive',enabled);
+  stage.classList.toggle('streaming-immersive',enabled);
   updateFullscreenLabel(stage);
 }
 
 function updateFullscreenLabel(stage) {
-  const button = stage.querySelector('#desktop-fullscreen');
+  const button = stage.querySelector('#streaming-fullscreen');
   if (!button) return;
-  const active = fullscreenElement() === stage || stage.classList.contains('desktop-immersive');
+  const active = fullscreenElement() === stage || stage.classList.contains('streaming-immersive');
   button.lastChild.textContent = active ? 'Exit Fullscreen' : 'Fullscreen';
   button.setAttribute('aria-pressed',String(active));
 }
 
-export function exitDesktopFullscreen(stage) {
+export function exitStreamingFullscreen(stage) {
   if (!stage) return;
   immersive(stage,false);
   if (fullscreenElement() !== stage) return;
@@ -25,9 +51,9 @@ export function exitDesktopFullscreen(stage) {
   if (exit) Promise.resolve(exit.call(document)).catch(() => {});
 }
 
-export function toggleDesktopFullscreen(stage) {
-  if (fullscreenElement() === stage || stage.classList.contains('desktop-immersive')) {
-    exitDesktopFullscreen(stage);
+export function toggleStreamingFullscreen(stage) {
+  if (fullscreenElement() === stage || stage.classList.contains('streaming-immersive')) {
+    exitStreamingFullscreen(stage);
     return;
   }
   const enter = (document.fullscreenEnabled !== false && stage.requestFullscreen) ||
@@ -48,7 +74,7 @@ export function toggleDesktopFullscreen(stage) {
   }
 }
 
-export function trackDesktopViewport(stage, signal, keyboardDismissed) {
+export function trackStreamingViewport(stage, signal, keyboardDismissed) {
   const viewport = window.visualViewport;
   const keyboard = navigator.virtualKeyboard;
   const previous = keyboard?.overlaysContent;
@@ -60,7 +86,7 @@ export function trackDesktopViewport(stage, signal, keyboardDismissed) {
     const visibleHeight = viewport?.height || layoutHeight;
     const visibleTop = viewport?.offsetTop || 0;
     const orientationChanged = Math.abs(width-lastWidth) > 40;
-    const active = stage.classList.contains('desktop-keyboard-open');
+    const active = stage.classList.contains('streaming-keyboard-open');
     const overlayHeight = keyboard?.boundingRect?.height || 0;
     if (!active || !fullHeight) {
       fullHeight = visibleHeight;
@@ -79,11 +105,11 @@ export function trackDesktopViewport(stage, signal, keyboardDismissed) {
       fullHeight = visibleHeight;
     }
     const stageTop = stage.getBoundingClientRect().top;
-    stage.style.setProperty('--desktop-height', Math.round(fullHeight) + 'px');
-    stage.style.setProperty('--desktop-overlay-top', Math.max(0,visibleTop-stageTop) + 'px');
-    stage.style.setProperty('--desktop-overlay-height',
+    stage.style.setProperty('--streaming-height', Math.round(fullHeight) + 'px');
+    stage.style.setProperty('--streaming-overlay-top', Math.max(0,visibleTop-stageTop) + 'px');
+    stage.style.setProperty('--streaming-overlay-height',
       Math.max(0,Math.round(visibleTop+visibleHeight-overlayHeight-Math.max(stageTop,visibleTop))) + 'px');
-    stage.dispatchEvent(new Event('desktop-viewport'));
+    stage.dispatchEvent(new Event('streaming-viewport'));
   };
   const resize = () => {
     cancelAnimationFrame(frame);
@@ -122,53 +148,63 @@ const clamp = (value, min, max) => Math.min(Math.max(value,min),max);
 function controlsPosition() {
   try {
     const saved = JSON.parse(localStorage.getItem(CONTROLS_POSITION));
+    if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) return saved;
     if (EDGES.includes(saved?.edge) && Number.isFinite(saved.offset))
       return {edge:saved.edge,offset:clamp(saved.offset,0,1)};
   } catch { /* Local storage may be unavailable in the browser. */ }
   return {edge:'left',offset:.5};
 }
 
-function snapControls({width,height}, x, y) {
+function positionControls({width,height}, x, y) {
   const distances = [x,width-x,y,height-y];
   const edge = EDGES[distances.indexOf(Math.min(...distances))];
-  const side = edge === 'left' || edge === 'right';
-  return {edge,offset:clamp((side ? y/height : x/width) || 0,0,1)};
+  return {edge,x:clamp(x/width,0,1),y:clamp(y/height,0,1)};
 }
 
 function shortcutPositions(width,height,x,y,edge) {
   const inset = 24, step = 49;
   const room = [width-inset-x,x-inset,height-inset-y,y-inset];
   const inward = EDGES.indexOf(edge);
-  const direction = room[inward] >= 3*step ? inward : room.indexOf(Math.max(...room));
+  const direction = room[inward] >= 4*step ? inward : room.indexOf(Math.max(...room));
   const [dx,dy] = [[1,0],[-1,0],[0,1],[0,-1]][direction];
-  if (room[direction] >= 3*step) return [1,2,3].map(index => [dx*step*index,dy*step*index]);
+  if (room[direction] >= 4*step) return [1,2,3,4].map(index => [dx*step*index,dy*step*index]);
   // When the remaining viewport is short, use an adjacent row or column.
   const horizontal = width >= height;
   const along = horizontal ? width : height;
   const across = horizontal ? height : width;
-  const gap = Math.min(step,Math.max(0,(along-2*inset)/2));
-  const start = clamp((horizontal ? x : y)-gap,inset,Math.max(inset,along-inset-2*gap));
+  const gap = Math.min(step,Math.max(0,(along-2*inset)/3));
+  const start = clamp((horizontal ? x : y)-1.5*gap,inset,Math.max(inset,along-inset-3*gap));
   const cross = horizontal ? y : x;
   const delta = cross <= across/2 ? Math.min(step,across-inset-cross) : -Math.min(step,cross-inset);
-  return [0,1,2].map(index => horizontal ? [start+index*gap-x,delta] : [delta,start+index*gap-y]);
+  return [0,1,2,3].map(index => horizontal ? [start+index*gap-x,delta] : [delta,start+index*gap-y]);
 }
 
-export function trackDesktopControls(stage, signal) {
-  const area = stage.querySelector('#desktop-controls-area');
-  const panel = stage.querySelector('#desktop-controls');
-  const trigger = stage.querySelector('#desktop-controls-toggle');
-  const shortcuts = stage.querySelector('#desktop-shortcuts');
-  const settings = stage.querySelector('#desktop-settings');
-  const shield = stage.querySelector('#desktop-controls-shield');
+export function trackStreamingControls(stage, signal) {
+  const area = stage.querySelector('#streaming-controls-area');
+  const panel = stage.querySelector('#streaming-controls');
+  const trigger = stage.querySelector('#streaming-controls-toggle');
+  const shortcuts = stage.querySelector('#streaming-shortcuts');
+  const settings = stage.querySelector('#streaming-settings');
+  const shield = stage.querySelector('#streaming-controls-shield');
   let press, holdTimer, suppressClick = false;
   let position = controlsPosition();
+  let idle;
+  const reveal = () => {
+    const hidden = area.hasAttribute('data-asleep');
+    delete area.dataset.asleep;
+    clearTimeout(idle);
+    if (!signal.aborted && !press && !area.dataset.view) idle = setTimeout(()=>{
+      if (!press && !area.dataset.view) area.dataset.asleep = '';
+    },3400);
+    return hidden;
+  };
   const place = (bounds=area.getBoundingClientRect(), point) => {
     const {edge,offset} = position;
     const {width,height} = bounds;
     const insetX = Math.min(24,width/2), insetY = Math.min(24,height/2);
     const side = edge === 'left' || edge === 'right';
-    const x = clamp(point?.[0] ?? (side ? (edge === 'left' ? insetX : width-insetX) : width*offset),insetX,width-insetX);
-    const y = clamp(point?.[1] ?? (side ? height*offset : edge === 'top' ? insetY : height-insetY),insetY,height-insetY);
+    const x = clamp(point?.[0] ?? (position.x != null ? width*position.x : side ? (edge === 'left' ? insetX : width-insetX) : width*offset),insetX,width-insetX);
+    const y = clamp(point?.[1] ?? (position.y != null ? height*position.y : side ? height*offset : edge === 'top' ? insetY : height-insetY),insetY,height-insetY);
     area.dataset.edge = edge;
     area.style.setProperty('--control-x',x+'px');
     area.style.setProperty('--control-y',y+'px');
@@ -189,6 +225,7 @@ export function trackDesktopControls(stage, signal) {
     const viewer = stage.querySelector('iframe')?.contentDocument;
     if (opened && viewer?.pointerLockElement) viewer.exitPointerLock();
     area.dataset.view = view;
+    reveal();
     shortcuts.inert = !expanded;
     shortcuts.setAttribute('aria-hidden',String(!expanded));
     panel.hidden = view !== 'settings';
@@ -196,7 +233,7 @@ export function trackDesktopControls(stage, signal) {
     trigger.setAttribute('aria-expanded',String(expanded));
     settings.setAttribute('aria-expanded',String(view === 'settings'));
     place();
-    if (focus) (expanded ? settings : opened ? panel.querySelector('#desktop-settings-close') : trigger)
+    if (focus) (expanded ? settings : opened ? panel.querySelector('#streaming-settings-close') : trigger)
       .focus({preventScroll:true});
   };
   const close = (focus = false) => {
@@ -213,11 +250,18 @@ export function trackDesktopControls(stage, signal) {
     if (!suppressClick || (event.detail === 0 && !event.pointerType)) toggle(event.detail === 0);
     suppressClick = false;
   });
+  listen(trigger,'focus',reveal);
+  listen(trigger,'pointerenter',reveal);
+  listen(stage,'pointerdown',event=>{
+    if (event.target.closest('.pad-surface,#streaming-controls-area')) return;
+    if (reveal()) event.preventDefault();
+  });
   listen(trigger,'contextmenu',event => event.preventDefault());
   listen(trigger,'pointerdown',event => {
     if (event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
     suppressClick = false;
+    clearTimeout(idle);
     press = {id:event.pointerId,x:event.clientX,y:event.clientY,held:false,moved:false};
     holdTimer = setTimeout(() => {
       press.held = true;
@@ -231,7 +275,7 @@ export function trackDesktopControls(stage, signal) {
     if (press?.id !== event.pointerId) return;
     if (Math.hypot(event.clientX-press.x,event.clientY-press.y) < 7 && !press.moved) return;
     suppressClick = true;
-    if (!press.held) { clearTimeout(holdTimer); return; }
+    clearTimeout(holdTimer);
     press.moved = true;
     const bounds = area.getBoundingClientRect();
     place(bounds,[event.clientX-bounds.left,event.clientY-bounds.top]);
@@ -241,17 +285,18 @@ export function trackDesktopControls(stage, signal) {
     clearTimeout(holdTimer);
     if (event.type === 'pointerup' && press.moved) {
       const bounds = area.getBoundingClientRect();
-      position = snapControls(bounds,event.clientX-bounds.left,event.clientY-bounds.top);
+      position = positionControls(bounds,event.clientX-bounds.left,event.clientY-bounds.top);
       try { localStorage.setItem(CONTROLS_POSITION,JSON.stringify(position)); }
       catch { /* The current session can still keep the position. */ }
     }
     if (event.type !== 'pointerup') suppressClick = true;
     press = null;
+    reveal();
     delete trigger.dataset.held;
     place();
   };
   for (const event of ['pointerup','pointercancel','lostpointercapture']) listen(trigger,event,end);
-  listen(stage,'desktop-viewport',() => { if (!press?.moved) place(); });
+  listen(stage,'streaming-viewport',() => { if (!press?.moved) place(); });
   const resize = new ResizeObserver(() => { if (!panel.hidden) place(); });
   resize.observe(panel);
   listen(document,'keydown',event => {
@@ -267,10 +312,12 @@ export function trackDesktopControls(stage, signal) {
     clearTimeout(holdTimer);
     delete trigger.dataset.held;
     resize.disconnect();
+    clearTimeout(idle);
     close();
   },{once:true});
   place();
-  return {toggle,close};
+  reveal();
+  return {toggle,close,reveal};
 }
 
 export function clampView(position, width, height, imageWidth, imageHeight, visibleTop, visibleHeight) {
@@ -284,17 +331,17 @@ export function clampView(position, width, height, imageWidth, imageHeight, visi
     y:clamp(position.y,visibleTop+margin-y-fittedHeight,visibleTop+visibleHeight-margin-y)};
 }
 
-export function desktopPan(stage, signal, controls) {
-  const pad = stage.querySelector('#desktop-pan');
-  const button = stage.querySelector('#desktop-move');
-  const reset = stage.querySelector('#desktop-reset-view');
+export function streamingPan(stage, signal, controls) {
+  const pad = stage.querySelector('#streaming-pan');
+  const button = stage.querySelector('#streaming-move');
+  const reset = stage.querySelector('#streaming-reset-view');
   let frame, video, active = false, drag, x = 0, y = 0, whileKeyboard = false;
   function fit() {
     if (!frame?.contentDocument) return;
     if (x || y) {
       const area = frame.getBoundingClientRect();
       if (!area.width || !area.height) return;
-      const visible = stage.querySelector('#desktop-controls-area').getBoundingClientRect();
+      const visible = stage.querySelector('#streaming-controls-area').getBoundingClientRect();
       const top = Math.max(0,visible.top-area.top);
       const height = Math.min(area.height-top,visible.height);
       if (height <= 0) return;
@@ -323,16 +370,16 @@ export function desktopPan(stage, signal, controls) {
   pad.addEventListener('pointermove',event => {
     if (drag?.id !== event.pointerId) return;
     x = event.clientX-drag.x; y = event.clientY-drag.y;
-    if (stage.classList.contains('desktop-keyboard-open')) whileKeyboard = true;
+    if (stage.classList.contains('streaming-keyboard-open')) whileKeyboard = true;
     fit();
   },{signal});
   for (const type of ['pointerup','pointercancel','lostpointercapture']) {
     pad.addEventListener(type,() => drag = undefined,{signal});
   }
   pad.addEventListener('contextmenu',event => event.preventDefault(),{signal});
-  stage.addEventListener('desktop-viewport',fit,{signal});
+  stage.addEventListener('streaming-viewport',fit,{signal});
   stage.addEventListener('keyboard-visibility',() => {
-    if (whileKeyboard && !stage.classList.contains('desktop-keyboard-open')) center();
+    if (whileKeyboard && !stage.classList.contains('streaming-keyboard-open')) center();
   },{signal});
   signal.addEventListener('abort',() => {
     if (active) toggle();
@@ -426,14 +473,16 @@ function bindViewerTools(frame, panel, controls, signal) {
   render();
 }
 
-export function attachDesktopViewer(frame, handlers) {
+export function attachStreamingViewer(frame, handlers) {
   const doc = frame.contentDocument;
   if (!doc?.getElementById('root')) return;
   const style = doc.createElement('style');
   // Moonlight calculates absolute pointer and touch coordinates from this
   // element's rectangle corrected for the decoded track's actual aspect ratio.
   style.textContent = `
-    html,body {overflow:hidden;overscroll-behavior:none;background:#000;touch-action:none}
+    html,body,#root,.video-stream {background:#000!important;border:0!important;
+      margin:0!important;padding:0!important;border-radius:0!important;box-shadow:none!important}
+    html,body {overflow:hidden;overscroll-behavior:none;touch-action:none}
     .video-stream,canvas.video-stream {
       position:fixed;inset:0;transform:translate(var(--view-x,0px),var(--view-y,0px));width:100%;height:100%;
       max-width:none;max-height:none;object-fit:contain;
@@ -459,7 +508,7 @@ export function attachDesktopViewer(frame, handlers) {
     event.preventDefault();
     event.stopImmediatePropagation();
   };
-  const keyboard = new DesktopKeyboard(doc,{
+  const keyboard = new StreamingKeyboard(doc,{
     send:handlers.send, state:handlers.keyboardState, error:handlers.keyboardError, signal:handlers.signal,
     forward:event => {
       doc.getElementById('input')?.dispatchEvent(new frame.contentWindow.KeyboardEvent(event.type,{
@@ -508,11 +557,43 @@ export function attachDesktopViewer(frame, handlers) {
   const overlayPointers = new Set();
   for (const type of ['pointerdown','pointermove','pointerup','pointercancel']) {
     doc.addEventListener(type,event => {
-      if (type === 'pointerdown' && handlers.controls.close()) overlayPointers.add(event.pointerId);
+      if (type === 'pointerdown') {
+        const waking = handlers.revealPad?.();
+        handlers.controls.reveal?.();
+        if (waking || handlers.controls.close()) overlayPointers.add(event.pointerId);
+      }
       if (!overlayPointers.has(event.pointerId)) return;
       if (type === 'pointerup' || type === 'pointercancel') overlayPointers.delete(event.pointerId);
       take(event);
     },{capture:true,signal:handlers.signal});
   }
   return keyboard;
+}
+
+// Sample deltas on the active inbound video stream, never infer loss from frame rate.
+export function connectionQuality(state,prior,row,rtt) {
+  if (!prior || prior.id!==row.id || row.timestamp-prior.timestamp<1000) return !!state.poor;
+  const received=row.packetsReceived-prior.packetsReceived;
+  const lost=Math.max(0,row.packetsLost-prior.packetsLost);
+  const loss=received+lost>=40 ? lost/(received+lost) : 0;
+  const bad=loss>=.05 || rtt>=.35 || row.jitter>=.08;
+  const good=loss<.02 && !(rtt>.22) && !(row.jitter>.05);
+  state.bad=bad?(state.bad||0)+1:0;
+  state.good=good?(state.good||0)+1:0;
+  if (state.bad>=2) state.poor=true;
+  if (state.good>=3) state.poor=false;
+  return !!state.poor;
+}
+
+export function videoEnded(state,peer,video,now) {
+  const tracks=video?.srcObject?.getVideoTracks?.() || [];
+  const ended=video?.ended || video?.error || (tracks.length && tracks.every(t=>t.readyState==='ended'));
+  const links=[peer?.connectionState,peer?.iceConnectionState];
+  const terminal=ended || links.includes('closed');
+  if (!terminal && !links.some(link=>link==='failed' || link==='disconnected')) {
+    state.failedSince=null;
+    return false;
+  }
+  state.failedSince??=now;
+  return now-state.failedSince>=(terminal?5000:20000);
 }

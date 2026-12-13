@@ -4,6 +4,9 @@ const VERSION = 1;
 function connect() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE, VERSION);
+    let failed = false;
+    const fail = error => { failed = true; clearTimeout(timeout); reject(error); };
+    const timeout = setTimeout(() => fail(Error('Local storage did not respond.')), 5000);
     request.onupgradeneeded = ({oldVersion}) => {
       const db = request.result;
       if (oldVersion === 0) {
@@ -11,16 +14,18 @@ function connect() {
         db.createObjectStore('settings');
       }
     };
-    request.onblocked = () => reject(Error('Close other BCM Remote windows to finish updating local storage.'));
-    request.onerror = () => reject(request.error);
+    request.onblocked = () => fail(Error('Close other Remote windows to finish updating local storage.'));
+    request.onerror = () => fail(request.error);
     request.onsuccess = () => {
-      request.result.onversionchange = () => request.result.close();
+      clearTimeout(timeout);
+      if (failed) { request.result.close(); return; }
+      request.result.onversionchange = () => { request.result.close(); database = undefined; };
       resolve(request.result);
     };
   });
 }
 let database;
-function db() { return database ??= connect(); }
+function db() { return database ??= connect().catch(error => { database = undefined; throw error; }); }
 
 async function use(store, mode, action) {
   const database = await db();
@@ -58,11 +63,34 @@ export function putPC(pc) {
   });
 }
 
-export function removePC(id) { return use('pcs', 'readwrite', store => store.delete(id)); }
+export async function removePC(id) {
+  const database = await db();
+  return new Promise((resolve,reject) => {
+    const transaction = database.transaction(['pcs','settings'],'readwrite');
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error || Error('Could not remove the stored PC.'));
+    transaction.objectStore('pcs').delete(id);
+    const settings = transaction.objectStore('settings');
+    for (const key of ['desktop','desktop-layout','desktop-quality','streaming','streaming-layout','streaming-quality','connection-mode','pointer-sensitivity','pad-layout'])
+      settings.delete(key+':'+id);
+  });
+}
 export function getSetting(key) {
-  return use('settings', 'readonly', (store, done) => {
+  const migrate = /^streaming(?:-layout|-quality)?:/.test(key);
+  return use('settings', migrate ? 'readwrite' : 'readonly', (store, done) => {
     const request = store.get(key);
-    request.onsuccess = () => done(request.result);
+    request.onsuccess = () => {
+      if (!migrate) return done(request.result);
+      const old = key.replace(/^streaming/,'desktop');
+      const previous = store.get(old);
+      previous.onsuccess = () => {
+        if (previous.result !== undefined) {
+          if (request.result === undefined) store.put(previous.result,key);
+          store.delete(old);
+        }
+        done(request.result ?? previous.result);
+      };
+    };
   });
 }
 export function putSetting(key, value) { return use('settings', 'readwrite', store => store.put(value, key)); }

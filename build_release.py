@@ -12,16 +12,17 @@ import tempfile
 import zipfile
 
 from remote.build import icon, site_files
+from guide_build import build_guides
 
 HERE = Path(__file__).resolve().parent
 SRC_DIR = HERE / "sources"
 MAP_FILE = HERE / "canonical_pyz_paths.json"
 SHEBANG = b"#!/usr/bin/env python3\n"
 RELEASE_DOCS = (
-    "GAMEMODE", "action_aliases", "android_ssh", "bcm_remote", "configuration_files",
+    "GAMEMODE", "action_aliases", "android_ssh", "remote", "remote_app", "configuration_files",
     "controllers", "custom_actions", "decky_loader", "dependencies", "desktop",
     "displays_and_audio", "installation_and_updates", "ios_ssh", "maintenance",
-    "readme", "remote_desktop",
+    "readme", "remote_streaming", "remote_input",
 )
 
 def bump_version(new_version: str) -> None:
@@ -62,6 +63,9 @@ def build_pyz(version: str, output_dir: Path = HERE) -> Path:
     canonical_map = json.loads(MAP_FILE.read_text(encoding="utf-8"))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        docs = ('readme.md', *(f'documentation/{name}.md' for name in RELEASE_DOCS), 'changelog.md')
+        manual = build_guides(HERE, docs, version)
+        zf.writestr('guides.json',json.dumps(manual,ensure_ascii=False),compress_type=zipfile.ZIP_DEFLATED)
         for rel, arcname in sorted(canonical_map.items()):
             root = HERE if Path(rel).parts[0] in ("assets", "documentation") else SRC_DIR
             file_path = root / rel
@@ -73,10 +77,12 @@ def build_pyz(version: str, output_dir: Path = HERE) -> Path:
             data = file_path.read_bytes()
             if arcname == 'Decky/BazziteCompanionManager/dist/index.js':
                 from base64 import b64encode
-                data = data.replace(b'__BCM_DECKY_ICON__', b'data:image/png;base64,' + b64encode(icon(48)))
+                data = data.replace(b'__COMPANION_DECKY_ICON__', b'data:image/png;base64,' + b64encode(icon(48)))
             if arcname == 'assets/bcm-icon.png':
                 data = icon(256)
             zf.writestr(info, data)
+        # Required by the installed 1.0.13 payload validator, never staged as a backend.
+        zf.writestr('remote_desktop.py', 'from remote_streaming import *  # compatibility for older launchers\n')
         zf.writestr(zipfile.ZipInfo('assets/favicon.png'), icon(32), compress_type=zipfile.ZIP_DEFLATED)
         for name, data in site_files(version).items():
             info = zipfile.ZipInfo('BCM-Remote/' + name)
@@ -85,7 +91,7 @@ def build_pyz(version: str, output_dir: Path = HERE) -> Path:
             zf.writestr(info, data)
 
     pyz_bytes = SHEBANG + buf.getvalue()
-    pyz_out = output_dir / f"bazzite-companion-manager-{version}.pyz"
+    pyz_out = output_dir / f"bazzite-companion-{version}.pyz"
     pyz_out.write_bytes(pyz_bytes)
     pyz_out.chmod(0o755)
     return pyz_out
@@ -93,7 +99,7 @@ def build_pyz(version: str, output_dir: Path = HERE) -> Path:
 
 def build_release_zip(version: str, pyz_path: Path, output_dir: Path = HERE.parent, *, experimental=False) -> Path:
     suffix = "-experimental" if experimental else ""
-    parent_zip = output_dir / f"bazzite-companion-manager-{version}{suffix}.zip"
+    parent_zip = output_dir / f"bazzite-companion-{version}{suffix}.zip"
     with zipfile.ZipFile(parent_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         def add(source: Path, name: str, mode: int = 0o100644) -> None:
             if not source.is_file() or source.is_symlink() or source.resolve() != source:
@@ -102,7 +108,7 @@ def build_release_zip(version: str, pyz_path: Path, output_dir: Path = HERE.pare
             info.external_attr = mode << 16
             zf.writestr(info, source.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
 
-        add(pyz_path, f"Bazzite-Companion-Manager-{version}.pyz", 0o100755)
+        add(pyz_path, f"Bazzite-Companion-{version}.pyz", 0o100755)
         for name in ("readme.md", "changelog.md"):
             add(HERE / name, name)
         for name in RELEASE_DOCS:
@@ -118,17 +124,17 @@ def verify_build(pyz_path: Path, zip_path: Path) -> dict:
     import release_manager  # type: ignore
 
     if json.loads((HERE / "remote/package.json").read_text())["version"] != current_version():
-        raise ValueError("BCM Remote package version does not match the Manager release")
+        raise ValueError("Remote package version does not match the Manager release")
     with zipfile.ZipFile(pyz_path) as bundle:
         if bundle.testzip() is not None:
             raise ValueError("Manager PYZ contains a corrupt member")
         remote_assets = {name.removeprefix('BCM-Remote/') for name in bundle.namelist()
                          if name.startswith('BCM-Remote/')}
         if remote_assets != {*release_manager.REMOTE_ASSETS, 'LICENSE'}:
-            raise ValueError("BCM Remote package contains an unexpected asset or is incomplete")
+            raise ValueError("Remote package contains an unexpected asset or is incomplete")
         manifest = json.loads(bundle.read('BCM-Remote/manifest.webmanifest'))
         if (manifest.get('id'), manifest.get('start_url'), manifest.get('scope')) != ('./bcm-remote', './', './'):
-            raise ValueError("BCM Remote manifest identity changed")
+            raise ValueError("Remote manifest identity changed")
     pyz_meta = release_manager.inspect_pyz(pyz_path)
     zip_meta = release_manager.inspect_archive(zip_path)
     if (pyz_meta != {key: zip_meta[key] for key in pyz_meta}
@@ -142,11 +148,11 @@ def verify_build(pyz_path: Path, zip_path: Path) -> dict:
 
 
 def obsolete_experimental_packages(checkout, projects, version, inspect_pyz, inspect_zip):
-    """Find older verified BCM packages with the generated names in these directories."""
+    """Find older verified Bazzite Companion packages with the generated names in these directories."""
     for folder, pattern, inspect in (
-        (checkout, r'bazzite-companion-manager-(\d+\.\d+\.\d+)\.pyz', inspect_pyz),
-        (checkout, r'bazzite-companion-manager-(\d+\.\d+\.\d+)-experimental\.zip', inspect_zip),
-        (projects, r'bazzite-companion-manager-(\d+\.\d+\.\d+)-experimental\.zip', inspect_zip),
+        (checkout, r'bazzite-companion(?:-manager)?-(\d+\.\d+\.\d+)\.pyz', inspect_pyz),
+        (checkout, r'bazzite-companion(?:-manager)?-(\d+\.\d+\.\d+)-experimental\.zip', inspect_zip),
+        (projects, r'bazzite-companion(?:-manager)?-(\d+\.\d+\.\d+)-experimental\.zip', inspect_zip),
     ):
         for path in folder.iterdir():
             match = re.fullmatch(pattern, path.name)
@@ -164,11 +170,11 @@ def obsolete_experimental_packages(checkout, projects, version, inspect_pyz, ins
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Build BCM .pyz and release .zip from unpacked sources/")
+    ap = argparse.ArgumentParser(description="Build Bazzite Companion .pyz and release .zip from unpacked sources/")
     ap.add_argument("--version", help="Update the X.Y.Z version before building")
     ap.add_argument("--experimental", action="store_true", help="Mark the ZIP filename as experimental")
     ap.add_argument("--zip-dir", type=Path, default=HERE.parent, help="ZIP output directory (default: parent of the checkout)")
-    ap.add_argument("--install", action="store_true", help="Also update the local BCM installation on this PC")
+    ap.add_argument("--install", action="store_true", help="Also update the local Bazzite Companion installation on this PC")
     args = ap.parse_args()
 
     if not SRC_DIR.is_dir():
@@ -199,16 +205,16 @@ def main() -> int:
             old.unlink()
             print(f"  - Removed: {old}")
     elif version != previous:
-        old_pyz = HERE / f"bazzite-companion-manager-{previous}.pyz"
+        old_pyz = HERE / f"bazzite-companion-{previous}.pyz"
         if old_pyz.is_file() and not old_pyz.is_symlink():
             old_pyz.unlink()
 
-    print(f"OK! BCM {verified['label']} built and verified successfully:")
+    print(f"OK! Bazzite Companion {verified['label']} built and verified successfully:")
     print(f"  - Executable PYZ: {pyz_path} (SHA-256: {verified['pyz']['sha256'][:12]}...)")
     print(f"  - Release ZIP:    {zip_path} ({verified['zip']['size']} bytes)")
     if args.install:
         import update_install  # type: ignore
-        print(f"\n=== Updating local installation to BCM v{version} ===")
+        print(f"\n=== Updating local installation to Bazzite Companion v{version} ===")
         update_install.apply(pyz_path, "manager")
     return 0
 

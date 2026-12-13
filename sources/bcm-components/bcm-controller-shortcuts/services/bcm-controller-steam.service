@@ -1,5 +1,5 @@
 [Unit]
-Description=BCM Controller Shortcuts - bcm-controller-steam
+Description=Bazzite Companion controller input - bcm-controller-steam
 After=default.target
 StartLimitIntervalSec=90
 StartLimitBurst=12

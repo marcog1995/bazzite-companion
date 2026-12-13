@@ -1,4 +1,4 @@
-/* Bazzite Companion Manager — compact Game Mode mapping editor.
+/* Bazzite Companion — compact Game Mode mapping editor.
  * All selections happen inside our own route: Steam popup dropdowns may reset
  * the surrounding Decky panel. Native Focusable rows preserve D-pad traversal.
  */
@@ -7,8 +7,8 @@ const UI = window.DFL;
 const factory = window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit;
 if (!React || !UI || !factory) throw new Error('Decky Loader frontend API unavailable');
 let api;
-try { api = factory.connect(2, 'Bazzite Companion Manager'); }
-catch (_) { api = factory.connect(1, 'Bazzite Companion Manager'); }
+try { api = factory.connect(2, 'Bazzite Companion'); }
+catch (_) { api = factory.connect(1, 'Bazzite Companion'); }
 const getMappings = api.callable('get_mappings');
 const saveMappings = api.callable('save_mappings');
 const getReference = api.callable('get_reference');
@@ -450,7 +450,7 @@ function MappingReferencePage() {
 }
 
 function PluginIcon() {
-  return h('img', { src: '__BCM_DECKY_ICON__', alt: '', width: 22, height: 22 });
+  return h('img', { src: '__COMPANION_DECKY_ICON__', alt: '', width: 22, height: 22 });
 }
 function PluginHome() {
   useEffect(() => {
@@ -462,7 +462,7 @@ function PluginHome() {
   }, []);
   return h(Focusable || 'div', { 'flow-children': 'column',
     style: { padding: '28px 24px 96px', color: '#f2f6fc' } },
-    h('h1', null, 'Bazzite Companion Manager'),
+    h('h1', null, 'Bazzite Companion'),
     txt('View saved shortcuts or open the mapping editor.'),
     button('Open Mapping Editor', () => { editorCache = null; UI.Navigation.Navigate(ROUTE); }, false, 'reopen-editor'),
     button('View Mappings', () => UI.Navigation.Navigate(REFERENCE_ROUTE), false, 'view-reference'),
@@ -479,7 +479,7 @@ function QuickPanel() {
     h(PanelSectionRow, null, button('Open Mapping Editor', () => launch(ROUTE))),
     h(PanelSectionRow, null, button('View Mappings', () => launch(REFERENCE_ROUTE))));
 }
-export default function defineBCMPlugin() {
+export default function defineCompanionPlugin() {
   if (!api.routerHook?.addRoute || !UI.Navigation?.Navigate)
     throw new Error('Decky full-screen route API is unavailable');
   // Register the more-specific picker route before the editor route.
@@ -487,7 +487,7 @@ export default function defineBCMPlugin() {
   api.routerHook.addRoute(ROUTE, EditorPage);
   api.routerHook.addRoute(HOME_ROUTE, PluginHome);
   api.routerHook.addRoute(REFERENCE_ROUTE, MappingReferencePage);
-  return { name: 'Bazzite Companion Manager',
+  return { name: 'Bazzite Companion',
     titleView: h('div', { style: { padding: 8, fontWeight: 'bold' } }, 'Controller shortcuts'),
     icon: h(PluginIcon), content: h(QuickPanel),
     onDismount() {

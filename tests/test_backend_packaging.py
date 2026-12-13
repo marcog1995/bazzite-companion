@@ -19,6 +19,55 @@ import release_manager
 
 
 class BackendPackagingTests(unittest.TestCase):
+    def test_partial_install_plans_share_only_real_dependencies(self):
+        planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
+        with patch.dict(planner['plan'].__globals__,{'command_available':lambda _: False}):
+            selected, scripts, packages = planner['plan'](['bcm-remote'])
+            self.assertEqual(selected,['bcm-remote','clipboard'])
+            self.assertIn('clipboard-ssh',scripts)
+            self.assertTrue({'wl-clipboard','xclip','ydotool'}.issubset(packages))
+            selected, scripts, packages = planner['plan'](['clipboard'])
+            self.assertEqual(selected,['clipboard'])
+            self.assertIn('clipboard-ssh',scripts)
+            self.assertIn('wl-clipboard',packages)
+            selected, scripts, packages = planner['plan'](['remote-input'])
+            self.assertEqual(selected,['bcm-remote','clipboard','remote-input'])
+            self.assertIn('remote-input',scripts)
+            self.assertIn('clipboard-ssh',scripts)
+            self.assertIn('wl-clipboard',packages)
+            self.assertIn('ydotool',packages)
+        self.assertEqual(planner['expand'](['display-manager']),['display-manager','system'])
+        self.assertEqual(planner['expand'](['decky']),['controller-runtime','decky'])
+
+    def test_remote_input_staged_package_enables_socket_for_next_boot(self):
+        installer=runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
+        setup=installer['setup_ydotool']
+        calls=[]
+        class NoSocketPath:
+            def __init__(self,value):self.value=value
+            def is_socket(self):return False
+            def exists(self):return False
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with patch.dict(setup.__globals__,{'Path':NoSocketPath,'SYSTEM_UNITS':directory,
+                                         'command_available':lambda _:False,
+                                         'sudo':lambda *args,**kwargs:calls.append(args)}):
+            setup()
+        self.assertIn(('systemctl','daemon-reload'),calls)
+        self.assertIn(('systemctl','enable','bcm-ydotoold.service'),calls)
+        self.assertNotIn(('systemctl','enable','--now','bcm-ydotoold.service'),calls)
+
+    def test_ydotool_setup_never_enables_a_replacement_unit(self):
+        installer = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
+        setup = installer['setup_ydotool']
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (directory/'bcm-ydotoold.service').write_text('[Service]\nExecStart=/usr/bin/false\n')
+        with (patch.dict(setup.__globals__,{'SYSTEM_UNITS':directory}),
+              patch.object(Path,'is_socket',return_value=False),
+              patch.object(subprocess,'run',return_value=subprocess.CompletedProcess([],1)),
+              patch.dict(setup.__globals__,{'sudo':lambda *args,**kwargs:self.fail('Unexpected privilege use')})):
+            with self.assertRaisesRegex(ValueError,'unverified Bazzite Companion input service'):
+                setup()
+
     def test_keyboard_service_reads_only_bounded_regular_user_configuration(self):
         source = SRC_DIR/'bcm-components/bcm-toolkit/root/keyboard_hotkeys.py'
         read_config = runpy.run_path(str(source))['user_config']
@@ -55,6 +104,58 @@ class BackendPackagingTests(unittest.TestCase):
             self.assertNotIn('documentation/private.env', package.namelist())
             self.assertNotIn('profiles/device.json', package.namelist())
             self.assertIn('profiles/controller-defaults.json', package.namelist())
+            executables = [name for name in package.namelist() if name.lower().endswith('.pyz')]
+            self.assertEqual(executables, [f'Bazzite-Companion-{current_version()}.pyz'])
+
+    def test_updater_requires_one_manager_pyz_at_zip_root(self):
+        from update_install import inspect_package
+
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        version = current_version()
+        pyz = build_pyz(version, directory)
+        payload = pyz.read_bytes()
+        archive = directory / 'release.zip'
+        member = f'Bazzite-Companion-{version}.pyz'
+        with ZipFile(archive, 'w') as package:
+            package.writestr(member, payload)
+            package.writestr('documentation/guide.md', 'Guide')
+        self.assertEqual(inspect_package(archive)['member'], member)
+        self.assertEqual(inspect_package(pyz)['kind'], 'pyz')
+
+        # Exercise the picker upload path, including legacy ZIP requests.
+        import io
+        import threading
+        from types import SimpleNamespace
+        from urllib.parse import urlparse
+        from unittest.mock import Mock
+        release_manager.extract_payload(pyz, directory / 'payload')
+        handler_class = runpy.run_path(str(directory / 'payload/manager.py'))['Handler']
+        with ZipFile(directory / 'unrelated.zip', 'w'):
+            pass
+        server = SimpleNamespace(update_dir=directory, update_lock=threading.Lock(), pending_update=None)
+        for query, source in [('', archive), ('&kind=pyz', pyz)]:
+            handler = SimpleNamespace(server=server, _json=Mock(), rfile=io.BytesIO(source.read_bytes()),
+                                      headers={'Content-Type':'application/zip','Content-Length':source.stat().st_size})
+            with patch('update_install.release.check_update_version', return_value=version), \
+                 patch('update_install.installed_components', return_value=[]):
+                handler_class._upload_release(handler, urlparse('/api/update/upload?scope=manager'+query))
+            status, result = handler._json.call_args.args
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result['kind'], source.suffix[1:])
+            self.assertEqual(Path(server.pending_update['path']).read_bytes(), source.read_bytes())
+
+        for entries in ([], [f'wrapper/{member}'], [member, 'extras/other.PYZ']):
+            with self.subTest(entries=entries):
+                with ZipFile(archive, 'w') as package:
+                    for entry in entries:
+                        package.writestr(entry, payload)
+                with self.assertRaisesRegex(ValueError, 'exactly one Manager .pyz at the top level'):
+                    inspect_package(archive)
+
+        with ZipFile(pyz, 'w'):
+            pass
+        with self.assertRaisesRegex(ValueError, 'Not a compatible Manager payload'):
+            inspect_package(pyz)
 
     def test_experimental_cleanup_keeps_stable_newer_and_unverified_files(self):
         projects = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -78,7 +179,7 @@ class BackendPackagingTests(unittest.TestCase):
     def test_bundled_remote_assets_are_required_and_checked(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         archive = build_pyz(current_version(), directory)
-        for asset, error in (('index.html','Missing BCM Remote'), ('app-update.js','Missing BCM Remote'),
+        for asset, error in (('index.html','Missing Remote'), ('app-update.js','Missing Remote'),
                              ('app.js','integrity mismatch'),
                              ('scanner.js','integrity mismatch'), ('vendor/jsQR-1.4.0.js','integrity mismatch')):
             with self.subTest(asset=asset), ZipFile(archive) as source:
@@ -106,6 +207,10 @@ class BackendPackagingTests(unittest.TestCase):
                 data = source.read(entry)
                 if entry in metadata:
                     data = data.replace(current_version().encode(), b'1.0.1')
+                if entry.endswith('/package.json'):
+                    data = data.replace(b'bazzite-companion-decky', b'bazzite-companion-manager-decky')
+                if entry.endswith('/plugin.json'):
+                    data = data.replace(b'"Bazzite Companion"', b'"Bazzite Companion Manager"')
                 if entry.startswith('BCM-Remote/'):
                     data = site[entry.removeprefix('BCM-Remote/')]
                 package.writestr(entry,data)
@@ -247,11 +352,14 @@ with patch.object(Path,'home',return_value=home):
     run = subprocess.run
     applied = []
     def run_update(argv, **kwargs):
-        if argv == ['systemctl','--user','is-active','--quiet',update_install.bcm_paths.REMOTE_DESKTOP_UNIT]:
+        if argv == ['systemctl','--user','is-active','--quiet',update_install.bcm_paths.REMOTE_STREAMING_UNIT,update_install.bcm_paths.LEGACY_STREAM_UNIT]:
             return subprocess.CompletedProcess(argv,0 if active else 3)
         name = Path(argv[1]).name
-        if name in ('install-components.py','decky_installer.py'):
+        if name in ('install-components.py','decky_installer.py','install.sh'):
             applied.append(name)
+            if name == 'install-components.py':
+                parts = set(argv[argv.index('--components')+1].split(','))
+                assert {'remote-input','remote-streaming','clipboard','bcm-remote'} <= parts
             if name == 'install-components.py' and fail:
                 # An independent backend write during maintenance must survive rollback.
                 access.revoke('2'*32)
@@ -261,7 +369,7 @@ with patch.object(Path,'home',return_value=home):
             return subprocess.CompletedProcess(argv,0)
         return run(argv,**kwargs)
 
-    parts = ['bcm-remote','decky','remote-desktop']
+    parts = ['bcm-remote','decky','remote-streaming']
     with (patch.object(update_install,'installed_components',return_value=parts),
           patch.object(install_selected,'snapshot_services',return_value=[]),
           patch.object(subprocess,'run',side_effect=run_update),
@@ -282,7 +390,8 @@ with patch.object(Path,'home',return_value=home):
                 assert update_install.apply_locked(package,'manager') == 0
             except subprocess.CalledProcessError:
                 assert fail
-            assert applied == (['install-components.py'] if fail else ['install-components.py','decky_installer.py'])
+            assert applied == (['install-components.py'] if fail else
+                ['install-components.py','install.sh','decky_installer.py'])
             assert install.called is not fail
             header = 'Bearer ' + '1'*32 + '.' + credentials['1'*32]
             assert access.authorize(header) == ('1'*32,['control'])
@@ -301,7 +410,7 @@ def verify_staged(launcher, title, *, on_completion):
     try:
         assert {file.name for file in staged.iterdir()} == {
             'release.pyz','release_manager.py','bcm_paths.py','update_install.py','install_selected.py',
-            'decky_installer.py','run-update.sh',
+            'decky_installer.py','components.py','run-update.sh',
         }
         subprocess.run([sys.executable,'-I','-B','-c',script,str(staged),str(staged/'release.pyz'),
                         str(Path(payload).parent/'home')],check=True)

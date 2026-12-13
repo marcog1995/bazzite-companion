@@ -40,11 +40,11 @@ export function playbackState(previous, next) {
   return 'stalled';
 }
 
-export class DesktopAudio {
+export class StreamingAudio {
   constructor(stage, signal) {
     this.signal = signal;
     this.stage = stage;
-    this.button = stage.querySelector('#desktop-audio');
+    this.button = stage.querySelector('#streaming-audio');
     this.enabled = true;
     this.player = document.createElement('audio');
     this.player.hidden = true;
@@ -84,7 +84,7 @@ export class DesktopAudio {
         // Keep one output and the browser's native Opus decoder. The upstream
         // player still owns the track and its lifetime.
         source.srcObject = null;
-        const sync = () => this.setTrack(this.source?.getAudioTracks()[0],frame.contentWindow?.bcmDesktopPeer,signal);
+        const sync = () => this.setTrack(this.source?.getAudioTracks()[0],frame.contentWindow?.bcmStreamingPeer,signal);
         this.source.addEventListener('addtrack',sync,{signal});
         this.source.addEventListener('removetrack',sync,{signal});
         observer.disconnect();
@@ -132,7 +132,7 @@ export class DesktopAudio {
   status(message, blocked = false) {
     this.blocked = blocked;
     this.button.textContent = blocked ? 'Resume Audio' : this.enabled ? 'Mute Audio' : 'Unmute Audio';
-    this.stage.querySelector('#desktop-audio-status').textContent = message;
+    this.stage.querySelector('#streaming-audio-status').textContent = message;
   }
 
   toggle() {

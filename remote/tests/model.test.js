@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
-import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
-import {clampView} from '../public/desktop-viewer.js';
+import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
+import {standardPad,mergePads,streamingSink,stickAxes,padDefaults} from '../public/gamepad.js';
+import {clampView, playbackState, connectionQuality, videoEnded} from '../public/streaming-viewer.js';
 import {referencePDF} from '../public/pdf.js';
 import '../public/display-layout.js';
 
 test('uses fractional scaled portrait geometry, negative coordinates and directional edge snapping', () => {
-  const {geometry,snap} = globalThis.BCMDisplayLayout;
+  const {geometry,snap} = globalThis.CompanionDisplayLayout;
   const portrait = geometry('DP-1',{mode:'2560x1440@60',orientation:'left',scale:1.5,position:'-960,0'});
   const landscape = geometry('DP-2',{mode:'1920x1080@60',scale:1,position:'0,0',primary:true});
   const third = geometry('DP-3',{mode:'1920x1080@60',position:'1920,-100'});
@@ -78,7 +79,7 @@ test('recognizes the same applied changes after reconnecting', () => {
 });
 
 test('keeps logical portrait centering across repeated moves and config reload', () => {
-  const {geometry,snap} = globalThis.BCMDisplayLayout;
+  const {geometry,snap} = globalThis.CompanionDisplayLayout;
   const display = {enabled:true,mode:'2560x1440@60',orientation:'right',scale:1.5,position:'-960,-314'};
   const wide = geometry('DP-2',{mode:'1920x1080@60',position:'0,0',primary:true});
   const third = geometry('DP-3',{mode:'3840x2160@60',scale:2,position:'1920,200'});
@@ -173,8 +174,8 @@ test('validates each shell before activation and only promotes when all app clie
   const events = {};
   const removed = [];
   const scope = 'https://app.example.org/remote/';
-  const name = 'bcm-remote:/remote/:__REMOTE_VERSION__-__BUILD_ID__';
-  let installed, update, claimed, fail;
+  const name = 'bcm-remote:/remote/:1.0.10-__BUILD_ID__';
+  let installed, update, claimed, fail, floor;
   let safe = false;
   const client = (id, url, accepting) => ({id, url, postMessage: (message, [port]) => {
     assert.equal(message,'bcm-update-ready');
@@ -182,16 +183,27 @@ test('validates each shell before activation and only promotes when all app clie
   }});
   const first = client('first',scope,() => true);
   const second = client('second',scope+'index.html?launch=1#settings',() => safe);
-  const viewer = client('viewer',scope+'bcm-desktop/stream.html',() => false);
+  const viewer = client('viewer',scope+'bcm-streaming/stream.html',() => false);
   const self = {registration:{scope}, clients:{claim:async () => {claimed = true;},
     matchAll:async () => [first,second,viewer]},
     addEventListener:(event,handler) => {events[event] = handler;}, skipWaiting:async () => {update = true;}};
-  const cache = {addAll:async requests => {
-    installed = requests;
-    if (fail) throw Error('Asset integrity mismatch');
-  }, match:async key => 'cached ' + key};
-  const caches = {open:async () => cache, keys:async () => ['other-site','bcm-remote:/remote/:old',name],
-    delete:async key => {removed.push(key);}};
+  const previous = 'bcm-remote:/remote/:1.0.8-1234567890abcdef';
+  const entries = new Map([
+    [previous,new Set(['index.html','scanner.js?b=1234567890abcdef','guide.txt',
+      'vendor/jsQR-1.4.0.js?b=1234567890abcdef'].map(file => scope+file))],
+  ]);
+  const caches = {open:async key => ({
+    addAll:async requests => {
+      installed = requests;
+      if (fail) throw Error('Asset integrity mismatch');
+      entries.set(key,new Set(requests.map(request => request.url)));
+    },
+    keys:async () => [...(entries.get(key) || [])].map(url => ({url})),
+    match:async url => key.startsWith('bcm-shell-version:') ? floor :
+      entries.get(key)?.has(url) ? {ok:true,url,cache:key} : undefined,
+    put:async (_url,result) => {if (key.startsWith('bcm-shell-version:')) floor=result;},
+  }), keys:async () => ['other-site','bcm-remote:/remote/:old',...entries.keys()],
+  delete:async key => {entries.delete(key); removed.push(key);}};
   const LocalRequest = class { constructor(url, options) {this.url = String(url); this.options = options;} };
   const Channel = class {
     constructor() {
@@ -201,8 +213,13 @@ test('validates each shell before activation and only promotes when all app clie
   };
   const source = readFileSync(new URL('../public/sw.js',import.meta.url),'utf8').replace(
     '/* build integrity */ {}', JSON.stringify({'index.html':'sha256-index','scanner.js':'sha256-scanner',
-      'guide.txt':'sha256-guide','vendor/jsQR-1.4.0.js':'sha256-qr'}));
-  Function('self','caches','Request','URL','MessageChannel',source)(self,caches,LocalRequest,URL,Channel);
+      'guide.txt':'sha256-guide','vendor/jsQR-1.4.0.js':'sha256-qr'})).replaceAll('__REMOTE_VERSION__','1.0.10');
+  const ResponseFixture = class {
+    constructor(body) { this.body=body; }
+    async text() { return this.body; }
+  };
+  Function('self','caches','Request','URL','MessageChannel','Response',source)(
+    self,caches,LocalRequest,URL,Channel,ResponseFixture);
   function wait(event, properties = {}) {
     let promise;
     events[event]({...properties,waitUntil:value => {promise = value;}});
@@ -232,14 +249,20 @@ test('validates each shell before activation and only promotes when all app clie
     events.fetch({request:{mode,method,url},respondWith:value => {reply = value;}});
     return reply;
   }
-  assert.equal(await response('navigate','GET',scope+'?launch=1#settings'),'cached '+scope+'index.html');
+  assert.equal((await response('navigate','GET',scope+'?launch=1#settings')).cache,name);
+  fail = true;
+  entries.get(name).delete(scope+'scanner.js?b=__BUILD_ID__');
+  assert.ok((await response('navigate','GET',scope)).body.includes('installed app files are unavailable'));
+  floor = new ResponseFixture('100.0.0');
+  await assert.rejects(() => wait('install'), {message:'An older Remote release cannot replace the installed version.'});
+  assert.equal((await response('cors','GET',scope+'scanner.js?b=1234567890abcdef')).cache,previous);
   assert.equal(response('cors','GET',scope+'scanner.js?b=old'),undefined);
   assert.equal(response('cors','GET',scope+'bcm/v1/status'),undefined);
   assert.equal(response('cors','POST',scope+'bcm/v1/clipboard'),undefined);
 });
 
 
-test('creates fresh BCM Remote storage for paired PCs and settings', async () => {
+test('creates fresh Remote storage for paired PCs and settings', async () => {
   const stores = [];
   const db = {createObjectStore(name, options) { stores.push([name, options]); }, close() {}};
   const openRequest = {result:db};
@@ -260,7 +283,7 @@ test('creates fresh BCM Remote storage for paired PCs and settings', async () =>
 
 test('keeps Quick Access ordering and hidden links independently from Favorites', () => {
   const favorites = [{id:'volume',label:''}];
-  assert.deepEqual(quickAccess(['audio','obsolete','audio','controllers']),['audio','controllers']);
+  assert.deepEqual(quickAccess(['audio','obsolete','system','controllers']),['actions','controllers']);
   assert.deepEqual(quickAccess([]),[]);
   assert.deepEqual(backupPreferences({quickAccess:[],favorites}),{quickAccess:[],favorites});
 });
@@ -295,4 +318,157 @@ test('bounds panning for portrait, super ultrawide and keyboard-covered viewport
   assert.equal(ultrawide.x,936);
   assert.ok(ultrawide.y <= 0);
   assert.deepEqual(clampView({x:0,y:0},1200,600,1900,900,0,600),{x:0,y:0});
+});
+
+test('checks playback progress and distinguishes black frames from a visible Game Mode picture', () => {
+  let sampled = 0;
+  let brightness = 0;
+  const ctx = {drawImage:() => sampled++, getImageData:() => ({data:[brightness,0,0,255]})};
+  const video = {readyState:2,videoWidth:1280,currentTime:0,
+    ownerDocument:{createElement:() => ({getContext:() => ctx})}};
+  const probe = {};
+  assert.equal(playbackState(video,probe,true),'waiting');
+  video.currentTime++;
+  assert.equal(playbackState(video,probe,true),'dark');
+  brightness = 180;
+  assert.equal(playbackState(video,probe,true),'waiting');
+  video.currentTime++;
+  assert.equal(playbackState(video,probe,true),'playing');
+  video.currentTime++;
+  assert.equal(playbackState(video,probe,true),'playing');
+  assert.equal(playbackState(video,{},false),'playing');
+  assert.equal(sampled,2);
+  video.paused = true;
+  assert.equal(playbackState(video,probe,false),'waiting');
+});
+
+test('navigation additions become choices without rewriting pins or bypassing eligibility', () => {
+  const saved = ['desktop','controllers','streaming','clipboard','steam','audio'];
+  const selected = quickAccess(saved);
+  assert.deepEqual(selected,['streaming','controllers','clipboard','actions']);
+  const initial = quickAccess();
+  destinations.example = {name:'Example'};
+  try {
+    assert.ok(quickChoices(id=>id!=='streaming').includes('example'));
+    assert.ok(!quickChoices(id=>id!=='streaming').includes('streaming'));
+    assert.ok(quickChoices(()=>true).includes('remote-input'));
+    assert.ok(quickChoices(()=>true).includes('guide'));
+    assert.deepEqual(quickAccess(),initial);
+    assert.deepEqual(quickAccess(saved),selected);
+    assert.deepEqual(quickAccess([]),[]);
+  } finally { delete destinations.example; }
+  assert.deepEqual(quickAccess(['example','controllers']),['controllers']);
+});
+
+test('standard gamepad positions, analog ownership, Moonlight flags and teardown', () => {
+  const buttons = Array.from({length:17},()=>({pressed:false,value:0}));
+  const physical = {mapping:'standard',connected:true,buttons,axes:[1,-1,.5,-.5]};
+  assert.equal(standardPad({...physical,mapping:''}),null);
+  assert.equal(standardPad({...physical,connected:false}),null);
+  const events=[];
+  const input={connected:true,controlStream:{},sendControllerAdd:i=>events.push(['add',i]),
+    sendController:(i,state)=>events.push(state),sendControllerRemove:i=>events.push(['remove',i])};
+  const send=streamingSink({contentWindow:{app:{stream:{getInput:()=>input}}}});
+  for (const [index,key] of ['a','b','x','y','lb','rb',null,null,'back','play','lsClk','rsClk','up','down','left','right','special'].entries()) {
+    if (!key) continue;
+    buttons[index].pressed=true;
+    send(standardPad(physical),0);
+    const flags=events.at(-1).buttonFlags;
+    assert.deepEqual(Object.keys(flags).filter(k=>flags[k]),[key]);
+    buttons[index].pressed=false;
+  }
+  buttons[0].pressed=true; buttons[6].value=.5; buttons[7].value=1;
+  const pad=standardPad(physical);
+  const touch={buttons:3,axes:[0,0,0,0],sticks:new Set([1]),triggers:[10,255]};
+  const mixed=mergePads(pad,touch);
+  assert.equal(mixed.buttons,3);
+  assert.deepEqual(mixed.axes,[32767,-32767,0,0]);
+  assert.deepEqual(mixed.triggers,[128,255]);
+  touch.buttons=0;
+  assert.equal(mergePads(pad,touch).buttons,1);
+  send(mixed,0);
+  assert.equal(events.at(-1).leftStickY,-1);
+  assert.equal(events.at(-1).rightTrigger,1);
+  send(null,0);
+  assert.deepEqual(events[0],['add',0]);
+  assert.equal(events.filter(x=>x[0]==='add').length,1);
+  assert.equal(events.at(-2).buttonFlags.a,false);
+  assert.deepEqual(events.at(-1),['remove',0]);
+});
+
+test('touch sticks start at neutral and preserve signed circular travel after resizing',()=>{
+  for (const radius of [34,68,125]) {
+    assert.deepEqual(stickAxes(0,0,radius),[0,0]);
+    assert.deepEqual(stickAxes(0,1,radius),[0,0]);
+    const samples=[.1,.25,.5,.75,1].map(f=>stickAxes(radius*f,0,radius)[0]);
+    assert.ok(samples[0]>0 && samples[0]<.05);
+    assert.ok(samples.every((v,i)=>!i || v>samples[i-1]));
+    assert.ok(Math.abs(samples[4]-1)<1e-8);
+    const [x,y]=stickAxes(-radius,radius,radius);
+    assert.ok(x<0 && y===-x && Math.abs(Math.hypot(x,y)-1)<1e-8);
+    assert.ok(stickAxes(0,-radius,radius)[1]<-.999);
+  }
+});
+
+test('landscape pad keeps both sticks outside the directional and face controls',()=>{
+  for (const [w,h] of [[568,267],[834,335],[1180,765],[1366,960]]) {
+    const b=padDefaults(w,h,true);
+    assert.ok(b[17].x+b[17].w/2 < b[12].x-b[12].w/2);
+    assert.ok(b[18].x-b[18].w/2 > b[1].x+b[1].w/2);
+    assert.ok(b[8].x<b[16].x && b[16].x<b[9].x);
+  }
+});
+
+test('quality uses packet deltas and sustained conditions rather than frame rate', () => {
+  const state={};
+  let row={id:'video',timestamp:0,packetsReceived:0,packetsLost:0};
+  const next=(lost,rtt=.03)=>{
+    const prior=row;
+    row={...prior,timestamp:prior.timestamp+2500,packetsReceived:prior.packetsReceived+100,
+      packetsLost:prior.packetsLost+lost,framesPerSecond:0};
+    return connectionQuality(state,prior,row,rtt);
+  };
+  assert.deepEqual([next(10),next(0),next(10),next(8),next(0),next(0),next(0)],
+    [false,false,false,true,true,true,false]);
+  assert.equal(next(0,.41),false);
+  assert.equal(next(0,.41),true);
+});
+
+test('video loss tolerates recovery and a static connected picture', () => {
+  const state={}, video={ended:false}, peer={connectionState:'disconnected'};
+  const ended=now=>videoEnded(state,peer,video,now);
+  assert.equal(ended(0),false);
+  assert.equal(ended(19000),false);
+  peer.connectionState='connected';
+  assert.equal(ended(60000),false);
+  peer.connectionState='failed';
+  assert.equal(ended(61000),false);
+  assert.equal(ended(82000),true);
+  peer.connectionState='connected';
+  assert.equal(ended(83000),false);
+  video.srcObject={getVideoTracks:()=>[{readyState:'ended'}]};
+  assert.equal(ended(84000),false);
+  assert.equal(ended(89000),true);
+});
+
+test('calibration preserves the full range and keeps touch tuning local', () => {
+  const nearEdge=stickAxes(99,0,100)[0];
+  assert.ok(nearEdge>.99 && nearEdge<1);
+  for (const sensitivity of [50,100,175]) {
+    const samples=Array.from({length:101},(_,x)=>stickAxes(x,0,100,{sensitivity,dead:0})[0]);
+    assert.ok(samples.every((v,i)=>!i || v>samples[i-1]));
+    assert.equal(samples[100],1);
+  }
+  const direct={curve:'linear',dead:10,sensitivity:100};
+  assert.deepEqual(stickAxes(10,0,100,direct),[0,0]);
+  assert.ok(Math.abs(stickAxes(55,0,100,direct)[0]-.5)<1e-8);
+  for (const sensitivity of [50,100,175]) {
+    const settings={...direct,sensitivity};
+    const values=[11,20,50,80,99,100].map(x=>stickAxes(x,0,100,settings)[0]);
+    assert.ok(values.every((v,i)=>v>(values[i-1]||0)));
+    assert.equal(values.at(-1),1);
+    assert.ok(stickAxes(55,0,100,{...settings,curve:'progressive'})[0]<stickAxes(55,0,100,settings)[0]);
+  }
+  assert.deepEqual(quickAccess(['category:audio','virtual-pad','category:audio']),['category:audio','virtual-pad']);
+  assert.ok(!quickAccess().includes('virtual-pad'));
 });

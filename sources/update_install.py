@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 
 import bcm_paths
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, PACKAGE_REQUIREMENTS, SCRIPTS, required_modules
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,7 @@ from install_selected import component_transaction
 HOME=Path.home()
 CONF=bcm_paths.config_dir(HOME)
 APP=bcm_paths.data_dir(HOME)
-ALLOWED={'ssh','clipboard','audio','displays','session','steam','power','system','bcm-remote','remote-desktop','keyboard','display-manager','decky','controller-runtime'}
+ALLOWED={*COMPONENTS, CONTROLLER_RUNTIME}
 
 
 def installed_components():
@@ -31,13 +32,13 @@ def installed_components():
         data=json.loads(manifest.read_text(encoding='utf-8')) if manifest.is_file() else {}
     except (OSError,ValueError,TypeError):data={}
     recorded=data.get('components',[]) if isinstance(data,dict) else []
-    selection={c for c in recorded if isinstance(c,str) and c in ALLOWED} if isinstance(recorded,list) else set()
+    selection={component_id(c) for c in recorded if isinstance(c,str) and component_id(c) in ALLOWED} if isinstance(recorded,list) else set()
     # An installation manifest can become stale when a user removes optional
     # modules manually. Never reactivate LAN, Decky or hotkey readers solely
     # because their old manifest entries remain.
     observed_optional = {
         'bcm-remote': (APP/'remote-app/index.html').is_file(),
-        'remote-desktop': (CONF/'remote-desktop/settings.json').is_file(),
+        'remote-streaming': any((bcm_paths.streaming_dir(APP)).glob('*/web-server')),
         'keyboard': any((Path('/etc/systemd/system')/unit).is_file()
                         for unit in release.KEYBOARD_UNITS),
         'decky': False,
@@ -45,27 +46,28 @@ def installed_components():
         'display-manager': (CONF/'display-manager-installed.json').is_file(),
     }
     selection={c for c in selection if c not in observed_optional or observed_optional[c]}
-    scripts={
-        'clipboard':'clipboard-ssh','audio':'audio-control','displays':'display-profiles',
-        'session':'session-switch','steam':'steam-ssh','power':'power-ssh',
-        'system':'system-control',
-    }
-    for c,name in scripts.items():
-        if (APP/'bin'/name).is_file():selection.add(c)
+    for component, names in SCRIPTS.items():
+        if component == CONTROLLER_RUNTIME:
+            continue
+        command = APP/'bin'/names[0]
+        if command.is_file() and not command.is_symlink():
+            selection.add(component)
+        else:
+            selection.discard(component)
     if observed_optional['bcm-remote'] or release.lan_web_installed(HOME):selection.add('bcm-remote')
-    if observed_optional['remote-desktop']:selection.add('remote-desktop')
+    if observed_optional['remote-streaming']:selection.add('remote-streaming')
     if observed_optional['keyboard']:selection.add('keyboard')
     controller=(APP/'bin/steam_hid.py').is_file() and (APP/'bin/bcm-controller-gamepads.py').is_file()
     controller|=(HOME/'.config/systemd/user/bcm-controller-steam.service').is_file()
     if controller:selection.add('controller-runtime')
     if release.managed_ssh_installed():selection.add('ssh')
     else:selection.discard('ssh')
-    decky=HOME/'homebrew/plugins/BazziteCompanionManager'
+    decky=HOME/'homebrew/plugins'/bcm_paths.DECKY_FOLDER
     identity=decky/'plugin.json'
     try:
         if (not decky.is_symlink() and not identity.is_symlink() and
             (metadata:=json.loads(identity.read_text(encoding='utf-8'))) and
-            isinstance(metadata,dict) and metadata.get('name')==bcm_paths.NAME):
+            isinstance(metadata,dict) and metadata.get('name') in bcm_paths.DECKY_NAMES):
             selection.add('decky')
             selection.add('controller-runtime')
     except (OSError,ValueError,TypeError):pass
@@ -74,15 +76,11 @@ def installed_components():
 
 def inspect_package(path):
     """Accept either a complete release ZIP or a verified Manager PYZ."""
-    path=Path(path)
-    try:
-        return {**release.inspect_archive(path),'kind':'zip'}
-    except ValueError as zip_err:
-        try:
-            meta=release.inspect_pyz(path)
-            return {**meta,'kind':'pyz','member':path.name,'size':path.stat().st_size}
-        except (ValueError,OSError):
-            raise zip_err
+    path = Path(path)
+    if path.suffix.casefold() == '.pyz':
+        meta = release.inspect_pyz(path)
+        return {**meta, 'kind': 'pyz', 'member': path.name, 'size': path.stat().st_size}
+    return {**release.inspect_archive(path), 'kind': 'zip'}
 
 
 def preview(path,mode):
@@ -92,7 +90,7 @@ def preview(path,mode):
     parts=installed_components()
     return {'version':info['version'],'currentVersion':current,'scope':'manager',
             'fullUpdate':True,'components':parts,'kind':info.get('kind','zip'),'sha256':info['sha256'],
-            'description':'Complete Manager update: update the permanent KDE app, BCM Remote and the installed components.'}
+            'description':'Complete Manager update: update the permanent KDE app, Remote and the installed components.'}
 
 
 def apply(package,mode):
@@ -105,13 +103,13 @@ def apply_locked(package,mode):
     plan=preview(package,mode)
     if 'bcm-remote' in plan['components']:
         try:
-            active = subprocess.run(['systemctl','--user','is-active','--quiet',bcm_paths.REMOTE_DESKTOP_UNIT],
+            active = subprocess.run(['systemctl','--user','is-active','--quiet',bcm_paths.REMOTE_STREAMING_UNIT,bcm_paths.LEGACY_STREAM_UNIT],
                                     capture_output=True, timeout=5)
         except subprocess.TimeoutExpired as exc:
-            raise ValueError('Could not check the Remote Desktop Streaming service. Retry the Manager update.') from exc
+            raise ValueError('Could not check the Remote Streaming service. Retry the Manager update.') from exc
         if active.returncode == 0:
-            raise ValueError('Remote Desktop Streaming is active. Stop streaming before updating the Manager.')
-    print('Bazzite Companion Manager update',flush=True)
+            raise ValueError('Remote Streaming is active. Stop streaming before updating the Manager.')
+    print('Manager update',flush=True)
     print('Current version:',plan['currentVersion'],'New version:',plan['version'])
     print('Mode:',plan['description'])
     print('Previously installed modules:',', '.join(plan['components']) or '(none)')
@@ -129,7 +127,9 @@ def apply_locked(package,mode):
             raise ValueError('Selected release changed during the update. Select it again.')
         source=directory/'source'
         release.extract_payload(candidate,source)
-        parts=set(plan['components'])
+        parts=required_modules(plan['components'])
+        if 'bcm-remote' in parts:
+            parts.update(PACKAGE_REQUIREMENTS['bcm-remote'])
         with zipfile.ZipFile(candidate) as archive:
             _,icon_path=release.icon_identity(archive.read('assets/bcm-icon.png'))
         launcher_paths=(release.APP_FILE,release.DESKTOP_FILE,icon_path)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview and remove only resources managed by Bazzite Companion Manager."""
+"""Preview and remove only resources managed by Manager."""
 from __future__ import annotations
 import argparse
 import json
@@ -42,7 +42,7 @@ def managed_bundles(home):
     managed = []
     for path in app.glob('*.pyz'):
         if (path.is_symlink() or not path.is_file() or not re.fullmatch(
-                r'Bazzite-Companion-Manager(?:-\d+\.\d+\.\d+)?\.pyz',path.name,re.I)):
+                r'Bazzite-Companion(?:-Manager)?(?:-\d+\.\d+\.\d+)?\.pyz',path.name,re.I)):
             continue
         try:
             with zipfile.ZipFile(path) as archive:
@@ -113,7 +113,7 @@ def unit_link(path, unit):
 
 
 def files_for_user(home: Path, *, uninstall: bool = False, preserve: bool = False) -> list[Path]:
-    # BCM Remote's installed assets, pairing records, and imported TLS copies
+    # Remote's installed assets, pairing records, and imported TLS copies
     # are kept under the same owned roots. The original certificate remains
     # at its provider's path outside the installation.
     paths = [bcm_paths.config_dir(home),
@@ -122,7 +122,7 @@ def files_for_user(home: Path, *, uninstall: bool = False, preserve: bool = Fals
     if preserve:
         data = bcm_paths.data_dir(home)
         markers = [paths[0]/name for name in ('components.json','version','display-manager-installed.json')]
-        paths = [paths[2],*markers,*(data/name for name in ('backend','bin','remote-app','remote-desktop'))]
+        paths = [paths[2],*markers,*(data/name for name in ('backend','bin','remote-app')),bcm_paths.streaming_dir(data)]
     units = home/'.config/systemd/user'
     for unit in USER_UNITS:
         file = units/unit
@@ -254,7 +254,7 @@ def remove_shell_path(home: Path) -> None:
 
 
 def preview(mode: str, home: Path, username: str, dependencies=None) -> str:
-    import remote_desktop
+    import remote_streaming
     uninstall = mode in ('uninstall','complete')
     preserve = mode == 'uninstall'
     files = files_for_user(home,uninstall=uninstall,preserve=preserve)
@@ -262,13 +262,13 @@ def preview(mode: str, home: Path, username: str, dependencies=None) -> str:
     if uninstall:
         admin += system_launchers(home)
     title = {'complete':'COMPLETE CLEANUP','uninstall':'UNINSTALL MANAGER','reset':'COMPONENT RESET'}[mode]
-    lines = [f'Bazzite Companion Manager — {title} preview',
+    lines = [f'Manager — {title} preview',
              'Managed user services: '+', '.join(USER_UNITS),
              'Managed system services: '+', '.join(SYSTEM_UNITS),
              ('Saved settings, paired devices, certificates and copied custom actions will be retained.'
               if preserve else 'Saved profiles, device authorizations, private certificate keys, and copied custom actions will be permanently removed.'),
              'Paths scheduled for removal:']
-    lines += ['  '+str(path) for path in [*files,*admin,*remote_desktop.capture_permission_files(home)]]
+    lines += ['  '+str(path) for path in [*files,*admin,*remote_streaming.capture_permission_files(home)]]
     try:
         if wake_on_controller.cleanup_pending(wake_on_controller.Host(), home, os.getuid()):
             lines.append('Restore previous Wake-on-Controller settings and remove Manager USB wake rules.')
@@ -296,8 +296,8 @@ def preview(mode: str, home: Path, username: str, dependencies=None) -> str:
     else:
         lines.append('Existing system packages and SSH service and firewall settings will be kept.')
     if mode == 'complete':
-        lines.append('Stop Remote Desktop and restore its temporary display and audio state if present.')
-        lines.append('Remove the saved BCM Serve route and restore positively identified provider DNS changes.')
+        lines.append('Stop Remote Streaming and restore its temporary display and audio state if present.')
+        lines.append('Remove the saved Remote Serve route and restore positively identified provider DNS changes.')
         lines.append('Provider DNS records and external certificates without confirmed Manager ownership are preserved.')
         lines.append('A new certificate after cleanup is subject to Let’s Encrypt rate limits.')
     if uninstall and host_dependencies.ledger_path(home).exists():
@@ -332,8 +332,8 @@ def remaining_remote_listeners(connections):
 
 def remaining_managed_units():
     pending = []
-    import remote_desktop
-    if remote_desktop.service_status()['canStop']:
+    import remote_streaming
+    if remote_streaming.service_status()['canStop']:
         pending.append('Manager streaming units are still running.')
     for unit in (*USER_UNITS,*SYSTEM_UNITS):
         scope = ('--user',) if unit in USER_UNITS else ()
@@ -387,14 +387,17 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
         if not uninstall:
             print(failed[-1],file=sys.stderr)
             return 1
+    blocked_units = set()
     for unit in USER_UNITS:
         units = home/'.config/systemd/user'
         unit_file = units/unit
         if unit_file in user_paths and unit_file.is_file() and not unit_file.is_symlink():
             if not attempt('Disable '+unit,lambda: execute('systemctl','--user','disable','--now',unit)):
+                blocked_units.add(unit)
                 retained.update((unit_file,units/'default.target.wants'/unit,units/(unit+'.d')/'zzzz-bcm.conf'))
                 retained.add(data/'backend' if unit == bcm_paths.REMOTE_UNIT else data/'bin')
-    blocked_units = set()
+    if bcm_paths.REMOTE_UNIT in blocked_units:
+        retained.update((config,data/'remote-app',data/'bin'))
     if authorized:
         for unit in SYSTEM_UNITS:
             if Path('/etc/systemd/system',unit) in admin_paths and not attempt(
@@ -417,34 +420,44 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
         try:
             remote_connections = saved_remote_connections(config)
         except (OSError,ValueError,TypeError):
-            failed.append('The saved BCM Remote listeners could not be verified.')
-    serve_ok = True
-    if not config.is_symlink() and (config/'remote-settings.json').is_file():
-        serve_ok = attempt('Remove the BCM Tailscale Serve route',remove_serve)
+            failed.append('The saved Remote listeners could not be verified.')
+    serve_ok = bcm_paths.REMOTE_UNIT not in blocked_units
+    if serve_ok and not config.is_symlink() and (config/'remote-settings.json').is_file():
+        serve_ok = attempt('Remove the Remote Tailscale Serve route',remove_serve)
         if not serve_ok:
             retained.add(config/'remote-settings.json')
 
     def remove_streaming():
-        import remote_desktop
-        remote_desktop.stop_and_restore()
+        import remote_streaming
+        remote_streaming.stop_and_restore()
 
     layout_journal = config/'remote-stream-layout.json'
     streaming_ok = True
-    import remote_desktop
-    if (remote_desktop.service_status()['canStop']
-            or not config.is_symlink() and ((config/'remote-desktop').is_dir() or layout_journal.exists())
-            or not data.is_symlink() and (data/'remote-desktop').is_dir()):
-        streaming_ok = attempt('Stop Remote Desktop and restore its display layout',remove_streaming)
+    import remote_streaming
+    if (remote_streaming.service_status()['canStop']
+            or not config.is_symlink() and ((bcm_paths.streaming_dir(config)).is_dir() or layout_journal.exists())
+            or not data.is_symlink() and (bcm_paths.streaming_dir(data)).is_dir()):
+        streaming_ok = attempt('Stop Remote Streaming and restore its display layout',remove_streaming)
         if not streaming_ok:
-            retained.update((layout_journal,config/'remote-desktop',data/'remote-desktop'))
+            retained.update((layout_journal,bcm_paths.streaming_dir(config),bcm_paths.streaming_dir(data)))
     if streaming_ok:
-        import remote_desktop
-        attempt('Remove Sunshine capture permissions',lambda: remote_desktop.remove_capture_permissions(home))
+        import remote_streaming
+        attempt('Remove Sunshine capture permissions',lambda: remote_streaming.remove_capture_permissions(home))
     if failed and not uninstall:
         print('Removal stopped before deleting files: '+', '.join(failed),file=sys.stderr)
         return 1
 
-    if mode == 'complete':
+    if not preserve and bcm_paths.REMOTE_UNIT not in blocked_units and (config/'file-transfers').is_dir():
+        import file_transfer
+
+        def discard_transfers():
+            with file_transfer.maintenance_gate(exclusive=True):
+                file_transfer.Transfers(config).cleanup(discard=True)
+
+        if not attempt('Remove Remote file transfer staging', discard_transfers):
+            retained.add(config/'file-transfers')
+
+    if mode == 'complete' and bcm_paths.REMOTE_UNIT not in blocked_units:
         import remote_acme
         pending_dns = remote_acme.cleanup_lan_dns(config)
         if pending_dns:
@@ -458,8 +471,12 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
             keep_packages.add('bluez')
         if not serve_ok:
             keep_packages.add('tailscale')
-        ledger_ok = attempt('Remove optional dependencies and external services',lambda:
-            host_dependencies.remove(home,dependencies,keep_packages=keep_packages))
+        if blocked_units or not authorized or not streaming_ok:
+            ledger_ok = False
+            print('Dependency removal deferred until the owned Bazzite Companion services can be stopped.')
+        else:
+            ledger_ok = attempt('Remove optional dependencies and external services',lambda:
+                host_dependencies.remove(home,dependencies,keep_packages=keep_packages))
     attempt('Remove the Manager PATH entry',lambda: remove_shell_path(home))
     attempt('Remove the Manager Decky plugin',lambda: decky_installer.remove_plugin(home))
     for path in user_paths:
@@ -519,7 +536,7 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
 
 
 def main() -> int:
-    parser=argparse.ArgumentParser(description='Preview, reset or uninstall Bazzite Companion Manager')
+    parser=argparse.ArgumentParser(description='Preview, reset or uninstall Manager')
     group=parser.add_mutually_exclusive_group()
     group.add_argument('--preview',action='store_true')
     group.add_argument('--reset',action='store_true')

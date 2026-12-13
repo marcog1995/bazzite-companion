@@ -26,6 +26,18 @@ if [[ ! -f "$CORE" || ! -x "$HOME/.local/share/bazzite-companion-manager/bin/bcm
   exit 1
 fi
 
+python3 -I - "$SRC" "$SERVICE_DIR" <<'PYCODE'
+import pathlib, sys
+source, directory = map(pathlib.Path,sys.argv[1:])
+# Support both the package tree and the installed copy of this installer.
+root = source.parent/'backend' if source.name == 'controllers' else source.parent.parent
+sys.path.insert(0,str(root))
+import bcm_paths
+for unit in (bcm_paths.STEAM_UNIT, bcm_paths.GAMEPAD_UNIT):
+    target = directory/unit
+    if (target.exists() or target.is_symlink()) and not bcm_paths.owns_unit(target):
+        raise SystemExit('Refusing to replace an unverified controller service.')
+PYCODE
 python3 "$SRC/src/steam_hid.py" --self-test
 python3 "$SRC/src/bcm-controller-gamepads.py" --self-test
 mkdir -p "$CONF" "$APP" "$SERVICE_DIR" "$BIN"

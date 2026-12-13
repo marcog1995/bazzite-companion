@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 
 import bcm_paths
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, REQUIRES, SCRIPTS as SHARED_SCRIPTS
 import release_manager
 import pwd
 import shutil
@@ -29,19 +30,11 @@ BIN=SHARE/'bin'
 CONF=bcm_paths.config_dir(HOME)
 USER_UNITS=HOME/'.config/systemd/user'
 SYS_UNITS=Path('/etc/systemd/system')
-APP_PLUGIN=HOME/'homebrew/plugins/BazziteCompanionManager'
-FEATURES=('ssh','clipboard','audio','displays','session','steam','power','system',
-          'bcm-remote','remote-desktop','keyboard','display-manager','decky','controllers')
+APP_PLUGIN=HOME/'homebrew/plugins'/bcm_paths.DECKY_FOLDER
+FEATURES=(*COMPONENTS,'controllers')
 SCRIPTS={
-  'clipboard':('clipboard-ssh','clipboard_bridge.py'),
-  'audio':('audio-control',),
-  'displays':('display-ssh','display-profiles','display_profiles.py','display_audio.py'),
-  'session':('session-switch',),
-  'steam':('steam-ssh','steam-actions.py'),
-  'power':('power-ssh',),
-  'system':('system-control',),
-  'controllers':('steam_hid.py','bcm-controller-gamepads.py',
-                 'controller-shortcuts-config','controller_configurator.py'),
+  **{component:names for component,names in SHARED_SCRIPTS.items() if component != CONTROLLER_RUNTIME},
+  'controllers':('steam_hid.py','bcm-controller-gamepads.py',*SHARED_SCRIPTS[CONTROLLER_RUNTIME]),
 }
 USER_SERVICES={
   'controllers':(bcm_paths.STEAM_UNIT,bcm_paths.GAMEPAD_UNIT),
@@ -49,12 +42,14 @@ USER_SERVICES={
 }
 SYSTEM_SERVICES={
   'keyboard':KEYBOARD_UNITS,
-  'clipboard':(bcm_paths.YDOTOOL_UNIT,),
+  'clipboard':(),
+  'remote-input':(),
 }
 # Decky needs a controller reader to edit the mappings. Other features are
 # deliberately independent: removing Audio must not uninstall a controller or
 # delete the shortcut that used Audio. That shortcut becomes dormant instead.
-REQUIRES={'decky': {'controllers'}, 'remote-desktop': {'bcm-remote'}}
+REMOVAL_REQUIRES={component:{'controllers' if name == CONTROLLER_RUNTIME else name for name in dependencies}
+                  for component,dependencies in REQUIRES.items()}
 
 
 def digest(path):return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -85,16 +80,11 @@ def managed_reader(path):
     return marker in prefix
 
 
-def unit_identity(path):
-    if path.is_symlink() or not path.is_file():return False
-    try:body=path.read_text(encoding='utf-8',errors='replace')
-    except OSError:return False
-    return ('BCM Controller Shortcuts' in body or 'BCM Toolkit' in body
-            or 'Bazzite Companion Manager - BCM Remote' in body)
+unit_identity = bcm_paths.owns_unit
 
 
 def installed():
-    data=manifest();manifest_parts=set(data.get('components',[]))
+    data=manifest();manifest_parts=set(map(component_id,data.get('components',[])))
     exists=lambda path: path.is_file() and not path.is_symlink()
     found=set()
     for feature,names in SCRIPTS.items():
@@ -111,7 +101,8 @@ def installed():
     if owned_decky():found.add('decky')
     import remote_access
     if remote_access.addon_installed():found.add('bcm-remote')
-    if (CONF/'remote-desktop/settings.json').is_file():found.add('remote-desktop')
+    import remote_streaming
+    if remote_streaming.installed():found.add('remote-streaming')
     if wake_on_controller.cleanup_pending(wake_on_controller.Host(), HOME, os.getuid()):
         found.add('controllers')
     return found
@@ -133,7 +124,7 @@ def removal_plan(selection):
         raise ValueError('Components not installed: '+', '.join(sorted(absent)))
     remains=current-selection
     blocked=[(dep,required) for dep in sorted(remains)
-             for required in sorted(REQUIRES.get(dep,set()) & selection)]
+             for required in sorted(REMOVAL_REQUIRES.get(dep,set()) & selection)]
     if blocked:
         raise ValueError('Cannot remove '+', '.join(f'{needed} (required by {dependent})' for dependent,needed in blocked)+
                          '. Select the dependent components for removal too.')
@@ -152,7 +143,10 @@ def removal_plan(selection):
     # Manager shared backend/dispatcher, other module files, user aliases,
     # stored controller profiles, custom actions and KDE launcher are preserved.
     user_services=tuple(u for c in selection for u in USER_SERVICES.get(c,()))
-    sys_services=tuple(u for c in selection for u in SYSTEM_SERVICES.get(c,()))
+    sys_services=tuple(dict.fromkeys(
+        [u for c in selection for u in SYSTEM_SERVICES.get(c,())] +
+        ([bcm_paths.YDOTOOL_UNIT] if selection.intersection({'clipboard','remote-input'}) and
+         not remains.intersection({'clipboard','remote-input'}) else [])))
     user_paths=[USER_UNITS/u for u in user_services if (USER_UNITS/u).exists() or (USER_UNITS/u).is_symlink()]
     admin_paths=[SYS_UNITS/u for u in sys_services if (SYS_UNITS/u).exists() or (SYS_UNITS/u).is_symlink()]
     for path in (*user_paths,*admin_paths):
@@ -181,18 +175,15 @@ def removal_plan(selection):
     if 'bcm-remote' in selection:
         import remote_access
         if not remote_access.addon_installed():
-            raise ValueError('Unverified BCM Remote installation directory')
-        remote_paths = (remote_access.app_directory(), remote_access.SETTINGS, remote_access.DEVICES,
-                        remote_access.INVITE, remote_access.ROOT/'remote-acme',remote_access.ROOT/'remote-tailscale',
-                        remote_access.ROOT/'remote-tls/imported',
-                        remote_access.ROOT/'remote-receipts.json',remote_access.ROOT/'remote-last-backup.json')
+            raise ValueError('Unverified Remote installation directory')
+        # Selective removal stops serving the app and keeps pairing, listener
+        # configuration, certificates and transfer data for reinstallation.
+        remote_paths = (remote_access.app_directory(),)
         for path in remote_paths:
             if path.is_symlink() or path.parent.is_symlink():
                 raise ValueError('Symbolic link not accepted: '+str(path))
             if path.exists():
                 user_paths.append(path)
-    if 'remote-desktop' in selection:
-        user_paths.extend(path for path in (CONF/'remote-desktop', SHARE/'remote-desktop') if path.exists())
     user=pwd.getpwuid(os.getuid()).pw_name
     sudoers_paths=[]
     for c,suffix in (('power','power'),('display-manager','display-manager')):
@@ -275,6 +266,14 @@ def remove_shell_integration():
 
 
 def remove(plan):
+    from contextlib import nullcontext
+    from file_transfer import maintenance_gate
+
+    with maintenance_gate(exclusive=True) if 'bcm-remote' in plan['selected'] else nullcontext():
+        return remove_locked(plan)
+
+
+def remove_locked(plan):
     # Recompute plan immediately before any change; do not trust an old preview.
     plan=removal_plan(set(plan['selected']))
     if os.geteuid()==0:raise ValueError('Run as the desktop user, not root')
@@ -296,8 +295,10 @@ def remove(plan):
             raise ValueError(f'Wake-on-Controller cleanup failed. Removal stopped before deleting components: {exc}') from exc
     if 'bcm-remote' in plan['selected']:
         import remote_access
+        import remote_streaming
         import remote_tailscale
         import wake_on_lan
+        remote_streaming.stop_and_restore()
         wake_on_lan.cleanup(HOME)
         remote_tailscale.remove(remote_access.connection('tailscale'),interactive=True)
     for unit in plan['user_services']:
@@ -313,9 +314,9 @@ def remove(plan):
     for path in owned_rules:
         if not execute('sudo','rm','-f','--',str(path)):
             raise ValueError('Unable to remove '+str(path))
-    if 'remote-desktop' in plan['selected']:
-        import remote_desktop
-        remote_desktop.remove()
+    if 'remote-streaming' in plan['selected']:
+        import remote_streaming
+        remote_streaming.remove(preserve_settings=True)
     for path in plan['files']:
         remove_owned(path)
     for path in plan['user_paths']:
@@ -332,7 +333,7 @@ def remove(plan):
     if plan['system_services']:execute('sudo','systemctl','daemon-reload')
     # Manifest accurately reflects removed modules; shared files remain managed.
     data=manifest()
-    comps=set(data.get('components',[]))-set(plan['selected'])
+    comps=set(map(component_id,data.get('components',[])))-set(plan['selected'])
     if 'controllers' in plan['selected']:comps.discard('controller-runtime')
     data['components']=sorted(comps)
     files=data.get('files',{})

@@ -1,22 +1,26 @@
-import {KINDS, LABELS, KEYS, MODIFIERS, equal, mergeDisplayEdit, localId, QUICK_ROUTES, quickAccess, searchActions, favoriteEntries} from './model.js';
+import {KINDS, LABELS, KEYS, MODIFIERS, equal, mergeDisplayEdit, localId, destinations, quickChoices, quickAccess, searchActions, favoriteEntries} from './model.js';
 import './display-layout.js';
+import {filePanels} from './file-transfer.js';
+import {textEdit} from './streaming-keyboard.js';
 
-export const SECTIONS = {
-  dashboard:'Dashboard', controllers:'Controllers', keyboard:'Keyboard', clipboard:'Clipboard', audio:'Audio',
-  displays:'Displays', desktop:'Remote Desktop', system:'System & Steam', actions:'Actions', tools:'Manager tools',
-  settings:'Settings',
-};
 const paths = {
+  warning:'M12 3 2 21h20L12 3zm0 6v5m0 3v.2',
+  guide:'M12 6Q7 2 2 5v15q5-3 10 1 5-4 10-1V5q-5-3-10 1v15',
   dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  'file-transfer':'M4 4h16v16H4z M8 8h8m-8 4h8m-8 4h5 M12 2v3m-2-2 2 2 2-2',
   controllers:'M7.5 7h9c2.4 0 4 2.2 4.7 5.2l.6 2.7c.5 2.3-2.2 3.8-3.8 2.1l-2.3-2.3H8.3L6 17c-1.6 1.7-4.3.2-3.8-2.1l.6-2.7C3.5 9.2 5.1 7 7.5 7Z M6 11h4m-2-2v4m7-2h.01m3 2h.01',
   keyboard:'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M6 9h1m3 0h1m3 0h1m3 0h1M6 13h1m3 0h1m3 0h1m3 0h1M8 16h8',
   clipboard:'M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1Z M8 12h8m-8 4h6',
   audio:'M3 9h4l5-4v14l-5-4H3z M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10',
   displays:'M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1Z M8 20h8m-4-4v4 M7 12h.01',
-  desktop:'M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1Z M8 20h8m-4-4v4 M8 9l2 2-2 2m4 0h4',
+  streaming:'M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1Z M8 20h8m-4-4v4 M8 9l2 2-2 2m4 0h4',
+  'remote-input':'M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z M8 8h.01m4 0h.01m4 0h.01M8 12h.01m4 0h.01m4 0h.01',
   fullscreen:'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6',
-  tools:'M4 5h16v14H4z M8 9h8 M8 13h8',
-  system:'M12 2v9m-5.3-6a8 8 0 1 0 10.6 0',
+  steam:'M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3 M3 9V5a2 2 0 0 1 2-2h3 M18 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M11 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z M10 14l3-3M7 15l-4-2',
+  system:'M9 4H4v16h16V4h-5 M9 2h6v4H9z M7 11h10M7 15h10m-7-6v4m4 0v4',
+  power:'M12 2v9m-5.3-6a8 8 0 1 0 10.6 0',
+  sessions:'M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4',
+  custom:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M7 9l3 3-3 3m6 0h4',
   actions:'m13 2-9 12h7l-1 8 10-12h-7z',
   settings:'M4 5h16M4 12h16M4 19h16 M8 3v4m8 3v4m-6 3v4',
   clear:'M6 6l12 12M18 6 6 18',
@@ -72,8 +76,8 @@ function glyph(pc, kind, token) {
 }
 
 function button(label, fn, options = {}) {
-  const {kind = '', disabled = false, symbol, id} = options;
-  return node('button', {id, class:'btn ' + kind, disabled, type:'button', onclick:fn}, symbol && icon(symbol), label);
+  const {kind = '', disabled = false, symbol, id, title} = options;
+  return node('button', {id, class:'btn ' + kind, disabled, type:'button', title, onclick:fn}, symbol && icon(symbol), label);
 }
 function link(label, route) { return node('a', {class:'btn', href:'#' + route}, paths[route] && icon(route), label); }
 function card(...children) { return node('section', {class:'card stack'}, children); }
@@ -98,69 +102,165 @@ function notice(text) { return node('p', {class:'small muted'}, text); }
 function stamp(value) { return value ? new Date(value).toLocaleString(undefined, {dateStyle:'medium',timeStyle:'short'}) : 'Never'; }
 function status(text, appearance = '') { return node('span', {class:'pill ' + appearance}, text); }
 
-export function chrome(route, desktop = false) {
-  document.getElementById('navigation').replaceChildren(...Object.entries(SECTIONS)
-    .filter(([id]) => id !== 'desktop' || desktop).map(([id, name]) =>
+export function permittedSection(id,pc,state,streaming) {
+  if (['dashboard','settings','guide'].includes(id)) return true;
+  if (!pc) return false;
+  const scopes = pc.scopes;
+  const components = state.components || pc.snapshot?.components;
+  const enabled = state.componentEnabled || pc.snapshot?.componentEnabled;
+  if (enabled?.['bcm-remote'] === false || enabled?.[id] === false) return false;
+  if (id === 'streaming') return streaming && scopes.includes('streaming') && enabled?.['remote-streaming'] !== false &&
+    components?.['remote-streaming'] !== false;
+  if (id === 'clipboard') return clipboardAvailable(pc,state);
+  if (id === 'virtual-pad') return padAllowed(pc,state);
+  if (id === 'remote-input') return remoteInputAvailable(pc,state);
+  if (id === 'controllers') return scopes.includes('configuration') &&
+    enabled?.['controller-input'] !== false && components?.controllers !== false && components?.['controller-runtime'] !== false;
+  if (id === 'file-transfer') return scopes.includes('file-transfer') && state.fileTransfer === true && enabled?.[id] !== false;
+  if (id === 'actions') return actionGroups(pc,state).some(group => group.id !== 'aliases');
+  return scopes.includes('configuration') && (!components||components[id]);
+}
+
+function clipboardAvailable(pc,state) {
+  const components=state.components || pc?.snapshot?.components;
+  return Boolean(pc?.scopes.includes('clipboard') &&
+    (state.componentEnabled || pc.snapshot?.componentEnabled)?.['remote-clipboard'] !== false &&
+    (components?.clipboard ?? state.clipboard ?? true));
+}
+
+function remoteInputAvailable(pc,state) {
+  return Boolean(pc?.scopes.includes('remote-input') &&
+    (state.componentEnabled || pc.snapshot?.componentEnabled)?.['remote-input'] !== false &&
+    (state.components || pc.snapshot?.components)?.['remote-input'] === true);
+}
+
+function actionGroups(pc,state) {
+  if (!pc) return [];
+  const components = state.components || pc.snapshot?.components;
+  const enabled = state.componentEnabled || pc.snapshot?.componentEnabled;
+  return (state.actionGroups || pc.snapshot?.catalog?.groups || []).map(group => ({...group,
+    entries:group.entries.filter(action => action.installed !== false &&
+      (!action.custom || pc.scopes.includes('custom')) &&
+      enabled?.[action.component === 'clipboard' ? 'remote-clipboard' : action.component] !== false &&
+      (action.clipboard || action.component === 'clipboard' ? clipboardAvailable(pc,state) :
+        pc.scopes.includes('control') && components?.[action.component] !== false)),
+  })).filter(group => group.entries.length);
+}
+
+export function hasSearchableActions(pc,state) {
+  return actionGroups(pc,state).length > 0;
+}
+
+function navigationChoices(pc,state,streaming) {
+  const pages=Object.fromEntries(quickChoices(id=>permittedSection(id,pc,state,streaming))
+    .map(id=>[id,destinations[id]]));
+  if (pages.actions) for (const group of actionGroups(pc,state)) {
+    if (group.id==='aliases') continue;
+    pages['category:'+group.id]={name:group.title,category:group.id,
+      icon:Object.hasOwn(paths,group.id)?group.id:actionIcon(group.entries[0])};
+  }
+  return pages;
+}
+
+function menuPages(pages) {
+  return Object.keys(pages).filter(id=>!pages[id].dialog && !pages[id].category);
+}
+
+export function chrome(route, streaming, pc, state) {
+  const navigation=document.getElementById('navigation');
+  const eligible = navigationChoices(pc,state,streaming);
+  const editor = document.getElementById('quick-editor');
+  if (editor) {
+    if (route!=='dashboard' || !pc || editor.dataset.pc!==pc.id) editor.close();
+    else editor.refreshChoices(eligible);
+  }
+  const sections=menuPages(eligible).filter(id=>eligible[id].essential || !pc?.hiddenSections?.includes(id));
+  const key=JSON.stringify([route,sections]);
+  if(navigation.dataset.key===key)return;
+  navigation.dataset.key=key;
+  navigation.replaceChildren(...sections.map(id =>
     node('a', {href:'#' + id, 'aria-current':route === id ? 'page' : null,
-      onclick:() => { if (!matchMedia('(min-width: 1000px)').matches) document.getElementById('mobile-menu').open = false; }}, icon(id), name)));
+      onclick:() => { if (!matchMedia('(min-width: 1000px)').matches) document.getElementById('mobile-menu').open = false; }}, icon(id), destinations[id].name)));
 
 }
 
-export function desktopPage(h) {
-  const quality = node('fieldset', {id:'desktop-quality'}, node('legend',{},'Stream Quality'),
-    node('div', {class:'desktop-options'},
-      node('label', {}, 'Resolution', select([['720p','720p'],['1080p','1080p']], '720p', {id:'desktop-size',onchange:h.qualityChanged})),
-      node('label', {}, 'Frame rate', select([['30','30 fps'],['60','60 fps']], '30', {id:'desktop-fps',onchange:h.qualityChanged})),
-      node('label', {}, 'Bitrate', select([['2000','2 Mbps'],['4000','4 Mbps'],['8000','8 Mbps'],
-        ['12000','12 Mbps'],['20000','20 Mbps']], '4000', {id:'desktop-bitrate',onchange:h.qualityChanged}))),
-    button('Apply Quality',h.quality,{id:'desktop-apply-quality'}));
-  const controls = node('section', {id:'desktop-controls',hidden:'','aria-label':'Streaming Settings'},
-    node('div', {class:'desktop-control-panel'},
+export function streamingPage(h) {
+  const option = (label,id,choices,initial,fields) => {
+    const manual = node('div',{class:'streaming-manual',hidden:''},fields.map(([name,caption,value,min,step])=>
+      field(caption,node('input',{id:'streaming-'+name,type:'number',inputmode:step===1?'numeric':'decimal',
+        value,min,step,required:true,onchange:h.qualityChanged}))));
+    const picker = select([...choices,['custom','Custom']],initial,{id:'streaming-'+id,onchange:()=>{
+      manual.hidden = picker.value !== 'custom';
+      h.qualityChanged?.();
+    }});
+    return node('div',{class:'field'},field(label,picker),manual);
+  };
+  const quality = node('fieldset', {id:'streaming-quality'}, node('legend',{},'Stream Quality'),
+    node('div', {class:'streaming-options'},
+      option('Resolution','size',[['auto','Automatic'],['720p','720p'],['1080p','1080p'],['1440p','1440p'],['4k','4K']],
+        '720p',[['width','Width',1920,128,2],['height','Height',1080,128,2]]),
+      option('Frame rate','fps',[30,60,90,120,144].map(v=>[String(v),v+' fps']),'30',[['rate','FPS',60,2,1]]),
+      option('Bitrate','bitrate',[['auto','Automatic'],...[2,4,8,12,20].map(v=>[String(v*1000),v+' Mbps'])],
+        '4000',[['mbps','Mbps',15,.001,.001]])),
+    node('p',{id:'streaming-measurements',class:'small muted',hidden:''}),
+    node('p',{id:'streaming-decoder-note',class:'small',role:'status',hidden:''}),
+    node('p',{id:'streaming-quality-error',class:'small',role:'alert',hidden:''}),
+    button('Apply Quality',h.quality,{id:'streaming-apply-quality'}));
+  const controls = node('section', {id:'streaming-controls',hidden:'','aria-label':'Streaming Settings'},
+    node('div', {class:'streaming-control-panel'},
       node('div',{class:'toolbar spread'},node('h2',{},'Streaming Settings'),
-        node('button',{id:'desktop-settings-close',class:'btn icon-only',type:'button',
+        node('button',{id:'streaming-settings-close',class:'btn icon-only',type:'button',
           'aria-label':'Close streaming settings',onclick:h.closeControls},icon('clear'))),
-      row(button('Fullscreen', h.fullscreen, {id:'desktop-fullscreen',symbol:'fullscreen'}),
-        button('Move View', h.move, {id:'desktop-move',symbol:'move'}),
-        node('button',{id:'desktop-reset-view',class:'btn',type:'button',onclick:h.center,hidden:''},'Reset View')),
-      node('label', {class:'field',id:'desktop-display-label', hidden:''}, 'Switch Display',
-        select([], '', {id:'desktop-display', onchange:h.display})),
-      button('Mute Audio',h.audio,{id:'desktop-audio'}),
-      node('p',{id:'desktop-audio-status',class:'small',role:'status'}),
-      node('fieldset',{id:'desktop-remote-tools',hidden:''},node('legend',{},'Remote Commands'),
+      node('div',{class:'streaming-actions'},
+        button('Fullscreen', h.fullscreen, {id:'streaming-fullscreen',symbol:'fullscreen'}),
+        button('Move View', h.move, {id:'streaming-move',symbol:'move'}),
+        button('Edit Virtual Pad',h.editPad,{id:'streaming-edit-pad',symbol:'controllers'}),
+        button('Mute Audio',h.audio,{id:'streaming-audio'}),
+        node('button',{id:'streaming-reset-view',class:'btn',type:'button',onclick:h.center,hidden:''},'Reset View')),
+      node('label', {class:'field',id:'streaming-display-label', hidden:''}, 'Switch Display',
+        select([], '', {id:'streaming-display', onchange:h.display})),
+      node('p',{id:'streaming-audio-status',class:'small',role:'status'}),
+      node('fieldset',{id:'streaming-remote-tools',hidden:''},node('legend',{},'Remote Commands'),
         node('div',{class:'toolbar','data-viewer-buttons':''}),node('div',{'data-viewer-modes':''})),
-      node('div',{id:'desktop-active-quality'}),
-      node('p',{id:'desktop-settings-status',class:'small',role:'status'})));
-  const shortcut = (id,label,symbol,action) => node('button',{id,type:'button',class:'desktop-float-button',
+      node('div',{id:'streaming-active-quality'}),
+      node('p',{id:'streaming-settings-status',class:'small',role:'status'})));
+  const shortcut = (id,label,symbol,action) => node('button',{id,type:'button',class:'streaming-float-button',
     'aria-label':label,title:label,...(action ? {onclick:action} : {})},icon(symbol));
-  return node('div', {id:'desktop-screen'}, title('Remote Desktop'),
-    node('div', {id:'desktop-setup'}, card(node('p', {id:'desktop-status', class:'small muted', role:'status'}),
+  return node('div', {id:'streaming-screen'}, title('Remote Streaming'),
+    node('div', {id:'streaming-setup'}, card(node('p', {id:'streaming-status', class:'small muted', role:'status'}),
+      node('section',{id:'streaming-recovery',class:'notice',hidden:'','aria-label':'Display Recovery'},
+        node('p',{id:'streaming-recovery-message',role:'status'}),
+        row(button('Retry Display Recovery',h.recover,{id:'streaming-recover'}),
+          button('Keep Current Display Layout',h.keepLayout,{id:'streaming-keep-layout'}))),
       location.protocol === 'http:' && notice('Local HTTP leaves the page, pairing credentials and stream setup unencrypted. Use a trusted local network. The browser may limit physical gamepads or capture of keyboard shortcuts.'),
       node('label',{class:'field'},'Display Configuration',
         select([['adaptive','Adaptive Streaming'],['current','Current Configuration'],['profile','Display Profile']],
-          'adaptive',{id:'desktop-configuration',onchange:h.configuration})),
-      node('label',{class:'field',id:'desktop-profile-label',hidden:''},'Display Profile',
-        select([['','Select a profile']],'',{id:'desktop-profile',onchange:h.configuration})),
-      node('p',{id:'desktop-layout-note',class:'small muted',role:'status'}),
-      node('div',{id:'desktop-setup-quality'},quality),
-      row(button('Start Streaming', h.start, {id:'desktop-start'})))),
-    node('section', {id:'desktop-stage', hidden:'', 'aria-label':'Remote desktop stream'},
-      node('div', {id:'desktop-viewer'},
-        node('div',{id:'desktop-pan',hidden:'','aria-label':'Drag to move the local view'})),
-      node('pre',{id:'desktop-statistics',hidden:'','aria-label':'Statistics'}),
-      node('p', {id:'desktop-live-status', class:'desktop-live-status', role:'status'}),
-      node('div',{id:'desktop-controls-shield',hidden:'','aria-hidden':'true'}),
-      node('div',{id:'desktop-controls-area'},
-        node('div',{id:'desktop-shortcuts',inert:'','aria-hidden':'true','aria-label':'Streaming shortcuts'},
-          shortcut('desktop-settings','Streaming Settings','gear'),
-          shortcut('desktop-keyboard','Keyboard','keyboard',h.keyboard),
-          shortcut('desktop-stop','Stop Streaming','clear',h.stop)),
-        node('button',{id:'desktop-controls-toggle',class:'desktop-float-button',type:'button',
-          'aria-label':'Streaming controls','aria-controls':'desktop-shortcuts','aria-expanded':'false'},icon('expand')),
+          'adaptive',{id:'streaming-configuration',onchange:h.configuration})),
+      node('label',{class:'field',id:'streaming-profile-label',hidden:''},'Display Profile',
+        select([['','Select a profile']],'',{id:'streaming-profile',onchange:h.configuration})),
+      node('p',{id:'streaming-layout-note',class:'small muted',role:'status'}),
+      node('div',{id:'streaming-setup-quality'},quality),
+      row(button('Start Streaming', h.start, {id:'streaming-start'})))),
+    node('section', {id:'streaming-stage', hidden:'', 'aria-label':'Remote Streaming'},
+      node('div', {id:'streaming-viewer'},
+        node('div',{id:'streaming-pan',hidden:'','aria-label':'Drag to move the local view'})),
+      node('div',{id:'streaming-poor',role:'status',hidden:''},icon('warning'),'Poor connection'),
+      node('pre',{id:'streaming-statistics',hidden:'','aria-label':'Statistics'}),
+      node('p', {id:'streaming-live-status', class:'streaming-live-status', role:'status'}),
+      node('div',{id:'streaming-controls-shield',hidden:'','aria-hidden':'true'}),
+      node('div',{id:'streaming-controls-area'},
+        node('div',{id:'streaming-shortcuts',inert:'','aria-hidden':'true','aria-label':'Streaming shortcuts'},
+          shortcut('streaming-settings','Streaming Settings','gear'),
+          shortcut('streaming-keyboard','Keyboard','keyboard',h.keyboard),
+          shortcut('streaming-gamepad','Virtual Pad','controllers',h.gamepad),
+          shortcut('streaming-stop','Stop Streaming','clear',h.stop)),
+        node('button',{id:'streaming-controls-toggle',class:'streaming-float-button',type:'button',
+          'aria-label':'Streaming controls','aria-controls':'streaming-shortcuts','aria-expanded':'false'},icon('expand')),
         controls)));
 }
 
 export function dashboard(pc, state, h) {
-  const syncing = ['Connecting','Synchronizing'].includes(state.connection);
+  const syncing = state.syncing || ['Connecting','Synchronizing'].includes(state.connection);
   const pending = pc?.base && !equal(pc.base, pc.draft);
   const online = state.connection === 'Online';
   const method = {http:'Local HTTP',https:'Local HTTPS',tailscale:'Tailscale'}[state.mode];
@@ -171,61 +271,127 @@ export function dashboard(pc, state, h) {
       node('div',{class:'pc-identity'},node('span',{class:'pc-emblem'},icon('displays')),
         node('div',{},node('h2',{},pc?.name || 'Connect your Bazzite PC'),
           node('p',{},pc ? new URL(pc.endpoint).host : 'Pair a PC to use its shortcuts, profiles and actions.'))),
-      pc ? status(online ? 'Online' : syncing ? state.connection : 'Offline',online ? 'online' : '') :
+      pc ? status(online ? 'Connected' : state.connection === 'Authentication required' ? state.connection :
+        syncing ? 'Reconnecting' : navigator.onLine ? 'PC unreachable' : 'Offline',online ? 'online' : '') :
         link('Pair a PC','settings')),
     pc && node('dl',{class:'pc-summary-details'},
       meta('Connection', method || (new URL(pc.endpoint).protocol === 'http:' ? 'Local HTTP' : 'HTTPS')),
       online && session && meta('Session',session),
-      meta('Last sync',stamp(pc.lastSync)),
-      meta('Configuration',state.conflict ? 'Sync conflict' : pending ? 'Pending changes' :
-        pc.lastSync ? 'Up to date locally' : 'Awaiting first sync')),
-    pc && row(state.conflict && button('Review sync conflict',h.review,{kind:'primary'}),
+      pc.scopes.includes('configuration') && meta('Last sync',stamp(Math.max(pc.lastSync || 0,state.checkedAt || 0))),
+      pc.scopes.includes('configuration') && meta('Configuration',state.conflict ? 'Sync conflict' :
+        syncing ? 'Synchronizing' : state.syncError && online ? 'Synchronization failed' :
+        pending ? 'Pending changes' : !online && pc.lastSync ? 'Saved on this device' :
+        online && state.checkedAt ? 'Synchronized' : 'Awaiting first sync')),
+    pc && row(online && state.incomingCount > 0 && button(state.incomingCount === 1 ? '1 file ready to download' :
+      state.incomingCount+' files ready to download', h.openFiles, {symbol:'clipboard'}),
+      state.conflict && button('Review sync conflict',h.review,{kind:'primary'}),
       button('Sync now',h.sync,{disabled:syncing,symbol:'sync'})));
-  const components = pc?.snapshot?.components;
-  const available = QUICK_ROUTES.filter(key => {
-    if (key === 'desktop') return h.desktop;
-    if (key === 'clipboard' && pc && !pc.scopes.includes('clipboard')) return false;
-    if (!components) return !!pc?.snapshot;
-    return key === 'system' ? ['system','session','power','steam'].some(name => components[name]) : components[key];
-  });
+  const pages = navigationChoices(pc,state,h.streaming);
+  const pinned = visibleFavorites(pc,state);
   const selected = quickAccess(pc?.quickAccess);
   const quick = card(node('div',{class:'toolbar spread'},node('h2',{},'Quick Access'),
-    pc && button('Edit',() => editQuickAccess(selected,available,h),{symbol:'edit'})),
-    node('div',{class:'quick'},selected.filter(key => available.includes(key)).map(key =>
-      node('a',{class:'quick-link',href:'#'+key},icon(key),node('span',{},SECTIONS[key])))));
-  return node('div', {class:'stack dashboard'}, title('Dashboard'), hero,
-    Boolean(favoriteEntries(pc).length) && card(node('h2', {}, 'Favorites'), favorites(pc, state, h)),
-    quick);
+    pc && button('Edit',() => editQuickAccess(pc.id,selected,pages,h),{symbol:'edit'})),
+    node('div',{class:'quick'},selected.filter(key => Object.hasOwn(pages,key)).map(key => {
+      const entry=pages[key];
+      const target=entry.dialog ? {type:'button',onclick:key==='virtual-pad'?h.openPad:openGuide} :
+        {href:'#'+(entry.category?'actions/'+encodeURIComponent(entry.category):key)};
+      return node(entry.dialog?'button':'a',{class:'quick-link',...target},
+        icon(entry.icon || key),node('span',{},entry.name));
+    })));
+  const panels=node('div',{class:'dash-panels'},
+    pinned.length > 0 && card(node('h2', {}, 'Favorites'), favorites(pc, state, h, pinned)),
+    pc && quick);
+  const layout=pc?.dashboardLayout || {};
+  applyLayout(panels,layout);
+  const heading=title('Dashboard');
+  if (pc) heading.append(button('Edit layout',()=>editDashboard(pc,layout,h),{symbol:'edit'}));
+  return node('div', {class:'stack dashboard'},heading,hero,panels);
 }
 
-function editQuickAccess(selected, available, h) {
-  const order = [...selected,...QUICK_ROUTES.filter(key => !selected.includes(key))];
+function applyLayout(container,layout) {
+  container.dataset.first=layout.quickFirst?'quick':'favorites';
+  container.dataset.split=['equal','wide','narrow'].includes(layout.split)?layout.split:'stack';
+  if (container.children.length===2) {
+    const quick=[...container.children].find(el=>el.querySelector('.quick') || el.dataset.panel==='quick');
+    if (layout.quickFirst) container.prepend(quick);
+    else container.append(quick);
+  }
+}
+
+function editDashboard(pc,layout,h) {
+  const draft={...layout};
+  const preview=node('div',{class:'dash-panels layout-preview'},
+    node('strong',{},'Favorites'),node('strong',{'data-panel':'quick'},'Quick Access'));
+  const split=select([['stack','Stacked'],['equal','Equal widths'],['wide','Wider first panel'],
+    ['narrow','Wider second panel']],draft.split || 'stack');
+  const render=()=>{split.value=draft.split || 'stack';applyLayout(preview,draft);};
+  split.onchange=()=>{draft.split=split.value;render();};
+  const editor=node('dialog',{class:'card preferences','aria-label':'Dashboard layout'},
+    node('h2',{},'Dashboard layout'),preview,
+    row(button('Swap panels',()=>{draft.quickFirst=!draft.quickFirst;render();}),field('Arrangement',split)),
+    notice('Panels stack on narrow screens.'),
+    row(button('Save',async()=>{if(await h.appearance(pc.id,{dashboardLayout:draft}))editor.close();},{kind:'primary'}),
+      button('Cancel',()=>editor.close()),button('Reset to default',()=>{draft.quickFirst=false;draft.split='stack';render();})));
+  render();
+  showDialog(editor);
+}
+
+function navigationSettings(pc,state,h,current) {
+  const pages=navigationChoices(pc,state,state.streaming);
+  const hidden=new Set(pc.hiddenSections || []);
+  const eligible=menuPages(pages).filter(id=>!pages[id].essential);
+  const key=JSON.stringify(eligible);
+  if (current?.dataset.pages===key) return current;
+  const choices=eligible.map(id=>{
+    const [label,toggle]=check(pages[id].name,!hidden.has(id));
+    toggle.dataset.section=id;
+    toggle.onchange=()=>toggle.checked?hidden.delete(id):hidden.add(id);
+    return label;
+  });
+
+  const editor=node('details',{class:'card',id:'navigation-settings','data-pages':key,hidden:choices.length?null:''},
+    node('summary',{},'Navigation menu'),notice('Choose which pages appear in the menu. Quick Access stays available.'),
+    node('div',{class:'navigation-options'},choices),
+    button('Save menu',async()=>{if(await h.appearance(pc.id,{hiddenSections:[...hidden]}))editor.open=false;},{kind:'primary'}));
+  return editor;
+}
+
+function editQuickAccess(pcId, selected, pages, h) {
+  let available=Object.keys(pages);
+  const order = [...selected,...available.filter(key => !selected.includes(key))];
   const visible = new Set(selected);
-  const list = node('div',{class:'stack'});
+  const list = node('div',{class:'quick-grid'});
   const render = focusKey => {
     const choices = order.filter(key => available.includes(key));
     list.replaceChildren(...choices.map((key,index) => {
-      const [label, toggle] = check(SECTIONS[key],visible.has(key));
+      const [label, toggle] = check(pages[key].name,visible.has(key));
       toggle.onchange = () => toggle.checked ? visible.add(key) : visible.delete(key);
       const move = direction => {
         const first = order.indexOf(key), second = order.indexOf(choices[index+direction]);
         [order[first],order[second]] = [order[second],order[first]];
         render(key);
       };
-      return node('div',{class:'item toolbar spread','data-quick-choice':key},label,row(
+      return node('div',{class:'item toolbar spread','data-quick-choice':key},icon(pages[key].icon || key),label,row(
         button('↑',() => move(-1),{disabled:index===0}),
         button('↓',() => move(1),{disabled:index===choices.length-1})));
     }));
     for (const [index,key] of choices.entries()) {
       list.children[index].querySelectorAll('button').forEach((item,position) =>
-        item.setAttribute('aria-label','Move '+SECTIONS[key]+(position ? ' down' : ' up')));
+        item.setAttribute('aria-label','Move '+pages[key].name+(position ? ' down' : ' up')));
     }
-    if (focusKey) list.querySelector('[data-quick-choice="'+focusKey+'"] input')?.focus();
+    if (focusKey) list.querySelector('[data-quick-choice="'+CSS.escape(focusKey)+'"] input')?.focus();
   };
-  const editor = node('dialog',{class:'card','aria-label':'Edit Quick Access'},
+  const editor = node('dialog',{id:'quick-editor','data-pc':pcId,class:'card','aria-label':'Edit Quick Access'},
     node('h2',{},'Edit Quick Access'),list,row(button('Save',async () => {
       if (await h.quick(order.filter(key => visible.has(key)))) editor.close();
     },{kind:'primary'}),button('Cancel',() => editor.close())));
+  editor.refreshChoices = next => {
+    if (equal(pages,next)) return;
+    pages=next;
+    available=Object.keys(next);
+    order.push(...available.filter(key=>!order.includes(key)));
+    render(document.activeElement?.closest('[data-quick-choice]')?.dataset.quickChoice);
+  };
   render();
   showDialog(editor);
 }
@@ -234,6 +400,41 @@ function showDialog(dialog) {
   dialog.addEventListener('close',() => dialog.remove(),{once:true});
   document.body.append(dialog);
   dialog.showModal();
+}
+
+const guideTopics = /* guide topics */ [];
+
+export function openGuide() {
+  if (document.getElementById('bcm-guide')) return;
+  const topicIcons = {dashboard:'dashboard',actions:'actions','controllers-and-shortcuts':'controllers',
+    displays:'displays',clipboard:'clipboard','file-transfer':'file-transfer','remote-input':'remote-input',
+    'remote-streaming':'streaming',settings:'settings','sync-permissions-and-offline-use':'sync'};
+  const content = node('article',{class:'guide-content',tabindex:'0','aria-label':'Guide topic'});
+  const index = node('nav',{class:'guide-index','aria-label':'Guide topics'});
+  const picker = select(guideTopics.map(topic => [topic.id,topic.title]),guideTopics[0]?.id,
+    {'aria-label':'Guide topic',onchange:event => reveal(event.target.value)});
+  const dialog = node('dialog',{id:'bcm-guide',class:'card','aria-labelledby':'bcm-guide-title'},
+    row(node('h2',{id:'bcm-guide-title'},'Remote Guide'),button('Close',() => dialog.close())),
+    node('div',{class:'guide-picker'},picker),
+    node('div',{class:'guide-body'},index,content));
+  for (const topic of guideTopics) {
+    const control = button(topic.title,() => reveal(topic.id),{symbol:topicIcons[topic.id] || 'actions'});
+    control.dataset.topic = topic.id;
+    index.append(control);
+  }
+  reveal(guideTopics[0]?.id);
+  showDialog(dialog);
+
+  function reveal(id) {
+    const topic = guideTopics.find(item => item.id === id);
+    if (!topic) return;
+    picker.value = id;
+    for (const button of index.querySelectorAll('button'))
+      button.setAttribute('aria-current',button.dataset.topic === id ? 'true' : 'false');
+    // The build escapes and renders the packaged Markdown before embedding it.
+    content.innerHTML = topic.html;
+    content.scrollTop = 0;
+  }
 }
 
 export function actionSearch(current,state,h) {
@@ -251,8 +452,7 @@ export function actionSearch(current,state,h) {
     const pc = current();
     const online = state().connection === 'Online';
     const favorites = new Set(favoriteEntries(pc).map(item => item.id));
-    const matches = online && pc?.snapshot?.catalog
-      ? searchActions(pc.snapshot.catalog.groups,text.value,pc.scopes) : [];
+    const matches = online && pc ? searchActions(actionGroups(pc,state()),text.value,pc.scopes) : [];
     const next = [pc?.id,online,text.value,matches.map(({action,category}) => [action,category,favorites.has(action.id)])];
     if (equal(previous,next)) return;
     previous = next;
@@ -297,34 +497,48 @@ function favoriteButton(action,active,h,compact = false) {
     }},icon('star'),compact ? null : label);
 }
 
-function favorites(pc, state, h) {
-  const favorites = favoriteEntries(pc);
-  if (!favorites.length) return null;
-  const all = pc.snapshot?.catalog.groups.flatMap(group => group.entries) ?? [];
-  return node('div', {class:'stack'}, favorites.map(fav => {
-    const action = all.find(entry => entry.id === fav.id);
-    const name = fav.label || action?.name || 'Unavailable action';
+function visibleFavorites(pc,state) {
+  const actions = new Map(actionGroups(pc,state).flatMap(group => group.entries.map(action => [action.id,action])));
+  return favoriteEntries(pc).flatMap(fav => actions.has(fav.id) ? [{...fav,action:actions.get(fav.id)}] : []);
+}
+
+function favorites(pc, state, h, pinned) {
+  return node('div', {class:'favorite-grid'}, pinned.map(({id,label,action}) => {
+    const name = label || action.name;
     const available = action?.clipboard
       ? state.connection === 'Online' && pc.scopes.includes('clipboard') &&
         (!action.custom || pc.scopes.includes('custom'))
       : canRun(pc,state,action);
-    return node('div', {class:'toolbar spread'},
+    return node('div', {class:'favorite-entry'},
       button(name, () => h.action(action), {symbol:actionIcon(action), disabled:!available}),
-      favoriteButton({id:fav.id,name},true,h,true));
+      favoriteButton({id,name},true,h,true));
   }));
+}
+
+export function padAllowed(pc,state) {
+  return remoteInputAvailable(pc,state) && pc.endpoint===location.origin && state.connection==='Online' &&
+    state.remoteInputReady && state.gamepadReady && state.componentEnabled?.['bcm-remote']!==false;
+}
+
+function padButtons(h) {
+  return node('div',{class:'toolbar pad-buttons'},
+    button('Open Virtual Pad',h.openPad,{symbol:'controllers',id:'open-virtual-pad'}),
+    button('Edit Pad Layout',h.editPad,{id:'edit-pad-layout'}));
 }
 
 export function mappings(pc, state, h, kind) {
   const keyboard = kind === 'keyboard';
-  const page = title(keyboard ? 'Keyboard' : 'Controllers',
+  const page = title(keyboard ? 'Keyboard shortcuts' : 'Controllers',
     'Edits are saved on this device. Sync to validate and apply them on the PC.');
+  if (!keyboard && padAllowed(pc,state)) page.append(padButtons(h));
   if (!pc?.draft) return node('div', {}, page, card(notice('Pair a PC and complete the first sync.')));
   const config = pc.draft;
   const makeId = () => localId().replaceAll('-', '');
   const rows = keyboard ? config.keyboard : config.controllers[kind];
   const pending = !equal(rows, keyboard ? pc.base.keyboard : pc.base.controllers[kind]);
-  const actions = pc.snapshot.catalog.selectable.map(id => {
-    const target = pc.snapshot.catalog.targets.find(t => 'target:' + t.target === id);
+  const catalog = Array.isArray(state.actionCatalog?.selectable) ? state.actionCatalog : pc.snapshot.catalog;
+  const actions = catalog.selectable.map(id => {
+    const target = catalog.targets.find(t => 'target:' + t.target === id);
     return [id, target?.label || id];
   });
   const control = keyboard ? null : card(
@@ -375,7 +589,7 @@ export function mappings(pc, state, h, kind) {
       const cooldown = input(binding.cooldown_ms ?? 1000, {type:'number', min:0, max:60000});
       timing = grid(field('Hold (ms)', hold), field('Cooldown (ms)', cooldown));
       action.addEventListener('change', () => {
-        const target = pc.snapshot.catalog.targets.find(target => 'target:' + target.target === action.value);
+        const target = catalog.targets.find(target => 'target:' + target.target === action.value);
         if (target && Number(hold.value) < target.minHoldMs) hold.value = target.minHoldMs;
       });
       getRow = () => ({...binding, buttons:inputs.map(control => control.value).filter(Boolean),
@@ -400,58 +614,78 @@ export function mappings(pc, state, h, kind) {
 }
 
 function actionIcon(action) {
-  return action?.component === 'audio' ? 'audio' : action?.component === 'displays' ? 'displays' :
-    ['power','system','steam','session'].includes(action?.component) ? 'system' : 'actions';
+  const component = action?.component;
+  if (component === 'session') return 'sessions';
+  if (component === 'display-manager') return 'system';
+  return Object.hasOwn(paths,component) ? component : 'actions';
 }
 function canRun(pc, state, action) {
   return state.connection === 'Online' && pc.scopes.includes('control') && action?.runnable &&
     (!action.custom || pc.scopes.includes('custom'));
 }
 
-export function actionPage(pc, state, h, type) {
-  const titleText = {audio:'Audio', system:'System & Steam', actions:'Actions'}[type];
-  const desc = type === 'actions' ? 'Browse saved commands and add favorites. Running commands requires a live connection.' : 'Controls run only while the PC is reachable.';
-  if (!pc?.snapshot) return node('div', {}, title(titleText, desc), card(notice('Pair a PC and complete the first sync.')));
-  const sections = {audio:['audio'], system:['system','steam','sessions','power']};
-  const groups = pc.snapshot.catalog.groups.filter(g => type === 'actions' || sections[type].includes(g.id));
-  const liveOutputs = state.audio?.inventory?.outputs?.filter(output => output.available) ?? [];
-  const outputChoice = select(liveOutputs.map(output => [output.id, output.label]), state.audio?.inventory?.current?.id);
-  const audioLabels = {output:'Output',volume:'Volume',mute:'Output mute',microphone:'Microphone',micMute:'Microphone mute',media:'Playback'};
-  return node('div', {class:'stack'}, title(titleText, desc),
-    type === 'audio' && card(row(node('h2', {}, 'Live audio state'), button('Scan audio outputs', h.audio, {
-      disabled:state.connection !== 'Online' || !pc.scopes.includes('control'), symbol:'sync'})),
-      liveOutputs.length ? row(field('Playback output', outputChoice),
-        button('Switch output', () => h.selectAudio(outputChoice.value), {
-          disabled:state.connection !== 'Online' || !pc.scopes.includes('control')})) :
-        notice(state.audio?.inventory?.message || 'Scan to see the audio outputs currently available on the PC.'),
-      state.audio && grid(Object.entries(audioLabels).map(([key, label]) => node('div', {}, node('h3', {}, label),
-        notice(state.audio[key] || 'Unavailable'))))),
-    groups.length ? groups.map(group => card(node('h2', {}, group.title), group.entries.map(action => {
-      const favorite = favoriteEntries(pc).some(fav => fav.id === action.id);
-      const command = action.shortCommand || action.command;
-      return node('article', {class:'item'}, node('div', {class:'toolbar'}, icon(actionIcon(action)), node('h3', {}, action.name)),
-        notice(action.description), action.input && notice(action.input),
-        type === 'actions' && command && node('code', {class:'code'}, command),
-        type === 'actions' && action.custom && !command && notice('Fixed arguments are managed on the PC.'),
-        row(action.runnable && button('Run', () => h.action(action), {disabled:!canRun(pc,state,action)}),
-          type === 'actions' && action.runnable && button('Preview', () => h.previewAction(action), {disabled:!canRun(pc,state,action)}),
-          type === 'actions' && command && button('Copy', () => h.copy(command)),
-          type === 'actions' && group.id === 'custom' && button('View command and arguments', () => h.details(action), {
-            disabled:state.connection !== 'Online' || !pc.scopes.includes('custom')}),
-          action.runnable && favoriteButton(action,favorite,h)));
-    }))) : card(notice('No commands were reported for this section.')));
+function audioControlsAvailable(pc,state) {
+  const components = state.components || pc.snapshot?.components;
+  const enabled = state.componentEnabled || pc.snapshot?.componentEnabled;
+  return pc.scopes.includes('control') && components?.audio === true &&
+    enabled?.audio !== false && enabled?.['system-audio'] !== false;
 }
 
-export function clipboardPage(pc, state, h) {
-  const allowed = pc?.scopes.includes('clipboard');
+export function actionPage(pc,state,h,expanded,category) {
+  const groups = actionGroups(pc,state).filter(group => group.id !== 'aliases' && (!category || category===group.id));
+  const audio = pc && audioControlsAvailable(pc,state);
+  const online = state.connection === 'Online';
+  const liveOutputs = online ? state.audio?.inventory?.outputs?.filter(output => output.available) ?? [] : [];
+  const outputChoice = select(liveOutputs.map(output => [output.id,output.label]),state.audio?.inventory?.current?.id);
+  const audioLabels = {output:'Output',volume:'Volume',mute:'Output mute',microphone:'Microphone',
+    micMute:'Microphone mute',media:'Playback'};
+  const audioState = audio && card(row(node('h3',{},'Live audio state'),button('Scan audio outputs',h.audio,{
+    disabled:!online,symbol:'sync'})),liveOutputs.length ? row(field('Playback output',outputChoice),
+    button('Switch output',() => h.selectAudio(outputChoice.value),{disabled:!online})) :
+    notice(online ? state.audio?.inventory?.message || 'Scan to see the audio outputs currently available on the PC.' :
+      'Connect to the PC to scan live audio outputs.'),
+    online && state.audio && grid(Object.entries(audioLabels).map(([key,label]) =>
+      node('div',{},node('h4',{},label),notice(state.audio[key] || 'Unavailable')))));
+  const sections = groups.map(group => {
+    const {id,title:label} = group;
+    return node('details',{class:'action-category',open:expanded.has(id),'data-action-category':id},
+      node('summary',{},icon(Object.hasOwn(paths,id) ? id : actionIcon(group.entries[0])),node('span',{},label)),
+      node('div',{class:'stack'},id === 'audio' && audioState,card(group.entries.map(action => renderAction(group,action)))));
+  });
+  return node('div',{class:'stack'},title('Actions'),category && link('All actions','actions'),sections.length ? sections :
+    card(notice('There are no actions available for this device.')));
+
+  function renderAction(group,action) {
+    const favorite = favoriteEntries(pc).some(fav => fav.id === action.id);
+    const command = action.shortCommand || action.command;
+    return node('article',{class:'item'},node('div',{class:'toolbar'},icon(actionIcon(action)),node('h4',{},action.name)),
+      notice(action.description),action.input && notice(action.input),
+      command && node('code',{class:'code'},command),
+      action.custom && !command && notice('Fixed arguments are managed on the PC.'),
+      row(action.runnable && button('Run',() => h.action(action),{disabled:!canRun(pc,state,action)}),
+        action.runnable && button('Preview',() => h.previewAction(action),{disabled:!canRun(pc,state,action)}),
+        command && button('Copy',() => h.copy(command)),
+        group.id === 'custom' && button('View command and arguments',() => h.details(action),{
+          disabled:!online || !pc.scopes.includes('custom')}),
+        action.runnable && favoriteButton(action,favorite,h)));
+  }
+}
+
+export function clipboardPanel(pc, state, h) {
+  const allowed = clipboardAvailable(pc,state);
+  if (!allowed) return null;
+  const enabled = payload => payload.componentEnabled?.['remote-clipboard'] !== false &&
+    payload.componentEnabled?.clipboard !== false && payload.clipboard !== false;
+  let active = enabled(state);
+  let online = state.connection === 'Online';
   const box = node('textarea', {id:'clipboard-text', rows:6, spellcheck:'false', autocomplete:'off',
-    autocapitalize:'off', maxlength:32768, placeholder:'Type or paste text here'});
+    autocapitalize:'off', maxlength:32768, placeholder:'Type or paste text here',value:state.clipboardDraft || ''});
   const access = node('output', {'aria-live':'polite', class:'small'});
   let busy = false;
   let noticeTimer;
   const update = () => {
-    read.disabled = phone.disabled = !allowed || busy;
-    send.disabled = !allowed || busy || !box.value;
+    read.disabled = phone.disabled = !online || !active || busy;
+    send.disabled = !online || !active || busy || !box.value;
     copy.disabled = busy || !box.value;
     clear.disabled = busy || !box.value;
     box.readOnly = busy;
@@ -475,6 +709,8 @@ export function clipboardPage(pc, state, h) {
   }
   async function transfer(operation, source, fromPhone = false) {
     if (busy) return;
+    if (!active) { report('Clipboard is disabled in Manager Settings.',true); return; }
+    if (!online) { report('Connect to the PC to exchange clipboard text.',true); return; }
     busy = true;
     const release = h.holdUpdate?.();
     try {
@@ -506,6 +742,8 @@ export function clipboardPage(pc, state, h) {
   }
   const read = button('Read PC Clipboard', () => transfer('read'), {symbol:'clipboard',id:'clipboard-read'});
   const send = button('Send Text to PC', () => transfer('insert', () => box.value), {kind:'primary'});
+  const canReadPhone = globalThis.isSecureContext && (typeof navigator.clipboard?.readText==='function' ||
+    typeof navigator.clipboard?.read==='function');
   const phone = button('Send Phone Clipboard', () => transfer('insert', readPhoneClipboard, true));
   const copy = button('Copy to Phone Clipboard', async () => {
     if (busy) return;
@@ -516,11 +754,408 @@ export function clipboardPage(pc, state, h) {
     onclick:() => { box.value = ''; update(); h.editorChanged?.(); }},icon('clear'));
   box.addEventListener('input', update);
   update();
-  return node('div', {class:'stack'}, title('Clipboard'),
-    card(!allowed && notice(pc ? 'Pair this device with clipboard permission in the Manager.' : 'Pair a PC to transfer text.'),
-      row(read, globalThis.isSecureContext && phone), field('Text', box), row(send, copy, clear), access,
-      notice(globalThis.isSecureContext ? 'Select a text field on the PC. Send Phone Clipboard transfers the phone’s copied text directly.' :
-        'Paste or type text in the box. Direct access to this device’s clipboard requires HTTPS.')));
+  const panel = node('section',{id:'clipboard-panel',class:'card stack remote-clipboard-panel'},
+    node('h2',{},'Clipboard'), row(read, canReadPhone && phone), field('Text', box),
+    row(send, copy, clear), access,
+    notice(!active ? 'Clipboard is installed but disabled in Manager Settings. Enable it there to exchange text with the PC.' :
+      canReadPhone ? 'Select a text field on the PC. Send Phone Clipboard transfers the phone’s copied text directly.' :
+      'Paste or type text in the box. Direct clipboard access needs HTTPS and browser support.'));
+  panel.addEventListener('clipboardchange',event => {
+    active = enabled(event.detail);
+    online = event.detail.connection === 'Online';
+    if (!phone.hasAttribute('aria-busy') || !online || !active) update();
+  });
+  return panel;
+}
+
+export function fileTransferPage(pc,state,h) {
+  return node('div',{class:'stack file-transfer-page'},title('File Transfer',
+    'Send files to this PC and manage files waiting on this device.'),
+    state.fileTransfer && pc && filePanels(pc,state,h,node));
+}
+
+export function clipboardPage(pc,state,h) {
+  return node('div',{class:'stack clipboard-page'},title('Clipboard',
+    'Read the PC clipboard or send text to a focused field.'),
+    clipboardPanel(pc,state,h));
+}
+
+export function remoteInputPage(pc,state,h) {
+  const available = remoteInputAvailable(pc,state);
+  const enabled = state.componentEnabled?.['remote-input'] !== false;
+  const ready = state.connection === 'Online' && available && enabled && state.remoteInputReady === true;
+  const status = node('span',{id:'remote-input-status',class:'pill warn'},!enabled?'Disabled':state.inputState || 'Disconnected');
+  const detail = node('p',{id:'remote-input-detail',class:'small muted','aria-live':'polite',hidden:ready},
+    !enabled ? 'Remote Input is installed but disabled in Manager Settings.' :
+      ready ? '' : 'Connect to the PC to use Remote Input.');
+  const connect = available && button('Connect to PC',() => h.connect(),{kind:'primary',disabled:!ready,id:'remote-input-connect'});
+  const disconnect = button('Stop input',() => h.disconnect(),{disabled:true,id:'remote-input-disconnect'});
+  const savedSensitivity = typeof state.pointerSensitivity === 'number' && Number.isFinite(state.pointerSensitivity)
+    ? Math.max(.5,Math.min(3,Math.round(state.pointerSensitivity*4)/4)) : 1;
+  const sensitivity = node('input',{type:'range',class:'range-control',min:'0.5',max:'3',step:'0.25',
+    value:savedSensitivity,id:'remote-input-sensitivity',disabled:!enabled});
+  const sensitivityValue = node('output',{for:sensitivity.id,class:'range-value'});
+  const updateSensitivity = () => {
+    const value = sensitivity.valueAsNumber;
+    sensitivityValue.textContent = value+'×';
+    sensitivity.setAttribute('aria-valuetext',value+' times');
+    sensitivity.style.setProperty('--range-position',String((value-.5)/2.5));
+    return value;
+  };
+  updateSensitivity();
+  sensitivity.addEventListener('input',() => h.pointerSensitivity?.(pc,updateSensitivity(),false));
+  sensitivity.addEventListener('change',() => h.pointerSensitivity?.(pc,updateSensitivity(),true));
+  const pad = node('div',{class:'remote-touchpad'+(!enabled?' disabled':''),id:'remote-touchpad',role:'application',tabindex:'0',
+    'aria-disabled':String(!enabled),
+    'aria-label':'Remote touchpad. Drag to move, tap to click, use two fingers to scroll.'},
+    node('span',{class:'remote-touchpad-label'},'Touchpad'),
+    node('span',{class:'remote-touchpad-help'},'Drag to move · tap to click · two fingers to scroll'));
+  const pointers = new Map();
+  const held = new Map();
+  let holdTimer;
+  let startPoint;
+  let movePoint;
+  let twoFingerY;
+  let scrollRemainder = 0;
+  let motionX = 0, motionY = 0, motionTimer;
+  const send = event => enabled && h.send(event);
+  const flushMotion = () => {
+    clearTimeout(motionTimer);
+    motionTimer = undefined;
+    const dx = Math.max(-180,Math.min(180,Math.round(motionX)));
+    const dy = Math.max(-180,Math.min(180,Math.round(motionY)));
+    motionX -= Math.round(motionX);
+    motionY -= Math.round(motionY);
+    if (dx || dy) send({type:'move',dx,dy});
+  };
+  pad.addEventListener('contextmenu',event => event.preventDefault());
+  pad.addEventListener('pointerdown',event => {
+    if (!enabled || event.button !== 0) return;
+    event.preventDefault();
+    if (document.activeElement !== deviceText) pad.focus({preventScroll:true});
+    pad.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if (pointers.size === 1) {
+      startPoint = {x:event.clientX,y:event.clientY,time:performance.now(),moved:held.size>0};
+      movePoint = {x:event.clientX,y:event.clientY};
+      twoFingerY = undefined;
+    } else {
+      flushMotion();
+      if (startPoint) startPoint.moved = true;
+      twoFingerY = [...pointers.values()].reduce((sum,point) => sum+point.y,0)/pointers.size;
+    }
+  });
+  pad.addEventListener('pointermove',event => {
+    if (!pointers.has(event.pointerId)) return;
+    event.preventDefault();
+    pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if (pointers.size >= 2) {
+      const currentY = [...pointers.values()].reduce((sum,point) => sum+point.y,0)/pointers.size;
+      const distance = twoFingerY === undefined ? 0 : twoFingerY-currentY;
+      twoFingerY = currentY;
+      if (startPoint) startPoint.moved = true;
+      scrollRemainder += distance/30;
+      const steps = Math.max(-5,Math.min(5,Math.trunc(scrollRemainder)));
+      if (steps) { scrollRemainder -= steps; send({type:'scroll',delta:steps}); }
+      return;
+    }
+    const dx = (event.clientX-movePoint.x)*sensitivity.valueAsNumber;
+    const dy = (event.clientY-movePoint.y)*sensitivity.valueAsNumber;
+    movePoint = {x:event.clientX,y:event.clientY};
+    if (startPoint && Math.hypot(event.clientX-startPoint.x,event.clientY-startPoint.y)>8) startPoint.moved = true;
+    motionX += dx;
+    motionY += dy;
+    // Keep high refresh touchscreens below the backend's input event limit.
+    motionTimer ??= setTimeout(flushMotion,17);
+  });
+  const endPointer = event => {
+    if (!pointers.has(event.pointerId)) return;
+    const wasSingle = pointers.size === 1;
+    const point = pointers.get(event.pointerId);
+    pointers.delete(event.pointerId);
+    try { pad.releasePointerCapture(event.pointerId); } catch {}
+    if (wasSingle) {
+      flushMotion();
+      motionX = motionY = 0;
+    }
+    if (!held.size && wasSingle && startPoint && !startPoint.moved && performance.now()-startPoint.time<450 &&
+        Math.hypot(point.x-startPoint.x,point.y-startPoint.y)<9) send({type:'click',button:'left'});
+    startPoint = undefined;
+    movePoint = pointers.size === 1 ? pointers.values().next().value : undefined;
+    if (pointers.size < 2) { twoFingerY = undefined; scrollRemainder = 0; }
+  };
+  pad.addEventListener('pointerup',endPointer);
+  const resetPointers = () => {
+    if (held.size) {
+      const buttons = [...held];
+      held.clear();
+      publishButtons();
+      for (const [id,control] of buttons) {
+        try { control.releasePointerCapture(id); } catch {}
+      }
+    }
+    const captured = [...pointers.keys()];
+    pointers.clear();
+    for (const id of captured) {
+      try { pad.releasePointerCapture(id); } catch {}
+    }
+    startPoint = movePoint = twoFingerY = undefined;
+    scrollRemainder = 0;
+    clearTimeout(motionTimer);
+    motionTimer = undefined;
+    motionX = motionY = 0;
+  };
+  for (const type of ['pointercancel','lostpointercapture']) pad.addEventListener(type,event => {
+    if (pointers.has(event.pointerId)) resetPointers();
+  });
+  function publishButtons() {
+    clearTimeout(holdTimer);
+    const names = new Set([...held.values()].map(el=>el.dataset.mouse));
+    for (const control of [left,right]) control.classList.toggle('held',names.has(control.dataset.mouse));
+    if (send({type:'buttons',held:[...names]}) && held.size) holdTimer = setTimeout(publishButtons,600);
+  }
+  function mouseButton(name,label) {
+    const control = button(label,event=>{
+      // Keyboard, assistive activation and older workers use an atomic click.
+      if ((event.detail===0 || h.buttonHold?.()===false) && !held.size) send({type:'click',button:name});
+    },{disabled:!ready});
+    control.dataset.mouse = name;
+    control.addEventListener('contextmenu',event=>event.preventDefault());
+    control.addEventListener('pointerdown',event=>{
+      if (event.button!==0 || control.disabled || h.buttonHold?.()===false) return;
+      event.preventDefault();
+      try { control.setPointerCapture(event.pointerId); } catch { if (event.isTrusted) return; }
+      flushMotion();
+      if (startPoint) startPoint.moved = true;
+      held.set(event.pointerId,control);
+      publishButtons();
+    });
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+      control.addEventListener(type,event=>{
+        if (!held.delete(event.pointerId)) return;
+        flushMotion();
+        publishButtons();
+      });
+    }
+    return control;
+  }
+  const left = mouseButton('left','Left click');
+  const right = mouseButton('right','Right click');
+  const controls = node('div',{class:'remote-input-bar'},
+    node('div',{class:'toolbar spread'},node('h1',{},'Remote Input'),row(status,connect,disconnect)),detail);
+  const pointerSettings = node('details',{class:'remote-pointer-settings'},
+    node('summary',{},'Pointer'),node('div',{class:'card remote-input-sensitivity'},
+      node('label',{for:sensitivity.id},'Pointer sensitivity'),sensitivityValue,sensitivity));
+  const clearModifiers = () => keyboard.querySelectorAll('.remote-key[aria-pressed=true]')
+    .forEach(control => control.setAttribute('aria-pressed','false'));
+  const closeKeyboard = () => {
+    keyboard.hidden = true;
+    deviceText.blur();
+    deviceText.hidden = true;
+    clearModifiers();
+    modeButtons.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed','false'));
+  };
+  const keyboard = node('section',{class:'card stack remote-virtual-keyboard',id:'remote-input-keyboard',hidden:true,
+    'aria-label':'Remote Input keyboard'});
+  const deviceText = node('textarea',{id:'remote-device-keyboard',class:'remote-device-keyboard',rows:'1',maxlength:'4096',
+    autocomplete:'on',spellcheck:'true','aria-label':'Text for the PC',hidden:true,disabled:!enabled,tabindex:'-1'});
+  let committedText = '';
+  let composing = false;
+  const resetText = () => { committedText = ''; deviceText.value = ''; composing = false; };
+  deviceText.addEventListener('blur',()=>{
+    resetText();
+    deviceText.hidden = true;
+    modeButtons.querySelector('[data-mode=device]').setAttribute('aria-pressed','false');
+  });
+  const sendDeviceEdit = () => {
+    if (composing) return;
+    const edit = textEdit(committedText,deviceText.value);
+    if (!edit.erase && !edit.text) return;
+    const bytes = new TextEncoder();
+    let remaining = edit.erase;
+    while (remaining > 40) {
+      if (!send({type:'text',erase:40,text:''})) { resetText(); return; }
+      remaining -= 40;
+    }
+    let chunk = '';
+    for (const char of edit.text) {
+      if (bytes.encode(chunk+char).length > 1200) {
+        if (!send({type:'text',erase:remaining,text:chunk})) { resetText(); return; }
+        chunk = '';
+        remaining = 0;
+      }
+      chunk += char;
+    }
+    if (send({type:'text',erase:remaining,text:chunk})) committedText = deviceText.value;
+    else resetText();
+  };
+  deviceText.addEventListener('compositionstart',() => { composing = true; });
+  deviceText.addEventListener('compositionend',() => { composing = false; sendDeviceEdit(); });
+  deviceText.addEventListener('input',event => { if (!event.isComposing && !composing) sendDeviceEdit(); });
+  deviceText.addEventListener('keydown',event => {
+    if (event.isComposing || composing) return;
+    const map = {Enter:'ENTER',Tab:'TAB',Escape:'ESC',Delete:'DELETE',
+      ArrowLeft:'LEFT',ArrowRight:'RIGHT',ArrowUp:'UP',ArrowDown:'DOWN',Home:'HOME',End:'END'};
+    if (map[event.key]) {
+      event.preventDefault(); sendDeviceEdit(); send({type:'key',keys:[map[event.key]]}); resetText();
+    }
+    else if (event.key === 'Backspace' && !deviceText.value) {
+      event.preventDefault(); send({type:'key',keys:['BACKSPACE']});
+    }
+  });
+  deviceText.addEventListener('beforeinput',event=>{
+    if (event.isComposing || composing || !event.cancelable) return;
+    if (event.inputType==='deleteContentBackward' && !deviceText.value) {
+      event.preventDefault();
+      send({type:'key',keys:['BACKSPACE']});
+    }
+  });
+  const modeButtons = node('div',{class:'remote-keyboard-modes','role':'group','aria-label':'Keyboard mode'});
+  const groupButtons = node('div',{class:'remote-keyboard-groups','role':'group','aria-label':'System keyboard groups'});
+  const keyboardBody = node('div',{class:'remote-keyboard-body'});
+  const key = (label,name,extra={}) => {
+    const control = node('button',{type:'button',class:'remote-key'+(extra.wide?' wide':''),
+      'aria-label':extra.label || label,disabled:!enabled},label);
+    control.dataset.key = name;
+    if (extra.modifier) control.setAttribute('aria-pressed','false');
+    control.addEventListener('click',() => {
+      if (extra.modifier) {
+        control.setAttribute('aria-pressed',String(control.getAttribute('aria-pressed')!=='true'));
+        return;
+      }
+      const modifiers = [...keyboard.querySelectorAll('.remote-key[aria-pressed=true]')].map(button => button.dataset.key);
+      if (!modifiers.length && extra.text !== undefined) {
+        send({type:'text',erase:0,text:extra.text});
+      } else {
+        send({type:'key',keys:[...modifiers,name]});
+      }
+      clearModifiers();
+    });
+    return control;
+  };
+  const keyRow = (...keys) => node('div',{class:'remote-key-row'},keys);
+  const shortcut = (label,keys,description='') => button(label,() => {
+    clearModifiers();
+    send({type:'key',keys});
+  },{disabled:!enabled,title:description});
+  const literal = char => {
+    const control = node('button',{type:'button',class:'remote-key','data-character':char,disabled:!enabled},char);
+    control.addEventListener('click',() => {
+      clearModifiers();
+      send({type:'text',erase:0,text:char});
+    });
+    return control;
+  };
+  const groupViews = new Map();
+  const makeGroup = (name,rows) => {
+    const id = 'input-keys-'+name.toLowerCase().replace(/[^a-z]+/g,'-');
+    const section = node('div',{class:'remote-key-group',id,hidden:true,'data-key-group':name},rows);
+    groupViews.set(name,section);
+    const tab = button(name,() => {
+      for (const [label,view] of groupViews) view.hidden = label !== name;
+      groupButtons.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed',String(item.textContent===name)));
+    },{kind:'tiny'});
+    tab.setAttribute('aria-pressed','false');
+    tab.setAttribute('aria-controls',id);
+    groupButtons.append(tab);
+    keyboardBody.append(section);
+  };
+  const letters = (...rows) => rows.map(chars => keyRow(...[...chars].map(char =>
+    key(char,char,{text:char.toLowerCase()}))));
+  makeGroup('Main',[
+    keyRow(key('Esc','ESC'),key('Tab','TAB'),key('⌫','BACKSPACE',{label:'Backspace'}),key('Del','DELETE'),key('Enter','ENTER',{wide:true})),
+    ...letters('1234567890'),
+    ...letters('QWERTYUIOP','ASDFGHJKL'),
+    ...letters('ZXCVBNM'),
+    keyRow(key('Space','SPACE',{wide:true}),key('Menu','MENU'),key('←','LEFT'),key('↑','UP'),key('↓','DOWN'),key('→','RIGHT')),
+    keyRow(...[['-','MINUS'],['=','EQUAL'],['[','LEFTBRACE'],[']','RIGHTBRACE'],[';','SEMICOLON'],["'",'APOSTROPHE'],[',','COMMA'],['.','DOT'],['/','SLASH']].map(([label,name])=>key(label,name,{text:label}))),
+  ]);
+  makeGroup('Symbols',['?!.,:;-_','+=*/@#€%','&()[]{}<>',"\"'\\£$¥",'àèéìòù']
+    .map(chars => keyRow(...[...chars].map(literal))));
+  makeGroup('Navigation',[
+    keyRow(key('Esc','ESC'),key('Tab','TAB'),key('Home','HOME'),key('End','END'),key('Page Up','PAGEUP'),key('Page Down','PAGEDOWN')),
+    keyRow(key('Insert','INSERT'),key('Delete','DELETE'),key('Backspace','BACKSPACE'),key('Enter','ENTER')),
+    keyRow(key('←','LEFT'),key('↑','UP'),key('↓','DOWN'),key('→','RIGHT'),key('Menu','MENU'),key('Pause','PAUSE')),
+  ]);
+  makeGroup('Function',[
+    ...[1,7].map(start=>keyRow(...Array.from({length:6},(_,index)=>key('F'+(start+index),'F'+(start+index))))),
+    keyRow(key('Print Screen','SYSRQ'),key('Pause / Break','PAUSE'),key('Esc','ESC'),key('Tab','TAB')),
+  ]);
+  makeGroup('Numpad',[
+    keyRow(key('Num Lock','NUMLOCK'),key('/','KPSLASH'),key('*','KPASTERISK'),key('−','KPMINUS')),
+    keyRow(key('7','KP7'),key('8','KP8'),key('9','KP9'),key('+','KPPLUS')),
+    keyRow(key('4','KP4'),key('5','KP5'),key('6','KP6'),key('Enter','KPENTER')),
+    keyRow(key('1','KP1'),key('2','KP2'),key('3','KP3'),key('0','KP0',{wide:true}),key('.','KPDOT')),
+  ]);
+  makeGroup('Media',[
+    keyRow(key('Mute','MUTE'),key('Volume −','VOLUMEDOWN'),key('Volume +','VOLUMEUP')),
+    keyRow(key('Previous','PREVIOUS'),key('Play / Pause','PLAYPAUSE'),key('Next','NEXT'),key('Stop','STOP')),
+  ]);
+  makeGroup('Linux / KDE',[
+    notice('Common suggestions. Shortcuts depend on the active desktop and its keyboard settings.'),
+    node('div',{class:'remote-shortcut-grid'},
+      shortcut('Ctrl + Alt + T',['LEFTCTRL','LEFTALT','T'],'Often opens a terminal; desktop settings may differ.'),
+      shortcut('Super',['LEFTMETA'],'Open the desktop launcher on many Linux desktops.'),
+      shortcut('Alt + Tab',['LEFTALT','TAB'],'Switch windows.'),
+      shortcut('Ctrl + C',['LEFTCTRL','C'],'Copy selected content.'),
+      shortcut('Ctrl + X',['LEFTCTRL','X'],'Cut selected content.'),
+      shortcut('Ctrl + V',['LEFTCTRL','V'],'Paste.'),
+      shortcut('Ctrl + A',['LEFTCTRL','A'],'Select all.'),
+      shortcut('Ctrl + Z',['LEFTCTRL','Z'],'Undo in applications that support it.'),
+      shortcut('Ctrl + Shift + Z',['LEFTCTRL','LEFTSHIFT','Z'],'Redo in applications that use this combination.'),
+      shortcut('Ctrl + Shift + Esc',['LEFTCTRL','LEFTSHIFT','ESC'],'System monitor shortcut varies by desktop.'),
+      shortcut('Super + E',['LEFTMETA','E'],'File manager shortcut varies by desktop.')),
+  ]);
+  groupViews.get('Main').hidden = false;
+  groupButtons.querySelector('button')?.setAttribute('aria-pressed','true');
+  const modifiers = node('div',{class:'remote-modifiers','role':'group','aria-label':'Modifiers for the next key'},
+    keyRow(key('Ctrl','LEFTCTRL',{modifier:true}),key('Alt','LEFTALT',{modifier:true}),
+      key('Shift','LEFTSHIFT',{modifier:true}),key('AltGr','RIGHTALT',{modifier:true}),
+      key('Super','LEFTMETA',{modifier:true})));
+  const switchMode = mode => {
+    if (!enabled) return;
+    if (modeButtons.querySelector('[data-mode='+mode+']').getAttribute('aria-pressed') === 'true') {
+      closeKeyboard();
+      return;
+    }
+    keyboard.hidden = mode !== 'system';
+    modeButtons.querySelectorAll('button').forEach(control=>control.setAttribute('aria-pressed',String(control.dataset.mode===mode)));
+    keyboardBody.hidden = mode !== 'system';
+    groupButtons.hidden = mode !== 'system';
+    modifiers.hidden = mode !== 'system';
+    deviceText.hidden = mode !== 'device';
+    if (mode === 'device') deviceText.focus({preventScroll:true});
+    else deviceText.blur();
+    clearModifiers();
+  };
+  for (const [mode,label] of [['system','System Keyboard'],['device','Device Keyboard']]) {
+    const control = button(label,()=>switchMode(mode),{
+      id:mode==='system' ? 'remote-input-keyboard-toggle' : 'remote-input-device-toggle',disabled:!enabled});
+    control.addEventListener('pointerdown',event=>{
+      if (document.activeElement===deviceText) event.preventDefault();
+    });
+    control.dataset.mode=mode;
+    control.setAttribute('aria-controls',mode==='device'?deviceText.id:keyboard.id);
+    control.setAttribute('aria-pressed','false');
+    modeButtons.append(control);
+  }
+  keyboard.append(node('div',{class:'toolbar spread'},node('h2',{},'Keyboard'),
+    button('Close keyboard',closeKeyboard,{kind:'tiny'})),groupButtons,modifiers,keyboardBody);
+  const page = node('div',{class:'remote-input-page'},controls,available && node('div',{class:'remote-input-controls'},
+    pad,node('div',{class:'remote-input-tools'},row(left,right,pointerSettings),modeButtons),keyboard),deviceText);
+  if (padAllowed(pc,state)) controls.append(padButtons(h));
+  page.addEventListener('reset-mouse',resetPointers);
+  page.addEventListener('open-pad',()=>{ closeKeyboard(); resetPointers(); resetText(); });
+  page.addEventListener('input-text-rejected',resetText);
+  page.addEventListener('inputconnection',event => {
+    left.disabled = right.disabled = !event.detail;
+    if (event.detail) return;
+    closeKeyboard();
+    resetPointers();
+    resetText();
+    deviceText.blur();
+  });
+  return page;
 }
 
 export function connectedDisplays(pc, state, h) {
@@ -559,17 +1194,17 @@ export function displaysPage(pc, state, h) {
   const names = new Set([...inventory.map(display => display.name), ...Object.values(profiles).flatMap(p => Object.keys(p.outputs))]);
   const saved = Object.entries(profiles).map(([name, profile]) => displayEditor(name, profile));
   return node('div', {class:'stack'}, title('Displays', 'Edit saved layouts offline. Applying a layout requires KDE and a live PC.'),
+    card(node('div', {class:'toolbar spread'}, node('h2', {}, 'Display Profiles'),
+      button('New profile', h.addDisplay, {kind:'primary', disabled:state.newDisplay})),
+      state.newDisplay && displayEditor('', {description:'', outputs:Object.fromEntries(inventory.map(d => [d.name, {
+        enabled:d.enabled, primary:d.primary, scale:d.scale, orientation:d.orientation, position:d.position, mode:d.currentMode, hdr:d.hdr,
+      }]))}), saved.length ? saved : notice('No profiles saved.')),
     connectedDisplays(pc, state, h),
     card(row(node('h2', {}, live ? 'Live layout inventory' : 'Saved layout inventory'),
       button('Detect displays', h.discover, {disabled:state.connection !== 'Online', symbol:'sync'})),
       inventory.length ? grid(inventory.map(d => node('div', {}, node('h3', {}, d.label || d.name),
         notice([d.name,d.currentMode,d.hdr ? 'HDR' : '', d.orientation, d.scale ? '×' + d.scale : ''].filter(Boolean).join(' · ')))))
-        : notice('No display inventory has been saved.')),
-    card(node('div', {class:'toolbar spread'}, node('h2', {}, 'Display Profiles'),
-      button('New profile', h.addDisplay, {kind:'primary', disabled:state.newDisplay})),
-      state.newDisplay && displayEditor('', {description:'', outputs:Object.fromEntries(inventory.map(d => [d.name, {
-        enabled:d.enabled, primary:d.primary, scale:d.scale, orientation:d.orientation, position:d.position, mode:d.currentMode, hdr:d.hdr,
-      }]))}), saved.length ? saved : notice('No profiles saved.')));
+        : notice('No display inventory has been saved.')));
 
   function displayEditor(name, profile) {
     const editingNew = !name;
@@ -632,7 +1267,7 @@ export function displaysPage(pc, state, h) {
     const [snapLabel, snap] = check('Snap to edges', true);
     const redrawLayout = () => {
       const current = Object.fromEntries([...outputs].map(([key,output]) => [key,output.collect()]).filter(([,value]) => value));
-      globalThis.BCMDisplayLayout.render(canvas,hint,current,inventory,(id,x,y) => {
+      globalThis.CompanionDisplayLayout.render(canvas,hint,current,inventory,(id,x,y) => {
         outputs.get(id).position.value = x + ',' + y;
         h.editorChanged?.();
         redrawLayout();
@@ -690,10 +1325,17 @@ export function displaysPage(pc, state, h) {
       }
     };
     const saveButton = button('Save profile', store, {kind:'primary'});
-    const applyButton = !editingNew && button('Apply saved profile', () => h.apply(name),
-      {disabled:!canApplyDisplay(pc,state,name)});
-    if (applyButton) applyButton.dataset.applyProfile = name;
-    return node('details', {open:editingNew}, node('summary', {}, name || 'New profile'),
+    const applyButton = !editingNew && button('Apply', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      h.apply(name);
+    }, {disabled:!canApplyDisplay(pc,state,name)});
+    if (applyButton) {
+      applyButton.dataset.applyProfile = name;
+      applyButton.setAttribute('aria-label','Apply ' + name);
+    }
+    return node('details', {open:editingNew}, node('summary', {class:applyButton && 'profile-summary'},
+      applyButton ? node('span',{},name) : 'New profile', applyButton),
       node('div', {class:'stack'}, profileName && field('Profile name', profileName), field('Description', description),
         node('div', {class:'display-workspace'}, node('div',{class:'stack'},canvas,hint,snapLabel),list),
         node('details', {}, node('summary', {}, 'Audio output'),
@@ -709,62 +1351,95 @@ export function displaysPage(pc, state, h) {
           button('Delete', () => { if (confirm('Delete this display profile?')) h.edit(doc => {
             if (!equal(profile, doc.displays[name])) throw Error('The saved profile changed. Review it before deleting.');
             delete doc.displays[name];
-          }); }, {kind:'danger'}),
-          applyButton)));
+          }); }, {kind:'danger'}))));
   }
+}
+
+function settingsDraft(control) {
+  control.dataset.settingsDraft = '';
+  if (control.type !== 'file') {
+    control.defaultValue = control.value;
+    control.defaultChecked = control.checked;
+  }
+  return control;
+}
+
+export function settingsHaveDrafts(view) {
+  return [...view.querySelectorAll('[data-settings-draft]')].some(control =>
+    control.type === 'file' ? control.files.length :
+      control.type === 'checkbox' ? control.checked !== control.defaultChecked : control.value !== control.defaultValue);
+}
+
+function settingsGroup(key, heading, ...children) {
+  return node('details',{class:'card settings-group','data-group':key},
+    node('summary',{},heading),node('div',{class:'stack'},children));
 }
 
 export function settingsPage(pc, state, h, pcs) {
   const picker = select([...(pc ? [] : [['','Select a PC']]), ...pcs.map(entry => [entry.id,entry.name]), ['add','+ Pair a PC']],
     pc?.id || '', {id:'pc-picker', 'aria-label':'Selected PC', onchange:event => h.choose(event.target.value)});
   const invitation = state.invitation;
-  const code = input(invitation?.code || '', {type:'password', maxlength:43, spellcheck:'false', autocapitalize:'off'});
-  const device = input(/iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const code = settingsDraft(input('', {type:'password', maxlength:43, spellcheck:'false', autocapitalize:'off'}));
+  const device = settingsDraft(input(/iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
     ? 'iPad' : /iPhone/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android device' : 'This device',
-    {maxlength:64});
-  const invite = input('', {type:'url', spellcheck:'false', autocapitalize:'off'});
+    {maxlength:64}));
+  const invite = settingsDraft(input('', {type:'url', spellcheck:'false', autocapitalize:'off'}));
   const theme = select([['auto','System'],['light','Light'],['dark','Dark']], state.theme, {onchange:e => h.theme(e.target.value)});
   const secure = globalThis.isSecureContext === true && location.protocol === 'https:';
   const scanner = secure && typeof globalThis.CanvasRenderingContext2D === 'function';
   const manual = node('div', {class:'stack'}, field('Pairing link', invite),
     row(button('Continue', () => h.invitation(invite.value.trim()))));
-  const pair = card(node('div', {class:'toolbar spread'}, node('h2', {}, 'Pair a PC'),
-    node('a', {class:'btn', href:'./guide.txt', target:'_blank', rel:'noopener'}, 'BCM Remote guide')),
+  const pair = settingsGroup('pair',node('h2', {}, 'Pair a PC'),
     invitation ? node('div', {class:'stack'},
       notice('Pair with ' + invitation.name),
       !invitation.code && field('Pairing code', code), field('Device name', device),
       row(button('Pair and synchronize', async event => {
         event.currentTarget.disabled = true;
         const submit = event.currentTarget;
-        await h.pair({...invitation, code:code.value.trim(), deviceName:device.value.trim()});
+        await h.pair({...invitation, code:invitation.code || code.value.trim(), deviceName:device.value.trim()});
         submit.disabled = false;
       }, {kind:'primary', disabled:state.pairing}), button('Use another invitation', () => h.invitation(null))))
       : node('div', {class:'stack'},
-        notice('In the desktop Manager, open BCM Remote and create a pairing invitation. Keep that section open until pairing finishes.'),
+        notice('In the desktop Manager, open Remote and create a pairing invitation. Keep that section open until pairing finishes.'),
         scanner && row(button('Scan QR code', h.scan, {kind:'primary', symbol:'clipboard'})),
         !scanner && notice('Scan the Manager QR with your device camera or QR reader and open its link. For an installed web app, paste the pairing link here if the scan opens a separate browser.'),
         secure ? node('details', {}, node('summary', {}, 'Use a pairing link and code'), manual) : manual));
+  pair.open = !pc || !!invitation;
   const httpStatus = !secure && location.protocol === 'http:' &&
     card(node('h2', {}, 'Local HTTP'), notice('Use a trusted local network. Pair with a link or your device camera and send clipboard text manually. Live camera access, browser clipboard and the offline app require HTTPS.'));
-  return node('div', {class:'stack'}, title('Settings'),
-    card(node('h2',{},'Paired PCs'),field('Selected PC',picker)), httpStatus, pair,
+  return node('div', {class:'stack settings-page'}, title('Settings'),
+    card(node('div',{class:'toolbar spread'},node('h2',{},'Paired PCs'),button('Guide',openGuide)),
+      field('Selected PC',picker)), httpStatus, pair,
     pc && pcSettings(pc),
-    pc && wakeInfo(pc,state,h),
-    card(node('h2', {}, 'Appearance'), field('Theme',theme),
-      notice('BCM Remote __REMOTE_VERSION__'), state.offlineReady && notice('Offline interface ready on this device.'),
-      state.install && button('Install BCM Remote',h.install)));
+    pc && navigationSettings(pc,state,h),
+    settingsGroup('appearance',node('h2', {}, 'Appearance'), field('Theme',theme),
+      notice('Remote __REMOTE_VERSION__'), state.offlineReady && notice('Offline interface ready on this device.'),
+      state.install && button('Install Remote',h.install)),
+    node('div',{id:'settings-host',class:'stack'}));
 
   function pcSettings(pc) {
-    const name = input(pc.name, {maxlength:64});
-    const [autoLabel, auto] = check('Sync automatically when the app is open', pc.autoSync);
-    const file = input('', {type:'file', accept:'application/json,.json'});
+    const name = settingsDraft(input(pc.name, {maxlength:64}));
+    const [autoLabel, auto] = check('Send saved edits automatically while the app is open', pc.autoSync);
+    settingsDraft(auto);
+    const file = settingsDraft(input('', {type:'file', accept:'application/json,.json'}));
     const sections = [...KINDS,'keyboard','ssh'].map(k => check(LABELS[k], true));
+    const heading = node('h2', {}, pc.name);
     return node('div', {class:'stack'},
-      card(node('h2', {}, pc.name), notice(pc.endpoint + ' · ' + (pc.snapshot?.manager ? 'Manager ' + pc.snapshot.manager : 'Awaiting first sync')),
+      settingsGroup('pc',heading, notice(pc.endpoint + ' · ' + (pc.snapshot?.manager ? 'Manager ' + pc.snapshot.manager : 'Awaiting first sync')),
         field('Name', name), autoLabel,
-        row(button('Save PC settings', () => h.preferences({name:name.value.trim(), autoSync:auto.checked}),
+        row(button('Save PC settings', async () => {
+          const submittedName = name.value;
+          const prefs = {name:submittedName.trim(), autoSync:auto.checked};
+          if (!await h.preferences(prefs)) return;
+          heading.textContent = prefs.name;
+          picker.selectedOptions[0].textContent = prefs.name;
+          name.defaultValue = prefs.name;
+          if (name.value === submittedName) name.value = prefs.name;
+          auto.defaultChecked = prefs.autoSync;
+          h.editorChanged();
+        },
           {kind:'primary'}), button('Remove PC from this device',h.remove,{kind:'danger'}))),
-      pc.draft && card(node('h2', {}, 'Backup & reference'), row(
+      pc.draft && settingsGroup('backup',node('h2', {}, 'Backup & reference'), row(
         button('Export configuration',h.backup), field('Restore configuration',file),
         button('Import backup', () => h.restore(file.files[0]))),
         node('h3', {}, 'PDF sections'), row(sections.map(([label]) => label)),
@@ -775,7 +1450,7 @@ export function settingsPage(pc, state, h, pcs) {
 export function wakeInfo(pc,state,h) {
   const data = pc.wakeOnLan;
   const verified = state.connection === 'Online' && state.wakeChecked;
-  return node('section',{id:'wake-on-lan-info',class:'card stack'},node('h2',{},'Wake-on-LAN (Ethernet)'),
+  return node('section',{id:'wake-on-lan-info',class:'stack'},
     data && notice((verified ? 'Last PC query' : 'Saved from the last successful check')+' · '+stamp(data.checked)),
     !data ? notice('Connect to the PC to check its wired Ethernet adapters.') :
       !data.adapters.length ? notice('No active physical Ethernet adapter was detected.') :
@@ -792,45 +1467,143 @@ export function wakeInfo(pc,state,h) {
     notice('Away from home, use an authorized router or another online device on the local network to send the packet. Tailscale on a powered-off PC cannot receive it.'));
 }
 
-export function toolsPage(pc, state, h) {
-  const online = pc && state.connection === 'Online';
-  const aliasList = node('div',{class:'stack'});
-  const hostStatus = node('pre',{hidden:''});
-  const section = select([['controllers','Controllers'],['keyboard','Keyboard'],['displays','Display profiles']],'controllers');
-  const profile = input('',{type:'file',accept:'application/json,.json'});
-  return node('div',{class:'stack'},title('Manager tools'),
-    card(node('h2',{},'Host status'),
-      row(button('Check components and services',async () => {
-        const info = await h.hostInfo();
-        if (!info) return;
-        const services = Object.values(info.services).flat();
-        hostStatus.textContent = [
-          ...Object.entries(info.components).map(([name,value]) => name + ' · ' + (value ? 'Installed' : 'Not installed')),
-          ...services.map(item => item.unit + ' · ' + item.state),
-          ...(info.controllerWake.devices||[]).map(item => item.name + ' · ' + item.state),
-        ].join('\n');
-        hostStatus.hidden = false;
-      },{disabled:!online}),
-      button('Run diagnostics', h.diagnostics,{disabled:!online || !pc.scopes.includes('control')})), hostStatus),
-    card(node('h2',{},'Action aliases'),
-      row(button('Load aliases',loadAliases,{disabled:!online})), aliasList),
-    card(node('h2',{},'Individual profiles'), field('Section',section),
-      row(button('Export from PC',() => h.profile(section.value),{disabled:!online}),
-        field('Profile file',profile),button('Import to PC',() => {
-          if (profile.files[0] && confirm('Replace this section on the PC with the selected profile?'))
-            h.profile(section.value,profile.files[0]);
-        },{disabled:!online}))));
+export function refreshSettingsHost(pc,state,h) {
+  const menu=document.getElementById('navigation-settings');
+  if (pc && menu) {
+    const next=navigationSettings(pc,state,h,menu);
+    if (menu!==next) {
+      for (const input of menu.querySelectorAll('input')) {
+        const replacement=next.querySelector('[data-section="'+CSS.escape(input.dataset.section)+'"]');
+        if (replacement && replacement.checked!==input.checked) replacement.click();
+      }
+      next.open=menu.open;
+      menu.replaceWith(next);
+    }
+  }
+  const host = document.getElementById('settings-host');
+  if (!pc?.scopes.includes('configuration')) {
+    if (host.firstChild) host.replaceChildren();
+    return;
+  }
+  if (!host.firstChild) host.append(settingsGroup('wake',node('h2',{},'Wake-on-LAN (Ethernet)'),
+    wakeInfo(pc,state,h)), ...hostSettings(h));
+  const profileSection = host.querySelector('#profile-section');
+  const components = state.components || pc.snapshot?.components;
+  for (const option of profileSection.options) option.hidden = option.disabled = components?.[option.value] === false;
+  if (profileSection.selectedOptions[0]?.disabled)
+    profileSection.value = [...profileSection.options].find(option=>!option.disabled)?.value || '';
+  profileSection.closest('.card').hidden = !profileSection.value;
+  const savedAliases = host.querySelector('#saved-aliases');
+  savedAliases.hidden = state.connection === 'Online';
+  const aliases = (pc.snapshot?.catalog?.targets || []).filter(target =>
+    target.aliases?.length && (pc.scopes.includes('custom') || !target.target.startsWith('custom:')));
+  const aliasKey = JSON.stringify(aliases);
+  if (!savedAliases.hidden && savedAliases.dataset.revision !== aliasKey) {
+    savedAliases.dataset.revision = aliasKey;
+    savedAliases.replaceChildren(aliases.length ? node('dl',{},aliases.map(target =>
+      node('div',{},node('dt',{},target.label),node('dd',{},target.aliases.join(', '))))) :
+      notice('No synchronized aliases are available.'));
+  }
+  for (const control of host.querySelectorAll('[data-host-command]')) {
+    control.disabled = state.connection !== 'Online' ||
+      (control.dataset.hostCommand === 'diagnostics' && !pc.scopes.includes('control'));
+  }
+}
 
-  async function loadAliases() {
-    let data = await h.aliases();
+function showHostStatus(info) {
+  const componentNames = {
+    displays:'Display & HDR', audio:'System Audio', clipboard:'Clipboard', power:'Power',
+    system:'System Controls', session:'Session Control', steam:'Steam Controls',
+    'display-manager':'Display Manager Control', 'bcm-remote':'Remote', 'remote-streaming':'Remote Streaming',
+    'remote-input':'Remote Input', decky:'Decky Plugin', 'controller-input':'Controller Input',
+    keyboard:'Keyboard Shortcuts', ssh:'SSH Commands',
+  };
+  const components = {...info.components, 'controller-input':info.controllers};
+  const serviceStates = {
+    active:'Running', inactive:'Stopped', failed:'Failed', activating:'Starting', deactivating:'Stopping',
+    reloading:'Reloading', maintenance:'Maintenance', refreshing:'Refreshing',
+  };
+  const services = (key,title) => {
+    const records = info.services?.[key] || [];
+    return records.length ? section(title,records.map(item => [
+      node('span',{},item.unit, node('small',{class:'muted'},item.scope === 'user' ? 'User service' : 'System service')),
+      serviceStates[item.state] || 'Unknown',
+    ])) : null;
+  };
+  const wake = info.controllerWake?.devices || [];
+  const dialog = node('dialog',{id:'host-status-report',class:'card','aria-label':'Host status'},
+    row(node('h2',{},'Host status'),button('Close',() => dialog.close())),
+    node('div',{class:'host-status-details'},
+      section('Components',Object.entries(componentNames).map(([key,label]) => [
+        label, components[key] === false ? 'Not installed' : components[key] !== true ? 'Unknown' :
+          info.componentEnabled?.[key] === false ? 'Installed · Disabled' :
+          info.componentEnabled?.[key] === true ? 'Installed · Enabled' : 'Installed',
+      ])),
+      services('managed','Bazzite Companion services'),
+      services('dependencies','System services'),
+      wake.length ? section('Wake on Controller',wake.map(item => [item.name,item.state])) : null));
+  showDialog(dialog);
+
+  function section(title,values) {
+    return node('section',{},node('h3',{},title),node('dl',{},values.map(([label,value]) =>
+      node('div',{},node('dt',{},label),node('dd',{},value)))));
+  }
+}
+
+function hostSettings(h) {
+  const aliasList = node('div',{id:'alias-editor',class:'stack',hidden:''});
+  const aliasCheck = hostButton('Check aliases',checkAliases);
+  const section = select([['controllers','Controllers'],['keyboard','Keyboard'],['displays','Display profiles']],
+    'controllers',{id:'profile-section'});
+  const profile = settingsDraft(input('',{type:'file',accept:'application/json,.json'}));
+  function hostButton(label, callback, command = '') {
+    const control = button(label,callback);
+    control.dataset.hostCommand = command;
+    return control;
+  }
+  return [
+    settingsGroup('host',node('h2',{},'Host status'),
+      row(hostButton('Check components and services',async event => {
+        const info = await checkHost(event.currentTarget,h.hostInfo);
+        if (info) showHostStatus(info);
+      }), hostButton('Run diagnostics', h.diagnostics,'diagnostics'))),
+    settingsGroup('aliases',node('h2',{},'Action aliases'),
+      row(aliasCheck), node('div',{id:'saved-aliases',hidden:''}),aliasList),
+    settingsGroup('profiles',node('h2',{},'Individual profiles'), field('Section',section),
+      row(hostButton('Export from PC',() => h.profile(section.value)),
+        field('Profile file',profile),hostButton('Import to PC',async () => {
+          const file = profile.files[0];
+          if (file && confirm('Replace this section on the PC with the selected profile?') &&
+              await h.profile(section.value,file) && profile.files[0] === file) {
+            profile.value = '';
+            h.editorChanged();
+          }
+        }))),
+  ];
+
+  async function checkHost(control,request) {
+    if (control.hasAttribute('aria-busy')) return;
+    control.setAttribute('aria-busy','true');
+    try {
+      const result = await request();
+      if (control.isConnected) return result;
+    } finally { control.removeAttribute('aria-busy'); }
+  }
+
+  async function checkAliases() {
+    if (!aliasList.hidden) {
+      aliasList.querySelector('input,button')?.focus();
+      return;
+    }
+    let data = await checkHost(aliasCheck,h.aliases);
     if (!data) return;
-    const entries = new Map(data.targets.map(target => [target.id,input(target.aliases[0]||'',{maxlength:64})]));
-    const baseline = new Map([...entries].map(([id,field]) => [id,field.value]));
+    const entries = new Map(data.targets.map(target => [target.id,settingsDraft(input(target.aliases[0]||'',{maxlength:64}))]));
+    aliasList.hidden = false;
     aliasList.replaceChildren(node('div',{class:'grid alias-fields'},
       data.targets.map(target => field(target.label,entries.get(target.id)))),
       row(button('Save aliases',async () => {
         const submitted = new Map([...entries].map(([id,field]) => [id,field.value]));
-        const changes = Object.fromEntries([...submitted].filter(([id,value]) => value !== baseline.get(id))
+        const changes = Object.fromEntries([...submitted].filter(([id,value]) => value !== entries.get(id).defaultValue)
           .map(([id,value]) => [id,value.trim()]));
         if (!Object.keys(changes).length) return;
         const updated = await h.saveAliases(data.revision,changes);
@@ -840,12 +1613,21 @@ export function toolsPage(pc, state, h) {
           const field = entries.get(target.id);
           if (!field) continue;
           const saved = target.aliases[0] || '';
-          baseline.set(target.id,saved);
+          field.defaultValue = saved;
           if (field.value === submitted.get(target.id)) field.value = saved;
         }
-        if (!profile.files.length && [...entries].every(([id,field]) => field.value === baseline.get(id))) h.editorSaved();
+        h.editorChanged();
       },{kind:'primary'}),button('Fill default aliases',() => {
-        for (const target of data.targets) entries.get(target.id).value = target.defaultAlias || '';
+        for (const target of data.targets) {
+          const field = entries.get(target.id);
+          if (field) field.value = target.defaultAlias || '';
+        }
+        h.editorChanged();
+      }),button('Close',() => {
+        if (settingsHaveDrafts(aliasList) && !confirm('Discard unsaved alias edits?')) return;
+        aliasList.hidden = true;
+        aliasList.replaceChildren();
+        aliasCheck.focus();
         h.editorChanged();
       })));
   }

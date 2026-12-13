@@ -11,12 +11,15 @@ import os
 from pathlib import Path
 
 import bcm_paths
+import host_dependencies
+from host_dependencies import SUNSHINE_VERSION
 import platform
 import re
 import secrets
 import shutil
 import socket
 import ssl
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -35,23 +38,23 @@ BRIDGE_ASSETS = {
     'x86_64': '4b6de5c1c35553e9d35bd67a3343ebd01f67d0a4216116c09b78b12adccc03df',
     'aarch64': '0a358a0b44e42cd15a77d42c193c518f19d35e4423b77499745afd78f803ae73',
 }
-SUNSHINE_VERSION = '2026.914.233613'
+NATIVE = Path('/usr/bin/sunshine')
 SUNSHINE_ASSETS = {
     'x86_64': '6f80297a853bcf8cda114ff131b5c0a8c9a4d96a2a9c3dee1f04c39c54206846',
     'aarch64': 'd352134d9e6161ac1e3d7d1699fb0e5eff0a3460eee4d5cc131d52b04cb91152',
 }
 HOME = Path.home()
-ROOT = access.ROOT / 'remote-desktop'
+ROOT = bcm_paths.streaming_dir(access.ROOT)
 SETTINGS = ROOT / 'settings.json'
 BRIDGE_CONFIG = ROOT / 'bridge.json'
-ARTIFACTS = bcm_paths.data_dir(HOME)/'remote-desktop'
+ARTIFACTS = bcm_paths.streaming_dir(bcm_paths.data_dir(HOME))
 ARTIFACT = ARTIFACTS / BRIDGE_VERSION
 PORTABLE = ARTIFACTS / ('sunshine-' + SUNSHINE_VERSION)
 HOST_UNIT = 'bcm-remote-sunshine.service'
-BRIDGE_UNIT = bcm_paths.REMOTE_DESKTOP_UNIT
+BRIDGE_UNIT = bcm_paths.REMOTE_STREAMING_UNIT
 EXTERNAL_UNITS = (f'app-{APP_ID}.service', 'sunshine.service', 'sunshine-kms.service',
                   'homebrew.sunshine.service', 'homebrew.sunshine-beta.service')
-PREFIX = '/bcm-desktop/'
+PREFIX = '/bcm-streaming/'
 WEBRTC = 'api/host/stream/webrtc'
 BRIDGE_PORT = 48765
 MEDIA_PORTS = (48950, 48955)
@@ -100,8 +103,19 @@ def settings():
 
 
 def installed():
-    return (selected() and (ARTIFACT/'web-server').is_file() and
-            (not settings().get('managed') or (PORTABLE/'usr/bin/sunshine').is_file()))
+    if not selected() or not (ARTIFACT/'web-server').is_file():
+        return False
+    try:
+        config = settings()
+        return not config.get('managed') or managed_executable(config).is_file()
+    except (OSError,ValueError):
+        return False
+
+
+def streaming_enabled():
+    # The standalone removal tool only stages capture and recovery modules.
+    import component_state
+    return component_state.enabled('remote-streaming',HOME)
 
 
 def selected():
@@ -121,22 +135,141 @@ def local_app(config):
     return kind == 'https' and scheme == 'https' and access.private_ipv4(bind)
 
 
+def gamescope_peer(path):
+    # A compositor socket can survive the end of a Game Mode session.
+    with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+        peer.settimeout(.25)
+        try:
+            peer.connect(str(path))
+            pid,uid,_ = struct.unpack('=3i',peer.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
+            if uid == os.getuid() and Path(f'/proc/{pid}/comm').read_text().strip() in ('gamescope','gamescope-wl'):
+                return pid
+        except OSError:
+            return None
+
+
+def live_gamescope(path):
+    return gamescope_peer(path) is not None
+
+
+def game_display():
+    runtime = bcm_paths.runtime_dir()
+    candidates = [path for path in runtime.glob('gamescope-*')
+                  if path.name.removeprefix('gamescope-').isdecimal() and path.is_socket()
+                  and live_gamescope(path)]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+COMPOSITION = 'GAMESCOPE_COMPOSITE_FORCE'
+
+
+def composition_path():
+    return ROOT/'game-composition.json'
+
+
+def composition_value(display):
+    output = successful('env','LC_ALL=C','xprop','-display',display,'-root',
+                        'GAMESCOPE_XWAYLAND_SERVER_ID',COMPOSITION,timeout=2)
+    if 'GAMESCOPE_XWAYLAND_SERVER_ID(CARDINAL) = 0' not in output.splitlines():
+        return None
+    if match := re.search(r'^GAMESCOPE_COMPOSITE_FORCE\(CARDINAL\) = ([01])$',output,re.M):
+        return match[1]
+    if re.search(r'^GAMESCOPE_COMPOSITE_FORCE:\s+not found\.$',output,re.M):
+        return 'absent'
+    return None
+
+
+def composition_target(wayland):
+    """Match Gamescope's primary Xwayland to the compositor, never to a stale DISPLAY."""
+    pid = gamescope_peer(wayland)
+    if not pid:
+        return None
+    with open('/proc/net/unix',errors='replace') as sockets:
+        numbers = {row[7].rsplit('X',1)[1] for line in sockets
+                   if len(row := line.split()) == 8 and row[3] == '00010000'
+                   and re.fullmatch(r'@/tmp/\.X11-unix/X[0-9]{1,5}',row[7])}
+    for number in sorted(numbers)[:16]:
+        if gamescope_peer('\0/tmp/.X11-unix/X'+number) != pid:
+            continue
+        display = ':'+number
+        value = composition_value(display)
+        if value is not None:
+            return {'pid':pid,'socket':wayland.name,'created':wayland.stat().st_ctime_ns,
+                    'display':display}, value
+    return None
+
+
+def set_composition(display, value):
+    successful('xprop','-display',display,'-root','-f',COMPOSITION,'32c','-set',
+               COMPOSITION,value,timeout=2)
+    if composition_value(display) != value:
+        raise ValueError('Gamescope did not confirm the capture setting.')
+
+
+def prepare_composition(wayland):
+    # Sunshine pins a KMS plane at startup. Direct scanout can retire that
+    # plane when the Steam overlay changes. Composite before KMS enumeration.
+    if composition_path().exists():
+        restore_composition()
+    target = composition_target(wayland)
+    if not target:
+        return
+    identity, previous = target
+    proc = Path('/proc')/str(identity['pid'])
+    flags = (proc/'cmdline').read_bytes().partition(b'\0--\0')[0].split(b'\0')
+    if previous == '1' or any(flag in (b'-c',b'--force-composition') for flag in flags):
+        return
+    access.write(composition_path(),{'owner':identity,'previous':previous})
+    set_composition(identity['display'],'1')
+
+
+def restore_composition():
+    path = composition_path()
+    if not path.exists():
+        return
+    saved = access.read(path,{})
+    owner = saved.get('owner')
+    if (not isinstance(owner,dict) or not re.fullmatch(r'gamescope-[0-9]+',str(owner.get('socket')))
+            or type(owner.get('pid')) is not int or owner['pid'] <= 0
+            or type(owner.get('created')) is not int or saved.get('previous') not in ('absent','0')):
+        raise ValueError('The Game Mode capture record is invalid.')
+    # Other nested Gamescope sessions may have started during this stream.
+    wayland = bcm_paths.runtime_dir()/owner['socket']
+    if wayland.exists() and wayland.stat().st_ctime_ns == owner.get('created'):
+        pid = gamescope_peer(wayland)
+        if pid is None and Path('/proc',str(owner['pid'])).exists():
+            raise ValueError('Waiting for the Game Mode display connection.')
+        if pid != owner['pid']:
+            path.unlink(missing_ok=True)
+            return
+        target = composition_target(wayland)
+        if not target:
+            raise ValueError('Waiting for the Game Mode display connection.')
+        if target == (owner,'1'):
+            display = owner['display']
+            set_composition(display,'0')
+            if saved['previous'] == 'absent':
+                successful('xprop','-display',display,'-root','-remove',COMPOSITION,timeout=2)
+    path.unlink(missing_ok=True)
+
+
 def session_kind():
     try:
         session = successful('loginctl', 'show-user', str(os.getuid()), '-p', 'Display', '--value', timeout=3)
         details = successful('loginctl', 'show-session', session, '-p', 'Desktop', '-p', 'Type',
-                             '-p', 'Active', '-p', 'Remote', timeout=3)
+                             '-p', 'Active', '-p', 'Remote', '-p', 'State', timeout=3)
     except ValueError:
         return 'unavailable'
     data = dict(line.split('=', 1) for line in details.splitlines() if '=' in line)
+    if data.get('State') in ('opening','closing') and data.get('Remote') == 'no':
+        return 'transition'
     if data.get('Active') != 'yes' or data.get('Remote') != 'no':
         return 'unavailable'
-    if 'gamescope' in data.get('Desktop', '').lower():
-        return 'game'
+    desktop = data.get('Desktop','').lower()
+    if 'gamescope' in desktop or desktop == 'steam' or (not desktop and
+            command('pgrep','-u',str(os.getuid()),'-x','gamescope(-wl)?',timeout=2).returncode == 0):
+        return 'game' if game_display() else 'transition'
     if data.get('Type') in ('wayland', 'x11'):
-        if command('pgrep', '-u', str(os.getuid()), '-x', 'gamescope', timeout=2).returncode == 0:
-            if data.get('Desktop', '').lower() in ('steam', 'gamescope', ''):
-                return 'game'
         return data['Type']
     return 'unavailable'
 
@@ -185,7 +318,7 @@ def extraction(target):
     if ARTIFACTS.is_symlink() or target.is_symlink() or ARTIFACTS.stat().st_mode & 0o077:
         raise ValueError('Unsafe streaming component directory.')
     if target.exists():
-        raise ValueError('The pinned component directory is incomplete. Remove Remote Desktop Streaming and reinstall it.')
+        raise ValueError('The pinned component directory is incomplete. Remove Remote Streaming and reinstall it.')
     with tempfile.TemporaryDirectory(dir=ARTIFACTS) as work:
         yield Path(work)
 
@@ -248,20 +381,74 @@ def preflight():
     return provider()
 
 
+def needs_native_package(provider_kind):
+    return provider_kind is None and host_dependencies.sunshine_rpm() is not None
+
+
+def managed_executable(config):
+    if config.get('nativeCapture') and NATIVE.is_file():
+        return NATIVE
+    return PORTABLE/'usr/bin/sunshine'
+
+
+def kms_permission(binary):
+    # The upstream RPM carries permitted capabilities. Sunshine enables the
+    # DRM capability only in its capture worker.
+    try:
+        caps = os.getxattr(binary,'security.capability')
+        return bool(int.from_bytes(caps[4:8],'little') & (1 << 21))
+    except OSError:
+        return False
+
+
+def private_native_profile(current, kind, scope, units):
+    """Reuse the system binary independently of RPM ownership."""
+    if kind != 'native' or scope != str(NATIVE) or not NATIVE.is_file():
+        return False
+    if current.get('managed') or current.get('nativeCapture'):
+        return True
+    if units or current.get('appId') or current.get('sunshinePort', SUNSHINE_PORT) != SUNSHINE_PORT:
+        return False
+    # An empty default profile can be left by first launch. Leave configured
+    # hosts, custom state paths and other Moonlight clients with their owner.
+    directory = sunshine_paths({'kind': 'native'})
+    conf = directory/'sunshine.conf'
+    state = directory/'sunshine_state.json'
+    try:
+        if directory.is_symlink() or conf.is_symlink() or state.is_symlink():
+            return False
+        if conf.exists() and conf.read_bytes().strip():
+            return False
+        return not state.exists() or json.loads(state.read_text()) == {}
+    except (OSError, ValueError):
+        return False
+
+
 def install():
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     if ROOT.is_symlink() or ROOT.stat().st_mode & 0o077:
-        raise ValueError('The Remote Desktop configuration directory must be private.')
+        raise ValueError('The Remote Streaming configuration directory must be private.')
     current = settings()
-    kind, scope, _ = preflight()
+    kind, scope, units = preflight()
     download_bridge()
-    managed = kind is None
+    if needs_native_package(kind):
+        current['nativeCapture'] = True
+    # Keep one private profile, certificate and bridge pairing when the
+    # native package becomes available in the active deployment.
+    managed_native = private_native_profile(current, kind, scope, units)
+    if managed_native:
+        current['nativeCapture'] = True
+    managed = kind is None or bool(managed_native)
     if kind is None:
         print('Installing the verified Sunshine AppImage for the current desktop user.', flush=True)
         download_sunshine()
         kind = 'portable'
-    if current.get('kind') and current['kind'] != kind:
-        raise ValueError('The Sunshine provider changed. Remove and reinstall Remote Desktop Streaming to select it.')
+    if managed_native and kms_permission(NATIVE) and not PORTABLE.is_symlink():
+        marker = PORTABLE/'.checksum'
+        if marker.is_file() and not marker.is_symlink() and marker.read_text() == SUNSHINE_ASSETS[platform.machine()]:
+            shutil.rmtree(PORTABLE)
+    if current.get('kind') and current['kind'] != kind and not (current.get('managed') and managed):
+        raise ValueError('The Sunshine provider changed. Remove and reinstall Remote Streaming to select it.')
     current.update(kind=kind, scope=scope, managed=managed)
     if 'bridgeHeader' not in current:
         current['bridgeHeader'] = 'X-bcm-Bridge-' + secrets.token_hex(18)
@@ -269,49 +456,92 @@ def install():
     return current
 
 
-def prepare_managed(config):
+def prepare_managed(config, *, renew=False):
     path = sunshine_config()
+    apps = path.with_name('apps.json')
+    state = path.with_name('sunshine_state.json')
+    if any(item.is_symlink() for item in (path.parent.parent, path.parent, path, apps, state)):
+        raise ValueError('Unsafe managed Sunshine profile path.')
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not path.exists():
-        apps = path.with_name('apps.json')
+    if not apps.exists():
         access.write(apps, {'env': {}, 'apps': [{'name': 'Desktop', 'cmd': ''}]})
+    if not path.exists():
         release._atomic_bytes(path, ('bind_address = 127.0.0.1\nupnp = disabled\nsystem_tray = disabled\n'
-                                     'sunshine_name = BCM Remote Desktop\n'
+                                     'sunshine_name = Bazzite Companion Remote Streaming\n'
                                      'origin_web_ui_allowed = pc\n').encode(), 0o600)
     secret_path = ROOT/'sunshine-console.json'
-    secret = access.read(secret_path, {})
-    if not secret:
+    try:
+        secret = access.read(secret_path, {})
+    except json.JSONDecodeError:
+        secret = {}
+    # A failed first run can leave a state file with only the host identity.
+    # Preserve its client records and let Sunshine update the console fields.
+    initialized = False
+    if state.is_file() and state.stat().st_size:
+        try:
+            profile = json.loads(state.read_bytes())
+        except ValueError:
+            raise ValueError('The private Sunshine state is unreadable. Check the saved profile before pairing.') from None
+        if not isinstance(profile, dict):
+            raise ValueError('Invalid private Sunshine state.')
+        initialized = bool(profile.get('username') and profile.get('password'))
+    if (renew or not initialized or secret.get('username') != 'bcm-streaming'
+            or not isinstance(secret.get('password'), str) or not secret['password']):
         secret = {'username': 'bcm-streaming', 'password': secrets.token_urlsafe(32)}
-        process = subprocess.run([PORTABLE/'usr/bin/sunshine',path,'--creds',secret['username'],secret['password']],
-                                 cwd=PORTABLE, env={**os.environ, **dict(v.split('=',1) for v in portable_environment())},
-                                 capture_output=True, timeout=20)
-        if process.returncode:
+        try:
+            process = subprocess.run(
+                [managed_executable(config), path, '--creds', secret['username'], secret['password']],
+                cwd=ROOT, env={**os.environ, **dict(v.split('=',1) for v in portable_environment())},
+                umask=0o077, capture_output=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            raise ValueError('Could not initialize the private Sunshine profile.') from None
+        if process.returncode or not state.is_file() or not state.stat().st_size:
             raise ValueError('Could not create the local Sunshine credentials.')
         access.write(secret_path, secret)
     return secret
 
 
 def start_host(config, mode, output=''):
-    kind, _, units = provider()
-    if kind is None and config.get('managed'):
-        kind = 'portable'
+    if mode in ('unavailable','transition'):
+        raise ValueError('Wait for a local desktop or Game Mode session to open, then try again.')
+    kind, executable, units = provider()
+    if config.get('managed') and (kind is None or
+            (kind == 'native' and executable == str(NATIVE) and config.get('nativeCapture'))):
+        kind = config.get('kind')
     if kind != config.get('kind'):
-        raise ValueError('The installed Sunshine provider changed. Reconfigure Remote Desktop Streaming.')
-    if mode == 'game' and (kind != 'native' or not units):
-        raise ValueError('Game Mode streaming requires an active native Sunshine service with KMS capture.')
-    if mode == 'unavailable':
-        raise ValueError('Open an active local graphical session before streaming.')
+        raise ValueError('The installed Sunshine provider changed. Reconfigure Remote Streaming.')
+    variables = ()
+    if mode == 'game':
+        if issue := game_capture_issue(config,units=units):
+            raise ValueError(issue)
+        display = game_display()
+        if not display:
+            raise ValueError('Wait for the Game Mode session to finish starting.')
+        variables = ('WAYLAND_DISPLAY='+display.name, 'XDG_RUNTIME_DIR='+str(display.parent),
+                     'XDG_SESSION_TYPE=wayland')
     if config.get('managed'):
         if units:
             raise ValueError('Another Sunshine service is active. Stop it before using the managed instance.')
         prepare_managed(config)
         if tcp_open(config.get('sunshinePort', SUNSHINE_PORT)) and not active(HOST_UNIT):
             raise ValueError('Sunshine is already running on the managed port. Close the other instance on the PC.')
-        options = ['capture=kwin' if mode == 'wayland' else 'capture=x11']
+        options = ['capture='+{'game':'kms','wayland':'kwin','x11':'x11'}[mode]]
         if output:
             options.append('output_name='+output)
-        start_unit(HOST_UNIT, [PORTABLE/'usr/bin/sunshine', sunshine_config(), *options],
-                   cwd=PORTABLE, variables=portable_environment())
+        binary = managed_executable(config)
+        if mode == 'game':
+            prepare_composition(display)
+        start_unit(HOST_UNIT, [binary, sunshine_config(), *options],
+                   cwd=ROOT if binary == NATIVE else PORTABLE, variables=portable_environment()+variables)
+    elif mode == 'game' and not units:
+        if tcp_open(config.get('sunshinePort', SUNSHINE_PORT)):
+            raise ValueError('Another Sunshine instance is using the configured port.')
+        # A paired, idle native installation can serve one transient lease.
+        # Command line overrides leave the owner's saved settings intact.
+        desktop_entry(config)
+        start_unit(HOST_UNIT,[NATIVE,sunshine_paths(config)/'sunshine.conf',
+                              'capture=kms','bind_address=127.0.0.1','upnp=disabled','system_tray=disabled'],
+                   variables=variables)
     elif not tcp_open(config.get('sunshinePort', SUNSHINE_PORT)) and not units:
         for unit in EXTERNAL_UNITS:
             is_flatpak_unit = unit.startswith('app-')
@@ -341,6 +571,8 @@ def wait_port(port, unit=None, *, seconds=10):
 
 
 def start_bridge(config, bind):
+    if active(bcm_paths.LEGACY_STREAM_UNIT):
+        raise ValueError('Stop the active stream before starting another session.')
     desired = {'data_storage': {'type': 'json', 'path': str(ROOT/'bridge-data.json'),
                                 'session_expiration_check_interval': {'secs': 300, 'nanos': 0}},
                'web_server': {'bind_address': f'127.0.0.1:{BRIDGE_PORT}', 'url_path_prefix': PREFIX.rstrip('/'),
@@ -389,6 +621,54 @@ def sunshine_paths(config):
     return Path(os.environ.get('XDG_CONFIG_HOME', HOME/'.config'))/'sunshine'
 
 
+def game_capture_issue(config, *, units=None):
+    if units is None:
+        units = [unit for unit in EXTERNAL_UNITS if active(unit)]
+    if config.get('managed'):
+        if units:
+            return 'Another Sunshine service is running on the PC.'
+        if managed_executable(config) != NATIVE:
+            return 'Activate the staged Sunshine package at the next boot or repair Remote in the Manager.'
+    elif config.get('kind') != 'native':
+        return 'This Sunshine installation cannot capture Game Mode. Use Desktop Mode.'
+    if not units:
+        if not config.get('managed') and config.get('scope') != str(NATIVE):
+            return 'Start the configured native Sunshine service in Game Mode.'
+        if not NATIVE.is_file() or not kms_permission(NATIVE):
+            return 'Repair the native Sunshine package in the Manager to restore DRM capture access.'
+        if not any(os.access(card,os.R_OK | os.W_OK) for card in Path('/dev/dri').glob('card[0-9]*')):
+            return 'Waiting for access to the Game Mode display device.'
+        return ''
+    if len(units) != 1 or (units[0].startswith('app-') and config.get('scope') != str(NATIVE)):
+        return 'Start the configured native Sunshine service in Game Mode.'
+    path = sunshine_paths(config)/'sunshine.conf'
+    lines = ''
+    if path.is_file():
+        try:
+            with path.open(encoding='utf-8',errors='replace') as source:
+                lines = source.read(256 * 1024)
+        except OSError:
+            return 'Check access to the native Sunshine configuration.'
+    capture = re.findall(r'^\s*capture\s*=\s*([a-z0-9_-]+)',lines,re.M)
+    if capture and capture[-1] == 'kms':
+        return ''
+    if not capture and units[0] == 'sunshine-kms.service':
+        return ''
+    return 'Set the native Sunshine service to KMS capture for Game Mode.'
+
+
+def stream_session_issue(mode, config):
+    if mode == 'game':
+        return game_capture_issue(config)
+    if mode in ('transition','unavailable'):
+        return 'Wait for a local desktop or Game Mode session to open.'
+    return ''
+
+
+class ManagedLoginRejected(ValueError):
+    pass
+
+
 def sunshine_api(config, secret, route, data=None):
     certificate = sunshine_paths(config)/'credentials/cacert.pem'
     if not certificate.is_file():
@@ -403,6 +683,8 @@ def sunshine_api(config, secret, route, data=None):
         connection.request('POST' if data is not None else 'GET', '/api/'+route,
                            body=json.dumps(data).encode() if data is not None else None, headers=headers)
         with connection.getresponse() as response:
+            if response.status == 401 and config.get('managed'):
+                raise ManagedLoginRejected('Sunshine rejected the private console login.')
             if response.status != 200:
                 raise ValueError('Sunshine rejected the local request. Check the existing credentials and port.')
             return json.loads(response.read(128_000))
@@ -437,10 +719,14 @@ def configure(username='', password='', port=SUNSHINE_PORT):
 
 def configure_services(username, password, port):
     if not installed():
-        raise ValueError('Install Remote Desktop Streaming first.')
+        raise ValueError('Install Remote Streaming first.')
     if type(port) is not int or not 1025 <= port <= 65534:
         raise ValueError('Enter the local Sunshine HTTP port.')
     config = settings()
+    if (config.get('kind') == 'native' and not config.get('managed') and not config.get('appId')
+            and private_native_profile(config, *provider())):
+        config.update(managed=True, nativeCapture=True)
+        access.write(SETTINGS, config)
     if config['managed']:
         port = SUNSHINE_PORT
     if config.get('hostId') and config.get('sunshinePort') != port:
@@ -461,7 +747,15 @@ def configure_services(username, password, port):
         secret = prepare_managed(config) if config['managed'] else {'username':username, 'password':password}
         if not secret['username'] or not secret['password']:
             raise ValueError('Enter the existing Sunshine credentials to approve the one-time pairing.')
-        if sunshine_api(config, secret, 'pin')['pairings']:
+        try:
+            pending = sunshine_api(config, secret, 'pin')['pairings']
+        except ManagedLoginRejected:
+            stop_unit(HOST_UNIT)
+            secret = prepare_managed(config, renew=True)
+            start_host(config, session_kind())
+            verify_host(config, seconds=45)
+            pending = sunshine_api(config, secret, 'pin')['pairings']
+        if pending:
             raise ValueError('Finish existing Sunshine pairing requests before continuing.')
         payload = json.dumps({'host_id':host}).encode()
         with bridge(config, 'POST', 'api/pair', body=payload, mime='application/json') as response:
@@ -477,7 +771,7 @@ def configure_services(username, password, port):
             if len(requests) != 1 or requests[0]['address'] != '127.0.0.1':
                 raise ValueError('Sunshine did not report a unique local pairing request.')
             if not sunshine_api(config, secret, 'pin', {'pairing_id':requests[0]['id'], 'pin':pin,
-                                                       'name':'BCM Remote Desktop'})['status']:
+                                                       'name':'Bazzite Companion Remote Streaming'})['status']:
                 raise ValueError('Sunshine did not confirm the pairing.')
             result = json.loads(response.readline(128_000))
             if not isinstance(result, dict) or 'Paired' not in result:
@@ -511,6 +805,9 @@ def capture_info(config):
 def verify_host(config, *, seconds):
     wait_port(config.get('sunshinePort', SUNSHINE_PORT), HOST_UNIT if config['managed'] else None, seconds=seconds)
     if config['managed'] and not capture_info(config)[0]:
+        log = capture_log(config)
+        if 'Failed to gain CAP_SYS_ADMIN' in log or "Couldn't get handle for DRM Framebuffer" in log:
+            raise ValueError('Sunshine could not read the DRM framebuffer. Check native package activation and device access.')
         raise ValueError('Sunshine could not initialize screen capture or an encoder. Check the approval on the PC.')
 
 
@@ -518,7 +815,8 @@ def service_status():
     bridge_active = active(BRIDGE_UNIT)
     sunshine_active = active(HOST_UNIT)
     return {'bridgeActive':bridge_active,'managedSunshineActive':sunshine_active,
-            'canStop':bridge_active or sunshine_active}
+            'canStop':bridge_active or sunshine_active,
+            'recoveryPending':not bridge_active and not sunshine_active and remote_layout.journal_path().exists()}
 
 
 
@@ -540,40 +838,58 @@ def status(remote=None, *, diagnostics=False):
                 except OSError:
                     pass
         codecs, capture = capture_info(config) if present else ({}, '')
-        result.update(session=mode, provider=config.get('kind', ''), managed=bool(config.get('managed')),
+        provider_kind = config.get('kind','')
+        if (present and not configured and not config.get('managed') and config.get('kind') == 'native'
+                and private_native_profile(config, 'native', config.get('scope'), [u for u in EXTERNAL_UNITS if active(u)])):
+            config = {**config, 'managed': True, 'nativeCapture': True}
+        if config.get('managed'):
+            provider_kind = 'native' if managed_executable(config) == NATIVE else 'portable'
+        result.update(session=mode, provider=provider_kind, managed=bool(config.get('managed')),
                       **service_status(), gpu=sorted(vendors),
                       codecs=codecs, capture=capture, sunshinePort=config.get('sunshinePort', SUNSHINE_PORT),
                       inputReady=os.access('/dev/uinput',os.W_OK),
-                      captureIssue=('Game Mode requires a native Sunshine service with KMS capture.'
-                                    if mode == 'game' and config.get('kind') != 'native' else ''))
+                      captureIssue=stream_session_issue(mode,config))
     return result
 
 
+def unit_state(unit):
+    result = command('systemctl','--user','show','--property=LoadState,ActiveState',unit,timeout=4)
+    values = dict(line.split('=',1) for line in result.stdout.splitlines() if '=' in line)
+    if values.get('LoadState') == 'not-found':
+        return 'inactive'
+    if result.returncode or 'ActiveState' not in values:
+        raise ValueError('Could not inspect the Manager streaming service.')
+    return values['ActiveState']
+
+
+def require_capture_idle():
+    if any(unit_state(unit) not in ('inactive','failed') for unit in (BRIDGE_UNIT,HOST_UNIT,bcm_paths.LEGACY_STREAM_UNIT)):
+        raise ValueError('Stop Remote Streaming before changing or accepting the display layout.')
+
+
 def stop_unit(unit):
-    def state():
-        result = command('systemctl','--user','show','--property=LoadState,ActiveState',unit,timeout=4)
-        values = dict(line.split('=',1) for line in result.stdout.splitlines() if '=' in line)
-        if values.get('LoadState') == 'not-found':
-            return 'inactive'
-        if result.returncode or 'ActiveState' not in values:
-            raise ValueError('Could not inspect the Manager streaming service.')
-        return values['ActiveState']
-    if state() not in ('inactive','failed'):
+    if unit_state(unit) not in ('inactive','failed'):
         successful('systemctl','--user','stop',unit)
-        if state() not in ('inactive','failed'):
+        if unit_state(unit) not in ('inactive','failed'):
             raise ValueError('The streaming service has not released its resources.')
 
 
 def stop():
     stop_unit(BRIDGE_UNIT)
     stop_unit(HOST_UNIT)
-    restore_audio_output()
+    try:
+        restore_composition()
+    finally:
+        restore_audio_output()
 
 
 def stop_and_restore():
-    stop()
-    if remote_layout.journal_path().exists() and not remote_layout.Layout(None,session_kind).restore():
-        raise ValueError('Streaming stopped. Reconnect the original displays and return to KDE Wayland to finish display recovery.')
+    if remote_layout.journal_path().exists():
+        layout = remote_layout.Layout(None,session_kind)
+        if not layout.restore(stop):
+            raise ValueError('Streaming stopped. Open a KDE Wayland desktop to finish display recovery.')
+    else:
+        stop()
 
 
 
@@ -612,7 +928,7 @@ def restore_audio_output():
 
 def capture_permission_files(home):
     data = Path(os.environ.get('XDG_DATA_HOME', home/'.local/share'))
-    artifacts = bcm_paths.data_dir(home)/'remote-desktop'
+    artifacts = bcm_paths.streaming_dir(bcm_paths.data_dir(home))
     applications = data/'applications'
     if applications.is_symlink():
         return
@@ -632,13 +948,14 @@ def remove_capture_permissions(home=None):
         path.unlink()
 
 
-def remove():
+def remove(*, preserve_settings=False):
     stop_and_restore()
     remove_capture_permissions()
-    for path in (ARTIFACTS, ROOT):
+    for path in (ARTIFACTS,) if preserve_settings else (ARTIFACTS, ROOT):
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
-    access.clear_streaming_permissions()
+    if not preserve_settings:
+        access.clear_streaming_permissions()
 
 
 def allowed_peer(remote, client):
@@ -656,11 +973,36 @@ def allowed_peer(remote, client):
         return False
 
 
+PRESETS = {'720p':(1280,720),'1080p':(1920,1080),'1440p':(2560,1440),'4k':(3840,2160)}
+
+
+def video_size(size):
+    if isinstance(size,str):
+        if size in PRESETS:
+            return PRESETS[size]
+        match = re.fullmatch(r'([1-9][0-9]{2,4})x([1-9][0-9]{2,4})',size)
+        if match:
+            width,height = map(int,match.groups())
+            if min(width,height)>=128 and not (width%2 or height%2):
+                return width,height
+    raise ValueError('Enter an even width and height of at least 128 pixels.')
+
+
 def quality(data):
     size, fps, bitrate = data.get('resolution'), data.get('fps'), data.get('bitrate')
-    if (size not in ('720p','1080p') or type(fps) is not int or fps not in (30,60) or
-            type(bitrate) is not int or not 2000 <= bitrate <= 20000):
-        raise ValueError('Choose a supported resolution, frame rate and bitrate.')
+    width,height = video_size(size)
+    # AVC level 6.2 frame, axis, macroblock rate and main-profile bit rate.
+    # This is an outer safety envelope, not a guarantee of encoder support.
+    columns,rows = (width+15)//16,(height+15)//16
+    if columns*rows > 139264 or max(columns,rows)**2 > 8*139264:
+        raise ValueError('The resolution exceeds the video format limits.')
+    # Sunshine's software RC buffer divides by floor(fps * 10 / 15).
+    if type(fps) is not int or fps < 2:
+        raise ValueError('Enter a whole frame rate of at least 2 fps.')
+    if fps > 90000 or columns*rows*fps > 16711680:
+        raise ValueError('Choose a lower frame rate or resolution.')
+    if type(bitrate) is not int or not 1 <= bitrate <= 800000:
+        raise ValueError('Enter a positive bitrate within the video format limit of 800 Mbps.')
     return size, fps, bitrate
 
 
@@ -676,7 +1018,11 @@ def display_options(inventory):
 
 
 def display_dimensions(size, display=None):
-    width, height = (1280,720) if size == '720p' else (1920,1080)
+    width, height = video_size(size)
+    # Explicit encoder dimensions are independent of the output. Sunshine
+    # supplies aspect padding. Only the presets follow the capture orientation.
+    if size not in PRESETS:
+        return width,height
     if not display or not (mode := re.match(r'^([0-9]{3,5})x([0-9]{3,5})(?:@|$)',display.get('mode',''))):
         return width,height
     physical_width, physical_height = map(int,mode.groups())
@@ -723,7 +1069,7 @@ def start_capture(config, mode, display, alternatives):
 
 
 def cookie_name(kind):
-    return 'bcmDesktopHttp' if kind == 'http' else 'bcmDesktop'
+    return 'bcmStreamingHttp' if kind == 'http' else 'bcmStreaming'
 
 
 def cookie_token(header, kind='https'):
@@ -744,7 +1090,7 @@ def check_offer(body, config, stream_quality, dimensions=None):
             raise PermissionError('Duplicate stream option.')
         fields[key] = value
     if any(fields.get(key) != value for key, value in expected.items()):
-        raise PermissionError('Stream does not match the authorized desktop session.')
+        raise PermissionError('Stream does not match the authorized streaming session.')
 
 
 def local_ice(body, peer, *, replace_mdns=False):
@@ -780,6 +1126,8 @@ class Sessions:
         self.recovery_due = 0.0
         self.recovery_failures = 0
         self.recovery_event = None
+        self.recovery_budget_blocked = False
+        self.recovery_phase = 'pending'
         self.lock = threading.RLock()
         self.lease_changed = threading.Condition(self.lock)
         self.current = None
@@ -789,32 +1137,58 @@ class Sessions:
     def authorized(self, lease):
         device = access.devices().get(lease['device'], {})
         return (device.get('digest') == lease['digest'] and 'streaming' in device.get('scopes', [])
-                and access.active_config(lease.get('remote',self.remote)) and installed())
+                and access.active_config(lease.get('remote',self.remote)) and installed()
+                and streaming_enabled())
 
-    def recover_layout(self, *, force=False, event=None, requested=False):
+    def recover_layout(self, *, force=False, event=None, capture_stopped=False, reset_attempts=False):
         if not remote_layout.journal_path().exists():
             self.recovery_due = self.recovery_failures = 0
+            self.recovery_budget_blocked = False
             return True
         if not self.layout or self.current:
             return False
         now = time.monotonic()
         if event is not None and event != self.recovery_event:
             self.recovery_event = event
-            if self.recovery_failures:
-                self.recovery_failures = self.recovery_due = 0
-        if requested and now >= self.recovery_due:
+            self.recovery_budget_blocked = False
             self.recovery_failures = 0
-        if not force and (now < self.recovery_due or self.recovery_failures >= 3):
+            if not self.recovery_due or now >= self.recovery_due - 50:
+                self.recovery_due = min(now+2,self.recovery_due)
+        if not force and now < self.recovery_due:
             return False
-        self.recovery_due = now+15
+        if session_kind() != 'wayland':
+            self.recovery_phase = 'unavailable'
+            self.recovery_due = now+15
+            return False
+        previously_blocked = self.recovery_budget_blocked and not reset_attempts
+        self.recovery_due = now + min(60,15 * 2**min(2,self.recovery_failures))
+        if not previously_blocked:
+            self.recovery_phase = 'restoring'
         try:
-            return self.layout.restore(stop)
-        except remote_layout.LIFECYCLE_ERRORS:
+            release_capture = (lambda: None) if capture_stopped else require_capture_idle if previously_blocked else stop
+            if reset_attempts:
+                complete = self.layout.retry_restore(release_capture)
+            else:
+                complete = self.layout.restore(release_capture)
+            self.recovery_phase = 'clear' if complete else 'pending'
+            if complete:
+                self.recovery_failures = 0
+                self.recovery_budget_blocked = False
+            return complete
+        except remote_layout.LIFECYCLE_ERRORS as error:
             self.recovery_failures += 1
-            print('BCM Remote display recovery is pending. The original layout is saved.',flush=True)
+            if isinstance(error,remote_layout.RecoveryBudgetExhausted):
+                self.recovery_budget_blocked = True
+            self.recovery_phase = 'failed'
+            if self.recovery_failures == 1:
+                print(f'Remote display recovery is pending. {error}',flush=True)
             return False
 
     def capture_target(self, output, mode):
+        if mode == 'game':
+            if output:
+                raise ValueError('Game Mode uses the display selected by Sunshine.')
+            return None,[], ''
         displays = display_options(self.inventory)
         if not isinstance(output,str) or (output and output not in {row['id'] for row in displays}):
             raise ValueError('The selected capture display is no longer available.')
@@ -825,13 +1199,6 @@ class Sessions:
             if chosen['primary']:
                 return chosen,displays[1:], ''
             return chosen,[], 'KDE has no available primary capture target. Using a compatible display.'
-        if mode == 'game':
-            active_outputs = [row for row in self.inventory().get('connected',[]) if row.get('enabled')]
-            if len(active_outputs) == 1:
-                row = active_outputs[0]
-                name = row.get('label') or row['name']
-                return None,[],f'Gamescope has one active output ({name}). Sunshine uses its configured KMS capture target.'
-            return None,[], 'Sunshine selects its configured KMS output. BCM cannot identify a unique Gamescope output.'
         return None,[], 'Sunshine uses its configured capture target on this session.'
 
     def begin(self, device, client, options, *, remote=None):
@@ -844,13 +1211,20 @@ class Sessions:
             raise ValueError('Choose a supported display configuration.')
         output = options.get('display','')
         replacement = options.get('replaceLease')
+        recovery_notice = ''
         with self.lock:
             approved = access.devices().get(device,{})
             if (self.done.is_set() or 'streaming' not in approved.get('scopes',[])
-                    or not access.active_config(remote)):
+                    or not access.active_config(remote) or not streaming_enabled()):
                 raise PermissionError
             current = self.current
             mode = session_kind()
+            if mode in ('transition','unavailable'):
+                raise ValueError(stream_session_issue(mode,{}))
+            if mode == 'game':
+                if selection == 'profile':
+                    raise ValueError('Display profiles require KDE Desktop Mode.')
+                selection = 'current'
             if replacement is not None:
                 if (not current or current['id'] != replacement or current['device'] != device
                         or current['client'] != client or current['remote'] != remote or not self.authorized(current)
@@ -859,28 +1233,33 @@ class Sessions:
                 targeted = self.capture_target(output,mode)
             else:
                 if current and self.authorized(current) and time.monotonic() < current['deadline']:
-                    raise ValueError('Another approved device is already using Remote Desktop.')
+                    raise ValueError('Another approved device is already using Remote Streaming.')
                 self.end()
-                if not self.recover_layout(requested=True):
-                    raise ValueError('Display recovery is pending. Reconnect the original displays and try again.')
+                if remote_layout.journal_path().exists():
+                    if selection == 'profile':
+                        raise ValueError('Resolve display recovery before streaming with a temporary profile.')
+                    if selection == 'adaptive':
+                        selection = 'current'
+                        recovery_notice = 'Display recovery is pending. Streaming with the current layout.'
                 targeted = self.capture_target(output,mode) if selection == 'current' else None
             config = settings()
             if not config.get('appId'):
-                raise ValueError('Configure Remote Desktop Streaming in the Manager first.')
-            layout_notice = current.get('layoutNotice','') if replacement is not None else ''
+                raise ValueError('Configure Remote Streaming in the Manager first.')
+            lease_id = replacement or secrets.token_urlsafe(18)
+            layout_notice = current.get('layoutNotice','') if replacement is not None else recovery_notice
             with release.installation_lock():
                 try:
                     if replacement is not None:
                         current['restarting'] = True
                         self.stop_media(current)
                         current['resource'] = None
-                    elif self.layout:
+                    elif self.layout and mode != 'game':
                         if selection != 'current' and mode == 'wayland' and not config.get('managed'):
                             if selection == 'profile':
-                                raise ValueError('Profile streaming requires Sunshine managed by BCM.')
+                                raise ValueError('Profile streaming requires Sunshine managed by Bazzite Companion.')
                             layout_notice = 'Sunshine uses an existing capture configuration. Keeping the current layout.'
                         else:
-                            layout_notice = self.layout.apply(selection,options)
+                            layout_notice = self.layout.apply(selection,{**options,'_layoutSession':lease_id}) or layout_notice
                     if targeted is None:
                         targeted = self.capture_target('',mode)
                     display,alternatives,notice = targeted
@@ -893,6 +1272,8 @@ class Sessions:
                     desktop_entry(config)
                     start_bridge(config,remote['bind'])
                     host = bridge_json(config,'GET','api/host?'+urlencode({'host_id':config['hostId']}))['host']
+                    if not self.authorized({'device':device,'digest':approved['digest'],'remote':remote}):
+                        raise PermissionError
                     if host['paired'] != 'Paired':
                         raise ValueError('Approve the Sunshine pairing again in the Manager.')
                     if host['current_game'] not in (0,config['appId']):
@@ -901,20 +1282,21 @@ class Sessions:
                     try:
                         stop()
                     finally:
-                        if replacement is None:
-                            self.recover_layout(force=True)
-                        else:
+                        if replacement is not None:
                             current['deadline'] = time.monotonic()+LEASE_SECONDS
+                        elif selection != 'current':
+                            self.recover_layout(force=True)
                     raise
             token = secrets.token_urlsafe(32)
             input_id = secrets.token_urlsafe(18)
-            lease_id = replacement or secrets.token_urlsafe(18)
             dimensions = display_dimensions(preset[0],display)
             self.current = {'device':device,'digest':approved['digest'],'token':token,'client':client,'id':lease_id,
                             'deadline':time.monotonic()+LEASE_SECONDS,'mode':mode,'quality':preset,'config':config,
-                            'dimensions':dimensions,'resource':None,'layoutNotice':layout_notice,'inputId':input_id,'remote':remote}
+                            'dimensions':dimensions,'resource':None,'probeUntil':time.monotonic()+35,'layoutNotice':layout_notice,'inputId':input_id,'remote':remote}
+            self.current['layoutChanged'] = (current.get('layoutChanged',False) if replacement is not None
+                else selection != 'current' and not layout_notice and remote_layout.journal_path().exists())
             if self.monitor is None:
-                self.monitor = threading.Thread(target=self.watch,daemon=True,name='BCM desktop leases')
+                self.monitor = threading.Thread(target=self.watch,daemon=True,name='Bazzite Companion streaming leases')
                 self.monitor.start()
             self.lease_changed.notify()
         _,fps,bitrate = preset
@@ -939,7 +1321,7 @@ class Sessions:
                 raise ValueError('Text insertion requires KDE Wayland or a supported Game Mode session.')
             return insert()
 
-    def refresh(self, device, lease_id, *, remote=None):
+    def refresh(self, device, lease_id, *, remote=None, report=None):
         with self.lock:
             current = self.current
             if (not current or current['device'] != device or current['id'] != lease_id
@@ -948,6 +1330,13 @@ class Sessions:
                 raise PermissionError
             if current['resource']:
                 current['deadline'] = time.monotonic()+LEASE_SECONDS
+                # Only inspect the managed host during Game Mode viewer startup.
+                # Never expose raw logs or interpret an old disconnect as a fault.
+                if (report is not None and current['mode'] == 'game' and current['config'].get('managed')
+                        and time.monotonic() < current['probeUntil']):
+                    _, connected, tail = capture_log(current['config']).rpartition('CLIENT CONNECTED')
+                    if connected and 'CLIENT DISCONNECTED' not in tail and tail.count("Couldn't get drm fb for plane [0]") >= 30:
+                        report['missingFramebuffer'] = True
             return bool(current['resource'])
 
     def stop_media(self, current):
@@ -967,14 +1356,53 @@ class Sessions:
                     or (device is not None and (current['device'] != device or current['id'] != lease_id))):
                 return
             self.current = None
+            stopped = False
             try:
                 self.stop_media(current)
+                stopped = True
             finally:
-                self.recover_layout(force=True)
+                if current.get('layoutChanged'):
+                    self.recover_layout(force=True,capture_stopped=stopped)
 
     def layout_pending(self):
         with self.lock:
             return self.current is None and remote_layout.journal_path().exists()
+
+    def recovery_status(self, mode=None):
+        if not remote_layout.journal_path().exists():
+            return 'clear'
+        if self.current is not None:
+            return 'temporary' if self.current.get('layoutChanged') else 'pending'
+        if self.recovery_phase == 'restoring':
+            return 'restoring'
+        if mode is not None and mode != 'wayland':
+            return 'unavailable'
+        return 'failed' if self.recovery_phase == 'failed' else 'pending'
+
+    def keep_current_layout(self):
+        with self.lock, release.installation_lock():
+            if self.current is not None:
+                raise ValueError('Stop Remote Streaming before accepting the current display layout.')
+            if self.layout and remote_layout.journal_path().exists():
+                self.layout.keep_current(require_capture_idle)
+                self.recovery_due = self.recovery_failures = 0
+                self.recovery_phase = 'clear'
+
+    def retry_layout_recovery(self):
+        with self.lock:
+            if self.current is not None:
+                raise ValueError('Stop the active stream before restoring the saved display layout.')
+            path = remote_layout.journal_path()
+            if not path.exists():
+                return False
+            if not self.layout or session_kind() != 'wayland':
+                raise ValueError('Open a KDE Wayland desktop to retry display recovery.')
+            self.recovery_due = self.recovery_failures = 0
+            # A user-requested retry gets a fresh bounded correction budget.
+            # Keep the original snapshot intact until KDE verifies restoration.
+            if not self.recover_layout(force=True,reset_attempts=True):
+                raise ValueError('KDE could not verify the saved layout. The recovery snapshot is still available for another retry.')
+            return True
 
     def close(self):
         with self.lease_changed:
@@ -1073,9 +1501,15 @@ class Sessions:
                 if route == 'stream.html':
                     # The upstream viewer logs keyboard events and clipboard payloads via console.debug.
                     result = result.replace(b'<script src=stream.js>', (
-                        b'<script>console.debug=()=>{};if(window.RTCPeerConnection){'
+                        # The parent samples standard pads once and sends named
+                        # buttons through the authenticated viewer control stream.
+                        b'<script>console.debug=()=>{};'
+                        b'Object.defineProperty(navigator,"getGamepads",{value:()=>[]});'
+                        b'for(const t of ["gamepadconnected","gamepaddisconnected"])'
+                        b'window.addEventListener(t,e=>e.stopImmediatePropagation(),true);'
+                        b'if(window.RTCPeerConnection){'
                         b'window.RTCPeerConnection=new Proxy(window.RTCPeerConnection,{construct(target,args){'
-                        b'return window.bcmDesktopPeer=new target(...args);}});}</script><script src=stream.js>'),1)
+                        b'return window.bcmStreamingPeer=new target(...args);}});}</script><script src=stream.js>'),1)
                     extra['Content-Security-Policy'] = stream_csp(result)
                 return code,result,response.getheader('Content-Type','application/octet-stream'),extra
 

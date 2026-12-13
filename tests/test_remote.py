@@ -19,7 +19,7 @@ import threading
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from build_release import SRC_DIR, build_pyz, current_version
@@ -87,13 +87,269 @@ class RemoteTests(unittest.TestCase):
         access.save_connections({'https':self.config})
 
     def start_https(self):
+        app = self.access.app_directory()
+        app.mkdir(parents=True,exist_ok=True)
+        for name in ('index.html','sw.js','file-transfer.js'):
+            (app/name).touch()
+        self.backend_metadata.with_name('file_transfer.py').touch()
         # Exercise TLS and HTTP parsing without opening a listening socket.
         self.server = SimpleNamespace(config=self.config, attempts={'pair':deque(),'auth':deque()},
                                       session_lock=threading.RLock(), action_gate=threading.BoundedSemaphore(1))
         self.server.rate = lambda *args: self.backend.RemoteServer.rate(self.server, *args)
+        self.server.application = SimpleNamespace(transfers=self.backend.transfers.Transfers(),
+            transfer_slots=threading.BoundedSemaphore(3), input_slot=threading.BoundedSemaphore(1),
+            download_tickets={}, session_lock=self.server.session_lock)
+        self.server.finished = threading.Event()
+        (self.manager.BIN/'gamescope_keyboard.py').touch()
         return 8766
 
-    def send(self, port, route, body=None, *, auth='', origin='https://app.example.test', **headers):
+    def test_public_installation_resources_on_https(self):
+        import struct
+        port = self.start_https()
+        self.config.update(staticDirectory=str(self.payload/'BCM-Remote'))
+        self.access.save_connections({'https':self.config})
+        def get(path):
+            status, data, headers = self.send(port,path,origin=None,raw_response=True)
+            self.assertEqual(status,200,path)
+            status,empty,head = self.send(port,path,origin=None,raw_response=True,method='HEAD')
+            self.assertEqual((status,empty,head['Content-Length']),(200,b'',str(len(data))))
+            return data,headers['Content-Type']
+        self.assertIn(b'rel="manifest" href="manifest.webmanifest"',get('/')[0])
+        raw, mime = get('/manifest.webmanifest')
+        self.assertEqual(mime,'application/manifest+json')
+        manifest = json.loads(raw)
+        self.assertEqual(manifest['name'],'Remote')
+        self.assertEqual(manifest['short_name'],'Remote')
+        self.assertEqual([manifest[k] for k in ('id','start_url','scope','display')],
+                         ['./bcm-remote','./','./','standalone'])
+        self.assertEqual(get('/remote-worker.js')[0],get('/sw.js')[0])
+        sizes = set()
+        for icon in manifest['icons']:
+            png,mime = get('/'+icon['src'])
+            self.assertEqual(mime,'image/png')
+            self.assertEqual(png[:4],bytes.fromhex('89504e47'))
+            width,height = struct.unpack('>II',png[16:24])
+            self.assertEqual(icon['sizes'],f'{width}x{height}')
+            if icon['purpose'] == 'maskable':
+                self.assertIn(png[25],(0,2,3))
+                self.assertNotIn(b'tRNS',png)
+            sizes.add((icon['purpose'],width,height))
+        self.assertTrue({('any',192,192),('any',512,512),('maskable',512,512)} <= sizes)
+        for private in ('/bcm/v1/config','/remote-devices.json','/bcm-streaming/stream.html'):
+            self.assertEqual(self.send(port,private,method='HEAD')[0],404)
+
+    def test_keep_display_layout_requires_streaming_scope_and_confirmation(self):
+        port = self.start_https()
+        authorized, _ = self.pair(port,streaming=True)
+        regular, _ = self.pair(port)
+        self.server.streaming = SimpleNamespace(keep_current_layout=Mock(),layout_pending=lambda: False,
+                                               recovery_status=lambda: 'clear')
+        with patch.object(self.backend.capture,'local_app',return_value=True), \
+                patch.object(self.manager,'component_enabled',return_value=True):
+            route = 'streaming-keep-layout'
+            self.assertEqual(self.send(port,route,{'confirmed':True},auth=regular)[0],403)
+            self.assertEqual(self.send(port,route,{},auth=authorized)[0],422)
+            self.server.streaming.keep_current_layout.assert_not_called()
+            status, reply, _ = self.send(port,route,{'confirmed':True},auth=authorized)
+            self.assertEqual(status,200,reply)
+            self.assertEqual(reply['displayRecovery'],'clear')
+            self.server.streaming.keep_current_layout.assert_called_once_with()
+
+    def run_input_websocket(self, auth, *, event=None, revoke=False, abrupt=False, idle=False):
+        import base64
+        import socket
+        import remote_input
+        helper=self.manager.BIN/'remote-input'
+        helper.write_text('#!/bin/sh\n',encoding='utf-8')
+        created=[]
+        class Worker:
+            def __init__(worker,_directory):
+                worker.events=[]; worker.closed=False; created.append(worker)
+            def send(worker,value):worker.events.append(value)
+            def close(worker):worker.closed=True
+        device,token=auth.removeprefix('Bearer ').split('.')
+        key=base64.b64encode(b'0123456789abcdef').decode()
+        request=(f'GET /bcm/v1/remote-input-socket HTTP/1.1\r\n'
+                 f'Host: pc.example.test:8766\r\nOrigin: https://app.example.test\r\n'
+                 'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n'
+                 f'Sec-WebSocket-Key: {key}\r\n'
+                 f'Sec-WebSocket-Protocol: bcm-remote-input-v1, bcm-auth.{device}.{token}\r\n\r\n').encode()
+        client,server=socket.socketpair()
+        client.settimeout(3)
+        failure=[]
+        def serve():
+            try:self.backend.RemoteHandler(server,('127.0.0.1',12345),self.server)
+            except BaseException as error:failure.append(error)
+        from unittest.mock import patch
+        with patch.object(remote_input,'socket_available',return_value=True), \
+             patch.object(remote_input,'AUTHORIZATION_INTERVAL',0), \
+             patch.object(remote_input,'IDLE_TIMEOUT',0.15 if idle else remote_input.IDLE_TIMEOUT), \
+             patch.object(remote_input,'InputWorker',Worker):
+            thread=threading.Thread(target=serve,daemon=True);thread.start()
+            client.sendall(request)
+            incoming=client.makefile('rb')
+            headers=[]
+            while line:=incoming.readline():
+                headers.append(line)
+                if line==b'\r\n':break
+            if headers and b'101 Switching Protocols' in headers[0]:
+                # The worker announces readiness before it accepts input.
+                first=incoming.read(2)
+                self.assertEqual(first[0]&0x0f,1)
+                length=first[1]&0x7f
+                ready=json.loads(incoming.read(length))
+                self.assertEqual(ready,{'type':'ready','buttonHold':True})
+                if idle:
+                    def send_frame(opcode, payload):
+                        mask = b'abcd'
+                        client.sendall(bytes((0x80|opcode,0x80|len(payload)))+mask+
+                                       bytes(value^mask[index%4] for index,value in enumerate(payload)))
+                    for _ in range(4):
+                        self.assertEqual(incoming.read(2),b'\x89\x08')
+                        send_frame(10,incoming.read(8))
+                        send_frame(1,b'{"type":"keepalive"}')
+                        header = incoming.read(2)
+                        self.assertEqual(header[0],0x81)
+                        self.assertEqual(json.loads(incoming.read(header[1])),{'type':'heartbeat'})
+                incoming.close()
+                if revoke:
+                    self.access.revoke(device)
+                if event is not None:
+                    payload=json.dumps(event,separators=(',',':')).encode()
+                    mask=b'abcd'
+                    client.sendall(bytes((0x81,0x80|len(payload)))+mask+
+                                   bytes(value^mask[index%4] for index,value in enumerate(payload)))
+                if abrupt:
+                    client.shutdown(socket.SHUT_RDWR)
+                    client.close()
+                else:
+                    client.sendall(bytes((0x88,0x80))+b'efgh')
+            else:
+                incoming.close()
+                client.close()
+            thread.join(3)
+            client.close()
+            self.assertFalse(thread.is_alive(),'Remote Input handler did not close')
+            server.close()
+        if failure:raise failure[0]
+        return b''.join(headers),created
+
+    def test_remote_input_idle_ping_leaves_the_socket_usable(self):
+        port = self.start_https()
+        auth,_ = self.pair(port,**{'remote-input':True})
+        event = {'type':'click','button':'left'}
+        response,workers = self.run_input_websocket(auth,event=event,idle=True)
+        self.assertIn(b'101 Switching Protocols',response)
+        self.assertEqual(workers[0].events,[event])
+        self.assertTrue(workers[0].closed)
+
+    def test_disabled_remote_features_reject_stale_requests_and_keep_pairing(self):
+        import component_state
+        port = self.start_https()
+        auth,_ = self.pair(port,**{'file-transfer':True,'remote-input':True})
+        component_state.set_enabled('file-transfer',False,self.manager.HOME)
+        self.assertEqual(self.send(port,'files',auth=auth)[0],409)
+        self.assertFalse(self.send(port,'status',auth=auth)[1]['fileTransfer'])
+        component_state.set_enabled('file-transfer',True,self.manager.HOME)
+        self.assertEqual(self.send(port,'files',auth=auth)[0],200)
+        component_state.set_enabled('remote-input',False,self.manager.HOME)
+        response,workers = self.run_input_websocket(auth,event={'type':'click','button':'left'})
+        self.assertIn(b'409 Conflict',response)
+        self.assertEqual(workers,[])
+
+    def test_clipboard_activation_and_remote_permission_are_independent(self):
+        import component_state
+        port = self.start_https()
+        for name in ('clipboard-ssh','clipboard_bridge.py'):
+            (self.manager.BIN/name).touch()
+        auth,_ = self.pair(port,clipboard=True)
+        home = self.manager.HOME
+        component_state.set_enabled('remote-clipboard',False,home)
+        (self.manager.BIN/'gamescope_keyboard.py').touch()
+        self.assertTrue(self.manager.component_enabled('clipboard'))
+        self.assertEqual(self.send(port,'clipboard',{'operation':'read'},auth=auth)[0],409)
+        component_state.set_enabled('remote-clipboard',True,home)
+        component_state.set_enabled('clipboard',False,home)
+        self.assertEqual(self.send(port,'clipboard',{'operation':'read'},auth=auth)[0],409)
+        component_state.set_enabled('clipboard',True,home)
+        with patch.object(self.backend,'clipboard',return_value={'text':'fixture'}):
+            self.assertEqual(self.send(port,'clipboard',{'operation':'read'},auth=auth)[0],200)
+
+    def test_action_route_enforces_remote_clipboard_scope_and_activation(self):
+        import component_state
+        port = self.start_https()
+        for name in ('clipboard-ssh','clipboard_bridge.py'):
+            (self.manager.BIN/name).touch()
+        control,_ = self.pair(port,control=True)
+        allowed,_ = self.pair(port,control=True,clipboard=True)
+        action = {'id':'clipboard-fixture','component':'clipboard','runnable':True,'custom':False,'confirm':''}
+        with (patch.object(self.sync,'catalog',return_value={'groups':[{'entries':[action]}]}),
+              patch.object(self.manager,'run_test_action',return_value={'message':'simulated'}) as runner):
+            payload = {'action':action['id']}
+            self.assertEqual(self.send(port,'action',payload,auth=control)[0],403)
+            component_state.set_enabled('remote-clipboard',False,self.manager.HOME)
+            self.assertEqual(self.send(port,'action',payload,auth=allowed)[0],403)
+            runner.assert_not_called()
+            component_state.set_enabled('remote-clipboard',True,self.manager.HOME)
+            self.assertEqual(self.send(port,'action',payload,auth=allowed)[0],200)
+            runner.assert_called_once()
+
+    def test_gamepad_uses_only_remote_input_authorization(self):
+        port=self.start_https()
+        event={'type':'gamepad','buttons':1,'axes':[0,0,20,-42],'triggers':[100,0]}
+        for scope,peer_event,revoke,expected in [(False,event,False,None),(True,event,False,[event]),
+                    (True,{**event,'buttons':1<<22},False,[]),(True,event,True,[])]:
+            auth,_=self.pair(port,**{'remote-input':scope,'configuration':False})
+            response,workers=self.run_input_websocket(auth,event=peer_event,revoke=revoke)
+            if expected is None:
+                self.assertIn(b'403 Forbidden',response)
+                self.assertFalse(workers)
+            else:
+                self.assertIn(b'101 Switching Protocols',response)
+                self.assertEqual(workers[0].events,expected)
+                self.assertTrue(workers[0].closed)
+
+    def test_remote_input_websocket_scope_events_and_revocation(self):
+        port=self.start_https()
+        allowed,_=self.pair(port,**{'remote-input':True,'configuration':False})
+        response,workers=self.run_input_websocket(allowed,event={'type':'move','dx':12,'dy':-4})
+        self.assertIn(b'101 Switching Protocols',response)
+        self.assertEqual(workers[0].events,[{'type':'move','dx':12,'dy':-4}])
+        self.assertTrue(workers[0].closed)
+
+        disconnected,_=self.pair(port,**{'remote-input':True,'configuration':False})
+        response,workers=self.run_input_websocket(disconnected,event={'type':'click','button':'left'},abrupt=True)
+        self.assertIn(b'101 Switching Protocols',response)
+        self.assertEqual(workers[0].events,[{'type':'click','button':'left'}])
+        self.assertTrue(workers[0].closed)
+
+        no_scope,_=self.pair(port,configuration=False)
+        response,workers=self.run_input_websocket(no_scope,event={'type':'click','button':'left'})
+        self.assertIn(b'403 Forbidden',response)
+        self.assertEqual(workers,[])
+
+        authorized,_=self.pair(port,**{'remote-input':True,'configuration':False})
+        self.server.application.input_slot.acquire()
+        try:
+            response,workers=self.run_input_websocket(authorized,event={'type':'click','button':'left'})
+        finally:
+            self.server.application.input_slot.release()
+        self.assertIn(b'409 Conflict',response)
+        self.assertEqual(workers,[])
+
+        malformed,_=self.pair(port,**{'remote-input':True,'configuration':False})
+        response,workers=self.run_input_websocket(malformed,event={'type':'move','dx':999999,'dy':0})
+        self.assertIn(b'101 Switching Protocols',response)
+        self.assertEqual(workers[0].events,[])
+        self.assertTrue(workers[0].closed)
+
+        revoked,_=self.pair(port,**{'remote-input':True,'configuration':False})
+        response,workers=self.run_input_websocket(revoked,event={'type':'key','keys':['LEFTCTRL','C']},revoke=True)
+        self.assertIn(b'101 Switching Protocols',response)
+        self.assertEqual(workers[0].events,[])
+        self.assertTrue(workers[0].closed)
+
+    def send(self, port, route, body=None, *, auth='', origin='https://app.example.test', raw_body=None, raw_response=False, **headers):
         values = {'Host': f'pc.example.test:{port}', 'X-BCM-Remote':'1'}
         if origin is not None:
             values['Origin'] = origin
@@ -102,49 +358,207 @@ class RemoteTests(unittest.TestCase):
         payload = json.dumps(body).encode() if body is not None else b''
         if payload:
             values.update({'Content-Type':'application/json','Content-Length':len(payload)})
+        if raw_body is not None:
+            payload = raw_body
+            values['Content-Length'] = len(payload)
         values.update(headers)
         method = values.pop('method', 'GET' if body is None else 'POST')
-        raw = f'{method} /bcm/v1/{route} HTTP/1.1\r\n'
+        path = route if route.startswith('/') else '/bcm/v1/'+route
+        raw = f'{method} {path} HTTP/1.1\r\n'
         raw += ''.join(f'{key}: {value}\r\n' for key, value in values.items()) + '\r\n'
-        client_in, client_out, server_in, server_out = (ssl.MemoryBIO() for _ in range(4))
-        client = ssl.create_default_context(cafile=str(self.certificate)).wrap_bio(
-            client_in, client_out, server_hostname='pc.example.test')
-        server = self.access.tls_context(self.config).wrap_bio(server_in, server_out, server_side=True)
-        for side, outgoing, incoming in ((client,client_out,server_in),(server,server_out,client_in)) * 3:
-            try:
-                side.do_handshake()
-            except ssl.SSLWantReadError:
-                pass
-            incoming.write(outgoing.read())
-        client.write(raw.encode() + payload)
-        server_in.write(client_out.read())
-
-        def received(peer):
-            response = bytearray()
-            while True:
+        if self.access.mode(self.config) == 'https':
+            client_in, client_out, server_in, server_out = (ssl.MemoryBIO() for _ in range(4))
+            client = ssl.create_default_context(cafile=str(self.certificate)).wrap_bio(
+                client_in, client_out, server_hostname='pc.example.test')
+            server = self.access.tls_context(self.config).wrap_bio(server_in, server_out, server_side=True)
+            for side, outgoing, incoming in ((client,client_out,server_in),(server,server_out,client_in)) * 3:
                 try:
-                    response.extend(peer.read())
+                    side.do_handshake()
                 except ssl.SSLWantReadError:
-                    return bytes(response)
+                    pass
+                incoming.write(outgoing.read())
+
+            def received(peer):
+                response = bytearray()
+                while True:
+                    try:
+                        response.extend(peer.read())
+                    except ssl.SSLWantReadError:
+                        return bytes(response)
+
+            client.write(raw.encode() + payload)
+            server_in.write(client_out.read())
+            request = received(server)
+        else:
+            request = raw.encode() + payload
+        reply = BytesIO()
 
         class Streams(self.backend.RemoteHandler):
             def setup(handler):
-                handler.rfile = BytesIO(received(server))
-                handler.wfile = BytesIO()
+                handler.rfile = BytesIO(request)
+                handler.wfile = reply
+
             def finish(handler):
-                server.write(handler.wfile.getvalue())
+                pass
+
         Streams(None, ('127.0.0.1',12345), self.server)
-        client_in.write(server_out.read())
-        response = HTTPResponse(SimpleNamespace(makefile=lambda *_: BytesIO(received(client))))
+        result = reply.getvalue()
+        if self.access.mode(self.config) == 'https':
+            server.write(result)
+            client_in.write(server_out.read())
+            result = received(client)
+        response = HTTPResponse(SimpleNamespace(makefile=lambda *_: BytesIO(result)),method=method)
         response.begin()
         raw = response.read()
-        return response.status, json.loads(raw) if raw else {}, dict(response.getheaders())
+        return response.status, raw if raw_response else json.loads(raw) if raw else {}, dict(response.getheaders())
 
     def pair(self, port, **scopes):
         code = self.access.invite(scopes)
         response, device, _ = self.send(port,'pair',{'code':code['code'],'deviceName':'Test Phone'})
         self.assertEqual(response, 200, device)
         return 'Bearer ' + device['device'] + '.' + device['token'], code
+
+    def test_file_upload_download_and_scope_are_enforced_on_same_origin_https(self):
+        port = self.start_https()
+        origin = f'https://pc.example.test:{port}'
+        self.config.update(origin=origin,app=origin+'/')
+        self.access.save_connections({'https':self.config})
+        fixture_root = self.access.ROOT.parent
+        self.server.application.transfers.set_folder(fixture_root)
+        self.assertFalse((self.manager.BIN/'clipboard-ssh').exists())
+
+        def linked(scopes):
+            invite = self.access.invite(scopes,config=self.config)
+            reply, result, _ = self.send(port,'pair',{'code':invite['code'],'deviceName':'Test device'},origin=origin)
+            self.assertEqual(reply,200)
+            return 'Bearer '+result['device']+'.'+result['token'],result['device']
+
+        allowed, device = linked({'file-transfer':True,'configuration':False})
+        other, _ = linked({'file-transfer':True})
+        prior, prior_id = linked({'clipboard':True})
+        self.assertEqual(self.send(port,'files',auth=prior,origin=origin)[0],403)
+        self.assertEqual(self.send(port,'snapshot',auth=allowed,origin=origin)[0],403)
+        _, state, _ = self.send(port,'status',auth=allowed,origin=origin)
+        self.assertTrue(state['fileTransfer'])
+        self.assertFalse(state['clipboard'])
+        self.assertFalse(state['components']['clipboard'])
+        self.access.set_device_permission(prior_id,True,'file-transfer')
+        self.assertEqual(self.send(port,'files',auth=prior,origin=origin)[0],200)
+
+        updates = self.sync.ConfigurationChanges(local=True)
+        self.addCleanup(updates.close)
+        cursor = updates.cursor
+        with patch.object(self.backend.transfers.bcm_paths,'runtime_dir',return_value=fixture_root):
+            route = 'file-upload?id='+'9'*32+'&name=Example.txt'
+            response, result, _ = self.send(port,route,auth=allowed,origin=origin,method='POST',raw_body=b'sample',
+                                            **{'Content-Type':'application/octet-stream'})
+            self.assertEqual((response,result['name']),(200,'Example.txt'))
+            self.assertEqual((fixture_root/'Example.txt').read_bytes(),b'sample')
+            deadline = time.monotonic() + 2
+            while 'file-transfer-changes.json' not in updates.recent and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertIn('file-transfer-changes.json', updates.recent)
+            self.assertIn('file-transfer-progress.json', updates.local_changes(cursor)['keys'])
+            self.assertEqual(self.server.application.transfers.activity()['recent'][0]['state'],'completed')
+            source = fixture_root/'staged.txt'
+            source.write_bytes(b'only this device')
+            key = self.server.application.transfers.enqueue('7'*32,device,source)
+            self.assertEqual(self.send(port,'files',auth=other,origin=origin)[1],{'files':[]})
+            self.assertEqual(self.send(port,'file-ticket',{'id':key},auth=other,origin=origin)[0],403)
+            status, _, preview = self.send(port,'file-ticket',{'id':key,'purpose':'preview'},auth=allowed,origin=origin)
+            self.assertEqual(status,200)
+            preview_cookie = preview['Set-Cookie'].split(';')[0]
+            self.assertEqual(self.send(port,'file-download/'+key,origin=None,raw_response=True,Cookie=preview_cookie)[0],200)
+            self.assertEqual(self.server.application.transfers.count(device),1)
+            status, _, headers = self.send(port,'file-ticket',{'id':key},auth=allowed,origin=origin)
+            self.assertEqual(status,200)
+            self.assertIn('HttpOnly',headers['Set-Cookie'])
+            self.assertIn('Secure',headers['Set-Cookie'])
+            cookie = headers['Set-Cookie'].split(';')[0]
+            status, body, headers = self.send(port,'file-download/'+key,origin=None,raw_response=True,Cookie=cookie)
+            self.assertEqual((status,body),(200,b'only this device'))
+            self.assertIn('attachment',headers['Content-Disposition'])
+            self.assertIn('no-store',headers['Cache-Control'])
+            self.access.revoke(device)
+            self.assertEqual(self.send(port,'file-download/'+key,origin=None,Cookie=cookie)[0],403)
+
+    def test_file_flow_on_local_http_and_tailscale_proxy(self):
+        port = self.start_https()
+        fixture_root = self.access.ROOT.parent
+        self.server.application.transfers.set_folder(fixture_root)
+        self.assertFalse((self.manager.BIN/'clipboard-ssh').exists())
+        with patch.object(self.backend.transfers.bcm_paths,'runtime_dir',return_value=fixture_root):
+            for mode,key in (('http','1'),('tailscale','2')):
+                with self.subTest(mode=mode):
+                    origin = f'{"http" if mode == "http" else "https"}://pc.example.test:{port}'
+                    self.config.update(mode=mode,endpoint=origin,origin=origin,app=origin+'/')
+                    self.access.save_connections({mode:self.config})
+                    invitation = self.access.invite({'file-transfer':True},config=self.config)
+                    headers = ({'X-Forwarded-Proto':'https','X-Forwarded-For':'100.100.4.2'} if mode == 'tailscale' else {})
+                    code, device, _ = self.send(port,'pair',{'code':invitation['code'],'deviceName':'Test device'},
+                                                origin=origin,**headers)
+                    self.assertEqual(code,200)
+                    auth = 'Bearer '+device['device']+'.'+device['token']
+                    route = f'file-upload?id={key*32}&name={mode}.txt'
+                    code, _, _ = self.send(port,route,auth=auth,origin=origin,method='POST',raw_body=b'sample',
+                                           **headers,**{'Content-Type':'application/octet-stream'})
+                    self.assertEqual(code,200)
+                    source = fixture_root/(mode+'.txt')
+                    self.assertEqual(source.read_bytes(),b'sample')
+                    file = self.server.application.transfers.enqueue(key*31+'3',device['device'],source)
+                    code, _, reply = self.send(port,'file-ticket',{'id':file},auth=auth,origin=origin,**headers)
+                    self.assertEqual(code,200)
+                    self.assertEqual('Secure' in reply['Set-Cookie'],mode != 'http')
+                    cookie = reply['Set-Cookie'].split(';')[0]
+                    code, data, _ = self.send(port,'file-download/'+file,origin=None,raw_response=True,
+                                              Cookie=cookie,**headers)
+                    self.assertEqual((code,data),(200,b'sample'))
+
+    def test_scoped_live_catalog_and_safe_full_commands_on_partial_install(self):
+        import shlex
+        port = self.start_https()
+        phone, _ = self.pair(port, control=True, configuration=False)
+        clipboard, _ = self.pair(port, clipboard=True, configuration=False)
+        denied, _ = self.pair(port, configuration=False)
+        self.assertEqual(self.send(port,'catalog',auth=denied)[0],403)
+        self.assertEqual(self.send(port,'catalog',auth=phone)[1],{'groups':[]})
+        (self.manager.BIN/'audio-control').touch()
+        self.assertEqual(self.send(port,'catalog',auth=clipboard)[1],{'groups':[]})
+        groups = self.send(port,'catalog',auth=phone)[1]['groups']
+        self.assertTrue(groups)
+        self.assertTrue(all(entry['component']=='audio' for group in groups for entry in group['entries']))
+        args = ('semi; colon','name with "quotes"','price $5','È già pronto')
+        command = self.manager.ssh_target_command(('custom','example.sh',*args))
+        self.assertEqual(shlex.split(command),[str(self.manager.CUSTOM_BIN/'example.sh'),*args])
+        target = self.manager.ssh_target_command(('profile','Living Room'))
+        self.assertTrue(target.startswith('~/.local/'))
+        self.assertEqual(shlex.split(target)[1:],['apply','Living Room'])
+
+    def test_host_info_distinguishes_controller_installation_and_activation(self):
+        import component_state
+
+        port = self.start_https()
+        authorized, _ = self.pair(port, configuration=True)
+        denied, _ = self.pair(port, control=True, configuration=False)
+        self.assertEqual(self.send(port,'host-info',auth=denied)[0],403)
+        absent = self.send(port,'host-info',auth=authorized)[1]
+        self.assertFalse(absent['controllers'])
+        self.assertFalse(absent['componentEnabled']['controller-input'])
+        bcm = self.manager
+        bcm.UNIVERSAL_CONF.mkdir(exist_ok=True)
+        (bcm.UNIVERSAL_CONF/'generic.json').touch()
+        for name in ('steam_hid.py','bcm-controller-gamepads.py'):
+            (bcm.BIN/name).touch()
+        services = {'managed':[{'unit':'bcm-controller-gamepads.service','scope':'user','state':'inactive'}]}
+        with patch.object(bcm,'visible_services',return_value=services), patch.object(bcm,'wake_inventory',return_value={}):
+            for enabled in (True, False):
+                component_state.set_enabled('controller-input',enabled,bcm.HOME)
+                status, info, headers = self.send(port,'host-info',auth=authorized)
+                self.assertEqual(status,200,info)
+                self.assertTrue(info['controllers'])
+                self.assertEqual(info['componentEnabled']['controller-input'],enabled)
+                self.assertEqual(info['services'],services)
+                self.assertEqual(headers['Cache-Control'],'no-store')
 
     def test_https_origin_auth_replay_revocation_and_cache_headers(self):
         port = self.start_https()
@@ -267,7 +681,7 @@ class RemoteTests(unittest.TestCase):
         unavailable = OSError(errno.EADDRNOTAVAIL, 'Address is not available yet')
         with patch.object(access,'listener',return_value=('127.0.0.1',0)):
             with patch.object(self.backend.RemoteServer,'server_bind',side_effect=unavailable), \
-                    patch.object(self.backend.desktop,'Sessions') as sessions:
+                    patch.object(self.backend.capture,'Sessions') as sessions:
                 with self.assertRaises(OSError) as error:
                     self.backend.RemoteServer(config)
                 self.assertEqual(error.exception.errno,errno.EADDRNOTAVAIL)
@@ -315,19 +729,22 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual(check(server,'GET','/bcm/v1/status',auth=secure_device)[0],401)
                 self.assertEqual(check(server,'GET','/bcm/v1/status',auth=auth,origin='http://elsewhere.test')[0],403)
                 self.assertEqual(check(server,'GET','/api/state',auth=auth)[0],404)
-                self.assertEqual(check(server,'GET','/bcm-desktop/stream.html',auth=auth)[0],403)
+                self.assertEqual(check(server,'GET','/bcm-streaming/stream.html',auth=auth)[0],403)
                 lease = 'a'*43
-                with patch.object(server.desktop,'begin',return_value=({'lease':'id'},lease)) as begin:
-                    route = '/bcm/v1/desktop-start'
+                # The test supplies a simulated installed streaming provider.
+                self.enterContext(patch.object(access,'addon_installed',return_value=True))
+                self.enterContext(patch.object(self.backend.capture,'installed',return_value=True))
+                with patch.object(server.streaming,'begin',return_value=({'lease':'id'},lease)) as begin:
+                    route = '/bcm/v1/streaming-start'
                     self.assertEqual(check(server,'POST',route,{},secure_device)[0],401)
                     self.assertEqual(check(server,'POST',route,{},auth,origin='http://elsewhere.test')[0],403)
                     begin.assert_not_called()
                     status, result, cookie = check(server,'POST',route,{},auth)
                     self.assertEqual(status,200)
-                    self.assertEqual(cookie,f'bcmDesktopHttp={lease}; Path=/bcm-desktop/; HttpOnly; SameSite=Strict')
-                with patch.object(server.desktop,'forward',return_value=(200,{},'application/json',{})) as forward:
-                    route = '/bcm-desktop/stream.html'
-                    check(server,'GET',route,extra={'Cookie':'bcmDesktop='+lease})
+                    self.assertEqual(cookie,f'bcmStreamingHttp={lease}; Path=/bcm-streaming/; HttpOnly; SameSite=Strict')
+                with patch.object(server.streaming,'forward',return_value=(200,{},'application/json',{})) as forward:
+                    route = '/bcm-streaming/stream.html'
+                    check(server,'GET',route,extra={'Cookie':'bcmStreaming='+lease})
                     self.assertIsNone(forward.call_args.args[0])
                     self.assertEqual(check(server,'GET',route,extra={'Cookie':cookie.split(';')[0]})[0],200)
                     self.assertEqual(forward.call_args.args[0],lease)
@@ -401,7 +818,7 @@ class RemoteTests(unittest.TestCase):
                     self.assertEqual(set(runtime.listeners),enabled)
                     for kind in enabled:
                         server = runtime.listeners[kind]
-                        self.assertIs(server.desktop,runtime.application.desktop)
+                        self.assertIs(server.streaming,runtime.application.streaming)
                         self.assertIs(server.session_lock,runtime.application.session_lock)
                         if kind in previous:
                             self.assertIs(server,previous[kind])
@@ -626,7 +1043,7 @@ class RemoteTests(unittest.TestCase):
         def launch(args, **options):
             self.assertEqual(args[:2],['tailscale','serve'])
             self.assertRegex(args[2],r'^--https=\d+$')
-            self.assertEqual(args[3],'text:BCM Remote is preparing HTTPS.')
+            self.assertEqual(args[3],'text:Bazzite Companion Remote is preparing HTTPS.')
             code = ('import time; print("https://login.tailscale.com.invalid/redirect",flush=True); '
                     f'print({approved!r},flush=True); time.sleep(60)')
             child = start_process([sys.executable,'-c',code],**options)
@@ -746,16 +1163,13 @@ class RemoteTests(unittest.TestCase):
         manager = self.manager
         decky = importlib.import_module('decky_installer')
         with (patch.object(manager,'installed_components',return_value={
-                part:part in ('ssh','displays','bcm-remote','remote-desktop') for part in manager.COMPONENTS}),
+                part:part in ('ssh','displays','bcm-remote','remote-streaming') for part in manager.COMPONENTS}),
               patch.object(manager,'installed_universal',return_value=True),
               patch.object(decky,'installed_loader',return_value=False),
               patch.object(manager,'install_start',return_value={'jobToken':'test'}) as install):
             self.assertEqual(manager.install_all(True),{'jobToken':'test'})
         parts,choice,confirmed = install.call_args.args
-        self.assertIn('keyboard',parts)
-        self.assertNotIn('decky',parts)
-        self.assertNotIn('bcm-remote',parts)
-        self.assertNotIn('ssh',parts)
+        self.assertEqual(parts,['system-features','bcm-remote','input-keyboard'])
         self.assertEqual((choice,confirmed),('none',True))
 
     def test_clipboard_reads_and_sends_through_active_session(self):
@@ -774,24 +1188,24 @@ class RemoteTests(unittest.TestCase):
                    BCM_FIXTURE_KEYS=str(keys))
         bridge = bin_dir/'clipboard_bridge.py'
         bridge.write_text(
-            "import os, runpy\n"
+            "import os, runpy, sys\n"
+            f"sys.path.insert(0,{str(toolkit)!r})\n"
+            "import gamescope_keyboard\n"
+            "gamescope_keyboard.insert_edits = lambda *args, **kwargs: False  # No compositor text protocol\n"
             f"main = runpy.run_path({str(toolkit/'clipboard_bridge.py')!r})['main']\n"
             "main.__globals__.update(mode=lambda: os.environ['BCM_FIXTURE_MODE'], "
-            "session_environment=lambda: dict(os.environ), plasma_wayland=lambda env=None: 'fixture')\n"
+            "session_environment=lambda: dict(os.environ), plasma_wayland=lambda env=None: 'fixture', "
+            "game_chords=lambda: {'?': (42,12), '-': (53,)})\n"
             "main()\n")
         for binary, code in {
             'wl-copy':'cat > "$BCM_FIXTURE_SELECTION"',
             'wl-paste':'cat "$BCM_FIXTURE_SELECTION"',
             'ydotool':'''
                 test "${BCM_FIXTURE_FAIL:-0}" != 1 || exit 1
-                if test "$1" = type; then
-                    test "$2:$3" = --file:-
-                    cat > "$BCM_FIXTURE_INPUT"
-                else
-                    printf '%s\n' "$*" >> "$BCM_FIXTURE_KEYS"
-                    if test "$*" = "key 29:1 47:1 47:0 29:0"; then
-                        cat "$BCM_FIXTURE_SELECTION" > "$BCM_FIXTURE_INPUT"
-                    fi
+                test "$1" = key
+                printf '%s\n' "$*" >> "$BCM_FIXTURE_KEYS"
+                if test "$*" = "key 29:1 47:1 47:0 29:0"; then
+                    cat "$BCM_FIXTURE_SELECTION" > "$BCM_FIXTURE_INPUT"
                 fi
             ''',
             'sg':'exit 1',
@@ -817,18 +1231,23 @@ class RemoteTests(unittest.TestCase):
             code, reply, headers = self.send(port,'clipboard',{'operation':'read'},auth=auth)
             self.assertEqual((code,reply['text'],headers['Cache-Control']), (200,'Read from PC ✓\nmore','no-store'))
             value = 'Über \n--copy $HOME & "quoted" 😀'
-            for mode in ('plasma','game'):
-                env['BCM_FIXTURE_MODE'] = mode
-                real_run([str(command)], input=value.encode(), env=env, check=True, capture_output=True)
-                self.assertEqual(injected.read_bytes(), value.encode())
-                injected.unlink()
-                status, result, _ = self.send(port,'clipboard',{'operation':'insert','text':value},auth=auth)
-                self.assertEqual((status,result['message']), (200,'Text sent to the focused field.'))
-                self.assertEqual(forwarded[-1],value.encode())
-                self.assertEqual(injected.read_bytes(),value.encode())
-                literal = '<html>Été + 42</html>\n\n--copy'
-                self.backend.clipboard({'operation':'insert','text':literal},plain=True)
-                self.assertEqual(injected.read_bytes(),literal.encode())
+            real_run([str(command)], input=value.encode(), env=env, check=True, capture_output=True)
+            self.assertEqual(injected.read_bytes(), value.encode())
+            injected.unlink()
+            status, result, _ = self.send(port,'clipboard',{'operation':'insert','text':value},auth=auth)
+            self.assertEqual((status,result['message']), (200,'Text sent to the focused field.'))
+            self.assertEqual(forwarded[-1],value.encode())
+            self.assertEqual(injected.read_bytes(),value.encode())
+            literal = '<html>Été + 42</html>\n\n--copy'
+            self.backend.clipboard({'operation':'insert','text':literal},plain=True)
+            self.assertEqual(injected.read_bytes(),literal.encode())
+            keys.write_text('')
+            env['BCM_FIXTURE_MODE'] = 'game'
+            status, result, _ = self.send(port,'clipboard',{'operation':'insert','text':'?-'},auth=auth)
+            self.assertEqual((status,result['message']),(200,'Text sent to the focused field.'))
+            self.assertEqual(forwarded[-1],b'?-')
+            self.assertEqual(keys.read_text(),'key --key-delay 0 42:1 12:1 12:0 42:0 53:1 53:0\n')
+            self.assertEqual(self.send(port,'clipboard',{'operation':'insert','text':'😀'},auth=auth)[0],422)
             self.assertEqual(self.send(port,'clipboard',{'operation':'insert','text':''},auth=auth)[0],422)
             env['BCM_FIXTURE_MODE']='plasma'
             keys.write_text('')
@@ -851,12 +1270,15 @@ class RemoteTests(unittest.TestCase):
             self.assertFalse(injected.exists())
 
     def test_live_and_saved_audio_output_selection(self):
+        from components import SCRIPTS
         bcm = self.manager
         target = {'sink_name':'fixture_sink','label':'Fixture output'}
         item = {'id':'fixture_sink','label':'Fixture output','available':True,'target':target}
         port = self.start_https()
         auth, _ = self.pair(port, control=True)
         edit_only, _ = self.pair(port)
+        self.assertEqual(self.send(port,'audio-outputs',auth=edit_only)[0],409)
+        (bcm.BIN/'audio-control').touch()
         with patch.object(bcm.DISPLAY_AUDIO,'inventory',return_value={'outputs':[item]}), \
              patch.object(bcm.DISPLAY_AUDIO,'_activate_candidate',return_value={'message':'Switched'}) as activate:
             self.assertEqual(self.send(port,'audio-outputs',auth=edit_only)[:2],(200,{'outputs':[item]}))
@@ -881,14 +1303,16 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(code,200,reply)
         self.assertEqual(self.send(port,'snapshot',auth=auth)[1]['configuration']['displays'][label],profile)
         with patch.object(bcm,'script_check',return_value={'code':0,'output':'fixture'}) as run:
-            self.assertEqual(self.send(port,'apply-display',{'name':label,'confirmed':True,'profile':profile},auth=auth)[0],422)
-            (bcm.BIN/'display-profiles').touch()
+            self.assertEqual(self.send(port,'apply-display',{'name':label,'confirmed':True,'profile':profile},auth=auth)[0],409)
+            for name in SCRIPTS['displays']:
+                (bcm.BIN/name).touch()
             self.assertEqual(self.send(port,'apply-display',{'name':label,'confirmed':True,'profile':{}},auth=auth)[0],422)
             run.assert_not_called()
             self.assertEqual(self.send(port,'apply-display',{'name':label,'confirmed':True,'profile':profile},auth=auth)[0],200)
             run.assert_called_once_with([str(bcm.BIN/'display-profiles'),'apply',label],20)
 
     def test_direct_display_switch_is_scoped_verified_and_restores_on_error(self):
+        from components import SCRIPTS
         backend = self.manager.display_backend()
         target, original = 'card0-DP-2','card0-HDMI-A-1'
         old = {'id':original,'output':'HDMI-A-1','enabled':True,'primary':True,'position':'0,0'}
@@ -899,7 +1323,8 @@ class RemoteTests(unittest.TestCase):
         final = {'canSelect':True,'message':'','connected':[{**old,'enabled':False,'primary':False},selected]}
         with patch.object(self.manager,'connected_displays',side_effect=[original_layout,enabled_layout,
                    enabled_layout,final]), patch.object(self.manager,'script_check',return_value={'code':0}) as shell:
-            (self.manager.BIN/'display-ssh').touch()
+            for name in SCRIPTS['displays']:
+                (self.manager.BIN/name).touch()
             port = self.start_https()
             limited, _ = self.pair(port)
             authorized, _ = self.pair(port,control=True)
@@ -947,6 +1372,7 @@ class RemoteTests(unittest.TestCase):
                 'Output: 2 DP-2\n connected\n enabled\n Geometry: 960,314 1920x1080\n'
                 'Output: 3 DP-3\n connected\n enabled\n Geometry: 1920,200 1920x1080\n')
         with patch.object(screens,'load',return_value={'profiles':{'preview':profile}}), \
+             patch.object(screens,'apply_verified_profile',return_value=False), \
              patch.object(screens,'status',return_value=SimpleNamespace(returncode=0,stdout=live)), \
              patch.object(screens.subprocess,'call',return_value=1) as run:
             self.assertEqual(screens.main(['apply','preview']),1)
@@ -1075,12 +1501,16 @@ class RemoteTests(unittest.TestCase):
 
     def test_desktop_setup_guide_is_in_the_packaged_docs(self):
         guide = self.manager.open_document('remote')['text']
-        self.assertIn('Install BCM Remote and enable access', guide)
+        self.assertIn('Install Remote and enable access', guide)
         self.assertIn('Tailscale HTTPS', guide)
         self.assertIn('Let’s Encrypt limits and renewals', guide)
-        self.assertIn('Search Actions', guide)
         bundle = self.payload/'BCM-Remote'
-        self.assertEqual((bundle/'guide.txt').read_text(encoding='utf-8'),guide)
+        remote_guide = (bundle/'guide.txt').read_text(encoding='utf-8')
+        self.assertIn('# Remote app guide',remote_guide)
+        self.assertIn('Search Actions',remote_guide)
+        self.assertNotIn('Let’s Encrypt',remote_guide)
+        self.assertNotIn('Install Remote and enable access',remote_guide)
+        self.assertIn('guide-content',(bundle/'ui.js').read_text(encoding='utf-8'))
 
     def test_bundled_component_imports_local_tls_and_preserves_original(self):
         access = self.access
@@ -1094,8 +1524,9 @@ class RemoteTests(unittest.TestCase):
         original_key.chmod(0o600)
         bundled = self.payload/'BCM-Remote'
         core = runpy.run_path(str(self.manager.CORE_INSTALLER))
-        self.assertEqual(self.manager.plan_install(['bcm-remote'],'none'), (['bcm-remote'],'none'))
-        self.assertEqual(core['expand']({'bcm-remote'}), ['bcm-remote'])
+        steps, choice = self.manager.plan_install(['bcm-remote'],'none')
+        self.assertEqual(choice, 'none')
+        self.assertEqual(core['expand'](steps), ['bcm-remote','clipboard','remote-input','remote-streaming'])
         with patch.object(access, 'LETS_ENCRYPT_LIVE', live):
             self.assertTrue(access.install_addon(bundled))
         self.assertTrue(access.addon_installed())
@@ -1125,6 +1556,19 @@ class RemoteTests(unittest.TestCase):
             setup()
             self.assertEqual(access.connection('https'),self.config)
             self.assertIn('configuration',access.authorize(auth)[1])
+
+    def test_unrelated_remote_unit_is_never_replaced_or_removed(self):
+        manager, access = self.manager, self.access
+        setup = runpy.run_path(str(manager.CORE_INSTALLER))['setup_remote_service']
+        unit = Path.home()/'.config/systemd/user'/access.UNIT
+        unit.parent.mkdir(parents=True,exist_ok=True)
+        other = '[Unit]\nDescription=Bazzite Companion Remote\n[Service]\nExecStart=/usr/bin/true\n'
+        unit.write_text(other)
+        with self.assertRaisesRegex(ValueError,'unverified Remote service'):
+            setup()
+        self.assertEqual(unit.read_text(),other)
+        self.assertFalse(importlib.import_module('selective_uninstall').unit_identity(unit))
+        self.assertFalse(importlib.import_module('service_maintenance').owned_unit(unit))
 
     def test_certificate_setup_checks_provider_and_local_address(self):
         acme = self.acme
@@ -1439,7 +1883,7 @@ class RemoteTests(unittest.TestCase):
                      home/'.cache/bazzite-companion-manager/payload/web',unit,permanent):
             path.parent.mkdir(parents=True,exist_ok=True)
             path.touch()
-        unit.write_text('[Unit]\nDescription=Bazzite Companion Manager - BCM Remote\n')
+        unit.write_text('[Unit]\nDescription=Bazzite Companion Manager - BCM Remote\n[Service]\nExecStart=/usr/bin/python3 "%h/.local/share/bazzite-companion-manager/backend/remote_server.py"\n')
         with ZipFile(permanent, 'w') as archive:
             archive.writestr('release.json',json.dumps({'app_id':reset.APP_ID}))
         original = home/'untouched-original-key.pem'
@@ -1512,8 +1956,8 @@ class RemoteTests(unittest.TestCase):
             self.manager.stage_cleanup_modules(staged)
             script = (
                 'import sys; sys.path.insert(0,sys.argv[1]); '
-                'import remote_desktop, remote_tailscale; '
-                'assert remote_desktop.remote_layout.discovery.__file__.startswith(sys.argv[1])'
+                'import remote_streaming, remote_tailscale; '
+                'assert remote_streaming.remote_layout.discovery.__file__.startswith(sys.argv[1])'
             )
             result = subprocess.run([sys.executable,'-I','-c',script,str(staged)],
                                     text=True,capture_output=True,timeout=10)
@@ -1537,12 +1981,14 @@ class RemoteTests(unittest.TestCase):
 
     def test_clipboard_and_operational_scope_uses_fixed_interfaces(self):
         port = self.start_https()
+        for name in ('clipboard-ssh','clipboard_bridge.py','power-ssh'):
+            (self.manager.BIN/name).touch()
         auth, _ = self.pair(port,clipboard=True,control=True)
         with patch.object(self.backend,'clipboard',return_value={'text':'Über\nhttps://example.test'}) as bridge:
             reply = self.send(port,'clipboard',{'operation':'read'},auth=auth)
             self.assertEqual(reply[:2],(200,{'text':'Über\nhttps://example.test'}))
             bridge.assert_called_once_with({'operation':'read'})
-        action = {'id':'power-fixture','runnable':True,'custom':False,'confirm':'EXECUTE'}
+        action = {'id':'power-fixture','component':'power','runnable':True,'custom':False,'confirm':'EXECUTE'}
         with patch.object(self.sync,'catalog',return_value={'groups':[{'entries':[action]}]}), \
              patch.object(self.manager,'run_test_action',return_value={'message':'simulated'}) as runner:
             self.assertEqual(self.send(port,'action',{'action':action['id']},auth=auth)[0],422)

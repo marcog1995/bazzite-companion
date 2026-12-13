@@ -1,28 +1,34 @@
-# Bazzite Companion Manager
+# Bazzite Companion
 
-![Bazzite Companion Manager icon](assets/bcm-icon.png)
+![Manager icon](assets/bcm-icon.png)
 
-Bazzite Companion Manager (BCM) is an independent community tool for managing, automating and remotely controlling a Bazzite PC. The KDE desktop app brings together system actions, display profiles, audio devices and controller mappings. Run actions from keyboard or controller shortcuts, custom commands or SSH. The optional Decky plugin provides controller mapping controls in Steam Game Mode.
+Bazzite Companion is an independent community tool for managing, automating and remotely controlling a Bazzite PC. **Manager**, the host application for Bazzite KDE, includes an offline manual and brings together system actions, display profiles, audio devices and controller mappings. Run actions from keyboard or controller shortcuts, custom commands or SSH. The optional Decky plugin provides controller mapping controls in Steam Game Mode.
 
-- **BCM Remote** pairs trusted browsers for configuration, actions and clipboard. Local HTTP, Local HTTPS and Tailscale HTTPS can run at the same time. [BCM Remote guide](documentation/bcm_remote.md)
-- **Remote Desktop Streaming** adds a Sunshine and WebRTC viewer with adaptive display settings and keyboard, mouse and touch input. [Remote Desktop Streaming](documentation/remote_desktop.md)
-- **Wake on Controller and Wake on LAN** help compatible hardware wake from suspend. Configure per-controller wake and Game Mode preferences in the desktop app. [Wake on Controller](documentation/controllers.md#wake-on-controller) · [Wake on LAN](documentation/bcm_remote.md#wake-on-lan-ethernet)
+- **Remote** pairs trusted browsers for configuration, actions, clipboard and file transfers. Local HTTP, Local HTTPS and Tailscale HTTPS can run at the same time. [Remote guide](documentation/remote.md)
+- **Remote Streaming** adds a Sunshine and WebRTC viewer with adaptive display settings and keyboard, mouse and touch input. [Remote Streaming](documentation/remote_streaming.md)
+- **Wake on Controller and Wake on LAN** help compatible hardware wake from suspend. Configure per-controller wake and Game Mode preferences in the desktop app. [Wake on Controller](documentation/controllers.md#wake-on-controller) · [Wake on LAN](documentation/remote.md#wake-on-lan)
 - **Desktop Mode and Game Mode** support different sets of actions and display options. [Game Mode compatibility](documentation/GAMEMODE.md)
 
 ## Start in Desktop Mode
 
-1. Use the standalone `.pyz` or extract it from the supplied release ZIP. This checkout builds **BCM 1.0.3**. Open it as your desktop user, or run it with `python3` in Konsole. [Project on GitHub](https://github.com/marcog1995/bazzite-companion-manager)
-2. Open **Install & updates**, select your components and use **Preview selected components** to check dependencies. Choose **Install selected components** and follow the prompts in Konsole.
-3. Choose **Install KDE Application** to add the permanent menu entry. Open **Action aliases** to name an action, then assign it in the keyboard or controller editor.
+1. Use the standalone `.pyz` or extract it from the supplied release ZIP. Open it as your desktop user, or run it with `python3` in Konsole. [Project on GitHub](https://github.com/marcog1995/bazzite-companion)
+2. Open **Install & updates**, select your components and use **Preview install** to check dependencies. Choose **Install or repair selection** and follow the prompts in Konsole.
+3. Choose **Install KDE Application** to add the permanent menu entry. Open **Action Aliases & SSH** to name an action, then assign it in the keyboard or controller editor.
 
-For an existing BCM installation, open the new PYZ and choose **Update Installed Manager**. [Installation, updates and removal](documentation/installation_and_updates.md)
+For an existing Bazzite Companion installation, open the new PYZ and choose **Update Installed Manager**. [Installation, updates and removal](documentation/installation_and_updates.md)
 
 [User guide](documentation/readme.md) · [Release notes](changelog.md)
 
+## Connections and maintenance
+
+Pair only trusted devices and grant the permissions they need. Local HTTP is unencrypted and intended for trusted networks. For browser capabilities such as offline access, use a trusted HTTPS address on the LAN or through optional private Tailscale Serve. Installation as a standalone web app depends on the device and browser. [Browser compatibility and pairing](documentation/remote.md#browser-compatibility)
+
+The installer checks [component requirements](documentation/dependencies.md) and shares host tools where needed. Use **Install & updates** for repair or removal. Ordinary uninstall keeps user settings. Review **Complete Cleanup** carefully before removing saved data. Decky Loader remains shared with other plugins.
+
 ## Build from source
 
-With Python 3 and ImageMagick installed, run `python3 build_release.py --experimental` from the experimental checkout. The build verifies both files, publishes the executable in the checkout and writes the ZIP to the parent directory. After success it removes superseded verified BCM experimental packages from those output directories. Use `--zip-dir` to select an existing output directory outside the checkout. Use `python3 sources/__main__.py` to launch the current sources. [Development checks](documentation/maintenance.md#development-checks)
+With Python 3 and ImageMagick installed, run `python3 build_release.py --experimental` from the experimental checkout. The build verifies both files, publishes the executable in the checkout and writes the ZIP to the parent directory. After success it removes superseded verified Bazzite Companion experimental packages from those output directories. Use `--zip-dir` to select an existing output directory outside the checkout. Use `python3 sources/__main__.py` to launch the current sources. [Development checks](documentation/maintenance.md#development-checks)
 
 ## Credits
 
-Marco G. ([marcog1995](https://github.com/marcog1995)) and Alberto ([AlbiB97](https://github.com/AlbiB97)) contributed to the integrated desktop, networking and streaming tools. Decky Loader, Sunshine, Moonlight Web Stream, Bazzite and third-party libraries are maintained by their respective projects. BCM is community maintained. See the component guides for licenses and source links.
+Marco G. ([marcog1995](https://github.com/marcog1995)) and Alberto ([AlbiB97](https://github.com/AlbiB97)) contributed to the integrated desktop, networking and streaming tools. Decky Loader, Sunshine, Moonlight Web Stream, Bazzite and third-party libraries are maintained by their respective projects. Bazzite Companion is community maintained. See the component guides for licenses and source links.

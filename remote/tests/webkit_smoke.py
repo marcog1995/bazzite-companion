@@ -1,9 +1,11 @@
-"""Desktop WebKitGTK integration smoke test with real IndexedDB and Service Worker."""
+"""Streaming WebKitGTK integration smoke test with real IndexedDB and Service Worker."""
 from functools import partial
 from base64 import urlsafe_b64encode
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
+import shutil
 import tempfile
 import threading
 import time
@@ -100,6 +102,9 @@ def main():
         assert matrix, 'libqrencode is required for the camera fixture'
         run("location.hash='#settings';return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Settings')
+        assert run("""return document.querySelectorAll('#navigation a[href="#settings"]').length === 1 &&
+          !document.querySelector('#navigation a[href="#tools"], #wake-on-lan-info') &&
+          !document.querySelector('#settings-host').children.length""") == 'true'
         run('const matrix = ' + json.dumps(matrix) + '''
           const camera = document.createElement('canvas');
           camera.style.cssText = 'position:fixed;left:0;top:0;width:8px;height:8px;pointer-events:none';
@@ -225,18 +230,43 @@ def main():
         http.server_close()
         view.load_uri(url)
         loaded()
+        page.set_default_size(320,740)
+        wait_for(lambda: run("return innerWidth") == '320')
+        assert run("""const control = document.querySelector('#open-guide');
+          const search = document.querySelector('#search-actions');
+          const wasHidden = search.hidden;
+          search.hidden = false;
+          const fits = document.querySelector('#mobile-menu').getBoundingClientRect().right <= innerWidth;
+          search.hidden = wasHidden;
+          control.click();
+          const dialog = document.querySelector('#bcm-guide');
+          const picker = dialog.querySelector('select');
+          picker.value = 'remote-streaming';
+          picker.dispatchEvent(new Event('change'));
+          document.documentElement.dataset.theme = 'dark';
+          const dark = getComputedStyle(dialog).backgroundColor;
+          document.documentElement.dataset.theme = 'light';
+          const light = getComputedStyle(dialog).backgroundColor;
+          const works = fits && dialog.open && dark !== light && dialog.scrollWidth === dialog.clientWidth &&
+            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 10;
+          dialog.close();
+          document.documentElement.dataset.theme = 'auto';
+          return works;
+        """) == 'true'
+        page.set_default_size(390,760)
+        wait_for(lambda: run("return innerWidth") == '390')
         assert run("return document.querySelector('.pc-summary h2')?.textContent") == 'Alpha'
         assert run("return [...document.querySelectorAll('.quick a')].every(link=>link.querySelector('svg') && link.textContent.trim())") == 'true'
         run("""
           document.querySelector('.quick').closest('.card').querySelector('button').click();
           const quick = document.querySelector('dialog[aria-label="Edit Quick Access"]');
-          quick.querySelector('button[aria-label="Move Keyboard up"]').click();
+          quick.querySelector('button[aria-label="Move Keyboard shortcuts up"]').click();
           const clipboard = quick.querySelector('[data-quick-choice="clipboard"] input');
           clipboard?.click();
           [...quick.querySelectorAll('button')].find(button=>button.textContent==='Save').click();
           return true;
         """)
-        wait_for(lambda: run("return document.querySelector('.quick a').textContent") == 'Keyboard')
+        wait_for(lambda: run("return document.querySelector('.quick a').textContent") == 'Keyboard shortcuts')
         assert run("return !document.querySelector('.quick a[href=\"#clipboard\"]')") == 'true'
         assert run("""const store=await import('./storage.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
           return (await store.pcs()).find(pc=>pc.id==='alpha').quickAccess[0]""") == 'keyboard'
@@ -277,9 +307,19 @@ def main():
         touch_x, touch_y = map(int,drag_position.split(','))
         assert abs(touch_x + 110) <= 8 and abs(touch_y) <= 8, drag_position
         run("""
+          const store = await import('./storage.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const [pc] = await store.pcs();
           window.clipboardRequests = [];
           const original = window.fetch;
           window.fetch = (url, opts) => {
+            if (url === pc.endpoint+'/bcm/v1/status') return Promise.resolve(Response.json({
+              protocol:1,scopes:pc.scopes,clipboard:true,revision:'clipboard-fixture',catalogStamp:'clipboard-fixture',
+            }));
+            if (url === pc.endpoint+'/bcm/v1/snapshot') return Promise.resolve(Response.json({
+              ...pc.snapshot,configuration:pc.base,protocol:1,scopes:pc.scopes,clipboard:true,
+              revision:'clipboard-fixture',catalogStamp:'clipboard-fixture',
+            }));
+            if (url === pc.endpoint+'/bcm/v1/catalog') return Promise.resolve(Response.json(pc.snapshot.catalog));
             if (!url.endsWith('/bcm/v1/clipboard')) return original(url, opts);
             const body = JSON.parse(opts.body);
             window.clipboardRequests.push(body);
@@ -294,12 +334,16 @@ def main():
             writeText:async text => { window.phoneClipboard = text; },
           }});
           location.hash = '#clipboard';
+          window.dispatchEvent(new Event('online'));
           return true;
         """)
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Clipboard')
+        wait_for(lambda: run('return !document.querySelector("#clipboard-read").disabled') == 'true')
+        assert run("return !document.querySelector('#file-transfer-panel')") == 'true'
         assert run("return document.querySelector('#clipboard-text').value") == ''
         assert run("return parseFloat(getComputedStyle(document.querySelector('#clipboard-text')).fontSize) >= 16") == 'true'
-        assert 'maximum-scale=1' in run("return document.querySelector('meta[name=viewport]').content")
+        assert 'viewport-fit=cover' in run("return document.querySelector('meta[name=viewport]').content")
+        assert 'user-scalable=no' not in run("return document.querySelector('meta[name=viewport]').content")
         run("""
           const phone = [...document.querySelectorAll('button')].find(b => b.textContent === 'Send Phone Clipboard');
           phone.click();
@@ -339,9 +383,22 @@ def main():
         assert 'Create iOS Shortcut' not in run('return document.querySelector("main").innerText')
         run("location.hash='#settings'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Settings')
-        guide = run("return (await fetch(document.querySelector('main a[href=\"./guide.txt\"]').href)).text()")
-        assert 'Pair and install the app on your device' in guide
-        assert 'Send Phone Clipboard' in guide
+        run("document.querySelector('#open-guide').click();return true;")
+        wait_for(lambda: run("return document.querySelector('#bcm-guide h2')?.textContent") == 'Remote Guide')
+        assert run("""const picker = document.querySelector('#bcm-guide select');
+          for (const id of ['controllers-and-shortcuts','remote-input']) {
+            picker.value=id;
+            picker.dispatchEvent(new Event('change'));
+            const body=document.querySelector('#bcm-guide article').textContent;
+            if (!body.includes('Open Virtual Pad') || !body.includes('Edit Pad Layout') ||
+                !body.includes('Reset to Default')) throw Error('Missing pad guide in '+id);
+          }
+          picker.value = 'clipboard';
+          picker.dispatchEvent(new Event('change'));
+          const text = document.querySelector('#bcm-guide article').textContent;
+          return text.includes('Send Phone Clipboard') && !text.includes('Let’s Encrypt');
+        """) == 'true'
+        run("document.querySelector('#bcm-guide button').click();return true;")
         run("location.hash='#controllers'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Controllers')
         run('''
@@ -370,7 +427,7 @@ def main():
         assert run("return !document.querySelector('details[open]') && scrollY === 0") == 'true'
         assert run("return document.querySelector('#banner').textContent") == 'Changes saved on this device.'
         run("location.hash='#keyboard'; return true;")
-        wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Keyboard')
+        wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Keyboard shortcuts')
         run("""
           [...document.querySelectorAll('button')].find(b => b.textContent === 'Add shortcut').click();
           const editor = document.querySelector('main details');
@@ -394,7 +451,7 @@ def main():
         run("location.hash='#dashboard';return true;")
         view.load_uri(url)
         loaded()
-        assert 'Pending changes' in run("return document.body.innerText")
+        wait_for(lambda: 'Pending changes' in run("return document.body.innerText"))
         rows = run("""
             const store = await import('./storage.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
             return JSON.stringify((await store.pcs()).map(pc => [pc.name,Object.keys(pc.draft.controllers.steam).length]));
@@ -410,10 +467,14 @@ def main():
             for (const resolve of waiters) resolve(Response.json({cursor:String(cursor)}));
             waiters.clear();
           };
-          window.publishRemoteChange = () => {
+          window.publishRemoteChange = (favorite = true) => {
             cfg = {...cfg, preferred:cfg.preferred === 'xbox' ? 'steam' : 'xbox',
-              favorites:{...cfg.favorites,'power-0123456789ab':'Fixture power action'}};
+              favorites:favorite ? {...cfg.favorites,'power-0123456789ab':'Fixture power action'} : cfg.favorites};
             rev = 'manager-' + cursor;
+            publish();
+          };
+          window.publishCapabilities = capabilities => {
+            window.fixtureCapabilities = capabilities;
             publish();
           };
           window.restartRemoteFixture = () => {
@@ -429,7 +490,16 @@ def main():
           const inventory = {available:true,outputs:[playback],current:playback,message:'Fixture output detected'};
           const power = {id:'power-0123456789ab',name:'Fixture power action',component:'power',runnable:true,confirm:'EXECUTE',shortCommand:'FixturePower'};
           const clipboard = {id:'clipboard-0123456789ab',name:'Send clipboard text',component:'clipboard',clipboard:'insert',shortCommand:'ClipboardSend'};
-          const catalog = {...pc.snapshot.catalog,groups:[{id:'power',title:'Power',entries:[power]},{id:'clipboard',title:'Clipboard',entries:[clipboard]}]};
+          const steam = {id:'steam-0123456789ab',name:'Fixture Steam action',component:'steam',runnable:true};
+          const components = {audio:true,power:true,steam:true,keyboard:true,displays:true,clipboard:true};
+          const catalog = {...pc.snapshot.catalog,groups:[
+            {id:'audio',title:'Audio actions',entries:[{id:'audio-fixture',name:'Volume up',component:'audio'}]},
+            {id:'displays',title:'Display profiles and HDR',entries:[{id:'displays-fixture',name:'Display status',component:'displays'}]},
+            {id:'steam',title:'Steam management',entries:[steam]},
+            {id:'system',title:'System actions',entries:[{id:'system-fixture',name:'Screen Lock',component:'steam'}]},
+            {id:'power',title:'Power management',entries:[power]},
+            {id:'clipboard',title:'Clipboard / mobile text',entries:[clipboard]},
+            {id:'aliases',title:'Action aliases',entries:[{...power,id:'alias-fixture',name:'FixtureLegacyAlias',shortCommand:'FixtureLegacyAlias'}]}]};
           const original = window.fetch;
           window.fetch = (url, opts) => {
             if (!url.startsWith(pc.endpoint + '/bcm/v1/')) return original(url, opts);
@@ -445,6 +515,15 @@ def main():
             if (route === 'wake-on-lan') return Promise.resolve(Response.json({observed:true,adapters:[
               {interface:'eno1',mac:'02:00:00:00:00:07',supported:true,enabled:true}
             ]}));
+            if (route === 'aliases') return Promise.resolve(Response.json({revision:'fixture',
+              targets:[{id:'builtin:AudioCycle',label:'Fixture alias',aliases:['Cycle'],defaultAlias:'AudioCycle'}]}));
+            if (route === 'host-info') {
+              window.hostChecks = (window.hostChecks || 0) + 1;
+              return Promise.resolve(Response.json({controllers:true,components,componentEnabled:{'controller-input':true},
+                services:{managed:[{unit:'bcm-controller-gamepads.service',scope:'user',state:'active'}],
+                  dependencies:[{unit:'pipewire.service',scope:'user',state:'inactive'}]},
+                controllerWake:{devices:[{name:'Fixture controller',state:'Unsupported'}]}}));
+            }
             window.syncRequests.push(route);
             if (route === 'connected-displays') return Promise.resolve(Response.json({canSelect:true,connected:outputs}));
             if (route === 'select-display') {
@@ -490,30 +569,151 @@ def main():
               }
             }
             const info = route === 'status' ? {} : {...pc.snapshot,configuration:cfg,catalog};
-            return Promise.resolve(new Response(JSON.stringify({...info,protocol:1,revision:rev,catalogStamp:'catalog',mode:'https',session:'wayland',cursor:String(cursor)})));
+            return Promise.resolve(new Response(JSON.stringify({...info,components,...window.fixtureCapabilities,
+              ...(route === 'catalog' ? catalog : {}),protocol:1,revision:rev,catalogStamp:'catalog',
+              mode:'https',session:'wayland',cursor:String(cursor)})));
           };
           const timer = window.setTimeout;
           window.setTimeout = (fn, delay) => timer(fn, delay === 45_000 ? 300 : delay === 4000 ? 500 : delay);
-          location.hash = '#settings';
+          location.hash = '#tools';
           return true;
         """)
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Settings')
+        assert run("return location.hash") == '#settings'
+        assert run("""const headings = [...document.querySelectorAll('main h2')].map(item => item.textContent);
+          return ['Paired PCs','Appearance','Backup & reference','Host status','Action aliases','Individual profiles']
+            .every(title => headings.includes(title));""") == 'true'
+        for width,height,theme in [(360,740,'light'),(740,360,'dark'),(820,1180,'dark'),(1180,820,'light'),(1366,800,'dark')]:
+            page.set_default_size(width,height)
+            wait_for(lambda:run(f"return innerWidth==={width} && innerHeight==={height}")=='true')
+            assert run("""
+              document.documentElement.dataset.theme="""+json.dumps(theme)+""";
+              const groups=[...document.querySelectorAll('main .settings-group')];
+              if (groups.length<7 || groups.some(g=>g.open)) throw Error('Settings groups');
+              for (const group of groups) {
+                group.querySelector('summary').click();
+                if (!group.open || group.scrollWidth>group.clientWidth+1) throw Error('Settings overflow '+group.dataset.group+' '+innerWidth);
+                group.querySelector('summary').click();
+              }
+              const pc=document.querySelector('[data-group="pc"]');
+              pc.open=true;
+              const name=pc.querySelector('input');
+              const saved=name.value;
+              name.value='Unsaved';
+              pc.open=false;
+              pc.open=true;
+              if (name.value!=='Unsaved') throw Error('Lost draft');
+              name.value=saved;
+              pc.open=false;
+              return true;
+            """)=='true'
+        page.set_default_size(390,760)
+        wait_for(lambda:run('return innerWidth===390')=='true')
         run("""
-          [...document.querySelectorAll('label')].find(label => label.textContent.includes('Sync automatically')).querySelector('input').checked = true;
+          window.publishRemoteChange(false);
+          for (const event of ['focus','pageshow','online']) window.dispatchEvent(new Event(event));
+          return true;
+        """)
+        wait_for(lambda: run("""
+          const store = await import('./storage.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const [pc] = await store.pcs();
+          return pc.snapshot.revision?.startsWith('manager-') &&
+            pc.snapshot.configuration.preferred === 'xbox' && pc.draft.preferred === 'xbox' &&
+            Object.keys(pc.draft.controllers.steam).length === 1 && !pc.autoSync;
+        """) == 'true')
+        assert run("return !window.syncRequests.includes('sync')") == 'true'
+        run("""
+          [...document.querySelectorAll('label')].find(label => label.textContent.includes('Send saved edits automatically')).querySelector('input').checked = true;
           [...document.querySelectorAll('button')].find(button => button.textContent === 'Save PC settings').click();
           return true;
         """)
         wait_for(lambda: run('return window.changeSubscriptions > 0') == 'true')
-        assert json.loads(run('return JSON.stringify(window.syncRequests.slice(0,2))')) == ['snapshot','sync']
+        wait_for(lambda: run("return window.syncRequests.includes('sync')") == 'true')
+        requests = json.loads(run('return JSON.stringify(window.syncRequests)'))
+        assert requests.index('status') < requests.index('snapshot') < requests.index('sync'), requests
         wait_for(lambda: '02:00:00:00:00:07' in run('return document.querySelector("#wake-on-lan-info").textContent'))
+        assert run("""const card = [...document.querySelectorAll('main h2')].find(h => h.textContent === 'Host status').parentElement;
+          return !window.hostChecks && !document.querySelector('#host-status-report') &&
+            !card.textContent.includes('Controller Input') && !card.querySelector('dl,pre');
+        """) == 'true'
+        run("[...document.querySelectorAll('button')].find(b => b.textContent === 'Check components and services').click();return true;")
+        wait_for(lambda: run("return !!document.querySelector('#host-status-report[open]')") == 'true')
+        assert run("""const report = document.querySelector('#host-status-report');
+          const rows = [...report.querySelectorAll('dl > div')];
+          return window.hostChecks === 1 &&
+            [...report.querySelectorAll('h3')].map(h => h.textContent).join(',') === 'Components,Bazzite Companion services,System services,Wake on Controller' &&
+            rows.find(r => r.querySelector('dt').textContent === 'Controller Input').querySelector('dd').textContent === 'Installed · Enabled' &&
+            rows.find(r => r.querySelector('dt').textContent.startsWith('bcm-controller-gamepads.service')).querySelector('dd').textContent === 'Running' &&
+            rows.find(r => r.querySelector('dt').textContent.startsWith('pipewire.service')).querySelector('dd').textContent === 'Stopped' &&
+            rows.find(r => r.querySelector('dt').textContent === 'Fixture controller').querySelector('dd').textContent === 'Unsupported';
+        """) == 'true'
+        page.set_default_size(760,390)
+        wait_for(lambda: run("return innerWidth > innerHeight") == 'true')
+        assert run("""const report = document.querySelector('#host-status-report');
+          const detail = report.querySelector('.host-status-details');
+          return report.getBoundingClientRect().height <= innerHeight && detail.scrollHeight > detail.clientHeight &&
+            detail.scrollWidth === detail.clientWidth;
+        """) == 'true'
+        page.set_default_size(390,760)
+        wait_for(lambda: run("return innerWidth < innerHeight") == 'true')
+        run("document.querySelector('#host-status-report button').click();return true;")
+        wait_for(lambda: run("return !document.querySelector('#host-status-report')") == 'true')
+        run("[...document.querySelectorAll('button')].find(button => button.textContent === 'Check aliases').click();return true;")
+        wait_for(lambda: run("return document.querySelector('.alias-fields input')?.value") == 'Cycle')
+        run("""
+          const alias = document.querySelector('.alias-fields input');
+          alias.value = 'Draft alias';
+          alias.dispatchEvent(new Event('input',{bubbles:true}));
+          [...document.querySelectorAll('button')].find(button => button.textContent === 'Save PC settings').click();
+          return true;
+        """)
+        wait_for(lambda: run("return document.querySelector('#banner').textContent") == 'PC settings saved.')
+        assert run("return document.querySelector('.alias-fields input')?.value") == 'Draft alias'
+        assert run("""const editor = document.querySelector('#alias-editor');
+          const close = [...editor.querySelectorAll('button')].find(b => b.textContent === 'Close');
+          window.confirm = () => false;
+          close.click();
+          const preserved = !editor.hidden && editor.querySelector('input').value === 'Draft alias';
+          window.confirm = () => true;
+          close.click();
+          return preserved && editor.hidden && !editor.firstChild && !document.querySelector('#host-status-report');
+        """) == 'true'
         run("location.hash='#audio'; return true;")
-        wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Audio')
-        run("[...document.querySelectorAll('button')].find(b => b.textContent === 'Scan audio outputs').click();return true;")
+        wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Actions')
+        assert run("""const sections = [...document.querySelectorAll('details[data-action-category]')];
+            return sections.map(section=>section.dataset.actionCategory).join(',') === 'audio,displays,steam,system,power,clipboard' &&
+              sections.find(section=>section.dataset.actionCategory==='system').textContent.includes('Screen Lock') &&
+              sections.find(section=>section.dataset.actionCategory==='displays').querySelector('summary').textContent === 'Display profiles and HDR' &&
+              sections.every(section=>!section.open) &&
+              new Set(sections.map(section=>section.querySelector('summary svg path').getAttribute('d'))).size === sections.length &&
+              !document.querySelector('#navigation a[href="#audio"],#navigation a[href="#system"],#navigation a[href="#steam"]');
+        """) == 'true'
+        run("""document.querySelector('#search-actions').click();
+          const search = document.querySelector('#action-search-dialog input');
+          search.value = 'FixtureLegacyAlias';
+          search.dispatchEvent(new Event('input'));
+          return true;
+        """)
+        wait_for(lambda: run("return document.querySelector('#action-search-dialog .search-alias')?.textContent") == 'FixtureLegacyAlias')
+        run("document.querySelector('#action-search-dialog .search-close').click();return true;")
+        wait_for(lambda: run("return !document.querySelector('#action-search-dialog')") == 'true')
+        run("""document.querySelector('[data-action-category=audio] summary').click();
+            document.querySelector('[data-action-category=steam] summary').click();
+            [...document.querySelectorAll('button')].find(b=>b.textContent === 'Scan audio outputs').click();
+            return true;""")
         wait_for(lambda: run('return document.querySelector("main select option")?.textContent') == 'Fixture speakers')
         run("[...document.querySelectorAll('button')].find(b => b.textContent === 'Switch output').click();return true;")
         wait_for(lambda: run('return window.audioSelection') == 'fixture_sink')
+        assert run("return document.querySelectorAll('.action-category[open]').length") == '2'
+        run("publishCapabilities({componentEnabled:{steam:false}}); return true;")
+        wait_for(lambda: run("return !document.querySelector('[data-action-category=steam]')") == 'true')
+        assert run("return document.querySelector('[data-action-category=audio]').open") == 'true'
+        run("publishCapabilities({componentEnabled:{steam:true}}); return true;")
+        wait_for(lambda: run("return !!document.querySelector('[data-action-category=steam]:not([open])')") == 'true')
         run("location.hash='#displays'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Displays')
+        assert run("""return [...document.querySelectorAll('#view h2')].slice(0,2).map(heading=>heading.textContent)
+            .join(',') === 'Display Profiles,Connected Displays';""") == 'true'
         wait_for(lambda: 'Fixture TV' in run('return document.querySelector("#connected-displays")?.innerText'))
         run("""
           window.confirm = window.prompt = window.alert = () => { throw Error('Actions must not open a confirmation'); };
@@ -566,17 +766,34 @@ def main():
         run("""
           window.holdDisplayApply = true;
           const apply = document.querySelector('[data-apply-profile]');
-          apply.closest('details').open = true;
+          const profile = apply.closest('details');
+          if (apply.parentElement.tagName !== 'SUMMARY' || apply.getAttribute('aria-label') !== 'Apply Living Room')
+            throw Error('Apply must remain next to the saved profile name.');
+          if (profile.open) throw Error('Expected the editor to be closed.');
           apply.click();
+          if (profile.open) throw Error('Apply opened the profile editor.');
           return true;
         """)
         wait_for(lambda: run("return typeof window.finishDisplayApply === 'function'") == 'true')
         run("location.hash='#system'; return true;")
-        wait_for(lambda: 'Fixture power action' in run('return document.querySelector("main").innerText'))
-        run("window.finishDisplayApply();return true;")
+        wait_for(lambda: run('return !!document.querySelector("[data-action-category=power] summary")') == 'true')
+        run("document.querySelector('[data-action-category=power] summary').click(); window.finishDisplayApply();return true;")
         assert run("return document.querySelector('#banner').textContent") == ''
-        run("[...document.querySelectorAll('button')].find(b => b.textContent === 'Run').click();return true;")
+        run("[...document.querySelectorAll('[data-action-category=power] button')].find(b => b.textContent === 'Run').click();return true;")
         wait_for(lambda: run('return window.lastAction?.action') == 'power-0123456789ab')
+        run("window.lastAction=null;location.hash='#dashboard';return true;")
+        wait_for(lambda:run("return !!document.querySelector('.quick')")=='true')
+        run("""
+          document.querySelector('.quick').closest('.card').querySelector('button').click();
+          const quick=document.getElementById('quick-editor');
+          quick.querySelector('[data-quick-choice="category:power"] input').click();
+          quick.querySelector('.primary').click();
+          return true;
+        """)
+        wait_for(lambda:run("""return !!document.querySelector('.quick a[href="#actions/power"]')""")=='true')
+        run("""document.querySelector('.quick a[href="#actions/power"]').click();return true;""")
+        wait_for(lambda:run("return !!document.querySelector('[data-action-category=power][open]')")=='true')
+        assert run("return !window.lastAction && document.querySelectorAll('[data-action-category]').length===1")=='true'
         run("""
           location.hash = '#actions';
           return true;
@@ -642,6 +859,35 @@ def main():
         wait_for(lambda: 'Desktop Mode' in run("return document.querySelector('.pc-summary')?.innerText || ''"))
         assert 'Local HTTPS' in run("return document.querySelector('.pc-summary').innerText")
         assert run("return !document.querySelector('.metrics') && !!document.querySelector('.quick')") == 'true'
+        for width,height in [(360,740),(740,360),(820,1180),(1180,820),(1366,800)]:
+            page.set_default_size(width,height)
+            wait_for(lambda:run(f"return innerWidth==={width} && innerHeight==={height}")=='true')
+            assert run("""
+              const version=document.querySelector('[name=bcm-remote-build]').content;
+              const ui=await import('./ui.js?b='+version);
+              const store=await import('./storage.js?b='+version);
+              const pc=(await store.pcs())[0];
+              pc.draft.favorites={'power-0123456789ab':'LongFavoriteName'.repeat(4)};
+              pc.quickAccess=['settings','actions','controllers','clipboard','dashboard'];
+              const fixture=document.createElement('div');
+              document.querySelector('main').append(fixture);
+              try {
+                for (const split of ['stack','wide','narrow','equal']) for (const quickFirst of [true,false]) {
+                  pc.dashboardLayout={split,quickFirst};
+                  fixture.replaceChildren(ui.dashboard(pc,{connection:'Offline'},{action:()=>{},sync:()=>{}}));
+                  const entry=fixture.querySelector('.favorite-entry');
+                  if (!entry) throw Error('Missing fixture favorite');
+                  for (let i=0;i<8;i++) entry.parentNode.append(entry.cloneNode(true));
+                  for (const el of fixture.querySelectorAll('.dash-panels,.card,.favorite-entry,.quick-link,.btn'))
+                    if (el.scrollWidth>el.clientWidth+1) throw Error('Overflow '+split+' '+el.className+' '+innerWidth);
+                  const [action,star]=[...entry.children].map(el=>el.getBoundingClientRect());
+                  if (action.right>star.left || star.bottom>action.bottom+1) throw Error('Detached star');
+                }
+              } finally {fixture.remove();}
+              return true;
+            """)=='true'
+        page.set_default_size(390,760)
+        wait_for(lambda:run('return innerWidth===390')=='true')
         run("location.hash='#displays'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Displays')
         run("""
@@ -656,9 +902,9 @@ def main():
         wait_for(lambda: run("return document.querySelector('#banner').textContent") == 'Changes saved on this device.')
         assert run("return !document.querySelector('main details[open], [data-apply-profile]') && scrollY === 0") == 'true'
         keyboard_batches = json.loads(run(r"""
-          const {DesktopKeyboard} = await import('./desktop-keyboard.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const {StreamingKeyboard} = await import('./streaming-keyboard.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
           const batches = [], controller = new AbortController();
-          const keyboard = new DesktopKeyboard(document,{
+          const keyboard = new StreamingKeyboard(document,{
             send:async edits => batches.push(edits), state:()=>{}, forward:()=>{},
             error:message => {throw Error(message);}, signal:controller.signal,
           });
@@ -699,27 +945,29 @@ def main():
             [{'erase':0,'text':'Voce: sì!'}], [{'erase':0,'text':'\n--copy 😀'}],
         ], keyboard_batches
         assert run("""
-          const {playbackState} = await import('./desktop-audio.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const {playbackState} = await import('./streaming-audio.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
           return playbackState({packets:10,samples:480,time:1},{packets:30,samples:1440,time:2}) === 'playing' &&
             playbackState({packets:10,samples:480,time:1},{packets:30,samples:480,time:2}) === 'stalled' &&
             playbackState({packets:10,samples:480,time:1},{packets:10,samples:480,time:1}) === 'waiting';
         """) == 'true'
         assert run("""
-          const {desktopPage} = await import('./ui.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          const {trackDesktopControls} = await import('./desktop-viewer.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          let stops = 0, keyboards = 0;
-          const element = desktopPage({stop:() => stops++,keyboard:() => keyboards++});
+          const {streamingPage} = await import('./ui.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const {trackStreamingControls} = await import('./streaming-viewer.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          let stops = 0, keyboards = 0, recoveries = 0;
+          const element = streamingPage({stop:() => stops++,keyboard:() => keyboards++,recover:() => recoveries++});
           document.body.append(element);
-          const stage = element.querySelector('#desktop-stage'); stage.hidden = false;
-          const panel = stage.querySelector('#desktop-controls');
-          const tab = stage.querySelector('#desktop-controls-toggle');
-          const shield = stage.querySelector('#desktop-controls-shield');
-          const shortcuts = stage.querySelector('#desktop-shortcuts');
-          const area = stage.querySelector('#desktop-controls-area');
+          element.querySelector('#streaming-recover').click();
+          if (recoveries !== 1) throw Error('Saved display recovery action is unavailable');
+          const stage = element.querySelector('#streaming-stage'); stage.hidden = false;
+          const panel = stage.querySelector('#streaming-controls');
+          const tab = stage.querySelector('#streaming-controls-toggle');
+          const shield = stage.querySelector('#streaming-controls-shield');
+          const shortcuts = stage.querySelector('#streaming-shortcuts');
+          const area = stage.querySelector('#streaming-controls-area');
           area.getBoundingClientRect = () => ({left:0,top:0,width:400,height:700});
           localStorage.removeItem('bcm-stream-tools-position');
           const aborter = new AbortController();
-          trackDesktopControls(stage,aborter.signal);
+          trackStreamingControls(stage,aborter.signal);
           const emit = (type,x,y,pointerType='touch') => tab.dispatchEvent(new PointerEvent(type,{
             bubbles:true,cancelable:true,pointerId:8,isPrimary:true,clientX:x,clientY:y,pointerType,
           }));
@@ -728,7 +976,7 @@ def main():
           if (area.dataset.edge !== 'left' || area.style.getPropertyValue('--control-y') !== '350px')
             throw Error('Unexpected default controls position');
           emit('pointerdown',24,350); emit('pointerup',24,350); click();
-          if (!open() || shortcuts.children.length !== 3 || shortcuts.inert || shield.hidden) throw Error('Tap did not open three controls');
+          if (!open() || shortcuts.children.length !== 4 || shortcuts.inert || shield.hidden) throw Error('Tap did not open four controls');
           click();
           if (open() || !shortcuts.inert) throw Error('Second tap did not close the controls');
           click(); shield.click();
@@ -749,18 +997,26 @@ def main():
           if (open() || area.dataset.edge !== 'top') throw Error('Mouse drag did not dock on top');
           aborter.abort();
           const resumed = new AbortController();
-          trackDesktopControls(stage,resumed.signal);
+          trackStreamingControls(stage,resumed.signal);
           if (area.dataset.edge !== 'top' || area.style.getPropertyValue('--control-x') !== '210px') throw Error('Position was not restored');
           area.getBoundingClientRect = () => ({left:0,top:0,width:700,height:290});
-          stage.dispatchEvent(new Event('desktop-viewport'));
+          stage.dispatchEvent(new Event('streaming-viewport'));
           if (area.style.getPropertyValue('--control-x') !== '367.5px') throw Error('Rotation did not preserve the position on the edge');
           document.dispatchEvent(new KeyboardEvent('keydown',{code:'F10',ctrlKey:true,shiftKey:true}));
           if (!open()) throw Error('Keyboard shortcut did not open the controls');
-          stage.querySelector('#desktop-settings').click();
-          if (panel.hidden || panel.querySelector('#desktop-stop,#desktop-keyboard') || !panel.querySelector('#desktop-fullscreen'))
+          stage.querySelector('#streaming-settings').click();
+          if (panel.hidden || panel.querySelector('#streaming-stop,#streaming-keyboard') || !panel.querySelector('#streaming-fullscreen'))
             throw Error('Streaming Settings lost tools or duplicated a shortcut');
-          shield.click(); click(); stage.querySelector('#desktop-keyboard').click();
-          stage.querySelector('#desktop-stop').click();
+          for (const width of [400,320,260]) {
+            panel.style.width = width+'px';
+            const grid = panel.querySelector('.streaming-actions');
+            const buttons = [...grid.querySelectorAll('button:not([hidden])')];
+            if (buttons.length !== 4 || grid.scrollWidth > grid.clientWidth ||
+                buttons.some(b => b.offsetWidth !== buttons[0].offsetWidth || b.offsetHeight < 44))
+              throw Error('Streaming settings buttons do not fit at '+width);
+          }
+          shield.click(); click(); stage.querySelector('#streaming-keyboard').click();
+          stage.querySelector('#streaming-stop').click();
           if (keyboards !== 1 || stops !== 1) throw Error('Floating buttons did not use the existing handlers');
           resumed.abort();
           const closed = panel.hidden && shortcuts.inert && shield.hidden;
@@ -768,21 +1024,21 @@ def main():
           return closed;
         """) == 'true'
         assert run("""
-          const {desktopPage} = await import('./ui.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          const {desktopPan} = await import('./desktop-viewer.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          const element = desktopPage({});
+          const {streamingPage} = await import('./ui.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const {streamingPan} = await import('./streaming-viewer.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const element = streamingPage({});
           document.body.append(element);
-          const stage = element.querySelector('#desktop-stage'); stage.hidden = false;
-          stage.querySelector('#desktop-controls-area').getBoundingClientRect = () => ({top:0,height:350});
-          const pan = stage.querySelector('#desktop-pan');
+          const stage = element.querySelector('#streaming-stage'); stage.hidden = false;
+          stage.querySelector('#streaming-controls-area').getBoundingClientRect = () => ({top:0,height:350});
+          const pan = stage.querySelector('#streaming-pan');
           pan.setPointerCapture = () => {};
           const iframe = document.createElement('iframe');
-          stage.querySelector('#desktop-viewer').append(iframe);
+          stage.querySelector('#streaming-viewer').append(iframe);
           iframe.getBoundingClientRect = () => ({top:0,width:400,height:750});
           const controller = new AbortController();
-          const move = desktopPan(stage,controller.signal,{close(){}});
+          const move = streamingPan(stage,controller.signal,{close(){}});
           move.attach(iframe,controller.signal);
-          stage.classList.add('desktop-keyboard-open');
+          stage.classList.add('streaming-keyboard-open');
           move.toggle();
           const emit = (type,x,y) => pan.dispatchEvent(new PointerEvent(type,{
             bubbles:true,cancelable:true,isPrimary:true,pointerId:4,button:0,clientX:x,clientY:y,
@@ -791,8 +1047,8 @@ def main():
           const css = iframe.contentDocument.documentElement.style;
           if (css.getPropertyValue('--view-x') !== '70px' || css.getPropertyValue('--view-y') !== '-120px')
             throw Error('Move View did not translate the viewer');
-          if (stage.querySelector('#desktop-reset-view').hidden) throw Error('No reset for shifted viewer');
-          stage.classList.remove('desktop-keyboard-open');
+          if (stage.querySelector('#streaming-reset-view').hidden) throw Error('No reset for shifted viewer');
+          stage.classList.remove('streaming-keyboard-open');
           stage.dispatchEvent(new Event('keyboard-visibility'));
           if (css.getPropertyValue('--view-y') !== '0px') throw Error('Keyboard dismissal did not restore the view');
           move.toggle();
@@ -801,6 +1057,354 @@ def main():
           element.remove();
           return true;
         """) == 'true'
+        assert run("""
+          const build = document.querySelector('meta[name="bcm-remote-build"]').content;
+          const {fileTransferPage} = await import('./ui.js?b=' + build);
+          const endpoint = location.origin;
+          const pc = {endpoint,device:'a'.repeat(32),token:'z'.repeat(43),scopes:['clipboard','file-transfer']};
+          const file = {id:'b'.repeat(32), name:'Résumé.pdf', size:4, created:1700000000};
+          let declined = false, holds = 0, uploaded = '';
+          const originalFetch = window.fetch;
+          const originalXHR = window.XMLHttpRequest;
+          window.fetch = (url, opts) => {
+            if (url === endpoint+'/bcm/v1/file-decline') {
+              declined = JSON.parse(opts.body).id === file.id;
+              return Promise.resolve(Response.json({state:'declined'}));
+            }
+            return originalFetch(url,opts);
+          };
+          window.XMLHttpRequest = class extends EventTarget {
+            upload = new EventTarget();
+            open(method,url) { this.url = url; }
+            setRequestHeader() {}
+            async send(file) {
+              uploaded = await file.text();
+              this.response = {state:'completed',name:file.name};
+              this.status = 200;
+              this.dispatchEvent(new Event('load'));
+            }
+          };
+          const element = fileTransferPage(pc,{connection:'Online',fileTransfer:true,incomingFiles:[file]},{
+            holdUpdate:()=>{holds++; return ()=>holds--;},
+            filesChanged:()=>element.querySelector('#file-transfer-panel').dispatchEvent(
+              new CustomEvent('filechange',{detail:{connection:'Online',fileTransfer:true,incomingFiles:[]}})),
+          });
+          document.body.append(element);
+          try {
+            const panel = element.querySelector('#file-transfer-panel');
+            if (!panel.querySelector('#incoming-files').textContent.includes('Résumé.pdf')) return false;
+            const button = name => [...panel.querySelectorAll('button')].find(item => item.textContent === name);
+            button('Decline').click();
+            await Promise.resolve();
+            await Promise.resolve();
+            const files = new DataTransfer();
+            files.items.add(new File(['sample'],'selected.txt'));
+            const chooser = panel.querySelector('#transfer-files');
+            chooser.files = files.files;
+            chooser.dispatchEvent(new Event('change'));
+            if (!panel.hasSelectedFiles || button('Send Files').disabled) return false;
+            button('Send Files').click();
+            for (let tries = 0; holds && tries < 15; tries++) await new Promise(resolve=>setTimeout(resolve,20));
+            return declined && uploaded === 'sample' && !panel.hasSelectedFiles && holds === 0;
+          } finally {
+            element.remove();
+            window.fetch = originalFetch;
+            window.XMLHttpRequest = originalXHR;
+          }
+        """) == 'true'
+        assert run("""
+          const build = document.querySelector('meta[name="bcm-remote-build"]').content;
+          const {fileTransferPage,permittedSection} = await import('./ui.js?b=' + build);
+          const endpoint = location.origin;
+          const original = window.fetch;
+          const nativeClick = HTMLAnchorElement.prototype.click;
+          const bytes = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aHs8AAAAASUVORK5CYII='), c=>c.charCodeAt(0));
+          const id = 'c'.repeat(32);
+          const path = '/bcm/v1/file-download/'+id;
+          const url = location.href;
+          let attachment;
+          HTMLAnchorElement.prototype.click = function() { attachment = [this.pathname,this.target,this.download]; };
+          window.fetch = async (target,options) => {
+            if (target === endpoint+'/bcm/v1/file-ticket') return Response.json({path});
+            if (target === path) return new Response(bytes);
+            return original(target,options);
+          };
+          const element = fileTransferPage({endpoint,scopes:['file-transfer'],device:'a'.repeat(32),token:'z'.repeat(43)},
+            {connection:'Online',fileTransfer:true,incomingFiles:[{id,name:'Photo.png',size:bytes.length,created:1700000000}]},{});
+          document.body.append(element);
+          try {
+            const paired = {scopes:['clipboard','remote-input']};
+            if (permittedSection('file-transfer',paired,{clipboard:false,fileTransfer:false},false)) return false;
+            if (!permittedSection('clipboard',paired,{clipboard:true},false)) return false;
+            if (element.querySelector('h1').textContent !== 'File Transfer' || element.querySelector('#clipboard-text')) return false;
+            const download = [...element.querySelectorAll('button')].find(item=>item.textContent==='Download');
+            download.click();
+            const dialog = document.querySelector('.file-preview[open]');
+            if (!dialog || location.href!==url) return false;
+            for(let attempt=0;attempt<15&&!dialog.querySelector('img');attempt++)
+              await new Promise(resolve=>setTimeout(resolve,20));
+            if (!dialog.querySelector('img[src^="blob:"]')) return false;
+            const buttons = [...dialog.querySelectorAll('button')];
+            const save = buttons.find(item=>item.textContent==='Share or Save File');
+            if (buttons.length !== 2 || !save) return false;
+            save.click();
+            for(let attempt=0;attempt<15&&!attachment;attempt++)
+              await new Promise(resolve=>setTimeout(resolve,20));
+            if (attachment?.join('|') !== path+'|bcm-file-download-frame|Photo.png' || dialog.querySelector('a')) return false;
+            const back = [...dialog.querySelectorAll('button')].find(item=>item.textContent==='Back to Remote');
+            back.click();
+            await new Promise(resolve=>setTimeout(resolve,50));
+            return location.href===url&&!document.querySelector('.file-preview')&&document.activeElement===download;
+          } finally {
+            element.remove();
+            window.fetch=original;
+            HTMLAnchorElement.prototype.click=nativeClick;
+          }
+        """) == 'true'
+        run("""
+          publishCapabilities({clipboard:false,fileTransfer:true,incomingCount:0,scopes:['configuration','clipboard','control','file-transfer']});
+          return true;
+        """)
+        wait_for(lambda: run("""return !!document.querySelector('#navigation a[href="#file-transfer"]');""") == 'true')
+        run("location.hash = '#file-transfer';return true;")
+        wait_for(lambda: run("""return document.querySelector('#view h1')?.textContent === 'File Transfer' &&
+          !!document.querySelector('#file-transfer-panel') && !document.querySelector('#clipboard-text');""") == 'true')
+        run("publishCapabilities({clipboard:false,fileTransfer:false});return true;")
+        wait_for(lambda: run("""return document.querySelector('#view h1')?.textContent === 'Dashboard' &&
+          !document.querySelector('#navigation a[href="#file-transfer"]');""") == 'true')
+        run("publishCapabilities({clipboard:true,fileTransfer:false});return true;")
+        wait_for(lambda: run("""return document.querySelector('#navigation a[href="#clipboard"]')?.textContent""") == 'Clipboard')
+        assert run("""
+          const build=document.querySelector('meta[name="bcm-remote-build"]').content;
+          const {clipboardPage,remoteInputPage}=await import('./ui.js?b='+build);
+          const pc={endpoint:location.origin,device:'a'.repeat(32),token:'z'.repeat(43),scopes:['clipboard','remote-input']};
+          const requests=[];
+          const page=clipboardPage(pc,{connection:'Online',clipboard:true,
+            components:{clipboard:true,'remote-input':true},remoteInputReady:true},
+            {connect:()=>{},disconnect:()=>{},send:()=>true,
+              clipboard:async(_pc,operation,text)=>(requests.push({operation,text}),{message:'sent'}),
+              holdUpdate:()=>()=>{},editorChanged:()=>{}});
+          document.body.append(page);
+          page.querySelector('#clipboard-text').value='Keep Clipboard working';
+          page.querySelector('#clipboard-text').dispatchEvent(new Event('input',{bubbles:true}));
+          [...page.querySelectorAll('button')].find(button=>button.textContent==='Send Text to PC').click();
+          for(let attempt=0;attempt<10&&!requests.length;attempt++) await Promise.resolve();
+          const input=remoteInputPage(pc,{connection:'Online',components:{'remote-input':true},remoteInputReady:true},{});
+          const okay=page.querySelector('#clipboard-text')&&!page.querySelector('#remote-touchpad')&&
+            input.querySelector('#remote-touchpad')&&!input.querySelector('#clipboard-text')&&
+            requests[0]?.operation==='insert'&&
+            requests[0]?.text==='Keep Clipboard working'&&
+            page.querySelector('h1').textContent==='Clipboard';
+          page.remove();
+          return okay;
+        """) == 'true'
+        assert run("""
+          const build=document.querySelector('meta[name="bcm-remote-build"]').content;
+          const {remoteInputPage}=await import('./ui.js?b='+build);
+          const sent=[];
+          const preferences=[];
+          const pc={endpoint:location.origin,device:'a'.repeat(32),token:'z'.repeat(43),scopes:['remote-input']};
+          const page=remoteInputPage(pc,{connection:'Online',components:{'remote-input':true},remoteInputReady:true},
+            {connect:()=>{},disconnect:()=>{},send:event=>(sent.push(event),true),
+              pointerSensitivity:(_pc,value,commit)=>preferences.push([value,commit])});
+          document.body.append(page);
+          const pad=page.querySelector('#remote-touchpad');
+          pad.setPointerCapture=()=>{};pad.releasePointerCapture=()=>{};
+          const pointer=(type,id,x,y)=>pad.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:'touch',
+            clientX:x,clientY:y,button:0,bubbles:true,cancelable:true}));
+          pointer('pointerdown',1,20,20);pointer('pointermove',1,34,25);pointer('pointerup',1,34,25);
+          const mouse=(name,type,id)=>page.querySelector('[data-mouse='+name+']').dispatchEvent(
+            new PointerEvent(type,{pointerId:id,pointerType:'touch',button:0,bubbles:true,cancelable:true}));
+          const before=sent.length;
+          mouse('left','pointerdown',10);
+          pointer('pointerdown',11,30,30);pointer('pointermove',11,34,32);
+          mouse('right','pointerdown',12);
+          pointer('pointerup',11,34,32);
+          mouse('left','pointercancel',10);mouse('right','lostpointercapture',12);
+          if(JSON.stringify(sent.slice(before))!==JSON.stringify([
+            {type:'buttons',held:['left']},{type:'move',dx:4,dy:2},{type:'buttons',held:['left','right']},
+            {type:'buttons',held:['right']},{type:'buttons',held:[]}]))throw Error('Drag sequence');
+          const slider=page.querySelector('#remote-input-sensitivity');
+          const setSensitivity=value=>{
+            slider.value=value;
+            slider.dispatchEvent(new Event('input'));
+            slider.dispatchEvent(new Event('change'));
+          };
+          setSensitivity(3);
+          pointer('pointerdown',5,20,20);pointer('pointermove',5,34,25);pointer('pointerup',5,34,25);
+          if (getComputedStyle(slider).paddingInlineStart!=='0px' ||
+              slider.style.getPropertyValue('--range-position')!=='1' ||
+              page.querySelector('output').value!=='3×')return false;
+          setSensitivity(.5);
+          pointer('pointerdown',6,20,20);pointer('pointermove',6,34,26);pointer('pointerup',6,34,26);
+          if (slider.style.getPropertyValue('--range-position')!=='0' ||
+              slider.getAttribute('aria-valuetext')!=='0.5 times' ||
+              JSON.stringify(preferences.filter(([,commit])=>commit))!=='[[3,true],[0.5,true]]')return false;
+          pointer('pointerdown',2,45,45);pointer('pointerup',2,45,45);
+          pointer('pointerdown',3,20,80);pointer('pointerdown',4,50,80);
+          pointer('pointermove',4,50,20);pointer('pointerup',4,50,20);pointer('pointerup',3,20,80);
+          page.querySelector('#remote-input-keyboard-toggle').click();
+          if (page.querySelector('[data-key-group="Windows"]') ||
+              page.querySelectorAll('[data-key-group="Function"] [data-key^="F"]').length!==12)return false;
+          for (const key of ['A','1','MINUS','SLASH']) page.querySelector('[data-key="'+key+'"]').click();
+          const printable = sent.splice(-4);
+          if (printable.some(event=>event.type!=='text'||event.erase!==0) ||
+              printable.map(event=>event.text).join('')!=='a1-/') return false;
+          page.querySelector('[aria-label="Ctrl"]').click();page.querySelector('[aria-label="C"]').click();
+          page.querySelector('[aria-label="Super"]').click();page.querySelector('[aria-label="E"]').click();
+          page.querySelector('[aria-label="AltGr"]').click();page.querySelector('[aria-label="E"]').click();
+          [...page.querySelectorAll('.remote-keyboard-groups button')].find(button=>button.textContent==='Symbols').click();
+          page.querySelector('[data-character="?"]').click();
+          page.querySelector('[aria-label="Ctrl"]').click();
+          page.querySelector('[data-mode="device"]').click();
+          if (page.querySelector('[aria-label="Ctrl"]').getAttribute('aria-pressed')!=='false')return false;
+          const native=page.querySelector('#remote-device-keyboard');
+          if(document.activeElement!==native || !page.querySelector('#remote-input-keyboard').hidden ||
+            getComputedStyle(native).opacity!=='0' || native.getBoundingClientRect().height>22)
+            throw Error('Native keyboard capture field');
+          native.dispatchEvent(new CompositionEvent('compositionstart'));
+          native.value='Éé';
+          native.dispatchEvent(new InputEvent('input',{isComposing:true}));
+          if (sent.filter(event=>event.type==='text').length !== 1) return false;
+          native.dispatchEvent(new CompositionEvent('compositionend'));
+          native.value='É';
+          native.dispatchEvent(new InputEvent('input'));
+          page.querySelector('[data-mode="system"]').click();
+          const right=[...page.querySelectorAll('button')].find(button=>button.textContent==='Right click');right.click();
+          const gestureOK=sent.some(event=>event.type==='move'&&event.dx===14&&event.dy===5)&&
+            sent.some(event=>event.type==='move'&&event.dx===42&&event.dy===15)&&
+            sent.some(event=>event.type==='move'&&event.dx===7&&event.dy===3)&&
+            sent.some(event=>event.type==='click'&&event.button==='left')&&
+            sent.some(event=>event.type==='scroll'&&event.delta===1)&&
+            sent.some(event=>event.type==='key'&&event.keys.join(',')==='LEFTCTRL,C')&&
+            sent.some(event=>event.type==='key'&&event.keys.join(',')==='LEFTMETA,E')&&
+            sent.some(event=>event.type==='key'&&event.keys.join(',')==='RIGHTALT,E')&&
+            sent.some(event=>event.type==='text'&&event.text==='?'&&event.erase===0)&&
+            sent.some(event=>event.type==='click'&&event.button==='right')&&
+            sent.some(event=>event.type==='text'&&event.text==='Éé'&&event.erase===0)&&
+            sent.some(event=>event.type==='text'&&event.text===''&&event.erase===1);
+          page.remove();
+          if(!gestureOK)return false;
+
+          const {RemoteInputSession}=await import('./remote-input.js?b='+build);
+          const nativeFetch=window.fetch,nativeWebSocket=window.WebSocket;
+          let session;
+          class FakeSocket extends EventTarget {
+            static OPEN=1;static CLOSING=2;
+            constructor(url,protocols){super();this.url=url;this.protocols=protocols;this.protocol=protocols[0];this.readyState=0;this.sent=[];
+              queueMicrotask(()=>{this.readyState=1;this.dispatchEvent(new Event('open'));
+                this.dispatchEvent(new MessageEvent('message',{data:'{\"type\":\"ready\"}'}));});}
+            send(value){this.sent.push(value)}
+            close(code=1000){
+              if(code!==1000 && (code<3000 || code>4999))throw new DOMException('Invalid close code','InvalidAccessError');
+              this.readyState=3;this.dispatchEvent(new CloseEvent('close',{code}));
+            }
+          }
+          window.fetch=(url,options)=>url===pc.endpoint+'/bcm/v1/status' ?
+            Promise.resolve(Response.json({protocol:1,components:{'remote-input':true},remoteInputReady:true,scopes:['remote-input']})) :
+            nativeFetch(url,options);
+          window.WebSocket=FakeSocket;
+          try {
+            session=new RemoteInputSession(pc,()=>{});
+            await session.connect();
+            if(session.state!=='Connected'||session.socket.protocols[0]!=='bcm-remote-input-v1'||
+              !session.socket.protocols[1].startsWith('bcm-auth.')||session.socket.url.includes(pc.token))return false;
+            if(!session.send({type:'click',button:'left'})||JSON.parse(session.socket.sent[0]).button!=='left')return false;
+            const first=session.socket;
+            first.close();
+            if(session.state!=='Reconnecting'||session.send({type:'key',keys:['A']}))return false;
+            for(let attempt=0;attempt<30&&session.state!=='Connected';attempt++)
+              await new Promise(resolve=>setTimeout(resolve,35));
+            if(session.state!=='Connected'||session.socket===first||session.socket.sent.length)return false;
+            const paused=session.socket;
+            session.suspend();
+            if(paused.readyState!==3||session.socket||JSON.parse(paused.sent.at(-1)).type!=='release')return false;
+            await Promise.all([session.resume(),session.resume()]);
+            if(session.state!=='Connected'||session.socket.sent.length)return false;
+            session.disconnect();
+            return session.state==='Disconnected';
+          } finally {session?.disconnect();window.fetch=nativeFetch;window.WebSocket=nativeWebSocket;}
+        """) == 'true'
+        run("""
+          const storage=await import('./storage.js?b='+document.querySelector('meta[name="bcm-remote-build"]').content);
+          const [pc]=await storage.pcs();
+          const components={...pc.snapshot.components,'remote-input':true,clipboard:true};
+          const scopes=[...new Set([...pc.scopes,'remote-input'])];
+          await storage.putPC({...pc,scopes,snapshot:{...pc.snapshot,components}});
+          publishCapabilities({components,scopes,remoteInputReady:true,clipboard:true});
+          return true;
+        """)
+        wait_for(lambda: run("""return !!document.querySelector('#navigation a[href="#remote-input"]')""") == 'true')
+        run("location.hash='#remote-input';return true;")
+        wait_for(lambda: run("return document.querySelector('#remote-input-sensitivity')?.value") == '1')
+        run("""
+          const slider=document.querySelector('#remote-input-sensitivity');
+          slider.value='2.25';slider.dispatchEvent(new Event('input'));slider.dispatchEvent(new Event('change'));
+          return true;
+        """)
+        wait_for(lambda: run("""
+          const storage=await import('./storage.js?b='+document.querySelector('meta[name="bcm-remote-build"]').content);
+          return await storage.getSetting('pointer-sensitivity:'+(await storage.pcs())[0].id);
+        """) == '2.25')
+        for width,height,theme in [(390,760,'light'),(760,390,'dark'),(960,720,'light')]:
+            page.set_default_size(width,height)
+            wait_for(lambda: run(f"return innerWidth==={width} && innerHeight==={height}") == 'true')
+            assert run(f"""
+              document.documentElement.dataset.theme={json.dumps(theme)};
+              document.querySelector('.remote-pointer-settings').open=true;
+              const slider=document.querySelector('#remote-input-sensitivity');
+              return slider.value==='2.25' && slider.offsetWidth>150 &&
+                document.documentElement.scrollWidth <= innerWidth &&
+                document.querySelector('#remote-touchpad').getBoundingClientRect().bottom <= innerHeight &&
+                document.querySelector('#remote-input-keyboard-toggle').getBoundingClientRect().bottom <= innerHeight &&
+                document.querySelector('#remote-input-device-toggle').getBoundingClientRect().bottom <= innerHeight;
+            """) == 'true'
+        if os.name == 'posix' and os.environ.get('GDK_BACKEND') == 'x11' and shutil.which('xdotool'):
+            wait_for(lambda: run('return innerWidth >= 940 && innerHeight >= 690') == 'true')
+            gi.require_version('GdkX11','4.0')
+            from gi.repository import GdkX11
+            surface = page.get_surface()
+            if isinstance(surface,GdkX11.X11Surface):
+                view.grab_focus()
+                left,right,y = json.loads(run("""
+                  const slider=document.querySelector('#remote-input-sensitivity');
+                  slider.scrollIntoView({block:'center',behavior:'instant'});
+                  await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+                  const {left,right,top,height}=slider.getBoundingClientRect();
+                  const inset = parseFloat(getComputedStyle(slider).getPropertyValue('--thumb-size')) / 4;
+                  const y = Math.round(top+height/2);
+                  const ends = [Math.ceil(left+inset), Math.floor(right-inset)];
+                  if(ends.some(x=>document.elementFromPoint(x,y)!==slider)) throw Error('Slider covered');
+                  return JSON.stringify([...ends,y]);
+                """))
+                for position,value in [(left,'0.5'),(right,'3')]:
+                    # Let GTK dispatch the native motion before pressing the button.
+                    run("""
+                      window.trackX = null;
+                      document.querySelector('#remote-input-sensitivity').addEventListener('pointermove',
+                        event=>{window.trackX=event.clientX}, {once:true});
+                    """)
+                    subprocess.run(['xdotool','mousemove','--window',str(surface.get_xid()),
+                                    str(position),str(y)],check=True,timeout=5)
+                    wait_for(lambda: run(f"return window.trackX === {position}") == 'true')
+                    subprocess.run(['xdotool','click','1'],check=True,timeout=5)
+                    wait_for(lambda: run("return document.querySelector('#remote-input-sensitivity')?.value") == value)
+                run("""
+                  const slider=document.querySelector('#remote-input-sensitivity');
+                  slider.value='2.25';slider.dispatchEvent(new Event('input'));
+                  slider.dispatchEvent(new Event('change'));
+                  return true;
+                """)
+                print('WebKitGTK accepted native X11 pointer clicks at both ends of the sensitivity track.')
+        run("location.hash='#dashboard';return true;")
+        wait_for(lambda: run("return document.querySelector('#view h1')?.textContent") == 'Dashboard')
+        run("location.hash='#remote-input';return true;")
+        wait_for(lambda: run("return document.querySelector('#remote-input-sensitivity')?.value") == '2.25')
+        view.reload()
+        wait_for(lambda: run("return document.querySelector('#remote-input-sensitivity')?.value") == '2.25')
+        print('WebKitGTK verified pointer sensitivity at both ends, real movement scaling and IndexedDB persistence.')
+        print('WebKitGTK verified Remote Input touch gestures, modifier keyboard events and authenticated session lifecycle.')
+        print('WebKitGTK verified live File Transfer and Clipboard availability, selection, upload state, incoming decline and the single save action.')
         print('WebKitGTK verified display profile confirmations, in-app QR scanning, clipboard controls, direct display, action and audio selection, offline launch and independent drafts.')
         print('WebKitGTK verified native keyboard editing, audio progress diagnostics, HTTPS QR photo recovery, floating streaming controls and local view panning.')
         page.destroy()

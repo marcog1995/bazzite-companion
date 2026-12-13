@@ -1,5 +1,5 @@
 [Unit]
-Description=BCM Controller Shortcuts - bcm-controller-gamepads
+Description=Bazzite Companion controller input - bcm-controller-gamepads
 After=default.target
 StartLimitIntervalSec=90
 StartLimitBurst=12

@@ -544,7 +544,7 @@ def provision(provider, hostname, token, *, progress=None):
     except SetupError:
         executable = shutil.which('lego')
         if not executable:
-            raise SetupError('Install certificate support with the BCM Remote component first.')
+            raise SetupError('Install certificate support with the Remote component first.')
         with tempfile.NamedTemporaryFile(dir=directory) as secret:
             secret.write(token.encode('ascii'))
             secret.flush()

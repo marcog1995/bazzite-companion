@@ -22,6 +22,7 @@ SRC = Path(__file__).resolve().parent
 if str(SRC.parent.parent) not in sys.path:
     sys.path.insert(0,str(SRC.parent.parent))
 import bcm_paths
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, SCRIPTS, required_modules
 import release_manager
 import host_dependencies
 import wake_on_controller
@@ -32,33 +33,16 @@ CONF = bcm_paths.config_dir(HOME)
 APP = bcm_paths.data_dir(HOME)
 SYSTEM_UNITS = Path('/etc/systemd/system')
 KEYBOARD_LISTENER = Path('/usr/local/libexec/bazzite-companion-manager/keyboard_hotkeys.py')
-ALL = {'ssh', 'clipboard', 'audio', 'displays', 'session', 'steam', 'power', 'system', 'bcm-remote', 'remote-desktop', 'keyboard', 'controller-runtime','display-manager','decky'}
-SCRIPTS = {
-  'clipboard': ['clipboard-ssh','clipboard_bridge.py'],
-  'audio': ['audio-control'],
-  'displays': ['display-ssh','display-profiles','display_profiles.py','display_audio.py'],
-  'session': ['session-switch'],
-  'steam': ['steam-ssh','steam-actions.py'],
-  'power': ['power-ssh'],
-  'controller-runtime': ['controller-shortcuts-config','controller_configurator.py'],
-  'system': ['system-control'],
-}
-DEPENDENCIES = {
-  'decky': {'controller-runtime'},
-  'remote-desktop': {'bcm-remote'},
-}
+ALL = {*COMPONENTS, CONTROLLER_RUNTIME}
 
 SYSTEM_COMMANDS = host_dependencies.COMMANDS
 
 
 def expand(selected):
-    chosen=set(selected)
+    chosen={component_id(key) for key in selected}
     if not chosen or not chosen <= ALL:
         raise ValueError('Select one or more valid components')
-    while True:
-        nxt=chosen|set().union(*(DEPENDENCIES.get(n,set()) for n in chosen))
-        if nxt==chosen:return sorted(chosen)
-        chosen=nxt
+    return sorted(required_modules(chosen))
 
 def command_available(name):
     return bool(shutil.which(name) or (name=='sshd' and Path('/usr/sbin/sshd').exists()))
@@ -96,9 +80,11 @@ def plan(selected):
         import remote_access
         if remote_access.qr_library() is None:
             pkgs.add('qrencode-libs')
-    if 'remote-desktop' in expanded:
-        import remote_desktop
-        remote_desktop.preflight()
+    if 'remote-streaming' in expanded:
+        import remote_streaming
+        kind,_,_ = remote_streaming.preflight()
+        if remote_streaming.needs_native_package(kind):
+            pkgs.add('Sunshine')
     return expanded,scripts,sorted(pkgs)
 
 def file_sha(path):
@@ -145,20 +131,23 @@ def write_config(component):
         print('PRESERVED CONFIG:',out)
 
 def setup_shared_backend():
-    """Stage the shared, user-owned backend for BCM Remote and Decky."""
+    """Stage the shared, user-owned backend for Remote and Decky."""
     source=SRC.parent.parent
     dest=APP/'backend'
     if dest.is_symlink():raise ValueError('Backend destination is a symlink')
     dest.mkdir(parents=True,exist_ok=True)
-    for filename in ('manager.py','bcm_paths.py','display_discovery.py',
+    for filename in ('manager.py','manager_preferences.py','bcm_paths.py','components.py','component_state.py','display_discovery.py',
                      'release_manager.py','release.json','update_install.py','install_selected.py',
-                     'remote_access.py','remote_acme.py','remote_sync.py','remote_server.py','remote_desktop.py','remote_layout.py','remote_tailscale.py','remote_dns.py',
+                     'file_transfer.py','remote_access.py','remote_acme.py','remote_sync.py','remote_server.py','remote_input.py','remote_streaming.py','remote_layout.py','remote_tailscale.py','remote_dns.py',
                      'service_maintenance.py','host_dependencies.py','button_glyphs.json','wake_on_controller.py','wake_on_lan.py'):
         origin=source/filename
         if not origin.is_file():raise ValueError('Missing backend resource '+filename)
         target=dest/filename
         if target.is_symlink():raise ValueError('Unsafe backend resource: '+str(target))
         release_manager._atomic_bytes(target,origin.read_bytes())
+    previous = dest/'remote_desktop.py'
+    if previous.is_file() and not previous.is_symlink():
+        previous.unlink()
     icons=dest/'assets'
     if icons.is_symlink():raise ValueError('Backend assets directory cannot be a symlink')
     icons.mkdir(parents=True,exist_ok=True)
@@ -172,7 +161,7 @@ def setup_shared_backend():
         ('',('QUICK_START.txt',)),
         ('BCM-Toolkit/config',('displays.json','hotkeys.json')),
         ('BCM-Toolkit/docs',('IOS_SSH_GUIDE.txt','ANDROID_SSH_GUIDE.txt',
-                                 'BCM_REMOTE_GUIDE.txt')),
+                                 'REMOTE_GUIDE.txt')),
         ('BCM-Controller-Shortcuts/docs',('CONTROLLER_GUIDE.txt',)),
         ('BCM-Controller-Shortcuts/src',('steam.json','generic.json',
                                            'steam_hid.py','bcm-controller-gamepads.py')),
@@ -190,9 +179,12 @@ def setup_shared_backend():
     return dest
 
 
-def setup_remote_service():
-    """Install the shared listener with independent BCM connections."""
+def setup_remote_service(upgrade=False):
+    """Install the shared listener with independent Remote connections."""
     import remote_access
+    unit = HOME/'.config/systemd/user'/remote_access.UNIT
+    if (unit.is_symlink() or unit.exists()) and not bcm_paths.owns_unit(unit):
+        raise ValueError('Refusing to replace an unverified Remote service.')
     entries = remote_access.connections()
     if not entries:
         entries['http'] = remote_access.http_config(remote_access.network_for(), enabled=False)
@@ -200,24 +192,28 @@ def setup_remote_service():
         if config.get('staticDirectory'):
             config['staticDirectory'] = str(remote_access.app_directory())
     remote_access.save_connections(entries)
-    unit = HOME/'.config/systemd/user'/remote_access.UNIT
     unit.parent.mkdir(parents=True,exist_ok=True)
-    if unit.is_symlink():
-        raise ValueError('BCM Remote service cannot be a symbolic link.')
-    content = ('[Unit]\nDescription=Bazzite Companion Manager - BCM Remote\n'
+    content = ('[Unit]\nDescription=Bazzite Companion Remote\n'
                'After=network.target\n\n[Service]\nType=simple\n'
-               'ExecStart=/usr/bin/python3 "%h/.local/share/bazzite-companion-manager/backend/remote_server.py"\n'
+               f'{bcm_paths.REMOTE_EXEC}\n'
                'WorkingDirectory=%h/.local/share/bazzite-companion-manager/backend\n'
                'Restart=on-failure\nRestartSec=3\nNoNewPrivileges=true\nPrivateTmp=true\n'
                'MemoryAccounting=true\nMemoryMax=256M\nTasksMax=48\nUMask=0077\n\n'
                '[Install]\nWantedBy=default.target\n')
+    preserve = unit.is_file()
+    active = preserve and subprocess.run(['systemctl','--user','is-active','--quiet',remote_access.UNIT],
+                                         capture_output=True).returncode == 0
     release_manager._atomic_bytes(unit,content.encode(),0o644)
     run('systemctl','--user','daemon-reload')
-    run('systemctl','--user','enable',remote_access.UNIT)
-    run('systemctl','--user','restart',remote_access.UNIT)
+    from service_maintenance import remote_paused
+    if not remote_paused(HOME):
+        if not preserve:
+            run('systemctl','--user','enable',remote_access.UNIT)
+        if active or not preserve:
+            run('systemctl','--user','restart',remote_access.UNIT)
     for config in entries.values():
         if config.get('enabled'):
-            print('BCM Remote:',config.get('app') or 'Waiting for an active network address.')
+            print('Remote:',config.get('app') or 'Waiting for an active network address.')
 def setup_ydotool():
     # Prefer the existing daemon and socket; never start a second one.
     if Path('/run/ydotool/socket').is_socket():
@@ -226,19 +222,34 @@ def setup_ydotool():
     # A stock ydotool daemon may already be enabled but not running.
     enabled=subprocess.run(['systemctl','is-enabled','--quiet','ydotool.service'],capture_output=True)
     if enabled.returncode==0:
-        sudo('systemctl','start','ydotool.service')
-        if Path('/run/ydotool/socket').is_socket():return
-        print('NOTE: ydotool.service enabled, socket not ready. Inspect service status.')
+        if command_available('ydotoold'):
+            try:sudo('systemctl','start','ydotool.service')
+            except subprocess.CalledProcessError:
+                print('NOTE: ydotool.service could not start. Inspect its status after installation.')
+                return
+            if Path('/run/ydotool/socket').is_socket():return
+        print('NOTE: ydotool.service is enabled; verify its input socket after reboot.')
         return
-    unit='/etc/systemd/system/bcm-ydotoold.service'
-    if not Path(unit).exists():
+    unit=SYSTEM_UNITS/'bcm-ydotoold.service'
+    if unit.is_symlink() or (unit.exists() and not unit.is_file()):
+        raise ValueError('Refusing to modify an unverified Bazzite Companion input service.')
+    if unit.is_file():
+        if not bcm_paths.owns_unit(unit):
+            raise ValueError('Refusing to modify an unverified Bazzite Companion input service.')
+    else:
         content=(SRC/'services/bcm-ydotoold.service.in').read_text().replace('@GROUP@',grp.getgrgid(os.getgid()).gr_name)
         with tempfile.NamedTemporaryFile('w',delete=False) as f:
             f.write(content);tmp=f.name
         try:sudo('install','-m','0644',tmp,unit)
         finally:os.unlink(tmp)
     sudo('systemctl','daemon-reload')
-    sudo('systemctl','enable','--now','bcm-ydotoold.service')
+    # rpm-ostree may have staged ydotool for the next boot. Enable the owned
+    # unit now so the socket comes up once that deployment is active.
+    if command_available('ydotoold'):
+        sudo('systemctl','enable','--now','bcm-ydotoold.service')
+    else:
+        sudo('systemctl','enable','bcm-ydotoold.service')
+        print('ydotool is staged for reboot; the Bazzite Companion input socket will start with the next deployment.')
 
 def setup_ssh(upgrade=False):
     if not command_available('sshd'):
@@ -273,8 +284,10 @@ def setup_keyboard(upgrade=False):
     if not re.fullmatch(r'[A-Za-z_][\w.-]*', username):
         raise ValueError('Unsupported user name')
     service = SYSTEM_UNITS/KEYBOARD_UNIT
-    if service.is_symlink():
-        raise ValueError('Keyboard service path cannot be a symbolic link: '+str(service))
+    if (service.is_symlink() or service.exists()) and not bcm_paths.owns_unit(service):
+        raise ValueError('Refusing to replace an unverified keyboard service.')
+    import component_state
+    upgrade = upgrade or service.is_file() or not component_state.enabled('keyboard-shortcuts',HOME)
 
     source = SRC/'root/keyboard_hotkeys.py'
     rendered = (SRC/'services'/(KEYBOARD_UNIT+'.in')).read_text().replace('@USERNAME@', username)
@@ -376,7 +389,7 @@ def setup_power(upgrade=False):
                   'run Install -> Power Commands in Konsole if you also want headless SSH sudoers.')
             return
     if release_manager.owned_sudoers_rule(Path(target),username) is False:
-        raise ValueError('An unverified BCM power sudoers file already exists.')
+        raise ValueError('An unverified Bazzite Companion power sudoers file already exists.')
     content=bcm_paths.sudoers_rule(username,'power')+'\n'
     with tempfile.NamedTemporaryFile('w',delete=False) as f:
         f.write(content);tmp=f.name
@@ -398,7 +411,7 @@ def setup_display_manager(upgrade=False):
             return
     target='/etc/sudoers.d/bcm-display-manager-'+username
     if release_manager.owned_sudoers_rule(Path(target),username) is False:
-        raise ValueError('An unverified BCM display sudoers file already exists.')
+        raise ValueError('An unverified Bazzite Companion display sudoers file already exists.')
     content=bcm_paths.sudoers_rule(username,'display-manager')+'\n'
     with tempfile.NamedTemporaryFile('w',delete=False) as f:
         f.write(content);tmp=f.name
@@ -511,6 +524,8 @@ def main():
     print('Selected and required components:', ', '.join(expanded))
     print('Shared scripts:', ', '.join(scripts) if scripts else '(none)')
     print('Missing system packages:', ', '.join(pkgs) if pkgs else '(none)')
+    if 'Sunshine' in pkgs:
+        print('Game Mode uses the official Sunshine RPM for privileged screen capture. It activates at the next boot.')
     essentials=['python3','systemctl','systemd-run','loginctl','sudo','visudo','konsole']
     unavailable=[cmd for cmd in essentials if not command_available(cmd)]
     print('Host prerequisites:', 'OK' if not unavailable else 'MISSING: '+', '.join(unavailable))
@@ -530,12 +545,11 @@ def main():
         raise ValueError('Missing host prerequisite: '+', '.join(unavailable))
     metadata=json.loads((SRC.parent.parent/'release.json').read_text(encoding='utf-8'))
     release_manager.check_update_version(metadata)
-    # Stage missing host dependencies only on explicit component install,
-    # never block or force rpm-ostree layering during a Manager update (--upgrade).
+    # Only the managed capture provider is migrated during a Remote upgrade.
     if pkgs and not (a.upgrade or a.defer_packages):
         stage_packages(pkgs)
-    elif pkgs and a.upgrade:
-        print('NOTE: optional host packages not present ('+', '.join(pkgs)+'); skipping rpm-ostree layering during Manager update.')
+    elif a.upgrade and set(pkgs)-{'Sunshine'}:
+        print('NOTE: optional host packages not present ('+', '.join(sorted(set(pkgs)-{'Sunshine'}))+'); skipping rpm-ostree layering during Manager update.')
     installed=store_scripts(scripts)
     setup_shared_backend()
     for c in expanded:write_config(c)
@@ -557,26 +571,25 @@ def main():
         print('WARNING: Bazzite Game Mode session switch command not found; desktop switching unavailable until host provides it.')
     if 'steam' in expanded and not command_available('steam'):
         print('WARNING: Steam executable unavailable; Steam actions cannot run until provided by the host.')
-    if 'clipboard' in expanded and not a.upgrade:
-        if command_available('ydotoold'):setup_ydotool()
-        else:print('NOTE: ydotool not yet available, activate service after reboot.')
+    if {'clipboard','remote-input'} & set(expanded) and not a.upgrade and not a.defer_packages:
+        setup_ydotool()
     if 'ssh' in expanded:setup_ssh(upgrade=a.upgrade)
     if 'bcm-remote' in expanded:
         import remote_access
         remote_access.install_addon(SRC.parent.parent/'BCM-Remote',interactive=False)
-        setup_remote_service()
+        setup_remote_service(upgrade=a.upgrade)
     if 'power' in expanded:setup_power(upgrade=a.upgrade)
     if 'display-manager' in expanded:setup_display_manager(upgrade=a.upgrade)
     if 'keyboard' in expanded:setup_keyboard(upgrade=a.upgrade)
-    if 'remote-desktop' in expanded:
-        import remote_desktop
-        remote_desktop.install()
-        print('Open BCM Remote in the Manager to configure Remote Desktop Streaming.')
+    if 'remote-streaming' in expanded:
+        import remote_streaming
+        remote_streaming.install()
+        print('Open Remote in the Manager to configure Remote Streaming.')
     # Record only files this particular installer placed. Preserve installed components.
     manifest=CONF/'components.json'
     try:data=json.loads(manifest.read_text()) if manifest.exists() else {}
     except (OSError,ValueError):data={}
-    data['components']=sorted((set(data.get('components',[]))-{'lan-web'})|(set(expanded)-{'decky'}))
+    data['components']=sorted((set(map(component_id,data.get('components',[])))-{'lan-web'})|(set(expanded)-{'decky'}))
     data['files']={**data.get('files',{}),**installed}
     data['channel']=release_manager.CHANNEL
     release_manager._atomic_bytes(manifest,(json.dumps(data,indent=2)+'\n').encode(),0o600)
@@ -584,12 +597,14 @@ def main():
     pending={c:xs for c,xs in pending.items() if xs}
     if pending:
         print('INSTALLATION INCOMPLETE until restart/recheck:',json.dumps(pending,sort_keys=True))
-    for unit,component in [('sshd.service','ssh'),('bcm-ydotoold.service','clipboard'),(KEYBOARD_UNIT,'keyboard')]:
-        if component not in expanded: continue
+    for unit,components in [('sshd.service',{'ssh'}),('bcm-ydotoold.service',{'clipboard','remote-input'}),(KEYBOARD_UNIT,{'keyboard'})]:
+        if not components.intersection(expanded): continue
         if unit=='bcm-ydotoold.service' and Path('/run/ydotool/socket').is_socket(): continue
         if unit=='bcm-ydotoold.service' and not command_available('ydotoold'):continue
         active=subprocess.run(['systemctl','is-active','--quiet',unit],capture_output=True).returncode==0
         if not active:print('SERVICE CHECK: '+unit+' not active (verify after reboot if dependencies were layered)')
+    if a.upgrade and 'Sunshine' in pkgs:
+        stage_packages(['Sunshine'],idempotent=True)
     print('DONE. Components staged:',', '.join(expanded))
     return 0
 
