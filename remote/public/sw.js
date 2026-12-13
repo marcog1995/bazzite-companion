@@ -68,8 +68,8 @@ async function openShell() {
   const repaired = await repairing;
   return repaired || new Response(
     '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>BCM Remote</title><h1>BCM Remote</h1><p>The installed app files are unavailable. ' +
-    'Connect to your PC and reopen BCM Remote to restore offline access.</p><a href="./">Try again</a></html>',
+    '<title>Remote</title><h1>Remote</h1><p>The installed app files are unavailable. ' +
+    'Connect to your PC and reopen Remote to restore offline access.</p><a href="./">Try again</a></html>',
     {headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
 }
 
@@ -124,7 +124,7 @@ async function retireUnusedAssets() {
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
-    if (!await currentVersionAllowed()) throw Error('An older BCM Remote release cannot replace the installed version.');
+    if (!await currentVersionAllowed()) throw Error('An older Remote release cannot replace the installed version.');
     const existed = (await caches.keys()).includes(cacheName);
     if (existed && await completeShell()) return;
     const cache = await caches.open(cacheName);

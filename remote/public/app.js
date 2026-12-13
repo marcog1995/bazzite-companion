@@ -5,12 +5,12 @@ import {node, chrome, dashboard, mappings, actionPage, fileTransferPage, display
   settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, wakeInfo, permittedSection,
   clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide} from './ui.js';
 import {referencePDF} from './pdf.js';
-import {playbackState, attachStreamingViewer, streamingPan, exitStreamingFullscreen, toggleStreamingFullscreen,
+import {playbackState,connectionQuality,videoEnded, attachStreamingViewer, streamingPan, exitStreamingFullscreen, toggleStreamingFullscreen,
   trackStreamingControls, trackStreamingViewport} from './streaming-viewer.js';
 import {StreamingAudio} from './streaming-audio.js';
 import {scanInvitation} from './scanner.js';
 import {appUpdates} from './app-update.js';
-import {gamepads,streamingSink,touchPad,editLayout} from './gamepad.js';
+import {gamepads,streamingSink,touchPad,editLayout,calibrate} from './gamepad.js';
 import {RemoteInputSession} from './remote-input.js';
 
 const view = document.getElementById('view');
@@ -22,7 +22,7 @@ const inFlight = new Set();
 const formRoutes = new Set(['clipboard','remote-input','file-transfer','controllers','keyboard','displays','settings','conflict']);
 let paired = [];
 let selected = '';
-let route = 'dashboard';
+let route = 'dashboard', actionCategory;
 let currentController = 'steam';
 let theme = 'auto';
 let invitation = null;
@@ -68,7 +68,7 @@ function holdUpdate() {
 }
 
 const recoveryMessages = {
-  pending:'BCM saved a layout from a previous stream. Retry it or keep the layout you use now.',
+  pending:'Bazzite Companion saved a layout from a previous stream. Retry it or keep the layout you use now.',
   unavailable:'Open a KDE Wayland desktop to check or restore the saved layout.',
   restoring:'Checking the saved display layout…',
   failed:'KDE could not verify the saved layout. Retry when the original displays are available, or keep the current layout.',
@@ -90,29 +90,37 @@ function bindInputPads() {
   if (inputPads) return;
   const lifetime = new AbortController();
   const send = gamepads(value => session.send(value ? {type:'gamepad',...value} : {type:'gamepad-close'}),
-    lifetime.signal,{warning:message=>updateRemoteInputUI(session.state,message)});
+    lifetime.signal,{congested:()=>session.socket?.bufferedAmount>0,
+      warning:message=>updateRemoteInputUI(session.state,message)});
   inputPads = {lifetime,send};
   standalone?.pad?.reset();
 }
 
 function closePad(back=true) {
   if (!standalone) return;
-  const {lifetime,dialog,keepInput,editing} = standalone;
+  const {lifetime,dialog,keepInput,editing,stream} = standalone;
   standalone = null;
   lifetime.abort();
   dialog.close();
   dialog.remove();
-  if (!keepInput) stopRemoteInput();
+  if (stream) {
+    if (stream===activeStream) {
+      stream.frame.inert=false;
+      stream.padSend.editing(false);
+      if (stream.padEnabled) setStreamPad(stream);
+      stream.controls.reveal();
+    }
+  } else if (!keepInput) stopRemoteInput();
   else if (editing) bindInputPads();
   if (back && history.state?.virtualPad) history.back();
   updates.changed();
 }
 
 function canOpenPad() {
-  return !standalone && ['remote-input','controllers'].includes(route) && padAllowed(current(),state());
+  return !standalone && ['remote-input','controllers','dashboard'].includes(route) && padAllowed(current(),state());
 }
 
-function padDialog(editing) {
+function padDialog(editing,stream) {
   document.querySelector('.remote-input-page')?.dispatchEvent(new Event('open-pad'));
   const lifetime = new AbortController();
   const message = node('span',{role:'status'},editing?'':'Connecting…');
@@ -120,10 +128,10 @@ function padDialog(editing) {
   const surface = node('div',{});
   const dialog = node('dialog',{class:'pad-screen'+(editing?' pad-editor':''),
     'aria-label':editing?'Edit Pad Layout':'Virtual Pad'},bar,surface);
-  document.body.append(dialog);
+  (stream?document.getElementById('streaming-stage'):document.body).append(dialog);
   dialog.showModal();
   history.pushState({virtualPad:true},'',location.href);
-  standalone = {dialog,lifetime,message,editing,keepInput:route==='remote-input' && !!remoteInputSession?.desired};
+  standalone = {dialog,lifetime,message,editing,stream,keepInput:route==='remote-input' && !!remoteInputSession?.desired};
   dialog.addEventListener('cancel',event=>{event.preventDefault(); closePad();});
   updates.changed();
   return {bar,surface,lifetime,message,dialog};
@@ -131,9 +139,19 @@ function padDialog(editing) {
 
 function editPad() {
   const pc=current();
-  if (!canOpenPad()) return;
+  const stream=route==='streaming'?activeStream:null;
+  if (stream) {
+    if (!stream.ready || stream.switching || !stream.padSend || standalone) return;
+    stream.controls.close();
+    closeStreamingKeyboard();
+    stream.padSend.editing(true);
+    stream.padLife?.abort();
+    stream.pad=null;
+    stream.frame.contentWindow?.blur();
+    stream.frame.inert=true;
+  } else if (!canOpenPad()) return;
   const draft=structuredClone(state().padPreference || {});
-  const {bar,surface,lifetime,message,dialog}=padDialog(true);
+  const {bar,surface,lifetime,message,dialog}=padDialog(true,stream);
   // Release the physical pad while editing without taking a second input lease.
   bindInputPads();
   const cancel=node('button',{class:'btn',type:'button',onclick:()=>closePad()},'Cancel');
@@ -158,7 +176,25 @@ function editPad() {
     bar.append(node('label',{},node('input',{type:'checkbox',checked:!!draft.haptics,
       onchange:event=>{draft.haptics=event.target.checked;}}),'Haptics'));
   }
-  bar.append(message);
+  bar.append(node('button',{class:'btn',type:'button','data-multiple':''},'Multi-select'),
+    node('button',{class:'btn',type:'button','data-clear':''},'Clear'),
+    node('button',{class:'btn',type:'button',onclick:()=>panel.showModal()},'Analog sticks'),message);
+  const option=(value,label)=>node('option',{value},label);
+  const slider=(key,label,min,max)=>node('label',{},label,
+    node('input',{type:'range','data-setting':key,min,max}),node('span'));
+  const panel=node('dialog',{class:'stick-calibration preferences','aria-label':'Analog sticks'},
+    node('div',{class:'toolbar spread'},node('select',{'aria-label':'Stick'},
+      option('0','Left stick'),option('1','Right stick')),
+      node('button',{class:'btn primary',onclick:()=>panel.close()},'Done')),
+    node('div',{class:'stick-grid'},
+      node('div',{class:'stack'},slider('dead','Dead zone',0,30),slider('sensitivity','Sensitivity',50,175),
+        node('label',{},'Response',node('select',{'data-setting':'curve'},option('progressive','Progressive'),option('linear','Linear'))),
+        node('button',{class:'btn','data-reset-stick':''},'Reset this stick')),
+      node('div',{class:'stick-test'},node('div',{'data-stick-test':''},node('i',{class:'raw'}),node('i',{class:'result'})),
+        node('output'),node('small',{},'Drag from the center. The ring shows touch and the solid dot shows output.'))));
+  dialog.append(panel);
+  panel.addEventListener('cancel',e=>e.stopPropagation());
+  calibrate(panel,draft,lifetime.signal);
   const measure=()=>dialog.style.setProperty('--editor-height',bar.offsetHeight+'px');
   measure();
   const observer=new ResizeObserver(measure);
@@ -167,10 +203,53 @@ function editPad() {
   editLayout(surface,bar,draft,lifetime.signal);
 }
 
+function padExit(signal) {
+  const close=node('button',{class:'btn pad-exit',type:'button',
+    'aria-label':'Hold for two seconds to close Virtual Pad',title:'Hold for 2 seconds'},'Close');
+  let owner, timer;
+  function cancel() {
+    clearTimeout(timer);
+    owner=undefined;
+    close.classList.remove('holding');
+  }
+  function begin(id) {
+    if (owner!==undefined) return;
+    owner=id;
+    close.classList.add('holding');
+    timer=setTimeout(()=>closePad(),2000);
+  }
+  close.addEventListener('pointerdown',event=>{
+    if (event.button!==0 || owner!==undefined) return;
+    if (event.isTrusted) close.setPointerCapture(event.pointerId);
+    begin(event.pointerId);
+  });
+  close.addEventListener('pointermove',event=>{
+    if (owner!==event.pointerId) return;
+    const rect=close.getBoundingClientRect();
+    if (event.clientX<rect.left || event.clientX>rect.right ||
+        event.clientY<rect.top || event.clientY>rect.bottom) cancel();
+  });
+  for (const type of ['pointerup','pointercancel','lostpointercapture','pointerleave'])
+    close.addEventListener(type,event=>{if (owner===event.pointerId) cancel();});
+  close.addEventListener('contextmenu',event=>event.preventDefault());
+  close.addEventListener('keydown',event=>{
+    if (event.key===' ' || event.key==='Enter') {
+      event.preventDefault();
+      if (!event.repeat) begin(event.key);
+    }
+  });
+  close.addEventListener('keyup',event=>{if (owner===event.key) cancel();});
+  close.addEventListener('blur',()=>{if (typeof owner==='string') cancel();});
+  window.addEventListener('blur',cancel,{signal});
+  document.addEventListener('visibilitychange',cancel,{signal});
+  signal.addEventListener('abort',cancel,{once:true});
+  return close;
+}
+
 function openPad() {
   if (!canOpenPad()) return;
   const {bar,surface,lifetime,message}=padDialog(false);
-  bar.append(message,node('button',{class:'btn',type:'button',onclick:()=>closePad()},'Close'));
+  bar.append(message,padExit(lifetime.signal));
   standalone.pad = touchPad(surface,state=>inputPads?.send(state),lifetime.signal,false,state().padPreference);
   if (!standalone.keepInput) startRemoteInput();
   else updateRemoteInputUI(remoteInputSession.state,remoteInputSession.message);
@@ -430,6 +509,7 @@ function updateStreaming() {
   page.querySelector('#streaming-display').disabled = pending;
   page.querySelector('#streaming-keyboard').disabled = pending;
   page.querySelector('#streaming-gamepad').disabled = pending;
+  page.querySelector('#streaming-edit-pad').disabled = pending;
   page.querySelector('#streaming-move').disabled = pending;
   page.querySelector('#streaming-apply-quality').disabled = pending;
   page.querySelector('#streaming-apply-quality').hidden = !active;
@@ -442,7 +522,7 @@ async function resolveDisplayRecovery(keep = false) {
   const pc = current();
   const runtime = state();
   if (!pc || !recoveryMessages[runtime.displayRecovery] || streamingClosing || runtime.recoveryBusy) return;
-  if (keep && !window.confirm('Keep the current display layout? BCM will stop trying to restore the previous saved layout.')) return;
+  if (keep && !window.confirm('Keep the current display layout? Bazzite Companion will stop trying to restore the previous saved layout.')) return;
   const release = holdUpdate();
   runtime.recoveryBusy = true;
   runtime.recoveryGeneration = (runtime.recoveryGeneration || 0)+1;
@@ -491,6 +571,7 @@ function closeStreamingKeyboard() {
 function stopStreaming(message = '') {
   const stream = activeStream;
   activeStream = null;
+  if (stream && standalone?.stream===stream) closePad();
   setStreamingTheme(false);
   streamingStatus = message;
   if (stream) {
@@ -653,22 +734,32 @@ async function measureStream(stream) {
   const output = qualityField('measurements');
   const frame = stream.frame;
   const peer = frame?.contentWindow?.bcmStreamingPeer;
-  if (!peer || !stream.options || qualityField('controls')?.hidden) return;
+  if (!peer || !stream.options || stream.measuring) return;
+  stream.measuring=true;
   try {
     const stats = await peer.getStats();
-    if (stream !== activeStream || frame !== stream.frame || !output?.isConnected) return;
+    if (stream !== activeStream || stream.switching || frame !== stream.frame || !output?.isConnected) return;
+    if (frame.contentWindow?.bcmStreamingPeer!==peer) return;
+    let rtt;
     stats.forEach(row=>{
-      if (row.type!=='inbound-rtp' || row.kind!=='video') return;
-      const previous = stream.received;
+      if (row.type==='candidate-pair' && row.state==='succeeded' && row.nominated) rtt=row.currentRoundTripTime;
+    });
+    stats.forEach(row=>{
+      if (row.type!=='inbound-rtp' || (row.kind||row.mediaType)!=='video') return;
+      const previous = stream.received?.id===row.id ? stream.received : null;
       const rate = previous && row.timestamp>previous.timestamp && row.bytesReceived>=previous.bytesReceived ?
         (row.bytesReceived-previous.bytesReceived)*.008/(row.timestamp-previous.timestamp) : null;
       stream.received = row;
+      const warning=qualityField('poor');
+      if (warning) warning.hidden=!connectionQuality(stream.network,previous,row,rtt);
+      if (qualityField('controls')?.hidden) return;
       output.textContent = ['Requested '+stream.options.fps+' fps',row.frameWidth && 'Received '+row.frameWidth+'×'+row.frameHeight,
         Number.isFinite(row.framesPerSecond) && row.framesPerSecond+' fps decoded',
         Number.isFinite(rate) && rate.toFixed(1)+' Mbps received'].filter(Boolean).join(' · ');
       output.hidden = false;
     });
   } catch { /* Browser statistics are optional. */ }
+  finally {stream.measuring=false;}
 }
 
 async function keepStreaming(stream) {
@@ -680,7 +771,10 @@ async function keepStreaming(stream) {
     const result = await request(stream.pc,'streaming-refresh',{lease});
     if (stream !== activeStream || lease !== stream.lease || stream.switching) return;
     stream.lastHeartbeat = Date.now();
-    void measureStream(stream);
+    if (result.active===false && stream.ready) {
+      stopStreaming('The PC ended the stream.');
+      return;
+    }
     if (result.cursor && result.cursor !== stream.displayCursor) void loadCaptureDisplays(stream.pc);
     const video = stream.frame.contentDocument?.querySelector('video');
     const playback = result.active ? playbackState(video,stream.probe,stream.game) : 'waiting';
@@ -699,6 +793,11 @@ async function keepStreaming(stream) {
       stream.ready = true;
       stream.playbackDeadline = Date.now()+30_000;
       streamingStatus = 'The picture is black. Waiting for a visible frame…';
+    } else if (stream.ready && video?.readyState>=2 && !video.paused && !video.ended &&
+               !video.srcObject?.getVideoTracks?.().some(track=>track.muted || track.readyState==='ended')) {
+      // A static image is not evidence that a connected peer stopped sending.
+      stream.playbackDeadline = Date.now()+30_000;
+      streamingStatus = 'Streaming';
     } else if (Date.now() > stream.playbackDeadline) {
       stopStreaming('No video frames are playing. Check the active display and the connection to the PC.');
       return;
@@ -735,11 +834,13 @@ async function openStreaming(stream, options) {
   if (typeof result.path !== 'string' || !result.path.startsWith('/bcm-streaming/stream.html?') ||
       typeof result.lease !== 'string') throw Error('The streaming service returned an invalid session.');
   stream.lease = result.lease;
+  if (stream !== activeStream) return;
   stream.probe = {};
+  stream.network={};
+  qualityField('poor').hidden=true;
   stream.received = null;
   qualityField('measurements').hidden = true;
   stream.game = result.textMode === 'game';
-  if (stream !== activeStream) return;
   stream.display = result.display;
   stream.captureNotice = result.captureNotice || '';
   stream.textAvailable = result.textAvailable === true;
@@ -760,6 +861,17 @@ async function openStreaming(stream, options) {
     if (stream !== activeStream || stream.frame !== frame) return;
     const signal = stream.viewer.signal;
     const inputId = stream.inputId;
+    const watch=setInterval(()=>{
+      if (document.hidden || stream!==activeStream || stream.switching || frame!==stream.frame) return;
+      const peer=frame.contentWindow?.bcmStreamingPeer;
+      const video=frame.contentDocument?.querySelector('video');
+      if (videoEnded(stream.network,peer,video,Date.now())) {
+        stopStreaming('The video connection ended. Start Streaming to reconnect.');
+        return;
+      }
+      void measureStream(stream);
+    },2500);
+    signal.addEventListener('abort',()=>{clearInterval(watch);qualityField('poor')?.setAttribute('hidden','');},{once:true});
     stream.padSend = gamepads(streamingSink(frame),signal,{streaming:true,warning:message=>{
       stream.inputNotice=message; updateStreaming();
     }});
@@ -776,7 +888,7 @@ async function openStreaming(stream, options) {
     });
     stream.pan.attach(frame,signal);
     stream.audio.attach(frame,signal);
-  });
+  },{once:true});
   document.getElementById('streaming-viewer').append(frame);
   renderCaptureDisplays();
   void loadCaptureDisplays(stream.pc);
@@ -910,6 +1022,11 @@ function readRoute() {
   closeMobileMenu();
   let hash = destinationId(location.hash.slice(1));
   if (hash && location.hash !== '#'+hash) history.replaceState(null,'','#'+hash);
+  actionCategory=undefined;
+  if (hash.startsWith('actions/')) {
+    try { actionCategory=decodeURIComponent(hash.slice(8)); } catch { /* Invalid link opens Actions. */ }
+    hash='actions';
+  }
   if (hash !== 'streaming') stopStreaming();
   viewChanged = true;
   editingForm = false;
@@ -987,11 +1104,11 @@ function draw(force = false) {
   connectionNote.textContent = offline ? (status.connection === 'Authentication required'
     ? 'Authentication required. Check this pairing in Settings.'
     : !navigator.onLine ? 'This device is offline. Showing synchronized information where available.'
-    : 'PC unreachable. Showing synchronized information while BCM reconnects.') : '';
+    : 'PC unreachable. Showing synchronized information while Bazzite Companion reconnects.') : '';
   document.getElementById('action-search-dialog')?.dispatchEvent(new Event('actions-update'));
   if (route === 'settings') void refreshWakeInfo(pc);
   const local = {...status, invitation, pairing, theme, newMapping, newDisplay, offlineReady,
-    install:!!installPrompt};
+    install:!!installPrompt,streaming:hasStreaming(pc)};
   if (route !== 'conflict' && !permittedSection(route,pc,status,hasStreaming(pc))) {
     // Defer deep-link decisions until the paired PC's first status is known.
     if (!pc || status.connection === 'Online') {
@@ -1003,6 +1120,7 @@ function draw(force = false) {
       }
       if (route === 'file-transfer' && pc) void refreshFiles(pc);
       if (route === 'remote-input') stopRemoteInput();
+      if (route === 'streaming') stopStreaming();
       route = 'dashboard';
       history.replaceState(null,'','#dashboard');
       viewChanged = true;
@@ -1028,7 +1146,7 @@ function draw(force = false) {
             if (quality) void checkDecoder(quality);
           }
         },
-        gamepad:toggleStreamPad,keyboard:streamingKeyboard,move:() => activeStream?.pan.toggle(),center:() => activeStream?.pan.center()}));
+        editPad,gamepad:toggleStreamPad,keyboard:streamingKeyboard,move:() => activeStream?.pan.toggle(),center:() => activeStream?.pan.center()}));
       document.getElementById('streaming-stage').addEventListener('pointerdown',event => {
         if (activeStream?.keyboard?.active && event.target.closest('.streaming-float-button,#streaming-settings-close,#streaming-move,#streaming-reset-view'))
           event.preventDefault();
@@ -1078,7 +1196,7 @@ function draw(force = false) {
   editingForm = false;
   const screens = {
     dashboard: () => dashboard(pc, local, {...handlers,streaming:hasStreaming(pc)}),
-    actions: () => actionPage(pc,local,handlers,actionSections),
+    actions: () => actionPage(pc,local,handlers,actionCategory?new Set([actionCategory]):actionSections,actionCategory),
     controllers: () => mappings(pc, local, handlers, currentController),
     keyboard: () => mappings(pc, local, handlers, 'keyboard'),
     'file-transfer': () => fileTransferPage(pc, local, handlers),
@@ -1090,6 +1208,8 @@ function draw(force = false) {
       dashboard(pc,local,{...handlers,streaming:hasStreaming(pc)}),
   };
   view.querySelector('.remote-input-page')?.dispatchEvent(new Event('open-pad'));
+  const openGroups = route==='settings' ?
+    [...view.querySelectorAll('details[data-group][open]')].map(group=>group.dataset.group) : [];
   view.replaceChildren((screens[route] || screens.dashboard)());
   renderedFileTransferPC = route === 'file-transfer' ? selected : undefined;
   renderedRemoteInputPC = route === 'remote-input' ? selected : undefined;
@@ -1104,7 +1224,11 @@ function draw(force = false) {
   if (route === 'file-transfer') {
     void refreshFiles(pc);
   }
-  if (route === 'settings') refreshSettingsHost(pc,local,handlers);
+  if (route === 'settings') {
+    refreshSettingsHost(pc,local,handlers);
+    for (const group of view.querySelectorAll('details[data-group]'))
+      if (openGroups.includes(group.dataset.group)) group.open=true;
+  }
 }
 
 async function refreshFiles(pc, force = false) {
@@ -1199,7 +1323,14 @@ async function attempt(operation, id) {
 }
 
 async function choose(id) {
-  if (id === 'add') { go('settings'); draw(true); return; }
+  if (id === 'add') {
+    go('settings');
+    draw(true);
+    const pair=view.querySelector('[data-group="pair"]');
+    pair.open=true;
+    pair.querySelector('summary').focus();
+    return;
+  }
   if (!id) return;
   if (id !== selected) {
     stopStreaming();
@@ -1224,7 +1355,7 @@ function decodeInvite(value) {
   const sameLocalPort = location.protocol === 'http:' && url.protocol === 'http:' && url.port && url.port === location.port;
   if ((url.origin !== location.origin && !sameLocalPort) || url.username || url.password ||
       url.pathname !== '/' || url.search || !/^#pair=[A-Za-z0-9_-]{1,2294}$/.test(url.hash)) {
-    throw Error('Use a pairing link created for this BCM Remote address.');
+    throw Error('Use a pairing link created for this Remote address.');
   }
   const encoded = url.hash.slice(6).replaceAll('-', '+').replaceAll('_','/');
   try {
@@ -1294,6 +1425,7 @@ async function updateScopes(pc, scopes) {
   }
   const runtime = state(pc.id);
   runtime.actionCatalogKey = runtime.actionCatalog = runtime.actionGroups = undefined;
+  if (!scopes.includes('streaming') && activeStream?.pc.id===pc.id) stopStreaming('Streaming access ended.');
   if (!scopes.includes('remote-input') && remoteInputSession?.pc.id === pc.id) {
     closePad();
     stopRemoteInput();
@@ -1591,6 +1723,16 @@ const handlers = {
   sync: safe(() => synchronize(selected)),
   edit: safe(edit),
   hostInfo: safe(() => online('host-info')),
+  appearance: safe(async (id,preferences) => {
+    const pc=current();
+    if (!pc || id!==pc.id) return;
+    await save({...pc,...preferences});
+    if (selected===id) {
+      if (route==='settings') chrome(route,hasStreaming(current()),current(),state());
+      else draw(true);
+    }
+    return true;
+  }),
   quick: safe(async quickAccess => {
     const pc = current();
     if (!pc) return;
@@ -1834,12 +1976,12 @@ const handlers = {
   }),
   backup: safe(() => {
     const {draft,autoSync,favorites,quickAccess} = current();
-    download('bcm-remote-backup.json',JSON.stringify(backup(draft,{theme,autoSync,favorites,quickAccess}),null,2),'application/json');
+    download('bazzite-companion-remote-backup.json',JSON.stringify(backup(draft,{theme,autoSync,favorites,quickAccess}),null,2),'application/json');
   }),
   restore: safe(async file => {
     const done = completionNotice({returnToTop:true});
     const page = pageRevision;
-    if (!file || file.size > 512_000) throw Error('Choose a BCM Remote JSON backup under 512 KB.');
+    if (!file || file.size > 512_000) throw Error('Choose a Remote JSON backup under 512 KB.');
     const pc = current();
     const data = JSON.parse(await file.text());
     const draft = importBackup(data,pc.draft,pc.snapshot);
@@ -1860,7 +2002,7 @@ const handlers = {
   }),
   pdf: safe(sections => {
     if (!sections.length) throw Error('Choose at least one PDF section.');
-    download('bcm-remote-reference.pdf', referencePDF(current(),sections),'application/pdf');
+    download('bazzite-companion-remote-reference.pdf', referencePDF(current(),sections),'application/pdf');
   }),
   review: () => go('conflict'),
   resolve: safe(async choices => {
@@ -1934,7 +2076,7 @@ async function load() {
   });
   window.addEventListener('blur',()=>document.querySelector('.remote-input-page')?.dispatchEvent(new Event('reset-mouse')));
   window.addEventListener('pagehide',() => {
-    stopStreaming(); remoteInputSession?.suspend('Paused while BCM Remote is in the background.'); scanner?.abort(); stopChangeMonitor(); clearRefresh();
+    stopStreaming(); remoteInputSession?.suspend('Paused while Remote is in the background.'); scanner?.abort(); stopChangeMonitor(); clearRefresh();
   });
   window.addEventListener('pageshow',() => { refreshOnReturn(); if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{}); });
   window.addEventListener('focus',() => { refreshOnReturn(); if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{}); });
@@ -1942,11 +2084,12 @@ async function load() {
     if (document.visibilityState === 'hidden') {
       clearRefresh();
       stopChangeMonitor();
-      remoteInputSession?.suspend('Paused while BCM Remote is in the background.');
+      remoteInputSession?.suspend('Paused while Remote is in the background.');
       clearTimeout(activeStream?.timer);
       return;
     }
     if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{});
+    if (activeStream?.network) activeStream.network.failedSince=null;
     if (activeStream && !activeStream.refreshing) {
       clearTimeout(activeStream.timer);
       void keepStreaming(activeStream);
@@ -1976,7 +2119,7 @@ window.addEventListener('beforeinstallprompt', installAvailability);
 window.addEventListener('appinstalled', installAvailability);
 
 load().catch(error => {
-  view.replaceChildren(node('h1',{},'BCM Remote'),
+  view.replaceChildren(node('h1',{},'Remote'),
     node('p',{role:'status'},'Could not open the saved information. '+message(error)),
     node('div',{class:'toolbar'},node('button',{class:'btn',type:'button',onclick:() => location.reload()},'Try again'),
       node('button',{class:'btn',type:'button',onclick:openGuide},'Guide')));

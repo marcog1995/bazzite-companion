@@ -183,11 +183,12 @@ export function backup(config, preferences) {
 
 // Navigation order and initial pins live together. Existing PCs retain their own order.
 export const destinations = {
-  dashboard:{name:'Dashboard'}, displays:{name:'Displays',pin:5}, controllers:{name:'Controllers',pin:1},
+  dashboard:{name:'Dashboard',essential:true}, displays:{name:'Displays',pin:5}, controllers:{name:'Controllers',pin:1},
   keyboard:{name:'Keyboard shortcuts',pin:2}, 'file-transfer':{name:'File Transfer'},
   streaming:{name:'Remote Streaming',pin:6}, clipboard:{name:'Clipboard',pin:3},
-  'remote-input':{name:'Remote Input'}, actions:{name:'Actions',pin:4}, settings:{name:'Settings'},
+  'remote-input':{name:'Remote Input'}, actions:{name:'Actions',pin:4}, settings:{name:'Settings',essential:true},
   guide:{name:'Guide',dialog:true},
+  'virtual-pad':{name:'Virtual Pad',dialog:true,icon:'controllers'},
 };
 
 export function destinationId(key) {
@@ -202,7 +203,7 @@ export function quickChoices(permitted) {
 
 export function quickAccess(values) {
   const valid = Array.isArray(values) ? values.map(destinationId).filter(key =>
-    typeof key === 'string' && Object.hasOwn(destinations,key)) :
+    typeof key === 'string' && (Object.hasOwn(destinations,key) || /^category:.{1,256}$/.test(key))) :
     quickChoices(key => destinations[key].pin).sort((a,b) => destinations[a].pin-destinations[b].pin);
   return [...new Set(valid)];
 }
@@ -327,13 +328,13 @@ export async function request(pc, route, body, fetcher = fetch, signal) {
       cache:'no-store', redirect:'error', referrerPolicy:'no-referrer', signal:controller.signal,
     });
     let payload;
-    try { payload = await response.json(); } catch { throw new ApiError('The endpoint did not return BCM Remote API v1 JSON.', response.status); }
+    try { payload = await response.json(); } catch { throw new ApiError('The endpoint did not return Remote API v1 JSON.', response.status); }
     if (response.status === 404 || (payload.protocol !== undefined && payload.protocol !== 1)) {
-      throw new ApiError('This endpoint needs a Manager with BCM Remote API v1.', 426);
+      throw new ApiError('This endpoint needs a Manager with Remote API v1.', 426);
     }
     if (!response.ok) throw new ApiError(payload.error || 'The Manager rejected the request.', response.status);
     if (['pair','status','snapshot','sync'].includes(route) && payload.protocol !== 1) {
-      throw new ApiError('Unsupported BCM Remote protocol.', 426);
+      throw new ApiError('Unsupported Remote protocol.', 426);
     }
     return payload;
   } finally {

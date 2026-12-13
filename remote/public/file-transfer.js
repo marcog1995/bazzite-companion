@@ -98,7 +98,7 @@ export function filePanels(pc, state, h, node) {
     const dialog = node('dialog',{class:'file-preview','aria-labelledby':'file-preview-title'});
     const status = note('',{'aria-live':'polite'});
     const preview = node('div',{class:'file-preview-body'});
-    const close = action('Back to BCM Remote',() => dialog.close());
+    const close = action('Back to Remote',() => dialog.close());
     const dismiss = () => dialog.close();
     closePreview = dismiss;
     let previewURL, prepared, attachment;
@@ -109,7 +109,7 @@ export function filePanels(pc, state, h, node) {
     const type = formats[file.name.split('.').at(-1).toLowerCase()];
     const canPreview = type && file.size <= 16*1024**2;
     async function filePath(previewOnly = false) {
-      if (location.origin !== origin) throw Error('Open BCM Remote directly from the paired PC to download files.');
+      if (location.origin !== origin) throw Error('Open Remote directly from the paired PC to download files.');
       const reply = await request(pc,'file-ticket',{id:file.id,purpose:previewOnly?'preview':'save'},fetch,controller.signal);
       const path = '/bcm/v1/file-download/'+file.id;
       if (reply.path !== path) throw Error('The PC returned an invalid download.');

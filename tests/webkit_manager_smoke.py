@@ -45,6 +45,7 @@ function pairedDevices(){
 const wakeRequests = [];
 let cleanupRequest;
 let wakeGameMode = true;
+let scanMs = null;
 let wakeEnabled = true;
 let wakeGameModeResult = 'confirmed';
 let wakeRemoved = false;
@@ -123,16 +124,17 @@ window.fetch = async (path, opts = {}) => {
     if (opts.body) {
       const body = JSON.parse(opts.body);
       wakeRequests.push(body);
-      wakeEnabled = body.action === 'enable';
+      if(['setup','interval','default'].includes(body.action))scanMs=body.action==='interval'?body.interval:160;
+      else wakeEnabled = body.action === 'enable';
       return Response.json({message:'Wake setting saved.'});
     }
     return Response.json({
     sessionSwitch:{enabled:true,available:true,canTest:true},
     sleep:{states:['mem'],modes:['deep'],active:'deep'},diagnostics:[],packages:[],
-    adapters:[],
+    adapters:wakeRemoved?[{id:'adapter-fixture',name:'Radio',interval:scanMs,setupControllers:scanMs?[]:['bt-fixture'],state:'Enabled'}]:[],
     devices:[{id:'usb-fixture',name:'Fixture wireless controller',state:wakeEnabled?'Via USB hub':'Disabled for this controller',connection:'USB',location:'1-2.4.3',
       present:true,classification:'Controller',names:[],enabled:wakeEnabled,canToggle:true,canRetry:true,
-      diagnostic:wakeEnabled?'Wake uses the shared USB hub.':'The hub may still wake the PC, but BCM ignores this receiver.',
+      diagnostic:wakeEnabled?'Wake uses the shared USB hub.':'The hub may still wake the PC, but the Manager ignores this receiver.',
       hubWake:{id:'hub-fixture',name:'USB hub fixture',location:'1-2.4',enabled:true,shared:true,canChange:true},
       canTest:wakeEnabled,wakeVerified:wakeTest==='verified',lastWake:{observed:1796580000,gameMode:wakeGameModeResult},
       gameModeEnabled:wakeGameMode,testStatus:wakeTest},
@@ -202,7 +204,7 @@ window.fetch = async (path, opts = {}) => {
     if (operation === 'clear-activity') activity=[];
     if (operation === 'retention') retainSeconds=JSON.parse(opts.body).seconds;
     if (operation) return Response.json({});
-    return Response.json({available:true,folder:'/fixture/Downloads/BCM',warning:'',
+    return Response.json({available:true,folder:'/fixture/Downloads/Bazzite Companion',warning:'',
       recipients:[{id:'recipient',name:'Fixture phone',realm:'https'}],recent:activity.slice(0,3),
       pending:waitingFiles,names:{recipient:'Fixture phone'},retention:retainSeconds,stagedBytes:0});
   }
@@ -416,10 +418,14 @@ def exercise(html, origin, width):
     assert run("return document.querySelector('#remoteCode').value.length") == '0'
     run("""
       document.querySelector('[data-tab=controllers]').click();
-      document.querySelector('#controllerWake').open = true;
       return true;
     """)
     wait_for(lambda: 'Via USB hub' in run("return document.querySelector('#wakeDevices').textContent"))
+    assert run("return document.querySelector('#controllerWake').open") == 'false'
+    assert run("return document.querySelector('#wakeCount').innerText") == 'Enabled · 1 of 2 controllers'
+    assert run("return document.querySelector('#wakeModeSummary').innerText") == 'Game Mode after wake · On'
+    assert run("return document.querySelector('#controllerWake>summary').offsetHeight>=72") == 'true'
+    run("document.querySelector('#controllerWake>summary').click();return true;")
     assert 'USB hub · USB hub fixture · 1-2.4' in run("return document.querySelector('#wakeControllerRows').innerText")
     assert run("return !document.querySelector('#wakeOtherDevices').open") == 'true'
     assert 'Fixture keyboard' not in run("return document.querySelector('#wakeDevices').innerText")
@@ -435,6 +441,7 @@ def exercise(html, origin, width):
     run("document.querySelector('[data-wake-toggle=usb-fixture]').click();return true;")
     wait_for(lambda: 'Disabled for this controller' in run("return document.querySelector('#wakeControllerRows').innerText"))
     assert run("return wakeRequests[1].id === 'usb-fixture' && wakeRequests[1].action === 'disable'") == 'true'
+    assert run("return document.querySelector('#wakeCount').innerText") == 'Disabled · 0 of 2 controllers'
     assert 'hub may still wake the PC' in run("return document.querySelector('#wakeControllerRows').innerText")
     run("document.querySelector('[data-wake-toggle=usb-fixture]').click();return true;")
     wait_for(lambda: run("return document.querySelector('[data-wake-toggle=usb-fixture]').checked") == 'true')
@@ -460,6 +467,12 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return !document.querySelector('[data-wake-remove=usb-fixture]').disabled") == 'true')
     run("document.querySelector('[data-wake-remove=usb-fixture]').click();return true;")
     wait_for(lambda: run("return wakeRemoved&&!document.querySelector('[data-wake-retry=usb-fixture]')") == 'true')
+    run("document.querySelector('[data-setup-scan]').click();return true;")
+    wait_for(lambda: run("return scanMs===160 && !document.querySelector('[data-setup-scan]') && !!document.querySelector('[data-interval]')") == 'true')
+    run("document.querySelector('#wakeAdapterRows details').open=true;document.querySelector('[data-interval]').value='240';document.querySelector('[data-apply-scan]').click();return true;")
+    wait_for(lambda: run("return scanMs===240 && document.querySelector('#wakeAdapterRows details').open && !document.querySelector('[data-reset-scan]').disabled") == 'true')
+    run("document.querySelector('[data-reset-scan]').click();return true;")
+    wait_for(lambda: run("return scanMs===160 && document.querySelector('[data-interval]').value==='160'") == 'true')
     run("document.querySelector('#operationClose').click();return true;")
     assert run("return document.querySelector('#operationResult').hidden") == 'true'
     run("""

@@ -34,12 +34,7 @@ def unit_file(unit, home):
     return base/unit
 
 
-def owned_unit(path):
-    if path.is_symlink() or not path.is_file():
-        return False
-    content = path.read_text(encoding='utf-8',errors='replace')
-    return any(marker in content for marker in
-               ('bazzite-companion-manager', 'BCM Toolkit', 'BCM Controller Shortcuts'))
+owned_unit = bcm_paths.owns_unit
 
 
 def unit_info(unit, home):
@@ -69,7 +64,7 @@ def set_remote_paused(paused, home=None):
 
 def set_enabled(unit, enabled, home=None):
     if unit not in TOGGLE_UNITS or type(enabled) is not bool:
-        raise ValueError('Choose a managed BCM service and its desired state.')
+        raise ValueError('Choose a managed Bazzite Companion service and its desired state.')
     if os.geteuid() == 0:
         raise ValueError('Run service maintenance as the desktop user.')
     from contextlib import nullcontext
@@ -81,7 +76,7 @@ def set_enabled(unit, enabled, home=None):
         transfer_guard = nullcontext()
     with installation_lock(), transfer_guard:
         if not unit_info(unit,home or Path.home())['canToggle']:
-            raise ValueError('The installed BCM service identity could not be verified.')
+            raise ValueError('The installed Bazzite Companion service identity could not be verified.')
         if unit == bcm_paths.REMOTE_UNIT and not enabled:
             import remote_streaming
             remote_streaming.stop_and_restore()

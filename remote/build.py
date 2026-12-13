@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the BCM Remote site embedded in the Manager release."""
+"""Build the Remote site embedded in the Manager release."""
 from base64 import b64encode
 from hashlib import sha256
 import json
@@ -35,7 +35,7 @@ def site_files(version=VERSION):
     # Pre-1.0.14 launchers check these module names against the integrity map.
     for module in ('viewer','keyboard','audio'):
         files[f'desktop-{module}.js'] = f"export * from './streaming-{module}.js';\n".encode()
-    guide_path = 'documentation/bcm_remote_app.md'
+    guide_path = 'documentation/remote_app.md'
     guide = (ROOT.parent / guide_path).read_text(encoding='utf-8')
     files['guide.txt'] = guide.encode()
     topics = []

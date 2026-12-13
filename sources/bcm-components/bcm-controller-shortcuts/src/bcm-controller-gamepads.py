@@ -431,7 +431,7 @@ def self_test():
 
 
 def main():
-    ap=argparse.ArgumentParser(description='BCM Controller Shortcuts DualSense/Xbox (evdev)')
+    ap=argparse.ArgumentParser(description='Bazzite Companion controller input (evdev)')
     opts=ap.add_mutually_exclusive_group(required=True)
     for arg in ('run','devices','check','self-test'):opts.add_argument('--'+arg,action='store_true')
     opts.add_argument('--monitor',type=int,metavar='SECONDI')

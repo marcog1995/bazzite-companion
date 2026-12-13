@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bazzite Companion Manager</title>
+<title>Manager</title>
 <link rel="icon" type="image/png" href="/favicon.png">
 <style>
 :root {
@@ -123,12 +123,25 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .controller-card summary{display:flex;align-items:center;gap:12px;cursor:pointer;padding:16px;list-style:none}
 .controller-card summary::-webkit-details-marker{display:none}
 .controller-card summary::before{content:'▸';color:var(--accent);font-size:1.13rem}
-.controller-card[open] summary::before{content:'▾'}
+.controller-card[open]>summary::before,.wake-panel details[open]>summary::before{content:'▾'}
 .controller-summary{min-width:0;display:grid;gap:4px}
 .controller-summary small{overflow-wrap:anywhere;font-size:0.8rem}
 .controller-card-body{padding:16px;border-top:1px solid var(--border);display:grid;gap:14px}
-.wake-panel{background:var(--panel)}
-.wake-panel>summary{padding:9px 14px;font-weight:650}
+.wake-panel{background:var(--panel);border-inline-start:4px solid var(--accent)}
+.wake-panel>summary{padding:18px 20px;font-weight:700;font-size:1.22rem;flex-wrap:wrap}
+.wake-panel>summary .controller-summary{flex:1 1 220px}
+.wake-panel>summary small{font-size:.9rem;font-weight:500;color:var(--muted)}
+.wake-panel>summary .chip{font-size:.9rem;padding:6px 12px;white-space:normal}
+.wake-panel>summary .chip.active{background:var(--good-bg);color:var(--good);border-color:transparent}
+.wake-panel details>summary{padding:6px 0;gap:6px;font-size:.92rem;font-weight:600}
+.wake-panel .wake-device{grid-template-columns:minmax(0,1fr);padding:12px;gap:6px}
+.wake-panel .wake-device .controls{justify-content:flex-start;flex-wrap:wrap}
+.wake-panel .wake-device .controls label{display:flex;gap:6px;align-items:center}
+.wake-panel .wake-device .controls input[type=number]{width:7em}
+.wake-panel .wake-device .topline{flex-wrap:wrap;gap:5px}
+.wake-panel .wake-device .topline strong{overflow-wrap:anywhere}
+.wake-panel .wake-device details{border-top:1px solid var(--border)}
+.wake-panel .wake-device details .controls{margin-top:8px}
 .wake-panel>summary:hover{background:var(--panel2)}
 .wake-panel>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
 .wake-panel .controller-card-body{padding:10px 14px 14px;gap:8px}
@@ -382,7 +395,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <nav aria-label="Manager pages"><div class="brand"><img src="/icon.png" alt="" width="48" height="48"><div><h1>Bazzite Companion</h1></div></div>
 <button class="active" aria-current="page" data-tab="overview"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> Dashboard</button>
 <button data-tab="install"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M4 17v4h16v-4"/></svg> Install &amp; updates</button>
-<button data-tab="bcm-remote"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg> BCM Remote</button>
+<button data-tab="bcm-remote"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg> Remote</button>
 <button data-tab="screens"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="19" height="14" rx="2"/><path d="M8 21h8m-4-3.5V21"/></svg> Displays</button>
 <button data-tab="controllers"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h10c2.5 0 4 2 4.5 6.5.3 2.3-1 4-3 3.5l-3.5-2H9l-3.5 2c-2 .5-3.3-1.2-3-3.5C3 10 4.5 8 7 8Z"/><path d="M7 11v5m-2.5-2.5h5m7.5-.5h.01m2 2h.01"/></svg> Controllers</button>
 <button data-tab="keyboard"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 8h.01M9 8h.01M13 8h.01M17 8h.01M5 11h.01M9 11h.01M13 11h.01M17 11h.01M6 15h12"/></svg> Keyboard shortcuts</button>
@@ -405,7 +418,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div id="selfUpdateBanner" class="panel" hidden><div class="topline"><div><h3 style="margin:0 0 4px">Update available</h3><p class="mini-note" id="selfUpdateBannerText" style="margin:0">Update the permanent KDE application and all installed components to this version while keeping your settings.</p></div><button class="btn primary" id="overviewSelfUpdate" type="button">Update Installed Manager</button></div></div>
 <div class="panel"><h3>KDE application</h3><p role="status"><strong id="overviewAppStatus">Checking…</strong></p><p id="dashboardComponents" class="mini-note"></p>
 <div class="controls"><button class="btn primary" data-goto="install">Install components</button><button class="btn warning" id="overviewReset">Cleanup &amp; Restore</button></div></div>
-<div class="panel" data-module-panel="bcm-remote" hidden><h3>BCM Remote</h3><span id="overviewRemoteStatus">Checking…</span><div id="overviewRemoteConnections" class="controls" role="status"></div></div>
+<div class="panel" data-module-panel="bcm-remote" hidden><h3>Remote</h3><span id="overviewRemoteStatus">Checking…</span><div id="overviewRemoteConnections" class="controls" role="status"></div></div>
 <div class="panel" data-module-panel="bcm-remote" hidden><div class="topline"><h3>Paired devices</h3><button class="btn tiny" data-goto="bcm-remote">Manage connections</button></div><div class="compact-list" id="dashboardDevices" aria-live="polite"></div></div>
 <div class="panel" data-module-panel="fileTransfer" hidden><div class="topline"><h3>Transfer Activity</h3><button class="btn tiny" data-clear-activity>Clear Activity</button></div><div id="dashboardTransfers"></div></div>
 <div class="topline service-heading"><h3>Services</h3><button class="btn tiny" id="refreshState">Refresh status</button></div>
@@ -426,13 +439,13 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div></div>
 <div class="panel" data-install-group="interfaces"><div class="topline"><h3>Additional Interfaces</h3><div class="controls"><button class="btn tiny" type="button" data-select-group="interfaces">Select All</button><button class="btn tiny ghost" type="button" data-clear-group="interfaces">Clear</button></div></div>
 <div class="component-grid">
-<label class="component-choice"><input type="checkbox" data-package="bcm-remote"><span><strong>BCM Remote</strong><small>Use Remote Streaming, Remote Input, Clipboard and File Transfer from another device.</small></span><em data-installed="bcm-remote">Not installed</em></label>
+<label class="component-choice"><input type="checkbox" data-package="bcm-remote"><span><strong>Remote</strong><small>Use Remote Streaming, Remote Input, Clipboard and File Transfer from another device.</small></span><em data-installed="bcm-remote">Not installed</em></label>
 <label class="component-choice"><input type="checkbox" data-package="decky"><span><strong>Decky Plugin</strong><small>Manage controller shortcuts from Steam Game Mode. Requires an existing Decky Loader.</small></span><em data-installed="decky">Not installed</em></label>
 </div></div>
 <div class="panel" data-install-group="inputs"><div class="topline"><h3>Input Methods</h3><div class="controls"><button class="btn tiny" type="button" data-select-group="inputs">Select All</button><button class="btn tiny ghost" type="button" data-clear-group="inputs">Clear</button></div></div><div class="component-grid">
-<label class="component-choice"><input type="checkbox" data-package="input-controller"><span><strong>Controller Input</strong><small>Use supported controllers to trigger configured BCM actions.</small></span><em data-installed="input-controller">Not installed</em></label>
-<label class="component-choice"><input type="checkbox" data-package="input-keyboard"><span><strong>Keyboard Shortcuts</strong><small>Run configured BCM actions with keyboard shortcuts.</small></span><em data-installed="input-keyboard">Not installed</em></label>
-<label class="component-choice"><input type="checkbox" data-package="input-ssh"><span><strong>SSH Commands</strong><small>Run registered BCM commands from an SSH client.</small></span><em data-installed="input-ssh">Not installed</em></label>
+<label class="component-choice"><input type="checkbox" data-package="input-controller"><span><strong>Controller Input</strong><small>Use supported controllers to trigger configured Bazzite Companion actions.</small></span><em data-installed="input-controller">Not installed</em></label>
+<label class="component-choice"><input type="checkbox" data-package="input-keyboard"><span><strong>Keyboard Shortcuts</strong><small>Run configured Bazzite Companion actions with keyboard shortcuts.</small></span><em data-installed="input-keyboard">Not installed</em></label>
+<label class="component-choice"><input type="checkbox" data-package="input-ssh"><span><strong>SSH Commands</strong><small>Run registered Bazzite Companion commands from an SSH client.</small></span><em data-installed="input-ssh">Not installed</em></label>
 </div></div>
 </div>
 <div class="panel package-actions">
@@ -471,12 +484,12 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div>
 </div></section>
 <section class="view" id="bcm-remote">
-<h2>BCM Remote</h2>
+<h2>Remote</h2>
 <p class="lead">Pair another device to use your PC’s actions, send files or stream its screen. You can enable multiple connection methods at once.</p>
 <div class="panel" id="remotePanel">
 <div class="header-bar"><h3>Connection Status</h3></div>
 <p class="mini-note" id="remoteConnectionState" role="status"></p>
-<div class="notice" id="remoteInstallNotice" hidden>Install BCM Remote under Additional Interfaces.</div>
+<div class="notice" id="remoteInstallNotice" hidden>Install Remote under Additional Interfaces.</div>
 <div class="remote-connections" id="remoteConnections">
  <article class="remote-connection" data-remote-connection="http">
   <div class="topline"><h4>Local HTTP</h4><span class="chip" data-connection-state>Checking</span></div>
@@ -527,7 +540,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <label class="field">PC name<input id="remoteName" maxlength="64" placeholder="Bazzite PC"></label>
 <label class="field">LAN IPv4 bind address<input id="remoteBind" spellcheck="false" placeholder="Private IPv4 address of this PC"></label>
 <label class="field">HTTPS API origin<input id="remoteEndpoint" spellcheck="false"></label>
-<label class="field">BCM Remote app URL<input id="remoteApp" spellcheck="false"></label>
+<label class="field">Remote app URL<input id="remoteApp" spellcheck="false"></label>
 <label class="field">Certificate chain path<input id="remoteCertificate" spellcheck="false"></label>
 <label class="field">Private key path<input id="remoteKey" spellcheck="false"></label>
 <label class="field">App directory (same-origin only)<input id="remoteStaticDirectory" spellcheck="false"></label>
@@ -587,16 +600,17 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div class="panel"><h3>Connected displays</h3><div id="displayDiscovery" class="mini-note">Detection runs automatically in KDE Plasma.</div><div class="controls"><button class="btn" id="screenStatus">Refresh detected displays</button></div><p class="mini-note">Connected displays and supported resolution/refresh-rate options are read from KDE Plasma automatically. Start this manager from KDE Plasma to configure outputs.</p><pre id="screenStatusLog" hidden></pre></div></section>
 <section class="view" id="controllers"><h2>Controllers</h2>
 <details class="controller-card wake-panel" id="controllerWake">
- <summary>Wake-on-Controller</summary>
+ <summary>
+  <span class="controller-summary">Wake on Controller<small id="wakeModeSummary"></small></span>
+  <span id="wakeCount" class="chip" role="status">Checking controllers…</span>
+ </summary>
  <div class="controller-card-body">
- <div class="controls"><label><input id="wakeGameMode" type="checkbox" disabled> Wake on Controller</label></div>
- <p class="mini-note" id="wakeGameModeStatus">Checking prerequisites…</p>
   <div class="wake-toolbar">
-   <p class="mini-note">Your hardware decides whether a controller can wake the sleeping PC. On resume, an approved controller that reconnects within six seconds can switch to Game Mode even if another device woke the PC.</p>
+   <p class="mini-note">Enable wake for the controllers you want to use. Bluetooth adapter wake is set up automatically where supported. Other paired devices with wake permission can also wake the PC.</p>
    <button class="btn tiny" type="button" id="wakeRefresh">Refresh Devices</button>
   </div>
-  <p class="mini-note" id="wakeSleep"></p>
-  <div id="wakeDiagnostics" role="status"></div>
+  <div class="controls"><label><input id="wakeGameMode" role="switch" type="checkbox" disabled> Switch to Game Mode after wake</label></div>
+  <p class="mini-note" id="wakeGameModeStatus">Checking prerequisites…</p>
   <button class="btn tiny wake-dependencies" type="button" id="wakeInstallDependencies" hidden>Install Missing Dependencies</button>
   <div id="wakeDevices" class="wake-devices" aria-live="polite">
    <div id="wakeControllerRows" class="wake-devices"><p class="mini-note">Looking for controllers…</p></div>
@@ -609,6 +623,10 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
    <h4>Bluetooth adapters</h4>
    <div id="wakeAdapterRows" class="wake-devices"></div>
   </div>
+  <details><summary>Sleep and hardware details</summary>
+   <p class="mini-note" id="wakeSleep"></p>
+   <div id="wakeDiagnostics" role="status"></div>
+  </details>
   <p class="mini-note" id="wakeMessage" role="status" hidden></p>
  </div>
 </details>
@@ -620,7 +638,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </section>
 <section class="view" id="keyboard"><h2>Keyboard shortcuts</h2><p class="lead">Choose key combinations to run your registered actions from the desktop.</p>
 <div class="panel"><div id="keyboardRows" class="shortcut-grid"></div><div class="controls"><button class="btn" id="keyboardAdd">Add shortcut</button><button class="btn primary" id="keyboardSave">Save keyboard shortcuts</button><button class="btn" id="keyboardPdf">Download keyboard PDF</button><button class="btn" id="keyboardExport">Export keyboard</button><button class="btn" id="keyboardImport">Import keyboard</button><button class="btn warning" id="keyboardRestoreDefaults">Restore default keyboard shortcuts</button></div><div class="notice">For safety, each shortcut requires at least two modifiers (Ctrl, Alt or Shift). Conflicts with your personal KDE shortcuts are checked when their configuration file is accessible.</div><div id="keyboardConflict"></div></div></section>
-<section class="view" id="custom"><h2>Custom actions</h2><p class="lead">Add your own scripts and run them through shortcuts or BCM Remote. Import scripts you trust.</p>
+<section class="view" id="custom"><h2>Custom actions</h2><p class="lead">Add your own scripts and run them through shortcuts or Remote. Import scripts you trust.</p>
 <div class="panel"><h3>Import a script from your computer</h3>
 <div class="controls"><button class="btn" type="button" id="browseCustomScript">Choose script file…</button><span id="customImportFileLabel" class="mini-note">No file selected</span><input type="file" id="customImportFile" hidden></div>
 <div class="grid2"><div class="field"><label for="customImportSlug">Action name</label><input id="customImportSlug" placeholder="e.g. system-task" spellcheck="false"></div><div class="field"><label for="customImportCategory">Category</label><div class="category-picker" data-category-picker><input type="hidden" id="customImportCategory" value="custom"><button class="category-current" type="button" aria-haspopup="listbox" aria-expanded="false">Custom <span aria-hidden="true">▾</span></button><div class="category-options" role="listbox" aria-label="Action category" hidden><button type="button" role="option" data-category-value="custom" aria-selected="true">Custom</button><button type="button" role="option" data-category-value="audio" aria-selected="false">Audio</button><button type="button" role="option" data-category-value="clipboard" aria-selected="false">Clipboard</button><button type="button" role="option" data-category-value="displays" aria-selected="false">Displays</button><button type="button" role="option" data-category-value="power" aria-selected="false">Power</button><button type="button" role="option" data-category-value="session" aria-selected="false">Session</button><button type="button" role="option" data-category-value="steam" aria-selected="false">Steam</button><button type="button" role="option" data-category-value="system" aria-selected="false">System</button></div></div><label for="customImportArgs">Arguments (optional)</label><input id="customImportArgs" placeholder="e.g. toggle" spellcheck="false"></div></div>
@@ -639,7 +657,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <p class="mini-note">Use unique names with letters and numbers. Clear a name to disable its alias.</p><div id="aliasActionRows"></div>
 <div class="controls"><button class="btn" id="aliasAddDefaults">Add suggested aliases</button><button class="btn primary" id="aliasSave">Save aliases</button><button class="btn warning" id="aliasRestoreDefaults">Restore default aliases</button></div></div>
 <div class="panel"><h3>Run actions over SSH</h3>
-<p>Connect to this PC as your desktop user from a terminal or an SSH app. Paste the copied command into the remote command field. A saved alias works by name when BCM’s bin directory is on the remote shell’s PATH. You can also copy a full command for actions without an alias.</p>
+<p>Connect to this PC as your desktop user from a terminal or an SSH app. Paste the copied command into the remote command field. A saved alias works by name when Bazzite Companion’s bin directory is on the remote shell’s PATH. You can also copy a full command for actions without an alias.</p>
 <p id="sshStatus" class="mini-note"></p><button class="btn" id="sshPdf">Download SSH PDF</button>
 <details id="sshAdditional" class="command-section" hidden><summary>Additional commands</summary><div id="sshCatalog" class="command-body"></div></details>
 </div></section>
@@ -677,7 +695,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  <div class="component-management">
   <section class="panel"><h3>System Features</h3><div id="systemFeatureSettings" class="feature-list"></div></section>
   <section class="panel"><h3>Additional Interfaces</h3><div id="interfaceSettings" class="feature-list"></div>
-    <details id="remoteFeatureSettingsPanel" hidden><summary>BCM Remote features</summary><div id="remoteFeatureSettings" class="feature-list"></div></details>
+    <details id="remoteFeatureSettingsPanel" hidden><summary>Remote features</summary><div id="remoteFeatureSettings" class="feature-list"></div></details>
   </section>
   <section class="panel"><h3>Input Methods</h3><div id="inputMethodSettings" class="feature-list"></div></section>
  </div>
@@ -714,7 +732,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </main></div><div class="toast" id="toast"></div>
 <script>
 __DISPLAY_LAYOUT__
-// Shared 32x32 controller glyphs: the same vectors are used in KDE, BCM Remote,
+// Shared 32x32 controller glyphs: the same vectors are used in KDE, Remote,
 // printable PDF; avoid font-dependent View/Menu symbols.
 const BCM_GLYPHS = __CONTROLLER_GLYPHS__;
 function bcmGlyphOps(which,key){return (BCM_GLYPHS[which]||{})[key]||[['r',5,9,22,14],['t',String(key)]]}
@@ -988,7 +1006,7 @@ const SERVICE_LABELS={
  'bcm-keyboard-hotkeys.service':'Keyboard shortcuts',
  'bcm-controller-steam.service':'Steam Controller shortcuts',
  'bcm-controller-gamepads.service':'Gamepad shortcuts',
- 'bcm-remote.service':'BCM Remote service',
+ 'bcm-remote.service':'Remote service',
 };
 const ALTERNATIVE_SERVICE_PAIRS=[
  ['system:sshd.service','system:sshd.socket'],
@@ -1036,7 +1054,7 @@ function renderServices({dependencies,managed}){
  $('restartManagedServices').disabled=!managed.length;
 }
 const SYSTEM_FEATURE_ROWS=[
- ['clipboard','Clipboard','Read, write and send text using BCM controls.'],
+ ['clipboard','Clipboard','Read, write and send text using Bazzite Companion controls.'],
  ['system-audio','System Audio','Switch audio devices and control volume and media.'],
  ['display-hdr','Display & HDR','Save and apply display layouts and HDR settings.'],
  ['system-power','System & Power','Use power, lock and related system actions.'],
@@ -1052,14 +1070,14 @@ const REMOTE_FEATURE_ROWS=[
  ['file-transfer','File Transfer','Send files to and from authorized devices.'],
 ];
 const INPUT_METHOD_ROWS=[
- ['controller-input','Controller Input','Use controller mappings to run BCM actions.'],
- ['keyboard-shortcuts','Keyboard Shortcuts','Use configured keyboard shortcuts to run BCM actions.'],
- ['ssh-commands','SSH Commands','Run registered BCM actions from an SSH client.'],
+ ['controller-input','Controller Input','Use controller mappings to run Bazzite Companion actions.'],
+ ['keyboard-shortcuts','Keyboard Shortcuts','Use configured keyboard shortcuts to run Bazzite Companion actions.'],
+ ['ssh-commands','SSH Commands','Run registered Bazzite Companion actions from an SSH client.'],
 ];
 const pendingFeatures = new Set();
 const featureDisableWarnings = {
- 'bcm-remote':'Pause remote access? BCM closes any active stream and restores the display layout.',
- 'remote-streaming':'Pause Remote Streaming? BCM ends the stream and restores the display layout.',
+ 'bcm-remote':'Pause remote access? Bazzite Companion closes any active stream and restores the display layout.',
+ 'remote-streaming':'Pause Remote Streaming? Bazzite Companion ends the stream and restores the display layout.',
  'controller-input':'Pause Controller Input? This also pauses Wake on Controller detection.'
 };
 function renderFeatureRows(containerId,rows,s){
@@ -1123,7 +1141,7 @@ function renderFeatureRows(containerId,rows,s){
 function renderComponentManagement(s){
  renderFeatureRows('systemFeatureSettings',SYSTEM_FEATURE_ROWS,s);
  renderFeatureRows('interfaceSettings',[
-  ['bcm-remote','BCM Remote','Host the paired web app.'],
+  ['bcm-remote','Remote','Host the paired web app.'],
   ['decky','Decky Plugin','Edit mappings in Steam Game Mode.'],
  ],s);
  $('remoteFeatureSettingsPanel').hidden=!s.componentState?.['bcm-remote']?.installed;
@@ -1245,7 +1263,7 @@ $('remoteConnections').onclick=event=>{
   try{
    const result=await api('/api/lan/remote',{operation,confirmed,interface:$('remoteNetwork').value});
    if(result.jobToken){
-    const status=await watchComponentOperation(result,'BCM Remote connection',{announce:false,refresh:false});
+    const status=await watchComponentOperation(result,'Remote connection',{announce:false,refresh:false});
     if(!status?.success){
      const detail=status?.output?.trim().split('\n').at(-1)?.slice(0,320);
      throw Error(detail||'Connection setup has not completed. Check Konsole and the operation log.');
@@ -1547,11 +1565,11 @@ function renderRemoteStreaming(){
  const status=$('remoteStreamingStatus');
  status.classList.toggle('error',!!remoteStreamingError||streaming.recoveryPending===true);
  if(streaming.recoveryPending&&!$('operationResult').hidden&&$('operationSummary').textContent.startsWith('Display recovery')){
-   $('operationLog').textContent='Open KDE Desktop Mode to check the saved layout. Apply a display profile or use the recovery controls in BCM Remote.';
+   $('operationLog').textContent='Open KDE Desktop Mode to check the saved layout. Apply a display profile or use the recovery controls in Remote.';
  }else if(streaming.recoveryPending&&$('operationResult').hidden&&!displayRecoveryAnnounced){
    displayRecoveryAnnounced=true;
    $('operationSummary').textContent='Display recovery pending · Operation log';
-   $('operationLog').textContent='Open KDE Desktop Mode to check the saved layout. Apply a display profile or use the recovery controls in BCM Remote.';
+   $('operationLog').textContent='Open KDE Desktop Mode to check the saved layout. Apply a display profile or use the recovery controls in Remote.';
    $('operationResult').hidden=false;
  }
  const next={
@@ -1561,8 +1579,8 @@ function renderRemoteStreaming(){
  };
  status.textContent=remoteStreamingError||(busy
   ? (remoteStreamingOperation==='streaming-stop'?'Stopping streaming services…':'Checking Sunshine and its pairing. Approve screen capture on this PC if prompted.')
-  : !streaming.configured?'Configure Sunshine and pair it with BCM Remote.'
-  : 'Sunshine is paired. '+(streaming.available?next[remoteStreamingPermission()]:'Enable BCM Remote to connect from a browser.'));
+  : !streaming.configured?'Configure Sunshine and pair it with Remote.'
+  : 'Sunshine is paired. '+(streaming.available?next[remoteStreamingPermission()]:'Enable Remote to connect from a browser.'));
  $('remoteStreamingDiagnostics').textContent=[
   streaming.session==='game'?'Game Mode':streaming.session==='transition'?'Switching graphical sessions':
     streaming.session==='unavailable'?'No active graphical session':'Desktop Mode',
@@ -1620,7 +1638,7 @@ async function watchRemoteSetup(){
   if(Date.now()>=remoteProvisionDeadline){
    remoteProvisionRunning=false;
    updateRemoteProvisionButton();
-   $('remoteProvisionStatus').textContent='Certificate progress is unavailable. Reopen BCM Remote in the Manager to check the request.';
+   $('remoteProvisionStatus').textContent='Certificate progress is unavailable. Reopen Remote in the Manager to check the request.';
    return;
   }
   $('remoteProvisionStatus').textContent='Waiting for the Manager to report certificate progress…';
@@ -1665,7 +1683,7 @@ async function installRemoteCertificateSupport(){
   const completed=await watchComponentOperation(result,'Certificate support installation',{announce:false});
   if(!completed?.success)remoteCertificateError=completed?
    'Certificate support installation failed. See the operation log above.':
-   'Could not confirm the installation. Check Konsole and reopen BCM Remote.';
+   'Could not confirm the installation. Check Konsole and reopen Remote.';
   return completed?.success && currentTab==='bcm-remote' && remoteCertificateSupport?.available;
  }catch(e){
   remoteCertificateError=e.message;
@@ -1712,7 +1730,7 @@ $('remoteEnable').onclick=()=>run(async()=>{
   throw Error('Enter the DNS name on your HTTPS certificate.');
  }
  fields.endpoint=remoteOrigin(fields.endpoint);
- if(!confirm('Apply these BCM Remote HTTPS settings?'))return;
+ if(!confirm('Apply these Remote HTTPS settings?'))return;
  clearRemoteInvite();
  await api('/api/lan/remote',{operation:'enable',...fields});
  remoteEdited.clear();
@@ -1757,7 +1775,7 @@ $('remoteInvite').onclick=()=>run(async()=>{
  $('remoteInviteField').hidden=$('remoteCopyLink').disabled=false;
  $('remoteStatus').textContent=(invite.qr?.length
   ? (connection==='http'?'Scan this QR with your device camera or use the link and code.':
-     'Scan this QR in BCM Remote or use the link and code.')
+     'Scan this QR in Remote or use the link and code.')
   : 'QR generation is unavailable. Use the link and code.')+' Keep this section open until pairing finishes. The code expires in five minutes.';
  if(invite.qr?.length){
   const canvas=$('remoteQr'), moduleSize=6, margin=4, size=(invite.qr.length+2*margin)*moduleSize;
@@ -1828,7 +1846,7 @@ $('lanWakeAdapters').onclick=event=>{
  });
 };
 $('refreshState').onclick=()=>run(loadState);
-$('restartManagedServices').onclick=()=>run(async()=>{if(!confirm('Restart installed Bazzite Companion services?\n\nIntentionally disabled services will remain stopped. Controllers and BCM Remote may briefly disconnect. SSH, Steam and the display manager will not be restarted.'))return;const r=await api('/api/services/restart',{});notify(r.message+' Review the Konsole window for results.');});
+$('restartManagedServices').onclick=()=>run(async()=>{if(!confirm('Restart installed Bazzite Companion services?\n\nIntentionally disabled services will remain stopped. Controllers and Remote may briefly disconnect. SSH, Steam and the display manager will not be restarted.'))return;const r=await api('/api/services/restart',{});notify(r.message+' Review the Konsole window for results.');});
 $('overviewReset').onclick=()=>{tab('install');$('resetPanel').scrollIntoView({behavior:'smooth'})};
 async function waitForComponentJob(token, progress){
  for(let i=0;i<240;i++){
@@ -1944,7 +1962,7 @@ $('installPreview').onclick=()=>run(async()=>{
 });
 $('installNow').onclick=()=>run(async()=>{const pref=preferredController;const epoch=installDraftEpoch;const preview=await api('/api/install/preview',{components:selectedComponents(),choice:controllerChoice()});if(epoch!==installDraftEpoch||currentTab!=='install')return;output('installLog',preview.output);
  const labels=selectedPackageLabels();
- if(!confirm(`Install or repair these packages?\n\n${labels.join(', ')}\n\nKonsole may request administrator permissions. Decky Loader itself is not installed by BCM.`))return;
+ if(!confirm(`Install or repair these packages?\n\n${labels.join(', ')}\n\nKonsole may request administrator permissions. Decky Loader itself is not installed by Bazzite Companion.`))return;
  const r=await api('/api/install/start',{components:selectedComponents(),choice:controllerChoice(),preferredController:pref,confirmed:true});notify(r.message);watchOperation(r,'Installation')});
 $('installAll').onclick=()=>run(async()=>{
  const plan=await api('/api/install/all',{});
@@ -2035,7 +2053,7 @@ async function selectManagerRelease(){
  $('applyManagerUpdate').disabled=true;pendingManagerRelease=null;
  if(!/\.(zip|pyz)$/i.test(chosen.name))throw Error('Choose a .zip or .pyz release package');
  if(chosen.size<=0||chosen.size>24*1024*1024)throw Error('Package must be between 1 byte and 24 MiB');
- const response=await fetch('/api/update/upload?scope=manager',{
+ const response=await fetch('/api/update/upload?scope=manager&kind='+(/\.pyz$/i.test(chosen.name)?'pyz':'zip'),{
    method:'POST',headers:{'X-Bazzite-Token':TOKEN,'Content-Type':'application/zip'},body:chosen
  });
  const result=await response.json();if(epoch!==installDraftEpoch||currentTab!=='install')return;
@@ -2056,7 +2074,7 @@ if($('overviewSelfUpdate'))$('overviewSelfUpdate').onclick=()=>run(triggerSelfUp
 $('chooseManagerUpdate').onclick=()=>$('managerUpdateZip').click();
 $('managerUpdateZip').onchange=()=>run(selectManagerRelease);
 $('applyManagerUpdate').onclick=()=>run(async()=>{
- const prepared=pendingManagerRelease;if(!prepared)throw Error('Select and validate a release ZIP first');
+ const prepared=pendingManagerRelease;if(!prepared)throw Error('Select and validate a ZIP or PYZ first');
  if(!confirm(`Install release ${prepared.version} and update the Manager and all installed components?\n\nExisting settings and service paths will be preserved. Follow any prompts in Konsole. The Manager will show the operation log.`))return;
  const result=await api('/api/update/start',{token:prepared.token,confirmed:true});
  $('applyManagerUpdate').disabled=true;pendingManagerRelease=null;
@@ -2150,7 +2168,7 @@ function readScreen(){if(!screens||!screens.profiles[curScreen])return;screens.p
  document.querySelectorAll('[data-output]').forEach(row=>{const id=row.dataset.output;const p=screens.profiles[curScreen].outputs[id];p.enabled=row.querySelector('[data-f="enabled"]').checked;if(!p.enabled){screens.profiles[curScreen].outputs[id]={enabled:false};return}const v={enabled:true};let raw=row.querySelector('[data-f="mode"]').value.trim();if(raw)v.mode=canonicalScreenMode(id,raw);v.scale=Number(row.querySelector('[data-f="scale"]').value);v.orientation=row.querySelector('[data-f="orientation"]').value;v.position=`${Number(row.querySelector('[data-f="posX"]').value)||0},${Number(row.querySelector('[data-f="posY"]').value)||0}`;v.hdr=row.querySelector('[data-f="hdr"]').checked;v.primary=row.querySelector('[data-f="primary"]').checked;screens.profiles[curScreen].outputs[id]=v;})}
 
 function layoutPreview(){
- window.BCMDisplayLayout?.render($('displayLayoutSvg'),$('displayLayoutDetails'),
+ window.CompanionDisplayLayout?.render($('displayLayoutSvg'),$('displayLayoutDetails'),
   screens?.profiles?.[curScreen]?.outputs,detectedDisplays,(id,x,y)=>{
    const row=[...$('screenOutputs').querySelectorAll('[data-output]')].find(item=>item.dataset.output===id);
    if(!row)return;
@@ -2213,7 +2231,7 @@ function arrangeScreens(vertical){
  let offset=0;
  for(const [id,output] of Object.entries(outputs)){
   if(!output.enabled)continue;
-  const geometry=window.BCMDisplayLayout.geometry(id,output,currentDisplay(id));
+  const geometry=window.CompanionDisplayLayout.geometry(id,output,currentDisplay(id));
   output.position=vertical?'0,'+offset:offset+',0';
   offset+=vertical?geometry.h:geometry.w;
  }
@@ -2410,11 +2428,20 @@ $('wakeGameMode').onchange=event=>run(async()=>{
 });
 let wakeBusy=false,wakeLoading=false;
 function renderWakeDevices(payload){
+ const options=new Set(Array.from($('controllerWake').querySelectorAll('details[open][data-options]'),el=>el.dataset.options));
+ const drafts=new Map(Array.from($('wakeAdapterRows').querySelectorAll('input[data-dirty]'),el=>[el.dataset.interval,el.value]));
+ const controllers=payload.devices.filter(d=>d.classification==='Controller');
+ const enabled=controllers.filter(d=>d.enabled&&d.canTest).length;
+ const count=controllers.length;
+ $('wakeCount').classList.toggle('active',enabled>0);
+ $('wakeCount').textContent=!count?'No controllers detected':payload.sleep.supported===false?
+  'Suspend unavailable':(enabled?'Enabled':'Disabled')+' · '+enabled+' of '+count+(count===1?' controller':' controllers');
  const setting=payload.sessionSwitch;
+ $('wakeModeSummary').textContent='Game Mode after wake · '+(setting?.enabled?'On':setting?.available?'Off':'Unavailable');
  $('wakeGameMode').checked=Boolean(setting?.enabled);
  $('wakeGameMode').disabled=!setting?.enabled&&!setting?.available;
  $('wakeGameModeStatus').textContent=setting?.available?
-  'Use Game Mode after wake to choose which controllers can switch sessions when they wake the PC or reconnect within six seconds after resume.':
+  'Selected controllers can switch sessions if they reconnect within six seconds, even if another device woke the PC. Switching can close desktop apps.':
   'Requires controller support and Desktop / Game Mode Switch.';
  if(setting?.last)$('wakeGameModeStatus').textContent+=' '+setting.last;
 
@@ -2430,9 +2457,15 @@ function renderWakeDevices(payload){
    '">Enable Adapter Wake</button>':'';
   const restore=adapter.canRestore?'<button class="btn tiny" type="button" data-adapter-restore="'+esc(adapter.id)+
    '">Restore Previous Setting</button>':'';
+  const setup=adapter.setupControllers?.length?'<button class="btn tiny primary" data-setup-scan="'+esc(adapter.id)+'">Set up Bluetooth wake</button>':'';
+  const interval=adapter.interval?'<details data-options="'+esc(adapter.id)+'"><summary>Scan interval · '+esc(adapter.interval)+' ms</summary>'+
+   '<p class="mini-note">How often this adapter listens for Bluetooth Low Energy controllers during sleep. Shorter intervals can improve wake reliability but may use more power.</p>'+
+   '<div class="controls"><label>Interval (ms) <input required type="number" min="5" max="10240" step="5" data-interval="'+esc(adapter.id)+'" value="'+esc(adapter.interval)+'"></label>'+
+   '<button class="btn tiny primary" data-apply-scan="'+esc(adapter.id)+'">Apply</button>'+
+   '<button class="btn tiny" data-reset-scan="'+esc(adapter.id)+'">Reset to default</button></div></details>':'';
   return '<article class="wake-device"><div><strong>'+esc(adapter.name)+'</strong><p class="mini-note">'+
    esc(adapter.location||'Unavailable')+'</p><p class="mini-note">'+esc(adapter.diagnostic)+'</p></div>'+
-   '<div class="controls"><span class="chip">'+esc(adapter.state)+'</span>'+enable+restore+'</div></article>';
+   '<div class="controls"><span class="chip">'+esc(adapter.state)+'</span>'+enable+setup+restore+'</div>'+interval+'</article>';
  }).join('');
  const renderDevice=device=>{
   const details=[device.connection,device.location,!device.present||device.connected===false?'Disconnected':'Connected']
@@ -2478,11 +2511,14 @@ function renderWakeDevices(payload){
   const remove='<button class="btn tiny warning" type="button" data-wake-remove="'+esc(device.id)+'">Remove Device</button>';
   const saved=device.wakeDesired!==undefined&&device.wakeDesired!==null&&device.wakeDesired!==device.hardwareEnabled?
    '<p class="mini-note">Saved wake preference · '+(device.wakeDesired?'Enabled':'Disabled')+'</p>':'';
-  return '<article class="wake-device"><div><strong>'+esc(device.name)+'</strong><p class="mini-note">'+esc(details+' · '+(device.manualClassification?'Manual':'Automatic')+' '+(device.classification||'Controller'))+
-   '</p>'+(device.alias?'<p class="mini-note">Detected as '+esc(device.originalName)+'</p>':'')+names+
-   hubLabel+'<p class="mini-note">'+esc(device.diagnostic)+'</p>'+saved+observed+lastReconnect+test+
-   '</div><div class="controls"><span class="chip">'+esc(device.state)+'</span>'+
-   toggle+retry+restore+gameMode+verify+rename+classifier+remove+'</div></article>';
+  return '<article class="wake-device"><div class="topline"><strong>'+esc(device.name)+'</strong><span class="chip">'+esc(device.state)+'</span></div>'+
+   '<p class="mini-note">'+esc(details)+'</p>'+hubLabel+saved+observed+lastReconnect+test+
+   '<div class="controls">'+toggle+gameMode+verify+'</div>'+
+   (device.hubWake||!device.canToggle?'<p class="mini-note">'+esc(device.diagnostic)+'</p>':'')+
+   '<details data-options="'+esc(device.id)+'"><summary>Device options</summary>'+
+   (device.alias?'<p class="mini-note">Detected as '+esc(device.originalName)+'</p>':'')+names+
+   (device.hubWake||!device.canToggle?'':'<p class="mini-note">'+esc(device.diagnostic)+'</p>')+
+   '<div class="controls">'+rename+classifier+retry+restore+remove+'</div></details></article>';
  };
  const group=(type,title)=>{
   const devices=payload.devices.filter(device=>device.classification===type);
@@ -2494,6 +2530,10 @@ function renderWakeDevices(payload){
  $('wakeOtherRows').innerHTML=otherDevices;
  $('wakeOtherDevices').hidden=!otherDevices;
  if(!otherDevices)$('wakeOtherDevices').open=false;
+ $('controllerWake').querySelectorAll('details[data-options]').forEach(el=>el.open=options.has(el.dataset.options));
+ $('wakeAdapterRows').querySelectorAll('[data-interval]').forEach(el=>{
+  if(drafts.has(el.dataset.interval)){el.value=drafts.get(el.dataset.interval);el.dataset.dirty='1';}
+ });
 }
 async function loadWakeDevices(rescan=false){
  if(wakeLoading||wakeBusy)return;
@@ -2505,7 +2545,10 @@ async function loadWakeDevices(rescan=false){
   $('wakeOtherRows').textContent='';
   $('wakeOtherDevices').hidden=true;
   $('wakeAdapters').hidden=true;
-  $('wakeDiagnostics').textContent=e.message;
+  $('wakeCount').classList.remove('active');
+  $('wakeCount').textContent='Status unavailable';
+  $('wakeModeSummary').textContent='';
+  $('wakeControllerRows').textContent=e.message;
  }
  finally{wakeLoading=false;$('wakeRefresh').disabled=false;}
 }
@@ -2523,9 +2566,6 @@ async function runWakeOperation(path,data){
   await loadWakeDevices();
  }
 }
-$('controllerWake').ontoggle=()=>{
- if($('controllerWake').open&&currentTab==='controllers')run(loadWakeDevices);
-};
 $('wakeRefresh').onclick=()=>run(()=>loadWakeDevices(true));
 $('wakeInstallDependencies').onclick=()=>run(()=>runWakeOperation('/api/controller/wake/dependencies',{}));
 $('wakeDevices').onchange=event=>{
@@ -2554,18 +2594,30 @@ $('wakeDevices').onclick=event=>{
   if(wakeConfirmShared&&!confirm('Enable wake on this shared USB path? Other devices on it may also be able to wake the PC.'))return;
   run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRetry,action:'retry',confirmed:Boolean(wakeConfirmShared)}));
  }
- if(wakeRemove&&confirm('Remove this device and its saved Wake on Controller settings from BCM?')){
+ if(wakeRemove&&confirm('Remove this device and its saved Wake on Controller settings from Bazzite Companion?')){
   run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRemove,action:'remove',confirmed:true}));
  }
  if(wakeRename){
-  const label=prompt('Controller name in BCM. Leave empty to restore the detected name.',name);
+  const label=prompt('Controller name in Bazzite Companion. Leave empty to restore the detected name.',name);
   if(label!==null)run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRename,action:'rename',name:label}));
  }
  if(wakeRestore)run(()=>runWakeOperation('/api/controller/wake',{id:wakeRestore,action:'restore'}));
  if(wakeTest)run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeTest,action:'test'}));
 };
+$('wakeAdapterRows').oninput=event=>{event.target.dataset.dirty='1';};
 $('wakeAdapterRows').onclick=event=>{
- const {adapterEnable,adapterRestore}=event.target.dataset;
+ const {adapterEnable,adapterRestore,applyScan,resetScan,setupScan}=event.target.dataset;
+ if(setupScan){
+  run(()=>runWakeOperation('/api/controller/wake',{id:setupScan,action:'setup'}));
+  return;
+ }
+ if(applyScan||resetScan){
+  const field=event.target.closest('details').querySelector('input');
+  if(applyScan&&!field.reportValidity())return;
+  delete field.dataset.dirty;
+  run(()=>runWakeOperation('/api/controller/wake',{id:applyScan||resetScan,action:applyScan?'interval':'default',interval:field.valueAsNumber}));
+  return;
+ }
  if(adapterEnable){
   if(confirm('Enable wake on this Bluetooth adapter? Any paired device that BlueZ allows to wake the PC may then wake it.')){
    run(()=>runWakeOperation('/api/controller/wake',{id:adapterEnable,action:'enable',confirmed:true}));
@@ -2608,7 +2660,7 @@ $('controllerSelect').onchange=()=>run(async()=>{
  changedSections.delete('controllers');
  await loadController();
 });
-$('controllerPreferred').onchange=()=>run(async()=>{const which=$('controllerPreferred').value;const result=await api('/api/controller/preference',{which});preferredController=which;const order=result.controllerOrder;reorderControllerSelect($('controllerSelect'),order);reorderControllerSelect($('controllerPreferred'),order);notify('Preferred controller saved. It will appear first in KDE, BCM Remote, Decky and PDF.');});
+$('controllerPreferred').onchange=()=>run(async()=>{const which=$('controllerPreferred').value;const result=await api('/api/controller/preference',{which});preferredController=which;const order=result.controllerOrder;reorderControllerSelect($('controllerSelect'),order);reorderControllerSelect($('controllerPreferred'),order);notify('Preferred controller saved. It will appear first in KDE, Remote, Decky and PDF.');});
 $('controllerAdd').onclick=()=>run(async()=>{
  const defaultAction=aliasOptions()[0];
  if(!defaultAction)throw Error('Create an action alias before adding a shortcut.');
@@ -2912,7 +2964,7 @@ async function refreshTransfers(force=false){
   $('clearStaged').disabled=!pending.some(file=>file.direction==='sent'&&file.state==='ready');
   if(document.activeElement!==$('transferRetention'))$('transferRetention').value=String(result.retention||604800);
   $('transferAvailability').textContent=result.available?'Your paired devices can exchange files with this PC.':
-   'Install or update BCM Remote under Install & updates to exchange files.';
+   'Install or update Remote under Install & updates to exchange files.';
   $('transferFolder').textContent=result.folder;
   $('transferFolderWarning').hidden=!result.warning;
   $('transferFolderWarning').textContent=result.warning||'';
@@ -3154,7 +3206,7 @@ $('resetAppearance').onclick=()=>run(async()=>{
 });
 let manuals, manualRequest, selectedGuide='readme';
 const contextualGuides={
- overview:['docs-desktop'],install:['docs-installation_and_updates'],'bcm-remote':['docs-bcm_remote'],
+ overview:['docs-desktop'],install:['docs-installation_and_updates'],'bcm-remote':['docs-remote'],
  screens:['docs-displays_and_audio'],controllers:['docs-controllers'],keyboard:['docs-desktop','keyboard-shortcuts'],
  clipboard:['docs-desktop','file-transfer'],custom:['docs-custom_actions'],aliases:['docs-action_aliases'],
  reference:['docs-desktop','shortcut-reference'],steam:['docs-desktop','actions-test'],
@@ -3318,7 +3370,7 @@ async function flushLive(){
     (has('hardware','wake-on-lan.json','wake-on-lan-observed.json')||heartbeat))
   tasks.push(refreshLanWake());
  if(page==='controllers'){
-  if($('controllerWake').open&&!$('controllerWake').contains(document.activeElement)&&
+  if((!$('controllerWake').open||!$('controllerWake').contains(document.activeElement))&&
    (has('controller-hardware','wake-bluetooth.json','controller-wake-devices.json','wake-session-switch.json')||heartbeat))
    tasks.push(loadWakeDevices());
   if(installedModules.controllers&&(catalog||has('steam.json','generic.json','preferences.json')||deferredEditors.has(page)))
@@ -3375,7 +3427,7 @@ document.addEventListener('focusout',()=>{
  if(deferredEditors.has(currentTab))queueLive(['retry-editor']);
 });
 
- $('quit').onclick=()=>run(async()=>{if(!confirm('Close Bazzite Companion Manager?'))return;await api('/api/stop',{});document.body.innerHTML='<main style="padding:4rem;color:white;font:20px system-ui">Manager closed. You can close this window.</main>';try{window.close()}catch(_){}});
+ $('quit').onclick=()=>run(async()=>{if(!confirm('Close Manager?'))return;await api('/api/stop',{});document.body.innerHTML='<main style="padding:4rem;color:white;font:20px system-ui">Manager closed. You can close this window.</main>';try{window.close()}catch(_){}});
 run(async()=>{
  await Promise.all([loadManagerPreferences(),loadState()]).catch(()=>{});
  const state=JSON.parse(lastManagerState||'{}');

@@ -30,7 +30,7 @@ BIN=SHARE/'bin'
 CONF=bcm_paths.config_dir(HOME)
 USER_UNITS=HOME/'.config/systemd/user'
 SYS_UNITS=Path('/etc/systemd/system')
-APP_PLUGIN=HOME/'homebrew/plugins/BazziteCompanionManager'
+APP_PLUGIN=HOME/'homebrew/plugins'/bcm_paths.DECKY_FOLDER
 FEATURES=(*COMPONENTS,'controllers')
 SCRIPTS={
   **{component:names for component,names in SHARED_SCRIPTS.items() if component != CONTROLLER_RUNTIME},
@@ -80,12 +80,7 @@ def managed_reader(path):
     return marker in prefix
 
 
-def unit_identity(path):
-    if path.is_symlink() or not path.is_file():return False
-    try:body=path.read_text(encoding='utf-8',errors='replace')
-    except OSError:return False
-    return ('BCM Controller Shortcuts' in body or 'BCM Toolkit' in body
-            or 'Bazzite Companion Manager - BCM Remote' in body)
+unit_identity = bcm_paths.owns_unit
 
 
 def installed():
@@ -180,7 +175,7 @@ def removal_plan(selection):
     if 'bcm-remote' in selection:
         import remote_access
         if not remote_access.addon_installed():
-            raise ValueError('Unverified BCM Remote installation directory')
+            raise ValueError('Unverified Remote installation directory')
         # Selective removal stops serving the app and keeps pairing, listener
         # configuration, certificates and transfer data for reinstallation.
         remote_paths = (remote_access.app_directory(),)

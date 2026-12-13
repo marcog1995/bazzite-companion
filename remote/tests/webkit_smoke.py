@@ -384,7 +384,7 @@ def main():
         run("location.hash='#settings'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Settings')
         run("document.querySelector('#open-guide').click();return true;")
-        wait_for(lambda: run("return document.querySelector('#bcm-guide h2')?.textContent") == 'BCM Remote Guide')
+        wait_for(lambda: run("return document.querySelector('#bcm-guide h2')?.textContent") == 'Remote Guide')
         assert run("""const picker = document.querySelector('#bcm-guide select');
           for (const id of ['controllers-and-shortcuts','remote-input']) {
             picker.value=id;
@@ -583,6 +583,32 @@ def main():
         assert run("""const headings = [...document.querySelectorAll('main h2')].map(item => item.textContent);
           return ['Paired PCs','Appearance','Backup & reference','Host status','Action aliases','Individual profiles']
             .every(title => headings.includes(title));""") == 'true'
+        for width,height,theme in [(360,740,'light'),(740,360,'dark'),(820,1180,'dark'),(1180,820,'light'),(1366,800,'dark')]:
+            page.set_default_size(width,height)
+            wait_for(lambda:run(f"return innerWidth==={width} && innerHeight==={height}")=='true')
+            assert run("""
+              document.documentElement.dataset.theme="""+json.dumps(theme)+""";
+              const groups=[...document.querySelectorAll('main .settings-group')];
+              if (groups.length<7 || groups.some(g=>g.open)) throw Error('Settings groups');
+              for (const group of groups) {
+                group.querySelector('summary').click();
+                if (!group.open || group.scrollWidth>group.clientWidth+1) throw Error('Settings overflow '+group.dataset.group+' '+innerWidth);
+                group.querySelector('summary').click();
+              }
+              const pc=document.querySelector('[data-group="pc"]');
+              pc.open=true;
+              const name=pc.querySelector('input');
+              const saved=name.value;
+              name.value='Unsaved';
+              pc.open=false;
+              pc.open=true;
+              if (name.value!=='Unsaved') throw Error('Lost draft');
+              name.value=saved;
+              pc.open=false;
+              return true;
+            """)=='true'
+        page.set_default_size(390,760)
+        wait_for(lambda:run('return innerWidth===390')=='true')
         run("""
           window.publishRemoteChange(false);
           for (const event of ['focus','pageshow','online']) window.dispatchEvent(new Event(event));
@@ -615,7 +641,7 @@ def main():
         assert run("""const report = document.querySelector('#host-status-report');
           const rows = [...report.querySelectorAll('dl > div')];
           return window.hostChecks === 1 &&
-            [...report.querySelectorAll('h3')].map(h => h.textContent).join(',') === 'Components,BCM services,System services,Wake on Controller' &&
+            [...report.querySelectorAll('h3')].map(h => h.textContent).join(',') === 'Components,Bazzite Companion services,System services,Wake on Controller' &&
             rows.find(r => r.querySelector('dt').textContent === 'Controller Input').querySelector('dd').textContent === 'Installed · Enabled' &&
             rows.find(r => r.querySelector('dt').textContent.startsWith('bcm-controller-gamepads.service')).querySelector('dd').textContent === 'Running' &&
             rows.find(r => r.querySelector('dt').textContent.startsWith('pipewire.service')).querySelector('dd').textContent === 'Stopped' &&
@@ -755,6 +781,19 @@ def main():
         assert run("return document.querySelector('#banner').textContent") == ''
         run("[...document.querySelectorAll('[data-action-category=power] button')].find(b => b.textContent === 'Run').click();return true;")
         wait_for(lambda: run('return window.lastAction?.action') == 'power-0123456789ab')
+        run("window.lastAction=null;location.hash='#dashboard';return true;")
+        wait_for(lambda:run("return !!document.querySelector('.quick')")=='true')
+        run("""
+          document.querySelector('.quick').closest('.card').querySelector('button').click();
+          const quick=document.getElementById('quick-editor');
+          quick.querySelector('[data-quick-choice="category:power"] input').click();
+          quick.querySelector('.primary').click();
+          return true;
+        """)
+        wait_for(lambda:run("""return !!document.querySelector('.quick a[href="#actions/power"]')""")=='true')
+        run("""document.querySelector('.quick a[href="#actions/power"]').click();return true;""")
+        wait_for(lambda:run("return !!document.querySelector('[data-action-category=power][open]')")=='true')
+        assert run("return !window.lastAction && document.querySelectorAll('[data-action-category]').length===1")=='true'
         run("""
           location.hash = '#actions';
           return true;
@@ -820,6 +859,35 @@ def main():
         wait_for(lambda: 'Desktop Mode' in run("return document.querySelector('.pc-summary')?.innerText || ''"))
         assert 'Local HTTPS' in run("return document.querySelector('.pc-summary').innerText")
         assert run("return !document.querySelector('.metrics') && !!document.querySelector('.quick')") == 'true'
+        for width,height in [(360,740),(740,360),(820,1180),(1180,820),(1366,800)]:
+            page.set_default_size(width,height)
+            wait_for(lambda:run(f"return innerWidth==={width} && innerHeight==={height}")=='true')
+            assert run("""
+              const version=document.querySelector('[name=bcm-remote-build]').content;
+              const ui=await import('./ui.js?b='+version);
+              const store=await import('./storage.js?b='+version);
+              const pc=(await store.pcs())[0];
+              pc.draft.favorites={'power-0123456789ab':'LongFavoriteName'.repeat(4)};
+              pc.quickAccess=['settings','actions','controllers','clipboard','dashboard'];
+              const fixture=document.createElement('div');
+              document.querySelector('main').append(fixture);
+              try {
+                for (const split of ['stack','wide','narrow','equal']) for (const quickFirst of [true,false]) {
+                  pc.dashboardLayout={split,quickFirst};
+                  fixture.replaceChildren(ui.dashboard(pc,{connection:'Offline'},{action:()=>{},sync:()=>{}}));
+                  const entry=fixture.querySelector('.favorite-entry');
+                  if (!entry) throw Error('Missing fixture favorite');
+                  for (let i=0;i<8;i++) entry.parentNode.append(entry.cloneNode(true));
+                  for (const el of fixture.querySelectorAll('.dash-panels,.card,.favorite-entry,.quick-link,.btn'))
+                    if (el.scrollWidth>el.clientWidth+1) throw Error('Overflow '+split+' '+el.className+' '+innerWidth);
+                  const [action,star]=[...entry.children].map(el=>el.getBoundingClientRect());
+                  if (action.right>star.left || star.bottom>action.bottom+1) throw Error('Detached star');
+                }
+              } finally {fixture.remove();}
+              return true;
+            """)=='true'
+        page.set_default_size(390,760)
+        wait_for(lambda:run('return innerWidth===390')=='true')
         run("location.hash='#displays'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Displays')
         run("""
@@ -939,6 +1007,14 @@ def main():
           stage.querySelector('#streaming-settings').click();
           if (panel.hidden || panel.querySelector('#streaming-stop,#streaming-keyboard') || !panel.querySelector('#streaming-fullscreen'))
             throw Error('Streaming Settings lost tools or duplicated a shortcut');
+          for (const width of [400,320,260]) {
+            panel.style.width = width+'px';
+            const grid = panel.querySelector('.streaming-actions');
+            const buttons = [...grid.querySelectorAll('button:not([hidden])')];
+            if (buttons.length !== 4 || grid.scrollWidth > grid.clientWidth ||
+                buttons.some(b => b.offsetWidth !== buttons[0].offsetWidth || b.offsetHeight < 44))
+              throw Error('Streaming settings buttons do not fit at '+width);
+          }
           shield.click(); click(); stage.querySelector('#streaming-keyboard').click();
           stage.querySelector('#streaming-stop').click();
           if (keyboards !== 1 || stops !== 1) throw Error('Floating buttons did not use the existing handlers');
@@ -1075,7 +1151,7 @@ def main():
             for(let attempt=0;attempt<15&&!attachment;attempt++)
               await new Promise(resolve=>setTimeout(resolve,20));
             if (attachment?.join('|') !== path+'|bcm-file-download-frame|Photo.png' || dialog.querySelector('a')) return false;
-            const back = [...dialog.querySelectorAll('button')].find(item=>item.textContent==='Back to BCM Remote');
+            const back = [...dialog.querySelectorAll('button')].find(item=>item.textContent==='Back to Remote');
             back.click();
             await new Promise(resolve=>setTimeout(resolve,50));
             return location.href===url&&!document.querySelector('.file-preview')&&document.activeElement===download;
@@ -1272,7 +1348,7 @@ def main():
         """) == '2.25')
         for width,height,theme in [(390,760,'light'),(760,390,'dark'),(960,720,'light')]:
             page.set_default_size(width,height)
-            wait_for(lambda: run(f"return (innerWidth > innerHeight)==={'true' if width>height else 'false'}") == 'true')
+            wait_for(lambda: run(f"return innerWidth==={width} && innerHeight==={height}") == 'true')
             assert run(f"""
               document.documentElement.dataset.theme={json.dumps(theme)};
               document.querySelector('.remote-pointer-settings').open=true;
@@ -1293,12 +1369,25 @@ def main():
                 left,right,y = json.loads(run("""
                   const slider=document.querySelector('#remote-input-sensitivity');
                   slider.scrollIntoView({block:'center',behavior:'instant'});
+                  await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
                   const {left,right,top,height}=slider.getBoundingClientRect();
-                  return JSON.stringify([Math.ceil(left+2),Math.floor(right-2),Math.round(top+height/2)]);
+                  const inset = parseFloat(getComputedStyle(slider).getPropertyValue('--thumb-size')) / 4;
+                  const y = Math.round(top+height/2);
+                  const ends = [Math.ceil(left+inset), Math.floor(right-inset)];
+                  if(ends.some(x=>document.elementFromPoint(x,y)!==slider)) throw Error('Slider covered');
+                  return JSON.stringify([...ends,y]);
                 """))
                 for position,value in [(left,'0.5'),(right,'3')]:
+                    # Let GTK dispatch the native motion before pressing the button.
+                    run("""
+                      window.trackX = null;
+                      document.querySelector('#remote-input-sensitivity').addEventListener('pointermove',
+                        event=>{window.trackX=event.clientX}, {once:true});
+                    """)
                     subprocess.run(['xdotool','mousemove','--window',str(surface.get_xid()),
-                                    str(position),str(y),'click','1'],check=True,timeout=5)
+                                    str(position),str(y)],check=True,timeout=5)
+                    wait_for(lambda: run(f"return window.trackX === {position}") == 'true')
+                    subprocess.run(['xdotool','click','1'],check=True,timeout=5)
                     wait_for(lambda: run("return document.querySelector('#remote-input-sensitivity')?.value") == value)
                 run("""
                   const slider=document.querySelector('#remote-input-sensitivity');

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launch the fixed BCM input event worker installed beside the backend."""
+"""Launch the fixed Remote input event worker installed beside the backend."""
 from pathlib import Path
 import runpy
 

@@ -191,7 +191,7 @@ export class RemoteInputSession {
     catch { socket.close(INPUT_RETRY,'Input connection failed'); return false; }
   }
 
-  suspend(message = 'Paused while BCM Remote is in the background.') {
+  suspend(message = 'Paused while Remote is in the background.') {
     if (!this.desired) return;
     this.suspended = true;
     this.generation++;

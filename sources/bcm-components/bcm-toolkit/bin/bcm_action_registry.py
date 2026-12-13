@@ -362,9 +362,9 @@ def _require_target_enabled(target,desc):
                   'power':'power','session':'session','steam':'steam','system':'system'}.get(category)
     feature = FEATURE_FOR_COMPONENT.get(module)
     if os.environ.get('SSH_CONNECTION') and not component_state.enabled('ssh-commands',HOME):
-        raise ValueError('BCM SSH commands are disabled in Manager Settings.')
+        raise ValueError('Bazzite Companion SSH commands are disabled in Manager Settings.')
     if feature and not component_state.enabled(feature,HOME):
-        raise ValueError('This BCM feature is disabled in Manager Settings.')
+        raise ValueError('This Bazzite Companion feature is disabled in Manager Settings.')
 
 
 def canonical_alias(name):

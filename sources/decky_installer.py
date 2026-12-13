@@ -22,7 +22,7 @@ CONF = bcm_paths.config_dir(HOME)
 PLUGINS = HOME / 'homebrew/plugins'
 DEST = PLUGINS / bcm_paths.DECKY_FOLDER
 SOURCE_ROOT = Path(__file__).resolve().parent
-SOURCE = SOURCE_ROOT / 'Decky/BazziteCompanionManager'
+SOURCE = SOURCE_ROOT / 'Decky' / bcm_paths.DECKY_FOLDER
 EXPECTED = (
     'plugin.json', 'package.json', 'main.py', 'bridge.py',
     'dist/index.js', 'README.md', 'LICENSE',
@@ -71,7 +71,7 @@ def validate_package():
         if not path.is_file() or path.is_symlink():
             raise ValueError('Bundled Decky plugin file is missing or unsafe: ' + name)
     info=json.loads((SOURCE/'plugin.json').read_text(encoding='utf-8'))
-    if not isinstance(info,dict) or info.get('name')!=bcm_paths.NAME:
+    if not isinstance(info,dict) or info.get('name')!=bcm_paths.PROJECT_NAME:
         raise ValueError('Invalid bundled plugin identity')
     info=json.loads((SOURCE/'package.json').read_text(encoding='utf-8'))
     if not isinstance(info,dict) or info.get('version')!=VERSION or info.get('name')!=bcm_paths.DECKY_PACKAGE:
@@ -93,7 +93,7 @@ def validate_target():
             info=json.loads(info_file.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             raise ValueError('Existing Decky plugin identity is invalid')
-        if not isinstance(info,dict) or info.get('name')!=bcm_paths.NAME:
+        if not isinstance(info,dict) or info.get('name') not in bcm_paths.DECKY_NAMES:
             raise ValueError('Decky plugin destination belongs to another plugin')
 
 
@@ -206,9 +206,9 @@ def install(upgrade=False, strict=False):
 
 
 def plugin_removals(home):
-    """Match the exact BCM plugin and its own Decky data directories."""
+    """Match the exact Bazzite Companion plugin and its own Decky data directories."""
     base = home/'homebrew'
-    dest = base/'plugins/BazziteCompanionManager'
+    dest = base/'plugins'/bcm_paths.DECKY_FOLDER
     for parent in (base, dest.parent):
         if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
             raise ValueError('Unsafe Decky plugin location')
@@ -216,9 +216,9 @@ def plugin_removals(home):
     if dest.exists() or dest.is_symlink():
         marker = dest/'plugin.json'
         if dest.is_symlink() or not dest.is_dir() or marker.is_symlink() or not marker.is_file():
-            raise ValueError('The installed BCM Decky plugin identity could not be verified')
+            raise ValueError('The installed Bazzite Companion Decky plugin identity could not be verified')
         info = json.loads(marker.read_text(encoding='utf-8'))
-        if not isinstance(info, dict) or info.get('name') != bcm_paths.NAME:
+        if not isinstance(info, dict) or info.get('name') not in bcm_paths.DECKY_NAMES:
             raise ValueError('The Decky plugin directory belongs to another plugin')
         paths.append(dest)
     for name in ('settings', 'data', 'logs'):
@@ -230,7 +230,7 @@ def plugin_removals(home):
 
 
 def remove_plugin(home):
-    """Leave Decky's service and frontend alone while removing BCM files."""
+    """Leave Decky's service and frontend alone while removing Bazzite Companion files."""
     paths = plugin_removals(home)
     for path in paths:
         prefix = [] if os.access(path.parent, os.W_OK) and (

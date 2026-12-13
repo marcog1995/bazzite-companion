@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-shot, user-mode bridge to the installed Bazzite Companion Manager.
+"""One-shot, user-mode bridge to the installed Manager.
 
 No web port, daemon or alternative configuration is created. Decky calls this
 program only when a user opens or saves the controller panel. All writes go
@@ -22,7 +22,7 @@ def manager_module():
     base = Path.home() / '.local/share/bazzite-companion-manager/backend'
     source = base / 'manager.py'
     if base.is_symlink() or source.is_symlink() or not source.is_file():
-        raise ValueError('Install the Bazzite Companion Manager core components first (Desktop Mode > Install).')
+        raise ValueError('Install the Manager core components first (Desktop Mode > Install).')
     sys.path.insert(0, str(base))
     import manager  # type: ignore
     return manager

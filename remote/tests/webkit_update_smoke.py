@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 
@@ -229,7 +230,7 @@ def exercise_pads(web,fixture):
         window.WebSocket=class extends EventTarget {
           static OPEN=1;static CLOSING=2;
           constructor(url,protocols){
-            super();padConnections++;this.protocol=protocols[0];
+            super();padConnections++;this.protocol=protocols[0];window.padSocket=this;
             if(!url.endsWith('/remote-input-socket')) throw Error('Wrong transport');
             queueMicrotask(()=>{this.readyState=1;
               this.dispatchEvent(new Event('open'));
@@ -280,6 +281,32 @@ def exercise_pads(web,fixture):
                 const count=padEvents.length;
                 open.click();
                 const editor=document.querySelector('.pad-editor'), stick=editor.querySelector('.pad-k17');
+                editor.querySelector('[data-multiple]').click();
+                const group=[0,1,2,3].map(i=>editor.querySelector('.pad-k'+i));
+                const point=(key,type,dx=0)=>key.dispatchEvent(new PointerEvent(type,{bubbles:true,
+                  button:0,pointerId:77,clientX:240+dx,clientY:120}));
+                const before=group.map(el=>el.getBoundingClientRect());
+                for(const key of group){point(key,'pointerdown');point(key,'pointerup');}
+                if(group.some(el=>!el.classList.contains('selected'))) throw Error('Selection lost');
+                point(group[0],'pointerdown');point(group[0],'pointermove',-15);point(group[0],'pointerup',-15);
+                group.forEach((key,i)=>{
+                  const box=key.getBoundingClientRect();
+                  if(Math.abs(box.x-before[i].x+15)>1 || Math.abs(box.y-before[i].y)>1) throw Error('Group drift');
+                });
+                editor.querySelector('[data-clear]').click();
+                editor.querySelector('[data-multiple]').click();
+                [...editor.querySelectorAll('button')].find(el=>el.textContent==='Analog sticks').click();
+                const tester=editor.querySelector('dialog[open]');
+                const which=tester.querySelector('select');
+                which.value='1';which.dispatchEvent(new Event('change'));
+                const slider=tester.querySelector('[data-setting=dead]');
+                slider.value='8';slider.dispatchEvent(new Event('input'));
+                const test=tester.querySelector('[data-stick-test]');
+                point(test,'pointerdown');point(test,'pointermove',100);
+                if(!tester.querySelector('output').textContent.includes('X 32767')) throw Error('Local calibration');
+                point(test,'pointerup',100);
+                if(!tester.querySelector('output').textContent.includes('X 0')) throw Error('Test did not center');
+                tester.querySelector('button').click();
                 const start=stick.getBoundingClientRect();
                 const choose=editor.querySelector('select');
                 choose.value='12';choose.dispatchEvent(new Event('change'));
@@ -310,7 +337,7 @@ def exercise_pads(web,fixture):
                 e.querySelector('.pad-head button').click();
                 const storage=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
                 const config=await storage.getSetting('pad-layout:fixture');
-                return padConnections===2 && config.landscape[12].hidden && config.landscape[17].scale===.8 && scale==='1';
+                return padConnections===2 && config.sticks[1].dead===8 && !config.sticks[0] && config.landscape[12].hidden && config.landscape[17].scale===.8 && scale==='1';
             """)=='true'
             wait_for(lambda:web.js("return !history.state?.virtualPad")=='true')
         web.js("document.querySelector('#open-virtual-pad').click();return true;")
@@ -344,6 +371,28 @@ def exercise_pads(web,fixture):
         assert events == "1,3,2,0", events
         if route=='controllers':
             assert web.js("""
+                const stick=document.querySelector('.pad-k18');
+                const move=async(type,x)=>{
+                  stick.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:100,
+                    clientX:200+x,clientY:120}));
+                  await new Promise(resolve=>requestAnimationFrame(resolve));
+                  return padEvents.at(-1).axes[2];
+                };
+                if(await move('pointerdown',0)!==0 || await move('pointermove',5)!==0 ||
+                  await move('pointermove',10)<=0 || await move('pointermove',95)!==32767 ||
+                  await move('pointerup',95)!==0) throw Error('Saved right stick calibration');
+                await move('pointerdown',0);
+                await move('pointermove',30);
+                const count=padEvents.length;
+                padSocket.bufferedAmount=300;
+                await move('pointermove',55);
+                await move('pointermove',65);
+                if (padEvents.length!==count) throw Error('Queued intermediate stick state');
+                if (await move('pointermove',-65)>=0) throw Error('Delayed reversal');
+                if (await move('pointerup',-65)!==0) throw Error('Delayed neutral');
+                padSocket.bufferedAmount=0;
+                await new Promise(resolve=>requestAnimationFrame(resolve));
+                if (padEvents.at(-1).axes[2]!==0) throw Error('Stale axis after release');
                 const fire=(i,type)=>document.querySelector('.pad-k'+i).dispatchEvent(
                   new PointerEvent(type,{bubbles:true,button:0,pointerId:i+1,pointerType:'touch'}));
                 fire(0,'pointerdown');fire(0,'pointerup');
@@ -372,15 +421,67 @@ def exercise_pads(web,fixture):
             wait_for(lambda:web.js("return padEvents.at(-1)?.buttons")=='0')
             web.js("history.back();return true")
         else:
-            web.js("document.querySelector('.pad-head button').click();return true")
+            assert web.js("""
+              const close=document.querySelector('.pad-exit');
+              const fire=type=>close.dispatchEvent(new PointerEvent(type,{pointerId:72,button:0,clientX:-5}));
+              close.click();
+              for (const end of ['pointerup','pointercancel','pointermove','lostpointercapture']) {
+                fire('pointerdown'); fire(end);
+                if (close.classList.contains('holding') || !close.isConnected) return false;
+              }
+              fire('pointerdown');
+              return close.classList.contains('holding');
+            """)=='true'
+            started=time.monotonic()
         wait_for(lambda:web.js("return !document.querySelector('.pad-screen') && !history.state?.virtualPad")=='true')
+        if route=='remote-input':
+            assert time.monotonic()-started >= 1.85
         assert web.js('return location.hash')=='#'+route
         if route=='remote-input':
             assert web.js("return padConnections===2 && padEvents.at(-1).type==='gamepad-close' && document.querySelector('#remote-input-status').textContent==='Connected'")=='true'
         else:
             assert web.js("return padConnections===3 && padEvents.at(-1).type==='release'")=='true'
+    web.page('#dashboard','Dashboard')
+    assert web.js("""
+        document.querySelector('.quick').closest('.card').querySelector('button').click();
+        const dialog=document.querySelector('#quick-editor');
+        if (dialog.scrollWidth>dialog.clientWidth) throw Error('Clipped shortcuts');
+        dialog.querySelector('[data-quick-choice="virtual-pad"] input').click();
+        dialog.querySelector('.primary').click();
+        return true;
+    """)=='true'
+    wait_for(lambda:web.js("return !!document.querySelector('.quick button')")=='true')
+    web.js("document.querySelector('.quick button').click();return true")
+    wait_for(lambda:web.js("return padConnections===4 && !!document.querySelector('.pad-screen')")=='true')
+    web.js('history.back();return true')
+    wait_for(lambda:web.js("return !document.querySelector('.pad-screen') && location.hash==='#dashboard' && padEvents.at(-1).type==='release'")=='true')
+    assert web.js("""
+        document.querySelector('.page-title button').click();
+        const editor=document.querySelector('dialog.preferences');
+        const split=editor.querySelector('select');
+        split.value='wide';split.dispatchEvent(new Event('change'));
+        editor.querySelector('button').click();
+        editor.querySelector('.primary').click();
+        return true;
+    """)=='true'
+    wait_for(lambda:web.js("return !!document.querySelector('.dash-panels[data-first=quick][data-split=wide]')")=='true')
+    web.page('#settings','Settings')
+    web.js("""
+        const panel=document.querySelector('#navigation-settings');
+        panel.open=true;
+        panel.querySelector('[data-section="remote-input"]').click();
+        panel.querySelector('button').click();
+        return true;
+    """)
+    wait_for(lambda:web.js("""return !document.querySelector('#navigation a[href="#remote-input"]')""")=='true')
+    web.page('#dashboard','Dashboard')
+    web.view.reload()
+    web.loaded()
+    wait_for(lambda:web.js("return !!document.querySelector('.quick button')")=='true')
+    assert web.js("""return !document.querySelector('#navigation a[href="#remote-input"]') &&
+        !!document.querySelector('.dash-panels[data-first=quick][data-split=wide] .quick button')""")=='true'
     assert fixture.counts['bcm/v1/streaming-start']==count
-    print('Both Virtual Pad routes verified with a simulated input socket, multitouch and no streaming lease.')
+    print('All three Virtual Pad routes verified with a simulated input socket, multitouch and no streaming lease.')
 
 
 def run(legacy=None):
@@ -457,6 +558,12 @@ def run(legacy=None):
                     const stage=document.getElementById('streaming-stage');
                     const frame=stage.querySelector('iframe');
                     window.reports=[];
+                    let samples=0;
+                    frame.contentWindow.bcmStreamingPeer={connectionState:'connected',getStats:async()=>{
+                      samples++;
+                      return [{id:'inbound',type:'inbound-rtp',kind:'video',timestamp:samples*2500,
+                        packetsReceived:samples*100,packetsLost:0,jitter:samples<=3 ? .11 : .01}];
+                    }};
                     const input={connected:true,controlStream:{},sendControllerAdd:()=>reports.push('add'),
                         sendController:(_,state)=>reports.push(state.buttonFlags.a),
                         sendControllerRemove:()=>reports.push('remove')};
@@ -473,13 +580,29 @@ def run(legacy=None):
                     pressPad('pointerdown');
                     return reports.join(',')==='add,false,true';
                 """)=='true'
+                assert web.js("""
+                    const frame=document.querySelector('iframe.streaming-stream');
+                    document.getElementById('streaming-edit-pad').click();
+                    if(!frame.inert || reports.at(-1)!==false || reports.includes('remove')) throw Error('Editor release');
+                    const e=document.querySelector('.pad-editor');
+                    const count=reports.length;
+                    e.querySelector('.pad-k0').dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:70}));
+                    if(reports.length!==count) throw Error('Editor sent input');
+                    e.querySelector('.pad-head button').click();
+                    return !frame.inert && frame.isConnected && !reports.includes('remove');
+                """)=='true'
+                wait_for(lambda:web.js("return !history.state?.virtualPad")=='true')
+                web.js("pressPad('pointerdown');return true")
                 wait_for(lambda:web.js("return document.getElementById('streaming-controls-area').hasAttribute('data-asleep')")=='true')
                 assert web.js("""
                     pressPad('pointerup');pressPad('pointerdown');pressPad('pointercancel');window.released=performance.now();
                     return !document.querySelector('.pad-asleep') && reports.at(-1)===false &&
                       document.getElementById('streaming-controls-area').hasAttribute('data-asleep');
                 """)=='true'
+                wait_for(lambda:web.js("return !document.getElementById('streaming-poor').hidden")=='true')
+                assert web.js("return document.getElementById('streaming-controls-area').hasAttribute('data-asleep')")=='true'
                 wait_for(lambda:web.js("return !!document.querySelector('.pad-overlay.pad-asleep')")=='true')
+                wait_for(lambda:web.js("return document.getElementById('streaming-poor').hidden")=='true')
                 assert web.js("""
                     if(performance.now()-window.released<9999) throw Error('Early hide');
                     const overlay=document.querySelector('.pad-overlay');
@@ -590,6 +713,23 @@ def run(legacy=None):
                 return !layout.disabled && !layout.querySelector('[value=profile]').hidden;
             """) == 'true')
 
+            # The host accepts the lease but the peer later closes permanently.
+            fixture.stopped.set()
+            stops=fixture.counts['bcm/v1/streaming-stop']
+            web.js("globalThis.RTCPeerConnection ??= class {};window.dispatchEvent(new Event('pageshow'));return true")
+            wait_for(lambda:web.js('return !document.getElementById("streaming-start").disabled')=='true')
+            web.js('document.getElementById("streaming-start").click();return true')
+            wait_for(lambda:web.js("""return !!document.querySelector('iframe.streaming-stream')?.contentDocument?.querySelector('video')""")=='true')
+            web.js("""
+                const frame=document.querySelector('iframe.streaming-stream');
+                frame.contentWindow.bcmStreamingPeer={connectionState:'closed'};
+                return true;
+            """)
+            wait_for(lambda:fixture.counts['bcm/v1/streaming-stop']==stops+1)
+            assert web.js("""return !document.querySelector('iframe.streaming-stream') &&
+                !document.documentElement.classList.contains('streaming-active') &&
+                !document.getElementById('streaming-setup').hidden && location.hash==='#streaming'""")=='true'
+
             def reopen(loaded=True):
                 web.view.load_uri('about:blank')
                 wait_for(lambda: not web.view.is_loading() and web.view.get_uri() == 'about:blank')
@@ -629,4 +769,4 @@ def run(legacy=None):
 if __name__ == '__main__':
     Gtk.init()
     run(Path(sys.argv[1]) if len(sys.argv) > 1 else None)
-    print(f'BCM Remote → {VERSION} preserved pairing, configuration and the browser profile.')
+    print(f'Remote → {VERSION} preserved pairing, configuration and the browser profile.')

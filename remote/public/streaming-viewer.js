@@ -569,3 +569,31 @@ export function attachStreamingViewer(frame, handlers) {
   }
   return keyboard;
 }
+
+// Sample deltas on the active inbound video stream, never infer loss from frame rate.
+export function connectionQuality(state,prior,row,rtt) {
+  if (!prior || prior.id!==row.id || row.timestamp-prior.timestamp<1000) return !!state.poor;
+  const received=row.packetsReceived-prior.packetsReceived;
+  const lost=Math.max(0,row.packetsLost-prior.packetsLost);
+  const loss=received+lost>=40 ? lost/(received+lost) : 0;
+  const bad=loss>=.05 || rtt>=.35 || row.jitter>=.08;
+  const good=loss<.02 && !(rtt>.22) && !(row.jitter>.05);
+  state.bad=bad?(state.bad||0)+1:0;
+  state.good=good?(state.good||0)+1:0;
+  if (state.bad>=2) state.poor=true;
+  if (state.good>=3) state.poor=false;
+  return !!state.poor;
+}
+
+export function videoEnded(state,peer,video,now) {
+  const tracks=video?.srcObject?.getVideoTracks?.() || [];
+  const ended=video?.ended || video?.error || (tracks.length && tracks.every(t=>t.readyState==='ended'));
+  const links=[peer?.connectionState,peer?.iceConnectionState];
+  const terminal=ended || links.includes('closed');
+  if (!terminal && !links.some(link=>link==='failed' || link==='disconnected')) {
+    state.failedSince=null;
+    return false;
+  }
+  state.failedSince??=now;
+  return now-state.failedSince>=(terminal?5000:20000);
+}

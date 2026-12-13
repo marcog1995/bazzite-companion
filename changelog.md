@@ -1,5 +1,28 @@
 # Release notes
 
+## 1.2.2
+
+- Align the streaming settings buttons and update Manager and Remote guide names.
+- Keep PYZ updates in their original format when selected in Manager.
+
+## 1.2.1
+
+- Initialize a private streaming profile when the native Sunshine package is already available on a clean installation.
+- Improve Virtual Pad stick response and hold Close for two seconds to exit.
+- Fit Favorites and Quick Access to their panel widths and group Remote settings under expandable headings.
+
+## 1.2.0
+
+- Use the Bazzite Companion name across the project and Decky, with Manager and Remote as its applications.
+- Arrange Dashboard panels, choose menu pages and pin action categories or Virtual Pad.
+- Move several pad controls together, tune each stick with a local preview and edit during streaming.
+- Show sustained connection trouble and close the viewer when the video connection ends.
+
+## 1.1.1
+
+- Enable Bluetooth adapter wake automatically when a controller needs it. Adjust the shared suspend scan interval on supported adapters.
+- Find Wake on Controller at the top of Controllers, with separate controls for switching to Game Mode.
+
 ## 1.1.0
 
 - Open the Virtual Pad layout editor directly from Remote Input or Controllers.

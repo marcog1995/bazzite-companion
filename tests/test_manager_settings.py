@@ -55,12 +55,26 @@ class ManagerSettingsTests(TestCase):
         with self.assertRaises(ValueError):
             services.set_enabled('NetworkManager.service',False,self.home)
 
+    def test_managed_unit_templates_require_the_expected_executable(self):
+        templates = Path(__file__).resolve().parents[1]/'sources/bcm-components'
+        seen=set()
+        for source in templates.glob('*/services/*service*'):
+            target=self.home/source.name.removesuffix('.in')
+            data=source.read_text().replace('@USERNAME@','fixture_user')
+            target.write_text(data)
+            self.assertTrue(bcm_paths.owns_unit(target),target.name)
+            target.write_text(data+'\nExecStart=/usr/bin/true\n')
+            self.assertFalse(bcm_paths.owns_unit(target))
+            seen.add(target.name)
+        self.assertEqual(seen,{bcm_paths.KEYBOARD_UNIT,bcm_paths.YDOTOOL_UNIT,
+                               bcm_paths.STEAM_UNIT,bcm_paths.GAMEPAD_UNIT})
+
     def test_manual_renders_safe_html_and_points_to_internal_topics(self):
         source = """# Test manual
 
 ## Save files
 
-[Remote guide](bcm_remote.md#privacy)
+[Remote guide](remote.md#privacy)
 [Unsafe](javascript:alert)
 <script>raw</script>
 
@@ -73,7 +87,7 @@ printf '<input>'
 ```
 """
         result = render(source,'documentation/desktop.md',
-                        {'documentation/desktop.md':'desktop','documentation/bcm_remote.md':'remote'})
+                        {'documentation/desktop.md':'desktop','documentation/remote.md':'remote'})
         self.assertIn('data-guide="remote" data-anchor="privacy"',result['html'])
         self.assertIn('<thead>',result['html'])
         self.assertIn('&lt;input&gt;',result['html'])
@@ -87,4 +101,4 @@ printf '<input>'
         self.assertEqual(manual['version'],build_release.current_version())
         self.assertEqual(len(manual['guides']),len(build_release.RELEASE_DOCS)+2)
         self.assertNotIn('PLAN',manual['guides'])
-        self.assertIn('docs-bcm_remote',manual['guides'])
+        self.assertIn('docs-remote',manual['guides'])

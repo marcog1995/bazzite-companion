@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
 import {standardPad,mergePads,streamingSink,stickAxes,padDefaults} from '../public/gamepad.js';
-import {clampView, playbackState} from '../public/streaming-viewer.js';
+import {clampView, playbackState, connectionQuality, videoEnded} from '../public/streaming-viewer.js';
 import {referencePDF} from '../public/pdf.js';
 import '../public/display-layout.js';
 
 test('uses fractional scaled portrait geometry, negative coordinates and directional edge snapping', () => {
-  const {geometry,snap} = globalThis.BCMDisplayLayout;
+  const {geometry,snap} = globalThis.CompanionDisplayLayout;
   const portrait = geometry('DP-1',{mode:'2560x1440@60',orientation:'left',scale:1.5,position:'-960,0'});
   const landscape = geometry('DP-2',{mode:'1920x1080@60',scale:1,position:'0,0',primary:true});
   const third = geometry('DP-3',{mode:'1920x1080@60',position:'1920,-100'});
@@ -79,7 +79,7 @@ test('recognizes the same applied changes after reconnecting', () => {
 });
 
 test('keeps logical portrait centering across repeated moves and config reload', () => {
-  const {geometry,snap} = globalThis.BCMDisplayLayout;
+  const {geometry,snap} = globalThis.CompanionDisplayLayout;
   const display = {enabled:true,mode:'2560x1440@60',orientation:'right',scale:1.5,position:'-960,-314'};
   const wide = geometry('DP-2',{mode:'1920x1080@60',position:'0,0',primary:true});
   const third = geometry('DP-3',{mode:'3840x2160@60',scale:2,position:'1920,200'});
@@ -254,7 +254,7 @@ test('validates each shell before activation and only promotes when all app clie
   entries.get(name).delete(scope+'scanner.js?b=__BUILD_ID__');
   assert.ok((await response('navigate','GET',scope)).body.includes('installed app files are unavailable'));
   floor = new ResponseFixture('100.0.0');
-  await assert.rejects(() => wait('install'), {message:'An older BCM Remote release cannot replace the installed version.'});
+  await assert.rejects(() => wait('install'), {message:'An older Remote release cannot replace the installed version.'});
   assert.equal((await response('cors','GET',scope+'scanner.js?b=1234567890abcdef')).cache,previous);
   assert.equal(response('cors','GET',scope+'scanner.js?b=old'),undefined);
   assert.equal(response('cors','GET',scope+'bcm/v1/status'),undefined);
@@ -262,7 +262,7 @@ test('validates each shell before activation and only promotes when all app clie
 });
 
 
-test('creates fresh BCM Remote storage for paired PCs and settings', async () => {
+test('creates fresh Remote storage for paired PCs and settings', async () => {
   const stores = [];
   const db = {createObjectStore(name, options) { stores.push([name, options]); }, close() {}};
   const openRequest = {result:db};
@@ -417,4 +417,58 @@ test('landscape pad keeps both sticks outside the directional and face controls'
     assert.ok(b[18].x-b[18].w/2 > b[1].x+b[1].w/2);
     assert.ok(b[8].x<b[16].x && b[16].x<b[9].x);
   }
+});
+
+test('quality uses packet deltas and sustained conditions rather than frame rate', () => {
+  const state={};
+  let row={id:'video',timestamp:0,packetsReceived:0,packetsLost:0};
+  const next=(lost,rtt=.03)=>{
+    const prior=row;
+    row={...prior,timestamp:prior.timestamp+2500,packetsReceived:prior.packetsReceived+100,
+      packetsLost:prior.packetsLost+lost,framesPerSecond:0};
+    return connectionQuality(state,prior,row,rtt);
+  };
+  assert.deepEqual([next(10),next(0),next(10),next(8),next(0),next(0),next(0)],
+    [false,false,false,true,true,true,false]);
+  assert.equal(next(0,.41),false);
+  assert.equal(next(0,.41),true);
+});
+
+test('video loss tolerates recovery and a static connected picture', () => {
+  const state={}, video={ended:false}, peer={connectionState:'disconnected'};
+  const ended=now=>videoEnded(state,peer,video,now);
+  assert.equal(ended(0),false);
+  assert.equal(ended(19000),false);
+  peer.connectionState='connected';
+  assert.equal(ended(60000),false);
+  peer.connectionState='failed';
+  assert.equal(ended(61000),false);
+  assert.equal(ended(82000),true);
+  peer.connectionState='connected';
+  assert.equal(ended(83000),false);
+  video.srcObject={getVideoTracks:()=>[{readyState:'ended'}]};
+  assert.equal(ended(84000),false);
+  assert.equal(ended(89000),true);
+});
+
+test('calibration preserves the full range and keeps touch tuning local', () => {
+  const nearEdge=stickAxes(99,0,100)[0];
+  assert.ok(nearEdge>.99 && nearEdge<1);
+  for (const sensitivity of [50,100,175]) {
+    const samples=Array.from({length:101},(_,x)=>stickAxes(x,0,100,{sensitivity,dead:0})[0]);
+    assert.ok(samples.every((v,i)=>!i || v>samples[i-1]));
+    assert.equal(samples[100],1);
+  }
+  const direct={curve:'linear',dead:10,sensitivity:100};
+  assert.deepEqual(stickAxes(10,0,100,direct),[0,0]);
+  assert.ok(Math.abs(stickAxes(55,0,100,direct)[0]-.5)<1e-8);
+  for (const sensitivity of [50,100,175]) {
+    const settings={...direct,sensitivity};
+    const values=[11,20,50,80,99,100].map(x=>stickAxes(x,0,100,settings)[0]);
+    assert.ok(values.every((v,i)=>v>(values[i-1]||0)));
+    assert.equal(values.at(-1),1);
+    assert.ok(stickAxes(55,0,100,{...settings,curve:'progressive'})[0]<stickAxes(55,0,100,settings)[0]);
+  }
+  assert.deepEqual(quickAccess(['category:audio','virtual-pad','category:audio']),['category:audio','virtual-pad']);
+  assert.ok(!quickAccess().includes('virtual-pad'));
 });

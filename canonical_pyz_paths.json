@@ -50,7 +50,7 @@
   "display_discovery.py": "display_discovery.py",
   "documentation/GAMEMODE.md": "BCM-Components/GAMEMODE.md",
   "documentation/android_ssh.md": "BCM-Components/BCM-Toolkit/docs/ANDROID_SSH_GUIDE.txt",
-  "documentation/bcm_remote.md": "BCM-Components/BCM-Toolkit/docs/BCM_REMOTE_GUIDE.txt",
+  "documentation/remote.md": "BCM-Components/BCM-Toolkit/docs/REMOTE_GUIDE.txt",
   "documentation/controllers.md": "BCM-Components/BCM-Controller-Shortcuts/docs/CONTROLLER_GUIDE.txt",
   "documentation/decky_loader.md": "Decky/BazziteCompanionManager/README.md",
   "documentation/installation_and_updates.md": "BCM-Components/QUICK_START.txt",

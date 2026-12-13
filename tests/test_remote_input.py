@@ -4,6 +4,8 @@ from io import BytesIO, StringIO
 from pathlib import Path
 from types import SimpleNamespace
 import json
+import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -27,6 +29,18 @@ class RemoteInputTests(unittest.TestCase):
                         dict(triggers=[0,256]),dict(device='path')]:
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 remote_input.event_arguments({**event,**invalid})
+
+    def test_virtual_pad_preserves_small_and_full_axis_reports(self):
+        # Exercise the actual Linux event serializer without injecting into a live session.
+        reader, writer = os.pipe()
+        self.addCleanup(os.close,reader)
+        pad = remote_input.VirtualPad()
+        pad.fd = writer
+        self.addCleanup(pad.close)
+        for sample in (1, 16, 512, 32767, -32767, 0):
+            pad.apply(remote_input.pad_values(dict(type='gamepad',buttons=0,axes=[0,0,sample,0],triggers=[0,0])))
+            report = list(struct.iter_unpack('llHHi',os.read(reader,4096)))
+            self.assertEqual(report,[(0,0,3,3,sample),(0,0,0,0,0)])
 
     def test_virtual_pad_neutralizes_stale_input_and_closes(self):
         pad = remote_input.VirtualPad()

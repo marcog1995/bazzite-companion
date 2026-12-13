@@ -28,6 +28,18 @@ class FileTransferTests(unittest.TestCase):
         self.devices = {self.phone:{'scopes':[files.SCOPE]}, self.tablet:{'scopes':[files.SCOPE]}}
         self.enterContext(patch.object(files.access,'devices',side_effect=lambda: self.devices))
 
+    def test_receive_folder_preserves_existing_inbox_and_explicit_choice(self):
+        downloads = self.home/'Downloads'
+        downloads.mkdir()
+        self.addCleanup(files.default_folder.cache_clear)
+        with patch.object(files.subprocess,'run',side_effect=OSError):
+            files.default_folder.cache_clear()
+            self.assertEqual(files.default_folder(),downloads/'Bazzite Companion')
+            (downloads/'BCM').mkdir()
+            files.default_folder.cache_clear()
+            self.assertEqual(files.default_folder(),downloads/'BCM')
+            self.assertEqual(self.store.folder(),self.inbox)
+
     def receive(self, key, name, data=b'example'):
         return self.store.receive(key, self.phone, name, len(data), BytesIO(data), lambda: None)
 

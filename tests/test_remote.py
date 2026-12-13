@@ -118,6 +118,8 @@ class RemoteTests(unittest.TestCase):
         raw, mime = get('/manifest.webmanifest')
         self.assertEqual(mime,'application/manifest+json')
         manifest = json.loads(raw)
+        self.assertEqual(manifest['name'],'Remote')
+        self.assertEqual(manifest['short_name'],'Remote')
         self.assertEqual([manifest[k] for k in ('id','start_url','scope','display')],
                          ['./bcm-remote','./','./','standalone'])
         self.assertEqual(get('/remote-worker.js')[0],get('/sw.js')[0])
@@ -1041,7 +1043,7 @@ class RemoteTests(unittest.TestCase):
         def launch(args, **options):
             self.assertEqual(args[:2],['tailscale','serve'])
             self.assertRegex(args[2],r'^--https=\d+$')
-            self.assertEqual(args[3],'text:BCM Remote is preparing HTTPS.')
+            self.assertEqual(args[3],'text:Bazzite Companion Remote is preparing HTTPS.')
             code = ('import time; print("https://login.tailscale.com.invalid/redirect",flush=True); '
                     f'print({approved!r},flush=True); time.sleep(60)')
             child = start_process([sys.executable,'-c',code],**options)
@@ -1499,15 +1501,15 @@ class RemoteTests(unittest.TestCase):
 
     def test_desktop_setup_guide_is_in_the_packaged_docs(self):
         guide = self.manager.open_document('remote')['text']
-        self.assertIn('Install BCM Remote and enable access', guide)
+        self.assertIn('Install Remote and enable access', guide)
         self.assertIn('Tailscale HTTPS', guide)
         self.assertIn('Let’s Encrypt limits and renewals', guide)
         bundle = self.payload/'BCM-Remote'
         remote_guide = (bundle/'guide.txt').read_text(encoding='utf-8')
-        self.assertIn('# BCM Remote app guide',remote_guide)
+        self.assertIn('# Remote app guide',remote_guide)
         self.assertIn('Search Actions',remote_guide)
         self.assertNotIn('Let’s Encrypt',remote_guide)
-        self.assertNotIn('Install BCM Remote and enable access',remote_guide)
+        self.assertNotIn('Install Remote and enable access',remote_guide)
         self.assertIn('guide-content',(bundle/'ui.js').read_text(encoding='utf-8'))
 
     def test_bundled_component_imports_local_tls_and_preserves_original(self):
@@ -1554,6 +1556,19 @@ class RemoteTests(unittest.TestCase):
             setup()
             self.assertEqual(access.connection('https'),self.config)
             self.assertIn('configuration',access.authorize(auth)[1])
+
+    def test_unrelated_remote_unit_is_never_replaced_or_removed(self):
+        manager, access = self.manager, self.access
+        setup = runpy.run_path(str(manager.CORE_INSTALLER))['setup_remote_service']
+        unit = Path.home()/'.config/systemd/user'/access.UNIT
+        unit.parent.mkdir(parents=True,exist_ok=True)
+        other = '[Unit]\nDescription=Bazzite Companion Remote\n[Service]\nExecStart=/usr/bin/true\n'
+        unit.write_text(other)
+        with self.assertRaisesRegex(ValueError,'unverified Remote service'):
+            setup()
+        self.assertEqual(unit.read_text(),other)
+        self.assertFalse(importlib.import_module('selective_uninstall').unit_identity(unit))
+        self.assertFalse(importlib.import_module('service_maintenance').owned_unit(unit))
 
     def test_certificate_setup_checks_provider_and_local_address(self):
         acme = self.acme
@@ -1868,7 +1883,7 @@ class RemoteTests(unittest.TestCase):
                      home/'.cache/bazzite-companion-manager/payload/web',unit,permanent):
             path.parent.mkdir(parents=True,exist_ok=True)
             path.touch()
-        unit.write_text('[Unit]\nDescription=Bazzite Companion Manager - BCM Remote\n')
+        unit.write_text('[Unit]\nDescription=Bazzite Companion Manager - BCM Remote\n[Service]\nExecStart=/usr/bin/python3 "%h/.local/share/bazzite-companion-manager/backend/remote_server.py"\n')
         with ZipFile(permanent, 'w') as archive:
             archive.writestr('release.json',json.dumps({'app_id':reset.APP_ID}))
         original = home/'untouched-original-key.pem'

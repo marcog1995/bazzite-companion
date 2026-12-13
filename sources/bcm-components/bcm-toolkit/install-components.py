@@ -131,7 +131,7 @@ def write_config(component):
         print('PRESERVED CONFIG:',out)
 
 def setup_shared_backend():
-    """Stage the shared, user-owned backend for BCM Remote and Decky."""
+    """Stage the shared, user-owned backend for Remote and Decky."""
     source=SRC.parent.parent
     dest=APP/'backend'
     if dest.is_symlink():raise ValueError('Backend destination is a symlink')
@@ -161,7 +161,7 @@ def setup_shared_backend():
         ('',('QUICK_START.txt',)),
         ('BCM-Toolkit/config',('displays.json','hotkeys.json')),
         ('BCM-Toolkit/docs',('IOS_SSH_GUIDE.txt','ANDROID_SSH_GUIDE.txt',
-                                 'BCM_REMOTE_GUIDE.txt')),
+                                 'REMOTE_GUIDE.txt')),
         ('BCM-Controller-Shortcuts/docs',('CONTROLLER_GUIDE.txt',)),
         ('BCM-Controller-Shortcuts/src',('steam.json','generic.json',
                                            'steam_hid.py','bcm-controller-gamepads.py')),
@@ -180,8 +180,11 @@ def setup_shared_backend():
 
 
 def setup_remote_service(upgrade=False):
-    """Install the shared listener with independent BCM connections."""
+    """Install the shared listener with independent Remote connections."""
     import remote_access
+    unit = HOME/'.config/systemd/user'/remote_access.UNIT
+    if (unit.is_symlink() or unit.exists()) and not bcm_paths.owns_unit(unit):
+        raise ValueError('Refusing to replace an unverified Remote service.')
     entries = remote_access.connections()
     if not entries:
         entries['http'] = remote_access.http_config(remote_access.network_for(), enabled=False)
@@ -189,13 +192,10 @@ def setup_remote_service(upgrade=False):
         if config.get('staticDirectory'):
             config['staticDirectory'] = str(remote_access.app_directory())
     remote_access.save_connections(entries)
-    unit = HOME/'.config/systemd/user'/remote_access.UNIT
     unit.parent.mkdir(parents=True,exist_ok=True)
-    if unit.is_symlink():
-        raise ValueError('BCM Remote service cannot be a symbolic link.')
-    content = ('[Unit]\nDescription=Bazzite Companion Manager - BCM Remote\n'
+    content = ('[Unit]\nDescription=Bazzite Companion Remote\n'
                'After=network.target\n\n[Service]\nType=simple\n'
-               'ExecStart=/usr/bin/python3 "%h/.local/share/bazzite-companion-manager/backend/remote_server.py"\n'
+               f'{bcm_paths.REMOTE_EXEC}\n'
                'WorkingDirectory=%h/.local/share/bazzite-companion-manager/backend\n'
                'Restart=on-failure\nRestartSec=3\nNoNewPrivileges=true\nPrivateTmp=true\n'
                'MemoryAccounting=true\nMemoryMax=256M\nTasksMax=48\nUMask=0077\n\n'
@@ -213,7 +213,7 @@ def setup_remote_service(upgrade=False):
             run('systemctl','--user','restart',remote_access.UNIT)
     for config in entries.values():
         if config.get('enabled'):
-            print('BCM Remote:',config.get('app') or 'Waiting for an active network address.')
+            print('Remote:',config.get('app') or 'Waiting for an active network address.')
 def setup_ydotool():
     # Prefer the existing daemon and socket; never start a second one.
     if Path('/run/ydotool/socket').is_socket():
@@ -232,12 +232,10 @@ def setup_ydotool():
         return
     unit=SYSTEM_UNITS/'bcm-ydotoold.service'
     if unit.is_symlink() or (unit.exists() and not unit.is_file()):
-        raise ValueError('Refusing to modify an unverified BCM input service.')
+        raise ValueError('Refusing to modify an unverified Bazzite Companion input service.')
     if unit.is_file():
-        existing=unit.read_text(encoding='utf-8')
-        if ('Description=BCM Toolkit ydotool daemon' not in existing or
-                'ExecStart=/usr/bin/ydotoold --socket-path=/run/ydotool/socket --socket-perm=0660' not in existing):
-            raise ValueError('Refusing to modify an unverified BCM input service.')
+        if not bcm_paths.owns_unit(unit):
+            raise ValueError('Refusing to modify an unverified Bazzite Companion input service.')
     else:
         content=(SRC/'services/bcm-ydotoold.service.in').read_text().replace('@GROUP@',grp.getgrgid(os.getgid()).gr_name)
         with tempfile.NamedTemporaryFile('w',delete=False) as f:
@@ -251,7 +249,7 @@ def setup_ydotool():
         sudo('systemctl','enable','--now','bcm-ydotoold.service')
     else:
         sudo('systemctl','enable','bcm-ydotoold.service')
-        print('ydotool is staged for reboot; the BCM input socket will start with the next deployment.')
+        print('ydotool is staged for reboot; the Bazzite Companion input socket will start with the next deployment.')
 
 def setup_ssh(upgrade=False):
     if not command_available('sshd'):
@@ -286,8 +284,8 @@ def setup_keyboard(upgrade=False):
     if not re.fullmatch(r'[A-Za-z_][\w.-]*', username):
         raise ValueError('Unsupported user name')
     service = SYSTEM_UNITS/KEYBOARD_UNIT
-    if service.is_symlink():
-        raise ValueError('Keyboard service path cannot be a symbolic link: '+str(service))
+    if (service.is_symlink() or service.exists()) and not bcm_paths.owns_unit(service):
+        raise ValueError('Refusing to replace an unverified keyboard service.')
     import component_state
     upgrade = upgrade or service.is_file() or not component_state.enabled('keyboard-shortcuts',HOME)
 
@@ -391,7 +389,7 @@ def setup_power(upgrade=False):
                   'run Install -> Power Commands in Konsole if you also want headless SSH sudoers.')
             return
     if release_manager.owned_sudoers_rule(Path(target),username) is False:
-        raise ValueError('An unverified BCM power sudoers file already exists.')
+        raise ValueError('An unverified Bazzite Companion power sudoers file already exists.')
     content=bcm_paths.sudoers_rule(username,'power')+'\n'
     with tempfile.NamedTemporaryFile('w',delete=False) as f:
         f.write(content);tmp=f.name
@@ -413,7 +411,7 @@ def setup_display_manager(upgrade=False):
             return
     target='/etc/sudoers.d/bcm-display-manager-'+username
     if release_manager.owned_sudoers_rule(Path(target),username) is False:
-        raise ValueError('An unverified BCM display sudoers file already exists.')
+        raise ValueError('An unverified Bazzite Companion display sudoers file already exists.')
     content=bcm_paths.sudoers_rule(username,'display-manager')+'\n'
     with tempfile.NamedTemporaryFile('w',delete=False) as f:
         f.write(content);tmp=f.name
@@ -586,7 +584,7 @@ def main():
     if 'remote-streaming' in expanded:
         import remote_streaming
         remote_streaming.install()
-        print('Open BCM Remote in the Manager to configure Remote Streaming.')
+        print('Open Remote in the Manager to configure Remote Streaming.')
     # Record only files this particular installer placed. Preserve installed components.
     manifest=CONF/'components.json'
     try:data=json.loads(manifest.read_text()) if manifest.exists() else {}

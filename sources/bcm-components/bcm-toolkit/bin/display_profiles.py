@@ -185,7 +185,7 @@ def apply_verified_profile(profile):
     with release_manager.installation_lock():
         if not component_state.enabled('display-hdr') or (
                 os.environ.get('SSH_CONNECTION') and not component_state.enabled('ssh-commands')):
-            raise ValueError('This BCM operation is disabled in Manager Settings.')
+            raise ValueError('This Bazzite Companion operation is disabled in Manager Settings.')
         layout = remote_layout.Layout(None,remote_streaming.session_kind)
         changed = layout.apply_profile(profile,output_positions,remote_streaming.require_capture_idle)
         if changed:

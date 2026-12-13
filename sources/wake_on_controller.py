@@ -793,7 +793,7 @@ def run_wake_switch(home, log):
         try:
             handle, files = bus.call_with_unix_fd_list_sync('org.freedesktop.login1','/org/freedesktop/login1',
                 'org.freedesktop.login1.Manager','Inhibit',GLib.Variant('(ssss)',
-                ('sleep','Bazzite Companion Manager','Capture wake evidence','delay')),
+                ('sleep','Manager','Capture wake evidence','delay')),
                 GLib.VariantType.new('(h)'),Gio.DBusCallFlags.NONE,1200,None,None)
             return files.get(handle.unpack()[0])
         except (OSError,ValueError,GLib.Error):
@@ -1295,6 +1295,7 @@ class Target:
     fingerprint: str | None = None
     serial_key: str | None = None
     ambiguous: bool = False
+    index: str | None = None
 
     def summary(self):
         return {'name': self.name, 'connection': self.connection, 'names': self.names}
@@ -1347,6 +1348,7 @@ class Host:
         self.sysfs = sysfs
         self.rules = rules
         self.usb_state = usb_state
+        self.scan_available = sysfs == Path('/sys') and Path('/usr/bin/btmgmt').is_file()
 
     def sleep(self):
         try:
@@ -1430,6 +1432,15 @@ class Host:
             return 'Unknown', 'The Bluetooth adapter returned an unexpected wake state.'
         return self.upstream_status(transport)
 
+    def suspend_scan(self,index,radio):
+        if not self.scan_available or index is None:
+            return None
+        try:
+            if scan_radio(index) == radio:
+                return scan_values(index)
+        except (OSError,ValueError,subprocess.TimeoutExpired):
+            return None
+
     def adapter_wake_targets(self, objects):
         adapters = {}
         for path, interfaces in objects.items():
@@ -1459,7 +1470,9 @@ class Host:
             location = f'{bus} · {adapter}' if bus else adapter
             product = read_text(transport/'product') if bus == 'USB' else None
             target = Target(key, product or 'Bluetooth adapter', 'Bluetooth adapter', value, status, note,
-                            usb=identity, path=transport, location=location)
+                            usb=identity, path=transport, location=location,
+                            adapter=device_key('bt',address.lower()),
+                            index=adapter[3:] if re.fullmatch(r'hci[0-9]+',adapter) and props.get('Powered') else None)
             if key in adapters and adapters[key].path != transport:
                 target.value = None
                 target.usb = None
@@ -2075,12 +2088,24 @@ def inventory(host, home, *, uid=None, rescan=False):
     if missing:
         diagnostics.append('Requires Configuration. Host components not found: ' + ', '.join(missing) + '.')
     packages = missing_packages(bluez_available=bluez_available, sysfs=host.sysfs)
+    scans = scan_records(host)
+    managed = {key for scan in scans.values() if scan['owner'] == uid for key in scan['members']}
     adapter_rows = []
+    radios = {}
     for target in sorted(adapters.values(), key=lambda item: (not item.present, item.location or '', item.key)):
         row = target.public(records.get(target.hardware_key or target.key), uid)
         row['canEnable'] = target.status == 'Disabled' and row['canToggle']
         if target.path in counters:
             row['diagnostic'] += ' Kernel event counter readable.'
+        scan = scans.get(target.adapter)
+        if scan:
+            row['canRestore'] = False
+            if scan.get('ticks') and scan['owner'] == uid and target.index is not None:
+                row['interval'] = scan['ticks'] * 5 // 8
+            elif not scan.get('ticks'):
+                row['diagnostic'] += ' Suspend scan timing is unavailable on this adapter.'
+        if target.adapter and target.index is not None:
+            radios[target.adapter] = row
         adapter_rows.append(row)
     device_rows = []
     for target in sorted(devices.values(), key=lambda item: (not item.present, item.name.casefold(), item.key)):
@@ -2120,7 +2145,7 @@ def inventory(host, home, *, uid=None, rescan=False):
                                      'Wake uses the dedicated USB hub.')
                 if not wake_allowed:
                     row['state'] = 'Disabled for this controller'
-                    row['diagnostic'] += ' The hub may still wake the PC, but BCM ignores this receiver.'
+                    row['diagnostic'] += ' The hub may still wake the PC, but the Manager ignores this receiver.'
                 elif hub.status != 'Enabled':
                     row['diagnostic'] += ' ' + hub.note
             else:
@@ -2156,6 +2181,20 @@ def inventory(host, home, *, uid=None, rescan=False):
                              else usb_device_instance(target) if target.path else None),
                    testStatus=test.get('status') if test.get('id') == target.key else None,
                    testKind=test.get('kind') if test.get('id') == target.key else None)
+        if target.key in managed:
+            row.update(usesAdapter=True,canRestore=True)
+        if target.adapter and selected == CONTROLLER:
+            adapter = radios.get(target.adapter,{})
+            scan = scans.get(target.adapter,{})
+            if adapter.get('canEnable') and target.paired and target.value is not None:
+                row.update(canToggle=True,enabled=False,hardwareEnabled=False)
+            row['adapterSetup'] = bool(adapter.get('canEnable') or scan or
+                                       (adapter.get('enabled') and host.scan_available))
+            if not scan and row['adapterSetup'] and row['enabled'] and row['canToggle'] and adapter.get('state') == 'Enabled':
+                adapter.setdefault('setupControllers',[]).append(target.key)
+            if scan and scan['owner'] != uid:
+                row.update(canToggle=False,canRetry=False,adapterSetup=False)
+                row['diagnostic'] += ' Another desktop account manages wake on this adapter.'
         device_rows.append(row)
     return {
         'devices': device_rows,
@@ -2271,8 +2310,252 @@ def change_controller_hub_wake(home, row, action, *, confirmed=False, interactiv
     if action == 'restore':
         return 'Previous USB hub wake setting restored.'
     if action == 'disable' and hub['enabled'] and not hardware_change:
-        return 'Wake is disabled for this controller in BCM. Hardware wake remains enabled on the USB hub.'
+        return 'Wake is disabled for this controller in Bazzite Companion. Hardware wake remains enabled on the USB hub.'
     return f'Wake for this controller is {configured_status(action == "enable").lower()}.'
+
+
+# The kernel stores the LE suspend scan interval and window in 0.625 ms units.
+# Only the interval (0x000f) is writable here. The window belongs to the host.
+SCAN_DEFAULT_MS = 160
+SCAN_UNIT = 'bcm-controller-wake-scan.service'
+SCAN_DIR = Path('/etc/systemd/system')
+SCAN_SERVICE = f"""# Bazzite Companion Manager
+[Unit]
+Description=Prepare Bluetooth controller wake
+Before=sleep.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -ISB {USB_STATE}/wake-scan.py --prepare-sleep
+TimeoutStartSec=5
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+ProtectSystem=strict
+ProtectHome=yes
+"""
+
+
+def scan_ticks(ms):
+    if type(ms) is not int or not 5 <= ms <= 10240 or ms % 5:
+        raise ValueError('Enter a scan interval from 5 to 10240 ms in steps of 5.')
+    return ms * 8 // 5
+
+
+def scan_radio(index):
+    info = command('/usr/bin/btmgmt','-i',index,'info')
+    address = re.search(r'^\s*addr ([0-9a-fA-F:]{17})\s',info,re.M)
+    settings = re.search(r'current settings: (.*)',info)
+    if address and settings and 'le' in settings[1].split() and ADDRESS.fullmatch(address[1]):
+        return device_key('bt', address[1].lower())
+
+
+def scan_values(index):
+    text = command('/usr/bin/btmgmt','-i',index,'read-sysconfig')
+    fields = {int(k,16): int.from_bytes(bytes.fromhex(v),'little') for k,v in re.findall(
+        r'Type: 0x([\da-fA-F]+)\s+Length: 0?2\s+Value: ([\da-fA-F]{4})\b',text)}
+    interval, window = fields.get(15,0), fields.get(16,0)
+    if 4 <= window <= interval <= 0x4000:
+        return interval, window
+    raise ValueError('Suspend scanning is unavailable on this Bluetooth adapter.')
+
+
+def set_scan(index, radio, ticks, before):
+    if not before[1] <= ticks <= 0x4000:
+        raise ValueError('Choose an interval at least as long as the adapter scan window.')
+    if ticks == before[0]:
+        return
+    if scan_radio(index) != radio or scan_values(index) != before:
+        raise ValueError('Bluetooth settings changed. Refresh devices and try again.')
+    try:
+        command('/usr/bin/btmgmt','-i',index,'set-sysconfig','-v','000f:2:'+ticks.to_bytes(2,'little').hex())
+    except (OSError,ValueError,subprocess.TimeoutExpired):
+        raise ValueError('Could not set the Bluetooth suspend scan interval.') from None
+    if scan_radio(index) != radio or scan_values(index) != (ticks,before[1]):
+        raise ValueError('The adapter did not confirm the requested scan interval.')
+
+
+def scan_records(host):
+    records = {}
+    for path in host.usb_state.glob('scan-bt-*.json'):
+        radio = path.stem[5:]
+        row = load_json(path,None)
+        if row is None:
+            continue
+        if (not KEY.fullmatch(radio) or not isinstance(row,dict) or type(row.get('owner')) is not int
+                or not isinstance(row.get('members'),list) or not row['members']
+                or not all(isinstance(k,str) and k.startswith('bt-') and KEY.fullmatch(k) for k in row['members'])
+                or any(type(row.get(field)) is not int or not 4 <= row[field] <= 0x4000
+                       for field in ('ticks','original') if 'ticks' in row)):
+            raise ValueError('Invalid Bluetooth wake record. Check the saved adapter settings.')
+        records[radio] = row
+    return records
+
+
+def prepare_sleep(host):
+    # The kernel can reset an adapter on reboot or hotplug. Never rely on an old hci number.
+    with locked_directory(host.usb_state,system=True):
+        records = scan_records(host)
+        for path in (host.sysfs/'class/bluetooth').glob('hci*'):
+            index = path.name[3:]
+            if not index.isdecimal():
+                continue
+            try:
+                radio = scan_radio(index)
+                record = records.get(radio)
+                if record and record.get('ticks'):
+                    before = scan_values(index)
+                    if before[0] == record['original']:
+                        set_scan(index,radio,record['ticks'],before)
+            except (OSError,ValueError,subprocess.TimeoutExpired):
+                print('Could not verify Bluetooth suspend scanning on '+path.name,file=sys.stderr)
+
+
+def sync_scan_hook(host):
+    # Run a root-owned snapshot only at suspend. Never execute a user's installed Manager as root.
+    unit = SCAN_DIR/SCAN_UNIT
+    link = SCAN_DIR/'sleep.target.wants'/SCAN_UNIT
+    script = host.usb_state/'wake-scan.py'
+    present = load_rule(unit)
+    if present not in (None,SCAN_SERVICE) or (os.path.lexists(link) and (
+            not link.is_symlink() or link.readlink() != unit)):
+        raise ValueError('The Bluetooth wake service is managed outside Bazzite Companion.')
+    marker = '# BCM Bluetooth suspend helper\n'
+    saved = load_rule(script)
+    if saved is not None and not saved.startswith(marker):
+        raise ValueError('The Bluetooth wake helper is managed outside Bazzite Companion.')
+    if any(row.get('ticks') for row in scan_records(host).values()):
+        content = marker + Path(__file__).read_text(encoding='utf-8')
+        if saved != content:
+            save_text(script,content,0o644)
+        if present and link.is_symlink():
+            return
+        if not present:
+            save_text(unit,SCAN_SERVICE,0o644)
+        link.parent.mkdir(exist_ok=True)
+        if not link.is_symlink():
+            link.symlink_to(unit)
+    else:
+        script.unlink(missing_ok=True)
+        if not present and not link.is_symlink():
+            return
+        link.unlink(missing_ok=True)
+        unit.unlink(missing_ok=True)
+    command('/usr/bin/systemctl','daemon-reload')
+
+
+def change_radio(host,uid,key,action,*,authorized=()):
+    with locked_directory(host.usb_state,system=True):
+        records = scan_records(host)
+        objects = host.bluez()
+        adapters = host.adapter_wake_targets(objects)
+        if key.startswith('adapter-'):
+            adapter = adapters.get(key)
+            radio = adapter.adapter if adapter else None
+        elif action == 'release':
+            radio = next((r for r,item in records.items() if key in item['members']),None)
+            if not radio:
+                return
+        else:
+            device = host.bluetooth_targets(objects,set(),{})[0].get(key)
+            radio = device.adapter if device and device.paired else None
+        adapter = next((a for a in adapters.values() if radio and a.adapter == radio),None)
+        old = records.get(radio)
+        if old and old['owner'] != uid:
+            raise ValueError('Another desktop account manages wake on this adapter.')
+        path = host.usb_state/f'scan-{radio}.json'
+        row = dict(old or {},owner=uid)
+        members = set(row.get('members',[]))
+        if action == 'release':
+            members.discard(key)
+            if members:
+                row['members'] = sorted(members)
+                save_text(path,json.dumps(row),0o644)
+                return
+        elif (not adapter or adapter.index is None or adapter.status not in ('Enabled','Disabled')
+              or not host.sleep()['supported']):
+            raise ValueError('Reconnect the Bluetooth adapter and check its wake support.')
+        elif action in ('acquire','setup'):
+            if action == 'setup':
+                # Adopt existing permissions without writing any paired device's policy.
+                paired = host.bluetooth_targets(objects,set(),{})[0]
+                members.update(k for k in authorized if k in paired and paired[k].adapter == radio
+                               and paired[k].paired and paired[k].value)
+                if old or not members or not adapter.value:
+                    raise ValueError('Bluetooth wake settings changed. Refresh devices and try again.')
+            else:
+                members.add(key)
+            row['adapter'] = adapter.key
+        elif not members or not old.get('ticks'):
+            raise ValueError('Enable wake for a Bluetooth controller first.')
+        index = adapter.index if adapter else None
+        before = host.suspend_scan(index,radio) if index is not None else None
+        if before is None and action == 'setup':
+            raise ValueError('Suspend scanning is unavailable on this Bluetooth adapter.')
+        if before is None and old and old.get('ticks') and adapter and index is not None:
+            raise ValueError('Cannot read the adapter scan interval. Check Bluetooth and retry.')
+        if before:
+            current,window = before
+            if old and old.get('ticks') and current not in (old['original'],old['ticks']):
+                if members:
+                    raise ValueError('Another application changed the scan interval. Restore wake settings first.')
+                before = None  # External change. Leave it intact.
+            else:
+                row.setdefault('original',current)
+                minimum = ((window+7)//8)*5
+                default = scan_ticks(max(SCAN_DEFAULT_MS,minimum))
+                if not members:
+                    row['ticks'] = row['original']
+                elif action in ('acquire','setup'):
+                    row.setdefault('ticks',default)
+                else:
+                    row['ticks'] = default if action == 'default' else scan_ticks(int(action))
+                if row['ticks'] < window:
+                    raise ValueError(f'Choose a scan interval of at least {minimum} ms.')
+        row['members'] = sorted(members)
+        enable = action == 'acquire' and adapter.value is False
+        automatic = enable and adapter.key not in usb_records(host)
+        if automatic:
+            row['automatic'] = adapter.key
+        if members and row != old:
+            save_text(path,json.dumps(row),0o644)
+        try:
+            if enable:
+                change_usb_locked(host,uid,adapter.key,'enable')
+            if before:
+                try:
+                    set_scan(index,radio,row['ticks'],before)
+                except ValueError:
+                    # Some kernels expose the timing fields but reject a write.
+                    # Retain ordinary wake only if the untouched state is verifiable.
+                    if action != 'acquire' or old or host.suspend_scan(index,radio) != before:
+                        raise
+                    row.pop('ticks')
+                    row.pop('original')
+                    save_text(path,json.dumps(row),0o644)
+                    before = None
+            if not members:
+                path.unlink()
+            if row.get('ticks'):
+                sync_scan_hook(host)
+            if not members and row.get('automatic'):
+                change_usb_locked(host,uid,row['automatic'],'restore')
+        except (OSError,ValueError,subprocess.TimeoutExpired):
+            if before and host.suspend_scan(index,radio) == (row['ticks'],before[1]):
+                set_scan(index,radio,before[0],(row['ticks'],before[1]))
+            if automatic:
+                change_usb_locked(host,uid,row['automatic'],'restore')
+            if old:
+                save_text(path,json.dumps(old),0o644)
+            else:
+                path.unlink(missing_ok=True)
+            if row.get('ticks'):
+                sync_scan_hook(host)
+            raise
+
+
+def privileged_radio_command(key,action):
+    return ['/usr/bin/sudo','--','/usr/bin/python3','-I','-B',str(Path(__file__).resolve()),
+            '--radio',key,action]
 
 
 def change_device(home, key, action, *, host=None, confirmed=False, interactive=False, apply_usb=None):
@@ -2292,10 +2575,20 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
             if subprocess.run(privileged_usb_command(hardware,operation,confirmed=confirmed)).returncode:
                 raise ValueError('The USB wake setting could not be changed.')
 
+    if not interactive and (row.get('usesAdapter') or
+                            (row.get('adapterSetup') and action in ('enable','retry'))):
+        raise PermissionNeeded('Bluetooth adapter wake requires administrator authorization.')
+
+    def radio(operation):
+        if subprocess.run(privileged_radio_command(key,operation)).returncode:
+            raise ValueError('The Bluetooth adapter setting could not be changed. Check the adapter and retry.')
+
     if action in ('restore','remove'):
         if key.startswith('bt-'):
             if key in bt_records(home):
                 change_bluetooth(host,home,key,'restore',elevated=interactive)
+            if row.get('usesAdapter'):
+                radio('release')
         else:
             records = usb_records(host)
             for entry in sorted(previous_hardware.intersection(records)):
@@ -2329,13 +2622,28 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
     desired = action != 'disable'
     if desired and row['requiresWakeConfirmation'] and not confirmed:
         raise ValueError('Confirm enabling the shared USB wake path.')
+    if key.startswith('bt-') and row['present']:
+        if row.get('canRetry') is False:
+            raise ValueError(row['diagnostic'])
+        acquire = desired and row.get('adapterSetup')
+        if acquire:
+            radio('acquire')
+        try:
+            result = change_bluetooth(host,home,key,'enable' if desired else 'disable',elevated=interactive)
+        except (OSError,ValueError,subprocess.TimeoutExpired):
+            if acquire and not row.get('usesAdapter'):
+                radio('release')
+            raise
+        if not desired and row.get('usesAdapter'):
+            radio('release')
+        with edit_wake_monitor(home) as state:
+            state.setdefault('wakeDesired',{})[key] = desired
+        return result
     with edit_wake_monitor(home) as state:
         state.setdefault('wakeDesired',{})[key] = desired
     direction = 'enable' if desired else 'disable'
     if not row['present']:
         raise ValueError('The controller is disconnected. Its desired wake setting is saved.')
-    if key.startswith('bt-'):
-        return change_bluetooth(host,home,key,direction,elevated=interactive)
     active_hardware = row.get('hardwareId')
     owned_rules = {hardware for hardware,record in usb_records(host).items()
                    if hardware in previous_hardware and record['owner'] == os.getuid() and record.get('uses_rule')}
@@ -2351,7 +2659,7 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
         return f'USB wake is {configured_status(desired).lower()} on the current connection.'
     if desired:
         raise ValueError(row['diagnostic']+' The desired wake setting is saved.')
-    return 'Wake is disabled for this controller in BCM.'
+    return 'Wake is disabled for this controller in Bazzite Companion.'
 
 
 def reconcile_usb_wake(host, home, log, attempted, *, apply_usb=None):
@@ -2388,6 +2696,9 @@ def change_usb(host, uid, key, action, *, controller=None, confirmed=False):
         return 'Previous USB wake setting is already restored.'
     with locked_directory(host.usb_state, system=True):
         try:
+            if action == 'restore' and key.startswith('adapter-') and any(
+                    row.get('adapter') == key for row in scan_records(host).values()):
+                raise ValueError('Disable wake for the controllers using this adapter first.')
             return change_usb_locked(host, uid, key, action,controller=controller,confirmed=confirmed)
         finally:
             # Empty after a completed restore. Other callers recheck the inode.
@@ -2552,7 +2863,8 @@ def load_rule(path):
 
 
 def cleanup_pending(host, home, uid):
-    return bool(bt_records(home) or any(row['owner'] == uid for row in usb_records(host).values()))
+    return bool(bt_records(home) or any(row['owner'] == uid for row in
+                                        (*scan_records(host).values(),*usb_records(host).values())))
 
 
 def privileged_usb_command(key, action, *, controller=None, confirmed=False):
@@ -2578,6 +2890,15 @@ def cleanup(home, *, host=None, continue_on_error=False):
             if not continue_on_error:
                 raise
             errors.append(str(error))
+    for record in scan_records(host).values():
+        if record['owner'] == os.getuid():
+            for member in record['members']:
+                try:
+                    subprocess.run(privileged_radio_command(member,'release'),check=True)
+                except (OSError,subprocess.SubprocessError) as error:
+                    if not continue_on_error:
+                        raise
+                    errors.append(str(error))
     owned = [key for key, value in usb_records(host).items() if value['owner'] == os.getuid()]
     for key in owned:
         try:
@@ -2593,32 +2914,60 @@ def cleanup(home, *, host=None, continue_on_error=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--prepare-sleep',action='store_true')
+    mode.add_argument('--radio',nargs=2)
+    mode.add_argument('--desktop-scan',nargs=2)
     mode.add_argument('--usb', nargs=2, metavar=('DEVICE', 'ACTION'))
     mode.add_argument('--desktop-usb', nargs=2, metavar=('DEVICE', 'ACTION'))
     mode.add_argument('--desktop-hub', nargs=2, metavar=('CONTROLLER', 'ACTION'))
     mode.add_argument('--desktop-device', nargs=2, metavar=('CONTROLLER', 'ACTION'))
     mode.add_argument('--bluetooth', nargs=2, metavar=('DEVICE', 'ACTION'))
     parser.add_argument('--controller')
+    parser.add_argument('--authorized',nargs='+',default=[])
     parser.add_argument('--confirm-shared',action='store_true')
     opts = parser.parse_args()
-    key, action = opts.usb or opts.desktop_usb or opts.desktop_hub or opts.desktop_device or opts.bluetooth
+    if opts.prepare_sleep:
+        if os.geteuid() != 0:
+            parser.error('This operation requires system privileges.')
+        prepare_sleep(Host())
+        return 0
+    key, action = opts.radio or opts.desktop_scan or opts.usb or opts.desktop_usb or opts.desktop_hub or opts.desktop_device or opts.bluetooth
     valid_target = key.startswith(('bt-','usb-')) if opts.desktop_device else (
         key.startswith('bt-') if opts.bluetooth else key.startswith(('usb-', 'adapter-', 'hub-')))
     actions = ('enable','disable','restore','retry','remove') if opts.desktop_device else ('enable','disable','restore')
+    if opts.radio or opts.desktop_scan:
+        if key.startswith('adapter-'):
+            valid_target = True
+            actions = ('default','setup') if not re.fullmatch('[0-9]{1,5}',action) else (action,)
+        else:
+            valid_target = opts.radio and key.startswith('bt-')
+            actions = ('acquire','release')
     if not KEY.fullmatch(key) or not valid_target or action not in actions:
         parser.error('Invalid controller wake operation')
     if opts.controller and (not opts.usb or not key.startswith('hub-') or
                             not KEY.fullmatch(opts.controller) or not opts.controller.startswith('usb-')):
         parser.error('Invalid controller link for USB hub wake')
     try:
-        if opts.usb:
+        if opts.usb or opts.radio:
             uid = os.environ.get('SUDO_UID', '')
             if os.geteuid() != 0 or not uid.isdecimal() or int(uid) == 0:
-                raise ValueError('USB wake changes require authorization from the desktop user through sudo.')
+                raise ValueError('Controller wake changes require authorization from the desktop user through sudo.')
+            if opts.radio:
+                change_radio(Host(),int(uid),key,action,authorized=opts.authorized)
+                return 0
             message = change_usb(Host(),int(uid),key,action,controller=opts.controller,confirmed=opts.confirm_shared)
         elif os.geteuid() != 0:
             from release_manager import installation_lock
             with installation_lock():
+                if opts.desktop_scan:
+                    cmd = privileged_radio_command(key,action)
+                    if action == 'setup':
+                        adapters = inventory(Host(),Path.home())['adapters']
+                        ids = next((a.get('setupControllers') for a in adapters if a['id']==key),None)
+                        if not ids:
+                            raise ValueError('Refresh devices and choose an enabled Bluetooth adapter.')
+                        cmd.extend(['--authorized',*ids])
+                    return subprocess.run(cmd).returncode
                 if opts.desktop_usb:
                     return subprocess.run(privileged_usb_command(key, action)).returncode
                 host, home = Host(), Path.home()

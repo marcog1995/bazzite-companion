@@ -26,7 +26,7 @@ def _xdg_root(variable, default, home):
     return path if path.is_absolute() and path.is_relative_to(home) else default
 
 
-VERSION = '1.1.0'
+VERSION = '1.2.2'
 CHANNEL = 'stable'
 VERSION_LABEL = VERSION.removesuffix('.0') if VERSION.count('.') == 2 else VERSION
 APP_ID = bcm_paths.APP_ID
@@ -213,7 +213,7 @@ def inspect_pyz(pyz):
             if version_tuple(version) < (1,0,4):
                 assets = assets - {'file-transfer.js'}
             elif 'file_transfer.py' not in names:
-                raise ValueError('Missing BCM File Transfer backend')
+                raise ValueError('Missing Bazzite Companion File Transfer backend')
             if version_tuple(version) < (1,0,7):
                 assets = assets - {'remote-input.js'}
             if version_tuple(version) >= (1,0,5):
@@ -223,23 +223,26 @@ def inspect_pyz(pyz):
                 if manual.get('version') != version or not manual.get('guides'):
                     raise ValueError('The integrated guides do not match the Manager release')
             if version_tuple(version) >= (1,0,6) and 'components.py' not in names:
-                raise ValueError('Missing BCM component registry')
+                raise ValueError('Missing Bazzite Companion component registry')
             if version_tuple(version) < (1,0,10):
                 assets.discard('remote-worker.js')
             elif z.read('BCM-Remote/remote-worker.js') != z.read('BCM-Remote/sw.js'):
-                raise ValueError('BCM Remote service worker entry points do not match')
+                raise ValueError('Remote service worker entry points do not match')
             remote = {'BCM-Remote/'+name for name in (*assets,'LICENSE')}
             if not remote.issubset(names):
-                raise ValueError('Missing BCM Remote component files')
+                raise ValueError('Missing Remote component files')
             worker = z.read('BCM-Remote/sw.js').decode('utf-8')
             if f"const VERSION = '{version}-" not in worker:
-                raise ValueError('BCM Remote version does not match the Manager release')
+                raise ValueError('Remote version does not match the Manager release')
             for asset in assets - {'sw.js','remote-worker.js'}:
                 checksum = base64.b64encode(hashlib.sha256(z.read('BCM-Remote/'+asset)).digest()).decode('ascii')
                 if json.dumps(asset)+':'+json.dumps('sha256-'+checksum) not in worker:
-                    raise ValueError('BCM Remote asset integrity mismatch: '+asset)
-            if (plugin.get('version')!=version or plugin.get('name')!=bcm_paths.DECKY_PACKAGE
-                    or identity.get('name')!=bcm_paths.NAME):
+                    raise ValueError('Remote asset integrity mismatch: '+asset)
+            branded = version_tuple(version) >= (1,2,0)
+            package = bcm_paths.DECKY_PACKAGE if branded else bcm_paths.LEGACY_DECKY_PACKAGE
+            title = bcm_paths.PROJECT_NAME if branded else bcm_paths.NAME
+            if (plugin.get('version')!=version or plugin.get('name')!=package
+                    or identity.get('name')!=title):
                 raise ValueError('Manager and Decky release identifiers do not match')
             source=z.read('release_manager.py').decode('utf-8')
             if not re.search(r"^VERSION\s*=\s*['\"]"+re.escape(version)+r"['\"]",source,re.M):
@@ -253,7 +256,7 @@ def inspect_pyz(pyz):
                 digest=hashlib.file_digest(stream,'sha256').hexdigest()
             return {'version':version,'channel':channel,'app_id':APP_ID,'sha256':digest}
     except (zipfile.BadZipFile,UnicodeError,KeyError,TypeError,RuntimeError) as e:
-        raise ValueError('Not a compatible Bazzite Companion Manager payload') from e
+        raise ValueError('Not a compatible Manager payload') from e
 
 
 def inspect_archive(path):
@@ -264,19 +267,11 @@ def inspect_archive(path):
     try:
         with zipfile.ZipFile(path) as z:
             names=check_entries(z)
-            found=[s for s in names if s.lower().endswith('.pyz')]
-            if len(found)!=1:
+            found = [name for name in names if name.lower().endswith('.pyz')]
+            if len(found) != 1 or '/' in found[0]:
                 raise ValueError('The ZIP must contain exactly one Manager .pyz at the top level')
-            member=found[0]
-            parts=PurePosixPath(member).parts
-            if len(parts)==2:
-                root_prefix=parts[0]+'/'
-                if not all(n==parts[0] or n.startswith(root_prefix) for n in names):
-                    raise ValueError('The ZIP must contain exactly one Manager .pyz at the top level')
-            elif len(parts)!=1:
-                raise ValueError('The ZIP must contain exactly one Manager .pyz at the top level')
-            filename=parts[-1]
-            if not re.fullmatch(r'Bazzite-Companion-Manager-\d+\.\d+\.\d+\.pyz',filename,re.I):
+            member = found[0]
+            if not re.fullmatch(r'Bazzite-Companion(?:-Manager)?-\d+\.\d+\.\d+\.pyz',member,re.I):
                 raise ValueError('Unexpected Manager executable name in release ZIP')
             if z.getinfo(member).file_size>MAX_ARCHIVE_BYTES:
                 raise ValueError('Embedded application exceeds the size limit')
@@ -284,7 +279,8 @@ def inspect_archive(path):
                 app=Path(temp)/'release.pyz'
                 with z.open(member) as inp, app.open('wb') as out:shutil.copyfileobj(inp,out,128*1024)
                 meta=inspect_pyz(app)
-            if filename.lower()!=f'bazzite-companion-manager-{meta["version"]}.pyz'.lower():
+            slug = 'bazzite-companion' if version_tuple(meta['version']) >= (1,2,0) else bcm_paths.SLUG
+            if member.lower()!=f'{slug}-{meta["version"]}.pyz':
                 raise ValueError('The package filename and embedded release version differ')
             return {**meta,'member':member,'size':path.stat().st_size}
     except (zipfile.BadZipFile,KeyError,OSError,RuntimeError) as e:
@@ -314,7 +310,7 @@ def extract_payload(pyz,folder):
 def check_update_version(candidate):
     """Compare production versions only within the stable distribution channel."""
     if candidate.get('app_id') != APP_ID or candidate.get('channel') != CHANNEL:
-        raise ValueError('Choose a Bazzite Companion Manager release from the stable branch')
+        raise ValueError('Choose a Manager release from the stable branch')
     incoming = version_tuple(candidate['version'])
     installed = []
     if APP_FILE.exists():
@@ -331,7 +327,7 @@ def check_update_version(candidate):
         installed.append(recorded)
     newest = max([VERSION,*installed], key=version_tuple)
     if incoming < version_tuple(newest):
-        raise ValueError(f'Choose BCM {newest} or later to update this installation')
+        raise ValueError(f'Choose Bazzite Companion {newest} or later to update this installation')
     return max(installed,key=version_tuple) if installed else VERSION
 
 
@@ -388,7 +384,7 @@ def launcher_state():
         content=DESKTOP_FILE.read_text(encoding='utf-8',errors='replace')
         valid=('X-Bazzite-Companion-Manager=true' in content and
                'Exec=python3 "'+desktop_executable()+'"' in content.splitlines() and
-               'Name=Bazzite Companion Manager' in content)
+               any(name in content.splitlines() for name in ('Name=Manager', 'Name=Bazzite Companion Manager')))
     version=installed_version()
     icon_info=installed_icon_identity()
     icon_name,icon_path = icon_info if icon_info else ('',LEGACY_ICON_FILE)
@@ -498,7 +494,7 @@ def _owned_executable(value, home):
         app = bcm_paths.app_dir(root)
         data = bcm_paths.data_dir(root)
         if path.parent == app and re.fullmatch(
-                r'Bazzite-Companion-Manager(?:-\d+\.\d+\.\d+)?\.pyz',path.name,re.I):
+                r'Bazzite-Companion(?:-Manager)?(?:-\d+\.\d+\.\d+)?\.pyz',path.name,re.I):
             return True
         if path.is_relative_to(bcm_paths.streaming_dir(data)) and path.name == 'sunshine':
             return True
@@ -586,7 +582,7 @@ def _remove_obsolete_versioned_bundles():
     for old in APP_DIR.iterdir():
         if old==APP_FILE or old.is_symlink() or not old.is_file():
             continue
-        if not re.fullmatch(r'Bazzite-Companion-Manager-\d+\.\d+\.\d+\.pyz', old.name, re.I):
+        if not re.fullmatch(r'Bazzite-Companion(?:-Manager)?-\d+\.\d+\.\d+\.pyz', old.name, re.I):
             continue
         try:
             if inspect_pyz(old)['app_id']!=APP_ID:
@@ -621,7 +617,7 @@ def install_launcher(pyz):
     # Escape field-code and shell-sensitive characters in desktop-entry arguments.
     executable=desktop_executable()
     desktop=(
-        '[Desktop Entry]\nType=Application\nName=Bazzite Companion Manager\n'
+        '[Desktop Entry]\nType=Application\nName=Manager\n'
         'Comment=Manage, automate and remotely control your Bazzite PC\n'
         f'Exec=python3 "{executable}"\nIcon={icon_name}\n'
         'Terminal=false\nCategories=Utility;\n'

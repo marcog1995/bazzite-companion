@@ -256,7 +256,7 @@ def install(steps, preferred):
     if 'bcm-remote' in parts:
         import remote_streaming
         if any(remote_streaming.active(unit) for unit in (remote_streaming.BRIDGE_UNIT,bcm_paths.LEGACY_STREAM_UNIT)):
-            raise ValueError('Stop Remote Streaming before repairing or updating BCM Remote.')
+            raise ValueError('Stop Remote Streaming before repairing or updating Remote.')
 
     import host_dependencies
     with component_transaction(parts, changes_firewall=True, extra_paths=(host_dependencies.ledger_path(HOME),)) as attempted:

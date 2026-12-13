@@ -62,12 +62,12 @@ def installed_components():
     if controller:selection.add('controller-runtime')
     if release.managed_ssh_installed():selection.add('ssh')
     else:selection.discard('ssh')
-    decky=HOME/'homebrew/plugins/BazziteCompanionManager'
+    decky=HOME/'homebrew/plugins'/bcm_paths.DECKY_FOLDER
     identity=decky/'plugin.json'
     try:
         if (not decky.is_symlink() and not identity.is_symlink() and
             (metadata:=json.loads(identity.read_text(encoding='utf-8'))) and
-            isinstance(metadata,dict) and metadata.get('name')==bcm_paths.NAME):
+            isinstance(metadata,dict) and metadata.get('name') in bcm_paths.DECKY_NAMES):
             selection.add('decky')
             selection.add('controller-runtime')
     except (OSError,ValueError,TypeError):pass
@@ -76,15 +76,11 @@ def installed_components():
 
 def inspect_package(path):
     """Accept either a complete release ZIP or a verified Manager PYZ."""
-    path=Path(path)
-    try:
-        return {**release.inspect_archive(path),'kind':'zip'}
-    except ValueError as zip_err:
-        try:
-            meta=release.inspect_pyz(path)
-            return {**meta,'kind':'pyz','member':path.name,'size':path.stat().st_size}
-        except (ValueError,OSError):
-            raise zip_err
+    path = Path(path)
+    if path.suffix.casefold() == '.pyz':
+        meta = release.inspect_pyz(path)
+        return {**meta, 'kind': 'pyz', 'member': path.name, 'size': path.stat().st_size}
+    return {**release.inspect_archive(path), 'kind': 'zip'}
 
 
 def preview(path,mode):
@@ -94,7 +90,7 @@ def preview(path,mode):
     parts=installed_components()
     return {'version':info['version'],'currentVersion':current,'scope':'manager',
             'fullUpdate':True,'components':parts,'kind':info.get('kind','zip'),'sha256':info['sha256'],
-            'description':'Complete Manager update: update the permanent KDE app, BCM Remote and the installed components.'}
+            'description':'Complete Manager update: update the permanent KDE app, Remote and the installed components.'}
 
 
 def apply(package,mode):
@@ -113,7 +109,7 @@ def apply_locked(package,mode):
             raise ValueError('Could not check the Remote Streaming service. Retry the Manager update.') from exc
         if active.returncode == 0:
             raise ValueError('Remote Streaming is active. Stop streaming before updating the Manager.')
-    print('Bazzite Companion Manager update',flush=True)
+    print('Manager update',flush=True)
     print('Current version:',plan['currentVersion'],'New version:',plan['version'])
     print('Mode:',plan['description'])
     print('Previously installed modules:',', '.join(plan['components']) or '(none)')

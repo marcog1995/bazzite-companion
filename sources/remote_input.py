@@ -1,4 +1,4 @@
-"""Validated input events and a bounded ydotool session for BCM Remote Input."""
+"""Validated input events and a bounded ydotool session for Remote Input."""
 from __future__ import annotations
 
 import fcntl

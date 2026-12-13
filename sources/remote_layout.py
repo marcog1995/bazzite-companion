@@ -1,4 +1,4 @@
-"""Temporary KScreen layouts for a single BCM Remote streaming lease."""
+"""Temporary KScreen layouts for a single Remote streaming lease."""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -404,7 +404,7 @@ def valid_snapshot(snapshot):
 def display_log(session, message, data):
     if isinstance(data,dict):
         data = {name:{field:row[field] for field in FIELDS if field in row} for name,row in data.items()}
-    print(f'BCM streaming display {session} {message} {json.dumps(data,sort_keys=True)}',flush=True)
+    print(f'Bazzite Companion streaming display {session} {message} {json.dumps(data,sort_keys=True)}',flush=True)
 
 
 class Layout:
@@ -553,7 +553,7 @@ class Layout:
             return False
         path.unlink()
         sync_journal_directory(path)
-        print('BCM display recovery: '+message,flush=True)
+        print('Bazzite Companion display recovery: '+message,flush=True)
         return True
 
     def keep_current(self, capture_idle):

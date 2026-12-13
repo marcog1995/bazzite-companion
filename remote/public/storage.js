@@ -14,7 +14,7 @@ function connect() {
         db.createObjectStore('settings');
       }
     };
-    request.onblocked = () => fail(Error('Close other BCM Remote windows to finish updating local storage.'));
+    request.onblocked = () => fail(Error('Close other Remote windows to finish updating local storage.'));
     request.onerror = () => fail(request.error);
     request.onsuccess = () => {
       clearTimeout(timeout);

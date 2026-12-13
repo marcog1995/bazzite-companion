@@ -1,4 +1,4 @@
-"""Shared BCM Remote application and independent connection listeners."""
+"""Shared Remote application and independent connection listeners."""
 from __future__ import annotations
 
 from collections import deque
@@ -145,7 +145,7 @@ class RemoteServer(ThreadingHTTPServer):
         kind = access.mode(config)
         if kind not in ('http','https','tailscale') or urlsplit(config['endpoint']).scheme != (
                 'http' if kind == 'http' else 'https'):
-            raise ValueError('The BCM Remote connection mode and address do not match.')
+            raise ValueError('The Remote connection mode and address do not match.')
         self.tls = access.tls_context(config) if kind == 'https' else None
         self.finished = threading.Event()
         self.application = None
@@ -292,7 +292,7 @@ def run_action(data, scopes):
 
 
 class RemoteHandler(BaseHTTPRequestHandler):
-    server_version = 'BCM-Remote'
+    server_version = 'BazziteCompanionRemote'
     timeout = 8
 
     def log_message(self, fmt, *args):
@@ -654,14 +654,14 @@ class RemoteHandler(BaseHTTPRequestHandler):
         # A previous viewer cannot use the new cookie path. Fail before
         # starting capture and let the existing release check reload the PWA.
         if self.path.startswith(PREFIX+'desktop-'):
-            return self.send(409, {'error':'Update BCM Remote before starting a stream.'})
+            return self.send(409, {'error':'Update Remote before starting a stream.'})
         if not self.path.startswith(PREFIX) or route not in ROUTES[self.command]:
             return self.send(404, {'error': 'Unknown API route', 'protocol': 1})
         try:
             # Honor Disable immediately, including while the process is restarting.
             config = self.server.config
             if not access.active_config(config):
-                return self.send(503, {'error': 'BCM Remote is disabled or restarting'})
+                return self.send(503, {'error': 'Remote is disabled or restarting'})
             if route == 'pair':
                 if not self.server.rate('pair', 8, 60):
                     return self.send(429, {'error': 'Wait before pairing again'})
@@ -822,7 +822,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             queue.remove(key, device=device)
             return self.send(200, {'state':'declined'})
         if self.headers.get('Origin') != self.request_origin() or not self.media_peer():
-            raise transfers.TransferError('Open BCM Remote directly from the paired PC to download files.')
+            raise transfers.TransferError('Open Remote directly from the paired PC to download files.')
         with queue.download(key, device):
             pass
         preview = payload.get('purpose') == 'preview'
@@ -1097,9 +1097,9 @@ def start(config, application=None):
                 try:
                     if remote_acme.renew(config):
                         server.tls = access.tls_context(config)
-                        print('BCM Remote Local HTTPS certificate renewed.',flush=True)
+                        print('Remote Local HTTPS certificate renewed.',flush=True)
                 except (OSError,ValueError):
-                    print('BCM Remote could not renew its Local HTTPS certificate. Check the DNS provider in the Manager.',flush=True)
+                    print('Remote could not renew its Local HTTPS certificate. Check the DNS provider in the Manager.',flush=True)
                 if server.finished.wait(24*60*60):
                     return
         threading.Thread(target=renew_certificate,daemon=True).start()
@@ -1187,14 +1187,14 @@ class Listeners:
                 message = str(error) if isinstance(error,OSError) else 'Invalid connection or certificate settings.'
                 self.errors[kind] = message
                 if previous.get(kind) != message:
-                    print(f'BCM Remote {kind}: {message}',flush=True)
+                    print(f'Remote {kind}: {message}',flush=True)
 
     def refresh_network(self, entries):
         def refresh_https(config):
             try:
                 refresh_address(config)
             except (OSError,ValueError):
-                print('BCM Remote could not update the LAN DNS address. Check the provider and network settings.',flush=True)
+                print('Remote could not update the LAN DNS address. Check the provider and network settings.',flush=True)
         https = entries.get('https',{})
         if https.get('enabled') and https.get('manageDns') and time.monotonic() >= self.dns_refresh_due:
             self.dns_refresh_due = time.monotonic()+120
@@ -1227,7 +1227,7 @@ class Listeners:
 
 def main():
     if os.geteuid() == 0:
-        raise SystemExit('Run BCM Remote as the desktop user.')
+        raise SystemExit('Run Remote as the desktop user.')
     stopping = threading.Event()
     signal.signal(signal.SIGTERM,lambda *_:stopping.set())
     with bcm.controller_config_lock():

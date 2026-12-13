@@ -21,33 +21,33 @@ def state_path(home=None):
 def read(home=None):
     path = state_path(home)
     if path.is_symlink() or path.parent.is_symlink() or (path.exists() and not path.is_file()):
-        raise ValueError('Unsafe BCM component state file.')
+        raise ValueError('Unsafe Bazzite Companion component state file.')
     if not path.exists():
         return {'disabled': []}
     if path.stat().st_mode & 0o077:
-        raise ValueError('BCM component state must be private.')
+        raise ValueError('Bazzite Companion component state must be private.')
     data = json.loads(path.read_text(encoding='utf-8'))
     disabled = data.get('disabled') if isinstance(data, dict) else None
     if isinstance(disabled, list):
         disabled = [component_id(key) for key in disabled]
     if not isinstance(disabled, list) or any(not isinstance(key, str) or key not in FEATURES for key in disabled):
-        raise ValueError('Invalid BCM component state.')
+        raise ValueError('Invalid Bazzite Companion component state.')
     return {'disabled': sorted(set(disabled))}
 
 
 def enabled(key, home=None):
     if key not in FEATURES:
-        raise ValueError('Unknown BCM feature.')
+        raise ValueError('Unknown Bazzite Companion feature.')
     return key not in set(read(home)['disabled'])
 
 
 def set_enabled(key, value, home=None):
     if key not in FEATURES or type(value) is not bool:
-        raise ValueError('Choose a valid BCM feature and activation state.')
+        raise ValueError('Choose a valid Bazzite Companion feature and activation state.')
     path = state_path(home)
     lock_path = path.with_name('.component-state.lock')
     if path.parent.is_symlink():
-        raise ValueError('Unsafe BCM component state directory.')
+        raise ValueError('Unsafe Bazzite Companion component state directory.')
     path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     with _LOCK, os.fdopen(os.open(lock_path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'r+b') as lock:
         fcntl.flock(lock.fileno(),fcntl.LOCK_EX)
@@ -73,9 +73,9 @@ if __name__ == '__main__':
 
     try:
         if len(sys.argv) != 2 or sys.argv[1] not in FEATURES:
-            raise ValueError('Unknown BCM feature.')
+            raise ValueError('Unknown Bazzite Companion feature.')
         if not enabled(sys.argv[1]) or (os.environ.get('SSH_CONNECTION') and not enabled('ssh-commands')):
-            raise ValueError('This BCM operation is disabled in Manager Settings.')
+            raise ValueError('This Bazzite Companion operation is disabled in Manager Settings.')
     except (OSError,ValueError) as error:
         print(error,file=sys.stderr)
         raise SystemExit(1) from None

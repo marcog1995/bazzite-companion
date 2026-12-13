@@ -65,7 +65,7 @@ class BackendPackagingTests(unittest.TestCase):
               patch.object(Path,'is_socket',return_value=False),
               patch.object(subprocess,'run',return_value=subprocess.CompletedProcess([],1)),
               patch.dict(setup.__globals__,{'sudo':lambda *args,**kwargs:self.fail('Unexpected privilege use')})):
-            with self.assertRaisesRegex(ValueError,'unverified BCM input service'):
+            with self.assertRaisesRegex(ValueError,'unverified Bazzite Companion input service'):
                 setup()
 
     def test_keyboard_service_reads_only_bounded_regular_user_configuration(self):
@@ -104,6 +104,58 @@ class BackendPackagingTests(unittest.TestCase):
             self.assertNotIn('documentation/private.env', package.namelist())
             self.assertNotIn('profiles/device.json', package.namelist())
             self.assertIn('profiles/controller-defaults.json', package.namelist())
+            executables = [name for name in package.namelist() if name.lower().endswith('.pyz')]
+            self.assertEqual(executables, [f'Bazzite-Companion-{current_version()}.pyz'])
+
+    def test_updater_requires_one_manager_pyz_at_zip_root(self):
+        from update_install import inspect_package
+
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        version = current_version()
+        pyz = build_pyz(version, directory)
+        payload = pyz.read_bytes()
+        archive = directory / 'release.zip'
+        member = f'Bazzite-Companion-{version}.pyz'
+        with ZipFile(archive, 'w') as package:
+            package.writestr(member, payload)
+            package.writestr('documentation/guide.md', 'Guide')
+        self.assertEqual(inspect_package(archive)['member'], member)
+        self.assertEqual(inspect_package(pyz)['kind'], 'pyz')
+
+        # Exercise the picker upload path, including legacy ZIP requests.
+        import io
+        import threading
+        from types import SimpleNamespace
+        from urllib.parse import urlparse
+        from unittest.mock import Mock
+        release_manager.extract_payload(pyz, directory / 'payload')
+        handler_class = runpy.run_path(str(directory / 'payload/manager.py'))['Handler']
+        with ZipFile(directory / 'unrelated.zip', 'w'):
+            pass
+        server = SimpleNamespace(update_dir=directory, update_lock=threading.Lock(), pending_update=None)
+        for query, source in [('', archive), ('&kind=pyz', pyz)]:
+            handler = SimpleNamespace(server=server, _json=Mock(), rfile=io.BytesIO(source.read_bytes()),
+                                      headers={'Content-Type':'application/zip','Content-Length':source.stat().st_size})
+            with patch('update_install.release.check_update_version', return_value=version), \
+                 patch('update_install.installed_components', return_value=[]):
+                handler_class._upload_release(handler, urlparse('/api/update/upload?scope=manager'+query))
+            status, result = handler._json.call_args.args
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result['kind'], source.suffix[1:])
+            self.assertEqual(Path(server.pending_update['path']).read_bytes(), source.read_bytes())
+
+        for entries in ([], [f'wrapper/{member}'], [member, 'extras/other.PYZ']):
+            with self.subTest(entries=entries):
+                with ZipFile(archive, 'w') as package:
+                    for entry in entries:
+                        package.writestr(entry, payload)
+                with self.assertRaisesRegex(ValueError, 'exactly one Manager .pyz at the top level'):
+                    inspect_package(archive)
+
+        with ZipFile(pyz, 'w'):
+            pass
+        with self.assertRaisesRegex(ValueError, 'Not a compatible Manager payload'):
+            inspect_package(pyz)
 
     def test_experimental_cleanup_keeps_stable_newer_and_unverified_files(self):
         projects = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -127,7 +179,7 @@ class BackendPackagingTests(unittest.TestCase):
     def test_bundled_remote_assets_are_required_and_checked(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         archive = build_pyz(current_version(), directory)
-        for asset, error in (('index.html','Missing BCM Remote'), ('app-update.js','Missing BCM Remote'),
+        for asset, error in (('index.html','Missing Remote'), ('app-update.js','Missing Remote'),
                              ('app.js','integrity mismatch'),
                              ('scanner.js','integrity mismatch'), ('vendor/jsQR-1.4.0.js','integrity mismatch')):
             with self.subTest(asset=asset), ZipFile(archive) as source:
@@ -155,6 +207,10 @@ class BackendPackagingTests(unittest.TestCase):
                 data = source.read(entry)
                 if entry in metadata:
                     data = data.replace(current_version().encode(), b'1.0.1')
+                if entry.endswith('/package.json'):
+                    data = data.replace(b'bazzite-companion-decky', b'bazzite-companion-manager-decky')
+                if entry.endswith('/plugin.json'):
+                    data = data.replace(b'"Bazzite Companion"', b'"Bazzite Companion Manager"')
                 if entry.startswith('BCM-Remote/'):
                     data = site[entry.removeprefix('BCM-Remote/')]
                 package.writestr(entry,data)

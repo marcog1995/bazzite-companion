@@ -401,19 +401,43 @@ def kms_permission(binary):
         return False
 
 
+def private_native_profile(current, kind, scope, units):
+    """Reuse the system binary independently of RPM ownership."""
+    if kind != 'native' or scope != str(NATIVE) or not NATIVE.is_file():
+        return False
+    if current.get('managed') or current.get('nativeCapture'):
+        return True
+    if units or current.get('appId') or current.get('sunshinePort', SUNSHINE_PORT) != SUNSHINE_PORT:
+        return False
+    # An empty default profile can be left by first launch. Leave configured
+    # hosts, custom state paths and other Moonlight clients with their owner.
+    directory = sunshine_paths({'kind': 'native'})
+    conf = directory/'sunshine.conf'
+    state = directory/'sunshine_state.json'
+    try:
+        if directory.is_symlink() or conf.is_symlink() or state.is_symlink():
+            return False
+        if conf.exists() and conf.read_bytes().strip():
+            return False
+        return not state.exists() or json.loads(state.read_text()) == {}
+    except (OSError, ValueError):
+        return False
+
+
 def install():
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     if ROOT.is_symlink() or ROOT.stat().st_mode & 0o077:
         raise ValueError('The Remote Streaming configuration directory must be private.')
     current = settings()
-    kind, scope, _ = preflight()
+    kind, scope, units = preflight()
     download_bridge()
     if needs_native_package(kind):
         current['nativeCapture'] = True
     # Keep one private profile, certificate and bridge pairing when the
     # native package becomes available in the active deployment.
-    managed_native = (kind == 'native' and current.get('nativeCapture')
-                      and scope == str(NATIVE) and NATIVE.is_file())
+    managed_native = private_native_profile(current, kind, scope, units)
+    if managed_native:
+        current['nativeCapture'] = True
     managed = kind is None or bool(managed_native)
     if kind is None:
         print('Installing the verified Sunshine AppImage for the current desktop user.', flush=True)
@@ -432,23 +456,46 @@ def install():
     return current
 
 
-def prepare_managed(config):
+def prepare_managed(config, *, renew=False):
     path = sunshine_config()
+    apps = path.with_name('apps.json')
+    state = path.with_name('sunshine_state.json')
+    if any(item.is_symlink() for item in (path.parent.parent, path.parent, path, apps, state)):
+        raise ValueError('Unsafe managed Sunshine profile path.')
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if not path.exists():
-        apps = path.with_name('apps.json')
+    if not apps.exists():
         access.write(apps, {'env': {}, 'apps': [{'name': 'Desktop', 'cmd': ''}]})
+    if not path.exists():
         release._atomic_bytes(path, ('bind_address = 127.0.0.1\nupnp = disabled\nsystem_tray = disabled\n'
-                                     'sunshine_name = BCM Remote Streaming\n'
+                                     'sunshine_name = Bazzite Companion Remote Streaming\n'
                                      'origin_web_ui_allowed = pc\n').encode(), 0o600)
     secret_path = ROOT/'sunshine-console.json'
-    secret = access.read(secret_path, {})
-    if not secret:
+    try:
+        secret = access.read(secret_path, {})
+    except json.JSONDecodeError:
+        secret = {}
+    # A failed first run can leave a state file with only the host identity.
+    # Preserve its client records and let Sunshine update the console fields.
+    initialized = False
+    if state.is_file() and state.stat().st_size:
+        try:
+            profile = json.loads(state.read_bytes())
+        except ValueError:
+            raise ValueError('The private Sunshine state is unreadable. Check the saved profile before pairing.') from None
+        if not isinstance(profile, dict):
+            raise ValueError('Invalid private Sunshine state.')
+        initialized = bool(profile.get('username') and profile.get('password'))
+    if (renew or not initialized or secret.get('username') != 'bcm-streaming'
+            or not isinstance(secret.get('password'), str) or not secret['password']):
         secret = {'username': 'bcm-streaming', 'password': secrets.token_urlsafe(32)}
-        process = subprocess.run([managed_executable(config),path,'--creds',secret['username'],secret['password']],
-                                 cwd=ROOT, env={**os.environ, **dict(v.split('=',1) for v in portable_environment())},
-                                 capture_output=True, timeout=20)
-        if process.returncode:
+        try:
+            process = subprocess.run(
+                [managed_executable(config), path, '--creds', secret['username'], secret['password']],
+                cwd=ROOT, env={**os.environ, **dict(v.split('=',1) for v in portable_environment())},
+                umask=0o077, capture_output=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            raise ValueError('Could not initialize the private Sunshine profile.') from None
+        if process.returncode or not state.is_file() or not state.stat().st_size:
             raise ValueError('Could not create the local Sunshine credentials.')
         access.write(secret_path, secret)
     return secret
@@ -581,7 +628,7 @@ def game_capture_issue(config, *, units=None):
         if units:
             return 'Another Sunshine service is running on the PC.'
         if managed_executable(config) != NATIVE:
-            return 'Activate the staged Sunshine package at the next boot or repair BCM Remote in the Manager.'
+            return 'Activate the staged Sunshine package at the next boot or repair Remote in the Manager.'
     elif config.get('kind') != 'native':
         return 'This Sunshine installation cannot capture Game Mode. Use Desktop Mode.'
     if not units:
@@ -618,6 +665,10 @@ def stream_session_issue(mode, config):
     return ''
 
 
+class ManagedLoginRejected(ValueError):
+    pass
+
+
 def sunshine_api(config, secret, route, data=None):
     certificate = sunshine_paths(config)/'credentials/cacert.pem'
     if not certificate.is_file():
@@ -632,6 +683,8 @@ def sunshine_api(config, secret, route, data=None):
         connection.request('POST' if data is not None else 'GET', '/api/'+route,
                            body=json.dumps(data).encode() if data is not None else None, headers=headers)
         with connection.getresponse() as response:
+            if response.status == 401 and config.get('managed'):
+                raise ManagedLoginRejected('Sunshine rejected the private console login.')
             if response.status != 200:
                 raise ValueError('Sunshine rejected the local request. Check the existing credentials and port.')
             return json.loads(response.read(128_000))
@@ -670,6 +723,10 @@ def configure_services(username, password, port):
     if type(port) is not int or not 1025 <= port <= 65534:
         raise ValueError('Enter the local Sunshine HTTP port.')
     config = settings()
+    if (config.get('kind') == 'native' and not config.get('managed') and not config.get('appId')
+            and private_native_profile(config, *provider())):
+        config.update(managed=True, nativeCapture=True)
+        access.write(SETTINGS, config)
     if config['managed']:
         port = SUNSHINE_PORT
     if config.get('hostId') and config.get('sunshinePort') != port:
@@ -690,7 +747,15 @@ def configure_services(username, password, port):
         secret = prepare_managed(config) if config['managed'] else {'username':username, 'password':password}
         if not secret['username'] or not secret['password']:
             raise ValueError('Enter the existing Sunshine credentials to approve the one-time pairing.')
-        if sunshine_api(config, secret, 'pin')['pairings']:
+        try:
+            pending = sunshine_api(config, secret, 'pin')['pairings']
+        except ManagedLoginRejected:
+            stop_unit(HOST_UNIT)
+            secret = prepare_managed(config, renew=True)
+            start_host(config, session_kind())
+            verify_host(config, seconds=45)
+            pending = sunshine_api(config, secret, 'pin')['pairings']
+        if pending:
             raise ValueError('Finish existing Sunshine pairing requests before continuing.')
         payload = json.dumps({'host_id':host}).encode()
         with bridge(config, 'POST', 'api/pair', body=payload, mime='application/json') as response:
@@ -706,7 +771,7 @@ def configure_services(username, password, port):
             if len(requests) != 1 or requests[0]['address'] != '127.0.0.1':
                 raise ValueError('Sunshine did not report a unique local pairing request.')
             if not sunshine_api(config, secret, 'pin', {'pairing_id':requests[0]['id'], 'pin':pin,
-                                                       'name':'BCM Remote Streaming'})['status']:
+                                                       'name':'Bazzite Companion Remote Streaming'})['status']:
                 raise ValueError('Sunshine did not confirm the pairing.')
             result = json.loads(response.readline(128_000))
             if not isinstance(result, dict) or 'Paired' not in result:
@@ -774,6 +839,9 @@ def status(remote=None, *, diagnostics=False):
                     pass
         codecs, capture = capture_info(config) if present else ({}, '')
         provider_kind = config.get('kind','')
+        if (present and not configured and not config.get('managed') and config.get('kind') == 'native'
+                and private_native_profile(config, 'native', config.get('scope'), [u for u in EXTERNAL_UNITS if active(u)])):
+            config = {**config, 'managed': True, 'nativeCapture': True}
         if config.get('managed'):
             provider_kind = 'native' if managed_executable(config) == NATIVE else 'portable'
         result.update(session=mode, provider=provider_kind, managed=bool(config.get('managed')),
@@ -1113,7 +1181,7 @@ class Sessions:
                 self.recovery_budget_blocked = True
             self.recovery_phase = 'failed'
             if self.recovery_failures == 1:
-                print(f'BCM Remote display recovery is pending. {error}',flush=True)
+                print(f'Remote display recovery is pending. {error}',flush=True)
             return False
 
     def capture_target(self, output, mode):
@@ -1188,7 +1256,7 @@ class Sessions:
                     elif self.layout and mode != 'game':
                         if selection != 'current' and mode == 'wayland' and not config.get('managed'):
                             if selection == 'profile':
-                                raise ValueError('Profile streaming requires Sunshine managed by BCM.')
+                                raise ValueError('Profile streaming requires Sunshine managed by Bazzite Companion.')
                             layout_notice = 'Sunshine uses an existing capture configuration. Keeping the current layout.'
                         else:
                             layout_notice = self.layout.apply(selection,{**options,'_layoutSession':lease_id}) or layout_notice
@@ -1228,7 +1296,7 @@ class Sessions:
             self.current['layoutChanged'] = (current.get('layoutChanged',False) if replacement is not None
                 else selection != 'current' and not layout_notice and remote_layout.journal_path().exists())
             if self.monitor is None:
-                self.monitor = threading.Thread(target=self.watch,daemon=True,name='BCM streaming leases')
+                self.monitor = threading.Thread(target=self.watch,daemon=True,name='Bazzite Companion streaming leases')
                 self.monitor.start()
             self.lease_changed.notify()
         _,fps,bitrate = preset

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bazzite Companion Manager: local-only user interface to the bundled installers.
+"""Manager: local-only user interface to the bundled installers.
 Localhost-only desktop API; explicit installation runs in a visible Konsole window.
 """
 from __future__ import annotations
@@ -159,10 +159,10 @@ SELECTIVE_UNINSTALLER = Path(__file__).resolve().parent/'selective_uninstall.py'
 SERVICE_MAINTENANCE = Path(__file__).resolve().parent/'service_maintenance.py'
 WAKE_HELPER = Path(__file__).resolve().with_name('wake_on_controller.py')
 LAN_WAKE_HELPER = WAKE_HELPER.with_name('wake_on_lan.py')
-DECKY_PATH = HOME/'homebrew/plugins/BazziteCompanionManager'
+DECKY_PATH = HOME/'homebrew/plugins'/bcm_paths.DECKY_FOLDER
 
 def display_manager_installed():
-    # The sudo privileges of this account can come from outside BCM.
+    # The sudo privileges of this account can come from outside Bazzite Companion.
     marker=CONF/'display-manager-installed.json'
     return marker.is_file() and not marker.is_symlink() and has_scripts(BIN,'system')
 
@@ -191,7 +191,7 @@ def connections_backend_ready():
 def require_connections_backend():
     import remote_access as access
     if not access.addon_installed():
-        raise ValueError('Install BCM Remote under Additional Interfaces first.')
+        raise ValueError('Install Remote under Additional Interfaces first.')
     if not connections_backend_ready():
         raise ValueError('Update the installed Manager from Install & updates to manage connections.')
 
@@ -244,7 +244,7 @@ def manage_file_transfer(server, data):
         transfers.remove(data.get('id'))
         return {}
     if not file_transfer_ready():
-        raise ValueError('Install Clipboard & File Transfer and update the installed BCM Remote backend first.')
+        raise ValueError('Install Clipboard & File Transfer and update the installed Remote backend first.')
     if operation == 'open':
         with transfers.receive_directory():
             subprocess.Popen(['xdg-open', str(transfers.folder())], stdout=subprocess.DEVNULL,
@@ -392,17 +392,17 @@ def apply_remote_config(config, *, verify_https=False):
     if config.get('enabled'):
         for other, saved in entries.items():
             if other != kind and saved.get('enabled') and saved.get('endpoint') and access.listener(saved) == access.listener(config):
-                raise ValueError('Two BCM Remote connections cannot listen on the same address and port.')
+                raise ValueError('Two Remote connections cannot listen on the same address and port.')
     access.save_connections({**entries,kind:config})
     try:
         from service_maintenance import remote_paused
         if remote_paused(HOME):
             if config.get('enabled'):
-                raise ValueError('Enable BCM Remote in Manager Settings before changing its connections.')
+                raise ValueError('Enable Remote in Manager Settings before changing its connections.')
         elif _fresh_status(access.UNIT,user=True) != 'active':
             result = script_check(['systemctl','--user','enable','--now',access.UNIT],12)
             if result['code']:
-                raise ValueError('Could not start the shared BCM Remote backend.')
+                raise ValueError('Could not start the shared Remote backend.')
         if verify_https:
             verify_remote_https(config)
     except Exception:
@@ -463,7 +463,7 @@ def configure_tailscale(*, reconfigure=False):
     remote_tailscale.enable_https()
     with release_manager.installation_lock():
         config = apply_tailscale_connection(interactive=True)
-    print('BCM Remote is available at '+config['app'],flush=True)
+    print('Remote is available at '+config['app'],flush=True)
 
 
 def select_remote_connection(operation, interface='', *, interactive=False):
@@ -480,7 +480,7 @@ def select_remote_connection(operation, interface='', *, interactive=False):
                 try:
                     remote_tailscale.remove(old,interactive=interactive)
                 except ValueError as error:
-                    raise ValueError(f'Tailscale access is disabled in BCM Remote. Its Serve route could not be removed: {error}') from None
+                    raise ValueError(f'Tailscale access is disabled in Remote. Its Serve route could not be removed: {error}') from None
             return disabled
         if operation == 'connection-http':
             old = access.connection('http')
@@ -494,7 +494,7 @@ def select_remote_connection(operation, interface='', *, interactive=False):
                 raise ValueError('Configure Local HTTPS first.')
             access.tls_context(saved)
             return apply_remote_config({**saved,'enabled':True},verify_https=True)
-        raise ValueError('Choose a BCM Remote connection.')
+        raise ValueError('Choose a Remote connection.')
 
 
 def verify_remote_https(config):
@@ -510,7 +510,7 @@ def verify_remote_https(config):
             pass
         time.sleep(.25)
     if tail:
-        raise ValueError('Tailscale Serve did not deliver the BCM Remote listener over trusted HTTPS.')
+        raise ValueError('Tailscale Serve did not deliver the Remote listener over trusted HTTPS.')
     raise ValueError('The Local HTTPS listener did not respond with a trusted certificate. Check the address and port.')
 
 
@@ -609,7 +609,7 @@ def decky_plugin_installed():
         return False
     try:
         info=json.loads(path.read_text(encoding='utf-8'))
-        return isinstance(info,dict) and info.get('name')==bcm_paths.NAME
+        return isinstance(info,dict) and info.get('name') in bcm_paths.DECKY_NAMES
     except (ValueError, OSError):
         return False
 
@@ -727,7 +727,7 @@ def _set_component_activation(feature, enabled):
         raise ValueError('Install or restore the missing dependencies before enabling this feature.')
     if feature in ('decky', 'bcm-remote'):
         if feature == 'decky':
-            raise ValueError('Decky Loader is shared with other plugins and cannot be paused by BCM.')
+            raise ValueError('Decky Loader is shared with other plugins and cannot be paused by Bazzite Companion.')
         return service_maintenance.set_enabled(bcm_paths.REMOTE_UNIT, enabled, HOME)
     if feature == 'keyboard-shortcuts':
         prior = component_state.enabled(feature, HOME)
@@ -1015,7 +1015,7 @@ PROFILE_KINDS = ('displays', 'controllers', 'keyboard')
 CONTROLLER_KINDS = ('steam', 'dualsense', 'dualshock4', 'xbox')
 
 # Presentation preference only. Never reorder saved bindings or alter reader
-# configuration; one setting is shared by KDE, BCM Remote, Decky and PDF.
+# configuration; one setting is shared by KDE, Remote, Decky and PDF.
 PREFERRED_CONTROLLER_FILE = CONF/'preferences.json'
 CONTROLLER_LABELS = {'steam':'Steam Controller','dualsense':'DualSense',
                      'dualshock4':'DualShock 4','xbox':'Xbox'}
@@ -2299,7 +2299,7 @@ def install_all(confirmed=False):
             remote_streaming.preflight()
         except (OSError,ValueError,subprocess.SubprocessError) as error:
             components.remove('bcm-remote')
-            skipped.append('BCM Remote could not be installed: '+str(error))
+            skipped.append('Remote could not be installed: '+str(error))
     controller = 'none'
     if not components:
         return {'components':[],'controller':controller,'output':'\n'.join([
@@ -2369,7 +2369,7 @@ def launch_manager_update(http, package, plan):
             + 'trap ' + shlex.quote('rm -rf -- ' + shlex.quote(str(jobdir))) + ' EXIT\n'
             + command + '\n', encoding='utf-8')
         launcher.chmod(0o700)
-        result = terminal(launcher, 'Bazzite Companion Manager — update',
+        result = terminal(launcher, 'Manager — update',
                           on_completion=lambda status: finish_manager_update(http,status))
     except Exception:
         shutil.rmtree(jobdir,ignore_errors=True)
@@ -2385,7 +2385,7 @@ def start_self_update(http,confirmed):
         raise ValueError('Confirm the Manager update')
     source=os.environ.get('BCM_SOURCE_PYZ','')
     if not source or not Path(source).is_file():
-        raise ValueError('Cannot locate the running Manager package (.pyz). Use Choose Manager Update ZIP instead.')
+        raise ValueError('Cannot locate the running Manager package (.pyz). Use Choose Release ZIP / PYZ instead.')
     package=Path(source).resolve()
     plan=update_install.preview(package,'manager')
     with http.update_lock:
@@ -2397,7 +2397,7 @@ def start_release_update(http,token,confirmed):
     with http.update_lock:
         record=http.pending_update
         if not record or token!=record['token'] or time.monotonic()-record['created']>900:
-            raise ValueError('The selected release has expired. Choose the ZIP file again.')
+            raise ValueError('The selected release has expired. Choose the package again.')
         package=Path(record['path'])
         # Verify the staged package immediately before use; do not use paths
         # received from the browser as executable commands.
@@ -2621,9 +2621,17 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
     return {'message':'Wake test ready. Save your work, suspend the PC, and turn on this controller. Refresh Devices after resuming.'}
 
 
-def wake_change(key, action, confirmed=False):
+def wake_change(key, action, confirmed=False, interval=None):
     if not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key):
         raise ValueError('Choose a detected controller or receiver.')
+    if key.startswith('adapter-') and action in ('interval','default','setup'):
+        if action == 'interval':
+            wake_on_controller.scan_ticks(interval)
+        field = 'setupControllers' if action == 'setup' else 'interval'
+        if not any(row['id'] == key and row.get(field) for row in wake_inventory()['adapters']):
+            raise ValueError('Enable wake for a Bluetooth controller first.')
+        return wake_terminal([sys.executable,str(WAKE_HELPER),'--desktop-scan',key,
+                              str(interval) if action == 'interval' else action])
     if action not in ('enable', 'disable', 'restore'):
         raise ValueError('Choose a valid wake operation.')
     adapter = key.startswith('adapter-')
@@ -2729,7 +2737,7 @@ def open_document(key):
     allowed={'iphone':BASE/'BCM-Toolkit/docs/IOS_SSH_GUIDE.txt',
              'android':BASE/'BCM-Toolkit/docs/ANDROID_SSH_GUIDE.txt',
              'controllers':BASE/'BCM-Controller-Shortcuts/docs/CONTROLLER_GUIDE.txt',
-             'remote':BASE/'BCM-Toolkit/docs/BCM_REMOTE_GUIDE.txt',
+             'remote':BASE/'BCM-Toolkit/docs/REMOTE_GUIDE.txt',
              'start':BASE/'QUICK_START.txt'}
     if key not in allowed:raise ValueError('Unknown guide')
     return {'text':allowed[key].read_text(encoding='utf-8')}
@@ -3251,7 +3259,7 @@ def reference_pdf(doc):
             f'{cx+c:.2f} {cy-r:.2f} {cx+r:.2f} {cy-c:.2f} {cx+r:.2f} {cy:.2f} c '+('f' if filled else 'S')))
 
     # Use the exact 32x32 vectors exported to both browser interfaces.
-    # PDF uses the same controller symbols as the KDE and BCM Remote previews.
+    # PDF uses the same controller symbols as the KDE and Remote previews.
     glyph_catalog=controller_glyphs()
 
     def glyph(which,token,x,y):
@@ -3382,7 +3390,7 @@ def reference_pdf(doc):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version='BCM/'+APP_VERSION
+    server_version='BazziteCompanion/'+APP_VERSION
     timeout=30
     def log_message(self, format, *args):
         pass
@@ -3512,24 +3520,28 @@ class Handler(BaseHTTPRequestHandler):
 
     def _upload_release(self,parsed):
         if self.headers.get('Content-Type','').split(';')[0] not in ('application/zip','application/octet-stream'):
-            return self._json(415,{'error':'Choose a release ZIP file'})
+            return self._json(415,{'error':'Choose a ZIP or PYZ package'})
         from urllib.parse import parse_qs
-        scope=parse_qs(parsed.query).get('scope',[''])[0]
+        query=parse_qs(parsed.query)
+        kind=query.get('kind',['zip'])[0]
+        if kind not in ('zip','pyz'):
+            return self._json(400,{'error':'Choose a ZIP or PYZ package'})
+        scope=query.get('scope',[''])[0]
         if scope != 'manager':
             return self._json(400,{'error':'Choose a complete Manager update'})
         try:size=int(self.headers.get('Content-Length','0'))
         except ValueError:size=0
         if not 1<=size<=release_manager.MAX_ARCHIVE_BYTES:
-            return self._json(413,{'error':'Invalid ZIP size; maximum is 24 MiB'})
+            return self._json(413,{'error':'Invalid package size; maximum is 24 MiB'})
         if not self.server.update_lock.acquire(blocking=False):
             return self._json(409,{'error':'Another update upload is in progress'})
-        path=self.server.update_dir/('release-'+secrets.token_hex(12)+'.zip')
+        path=self.server.update_dir/('release-'+secrets.token_hex(12)+'.'+kind)
         try:
             with path.open('xb') as out:
                 remaining=size
                 while remaining:
                     chunk=self.rfile.read(min(131072,remaining))
-                    if not chunk:raise ValueError('Incomplete release ZIP upload')
+                    if not chunk:raise ValueError('Incomplete package upload')
                     out.write(chunk)
                     remaining-=len(chunk)
             path.chmod(0o600)
@@ -3569,7 +3581,7 @@ class Handler(BaseHTTPRequestHandler):
                 import service_maintenance
                 unit,enabled = data.get('unit'),data.get('enabled')
                 if unit not in service_maintenance.TOGGLE_UNITS or type(enabled) is not bool or data.get('confirmed') is not True:
-                    raise ValueError('Confirm the change to a managed BCM service.')
+                    raise ValueError('Confirm the change to a managed Bazzite Companion service.')
                 feature = ('bcm-remote' if unit == bcm_paths.REMOTE_UNIT else
                            'keyboard-shortcuts' if unit in KEYBOARD_UNITS else 'controller-input')
                 out=set_component_activation(feature,enabled)
@@ -3587,7 +3599,7 @@ class Handler(BaseHTTPRequestHandler):
                     if operation == 'disable-tailscale':
                         out=terminal_action([sys.executable,str(Path(__file__).resolve()),
                                              '--remote-connection',operation,'--network-interface',interface],
-                                            'Change BCM Remote connection',track_completion=True)
+                                            'Change Remote connection',track_completion=True)
                     else:
                         select_remote_connection(operation,interface)
                         out=remote_access.public_settings()
@@ -3596,11 +3608,11 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('Confirm signing this PC out of its current Tailscale account.')
                     require_connections_backend()
                     out=terminal_action([sys.executable,str(Path(__file__).resolve()),'--setup-tailscale',*(['--reconfigure-tailscale'] if operation=='reconfigure-tailscale' else [])],
-                                        'Set up BCM Remote on Tailscale',track_completion=True)
+                                        'Set up Remote on Tailscale',track_completion=True)
                 elif operation=='certificate-support':
                     require_connections_backend()
                     out=terminal_action([sys.executable,str(CORE_INSTALLER),'--certificate-support'],
-                                        'Install BCM Remote certificate support',track_completion=True)
+                                        'Install Remote certificate support',track_completion=True)
                 elif operation=='provision':
                     out=start_remote_setup(data)
                 elif operation=='invite':
@@ -3630,7 +3642,7 @@ class Handler(BaseHTTPRequestHandler):
                     out=remote_access.public_settings()
                 elif operation=='file-transfer-permission':
                     if data.get('enabled') is True and not file_transfer_ready():
-                        raise ValueError('Install or update BCM Remote to use File Transfer.')
+                        raise ValueError('Install or update Remote to use File Transfer.')
                     remote_access.set_device_permission(data.get('id'),data.get('enabled'),'file-transfer')
                     import file_transfer
                     file_transfer.Transfers().cleanup()
@@ -3654,7 +3666,7 @@ class Handler(BaseHTTPRequestHandler):
                                 remote_streaming.stop()
                             out=remote_streaming.configure(data.get('username',''),data.get('password',''),
                                                          data.get('port',remote_streaming.SUNSHINE_PORT))
-                else: raise ValueError('Unknown BCM Remote operation')
+                else: raise ValueError('Unknown Remote operation')
             elif path=='/api/lan/wake':out=lan_wake_change(data.get('id'),data.get('action'))
             elif path=='/api/profile/import':out=import_portable_profile(data.get('section'),data.get('document'))
             elif path=='/api/screens/save':out=save_screens(data['doc'], data.get('baseline'))
@@ -3676,7 +3688,7 @@ class Handler(BaseHTTPRequestHandler):
                          else save_controller(data['which'],data['bindings'],data.get('newAction')))
                     save_controller_sync_preference(sync)
             elif path=='/api/controller/preference':out=set_preferred_controller(data.get('which'))
-            elif path=='/api/controller/wake':out=wake_change(data.get('id'),data.get('action'),data.get('confirmed'))
+            elif path=='/api/controller/wake':out=wake_change(data.get('id'),data.get('action'),data.get('confirmed'),data.get('interval'))
             elif path=='/api/controller/wake/dependencies':out=wake_install_dependencies()
             elif path=='/api/controller/wake/session':out=set_wake_switch(data.get('enabled'),data.get('confirmed'))
             elif path=='/api/controller/wake/device':out=wake_device_action(data.get('id'),data.get('action'),data.get('enabled'),data.get('name'),data.get('confirmed'))
@@ -3842,7 +3854,7 @@ def _serve_desktop_window(http):
 
 
 def _run_qt_dedicated_window(http, url):
-    """Open BCM in a native Qt6 (PySide6 / PyQt6) desktop window."""
+    """Open Bazzite Companion in a native Qt6 (PySide6 / PyQt6) desktop window."""
     try:
         from PySide6.QtCore import QTimer, QUrl
         from PySide6.QtGui import QIcon
@@ -3859,7 +3871,7 @@ def _run_qt_dedicated_window(http, url):
     qt_argv = [sys.argv[0]]
     app = QApplication.instance() or QApplication(qt_argv)
     app.setApplicationName('Bazzite Companion Manager')
-    app.setApplicationDisplayName('Bazzite Companion Manager')
+    app.setApplicationDisplayName('Manager')
     if hasattr(app, 'setDesktopFileName'):
         app.setDesktopFileName(release_manager.WINDOW_CLASS)
     icon_file = Path(__file__).resolve().parent / 'assets/bcm-icon.png'
@@ -3867,7 +3879,7 @@ def _run_qt_dedicated_window(http, url):
         app.setWindowIcon(QIcon(str(icon_file)))
 
     win = QMainWindow()
-    win.setWindowTitle(f'Bazzite Companion Manager {APP_VERSION_LABEL}')
+    win.setWindowTitle(f'Manager {APP_VERSION_LABEL}')
     if icon_file.is_file():
         win.setWindowIcon(QIcon(str(icon_file)))
     screen = app.primaryScreen()
@@ -3949,7 +3961,7 @@ def _run_webkit_desktop_window(http, url):
     # GDK uses the program name as the Wayland app ID without a D-Bus ID.
     # Match the existing KDE desktop entry, including already pinned launchers.
     GLib.set_prgname(release_manager.WINDOW_CLASS)
-    GLib.set_application_name('Bazzite Companion Manager')
+    GLib.set_application_name('Manager')
     from gi.repository import Gdk, Gio, Gtk, WebKit
 
     if not Gtk.init_check():
@@ -4022,7 +4034,7 @@ def _run_webkit_desktop_window(http, url):
 
     def activate(application):
         window = Gtk.ApplicationWindow(application=application,
-                                       title=f'Bazzite Companion Manager {APP_VERSION_LABEL}')
+                                       title=f'Manager {APP_VERSION_LABEL}')
         icon = Path(__file__).resolve().parent/'assets/bcm-icon.png'
         if icon.is_file():
             theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
@@ -4172,9 +4184,9 @@ def serve(no_browser=False, port=0, restart_fd=-1, force_browser=False):
     http.update_dir.chmod(0o700)
     url=f'http://127.0.0.1:{http.server_port}/?token={http.secret}'
     if no_browser and restart_fd < 0 and sys.stdout.isatty():
-        print('Bazzite Companion Manager - local interface: '+url,flush=True)
+        print('Manager - local interface: '+url,flush=True)
     else:
-        print(f'Bazzite Companion Manager listening on 127.0.0.1:{http.server_port}',flush=True)
+        print(f'Manager listening on 127.0.0.1:{http.server_port}',flush=True)
     dedicated_window=False
     try:
         if not no_browser and not force_browser:
@@ -4203,7 +4215,7 @@ if __name__=='__main__':
     # Share the extracted Manager with lazy backend imports in a PYZ launch.
     # Importing it a second time from the archive cannot open the bundled toolkit paths.
     sys.modules['manager'] = sys.modules[__name__]
-    ap=argparse.ArgumentParser(description='Portable Bazzite Companion Manager')
+    ap=argparse.ArgumentParser(description='Portable Manager')
     ap.add_argument('--set-preferred-controller',choices=CONTROLLER_KINDS,help=argparse.SUPPRESS)
     ap.add_argument('--no-browser',action='store_true')
     ap.add_argument('--browser',action='store_true',help='Open in the system web browser instead of the dedicated desktop window')
@@ -4232,7 +4244,7 @@ if __name__=='__main__':
     elif args.update:
         source=os.environ.get('BCM_SOURCE_PYZ','')
         if not source or not Path(source).is_file():
-            raise SystemExit('Run --update from the Bazzite-Companion-Manager .pyz package.')
+            raise SystemExit('Run --update from the Bazzite Companion .pyz package.')
         raise SystemExit(update_install.apply(Path(source),'manager'))
     else:
         serve(no_browser=args.no_browser,port=args.port,restart_fd=args.restart_fd,force_browser=args.browser)

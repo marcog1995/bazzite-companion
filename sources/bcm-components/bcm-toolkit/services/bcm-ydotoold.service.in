@@ -1,5 +1,5 @@
 [Unit]
-Description=BCM Toolkit ydotool daemon (only if no other daemon configured)
+Description=Bazzite Companion input daemon
 After=systemd-udevd.service
 StartLimitIntervalSec=90
 StartLimitBurst=12

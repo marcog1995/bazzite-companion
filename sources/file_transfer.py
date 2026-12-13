@@ -1,4 +1,4 @@
-"""Private, device-scoped file staging for the existing BCM Remote service."""
+"""Private, device-scoped file staging for the existing Remote service."""
 from contextlib import contextmanager, closing
 from pathlib import Path
 import ctypes
@@ -81,7 +81,10 @@ def default_folder():
         downloads = Path()
     if not downloads.is_absolute() or downloads == Path.home():
         downloads = Path.home() / 'Downloads'
-    return downloads.resolve() / 'BCM'
+    downloads = downloads.resolve()
+    # Existing unconfigured inboxes keep receiving files in the same folder.
+    previous = downloads / 'BCM'
+    return previous if previous.is_dir() and not previous.is_symlink() else downloads / bcm_paths.PROJECT_NAME
 
 
 def authorized(device):
@@ -147,7 +150,7 @@ class Transfers:
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         info = self.root.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-            raise TransferError('BCM transfer storage must be a private directory.')
+            raise TransferError('Bazzite Companion transfer storage must be a private directory.')
         try:
             with closing(sqlite3.connect(self.root / 'queue.sqlite', timeout=4)) as db, db:
                 db.row_factory = sqlite3.Row
@@ -189,7 +192,7 @@ class Transfers:
         managed = (self.base.resolve(), bcm_paths.config_dir().resolve(),
                    bcm_paths.data_dir().resolve(), bcm_paths.cache_dir().resolve())
         if any(path.is_relative_to(root) for root in managed):
-            raise TransferError('Choose a receive folder outside BCM application storage.')
+            raise TransferError('Choose a receive folder outside Bazzite Companion application storage.')
         try:
             if not access.read(self.settings, {}).get('folder') and path == default_folder():
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -586,4 +589,4 @@ class Transfers:
         if changed:
             self.notify()
         if discard and blocked:
-            raise TransferError('Reconnect the receive folder to remove unfinished BCM transfers.')
+            raise TransferError('Reconnect the receive folder to remove unfinished Bazzite Companion transfers.')

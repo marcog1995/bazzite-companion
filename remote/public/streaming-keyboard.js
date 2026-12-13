@@ -12,7 +12,7 @@ export function textEdit(previous, next) {
 }
 
 // Like the Moonlight native keyboard, this editable element opens the system
-// keyboard. BCM retains a short suffix so IMEs can replace already typed words.
+// keyboard. Bazzite Companion retains a short suffix so IMEs can replace already typed words.
 export class StreamingKeyboard {
   constructor(doc, {send, state, error, forward, signal}) {
     this.doc = doc;

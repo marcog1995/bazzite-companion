@@ -296,6 +296,61 @@ class RemoteStreamingTests(unittest.TestCase):
             self.assertFalse(streaming.game_capture_issue(self.config,units=['homebrew.sunshine.service']))
             self.assertTrue(streaming.game_capture_issue(self.config,units=['app-'+streaming.APP_ID+'.service']))
 
+    def test_native_profile_selection_after_cleanup_and_interrupted_pairing(self):
+        self.enterContext(patch.object(Path,'home',return_value=streaming.HOME))
+        native = streaming.HOME/'sunshine'
+        native.touch()
+        default = streaming.HOME/'config/sunshine'
+        default.mkdir(parents=True)
+        (default/'sunshine.conf').touch()
+        profile = default/'sunshine_state.json'
+        with (patch.dict(streaming.os.environ, {'XDG_CONFIG_HOME':str(default.parent)}),
+              patch.object(streaming,'NATIVE',native),
+              patch.object(streaming,'preflight',return_value=('native',str(native),[])),
+              patch.object(streaming,'download_bridge'),patch.object(streaming,'kms_permission',return_value=False),
+              patch.object(streaming.access,'ROOT',streaming.HOME),
+              patch.object(streaming,'SETTINGS',streaming.ROOT/'settings.json')):
+            for current in ({}, {'kind':'native','managed':False,'hostId':8}):
+                with patch.object(streaming,'settings',return_value=current):
+                    config=streaming.install()
+                self.assertTrue(config['managed'])
+                self.assertEqual(streaming.managed_executable(config),native)
+            self.assertFalse(streaming.private_native_profile(self.config,'native',str(native),[]))
+            self.assertFalse(streaming.private_native_profile({},'native',str(native),['sunshine.service']))
+            profile.write_text('{"username":"fixture","root":{"devices":[{}]}}')
+            original=profile.read_bytes()
+            with patch.object(streaming,'settings',return_value={}):
+                self.assertFalse(streaming.install()['managed'])
+            self.assertEqual(profile.read_bytes(),original)
+
+    def test_private_profile_repair_and_reinstall(self):
+        self.enterContext(patch.object(Path,'home',return_value=streaming.HOME))
+        streaming.ROOT.mkdir(mode=0o700)
+        state=streaming.sunshine_config().with_name('sunshine_state.json')
+        secret=streaming.ROOT/'sunshine-console.json'
+        def initialize(*args,**kwargs):
+            state.write_text('{"username":"fixture","password":"fixture"}')
+            return Mock(returncode=0)
+        with (patch.object(streaming.access,'ROOT',streaming.HOME),
+              patch.object(streaming.subprocess,'run',side_effect=initialize) as run):
+            first=streaming.prepare_managed({})
+            self.assertEqual(secret.stat().st_mode & 0o777,0o600)
+            self.assertEqual(streaming.prepare_managed({}),first)
+            self.assertEqual(run.call_count,1)
+            for path in (secret,state):
+                path.unlink()
+                self.assertNotEqual(streaming.prepare_managed({}),first)
+            secret.write_text('{')
+            self.assertTrue(streaming.prepare_managed({})['password'])
+            self.assertEqual(run.call_count,4)
+            state.write_text('{"root":{}}')
+            streaming.prepare_managed({})
+            self.assertEqual(run.call_count,5)
+            state.write_text('{')
+            with self.assertRaisesRegex(ValueError, 'unreadable'):
+                streaming.prepare_managed({})
+            self.assertEqual(state.read_text(),'{')
+
     def test_native_activation_retains_the_managed_configuration_and_pairing(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)

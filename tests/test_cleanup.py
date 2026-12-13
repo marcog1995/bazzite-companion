@@ -155,7 +155,7 @@ class CleanupTests(unittest.TestCase):
     def test_cleanup_keeps_remote_state_and_dependencies_when_stop_fails(self):
         unit = reset_tool.bcm_paths.REMOTE_UNIT
         self.put('.config/systemd/user/'+unit,
-                 '[Unit]\nDescription=Bazzite Companion Manager - BCM Remote\n')
+                 '[Unit]\nDescription=Bazzite Companion Manager - BCM Remote\n[Service]\nExecStart=/usr/bin/python3 "%h/.local/share/bazzite-companion-manager/backend/remote_server.py"\n')
         settings = self.put('.config/bazzite-companion-manager/remote-settings.json','{}')
         transfers = self.put('.config/bazzite-companion-manager/file-transfers/fixture')
         backend = self.put('.local/share/bazzite-companion-manager/backend/remote_server.py')

@@ -17,7 +17,7 @@ class Plugin:
         self._lock = asyncio.Lock()
 
     async def _main(self):
-        decky.logger.info('Bazzite Companion Manager: controller editor available')
+        decky.logger.info('Bazzite Companion: controller editor available')
 
     def _target_user(self):
         user_home = Path(decky.DECKY_USER_HOME).resolve()

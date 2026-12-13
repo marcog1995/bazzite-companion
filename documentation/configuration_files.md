@@ -13,13 +13,13 @@ Settings are under `~/.config/bazzite-companion-manager/`. Executables and impor
 
 ## File Transfer
 
-BCM keeps the receive folder setting, device-scoped transfer metadata and outgoing staging copies in the private `file-transfers/` directory under its user configuration. The backend and Manager share this storage. The receive folder itself is a user directory and is kept during maintenance. The change marker tells BCM Remote that shared state changed and contains no file names or credentials.
+Bazzite Companion keeps the receive folder setting, device-scoped transfer metadata and outgoing staging copies in the private `file-transfers/` directory under its user configuration. The backend and Manager share this storage. The receive folder itself is a user directory and is kept during maintenance. The change marker tells Remote that shared state changed and contains no file names or credentials.
 
-Incoming transfers use an incomplete file on the same filesystem as their destination. After validating the length and completion, BCM publishes a new filename atomically. Cleanup removes tracked incomplete files where the destination is available. If a custom volume is unplugged, reconnect it so cleanup can finish.
+Incoming transfers use an incomplete file on the same filesystem as their destination. After validating the length and completion, Bazzite Companion publishes a new filename atomically. Cleanup removes tracked incomplete files where the destination is available. If a custom volume is unplugged, reconnect it so cleanup can finish.
 
 
 ## Local Manager settings
 
-The private `manager-ui.json` stores the Manager theme and whether its native window starts maximized. Remote theme and device preferences stay in their respective browsers. The Manager records an explicit BCM Remote pause in `remote-paused.json` so connection setup can respect it. The systemd units retain their startup state across an update.
+The private `manager-ui.json` stores the Manager theme and whether its native window starts maximized. Remote theme and device preferences stay in their respective browsers. The Manager records an explicit Remote pause in `remote-paused.json` so connection setup can respect it. The systemd units retain their startup state across an update.
 
-The file queue keeps its retention policy and the activity cutoff with its settings. Each waiting file has its own expiry. Clearing activity updates the cutoff. It leaves waiting files, transfer state and user files in place. Ordinary uninstall preserves these settings, and Complete Cleanup removes their BCM-owned storage.
+The file queue keeps its retention policy and the activity cutoff with its settings. Each waiting file has its own expiry. Clearing activity updates the cutoff. It leaves waiting files, transfer state and user files in place. Ordinary uninstall preserves these settings, and Complete Cleanup removes their Manager-owned storage.

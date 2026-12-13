@@ -91,14 +91,26 @@ export function streamingSink(frame) {
   return send;
 }
 
-export function gamepads(send,signal,{streaming=false,warning=()=>{}}={}) {
+export function gamepads(send,signal,{streaming=false,warning=()=>{},congested=()=>false}={}) {
   const sources = new Map(), sent = new Map();
   let touch, frame, lastSample = -Infinity, heartbeat, retry, warned = false, suspended = false;
+  let deferred;
   function emit(index,state,force=false) {
     const previous = sent.get(index);
     if (!state && !previous) return;
     if (!force && previous && state && previous.buttons === state.buttons &&
         previous.axes.every((v,i)=>v===state.axes[i]) && previous.triggers.every((v,i)=>v===state.triggers[i])) return;
+    // Keep only the latest continuous motion while the browser is still sending.
+    // Send button edges, stick stops and reversals immediately.
+    if (!force && previous && state && previous.buttons===state.buttons &&
+        previous.triggers.every((v,i)=>v===state.triggers[i]) &&
+        state.axes.every((v,i)=>!previous.axes[i] || v*previous.axes[i]>0) && congested()) {
+      if (!deferred) deferred=requestAnimationFrame(()=>{
+        deferred=0;
+        if (!suspended && !signal.aborted) publish();
+      });
+      return;
+    }
     let delivered;
     try { delivered = send(state,index); }
     catch {
@@ -106,7 +118,7 @@ export function gamepads(send,signal,{streaming=false,warning=()=>{}}={}) {
       warned = true;
     }
     if (!delivered) {
-      if (!retry && !signal.aborted && !document.hidden) retry = setTimeout(()=>{retry=0; publish();},100);
+      if (!retry && !suspended && !signal.aborted && !document.hidden) retry = setTimeout(()=>{retry=0; publish();},100);
       return;
     }
     if (state) sent.set(index,state); else sent.delete(index);
@@ -170,6 +182,8 @@ export function gamepads(send,signal,{streaming=false,warning=()=>{}}={}) {
   }
   function release() {
     suspended = true;
+    cancelAnimationFrame(deferred);
+    deferred=0;
     cancelAnimationFrame(frame);
     frame = 0;
     clearTimeout(heartbeat);
@@ -180,7 +194,8 @@ export function gamepads(send,signal,{streaming=false,warning=()=>{}}={}) {
     touch = null;
     publish();
   }
-  const resume = () => { suspended = false; scan(); };
+  let editing=false;
+  const resume = () => { if (!editing) { suspended = false; scan(); } };
   for (const type of ['gamepadconnected','gamepaddisconnected','focus'])
     window.addEventListener(type,scan,{signal});
   window.addEventListener('pageshow',resume,{signal});
@@ -188,11 +203,26 @@ export function gamepads(send,signal,{streaming=false,warning=()=>{}}={}) {
   window.addEventListener('pagehide',release,{signal});
   signal.addEventListener('abort',release,{once:true});
   scan();
-  return state => {
+  const update = state => {
     if (suspended || signal.aborted || document.hidden) return;
     touch = state;
     publish();
   };
+  update.editing=value=>{
+    editing=value;
+    if (!editing) {resume();return;}
+    suspended=true;
+    cancelAnimationFrame(frame);
+    frame=0;
+    clearTimeout(retry);
+    retry=0;
+    clearTimeout(heartbeat);
+    touch=null;
+    sources.clear();
+    send.sample?.(sources,[],0);
+    for (const index of sent.keys()) emit(index,neutral());
+  };
+  return update;
 }
 
 const symbols = {
@@ -216,12 +246,24 @@ function padIcon(index) {
 
 // Coordinates and radius are in the same CSS pixels as PointerEvent.clientX/Y.
 // Anchor the gesture at contact so touching the edge alone never causes motion.
-export function stickAxes(dx,dy,radius) {
+const stickDefaults = {dead:3,sensitivity:100,curve:'progressive'};
+const stickRadius = () => clamp(Math.min(innerWidth,innerHeight)*.18,58,96);
+export function stickAxes(dx,dy,radius,settings=stickDefaults) {
   const distance = Math.hypot(dx,dy);
-  if (distance<=1 || radius<=1) return [0,0];
-  const fraction = Math.min(1,(distance-1)/(radius-1));
-  const gain = fraction*(.35+.65*fraction)/distance;
-  return [dx*gain,dy*gain];
+  const dead = clamp(settings.dead ?? stickDefaults.dead,0,30)/100;
+  if (!Number.isFinite(distance) || radius<=0 || distance<=radius*dead) return [0,0];
+  const fraction = Math.min(1,(distance/radius-dead)/(1-dead));
+  // Cubic Hermite response with finite slopes at both ends of travel.
+  const shaped = settings.curve==='linear' ? fraction :
+    fraction + fraction*(1-fraction)*(.85*fraction-.55);
+  // Vary the midrange without clipping the outer part of the travel.
+  const gain = clamp(settings.sensitivity ?? 100,50,175)/100;
+  const scale = (shaped+(gain-1)*shaped*(1-shaped))/distance;
+  return [dx*scale,dy*scale];
+}
+
+function stickOutput(dx,dy,index,preferences) {
+  return stickAxes(dx,dy,stickRadius(),preferences.sticks?.[index]).map(v=>Math.round(v*32767));
 }
 
 export function padDefaults(width,height,landscape) {
@@ -326,6 +368,24 @@ function padLayout(root,controls,cross,preferences,signal,onResize) {
   return {elements,box:id=>current[id],render,
     onResize(callback){ resized=callback; },
     reset(){ delete preferences[orientation]; render(); },
+    move(ids,dx,dy,commit) {
+      const boxes=ids.map(id=>current[id]);
+      const limit=(delta,key,size,length)=>clamp(delta,
+        Math.max(...boxes.map(b=>b[size]/2-b[key])),Math.min(...boxes.map(b=>length-b[size]/2-b[key])));
+      dx=limit(dx,'x','w',width);
+      dy=limit(dy,'y','h',height);
+      const others=Object.values(current).filter(b=>!boxes.includes(b));
+      const moved=boxes.map(box=>({...box,x:box.x+dx,y:box.y+dy}));
+      if (!commit) {
+        for (const [id,el] of elements) if (ids.includes(id)) place(el,moved[ids.indexOf(id)]);
+        return;
+      }
+      if (!moved.every(box=>free(box,others))) {render();return false;}
+      const saved=preferences[orientation]??={};
+      moved.forEach(({x,y,scale},i)=>{saved[ids[i]]={x:x/width,y:y/height,scale};});
+      render();
+      return true;
+    },
     change(id,values) {
       const old=current[id];
       const box=fit(id,{x:old.x/width,y:old.y/height,hidden:old.hidden,scale:old.scale,...values});
@@ -341,59 +401,128 @@ function padLayout(root,controls,cross,preferences,signal,onResize) {
 }
 
 export function editLayout(root,bar,preferences,signal) {
-  let drag,selected=17;
+  let drag,multiple=false;
+  const selected=new Set([17]);
   const select=bar.querySelector('select'), visibility=bar.querySelector('[data-hide]');
-  const size=bar.querySelector('input[type=range]');
+  const size=bar.querySelector('input[type=range]'), note=bar.querySelector('[role=status]');
+  const multi=bar.querySelector('[data-multiple]'), clear=bar.querySelector('[data-clear]');
   const layout=touchPad(root,null,signal,false,preferences);
-  function refresh() {
+  function refresh(ok=true) {
     for (const [id,el] of layout.elements) {
-      el.classList.toggle('selected',selected===id);
+      el.classList.toggle('selected',selected.has(id));
       select.querySelector('[value="'+id+'"]').textContent=partName(id)+(layout.box(id).hidden?' (hidden)':'');
     }
-    select.value=String(selected);
-    size.value=String(layout.box(selected).scale);
-    visibility.textContent=layout.box(selected).hidden?'Show':'Hide';
-    size.disabled=!!layout.box(selected).hidden;
+    const [id]=selected;
+    const single=selected.size===1;
+    select.value=single?String(id):'';
+    size.value=String(single?layout.box(id).scale:1);
+    visibility.textContent=single&&layout.box(id).hidden?'Show':'Hide';
+    visibility.disabled=!selected.size;
+    size.disabled=!single||!!layout.box(id).hidden;
+    multi.setAttribute('aria-pressed',String(multiple));
+    clear.disabled=!multiple || !selected.size;
+    note.textContent=!ok?'Make space first.':multiple?selected.size+' selected':'';
   }
-  function change(values) {
-    const ok=layout.change(selected,values);
-    bar.querySelector('[role=status]').textContent=ok?'':'Make space first.';
+  function choose(id) {
+    selected.clear();
+    if (id!=null) selected.add(id);
     refresh();
   }
+  multi.onclick=()=>{multiple=!multiple;choose(multiple?null:17);};
+  clear.onclick=()=>choose(null);
   for (const [id,el] of layout.elements) {
     select.add(new Option(partName(id),String(id)));
     el.addEventListener('pointerdown',event=>{
       if (drag || event.button!==0) return;
       event.preventDefault();
       try { el.setPointerCapture(event.pointerId); } catch { if (event.isTrusted) return; }
-      selected=id;
-      drag={pointer:event.pointerId,x:event.clientX,y:event.clientY,box:layout.box(id)};
+      const deselect=multiple&&selected.has(id);
+      if (!multiple || [...selected].some(key=>layout.box(key).hidden)) selected.clear();
+      selected.add(id);
+      drag={pointer:event.pointerId,x:event.clientX,y:event.clientY,deselect,ids:[...selected]};
       refresh();
     },{signal});
     el.addEventListener('pointermove',event=>{
-      if (event.pointerId!==drag?.pointer || drag.box!==layout.box(id)) return;
-      const {x,y,w,h}=drag.box;
-      el.style.left=clamp(x+event.clientX-drag.x,w/2,root.clientWidth-w/2)+'px';
-      el.style.top=clamp(y+event.clientY-drag.y,h/2,root.clientHeight-h/2)+'px';
+      if (event.pointerId!==drag?.pointer) return;
+      layout.move(drag.ids,event.clientX-drag.x,event.clientY-drag.y,false);
     },{signal});
     for (const type of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(type,event=>{
       if (event.pointerId!==drag?.pointer) return;
-      const previous=drag;
+      const {x,y,ids,deselect}=drag;
       drag=null;
-      if (type==='pointerup' && previous.box===layout.box(id) &&
-          (previous.x!==event.clientX || previous.y!==event.clientY)) {
-        change({x:(previous.box.x+event.clientX-previous.x)/root.clientWidth,
-                y:(previous.box.y+event.clientY-previous.y)/root.clientHeight});
-      } else layout.render();
+      const dx=event.clientX-x,dy=event.clientY-y;
+      if (type==='pointerup' && Math.hypot(dx,dy)>3) {
+        refresh(ids.length===1 ? layout.change(id,{x:(layout.box(id).x+dx)/root.clientWidth,
+          y:(layout.box(id).y+dy)/root.clientHeight}) : layout.move(ids,dx,dy,true));
+      } else {
+        if (type==='pointerup' && deselect) selected.delete(id);
+        layout.render();
+        refresh();
+      }
     },{signal});
-    el.addEventListener('click',()=>{selected=id;refresh();},{signal});
+    el.addEventListener('click',e=>{if (!e.detail && !multiple) choose(id);},{signal});
   }
-  select.onchange=()=>{selected=Number(select.value);refresh();};
-  visibility.onclick=()=>change({hidden:!layout.box(selected).hidden});
-  size.oninput=()=>change({scale:size.valueAsNumber});
-  bar.querySelector('[data-default]').onclick=()=>{layout.reset();refresh();};
-  layout.onResize(()=>{drag=null;refresh();});
+  select.onchange=()=>choose(Number(select.value));
+  visibility.onclick=()=>{
+    const [id]=selected;
+    const hidden=!layout.box(id).hidden;
+    for (const key of selected) if (!layout.change(key,{hidden})) return refresh(false);
+    choose(id);
+  };
+  size.oninput=()=>refresh(layout.change([...selected][0],{scale:size.valueAsNumber}));
+  bar.querySelector('[data-default]').onclick=()=>{layout.reset();choose(17);};
+  layout.onResize(()=>{drag=null;choose(17);});
   refresh();
+}
+
+// Preview uses the exact signed values sent to both input transports.
+export function calibrate(panel,preferences,signal) {
+  const picker=panel.querySelector('select'), field=panel.querySelector('[data-stick-test]');
+  const inputs=[...panel.querySelectorAll('[data-setting]')];
+  let touch,dx=0,dy=0;
+  function paint() {
+    const radius=stickRadius(), index=Number(picker.value);
+    const settings=preferences.sticks?.[index] || stickDefaults;
+    const [x,y]=stickOutput(dx,dy,index,preferences);
+    const magnitude=Math.hypot(dx,dy), ratio=Math.max(radius,magnitude);
+    field.style.setProperty('--diameter',2*radius+'px');
+    field.style.setProperty('--dead',settings.dead+'%');
+    const dot=(selector,a,b)=>field.querySelector(selector).style.transform=
+      'translate('+a*radius+'px,'+b*radius+'px)';
+    dot('.raw',dx/ratio,dy/ratio);
+    dot('.result',x/32767,y/32767);
+    panel.querySelector('output').textContent='Touch '+Math.round(100*magnitude/ratio)+'% · Output '+
+      Math.min(100,Math.round(Math.hypot(x,y)*100/32767))+'% · X '+x+' · Y '+y;
+    for (const el of inputs) if (el.type==='range') el.nextSibling.textContent=el.value+'%';
+  }
+  function reset() {touch=null;dx=dy=0;paint();}
+  function load() {
+    const settings=preferences.sticks?.[picker.value] || stickDefaults;
+    for (const el of inputs) el.value=settings[el.dataset.setting];
+    reset();
+  }
+  for (const el of inputs) el.oninput=()=>{
+    const sticks=preferences.sticks??={};
+    sticks[picker.value]=Object.fromEntries(inputs.map(input=>
+      [input.dataset.setting,input.type==='range'?input.valueAsNumber:input.value]));
+    paint();
+  };
+  picker.onchange=load;
+  panel.querySelector('[data-reset-stick]').onclick=()=>{delete preferences.sticks?.[picker.value];load();};
+  field.onpointerdown=e=>{
+    if (touch) return;
+    try {field.setPointerCapture(e.pointerId);} catch {if(e.isTrusted)return;}
+    touch={id:e.pointerId,x:e.clientX,y:e.clientY};
+  };
+  field.onpointermove=e=>{
+    if (touch?.id!==e.pointerId) return;
+    dx=e.clientX-touch.x;dy=e.clientY-touch.y;paint();
+  };
+  field.onpointerup=field.onpointercancel=field.onlostpointercapture=e=>{if(touch?.id===e.pointerId)reset();};
+  window.addEventListener('resize',reset,{signal});
+  window.addEventListener('blur',reset,{signal});
+  panel.addEventListener('close',reset);
+  load();
 }
 
 export function touchPad(root,send,signal,overlay=false,preferences={}) {
@@ -432,8 +561,8 @@ export function touchPad(root,send,signal,overlay=false,preferences={}) {
         const stick = i-17;
         const [x,y] = touch?.value || [0,0];
         if (touch) state.sticks.add(stick);
-        state.axes.splice(stick*2,2,Math.round(x*32767),Math.round(y*32767));
-        el.firstChild.style.transform = 'translate('+x*65+'%,'+y*65+'%)';
+        state.axes.splice(stick*2,2,x,y);
+        el.firstChild.style.transform = 'translate('+x*65/32767+'%,'+y*65/32767+'%)';
       } else if (touch && (i===6 || i===7)) state.triggers[i-6] = touch.value;
       else if (touch) state.buttons |= touch.value;
     }
@@ -451,7 +580,9 @@ export function touchPad(root,send,signal,overlay=false,preferences={}) {
     event.stopPropagation();
     const {box,index} = touch;
     if (index>=17) {
-      touch.value = stickAxes(event.clientX-touch.originX,event.clientY-touch.start,box.width/2);
+      const previous=touch.value;
+      touch.value = stickOutput(event.clientX-touch.originX,event.clientY-touch.start,index-17,preferences);
+      if (previous?.some((v,i)=>v && v*touch.value[i]<=0)) return flush();
     } else if (index===6 || index===7) {
       // A normal tap is a full pull. Slide upward to modulate the trigger.
       touch.value = Math.round(255*clamp(1+(event.clientY-touch.start)/box.height,0,1));

@@ -20,7 +20,7 @@ Use **Export keyboard** to back up your shortcuts before restoring defaults.
 | Steam | Refresh the Steam interface, close the current game, restart Steam or restart its Gamescope session. Game Mode recovery actions require an identifiable active session. |
 | Session | Switch between Plasma and Game Mode on supported Bazzite images. A session change can close the current game or application. |
 | System and power | Control Wi-Fi and Bluetooth, suspend, reboot or power off. Restarting the display manager requires the separately installed authorization and ends the graphical session. |
-| Clipboard | Use BCM Remote, SSH commands or configured shortcuts to copy, paste or send text. Focus the intended field before pasting. |
+| Clipboard | Use Remote, SSH commands or configured shortcuts to copy, paste or send text. Focus the intended field before pasting. |
 
 ## Actions Test
 
@@ -32,26 +32,26 @@ Open **Shortcut reference** to preview saved shortcuts. Select one or more insta
 
 ## File Transfer
 
-Install **BCM Remote** to enable **File Transfer**. Under **Receive Files**, select **Choose Folder** to use an existing writable receive folder or **Open Folder** to see completed files. Under **Send Files**, select **Choose Files**, check the list, choose a paired recipient and select **Send Files**. Only paired devices with File Transfer permission appear as recipients.
+Install **Remote** to enable **File Transfer**. Under **Receive Files**, select **Choose Folder** to use an existing writable receive folder or **Open Folder** to see completed files. Under **Send Files**, select **Choose Files**, check the list, choose a paired recipient and select **Send Files**. Only paired devices with File Transfer permission appear as recipients.
 
-[File Transfer and browser downloads](bcm_remote.md#file-transfer) · [Steam Game Mode compatibility](GAMEMODE.md)
+[File Transfer and browser downloads](remote.md#file-transfer) · [Steam Game Mode compatibility](GAMEMODE.md)
 
 
 ## Manager Settings
 
-**Installed Components** groups System Features, Additional Interfaces and Input Methods. Each group shows what is installed and what is enabled. Disabling a feature keeps its configuration and blocks its operations across BCM. Open **Install & updates** from this group to install, repair or remove packages.
+**Installed Components** groups System Features, Additional Interfaces and Input Methods. Each group shows what is installed and what is enabled. Disabling a feature keeps its configuration and blocks its operations across Bazzite Companion. Open **Install & updates** from this group to install, repair or remove packages.
 
-Choose **System Default**, **Light**, or **Dark** under **Appearance**. The change applies immediately in the Manager. It keeps the KDE theme and BCM Remote's appearance independent. Use **Start maximized** to choose how the native window opens. **Reset Appearance** restores these two preferences. KDE and the compositor decide where to place windows and native file dialogs.
+Choose **System Default**, **Light**, or **Dark** under **Appearance**. The change applies immediately in the Manager. It keeps the KDE theme and Remote's appearance independent. Use **Start maximized** to choose how the native window opens. **Reset Appearance** restores these two preferences. KDE and the compositor decide where to place windows and native file dialogs.
 
-Use the switch beside BCM Remote, Controller Input or Keyboard Shortcuts to pause or resume that feature. Open **BCM Remote features** to manage Remote Input, Remote Streaming, remote Clipboard and File Transfer independently. BCM Remote closes capture and restores displays before stopping. Finish any active file transfers first. **Diagnostics** provides the detailed service and dependency status.
+Use the switch beside Remote, Controller Input or Keyboard Shortcuts to pause or resume that feature. Open **Remote features** to manage Remote Input, Remote Streaming, remote Clipboard and File Transfer independently. Remote closes capture and restores displays before stopping. Finish any active file transfers first. **Diagnostics** provides the detailed service and dependency status.
 
-You can configure **Wake-on-LAN (Ethernet)** here when BCM Remote is absent. If BCM Remote is installed, its connection page shows the Ethernet settings alongside paired devices.
+You can configure **Wake-on-LAN (Ethernet)** here when Remote is absent. If Remote is installed, its connection page shows the Ethernet settings alongside paired devices.
 
 **File storage** controls the expiry of future outgoing offers. Seven days is the default. **Clear Temporary Files** cancels waiting outgoing offers and removes their staging copies. It leaves source files, received files and already saved downloads in place. The button is separate from **Clear Activity**.
 
 ## Transfer Activity and live updates
 
-**Dashboard** shows connection status, paired devices, installed services and the latest transfer activity. Its three recent entries update automatically from the same queue as **File Transfer**, including activity from BCM Remote. The file page also lists every active or waiting file. **Clear Activity** clears the recent display while preserving the queue. Later events can appear again for a file that remains active.
+**Dashboard** shows connection status, paired devices, installed services and the latest transfer activity. Its three recent entries update automatically from the same queue as **File Transfer**, including activity from Remote. The file page also lists every active or waiting file. **Clear Activity** clears the recent display while preserving the queue. Later events can appear again for a file that remains active.
 
 The Manager listens for changes to pairing, device permissions, saved profiles, mappings, aliases and transfers while visible. Hardware events refresh the relevant display and controller sections. A bounded fallback rechecks service and connection status. Unsaved fields remain in the open editor.
 
