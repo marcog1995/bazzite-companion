@@ -176,18 +176,18 @@ def apply_verified_profile(profile):
     try:
         import component_state
         import release_manager
-        import remote_desktop
+        import remote_streaming
         import remote_layout
     finally:
         sys.path.pop(0)
-    if remote_desktop.session_kind() != 'wayland':
+    if remote_streaming.session_kind() != 'wayland':
         return False
     with release_manager.installation_lock():
         if not component_state.enabled('display-hdr') or (
                 os.environ.get('SSH_CONNECTION') and not component_state.enabled('ssh-commands')):
             raise ValueError('This BCM operation is disabled in Manager Settings.')
-        layout = remote_layout.Layout(None,remote_desktop.session_kind)
-        changed = layout.apply_profile(profile,output_positions,remote_desktop.require_capture_idle)
+        layout = remote_layout.Layout(None,remote_streaming.session_kind)
+        changed = layout.apply_profile(profile,output_positions,remote_streaming.require_capture_idle)
         if changed:
             refreshed = _refresh_display_brightness(profile)
             if refreshed:

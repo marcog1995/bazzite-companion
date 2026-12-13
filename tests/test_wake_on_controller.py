@@ -51,7 +51,7 @@ class FakeHost(wake.Host):
         assert service == wake.BLUEZ
         if operation == 'call':
             assert rest == ('GetManagedObjects',)
-            sigs = {bool: 'b', str: 's', int: 'u'}
+            sigs = {bool: 'b', str: 's', int: 'u', list: 'as'}
             data = {obj: {name: {key: {'type': sigs[type(value)], 'data': value}
                                  for key, value in values.items()}
                           for name, values in interfaces.items()}
@@ -225,6 +225,13 @@ class WakeTests(unittest.TestCase):
 
     def test_bluetooth_resume_rejects_normal_connections_and_ambiguous_events(self):
         from struct import pack
+        for kind in (0,1,2):
+            packet = pack('<HHH',0x2e,0,8)+bytes.fromhex('02060504030201')+bytes([kind])
+            self.assertEqual(wake.management_event(packet),('resume',0,'01:02:03:04:05:06'))
+            self.assertEqual(wake.bluetooth_sleep_detail(packet),'hci0 remote wake reported')
+        self.assertEqual(wake.bluetooth_sleep_detail(pack('<HHHB',0x2d,2,1,2)),'hci2 configured for wake')
+        self.assertEqual(wake.bluetooth_sleep_detail(pack('<HHH',0x2e,0,8)+bytes(8)),'hci0 no Bluetooth wake reported')
+        self.assertIsNone(wake.bluetooth_sleep_detail(pack('<HHHB',0x2e,1,8,2)))
         data = bytes.fromhex('0206050403020101')
         self.assertEqual(wake.management_event(pack('<HHH',0x2e,0,len(data))+data),
                          ('resume',0,'01:02:03:04:05:06'))
@@ -483,7 +490,7 @@ class WakeTests(unittest.TestCase):
             for index, scenario in enumerate(('early','late input','competing inputs','disabled Game Mode',
                     'disabled wake','new peer','same evdev number','unchanged input','competing Bluetooth mouse',
                     'unrelated USB','unrelated IRQ','unrelated IRQ with button activity','no suspend',
-                    'late reconnect','two reconnects','ACPI power button counter','disabled direct USB wake')):
+                    'late reconnect','two reconnects','excluded first','ACPI power button counter','disabled direct USB wake')):
                 with self.subTest(scenario=scenario):
                     timers.clear()
                     frames.clear()
@@ -499,6 +506,9 @@ class WakeTests(unittest.TestCase):
                         usb_key = wake.device_key('usb',*self.host.ports[other_usb])
                     with wake.edit_wake_monitor(self.home) as state:
                         state.clear()
+                        if scenario == 'excluded first':
+                            state['test'] = {'id':key,'status':'pending'}
+                            state['excluded'] = [other]
                         if scenario == 'disabled Game Mode':
                             state['excluded'] = [key]
                         if scenario == 'disabled direct USB wake':
@@ -532,6 +542,9 @@ class WakeTests(unittest.TestCase):
                         frames[node] = []
                     if scenario == 'competing Bluetooth mouse':
                         self.host.objects[mouse][wake.DEVICE]['Connected'] = True
+                    if scenario == 'excluded first':
+                        live.update({alternate:wake.ResumeInput(other,'Receiver','USB',alternate,True)})
+                        live[node] = live.pop(node)
                     if scenario in ('competing inputs','two reconnects'):
                         live[alternate] = wake.ResumeInput(other,'Receiver','USB',alternate,scenario == 'two reconnects')
                         frames[alternate] = [activity(clock[0])]
@@ -543,11 +556,14 @@ class WakeTests(unittest.TestCase):
                         tick()
                     state = wake.wake_monitor_settings(self.home)
                     if scenario in ('early','new peer','same evdev number','competing Bluetooth mouse','unrelated USB',
-                                    'unrelated IRQ','two reconnects','ACPI power button counter','disabled direct USB wake'):
+                                    'unrelated IRQ','two reconnects','excluded first','ACPI power button counter','disabled direct USB wake'):
                         switches = [call.args for call in execute.call_args_list if call.args[-1] == 'wake-game']
                         self.assertEqual(switches,[
                             (str(self.home/'.local/share/bazzite-companion-manager/bin/session-switch'),'wake-game')])
                         self.assertEqual(state['reconnections'][key]['gameMode'],'requested')
+                        if scenario == 'excluded first':
+                            self.assertEqual(state['test']['status'],'inferred')
+                            self.assertNotIn(key,state.get('observations',{}))
                     else:
                         execute.assert_not_called()
                         self.assertNotEqual(state.get('reconnections',{}).get(key,{}).get('gameMode'),'requested')
@@ -1002,6 +1018,27 @@ class WakeTests(unittest.TestCase):
         ]) as run:
             self.assertEqual(wake.active_desktop_session(Path('/fixture/session-switch')),('5',True))
         self.assertEqual(run.call_args.args[0],'loginctl')
+
+    def test_bluetooth_hid_services_describe_policy_without_claiming_wake(self):
+        adapter = self.host.adapter(0,self.host.usb(1,value='enabled'))
+        for number,code in enumerate(('1812','1124'),1):
+            pad = self.host.bluetooth(adapter,number,allowed=True,appearance=0x03c4 if number==1 else 0)
+            props = self.host.objects[pad][wake.DEVICE]
+            props['UUIDs'] = ['0000'+code+'-0000-1000-8000-00805F9B34FB']
+            if number == 2:
+                props['Class'] = 0x0508
+        devices = self.rows()
+        self.assertEqual(len(devices),2)
+        for label in ('HID over LE','Classic HID'):
+            row, = [item for item in devices if label in item['diagnostic']]
+            self.assertEqual(row['classification'],wake.CONTROLLER)
+            self.assertEqual(row['state'],'Enabled')
+            self.assertFalse(row['connected'])
+            self.assertIn('Physical wake depends',row['diagnostic'])
+        # A keyboard or mouse can also advertise HID over GATT.
+        props['Appearance'] = 0x03c2
+        props.pop('Class')
+        self.assertEqual(wake.bluetooth_class(props,set()),wake.GENERIC)
 
     def test_bluez_detects_powered_off_pads_separately_by_adapter(self):
         p1 = self.host.usb(1, value='enabled')

@@ -109,6 +109,9 @@ def devices():
         input_device=p/'device'
         try: name=(input_device/'name').read_text().strip()
         except OSError: continue
+        # Client input must not trigger the host controller's command mappings.
+        if name == 'BCM Virtual Pad' and _read_hex(input_device/'id/bustype') == 6:
+            continue
         vendor=_read_hex(input_device/'id/vendor'); product=_read_hex(input_device/'id/product')
         try: driver=Path(os.readlink(input_device/'device/driver')).name
         except OSError: driver=None
@@ -358,7 +361,7 @@ async def run(args):
         return found
     try:
         found=scan()
-        if not found:LOG.warning('No physical DualSense/Xbox controller found; waiting for input')
+        if not found:LOG.warning('Waiting for a physical controller')
         elif not opened:LOG.warning('Controllers detected but not readable: check /dev/input/event* permissions')
         if args.monitor is not None:print(f'MONITOR {args.monitor}s: no actions executed',flush=True)
         if args.preview is not None:print(f'SAFE TEST {args.preview}s: no actions executed',flush=True)

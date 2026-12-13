@@ -4,15 +4,15 @@ BCM Remote lets you manage a Bazzite PC from a phone, tablet or computer. Instal
 
 ## Install BCM Remote and enable access
 
-1. In the KDE Manager, open **Install & updates → Additional Interfaces**. Select **BCM Remote**, then **Install or repair selection**. The package includes Remote Desktop Streaming, Remote Input, Clipboard and File Transfer.
+1. In the KDE Manager, open **Install & updates → Additional Interfaces**. Select **BCM Remote**, then **Install or repair selection**. The package includes Remote Streaming, Remote Input, Clipboard and File Transfer.
 2. Open **BCM Remote** from the Manager navigation. **Connection Status** shows the backend and each access method. **Dashboard** provides a compact summary. **Active** means the address responded successfully from the PC. A guest Wi-Fi, firewall or tailnet policy can still prevent a client from reaching it.
 3. Enable any combination of the following connections. Use **Disable** on an individual connection to close that access path. The Manager keeps its settings for reactivation. A fresh installation starts with all three access methods disabled.
 
 | Connection | Where it works | Setup | Browser features |
 | --- | --- | --- | --- |
-| Local HTTP | Trusted local network | PC address. No DNS account or certificate. | Pair by link or by opening the QR from your device camera. Preferences, sync, manual clipboard and desktop streaming work in compatible browsers. The page and signaling are unencrypted. |
+| Local HTTP | Trusted local network | PC address. No DNS account or certificate. | Pair by link or by opening the QR from your device camera. Preferences, sync, manual clipboard and Remote Streaming work in compatible browsers. The page and signaling are unencrypted. |
 | Local HTTPS | Local network | A trusted certificate for a DNS hostname. The Manager supports DNS-01 setup. | Adds the integrated QR scanner, browser clipboard and cacheable app shell where the browser supports them. |
-| Tailscale HTTPS | Private tailnet from home or away | Tailscale account, MagicDNS and HTTPS Certificates. Clients normally need Tailscale connected. | The same secure browser features as Local HTTPS. Serve handles TLS. Remote Desktop also requires direct UDP to the PC. |
+| Tailscale HTTPS | Private tailnet from home or away | Tailscale account, MagicDNS and HTTPS Certificates. Clients normally need Tailscale connected. | The same secure browser features as Local HTTPS. Serve handles TLS. Remote Streaming also requires direct UDP to the PC. |
 
 The browser can store preferences and pairing on HTTP or HTTPS. An installed app or Home Screen shortcut can use separate storage from the browser that opened the link. HTTPS allows the interface to load from its cache when supported. Sync, PC actions, clipboard and streaming require an active connection with the PC.
 
@@ -43,9 +43,11 @@ If the Manager reports DNS rebinding protection, your local resolver may be bloc
 1. On the PC, open **BCM Remote → Pair Device** in the Manager. Select an active connection, review the selected permissions, clear any access you want to withhold, and select **Create pairing QR and code**. Keep the section open. The invitation expires after five minutes, after redemption or when you close the pairing section. All available permissions start selected on a new invitation. They take effect when the remote device completes pairing.
 2. On **Local HTTP**, use your device camera or QR reader and open the link it shows. On either HTTPS connection, open **Settings → Pair a PC → Scan QR code** when the browser supports scanning. Allow camera access or choose a saved image in the scanner. Photos stay on the device.
 3. To pair without scanning, select **Copy link** in the Manager. Open **Settings → Pair a PC** on the device, paste the **Pairing link**, select **Continue**, then enter the Manager's **Pairing code**. On HTTPS, expand **Use a pairing link and code** to reach the link field. Choose a device name and select **Pair and synchronize**. A QR invitation already contains the one-time code.
-4. To install, open the active address on the device. On iPhone or iPad, use Safari's **Share → Add to Home Screen** and enable **Open as Web App** when it appears. On Android, use the browser's **Install** action when available. If a QR opens a different browser or storage context, use the link and code inside the installed app. Switching between connections can also require a new pairing.
+4. To install, open the active address on the device. On iPhone or iPad, use Safari's **Share → Add to Home Screen** and enable **Open as Web App** when it appears. On Android, open the trusted HTTPS address directly in Chrome. Choose **Settings → Install BCM Remote** in the app when offered, or **Add to Home screen → Install** in Chrome. If a QR opens a different browser or storage context, use the link and code inside the installed app. Switching between connections can also require a new pairing.
 
-Choose a PC in **Settings → Paired PCs → Selected PC**. In the Manager, open **Paired devices** to revoke access or change File Transfer and Desktop access for an existing device. Pairing again is unnecessary to enable File Transfer. In the web app, **Remove PC from this device** removes the local pairing and drafts. Use **Export configuration** before switching origins if you want to move local preferences and drafts. Backups exclude device tokens.
+Choose a PC in **Settings → Paired PCs → Selected PC**. In the Manager, open **Paired devices** to revoke access or change File Transfer and Remote Streaming for an existing device. Pairing again is unnecessary to enable File Transfer. In the web app, **Remove PC from this device** removes the local pairing and drafts. Use **Export configuration** before switching origins if you want to move local preferences and drafts. Backups exclude device tokens.
+
+If Chrome offers only **Create shortcut**, check that you opened the HTTPS address in a regular Chrome tab and that the certificate is trusted. Local HTTP supports browser access. A shortcut may open a tab. An installed Android app opens in its own window and appears under Android **Settings → Apps**. Android app packaging also depends on the device's browser and installation services. Keep your site data to retain pairing.
 
 ## Let’s Encrypt limits and renewals
 
@@ -66,38 +68,23 @@ BCM uses Lego 5 with DNS-01. It reuses a still-trusted managed certificate, keep
 
 ## Daily use
 
-- The main PC card shows reachability, connection method, current desktop or Game Mode session, last sync and local configuration state.
-- **Quick Access** links to app sections. Select **Edit** on the Dashboard to show, hide or reorder links, then select **Save**. Preferences are stored with that PC on this device and included in configuration backups. An optional feature appears only when available. Hiding a link keeps the feature installed.
-- **Favorites** holds individual commands you chose to favorite. Use the star in **Actions** or **Search Actions**, or use **Add favorite** for the selected action in the Manager's **Actions Test**. Favorites follow the PC through synchronization. Quick Access follows this device.
-- Open **Search Actions** using the magnifying glass in the main bar. Search by an action's alias, name, category or description. Use the star without leaving the results. **Run** performs the action and **Open Clipboard** opens the normal text field when the action needs text.
-- **Controllers** and **Keyboard** edit shortcuts. **Save locally** keeps edits on your device. **Sync now** sends them to the PC. If both sides changed the same item, use **Sync Conflict** to choose which version to keep.
-- **Clipboard** and **Remote Input** are separate destinations with independent permissions and controls. Clipboard exchanges text with the PC and keeps browser clipboard permission prompts. Remote Input controls the pointer and keyboard without video streaming. File Transfer remains a third, separate destination.
-- In **Clipboard**, select **Read PC Clipboard** to bring text into BCM Remote. Select **Send Text to PC** to insert the text shown in the app. **Send Phone Clipboard** reads this device's clipboard when you use HTTPS and grant the browser permission.
-- **Displays** opens with **Display Profiles** above **Connected Displays**. Select **Apply** beside a synchronized profile to use it on the PC. Select the profile name to open its editor.
-- **Actions** uses the Manager's shared action catalog and category order. Open any combination of panels available to the paired device, including Clipboard when authorized. **Audio actions** includes the playback output scan and selector. Find commands by alias in Search Actions.
-- **Settings** includes pairing, PC preferences, backups, PDF reference sheets, appearance and the app version. A PC that grants configuration access also exposes host status, Wake-on-LAN information, aliases and individual profile import or export. Diagnostics requires action control as well.
-- Select **Check components and services** under **Host status** to see a live report. The report lists component installation and activation separately from service runtime and controller wake support. Select **Close** to return to Settings.
-- Under **Action aliases**, select **Check aliases** to view and edit the aliases on the PC. Select **Save aliases** to apply your edits or **Close** to exit the editor.
-
-BCM Remote checks at launch, when the app or tab regains focus, when a cached page returns and when the network reconnects. Host changes prompt a revision check. The app also checks about every 45 seconds while visible and backs off after failures. **Last sync** shows the last accepted snapshot or verified check. An in-progress edit stays open. Use **Send saved edits automatically while the app is open** in Settings to control whether locally saved changes are sent automatically. BCM keeps receiving host changes with this setting off. **Sync now** remains available.
+Open **Guide** in BCM Remote for instructions on Dashboard, Search Actions, mappings, Clipboard, Remote Input and streaming. The same [BCM Remote app guide](bcm_remote_app.md) is available in the Manager.
 
 ## Automatic app updates
 
-Open the existing BCM Remote app at the same address after updating the Manager. Over HTTPS, the app checks for a new build when it starts, returns to the foreground or gets back online. It verifies the complete new offline bundle before switching and waits for streams to finish stopping and for unsaved edits to be resolved in BCM Remote windows. BCM launches the validated installed build and keeps older executable assets only for windows completing an update. A missing resource is repaired against the installed build when the PC is reachable. The app shows a recovery screen when the installed shell cannot open. Pairing, Favorites, Quick Access, saved edits, device preferences and the Home Screen icon stay in place.
-
-The first update from an older app that cannot report whether it is ready can wait until all copies of that app have been closed normally. Reopen BCM Remote from the same icon once the update is available. Local HTTP uses online resources and checks for a replacement page when the backend reports a different version.
+Bring BCM Remote to the foreground after updating the PC. Over HTTPS, the app installs an available update after active streams and unfinished edits are closed. Open it at the same address to retain the pairing, saved preferences and offline information.
 
 ## Offline access
 
 Open BCM Remote over HTTPS while the PC is available to prepare the offline app. With configuration permission, you can consult the last synchronized controller and keyboard mappings, display profiles and action aliases. The BCM Remote guide and local preferences also remain accessible. Dashboard shows when the PC could not be reached. Host status checks, commands, streams, Clipboard and File Transfer need a connection. Local configuration drafts use the existing save-and-sync flow. The app never queues live actions to run later.
 
-Live API requests go directly to the host. A failed or invalid response leaves the last valid configuration in place. If the browser clears or evicts the stored app or its essential files, reopen BCM Remote while the PC is reachable. Use the same address to repair the installed shell. Browser storage policies vary. Physical iOS, iPadOS and Android Home Screen checks remain open. Browser PDF previews also vary. **Back to BCM Remote** remains available in the file preview dialog.
+Live API requests go directly to the host. A failed or invalid response leaves the last valid configuration in place. If the browser clears or evicts the stored app or its essential files, reopen BCM Remote while the PC is reachable. Use the same address to repair the installed shell. Browser storage policies vary. PDF previews vary by browser. **Back to BCM Remote** remains available in the file preview dialog.
 
 The installed app and its storage are scoped to the origin and browser profile. A different hostname, port or protocol can open a different app or pairing context. Browser or OS site-data deletion and explicit Manager revocation can remove access. Turn on the app or bring it to the foreground to run an update check on a suspended mobile app. [WebKit Home Screen apps](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) · [WebKit storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/)
 
 ## File Transfer
 
-Installing **BCM Remote** installs the complete remote bundle, including Remote Input, Remote Desktop, File Transfer and the Clipboard resources used by remote text exchange. The desktop Clipboard feature remains independently switchable in Manager Settings. Remote pages still require the corresponding saved device permission. Change a permission for an existing device under **BCM Remote → Paired devices**; BCM does not grant new permissions to existing devices automatically.
+Installing **BCM Remote** installs the complete remote bundle, including Remote Input, Remote Streaming, File Transfer and the Clipboard resources used by remote text exchange. The desktop Clipboard feature remains independently switchable in Manager Settings. Remote pages still require the corresponding saved device permission. Change a permission for an existing device under **BCM Remote → Paired devices**; BCM does not grant new permissions to existing devices automatically.
 
 - To send to the PC, open **Send Files** from **File Transfer**. Choose one or more files, remove any you want to skip and select **Send Files**. The PC saves each completed file automatically. Duplicate names get a number. The Manager's **File Transfer → Receive Files** shows the destination. It defaults to a **BCM** subfolder of your XDG Downloads directory. An unavailable custom folder stops the transfer until that folder is available or you select another one.
 - To send from the PC, use **File Transfer → Send Files** in the Manager. Choose files and one authorized device. The recipient sees the offer under **Incoming Files**, including after closing BCM Remote or restarting its backend. The Dashboard links to new offers. The PC stages its own copy and leaves the original in place. Select **Cancel** in **Active and pending files** to withdraw a waiting file.
@@ -106,21 +93,13 @@ Installing **BCM Remote** installs the complete remote bundle, including Remote 
 - Use **Local HTTPS** or **Tailscale HTTPS** for sensitive files. **Local HTTP** sends traffic unencrypted over the trusted LAN. File content uses the current connection and stays outside the PWA cache. A closed or suspended app sees new offers at the next open or foreground refresh.
 
 
-## Remote Desktop Streaming
+## Remote Streaming
 
-1. Install **BCM Remote** in the Manager. Under **BCM Remote → Remote Desktop Streaming**, select **Configure and pair**. Approve capture locally if prompted. Pair the device with **Desktop streaming**, or grant **Desktop access** to an existing device. **Stop streaming services** stops Manager-owned streaming services and starts recovery when a temporary configuration needs restoration.
-2. In the web app, open **Remote Desktop** and choose a **Display Configuration**. **Adaptive Streaming** chooses a temporary single-display layout when supported. **Current Configuration** uses the current layout. **Display Profile** temporarily uses a saved profile.
-3. Choose quality and select **Start Streaming**. The browser requests fullscreen, with **Immersive Mode** as a fallback. Tap the floating **+** to open the controls. Tap it again or tap outside to close. Hold and drag **+** to dock at another edge. The browser remembers its position.
-4. Select **Keyboard** for direct typing. It overlays the video. Open **Streaming Settings** for **Move View**, **Statistics**, audio, quality and **Switch Display** when available. Toggle **Move View** off to resume remote input. **Reset View** returns to the center, and closing the keyboard resets a shift made while it was open.
-5. Select **Stop Streaming** to end the session. BCM checks the original layout after capture stops. If recovery is still pending, use **Retry Display Recovery** or **Keep Current Display Layout**. Adaptive Streaming can use the current layout in the meantime. [Remote Desktop guide](remote_desktop.md) · [Steam Game Mode compatibility](GAMEMODE.md)
+Use **BCM Remote → Remote Streaming → Configure and pair** in the Manager. Grant **Remote Streaming** when pairing or under **Paired devices**. [Setup and troubleshooting](remote_streaming.md) · [Using the viewer](bcm_remote_app.md#remote-streaming)
 
 ## Remote Input
 
-**Remote Input** controls the PC pointer and keyboard directly from an authorized paired device. It works independently of Remote Desktop Streaming and does not start Sunshine or Moonlight. Install **BCM Remote** under **Install & updates**. During pairing, select **Remote Input** to authorize that device; existing devices retain their saved permissions until the PC owner changes them under **BCM Remote → Paired devices**.
-
-Select **Remote Input → Connect to PC**, then drag on the touchpad to move the pointer. A tap clicks, two fingers scroll, and **Left click** and **Right click** are available under the pad. Open **Pointer** to change sensitivity for this PC on this device. Select **BCM System Keyboard** or **Device Keyboard** from the toolbar. Both use the same authenticated session and reconnect after brief interruptions. **Stop input** or leaving the page ends the session. Only one paired device can control Remote Input at a time.
-
-The feature sends bounded pointer and key events through BCM's authenticated connection and the existing ydotool/uinput daemon. It never accepts shell commands or arbitrary key codes. Local HTTP is not encrypted; use Local HTTPS or Tailscale HTTPS on networks you do not fully trust. Wayland input injection depends on host permissions and the active compositor. Steam/Game Mode behavior can vary by Bazzite and Gamescope version; verify it on the target system. See [Remote Input](remote_input.md) for troubleshooting and limitations.
+Grant **Remote Input** under **Pair Device** or **Paired devices**. [Remote Input requirements](remote_input.md) · [Touchpad and keyboard controls](bcm_remote_app.md#remote-input)
 
 ## Wake-on-LAN
 

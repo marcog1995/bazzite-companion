@@ -1,6 +1,9 @@
 """Validated input events and a bounded ydotool session for BCM Remote Input."""
 from __future__ import annotations
 
+import fcntl
+import struct
+import time
 import json
 import os
 from pathlib import Path
@@ -48,11 +51,150 @@ def _integer(value, low, high):
     return type(value) is int and low <= value <= high
 
 
+# W3C standard button indices. Triggers and the D-pad are absolute axes.
+PAD_KEYS = {0:304, 1:305, 2:307, 3:308, 4:310, 5:311, 8:314, 9:315, 10:317, 11:318, 16:316}
+PAD_AXES = {0:(-32767,32767), 1:(-32767,32767), 3:(-32767,32767), 4:(-32767,32767),
+            2:(0,255), 5:(0,255), 16:(-1,1), 17:(-1,1)}
+PAD_MASK = sum(1 << index for index in (*PAD_KEYS,12,13,14,15))
+PAD_IDLE = 2.0
+UINPUT = Path('/dev/uinput')
+
+
+def pad_available():
+    return UINPUT.is_char_device() and os.access(UINPUT,os.W_OK)
+
+
+def pad_values(event):
+    mask = event.get('buttons')
+    axes = event.get('axes')
+    triggers = event.get('triggers')
+    if (set(event) != {'type','buttons','axes','triggers'} or not _integer(mask,0,PAD_MASK)
+            or mask & ~PAD_MASK or not isinstance(axes,list) or len(axes) != 4
+            or not all(_integer(x,-32767,32767) for x in axes)
+            or not isinstance(triggers,list) or len(triggers) != 2
+            or not all(_integer(x,0,255) for x in triggers)):
+        raise ValueError('Invalid controller state.')
+    def pressed(index):
+        return (mask >> index) & 1
+    return (tuple(pressed(i) for i in PAD_KEYS) + tuple(axes) + tuple(triggers) +
+            (pressed(15)-pressed(14), pressed(13)-pressed(12)))
+
+
+class VirtualPad:
+    """One lazy Linux gamepad owned by the authenticated input worker."""
+    codes = tuple((1,code) for code in PAD_KEYS.values()) + tuple((3,code) for code in PAD_AXES)
+    neutral = (0,)*len(codes)
+
+    def __init__(self):
+        self.fd = None
+        self.last = self.neutral
+        self.deadline = None
+
+    def open(self):
+        # Linux uinput ABI. Only fixed gamepad controls are exposed.
+        fd = os.open(UINPUT,os.O_WRONLY|os.O_NONBLOCK|os.O_CLOEXEC)
+        try:
+            for kind in (1,3):
+                fcntl.ioctl(fd,0x40045564,kind)  # UI_SET_EVBIT
+            for code in PAD_KEYS.values():
+                fcntl.ioctl(fd,0x40045565,code)  # UI_SET_KEYBIT
+            for code in PAD_AXES:
+                fcntl.ioctl(fd,0x40045567,code)  # UI_SET_ABSBIT
+            # uinput_user_dev, BUS_VIRTUAL, no impersonation of physical hardware.
+            limits = [0]*256
+            for code,(low,high) in PAD_AXES.items():
+                limits[code],limits[64+code] = high,low
+            description = struct.pack('80sHHHHI256i',b'BCM Virtual Pad',6,0,0,1,0,*limits)
+            if os.write(fd,description) != len(description):
+                raise OSError('Incomplete controller descriptor.')
+            fcntl.ioctl(fd,0x5501)  # UI_DEV_CREATE
+            self.fd = fd
+        except OSError:
+            os.close(fd)
+            raise
+
+    def apply(self, values):
+        if self.fd is None:
+            self.open()
+        if values != self.last:
+            events = [(kind,code,new) for (kind,code),old,new in zip(self.codes,self.last,values)
+                      if old != new]
+            packet = b''.join(struct.pack('llHHi',0,0,*event) for event in [*events,(0,0,0)])
+            if os.write(self.fd,packet) != len(packet):
+                raise OSError('Incomplete controller event.')
+            self.last = values
+        self.deadline = time.monotonic()+PAD_IDLE if values != self.neutral else None
+
+    def close(self):
+        if self.fd is not None:
+            try:
+                self.apply(self.neutral)
+            finally:
+                os.close(self.fd)  # Last close destroys the uinput device.
+                self.fd = self.deadline = None
+                self.last = self.neutral
+
+    def messages(self, stream, mouse=None):
+        # The worker acknowledges one request at a time. Neither input source
+        # can extend the other's hold while the socket waits for a heartbeat.
+        devices = (self,mouse) if mouse else (self,)
+        try:
+            while True:
+                deadlines = [device.deadline for device in devices if device.deadline]
+                if deadlines:
+                    remaining = min(deadlines)-time.monotonic()
+                    if remaining <= 0 or not select.select([stream],[],[],remaining)[0]:
+                        for device in devices:
+                            if device.deadline and device.deadline <= min(deadlines):
+                                device.deadline = None
+                                device.apply(device.neutral)
+                        continue
+                raw = stream.readline(MAX_EVENT_BYTES+1)
+                if not raw:
+                    return
+                yield raw
+        finally:
+            try:
+                if mouse:
+                    mouse.apply(mouse.neutral)
+            finally:
+                self.close()
+
+
+class MouseButtons:
+    """Hold only buttons pressed by this input worker on the shared daemon."""
+    neutral = frozenset()
+
+    def __init__(self, executable, env):
+        self.executable, self.env = executable, env
+        self.held = set()
+        self.deadline = None
+
+    def apply(self, buttons):
+        target = set(buttons)
+        changes = [name for name in BUTTONS if (name in target) != (name in self.held)]
+        if changes:
+            codes = [hex(int(BUTTONS[name],16) & (0x4f if name in target else 0x8f)) for name in changes]
+            # A failed command may still have sent a partial sequence.
+            self.held.update(target)
+            self.deadline = time.monotonic()+PAD_IDLE
+            subprocess.run([self.executable,'click','-D','0',*codes],input=b'',
+                           stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                           env=self.env,timeout=1,check=True)
+            self.held = target
+        self.deadline = time.monotonic()+PAD_IDLE if target else None
+
+
 def event_arguments(event):
     """Return fixed ydotool arguments for a strictly validated event."""
     if not isinstance(event, dict) or not isinstance(event.get('type'), str):
         raise ValueError('Invalid input event.')
     kind = event['type']
+    if kind == 'gamepad':
+        pad_values(event)
+        return None
+    if kind == 'gamepad-close' and set(event) == {'type'}:
+        return None
     if kind == 'move' and set(event) == {'type','dx','dy'}:
         if not _integer(event['dx'],-MAX_POINTER_DELTA,MAX_POINTER_DELTA) or not _integer(
                 event['dy'],-MAX_POINTER_DELTA,MAX_POINTER_DELTA) or (event['dx'] == event['dy'] == 0):
@@ -62,7 +204,14 @@ def event_arguments(event):
         if not _integer(event['delta'],-MAX_SCROLL_DELTA,MAX_SCROLL_DELTA) or event['delta'] == 0:
             raise ValueError('Invalid scroll movement.')
         return ['mousemove','--wheel','-x','0','-y',str(event['delta'])]
-    if kind == 'click' and set(event) == {'type','button'} and event['button'] in BUTTONS:
+    if kind == 'buttons' and set(event) == {'type','held'}:
+        held = event['held']
+        if (not isinstance(held,list) or len(held) > len(BUTTONS) or
+                any(not isinstance(name,str) or name not in BUTTONS for name in held)
+                or len(set(held)) != len(held)):
+            raise ValueError('Invalid mouse button state.')
+        return None
+    if kind == 'click' and set(event) == {'type','button'} and isinstance(event['button'],str) and event['button'] in BUTTONS:
         return ['click',BUTTONS[event['button']]]
     if kind == 'key' and set(event) == {'type','keys'}:
         keys = event['keys']
@@ -182,13 +331,25 @@ def _run_session():
     env = dict(os.environ)
     env['YDOTOOL_SOCKET'] = str(SOCKET)
     print(json.dumps({'ready':True},separators=(',',':')),flush=True)
-    for raw in sys.stdin.buffer:
+    pad = VirtualPad()
+    mouse = MouseButtons(executable,env)
+    for raw in pad.messages(sys.stdin.buffer,mouse):
         try:
             if not raw.endswith(b'\n') or len(raw) > MAX_EVENT_BYTES:
                 raise ValueError
             event = json.loads(raw.decode('utf-8'),parse_constant=lambda _value: (_ for _ in ()).throw(ValueError()))
             argv = event_arguments(event)
-            if argv is not None:
+            if event['type'] == 'buttons':
+                mouse.apply(event['held'])
+            elif event['type'] == 'click' and event['button'] in mouse.held:
+                raise ValueError('Mouse button already held.')
+            elif event['type'] == 'gamepad':
+                pad.apply(pad_values(event))
+            elif event['type'] in ('gamepad-close','release'):
+                pad.close()
+                if event['type'] == 'release':
+                    mouse.apply(mouse.neutral)
+            elif argv is not None:
                 if argv[0] == '__text__':
                     # Reuse the desktop keyboard's committed UTF-8 input path.
                     # Text travels over stdin, never in the process arguments.

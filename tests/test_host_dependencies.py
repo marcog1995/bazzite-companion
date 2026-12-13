@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -26,11 +28,53 @@ class HostDependencyTests(unittest.TestCase):
         self.assertEqual(dependencies.ledger_path(self.home).stat().st_mode & 0o777,0o600)
         run.assert_called_once_with(['sudo','rpm-ostree','install','lego'])
 
+    def test_managed_sunshine_layer_is_shared_and_reused(self):
+        run = Mock()
+        with (patch.object(dependencies,'requested_layers',side_effect=[
+                set(),{'Sunshine','xclip'},{'Sunshine','xclip'}]),
+              patch.object(dependencies,'rpm_present',return_value=False),
+              patch.object(dependencies,'verified_sunshine',return_value=nullcontext('/verified/Sunshine.rpm')) as rpm):
+            dependencies.stage(self.home,['Sunshine','xclip'],run)
+            dependencies.stage(self.home,['Sunshine'],run)
+        rpm.assert_called_once()
+        run.assert_called_once_with(['sudo','rpm-ostree','install','xclip','/verified/Sunshine.rpm'])
+        self.assertEqual(dependencies.read(self.home)['packages'],['Sunshine','xclip'])
+
+    def test_only_the_exact_local_sunshine_release_is_a_cleanup_candidate(self):
+        release = 'Sunshine-1-1.fc45.x86_64'
+        deployment = {'booted':True,'osname':'bazzite','requested-packages':['Sunshine','lego']}
+        with (patch.object(dependencies,'sunshine_rpm',return_value=(release,'checksum')),
+              patch.object(subprocess,'run') as command):
+            for package in (release, 'digest:'+release, release+'-other'):
+                deployment['requested-local-packages'] = [package]
+                command.return_value.stdout = json.dumps({'deployments':[deployment]})
+                self.assertEqual(dependencies.requested_layers(),
+                                 {'lego','Sunshine'} if package.endswith(release) else {'lego'})
+            self.assertEqual(dependencies.references(['remote-streaming'])['Sunshine'],['remote-streaming'])
+            self.assertNotIn('Sunshine',dependencies.references(['clipboard']))
+
+    def test_external_sunshine_and_failed_installs_are_never_claimed(self):
+        with (patch.object(dependencies,'requested_layers',return_value=set()),
+              patch.object(dependencies,'rpm_present',return_value=True),
+              patch.object(dependencies,'verified_sunshine') as rpm):
+            dependencies.stage(self.home,['Sunshine'],Mock())
+            rpm.assert_not_called()
+        self.assertIn('Sunshine',dependencies.read(self.home)['preexisting'])
+        self.assertNotIn('Sunshine',dependencies.read(self.home)['packages'])
+        with (patch.object(dependencies,'requested_layers',return_value=set()),
+              patch.object(dependencies,'rpm_present',return_value=False),
+              patch.object(dependencies,'verified_sunshine',return_value=nullcontext('/verified/Sunshine.rpm')),
+              self.assertRaises(subprocess.CalledProcessError)):
+            dependencies.stage(self.home,['Sunshine'],Mock(side_effect=subprocess.CalledProcessError(1,'rpm-ostree')))
+        self.assertNotIn('Sunshine',dependencies.read(self.home)['packages'])
+
     def test_reference_model_counts_shared_input_tools_once_per_module(self):
         self.assertEqual(dependencies.references(['clipboard','remote-input'])['ydotool'],
                          ['clipboard','remote-input'])
         self.assertEqual(dependencies.references(['clipboard'])['ydotool'], ['clipboard'])
         self.assertNotIn('ydotool',dependencies.references(['decky']))
+        self.assertEqual(dependencies.references(['remote-streaming','steam'])['xprop'],
+                         ['clipboard','remote-streaming','steam'])
 
     def test_uninstall_preserves_native_and_unconfirmed_layers(self):
         dependencies.write(self.home,{'packages':['lego','native-example'],'preexisting':['bluez']})

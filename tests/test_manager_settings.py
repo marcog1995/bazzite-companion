@@ -38,14 +38,14 @@ class ManagerSettingsTests(TestCase):
         unit = bcm_paths.REMOTE_UNIT
         after = {'canToggle':True,'active':'inactive','enablement':'disabled'}
         live = {'canToggle':True,'active':'active','enablement':'enabled'}
-        import remote_desktop
+        import remote_streaming
         import file_transfer
         import release_manager
         with (patch.object(services,'unit_info',side_effect=[live,after,after,live]),
               patch.object(services,'call') as command,
               patch.object(release_manager,'installation_lock',side_effect=nullcontext),
               patch.object(file_transfer,'maintenance_gate',return_value=nullcontext()),
-              patch.object(remote_desktop,'stop_and_restore') as recover):
+              patch.object(remote_streaming,'stop_and_restore') as recover):
             command.return_value.returncode=0
             services.set_enabled(unit,False,self.home)
             recover.assert_called_once_with()

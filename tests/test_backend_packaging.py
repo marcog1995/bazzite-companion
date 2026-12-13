@@ -296,14 +296,14 @@ with patch.object(Path,'home',return_value=home):
     run = subprocess.run
     applied = []
     def run_update(argv, **kwargs):
-        if argv == ['systemctl','--user','is-active','--quiet',update_install.bcm_paths.REMOTE_DESKTOP_UNIT]:
+        if argv == ['systemctl','--user','is-active','--quiet',update_install.bcm_paths.REMOTE_STREAMING_UNIT,update_install.bcm_paths.LEGACY_STREAM_UNIT]:
             return subprocess.CompletedProcess(argv,0 if active else 3)
         name = Path(argv[1]).name
         if name in ('install-components.py','decky_installer.py','install.sh'):
             applied.append(name)
             if name == 'install-components.py':
                 parts = set(argv[argv.index('--components')+1].split(','))
-                assert {'remote-input','remote-desktop','clipboard','bcm-remote'} <= parts
+                assert {'remote-input','remote-streaming','clipboard','bcm-remote'} <= parts
             if name == 'install-components.py' and fail:
                 # An independent backend write during maintenance must survive rollback.
                 access.revoke('2'*32)
@@ -313,7 +313,7 @@ with patch.object(Path,'home',return_value=home):
             return subprocess.CompletedProcess(argv,0)
         return run(argv,**kwargs)
 
-    parts = ['bcm-remote','decky','remote-desktop']
+    parts = ['bcm-remote','decky','remote-streaming']
     with (patch.object(update_install,'installed_components',return_value=parts),
           patch.object(install_selected,'snapshot_services',return_value=[]),
           patch.object(subprocess,'run',side_effect=run_update),

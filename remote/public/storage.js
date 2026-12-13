@@ -71,14 +71,26 @@ export async function removePC(id) {
     transaction.onabort = () => reject(transaction.error || Error('Could not remove the stored PC.'));
     transaction.objectStore('pcs').delete(id);
     const settings = transaction.objectStore('settings');
-    for (const key of ['desktop','desktop-layout','desktop-quality','connection-mode','pointer-sensitivity'])
+    for (const key of ['desktop','desktop-layout','desktop-quality','streaming','streaming-layout','streaming-quality','connection-mode','pointer-sensitivity','pad-layout'])
       settings.delete(key+':'+id);
   });
 }
 export function getSetting(key) {
-  return use('settings', 'readonly', (store, done) => {
+  const migrate = /^streaming(?:-layout|-quality)?:/.test(key);
+  return use('settings', migrate ? 'readwrite' : 'readonly', (store, done) => {
     const request = store.get(key);
-    request.onsuccess = () => done(request.result);
+    request.onsuccess = () => {
+      if (!migrate) return done(request.result);
+      const old = key.replace(/^streaming/,'desktop');
+      const previous = store.get(old);
+      previous.onsuccess = () => {
+        if (previous.result !== undefined) {
+          if (request.result === undefined) store.put(previous.result,key);
+          store.delete(old);
+        }
+        done(request.result ?? previous.result);
+      };
+    };
   });
 }
 export function putSetting(key, value) { return use('settings', 'readwrite', store => store.put(value, key)); }

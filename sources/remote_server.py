@@ -28,7 +28,7 @@ from components import has_scripts
 import remote_access as access
 import remote_acme
 import remote_tailscale
-import remote_desktop as desktop
+import remote_streaming as capture
 import remote_layout
 import remote_input
 import remote_sync as sync
@@ -39,9 +39,9 @@ FAVORITES_ACCEPT = 'application/json; bcm-favorites=1'
 STATIC = access.STATIC
 ROUTES = {
     'GET': {'status', 'snapshot', 'audio', 'audio-outputs', 'displays', 'connected-displays', 'changes',
-            'desktop-displays', 'aliases', 'host-info', 'wake-on-lan', 'files', 'catalog'},
+            'streaming-displays', 'aliases', 'host-info', 'wake-on-lan', 'files', 'catalog'},
     'POST': {'pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-display',
-             'desktop-start', 'desktop-refresh', 'desktop-stop', 'desktop-recover', 'desktop-keep-layout', 'desktop-text', 'aliases-update', 'profile-exchange',
+             'streaming-start', 'streaming-refresh', 'streaming-stop', 'streaming-recover', 'streaming-keep-layout', 'streaming-text', 'aliases-update', 'profile-exchange',
              'file-upload', 'file-ticket', 'file-decline', 'diagnostics', 'action-preview', 'display-preview', 'display-audio-test','keyboard-defaults'},
 }
 ROUTE_PROVIDERS = {
@@ -54,9 +54,9 @@ ROUTE_PROVIDERS = {
 ROUTE_FEATURES = {
     'clipboard':'remote-clipboard','files':'file-transfer','file-upload':'file-transfer',
     'file-ticket':'file-transfer','file-decline':'file-transfer',
-    'desktop-displays':'remote-desktop','desktop-start':'remote-desktop',
-    'desktop-refresh':'remote-desktop','desktop-stop':'remote-desktop',
-    'desktop-recover':'remote-desktop','desktop-keep-layout':'remote-desktop','desktop-text':'remote-desktop',
+    'streaming-displays':'remote-streaming','streaming-start':'remote-streaming',
+    'streaming-refresh':'remote-streaming','streaming-stop':'remote-streaming',
+    'streaming-recover':'remote-streaming','streaming-keep-layout':'remote-streaming','streaming-text':'remote-streaming',
     'audio':'system-audio','select-audio-output':'system-audio',
     'displays':'display-hdr','connected-displays':'display-hdr','select-display':'display-hdr',
     'apply-display':'display-hdr','display-preview':'display-hdr','display-audio-test':'display-hdr',
@@ -111,7 +111,7 @@ def scoped_groups(scopes, groups):
 
 class RemoteApplication:
     def __init__(self):
-        self.desktop = desktop.Sessions({},bcm.connected_displays,remote_layout.Layout(bcm.SCREENS,desktop.session_kind))
+        self.streaming = capture.Sessions({},bcm.connected_displays,remote_layout.Layout(bcm.SCREENS,capture.session_kind))
         self.attempts = {'pair':deque(),'auth':deque()}
         self.slots = threading.BoundedSemaphore(12)
         self.action_gate = threading.BoundedSemaphore(1)
@@ -127,7 +127,7 @@ class RemoteApplication:
 
     def close(self):
         try:
-            self.desktop.close()
+            self.streaming.close()
         finally:
             if self.changes is not None:
                 self.changes.close()
@@ -155,7 +155,7 @@ class RemoteServer(ThreadingHTTPServer):
         if application is None:
             application = RemoteApplication()
         self.application = application
-        self.desktop = application.desktop
+        self.streaming = application.streaming
         self.changes = application.changes
         self.attempts = application.attempts
         self.slots = application.slots
@@ -169,7 +169,7 @@ class RemoteServer(ThreadingHTTPServer):
                 if self.owns_application:
                     self.application.close()
                 else:
-                    self.desktop.end(remote=self.config)
+                    self.streaming.end(remote=self.config)
         finally:
             super().server_close()
 
@@ -318,7 +318,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             for key, value in extra.items():
                 self.send_header(key, value)
         self.end_headers()
-        if payload:
+        if payload and self.command != 'HEAD':
             self.wfile.write(payload)
 
     def host_allowed(self):
@@ -357,8 +357,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
         return not origin and self.server.config['origin'] == self.server.config['endpoint'] and self.command == 'GET'
 
     def do_OPTIONS(self):
-        if self.path.startswith(desktop.PREFIX):
-            return self.desktop_proxy()
+        if self.path.startswith(capture.PREFIX):
+            return self.streaming_proxy()
         if access.mode(self.server.config) in ('http','tailscale'):
             return self.send(403, {'error': 'Cross-origin access is unavailable in this connection mode'})
         method = self.headers.get('Access-Control-Request-Method')
@@ -389,10 +389,17 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return self.remote_input_socket()
         if self.path.startswith(DOWNLOAD):
             return self.file_download()
-        if self.path.startswith(desktop.PREFIX):
-            return self.desktop_proxy()
+        if self.path.startswith(capture.PREFIX):
+            return self.streaming_proxy()
         if self.path.startswith(PREFIX):
             return self.dispatch()
+        return self.static_resource()
+
+    def do_HEAD(self):
+        # Only the public application shell supports installation probes.
+        return self.static_resource()
+
+    def static_resource(self):
         if not self.host_allowed():
             return self.send(403, {'error': 'Request denied'})
         config = self.server.config
@@ -409,11 +416,15 @@ class RemoteHandler(BaseHTTPRequestHandler):
         target = (directory / route).resolve()
         if not target.is_relative_to(directory) or not target.is_file() or target.stat().st_size > 1_000_000:
             return self.send(404, {'error': 'Not found'})
-        self.send(200, target.read_bytes(), STATIC[route])
+        try:
+            data = target.read_bytes()
+        except OSError:
+            return self.send(503, {'error':'Application update in progress. Try again.'})
+        self.send(200, data, STATIC[route])
 
     def do_POST(self):
-        if self.path.startswith(desktop.PREFIX):
-            return self.desktop_proxy()
+        if self.path.startswith(capture.PREFIX):
+            return self.streaming_proxy()
         self.dispatch()
 
     def _websocket_read(self):
@@ -517,11 +528,11 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 'Cache-Control: no-store\r\n\r\n').encode('ascii'))
             self.wfile.flush()
             self.connection.settimeout(remote_input.IDLE_TIMEOUT)
-            self._websocket_send(1,b'{"type":"ready"}')
+            self._websocket_send(1,b'{"type":"ready","buttonHold":true}')
             ping_sent = False
             last_auth_check = time.monotonic()
             interval_start = time.monotonic()
-            interval_count = 0
+            interval_count = pad_count = 0
             while not self.server.finished.is_set():
                 try:
                     opcode,payload = self._websocket_read()
@@ -563,14 +574,19 @@ class RemoteHandler(BaseHTTPRequestHandler):
                         break
                     now = time.monotonic()
                     if now-interval_start >= 1:
-                        interval_start,interval_count = now,0
-                    interval_count += 1
-                    if interval_count > 100:
+                        interval_start,interval_count,pad_count = now,0,0
+                    if event['type'] == 'gamepad':
+                        pad_count += 1
+                    else:
+                        interval_count += 1
+                    # Keep pointer/keyboard limits intact. Pad axis samples are
+                    # coalesced by the client and may coincide with pointer input.
+                    if interval_count > 100 or pad_count > 240:
                         self._websocket_close(1013)
                         break
                     if event.get('type') == 'keepalive':
                         self._websocket_send(1,b'{"type":"heartbeat"}')
-                    elif event.get('type') != 'release':
+                    else:
                         worker.send(event)
                 except remote_input.TextUnavailable:
                     self._websocket_send(1,b'{"type":"text-unavailable"}')
@@ -600,17 +616,17 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return False
 
     def do_PATCH(self):
-        self.desktop_proxy()
+        self.streaming_proxy()
 
     def do_DELETE(self):
-        self.desktop_proxy()
+        self.streaming_proxy()
 
-    def desktop_proxy(self):
+    def streaming_proxy(self):
         origin = self.headers.get_all('Origin') or []
         config = self.server.config
-        if (not access.active_config(config) or not desktop.local_app(config)
-                or not bcm.component_enabled('remote-desktop')
-                or not self.path.startswith(desktop.PREFIX) or not self.host_allowed()
+        if (not access.active_config(config) or not capture.local_app(config)
+                or not bcm.component_enabled('remote-streaming')
+                or not self.path.startswith(capture.PREFIX) or not self.host_allowed()
                 or (origin and origin != [self.request_origin()])
                 or self.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin'
                 or (self.command in ('POST','PATCH','DELETE') and not origin)):
@@ -621,20 +637,24 @@ class RemoteHandler(BaseHTTPRequestHandler):
         size = int(sizes[0])
         if size > 96_000:
             return self.send(413, {'error':'Signaling request is too large'})
-        token = desktop.cookie_token('; '.join(self.headers.get_all('Cookie') or []), access.mode(config))
+        token = capture.cookie_token('; '.join(self.headers.get_all('Cookie') or []), access.mode(config))
         try:
-            code, result, mime, headers = self.server.desktop.forward(
+            code, result, mime, headers = self.server.streaming.forward(
                 token, self.media_peer(), self.command, self.path, self.headers, self.rfile.read(size),remote=config)
         except PermissionError:
-            return self.send(403, {'error':'Remote Desktop session unavailable'})
+            return self.send(403, {'error':'Remote Streaming session unavailable'})
         except (OSError, ValueError, RuntimeError, HTTPException):
-            return self.send(503, {'error':'Remote Desktop signaling unavailable'})
+            return self.send(503, {'error':'Remote Streaming signaling unavailable'})
         return self.send(code,result,mime,headers,embedded=True)
 
     def dispatch(self):
         if not self.host_allowed() or not self.request_origin_allowed() or self.headers.get('X-BCM-Remote') != '1':
             return self.send(403, {'error': 'Request denied'})
         route = urlsplit(self.path).path.removeprefix(PREFIX)
+        # A previous viewer cannot use the new cookie path. Fail before
+        # starting capture and let the existing release check reload the PWA.
+        if self.path.startswith(PREFIX+'desktop-'):
+            return self.send(409, {'error':'Update BCM Remote before starting a stream.'})
         if not self.path.startswith(PREFIX) or route not in ROUTES[self.command]:
             return self.send(404, {'error': 'Unknown API route', 'protocol': 1})
         try:
@@ -673,67 +693,72 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 return self.send(409, {'error':'This feature is disabled in Manager Settings.'})
             if route in {'files', 'file-upload', 'file-ticket', 'file-decline'}:
                 return self.file_request(route, device)
-            if route == 'desktop-displays':
-                streaming = desktop.status(self.server.config,diagnostics=False)
+            if route == 'streaming-displays':
+                streaming = capture.status(self.server.config,diagnostics=False)
                 if 'streaming' not in scopes or not streaming['available']:
                     raise PermissionError
-                session = self.server.desktop
+                session = self.server.streaming
                 changes = getattr(self.server,'changes',None)
                 cursor = changes.cursor if changes else None
                 with session.lock:
-                    layouts = None if session.current else session.layout.options()
-                    if layouts and not desktop.settings().get('managed'):
-                        layouts = {'adaptive':False,'profiles':[]}
-                    result = {'displays':desktop.display_options(session.inventory),'layouts':layouts,'cursor':cursor,
+                    mode = capture.session_kind()
+                    config = capture.settings()
+                    layouts = None
+                    if not session.current:
+                        layouts = session.layout.options() if mode == 'wayland' and config.get('managed') else {
+                            'adaptive':False,'profiles':[]}
+                    result = {'displays':capture.display_options(session.inventory),'layouts':layouts,'cursor':cursor,
+                              'session':mode,'captureIssue':capture.stream_session_issue(mode,config),
                               'recoveryPending':session.layout_pending(),
-                              'displayRecovery':session.recovery_status(desktop.session_kind())}
+                              'displayRecovery':session.recovery_status(mode)}
                 return self.send(200,result)
-            if route.startswith('desktop-'):
+            if route.startswith('streaming-'):
                 data = self.content()
-                if 'streaming' not in scopes or not desktop.local_app(self.server.config):
+                if 'streaming' not in scopes or not capture.local_app(self.server.config):
                     raise PermissionError
-                if route in {'desktop-recover','desktop-keep-layout'}:
+                if route in {'streaming-recover','streaming-keep-layout'}:
                     if not self.server.action_gate.acquire(blocking=False):
                         raise ValueError('Another action is running.')
                     try:
-                        if route == 'desktop-keep-layout':
+                        if route == 'streaming-keep-layout':
                             if data.get('confirmed') is not True:
                                 raise ValueError('Confirm that the current display layout should be kept.')
-                            self.server.desktop.keep_current_layout()
+                            self.server.streaming.keep_current_layout()
                         else:
-                            self.server.desktop.retry_layout_recovery()
+                            self.server.streaming.retry_layout_recovery()
                     finally:
                         self.server.action_gate.release()
-                    return self.send(200,{'active':False,'recoveryPending':self.server.desktop.layout_pending(),
-                                          'displayRecovery':self.server.desktop.recovery_status()})
-                if route == 'desktop-start':
+                    return self.send(200,{'active':False,'recoveryPending':self.server.streaming.layout_pending(),
+                                          'displayRecovery':self.server.streaming.recovery_status()})
+                if route == 'streaming-start':
                     if not self.server.action_gate.acquire(blocking=False):
                         raise ValueError('Another action is running.')
                     try:
-                        result, cookie = self.server.desktop.begin(device,self.media_peer(),data,remote=config)
+                        result, cookie = self.server.streaming.begin(device,self.media_peer(),data,remote=config)
                     finally:
                         self.server.action_gate.release()
                     kind = access.mode(config)
                     flags = '; Secure' if kind != 'http' else ''
                     result['textAvailable'] = has_scripts(bcm.BIN,'clipboard') and result.get('textMode') in ('wayland','game')
                     return self.send(200,result,extra={'Set-Cookie':
-                        f'{desktop.cookie_name(kind)}={cookie}; Path=/bcm-desktop/; HttpOnly; SameSite=Strict{flags}'})
-                if route == 'desktop-text':
+                        f'{capture.cookie_name(kind)}={cookie}; Path=/bcm-streaming/; HttpOnly; SameSite=Strict{flags}'})
+                if route == 'streaming-text':
                     live = 'edits' in data
                     if live and not isinstance(data.get('inputId'),str):
                         raise PermissionError
                     payload = {'operation':'live-edits','edits':data['edits']} if live else {
                         'operation':'insert','text':data.get('text')}
-                    result = self.server.desktop.insert_text(device,self.media_peer(),data.get('lease'),
+                    result = self.server.streaming.insert_text(device,self.media_peer(),data.get('lease'),
                         lambda: clipboard(payload,plain=True),input_id=data.get('inputId'),remote=config)
                     return self.send(200,result)
-                if route == 'desktop-refresh':
-                    active = self.server.desktop.refresh(device,data.get('lease'),remote=config)
+                if route == 'streaming-refresh':
+                    report = {}
+                    active = self.server.streaming.refresh(device,data.get('lease'),remote=config,report=report)
                     changes = getattr(self.server,'changes',None)
-                    return self.send(200,{'active':active,'cursor':changes.cursor if changes else None})
+                    return self.send(200,{**report,'active':active,'cursor':changes.cursor if changes else None})
                 else:
-                    self.server.desktop.end(device,data.get('lease'),remote=config)
-                    return self.send(200,{'active':False,'recoveryPending':self.server.desktop.layout_pending()})
+                    self.server.streaming.end(device,data.get('lease'),remote=config)
+                    return self.send(200,{'active':False,'recoveryPending':self.server.streaming.layout_pending()})
             if self.command == 'GET':
                 result = self.read_route(route, scopes, device)
             elif route == 'sync':
@@ -754,7 +779,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return self.send(409, {'error': 'Configuration changed. Read the latest revision.'})
         except (ValueError, KeyError, TypeError, RecursionError, RuntimeError) as error:
             message = str(error)[:350] if route in {'sync', 'select-audio-output', 'apply-display', 'select-display',
-                'desktop-start','desktop-stop','desktop-recover','desktop-keep-layout','desktop-text','aliases-update','profile-exchange','action-preview','display-preview',
+                'streaming-start','streaming-stop','streaming-recover','streaming-keep-layout','streaming-text','aliases-update','profile-exchange','action-preview','display-preview',
                 'display-audio-test'} and isinstance(error, ValueError) else 'Manager rejected the request. Check the action, session and configuration.'
             return self.send(422, {'error': message})
         except (OSError, HTTPException):
@@ -887,14 +912,16 @@ class RemoteHandler(BaseHTTPRequestHandler):
             components = {**bcm.installed_components(),'controllers':bcm.installed_universal()}
         enabled = component_enablement(components)
         files=files and enabled['file-transfer']
-        session = desktop.session_kind()
-        streaming = 'streaming' in scopes and enabled['remote-desktop']
-        controller = getattr(self.server,'desktop',None)
+        session = capture.session_kind()
+        streaming = 'streaming' in scopes and enabled['remote-streaming']
+        controller = getattr(self.server,'streaming',None)
         return {'scopes':scopes, 'fileTransfer':files, 'components':components,'componentEnabled':enabled,
+                'gamepadReady':bool(remote_input.SCOPE in scopes and enabled['remote-input']
+                                      and components.get('remote-input') and remote_input.pad_available()),
                 'remoteInputReady':bool(components.get('remote-input') and enabled['remote-input'] and remote_input.available(bcm.BIN)),
                 'clipboard':'clipboard' in scopes and components['clipboard'] and enabled['remote-clipboard'],
                 'incomingCount':self.server.application.transfers.count(device) if files else 0, 'mode':access.mode(self.server.config),'session':session,
-                'desktop':streaming and desktop.status(self.server.config)['available'],
+                'streaming':streaming and capture.status(self.server.config)['available'],
                 'displayRecovery':controller.recovery_status(session) if streaming and controller else 'clear'}
 
     def read_route(self, route, scopes, device):
@@ -1206,9 +1233,11 @@ def main():
     with bcm.controller_config_lock():
         sync.recover()
     runtime = Listeners()
-    session = runtime.application.desktop
+    session = runtime.application.streaming
     events = runtime.application.changes
     next_cleanup = 0
+    # A crashed viewer cannot retain a Game Mode composition override.
+    composition_retry = 0
     try:
         while not stopping.is_set():
             try:
@@ -1222,9 +1251,13 @@ def main():
                 pass
             try:
                 with session.lock:
+                    if session.current is None and capture.composition_path().exists() and time.monotonic() >= composition_retry:
+                        composition_retry = time.monotonic() + 60
+                        with release_manager.installation_lock():
+                            capture.stop()
                     session.recover_layout(event=events.hotplug_cursor if events else None)
-                    if session.current is None and desktop.audio_recovery_path().exists():
-                        desktop.restore_audio_output()
+                    if session.current is None and capture.audio_recovery_path().exists():
+                        capture.restore_audio_output()
             except (OSError,ValueError,TypeError,KeyError):
                 pass
             stopping.wait(2)

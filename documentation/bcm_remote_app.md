@@ -1,0 +1,96 @@
+# BCM Remote app guide
+
+## Dashboard
+
+Check whether the PC is reachable, how you are connected, and when its configuration was last synchronized. Select **Sync now** to check immediately or send saved edits.
+
+- Under **Quick Access**, select **Edit**, check the pages you want, arrange them with the arrows and select **Save**. Your choices stay with this PC on this device. A hidden shortcut returns when access is restored.
+- **Favorites** holds individual actions. Add or remove an action using the star in Actions or Search Actions. Favorites synchronize with the PC.
+- Select a waiting file to open **File Transfer**.
+
+## Actions
+
+Open a category to see its commands. Select **Run** to perform an action on the PC. **Preview** shows what an action would run, and **Copy** copies the displayed command.
+
+- Use **Search Actions** in the top bar to find a command by name, category, description or alias.
+- In **Audio actions**, select **Scan audio outputs**, choose a playback device and select **Switch output**.
+- **System**, **Power**, **Sessions** and **Steam** contain controls such as locking the PC, restarting Steam and switching sessions. Read the confirmation before running actions that can interrupt applications.
+- Use the **Clipboard** category to find text actions. **Open Clipboard** lets you review the text before sending it.
+
+## Controllers and shortcuts
+
+Under **Controllers**, select the controller type to see its mappings and choose the preferred controller. Open a mapping to change its buttons, timing or assigned action. Use **Keyboard shortcuts** to set keyboard combinations for the PC.
+
+1. Select **Save locally** in the editor.
+2. Select **Sync now** to apply the saved changes to the PC, or enable automatic sending in Settings.
+3. If both devices changed the same item, choose the version to keep in **Sync Conflict**.
+
+## Displays
+
+Under **Display Profiles**, select **Apply** beside a synchronized profile. Open its name to edit the arrangement and save it. **Connected Displays** shows the PC's current outputs and can switch the active display where supported.
+
+Applying a profile requires a connection and a compatible KDE desktop. A profile can move windows or interrupt the picture briefly as monitors switch modes.
+
+## Clipboard
+
+- **Read PC Clipboard** shows the PC's current clipboard text in the app.
+- **Copy to Phone Clipboard** copies the text shown in the app to this device.
+- **Send Text to PC** types or pastes the text shown in the app into the focused PC field.
+- **Send Phone Clipboard** reads this device's clipboard and sends it to the focused PC field. The browser may require HTTPS and permission.
+
+Click the intended field on the PC first. **Clear** empties the text field in BCM Remote.
+
+## File Transfer
+
+To send a file, choose it under **Send Files** and select **Send Files**. The PC saves it in its receive folder.
+
+Under **Incoming Files**, open a file to preview it or select **Share or Save File**. Use **Back to BCM Remote** to leave the preview. Save and share options depend on the browser and file type. A preview is not a saved download.
+
+## Remote Input
+
+Open **Remote Input** to connect automatically. **Stop input** keeps the connection off until you select **Connect to PC**, open the pad or leave and reopen Remote Input.
+
+- **Touchpad** — Drag to move, tap to click or use two fingers to scroll. To drag a window or select text, hold **Left click** and move another finger on the touchpad. Lift the button finger to drop. **Right click** works the same way. **Pointer** adjusts touchpad sensitivity.
+- **BCM System Keyboard** — Use **Symbols**, navigation, function and media keys. Tap a modifier and a key for a physical shortcut using the PC layout. Select **Close keyboard** when finished.
+- **Device Keyboard** — Focus a text field on the PC, then tap **Device Keyboard** to type using the phone or tablet. Tap it again to dismiss. Some games accept physical keys only.
+
+### Virtual Pad
+
+Select **Open Virtual Pad** to play without video. **Close** or Back returns to the previous page. If Remote Input was already connected, it stays connected.
+
+- Touch a stick and drag from the point of contact. Move a little for precision or farther for full speed. Lift to center. Press **L3** or **R3** to click a stick.
+- Combine directions and buttons with multiple fingers. Hold **LT** or **RT** for a full pull, then slide upward for lighter pressure.
+- Select **Edit Pad Layout** beside **Open Virtual Pad**. Drag a control to move it or select it from the list. Adjust **Size**, select **Hide**, or choose a hidden control and select **Show**. Editing sends no input.
+- Rotate to edit the other orientation. **Reset to Default** resets the current orientation. **Save** applies the layouts to the pad and streaming on this device for this PC. **Cancel** discards your edits.
+- Enable **Haptics** in the editor for a short vibration on button presses where the browser and device allow it.
+
+For a physical controller, connect it to your device and press a button while the app is visible. The browser must expose a standard gamepad layout. The bottom face button sends A and the right button sends B, regardless of the printed labels. The system may reserve Guide. Remote Input shares one pad between touch and the first supported controller.
+
+## Remote Streaming
+
+1. Select **Adaptive Streaming**, **Current Configuration** or a **Display Profile** where offered. In KDE, Adaptive Streaming can temporarily change the PC's display layout. Current Configuration keeps it in place.
+2. Select a resolution and frame rate. **Automatic** resolution uses the screen size. For **Custom**, enter even video dimensions. **Automatic** bitrate estimates a target from the video size and frame rate. Reduce Mbps if the picture stalls.
+3. Select **Start Streaming**. Drag **+** anywhere in the viewer. Tap it for **Virtual Pad**, **Keyboard**, **Streaming Settings** or **Stop Streaming**. The menu button fades when idle. The pad hides after ten seconds without touch once all controls are released. Tap the picture to reveal hidden controls. Choose **Virtual Pad** again to turn it off.
+
+**Streaming Settings** includes audio, quality, fullscreen, view position and statistics. Moving the view changes how the picture is displayed on this device. **Apply Quality** reconnects the picture. The actual frame rate depends on the source, PC, network and decoder. Black bars preserve the picture’s proportions.
+
+In Game Mode, Adaptive Streaming adjusts video quality without changing the displays. If the picture stays black, open the Steam menu on the PC and check **Statistics**. Stop and reconnect if video does not resume. Switching sessions can end the stream.
+
+If KDE display recovery is pending, **Retry Display Recovery** checks the saved layout. Use **Keep Current Display Layout** to accept the layout you see on the PC.
+
+## Settings
+
+- **Paired PCs** selects the PC and sets its local name and sync preference. **Remove PC from this device** removes the saved pairing and local edits for that PC.
+- **Appearance** selects **System**, **Light** or **Dark**.
+- **Install BCM Remote** appears when your browser offers installation. Use a trusted HTTPS address. On Android, choose **Install** in Chrome. A shortcut can open a browser tab. On iPhone and iPad, use Safari’s **Share → Add to Home Screen**.
+- **Check aliases** opens the command alias editor. Select **Save aliases** to write changes to the PC, or **Close** to exit. Search Actions can find commands by alias.
+- **Backup & reference** exports configuration and creates keyboard or controller reference sheets. **Individual profiles** imports or exports one configuration section.
+- **Host status** offers an on-demand component and service check. **Wake-on-LAN (Ethernet)** shows the information available for waking the PC from another device.
+
+## Sync, permissions and offline use
+
+BCM checks for PC changes when you open the app, return to it or reconnect. **Last sync** shows when it last verified the configuration. The automatic sending preference controls when your saved edits are sent to the PC.
+
+With an HTTPS installation and a cached copy of the app, you can open this guide and consult synchronized controller mappings, keyboard shortcuts, display profiles and aliases offline. Actions, live status, input, transfer and streaming need an active connection. The app does not queue live commands while offline.
+
+Available pages depend on the PC's components and the permissions granted to this device. If a section you need is missing, check its availability and your pairing permissions on the PC.

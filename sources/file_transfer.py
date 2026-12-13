@@ -13,7 +13,6 @@ import sqlite3
 import stat
 import subprocess
 import time
-import uuid
 
 import bcm_paths
 import remote_access as access

@@ -303,6 +303,14 @@ def physical_input(node):
             and ADDRESS.fullmatch(read_text(node/'uniq') or '') is not None)
 
 
+def bluetooth_hid_profile(props):
+    # Report advertised HID services, not an inferred live radio connection.
+    uuids = {str(item).lower() for item in (props.get('UUIDs') or [])}
+    profiles = [label for code,label in (('1812','HID over LE'),('1124','Classic HID'))
+                if '0000'+code+'-0000-1000-8000-00805f9b34fb' in uuids]
+    return ' / '.join(profiles)
+
+
 def bluetooth_class(props, addresses):
     if is_bluetooth_gamepad(props, addresses):
         return CONTROLLER
@@ -581,7 +589,23 @@ def bluetooth_wake_peers(host, objects, inputs, settings=None):
     return peers
 
 
-def management_events(sock):
+def bluetooth_sleep_detail(packet):
+    # The controller state describes adapter preparation. Only a separate
+    # resume event with a matching identity can attribute physical wake.
+    if len(packet) < 7:
+        return None
+    event,index,length = struct.unpack_from('<HHH',packet)
+    if len(packet) != 6+length:
+        return None
+    detail = None
+    if event == 0x2d and length == 1:
+        detail = {1:'disconnected for sleep',2:'configured for wake'}.get(packet[6])
+    if event == 0x2e and length == 8:
+        detail = {0:'no Bluetooth wake reported',1:'unexpected wake event',2:'remote wake reported'}.get(packet[6])
+    return f'hci{index} {detail}' if detail else None
+
+
+def management_events(sock, details=None):
     events = []
     if sock is not None:
         for _ in range(512):
@@ -589,6 +613,8 @@ def management_events(sock):
                 packet = sock.recv(4096)
             except BlockingIOError:
                 break
+            if details is not None and (detail := bluetooth_sleep_detail(packet)):
+                details.add(detail)
             if (event := management_event(packet)) is not None:
                 events.append(event)
     return events
@@ -795,7 +821,10 @@ def run_wake_switch(home, log):
                     reports[key] = {'observed':observed, 'gameMode':result}
                     if len(reports) > 32:
                         del reports[next(iter(reports))]
-                if armed_test and pending_wake_test(settings) == armed_test:
+                # An excluded controller can reconnect before the one being
+                # tested. Keep the test armed for the rest of the window.
+                if (armed_test and pending_wake_test(settings) == armed_test
+                        and (key == armed_test['id'] or result not in ('disabled','wake-disabled'))):
                     settings['test']['status'] = (
                         ('inferred' if reconnected else 'verified') if key == armed_test['id'] else 'unverified')
         except (OSError,ValueError) as error:
@@ -845,6 +874,8 @@ def run_wake_switch(home, log):
                 refused.add(key)
             return False
         if armed_test and armed_test.get('kind') == 'practice':
+            if armed_test['id'] != key:
+                return False
             observation(key, 'skipped', observed, reconnected=reconnected)
             record(source + '. Wake practice complete. Session left unchanged.')
             return True
@@ -968,6 +999,10 @@ def run_wake_switch(home, log):
                     continue
                 elapsed = now - (deadline-RESUME_WINDOW)
                 source = f'{item.name} reconnected via {item.transport} {elapsed:.2f} s after resume'
+                if item.peer and (profile := bluetooth_hid_profile(objects.get(item.peer,{}).get(DEVICE,{}))):
+                    before = connections.get(item.peer)
+                    link = ('connected' if before[1] else 'disconnected') if before else 'unknown'
+                    source += f' ({profile}, {link} before suspend)'
                 if item.peer in possible and adapter_peers == {item.peer}:
                     source += ' (Bluetooth adapter wake event counter)'
                 if conflicts:
@@ -1006,8 +1041,9 @@ def run_wake_switch(home, log):
                 session, prior + f'Inferred controller wake: {item.name} via {item.transport} (gamepad button activity)',
                 item.key, receiver=item.receiver, reconnected=True):
             return finish_resume()
-        if not refused:
+        if not refused or armed_test:
             observation(None,None,None)
+        if not refused:
             reason = ', '.join(sorted(conflicts)) or 'No eligible controller reconnected or provided unique button activity'
             record(prior + f'{reason}. Session left unchanged.')
         return finish_resume()
@@ -1080,7 +1116,10 @@ def run_wake_switch(home, log):
                 return
             irq = evidence(read_text,None,host.sysfs/'power/pm_wakeup_irq')
             irq = irq if irq and irq.isdecimal() and int(irq) else None
-            events = evidence(management_events,[],bluetooth)
+            details = set()
+            events = evidence(management_events,[],bluetooth,details)
+            if details:
+                prior += ', '.join(sorted(details)) + '. '
             peer_report = any(kind == 'resume' for kind, _, _ in events)
             detected = {} if peer_report else evidence(eligible_usb_wake,{},host,host.gamepad_inputs(),wake_monitor_settings(home))
             source = evidence(wake_source,None,host,irq,direct,usb,peers,events,detected)
@@ -1531,11 +1570,15 @@ class Host:
                 if value is None:
                     status, note = 'Unsupported', 'BlueZ does not expose WakeAllowed for this device.'
                 else:
-                    status, note = configured_status(value), 'BlueZ WakeAllowed was read from the paired device.'
+                    status = configured_status(value)
+                    note = ('Bluetooth wake is allowed. Physical wake depends on the controller, adapter and sleep mode.'
+                            if value else 'Bluetooth wake is disabled for this device.')
+            if profile := bluetooth_hid_profile(props):
+                note = profile + '. ' + note
             if not paired:
                 status, note = 'Requires Configuration', 'Pair this Bluetooth controller to save a wake setting.'
             elif not props.get('Connected'):
-                note += ' Paired; currently disconnected.'
+                note += ' Paired and disconnected.'
             devices[key] = Target(
                 key, props.get('Alias') or props.get('Name') or 'Bluetooth device',
                 'Bluetooth', value, status, note, connected=bool(props.get('Connected')), paired=paired,
@@ -2157,7 +2200,7 @@ def change_bluetooth(host, home, key, action, *, elevated=False):
         original = record['original'] if record else current
         desired = original if action == 'restore' else action == 'enable'
         if current == original == desired and not record:
-            return f'Bluetooth wake is already {configured_status(desired).lower()}.'
+            return f'Bluetooth wake permission is already {configured_status(desired).lower()}.'
         records[key] = {'original': original, 'desired': desired, 'summary': target.summary(),
                         'adapter': target.adapter}
         write_bt_records(home, records)

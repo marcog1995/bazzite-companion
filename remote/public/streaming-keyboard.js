@@ -13,7 +13,7 @@ export function textEdit(previous, next) {
 
 // Like the Moonlight native keyboard, this editable element opens the system
 // keyboard. BCM retains a short suffix so IMEs can replace already typed words.
-export class DesktopKeyboard {
+export class StreamingKeyboard {
   constructor(doc, {send, state, error, forward, signal}) {
     this.doc = doc;
     this.send = send;
@@ -26,7 +26,7 @@ export class DesktopKeyboard {
     this.active = false;
     this.input = doc.createElement('textarea');
     this.input.className = 'bcm-keyboard-proxy';
-    this.input.setAttribute('aria-label','Native keyboard for the remote desktop');
+    this.input.setAttribute('aria-label','Native keyboard for the remote streaming');
     this.input.autocomplete = 'off';
     this.input.tabIndex = -1;
     this.input.maxLength = 8000;

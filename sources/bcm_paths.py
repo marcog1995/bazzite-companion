@@ -11,7 +11,18 @@ DECKY_FOLDER = 'BazziteCompanionManager'
 DECKY_PACKAGE = SLUG + '-decky'
 
 REMOTE_UNIT = 'bcm-remote.service'
-REMOTE_DESKTOP_UNIT = 'bcm-remote-desktop.service'
+REMOTE_STREAMING_UNIT = 'bcm-remote-streaming.service'
+LEGACY_STREAM_UNIT = 'bcm-remote-desktop.service'
+
+
+def streaming_dir(parent):
+    # Existing Sunshine and bridge records contain absolute paths. Keep one
+    # storage root per installation, including during old-launcher rollback.
+    old = parent / 'remote-desktop'
+    current = parent / 'remote-streaming'
+    return old if not current.exists() and old.is_dir() and not old.is_symlink() else current
+
+
 STEAM_UNIT = 'bcm-controller-steam.service'
 GAMEPAD_UNIT = 'bcm-controller-gamepads.service'
 KEYBOARD_UNIT = 'bcm-keyboard-hotkeys.service'

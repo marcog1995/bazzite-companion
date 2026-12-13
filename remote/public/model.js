@@ -181,10 +181,29 @@ export function backup(config, preferences) {
     ...(preferences ? {preferences:backupPreferences(preferences)} : {})};
 }
 
-export const QUICK_ROUTES = ['controllers','keyboard','clipboard','actions','displays','desktop'];
+// Navigation order and initial pins live together. Existing PCs retain their own order.
+export const destinations = {
+  dashboard:{name:'Dashboard'}, displays:{name:'Displays',pin:5}, controllers:{name:'Controllers',pin:1},
+  keyboard:{name:'Keyboard shortcuts',pin:2}, 'file-transfer':{name:'File Transfer'},
+  streaming:{name:'Remote Streaming',pin:6}, clipboard:{name:'Clipboard',pin:3},
+  'remote-input':{name:'Remote Input'}, actions:{name:'Actions',pin:4}, settings:{name:'Settings'},
+  guide:{name:'Guide',dialog:true},
+};
+
+export function destinationId(key) {
+  if (['audio','system','steam'].includes(key)) return 'actions';
+  if (key === 'desktop') return 'streaming';
+  return key;
+}
+
+export function quickChoices(permitted) {
+  return Object.keys(destinations).filter(permitted);
+}
 
 export function quickAccess(values) {
-  const valid = Array.isArray(values) ? values.map(key => ['audio','system','steam'].includes(key) ? 'actions' : key).filter(key => QUICK_ROUTES.includes(key)) : QUICK_ROUTES;
+  const valid = Array.isArray(values) ? values.map(destinationId).filter(key =>
+    typeof key === 'string' && Object.hasOwn(destinations,key)) :
+    quickChoices(key => destinations[key].pin).sort((a,b) => destinations[a].pin-destinations[b].pin);
   return [...new Set(valid)];
 }
 
@@ -296,15 +315,15 @@ export async function request(pc, route, body, fetcher = fetch, signal) {
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, {once:true});
-  const wait = route === 'desktop-start' ? 95_000 : route.startsWith('changes?') ? 60_000 :
-    ['sync','desktop-stop','desktop-recover','desktop-keep-layout'].includes(route) ? 45_000 :
-    route === 'status' || route === 'desktop-refresh' ? 5_000 : 30_000;
+  const wait = route === 'streaming-start' ? 95_000 : route.startsWith('changes?') ? 60_000 :
+    ['sync','streaming-stop','streaming-recover','streaming-keep-layout'].includes(route) ? 45_000 :
+    route === 'status' || route === 'streaming-refresh' ? 5_000 : 30_000;
   const timeout = setTimeout(abort, wait);
   try {
     const response = await fetcher(connectionAddress(pc.endpoint) + '/bcm/v1/' + route, {
       method: body === undefined ? 'GET' : 'POST',
       headers, body: body === undefined ? undefined : JSON.stringify(body),
-      credentials:['desktop-start','file-ticket'].includes(route) ? 'same-origin' : 'omit', keepalive:route === 'desktop-stop',
+      credentials:['streaming-start','file-ticket'].includes(route) ? 'same-origin' : 'omit', keepalive:route === 'streaming-stop',
       cache:'no-store', redirect:'error', referrerPolicy:'no-referrer', signal:controller.signal,
     });
     let payload;

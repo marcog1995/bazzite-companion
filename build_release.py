@@ -19,10 +19,10 @@ SRC_DIR = HERE / "sources"
 MAP_FILE = HERE / "canonical_pyz_paths.json"
 SHEBANG = b"#!/usr/bin/env python3\n"
 RELEASE_DOCS = (
-    "GAMEMODE", "action_aliases", "android_ssh", "bcm_remote", "configuration_files",
+    "GAMEMODE", "action_aliases", "android_ssh", "bcm_remote", "bcm_remote_app", "configuration_files",
     "controllers", "custom_actions", "decky_loader", "dependencies", "desktop",
     "displays_and_audio", "installation_and_updates", "ios_ssh", "maintenance",
-    "readme", "remote_desktop", "remote_input",
+    "readme", "remote_streaming", "remote_input",
 )
 
 def bump_version(new_version: str) -> None:
@@ -81,6 +81,8 @@ def build_pyz(version: str, output_dir: Path = HERE) -> Path:
             if arcname == 'assets/bcm-icon.png':
                 data = icon(256)
             zf.writestr(info, data)
+        # Required by the installed 1.0.13 payload validator, never staged as a backend.
+        zf.writestr('remote_desktop.py', 'from remote_streaming import *  # compatibility for older launchers\n')
         zf.writestr(zipfile.ZipInfo('assets/favicon.png'), icon(32), compress_type=zipfile.ZIP_DEFLATED)
         for name, data in site_files(version).items():
             info = zipfile.ZipInfo('BCM-Remote/' + name)

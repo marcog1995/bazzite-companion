@@ -616,7 +616,7 @@ def decky_plugin_installed():
 
 def installed_components():
     import remote_access
-    import remote_desktop
+    import remote_streaming
     return {
       **{component:has_scripts(BIN,component) for component in SCRIPTS if component != CONTROLLER_RUNTIME},
       # A valid owned shell block repairs a stale manifest after earlier upgrades.
@@ -625,7 +625,7 @@ def installed_components():
       'display-manager': display_manager_installed(),
       'decky': decky_plugin_installed(),
       'bcm-remote': remote_access.addon_installed(),
-      'remote-desktop': remote_access.addon_installed() and remote_desktop.installed(),
+      'remote-streaming': remote_access.addon_installed() and remote_streaming.installed(),
     }
 
 
@@ -764,12 +764,12 @@ def _set_component_activation(feature, enabled):
         component_state.set_enabled(feature,enabled,HOME)
         return {'feature':feature,'enabled':enabled,'services':list(before)}
     previous = component_state.enabled(feature, HOME)
-    if feature == 'remote-desktop' and not enabled:
-        import remote_desktop
+    if feature == 'remote-streaming' and not enabled:
+        import remote_streaming
         with release_manager.installation_lock():
             component_state.set_enabled(feature,False,HOME)
             try:
-                remote_desktop.stop_and_restore()
+                remote_streaming.stop_and_restore()
             except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):
                 component_state.set_enabled(feature,previous,HOME)
                 raise
@@ -2280,7 +2280,7 @@ def install_start(components,choice,confirm,preferred=None):
 
 def install_all(confirmed=False):
     import decky_installer
-    import remote_desktop
+    import remote_streaming
     current = installed_components()
     controller_installed=installed_universal()
     components=[]
@@ -2296,7 +2296,7 @@ def install_all(confirmed=False):
         skipped.append('Decky Plugin requires an existing Decky Loader installation.')
     if 'bcm-remote' in components:
         try:
-            remote_desktop.preflight()
+            remote_streaming.preflight()
         except (OSError,ValueError,subprocess.SubprocessError) as error:
             components.remove('bcm-remote')
             skipped.append('BCM Remote could not be installed: '+str(error))
@@ -2452,7 +2452,7 @@ def selective_remove_preview(components,choice):
 
 def stage_cleanup_modules(directory):
     source = Path(__file__).parent
-    for name in ('release_manager.py','bcm_paths.py','components.py','file_transfer.py','remote_access.py','remote_tailscale.py','remote_desktop.py',
+    for name in ('release_manager.py','bcm_paths.py','components.py','file_transfer.py','remote_access.py','remote_tailscale.py','remote_streaming.py',
                  'remote_layout.py','display_discovery.py','host_dependencies.py','wake_on_controller.py','wake_on_lan.py',
                  'remote_acme.py','remote_dns.py','selective_uninstall.py','decky_installer.py'):
         shutil.copy2(source/name,directory/name)
@@ -3463,11 +3463,11 @@ class Handler(BaseHTTPRequestHandler):
             elif path.path=='/api/lan/wake':data=wake_on_lan.inventory(HOME)
             elif path.path=='/api/lan/remote':
                 import remote_access
-                import remote_desktop
+                import remote_streaming
                 report = connection_statuses()
                 data={**remote_access.public_settings(lan_ip=_detect_lan_ip()),**report,
                       'automaticSetup':remote_acme.status(),'fileTransfer':file_transfer_ready(),
-                      'streaming':remote_desktop.status(diagnostics=True)}
+                      'streaming':remote_streaming.status(diagnostics=True)}
                 if data['streaming']['installed']:
                     data['streaming']['displays']=connected_displays().get('connected', [])
                     audio=screen_audio_outputs()
@@ -3476,8 +3476,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path.path=='/api/lan/remote/status':
                 data=connection_statuses()
                 if path.query == 'streaming=1':
-                    import remote_desktop
-                    data['streamingServices']=remote_desktop.service_status()
+                    import remote_streaming
+                    data['streamingServices']=remote_streaming.service_status()
             elif path.path=='/api/lan/remote/setup':data=remote_setup_status()
             elif path.path=='/api/profile/export':
                 from urllib.parse import parse_qs
@@ -3643,17 +3643,17 @@ class Handler(BaseHTTPRequestHandler):
                 elif operation=='streaming-permission':
                     remote_access.streaming_permission(data.get('id'),data.get('enabled'))
                     out={}
-                elif operation in ('desktop-configure','desktop-restart','desktop-stop'):
-                    import remote_desktop
+                elif operation in ('streaming-configure','streaming-restart','streaming-stop'):
+                    import remote_streaming
                     with release_manager.installation_lock():
-                        if operation=='desktop-stop':
-                            remote_desktop.stop_and_restore()
-                            out=remote_desktop.service_status()
+                        if operation=='streaming-stop':
+                            remote_streaming.stop_and_restore()
+                            out=remote_streaming.service_status()
                         else:
-                            if operation=='desktop-restart':
-                                remote_desktop.stop()
-                            out=remote_desktop.configure(data.get('username',''),data.get('password',''),
-                                                         data.get('port',remote_desktop.SUNSHINE_PORT))
+                            if operation=='streaming-restart':
+                                remote_streaming.stop()
+                            out=remote_streaming.configure(data.get('username',''),data.get('password',''),
+                                                         data.get('port',remote_streaming.SUNSHINE_PORT))
                 else: raise ValueError('Unknown BCM Remote operation')
             elif path=='/api/lan/wake':out=lan_wake_change(data.get('id'),data.get('action'))
             elif path=='/api/profile/import':out=import_portable_profile(data.get('section'),data.get('document'))
@@ -3704,7 +3704,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.selected_removal_created=time.monotonic()
                 out['removalToken']=self.server.selected_removal_token
             elif path=='/api/install/uninstall/start':
-                selection=list(data.get('components') or [])+(['controllers'] if data.get('choice')=='universal' else [])
                 # A preview is optional. Never trust an earlier preview: the
                 # actual operation independently rebuilds the removal plan.
                 # A supplied preview token must still match the same selection.

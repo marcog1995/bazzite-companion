@@ -426,7 +426,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div></div>
 <div class="panel" data-install-group="interfaces"><div class="topline"><h3>Additional Interfaces</h3><div class="controls"><button class="btn tiny" type="button" data-select-group="interfaces">Select All</button><button class="btn tiny ghost" type="button" data-clear-group="interfaces">Clear</button></div></div>
 <div class="component-grid">
-<label class="component-choice"><input type="checkbox" data-package="bcm-remote"><span><strong>BCM Remote</strong><small>Use Remote Desktop, Remote Input, Clipboard and File Transfer from another device.</small></span><em data-installed="bcm-remote">Not installed</em></label>
+<label class="component-choice"><input type="checkbox" data-package="bcm-remote"><span><strong>BCM Remote</strong><small>Use Remote Streaming, Remote Input, Clipboard and File Transfer from another device.</small></span><em data-installed="bcm-remote">Not installed</em></label>
 <label class="component-choice"><input type="checkbox" data-package="decky"><span><strong>Decky Plugin</strong><small>Manage controller shortcuts from Steam Game Mode. Requires an existing Decky Loader.</small></span><em data-installed="decky">Not installed</em></label>
 </div></div>
 <div class="panel" data-install-group="inputs"><div class="topline"><h3>Input Methods</h3><div class="controls"><button class="btn tiny" type="button" data-select-group="inputs">Select All</button><button class="btn tiny ghost" type="button" data-clear-group="inputs">Clear</button></div></div><div class="component-grid">
@@ -472,7 +472,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div></section>
 <section class="view" id="bcm-remote">
 <h2>BCM Remote</h2>
-<p class="lead">Pair another device to use your PC’s actions, send files or stream its desktop. You can enable multiple connection methods at once.</p>
+<p class="lead">Pair another device to use your PC’s actions, send files or stream its screen. You can enable multiple connection methods at once.</p>
 <div class="panel" id="remotePanel">
 <div class="header-bar"><h3>Connection Status</h3></div>
 <p class="mini-note" id="remoteConnectionState" role="status"></p>
@@ -534,16 +534,16 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div>
 <div class="controls"><button class="btn" type="button" id="remoteEnable">Apply manual HTTPS settings</button></div>
 </div></details>
-<details id="remoteDesktopConfig" class="remote-section" hidden><summary>Remote Desktop Streaming</summary><div class="remote-section-content">
-<p id="remoteDesktopStatus" role="status"></p>
-<p class="mini-note" id="remoteDesktopDiagnostics"></p>
-<p class="mini-note" id="remoteDesktopManaged">Keep the local KDE session open while the Manager checks screen capture and available video encoders.</p>
-<div class="grid2" id="remoteDesktopExisting">
-<label class="field">Existing Sunshine username<input id="remoteDesktopUser" maxlength="128" autocomplete="off"></label>
-<label class="field">Existing Sunshine password<input id="remoteDesktopPassword" type="password" maxlength="256" autocomplete="off"></label>
-<label class="field">Sunshine HTTP port<input id="remoteDesktopPort" type="number" min="1025" max="65534" value="47989"></label>
+<details id="remoteStreamingConfig" class="remote-section" hidden><summary>Remote Streaming</summary><div class="remote-section-content">
+<p id="remoteStreamingStatus" role="status"></p>
+<p class="mini-note" id="remoteStreamingDiagnostics"></p>
+<p class="mini-note" id="remoteStreamingManaged">Keep the local KDE session open while the Manager checks screen capture and available video encoders.</p>
+<div class="grid2" id="remoteStreamingExisting">
+<label class="field">Existing Sunshine username<input id="remoteStreamingUser" maxlength="128" autocomplete="off"></label>
+<label class="field">Existing Sunshine password<input id="remoteStreamingPassword" type="password" maxlength="256" autocomplete="off"></label>
+<label class="field">Sunshine HTTP port<input id="remoteStreamingPort" type="number" min="1025" max="65534" value="47989"></label>
 </div>
-<div class="controls"><button class="btn primary" id="remoteDesktopSetup">Configure and pair</button><button class="btn" id="remoteDesktopRestart">Recheck services</button><button class="btn warning" id="remoteDesktopStop">Stop streaming services</button></div>
+<div class="controls"><button class="btn primary" id="remoteStreamingSetup">Configure and pair</button><button class="btn" id="remoteStreamingRestart">Recheck services</button><button class="btn warning" id="remoteStreamingStop">Stop streaming services</button></div>
 </div></details>
 <details class="remote-section" id="remotePairDevice"><summary>Pair Device</summary><div class="remote-section-content">
 <label class="field">Connection<select id="remotePairConnection"></select></label>
@@ -553,7 +553,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  <label><input id="remoteControl" type="checkbox" checked><span><strong>PC actions</strong><small>Run actions such as changing volume or switching modes.</small></span></label>
  <label id="remoteClipboardScope"><input id="remoteClipboard" type="checkbox" checked><span><strong>Clipboard</strong><small>Read or send text and type it on the PC.</small></span></label>
  <label><input id="remoteCustom" type="checkbox" checked><span><strong>Custom actions</strong><small>Run registered scripts when PC actions are also allowed.</small></span></label>
- <label id="remoteStreamingScope" hidden><input id="remoteStreaming" type="checkbox" checked><span><strong>Desktop streaming</strong><small>See, hear and control the PC’s desktop.</small></span></label>
+ <label id="remoteStreamingScope" hidden><input id="remoteStreaming" type="checkbox" checked><span><strong>Remote Streaming</strong><small>See, hear and control the PC.</small></span></label>
  <label id="remoteFileScope" hidden><input id="remoteFiles" type="checkbox" checked><span><strong>File Transfer</strong><small>Save files directly to your PC and receive files it sends to this device.</small></span></label>
  <label id="remoteInputScope" hidden><input id="remoteInput" type="checkbox" checked><span><strong>Remote Input</strong><small>Move the PC pointer and send keyboard input from this device.</small></span></label>
 </div>
@@ -1046,8 +1046,8 @@ const SYSTEM_FEATURE_ROWS=[
  ['display-manager','Display Manager Recovery','Advanced recovery integration; this does not restart the session automatically.'],
 ];
 const REMOTE_FEATURE_ROWS=[
- ['remote-input','Remote Input','Control the pointer and keyboard independently of streaming.'],
- ['remote-desktop','Remote Desktop','Stream the desktop and recover its saved display layout.'],
+ ['remote-input','Remote Input','Use a pointer, keyboard or gamepad without streaming.'],
+ ['remote-streaming','Remote Streaming','Stream the PC and recover its saved display layout.'],
  ['remote-clipboard','Remote Clipboard','Use clipboard tools from authorized remote devices.'],
  ['file-transfer','File Transfer','Send files to and from authorized devices.'],
 ];
@@ -1059,7 +1059,7 @@ const INPUT_METHOD_ROWS=[
 const pendingFeatures = new Set();
 const featureDisableWarnings = {
  'bcm-remote':'Pause remote access? BCM closes any active stream and restores the display layout.',
- 'remote-desktop':'Pause Remote Desktop? BCM ends the stream and restores the display layout.',
+ 'remote-streaming':'Pause Remote Streaming? BCM ends the stream and restores the display layout.',
  'controller-input':'Pause Controller Input? This also pauses Wake on Controller detection.'
 };
 function renderFeatureRows(containerId,rows,s){
@@ -1147,7 +1147,7 @@ let remoteIdleStatus='';
 window.addEventListener('pagehide',()=>{if(currentTab==='bcm-remote')clearRemoteInvite();});
 let remoteProvisionTimer;
 let remoteConnection;
-let remoteDesktopOperation='',remoteDesktopError='';
+let remoteStreamingOperation='',remoteStreamingError='';
 let remoteConnectionBusy='';
 let remoteStatusGeneration=0;
 const connectionLabels={http:'Local HTTP',https:'Local HTTPS',tailscale:'Tailscale HTTPS'};
@@ -1169,7 +1169,7 @@ async function refreshConnectionStatus(){
   Object.assign(remoteConnection,live);
   Object.assign(remoteConnection.streaming,live.streamingServices);
   renderConnections();
-  renderRemoteDesktop();
+  renderRemoteStreaming();
  }
 }
 
@@ -1426,14 +1426,14 @@ async function refreshRemote(){
  remoteIdleStatus=($('remotePairConnection').options.length?'Choose a connection and create an invitation.':'Activate a connection before pairing.')+
    (qrAvailable?'':' Pair with the link and code.');
  if(!$('remoteCode').value)$('remoteStatus').textContent=remoteIdleStatus;
- renderRemoteDesktop();
+ renderRemoteStreaming();
  $('remoteStreamingScope').hidden=!streaming.available;
  $('remoteFileScope').hidden=!remoteConnection.fileTransfer;
  $('remoteInputScope').hidden=!installedModules['remote-input'];
  $('openFileTransfer').hidden=!remoteConnection.fileTransfer;
- $('remoteDesktopExisting').hidden=!!streaming.managed;
- $('remoteDesktopManaged').hidden=!streaming.managed;
- if(streaming.configured)$('remoteDesktopPort').value=streaming.sunshinePort;
+ $('remoteStreamingExisting').hidden=!!streaming.managed;
+ $('remoteStreamingManaged').hidden=!streaming.managed;
+ if(streaming.configured)$('remoteStreamingPort').value=streaming.sunshinePort;
  renderPairedDevices(devices,streaming);
 }
 function renderPairedDevices(devices,streaming){
@@ -1463,12 +1463,12 @@ function renderPairedDevices(devices,streaming){
    check.dataset.permission='streaming';
    check.onchange=()=>run(async()=>{
     const enabled=check.checked;
-    if(enabled&&!confirm('Allow '+device.name+' to view and control the desktop?')){check.checked=false;return;}
+    if(enabled&&!confirm('Allow '+device.name+' to view and control the PC?')){check.checked=false;return;}
     check.disabled=true;
     try{await api('/api/lan/remote',{operation:'streaming-permission',id:device.id,enabled});}
     finally{await refreshRemote();}
    });
-   label.append(check,' Desktop access for '+device.name);
+   label.append(check,' Remote Streaming for '+device.name);
    streamingControl=label;
   }
   return deviceCard(device,button,streamingControl);
@@ -1520,7 +1520,7 @@ function deviceCard(device,revoke,streaming){
  item.append(revoke);
  return item;
 }
-function remoteDesktopPermission(){
+function remoteStreamingPermission(){
  const {status,devices}=remoteConnection;
  const realms=new Set(Object.entries(status).filter(([,row])=>row.state==='Active')
    .map(([kind])=>kind==='http'?'http':'https'));
@@ -1529,7 +1529,7 @@ function remoteDesktopPermission(){
  return paired.length?'grant':'pair';
 }
 let displayRecoveryAnnounced=false;
-function renderRemoteDesktop(){
+function renderRemoteStreaming(){
  const {streaming}=remoteConnection;
  if(!streaming.recoveryPending){
    displayRecoveryAnnounced=false;
@@ -1538,14 +1538,14 @@ function renderRemoteDesktop(){
      $('operationLog').textContent='The saved display layout no longer needs recovery.';
    }
  }
- const busy=!!remoteDesktopOperation;
- $('remoteDesktopConfig').hidden=!streaming.installed;
- $('remoteDesktopSetup').disabled=busy||!streaming.installed;
- $('remoteDesktopRestart').disabled=busy||!streaming.configured;
- $('remoteDesktopStop').disabled=busy||(!streaming.canStop&&!streaming.recoveryPending);
- $('remoteDesktopSetup').textContent=remoteDesktopOperation==='desktop-configure'?'Configuring…':'Configure and pair';
- const status=$('remoteDesktopStatus');
- status.classList.toggle('error',!!remoteDesktopError||streaming.recoveryPending===true);
+ const busy=!!remoteStreamingOperation;
+ $('remoteStreamingConfig').hidden=!streaming.installed;
+ $('remoteStreamingSetup').disabled=busy||!streaming.installed;
+ $('remoteStreamingRestart').disabled=busy||!streaming.configured;
+ $('remoteStreamingStop').disabled=busy||(!streaming.canStop&&!streaming.recoveryPending);
+ $('remoteStreamingSetup').textContent=remoteStreamingOperation==='streaming-configure'?'Configuring…':'Configure and pair';
+ const status=$('remoteStreamingStatus');
+ status.classList.toggle('error',!!remoteStreamingError||streaming.recoveryPending===true);
  if(streaming.recoveryPending&&!$('operationResult').hidden&&$('operationSummary').textContent.startsWith('Display recovery')){
    $('operationLog').textContent='Open KDE Desktop Mode to check the saved layout. Apply a display profile or use the recovery controls in BCM Remote.';
  }else if(streaming.recoveryPending&&$('operationResult').hidden&&!displayRecoveryAnnounced){
@@ -1555,16 +1555,17 @@ function renderRemoteDesktop(){
    $('operationResult').hidden=false;
  }
  const next={
-  pair:'Open Pair Device and select Desktop streaming.',
-  grant:'Under Paired devices, enable Desktop access for your paired device.',
-  ready:'On your approved device, open Remote Desktop and select Start Streaming.'
+  pair:'Open Pair Device and select Remote Streaming.',
+  grant:'Under Paired devices, enable Remote Streaming for your paired device.',
+  ready:'On your approved device, open Remote Streaming and select Start Streaming.'
  };
- status.textContent=remoteDesktopError||(busy
-  ? (remoteDesktopOperation==='desktop-stop'?'Stopping streaming services…':'Checking Sunshine and its pairing. Approve screen capture on this PC if prompted.')
+ status.textContent=remoteStreamingError||(busy
+  ? (remoteStreamingOperation==='streaming-stop'?'Stopping streaming services…':'Checking Sunshine and its pairing. Approve screen capture on this PC if prompted.')
   : !streaming.configured?'Configure Sunshine and pair it with BCM Remote.'
-  : 'Sunshine is paired. '+(streaming.available?next[remoteDesktopPermission()]:'Enable BCM Remote to connect from a browser.'));
- $('remoteDesktopDiagnostics').textContent=[
-  streaming.session==='game'?'Game Mode':streaming.session==='unavailable'?'No active graphical session':'Desktop Mode',
+  : 'Sunshine is paired. '+(streaming.available?next[remoteStreamingPermission()]:'Enable BCM Remote to connect from a browser.'));
+ $('remoteStreamingDiagnostics').textContent=[
+  streaming.session==='game'?'Game Mode':streaming.session==='transition'?'Switching graphical sessions':
+    streaming.session==='unavailable'?'No active graphical session':'Desktop Mode',
   ...streaming.gpu||[],
   streaming.capture,
   ...Object.entries(streaming.codecs||{}).map(([codec,encoder])=>codec+' '+encoder),
@@ -1575,27 +1576,27 @@ function renderRemoteDesktop(){
   streaming.inputReady?'':'Host input access needs attention.',
  ].filter(Boolean).join(' ');
 }
-for(const [id,operation] of [['remoteDesktopSetup','desktop-configure'],['remoteDesktopRestart','desktop-restart'],['remoteDesktopStop','desktop-stop']]){
+for(const [id,operation] of [['remoteStreamingSetup','streaming-configure'],['remoteStreamingRestart','streaming-restart'],['remoteStreamingStop','streaming-stop']]){
  $(id).onclick=()=>run(async()=>{
-  if(remoteDesktopOperation)return;
-  const password=$('remoteDesktopPassword');
-  remoteDesktopOperation=operation;
-  remoteDesktopError='';
-  renderRemoteDesktop();
+  if(remoteStreamingOperation)return;
+  const password=$('remoteStreamingPassword');
+  remoteStreamingOperation=operation;
+  remoteStreamingError='';
+  renderRemoteStreaming();
   try{
-   const result=await api('/api/lan/remote',{operation,username:$('remoteDesktopUser').value,password:password.value,port:Number($('remoteDesktopPort').value)});
+   const result=await api('/api/lan/remote',{operation,username:$('remoteStreamingUser').value,password:password.value,port:Number($('remoteStreamingPort').value)});
    Object.assign(remoteConnection.streaming,result);
   }catch(error){
-   remoteDesktopError=error.message;
+   remoteStreamingError=error.message;
   }finally{
    password.value='';
-   remoteDesktopOperation='';
+   remoteStreamingOperation='';
   }
   if(currentTab!=='bcm-remote')return;
-  renderRemoteDesktop();
-  if(remoteDesktopError){notify(remoteDesktopError,true);return;}
-  notify(operation==='desktop-stop'?'Streaming services stopped.':'Sunshine pairing verified.');
-  if(operation==='desktop-configure'&&remoteConnection.streaming.available&&remoteDesktopPermission()!=='ready'){
+  renderRemoteStreaming();
+  if(remoteStreamingError){notify(remoteStreamingError,true);return;}
+  notify(operation==='streaming-stop'?'Streaming services stopped.':'Sunshine pairing verified.');
+  if(operation==='streaming-configure'&&remoteConnection.streaming.available&&remoteStreamingPermission()!=='ready'){
    const pairing=$('remotePairDevice');
    if(!pairing.open)resetPairPermissions();
    clearRemoteInvite();
@@ -2445,8 +2446,8 @@ function renderWakeDevices(payload){
   const testStatus={
    pending:device.testKind==='practice'?'Practice ready. Wake the PC with this controller alone, then refresh.':
     'Test ready. Suspend the PC and wake it with this controller, then refresh.',
-   inferred:'Wake inferred from a controller connection or button activity after resume.',
-   reconnected:'A previously run test found an early reconnection.',
+   inferred:'Controller activity detected after resume. The physical wake source is unconfirmed.',
+   reconnected:'The controller reconnected within the test window.',
    unverified:device.testKind==='practice'?'Practice did not detect a unique early reconnection.':
     'The last test did not identify this controller as the wake source.',
   }[device.testStatus];
@@ -2461,7 +2462,7 @@ function renderWakeDevices(payload){
    '</select></label>':'';
   const rename=device.present?'<button class="btn tiny" type="button" data-wake-rename="'+esc(device.id)+
    '" data-name="'+esc(device.alias||device.name)+'">Rename</button>':'';
-  const lastReconnect=device.lastReconnection?'<p class="mini-note">Last inferred wake or early reconnection · '+
+  const lastReconnect=device.lastReconnection?'<p class="mini-note">Last activity after resume · '+
    esc(new Date(device.lastReconnection.observed*1000).toLocaleString())+' · '+
    esc(gameModeLabel(device.lastReconnection.gameMode))+'</p>':'';
   const hub=device.hubWake;
@@ -3280,7 +3281,7 @@ async function refreshPairedDevices(){
  $('remoteFileScope').hidden=!result.fileTransfer;
  $('openFileTransfer').hidden=!result.fileTransfer;
  renderPairedDevices(result.devices,remoteConnection.streaming);
- renderRemoteDesktop();
+ renderRemoteStreaming();
 }
 function loadLiveEditor(section,loader){
  if(!editorIdle(section)){deferredEditors.add(section);return;}

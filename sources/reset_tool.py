@@ -122,7 +122,7 @@ def files_for_user(home: Path, *, uninstall: bool = False, preserve: bool = Fals
     if preserve:
         data = bcm_paths.data_dir(home)
         markers = [paths[0]/name for name in ('components.json','version','display-manager-installed.json')]
-        paths = [paths[2],*markers,*(data/name for name in ('backend','bin','remote-app','remote-desktop'))]
+        paths = [paths[2],*markers,*(data/name for name in ('backend','bin','remote-app')),bcm_paths.streaming_dir(data)]
     units = home/'.config/systemd/user'
     for unit in USER_UNITS:
         file = units/unit
@@ -254,7 +254,7 @@ def remove_shell_path(home: Path) -> None:
 
 
 def preview(mode: str, home: Path, username: str, dependencies=None) -> str:
-    import remote_desktop
+    import remote_streaming
     uninstall = mode in ('uninstall','complete')
     preserve = mode == 'uninstall'
     files = files_for_user(home,uninstall=uninstall,preserve=preserve)
@@ -268,7 +268,7 @@ def preview(mode: str, home: Path, username: str, dependencies=None) -> str:
              ('Saved settings, paired devices, certificates and copied custom actions will be retained.'
               if preserve else 'Saved profiles, device authorizations, private certificate keys, and copied custom actions will be permanently removed.'),
              'Paths scheduled for removal:']
-    lines += ['  '+str(path) for path in [*files,*admin,*remote_desktop.capture_permission_files(home)]]
+    lines += ['  '+str(path) for path in [*files,*admin,*remote_streaming.capture_permission_files(home)]]
     try:
         if wake_on_controller.cleanup_pending(wake_on_controller.Host(), home, os.getuid()):
             lines.append('Restore previous Wake-on-Controller settings and remove Manager USB wake rules.')
@@ -296,7 +296,7 @@ def preview(mode: str, home: Path, username: str, dependencies=None) -> str:
     else:
         lines.append('Existing system packages and SSH service and firewall settings will be kept.')
     if mode == 'complete':
-        lines.append('Stop Remote Desktop and restore its temporary display and audio state if present.')
+        lines.append('Stop Remote Streaming and restore its temporary display and audio state if present.')
         lines.append('Remove the saved BCM Serve route and restore positively identified provider DNS changes.')
         lines.append('Provider DNS records and external certificates without confirmed Manager ownership are preserved.')
         lines.append('A new certificate after cleanup is subject to Let’s Encrypt rate limits.')
@@ -332,8 +332,8 @@ def remaining_remote_listeners(connections):
 
 def remaining_managed_units():
     pending = []
-    import remote_desktop
-    if remote_desktop.service_status()['canStop']:
+    import remote_streaming
+    if remote_streaming.service_status()['canStop']:
         pending.append('Manager streaming units are still running.')
     for unit in (*USER_UNITS,*SYSTEM_UNITS):
         scope = ('--user',) if unit in USER_UNITS else ()
@@ -428,21 +428,21 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
             retained.add(config/'remote-settings.json')
 
     def remove_streaming():
-        import remote_desktop
-        remote_desktop.stop_and_restore()
+        import remote_streaming
+        remote_streaming.stop_and_restore()
 
     layout_journal = config/'remote-stream-layout.json'
     streaming_ok = True
-    import remote_desktop
-    if (remote_desktop.service_status()['canStop']
-            or not config.is_symlink() and ((config/'remote-desktop').is_dir() or layout_journal.exists())
-            or not data.is_symlink() and (data/'remote-desktop').is_dir()):
-        streaming_ok = attempt('Stop Remote Desktop and restore its display layout',remove_streaming)
+    import remote_streaming
+    if (remote_streaming.service_status()['canStop']
+            or not config.is_symlink() and ((bcm_paths.streaming_dir(config)).is_dir() or layout_journal.exists())
+            or not data.is_symlink() and (bcm_paths.streaming_dir(data)).is_dir()):
+        streaming_ok = attempt('Stop Remote Streaming and restore its display layout',remove_streaming)
         if not streaming_ok:
-            retained.update((layout_journal,config/'remote-desktop',data/'remote-desktop'))
+            retained.update((layout_journal,bcm_paths.streaming_dir(config),bcm_paths.streaming_dir(data)))
     if streaming_ok:
-        import remote_desktop
-        attempt('Remove Sunshine capture permissions',lambda: remote_desktop.remove_capture_permissions(home))
+        import remote_streaming
+        attempt('Remove Sunshine capture permissions',lambda: remote_streaming.remove_capture_permissions(home))
     if failed and not uninstall:
         print('Removal stopped before deleting files: '+', '.join(failed),file=sys.stderr)
         return 1

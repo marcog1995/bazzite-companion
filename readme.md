@@ -5,7 +5,7 @@
 Bazzite Companion Manager (BCM) is an independent community tool for managing, automating and remotely controlling a Bazzite PC. The KDE desktop app includes an offline manual and brings together system actions, display profiles, audio devices and controller mappings. Run actions from keyboard or controller shortcuts, custom commands or SSH. The optional Decky plugin provides controller mapping controls in Steam Game Mode.
 
 - **BCM Remote** pairs trusted browsers for configuration, actions, clipboard and file transfers. Local HTTP, Local HTTPS and Tailscale HTTPS can run at the same time. [BCM Remote guide](documentation/bcm_remote.md)
-- **Remote Desktop Streaming** adds a Sunshine and WebRTC viewer with adaptive display settings and keyboard, mouse and touch input. [Remote Desktop Streaming](documentation/remote_desktop.md)
+- **Remote Streaming** adds a Sunshine and WebRTC viewer with adaptive display settings and keyboard, mouse and touch input. [Remote Streaming](documentation/remote_streaming.md)
 - **Wake on Controller and Wake on LAN** help compatible hardware wake from suspend. Configure per-controller wake and Game Mode preferences in the desktop app. [Wake on Controller](documentation/controllers.md#wake-on-controller) · [Wake on LAN](documentation/bcm_remote.md#wake-on-lan)
 - **Desktop Mode and Game Mode** support different sets of actions and display options. [Game Mode compatibility](documentation/GAMEMODE.md)
 

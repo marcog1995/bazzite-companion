@@ -1,14 +1,10 @@
-import {KINDS, LABELS, KEYS, MODIFIERS, equal, mergeDisplayEdit, localId, QUICK_ROUTES, quickAccess, searchActions, favoriteEntries} from './model.js';
+import {KINDS, LABELS, KEYS, MODIFIERS, equal, mergeDisplayEdit, localId, destinations, quickChoices, quickAccess, searchActions, favoriteEntries} from './model.js';
 import './display-layout.js';
 import {filePanels} from './file-transfer.js';
-import {textEdit} from './desktop-keyboard.js';
+import {textEdit} from './streaming-keyboard.js';
 
-export const SECTIONS = {
-  dashboard:'Dashboard', displays:'Displays', controllers:'Controllers', keyboard:'Keyboard shortcuts',
-  'file-transfer':'File Transfer', desktop:'Remote Desktop',
-  clipboard:'Clipboard', 'remote-input':'Remote Input', actions:'Actions', settings:'Settings',
-};
 const paths = {
+  guide:'M12 6Q7 2 2 5v15q5-3 10 1 5-4 10-1V5q-5-3-10 1v15',
   dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   'file-transfer':'M4 4h16v16H4z M8 8h8m-8 4h8m-8 4h5 M12 2v3m-2-2 2 2 2-2',
   controllers:'M7.5 7h9c2.4 0 4 2.2 4.7 5.2l.6 2.7c.5 2.3-2.2 3.8-3.8 2.1l-2.3-2.3H8.3L6 17c-1.6 1.7-4.3.2-3.8-2.1l.6-2.7C3.5 9.2 5.1 7 7.5 7Z M6 11h4m-2-2v4m7-2h.01m3 2h.01',
@@ -16,7 +12,7 @@ const paths = {
   clipboard:'M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1Z M8 12h8m-8 4h6',
   audio:'M3 9h4l5-4v14l-5-4H3z M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10',
   displays:'M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1Z M8 20h8m-4-4v4 M7 12h.01',
-  desktop:'M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1Z M8 20h8m-4-4v4 M8 9l2 2-2 2m4 0h4',
+  streaming:'M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1Z M8 20h8m-4-4v4 M8 9l2 2-2 2m4 0h4',
   'remote-input':'M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z M8 8h.01m4 0h.01m4 0h.01M8 12h.01m4 0h.01m4 0h.01',
   fullscreen:'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6',
   steam:'M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3 M3 9V5a2 2 0 0 1 2-2h3 M18 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M11 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z M10 14l3-3M7 15l-4-2',
@@ -79,8 +75,8 @@ function glyph(pc, kind, token) {
 }
 
 function button(label, fn, options = {}) {
-  const {kind = '', disabled = false, symbol, id} = options;
-  return node('button', {id, class:'btn ' + kind, disabled, type:'button', onclick:fn}, symbol && icon(symbol), label);
+  const {kind = '', disabled = false, symbol, id, title} = options;
+  return node('button', {id, class:'btn ' + kind, disabled, type:'button', title, onclick:fn}, symbol && icon(symbol), label);
 }
 function link(label, route) { return node('a', {class:'btn', href:'#' + route}, paths[route] && icon(route), label); }
 function card(...children) { return node('section', {class:'card stack'}, children); }
@@ -105,27 +101,34 @@ function notice(text) { return node('p', {class:'small muted'}, text); }
 function stamp(value) { return value ? new Date(value).toLocaleString(undefined, {dateStyle:'medium',timeStyle:'short'}) : 'Never'; }
 function status(text, appearance = '') { return node('span', {class:'pill ' + appearance}, text); }
 
-export function permittedSection(id,pc,state,desktop) {
-  if (['dashboard','settings'].includes(id)) return true;
+export function permittedSection(id,pc,state,streaming) {
+  if (['dashboard','settings','guide'].includes(id)) return true;
   if (!pc) return false;
   const scopes = pc.scopes;
   const components = state.components || pc.snapshot?.components;
-  if (id === 'desktop') return desktop;
+  const enabled = state.componentEnabled || pc.snapshot?.componentEnabled;
+  if (enabled?.['bcm-remote'] === false || enabled?.[id] === false) return false;
+  if (id === 'streaming') return streaming && scopes.includes('streaming') && enabled?.['remote-streaming'] !== false &&
+    components?.['remote-streaming'] !== false;
   if (id === 'clipboard') return clipboardAvailable(pc,state);
   if (id === 'remote-input') return remoteInputAvailable(pc,state);
-  if (id === 'file-transfer') return state.fileTransfer === true;
+  if (id === 'controllers') return scopes.includes('configuration') &&
+    enabled?.['controller-input'] !== false && components?.['controller-runtime'] !== false;
+  if (id === 'file-transfer') return scopes.includes('file-transfer') && state.fileTransfer === true && enabled?.[id] !== false;
   if (id === 'actions') return actionGroups(pc,state).some(group => group.id !== 'aliases');
-  return scopes.includes('configuration') && (!components||components[id]||id==='controllers');
+  return scopes.includes('configuration') && (!components||components[id]);
 }
 
 function clipboardAvailable(pc,state) {
   const components=state.components || pc?.snapshot?.components;
   return Boolean(pc?.scopes.includes('clipboard') &&
+    (state.componentEnabled || pc.snapshot?.componentEnabled)?.['remote-clipboard'] !== false &&
     (components?.clipboard ?? state.clipboard ?? true));
 }
 
 function remoteInputAvailable(pc,state) {
   return Boolean(pc?.scopes.includes('remote-input') &&
+    (state.componentEnabled || pc.snapshot?.componentEnabled)?.['remote-input'] !== false &&
     (state.components || pc.snapshot?.components)?.['remote-input'] === true);
 }
 
@@ -146,72 +149,93 @@ export function hasSearchableActions(pc,state) {
   return actionGroups(pc,state).length > 0;
 }
 
-export function chrome(route, desktop, pc, state) {
+export function chrome(route, streaming, pc, state) {
   const navigation=document.getElementById('navigation');
-  const sections=Object.entries(SECTIONS).filter(([id])=>permittedSection(id,pc,state,desktop));
+  const eligible = quickChoices(id=>permittedSection(id,pc,state,streaming));
+  const editor = document.getElementById('quick-editor');
+  if (editor) {
+    if (route!=='dashboard' || !pc || editor.dataset.pc!==pc.id) editor.close();
+    else editor.refreshChoices(eligible);
+  }
+  const sections=eligible.filter(id=>!destinations[id].dialog);
   const key=JSON.stringify([route,sections]);
   if(navigation.dataset.key===key)return;
   navigation.dataset.key=key;
-  navigation.replaceChildren(...sections.map(([id, name]) =>
+  navigation.replaceChildren(...sections.map(id =>
     node('a', {href:'#' + id, 'aria-current':route === id ? 'page' : null,
-      onclick:() => { if (!matchMedia('(min-width: 1000px)').matches) document.getElementById('mobile-menu').open = false; }}, icon(id), name)));
+      onclick:() => { if (!matchMedia('(min-width: 1000px)').matches) document.getElementById('mobile-menu').open = false; }}, icon(id), destinations[id].name)));
 
 }
 
-export function desktopPage(h) {
-  const quality = node('fieldset', {id:'desktop-quality'}, node('legend',{},'Stream Quality'),
-    node('div', {class:'desktop-options'},
-      node('label', {}, 'Resolution', select([['720p','720p'],['1080p','1080p']], '720p', {id:'desktop-size',onchange:h.qualityChanged})),
-      node('label', {}, 'Frame rate', select([['30','30 fps'],['60','60 fps']], '30', {id:'desktop-fps',onchange:h.qualityChanged})),
-      node('label', {}, 'Bitrate', select([['2000','2 Mbps'],['4000','4 Mbps'],['8000','8 Mbps'],
-        ['12000','12 Mbps'],['20000','20 Mbps']], '4000', {id:'desktop-bitrate',onchange:h.qualityChanged}))),
-    button('Apply Quality',h.quality,{id:'desktop-apply-quality'}));
-  const controls = node('section', {id:'desktop-controls',hidden:'','aria-label':'Streaming Settings'},
-    node('div', {class:'desktop-control-panel'},
+export function streamingPage(h) {
+  const option = (label,id,choices,initial,fields) => {
+    const manual = node('div',{class:'streaming-manual',hidden:''},fields.map(([name,caption,value,min,step])=>
+      field(caption,node('input',{id:'streaming-'+name,type:'number',inputmode:step===1?'numeric':'decimal',
+        value,min,step,required:true,onchange:h.qualityChanged}))));
+    const picker = select([...choices,['custom','Custom']],initial,{id:'streaming-'+id,onchange:()=>{
+      manual.hidden = picker.value !== 'custom';
+      h.qualityChanged?.();
+    }});
+    return node('div',{class:'field'},field(label,picker),manual);
+  };
+  const quality = node('fieldset', {id:'streaming-quality'}, node('legend',{},'Stream Quality'),
+    node('div', {class:'streaming-options'},
+      option('Resolution','size',[['auto','Automatic'],['720p','720p'],['1080p','1080p'],['1440p','1440p'],['4k','4K']],
+        '720p',[['width','Width',1920,128,2],['height','Height',1080,128,2]]),
+      option('Frame rate','fps',[30,60,90,120,144].map(v=>[String(v),v+' fps']),'30',[['rate','FPS',60,2,1]]),
+      option('Bitrate','bitrate',[['auto','Automatic'],...[2,4,8,12,20].map(v=>[String(v*1000),v+' Mbps'])],
+        '4000',[['mbps','Mbps',15,.001,.001]])),
+    node('p',{id:'streaming-measurements',class:'small muted',hidden:''}),
+    node('p',{id:'streaming-decoder-note',class:'small',role:'status',hidden:''}),
+    node('p',{id:'streaming-quality-error',class:'small',role:'alert',hidden:''}),
+    button('Apply Quality',h.quality,{id:'streaming-apply-quality'}));
+  const controls = node('section', {id:'streaming-controls',hidden:'','aria-label':'Streaming Settings'},
+    node('div', {class:'streaming-control-panel'},
       node('div',{class:'toolbar spread'},node('h2',{},'Streaming Settings'),
-        node('button',{id:'desktop-settings-close',class:'btn icon-only',type:'button',
+        node('button',{id:'streaming-settings-close',class:'btn icon-only',type:'button',
           'aria-label':'Close streaming settings',onclick:h.closeControls},icon('clear'))),
-      row(button('Fullscreen', h.fullscreen, {id:'desktop-fullscreen',symbol:'fullscreen'}),
-        button('Move View', h.move, {id:'desktop-move',symbol:'move'}),
-        node('button',{id:'desktop-reset-view',class:'btn',type:'button',onclick:h.center,hidden:''},'Reset View')),
-      node('label', {class:'field',id:'desktop-display-label', hidden:''}, 'Switch Display',
-        select([], '', {id:'desktop-display', onchange:h.display})),
-      button('Mute Audio',h.audio,{id:'desktop-audio'}),
-      node('p',{id:'desktop-audio-status',class:'small',role:'status'}),
-      node('fieldset',{id:'desktop-remote-tools',hidden:''},node('legend',{},'Remote Commands'),
+      row(button('Fullscreen', h.fullscreen, {id:'streaming-fullscreen',symbol:'fullscreen'}),
+        button('Move View', h.move, {id:'streaming-move',symbol:'move'}),
+        node('button',{id:'streaming-reset-view',class:'btn',type:'button',onclick:h.center,hidden:''},'Reset View')),
+      node('label', {class:'field',id:'streaming-display-label', hidden:''}, 'Switch Display',
+        select([], '', {id:'streaming-display', onchange:h.display})),
+      button('Mute Audio',h.audio,{id:'streaming-audio'}),
+      node('p',{id:'streaming-audio-status',class:'small',role:'status'}),
+      node('fieldset',{id:'streaming-remote-tools',hidden:''},node('legend',{},'Remote Commands'),
         node('div',{class:'toolbar','data-viewer-buttons':''}),node('div',{'data-viewer-modes':''})),
-      node('div',{id:'desktop-active-quality'}),
-      node('p',{id:'desktop-settings-status',class:'small',role:'status'})));
-  const shortcut = (id,label,symbol,action) => node('button',{id,type:'button',class:'desktop-float-button',
+      node('div',{id:'streaming-active-quality'}),
+      node('p',{id:'streaming-settings-status',class:'small',role:'status'})));
+  const shortcut = (id,label,symbol,action) => node('button',{id,type:'button',class:'streaming-float-button',
     'aria-label':label,title:label,...(action ? {onclick:action} : {})},icon(symbol));
-  return node('div', {id:'desktop-screen'}, title('Remote Desktop'),
-    node('div', {id:'desktop-setup'}, card(node('p', {id:'desktop-status', class:'small muted', role:'status'}),
-      node('section',{id:'desktop-recovery',class:'notice',hidden:'','aria-label':'Display Recovery'},
-        node('p',{id:'desktop-recovery-message',role:'status'}),
-        row(button('Retry Display Recovery',h.recover,{id:'desktop-recover'}),
-          button('Keep Current Display Layout',h.keepLayout,{id:'desktop-keep-layout'}))),
+  return node('div', {id:'streaming-screen'}, title('Remote Streaming'),
+    node('div', {id:'streaming-setup'}, card(node('p', {id:'streaming-status', class:'small muted', role:'status'}),
+      node('section',{id:'streaming-recovery',class:'notice',hidden:'','aria-label':'Display Recovery'},
+        node('p',{id:'streaming-recovery-message',role:'status'}),
+        row(button('Retry Display Recovery',h.recover,{id:'streaming-recover'}),
+          button('Keep Current Display Layout',h.keepLayout,{id:'streaming-keep-layout'}))),
       location.protocol === 'http:' && notice('Local HTTP leaves the page, pairing credentials and stream setup unencrypted. Use a trusted local network. The browser may limit physical gamepads or capture of keyboard shortcuts.'),
       node('label',{class:'field'},'Display Configuration',
         select([['adaptive','Adaptive Streaming'],['current','Current Configuration'],['profile','Display Profile']],
-          'adaptive',{id:'desktop-configuration',onchange:h.configuration})),
-      node('label',{class:'field',id:'desktop-profile-label',hidden:''},'Display Profile',
-        select([['','Select a profile']],'',{id:'desktop-profile',onchange:h.configuration})),
-      node('p',{id:'desktop-layout-note',class:'small muted',role:'status'}),
-      node('div',{id:'desktop-setup-quality'},quality),
-      row(button('Start Streaming', h.start, {id:'desktop-start'})))),
-    node('section', {id:'desktop-stage', hidden:'', 'aria-label':'Remote desktop stream'},
-      node('div', {id:'desktop-viewer'},
-        node('div',{id:'desktop-pan',hidden:'','aria-label':'Drag to move the local view'})),
-      node('pre',{id:'desktop-statistics',hidden:'','aria-label':'Statistics'}),
-      node('p', {id:'desktop-live-status', class:'desktop-live-status', role:'status'}),
-      node('div',{id:'desktop-controls-shield',hidden:'','aria-hidden':'true'}),
-      node('div',{id:'desktop-controls-area'},
-        node('div',{id:'desktop-shortcuts',inert:'','aria-hidden':'true','aria-label':'Streaming shortcuts'},
-          shortcut('desktop-settings','Streaming Settings','gear'),
-          shortcut('desktop-keyboard','Keyboard','keyboard',h.keyboard),
-          shortcut('desktop-stop','Stop Streaming','clear',h.stop)),
-        node('button',{id:'desktop-controls-toggle',class:'desktop-float-button',type:'button',
-          'aria-label':'Streaming controls','aria-controls':'desktop-shortcuts','aria-expanded':'false'},icon('expand')),
+          'adaptive',{id:'streaming-configuration',onchange:h.configuration})),
+      node('label',{class:'field',id:'streaming-profile-label',hidden:''},'Display Profile',
+        select([['','Select a profile']],'',{id:'streaming-profile',onchange:h.configuration})),
+      node('p',{id:'streaming-layout-note',class:'small muted',role:'status'}),
+      node('div',{id:'streaming-setup-quality'},quality),
+      row(button('Start Streaming', h.start, {id:'streaming-start'})))),
+    node('section', {id:'streaming-stage', hidden:'', 'aria-label':'Remote Streaming'},
+      node('div', {id:'streaming-viewer'},
+        node('div',{id:'streaming-pan',hidden:'','aria-label':'Drag to move the local view'})),
+      node('pre',{id:'streaming-statistics',hidden:'','aria-label':'Statistics'}),
+      node('p', {id:'streaming-live-status', class:'streaming-live-status', role:'status'}),
+      node('div',{id:'streaming-controls-shield',hidden:'','aria-hidden':'true'}),
+      node('div',{id:'streaming-controls-area'},
+        node('div',{id:'streaming-shortcuts',inert:'','aria-hidden':'true','aria-label':'Streaming shortcuts'},
+          shortcut('streaming-settings','Streaming Settings','gear'),
+          shortcut('streaming-keyboard','Keyboard','keyboard',h.keyboard),
+          shortcut('streaming-gamepad','Virtual Pad','controllers',h.gamepad),
+          shortcut('streaming-stop','Stop Streaming','clear',h.stop)),
+        node('button',{id:'streaming-controls-toggle',class:'streaming-float-button',type:'button',
+          'aria-label':'Streaming controls','aria-controls':'streaming-shortcuts','aria-expanded':'false'},icon('expand')),
         controls)));
 }
 
@@ -242,48 +266,53 @@ export function dashboard(pc, state, h) {
       state.incomingCount+' files ready to download', h.openFiles, {symbol:'clipboard'}),
       state.conflict && button('Review sync conflict',h.review,{kind:'primary'}),
       button('Sync now',h.sync,{disabled:syncing,symbol:'sync'})));
-  const available = QUICK_ROUTES.filter(key => key === 'clipboard' ? clipboardAvailable(pc,state) :
-    permittedSection(key,pc,state,h.desktop));
-  const labels = {...SECTIONS,clipboard:'Clipboard'};
+  const available = quickChoices(key => permittedSection(key,pc,state,h.streaming));
   const pinned = visibleFavorites(pc,state);
   const selected = quickAccess(pc?.quickAccess);
   const quick = card(node('div',{class:'toolbar spread'},node('h2',{},'Quick Access'),
-    pc && button('Edit',() => editQuickAccess(selected,available,labels,h),{symbol:'edit'})),
+    pc && button('Edit',() => editQuickAccess(pc.id,selected,available,h),{symbol:'edit'})),
     node('div',{class:'quick'},selected.filter(key => available.includes(key)).map(key =>
-      node('a',{class:'quick-link',href:'#'+key},icon(key),node('span',{},labels[key])))));
+      node(destinations[key].dialog?'button':'a',{class:'quick-link',...(destinations[key].dialog ?
+        {type:'button',onclick:openGuide} : {href:'#'+key})},icon(key),node('span',{},destinations[key].name)))));
   return node('div', {class:'stack dashboard'}, title('Dashboard'), hero,
     pinned.length > 0 && card(node('h2', {}, 'Favorites'), favorites(pc, state, h, pinned)),
-    quick);
+    pc && available.length > 0 && quick);
 }
 
-function editQuickAccess(selected, available, labels, h) {
-  const order = [...selected,...QUICK_ROUTES.filter(key => !selected.includes(key))];
+function editQuickAccess(pcId, selected, available, h) {
+  const order = [...selected,...available.filter(key => !selected.includes(key))];
   const visible = new Set(selected);
   const list = node('div',{class:'stack'});
   const render = focusKey => {
     const choices = order.filter(key => available.includes(key));
     list.replaceChildren(...choices.map((key,index) => {
-      const [label, toggle] = check(labels[key],visible.has(key));
+      const [label, toggle] = check(destinations[key].name,visible.has(key));
       toggle.onchange = () => toggle.checked ? visible.add(key) : visible.delete(key);
       const move = direction => {
         const first = order.indexOf(key), second = order.indexOf(choices[index+direction]);
         [order[first],order[second]] = [order[second],order[first]];
         render(key);
       };
-      return node('div',{class:'item toolbar spread','data-quick-choice':key},label,row(
+      return node('div',{class:'item toolbar spread','data-quick-choice':key},icon(key),label,row(
         button('↑',() => move(-1),{disabled:index===0}),
         button('↓',() => move(1),{disabled:index===choices.length-1})));
     }));
     for (const [index,key] of choices.entries()) {
       list.children[index].querySelectorAll('button').forEach((item,position) =>
-        item.setAttribute('aria-label','Move '+labels[key]+(position ? ' down' : ' up')));
+        item.setAttribute('aria-label','Move '+destinations[key].name+(position ? ' down' : ' up')));
     }
     if (focusKey) list.querySelector('[data-quick-choice="'+focusKey+'"] input')?.focus();
   };
-  const editor = node('dialog',{class:'card','aria-label':'Edit Quick Access'},
+  const editor = node('dialog',{id:'quick-editor','data-pc':pcId,class:'card','aria-label':'Edit Quick Access'},
     node('h2',{},'Edit Quick Access'),list,row(button('Save',async () => {
       if (await h.quick(order.filter(key => visible.has(key)))) editor.close();
     },{kind:'primary'}),button('Cancel',() => editor.close())));
+  editor.refreshChoices = next => {
+    if (equal(available,next)) return;
+    available = next;
+    order.push(...next.filter(key=>!order.includes(key)));
+    render(document.activeElement?.closest('[data-quick-choice]')?.dataset.quickChoice);
+  };
   render();
   showDialog(editor);
 }
@@ -292,6 +321,41 @@ function showDialog(dialog) {
   dialog.addEventListener('close',() => dialog.remove(),{once:true});
   document.body.append(dialog);
   dialog.showModal();
+}
+
+const guideTopics = /* guide topics */ [];
+
+export function openGuide() {
+  if (document.getElementById('bcm-guide')) return;
+  const topicIcons = {dashboard:'dashboard',actions:'actions','controllers-and-shortcuts':'controllers',
+    displays:'displays',clipboard:'clipboard','file-transfer':'file-transfer','remote-input':'remote-input',
+    'remote-streaming':'streaming',settings:'settings','sync-permissions-and-offline-use':'sync'};
+  const content = node('article',{class:'guide-content',tabindex:'0','aria-label':'Guide topic'});
+  const index = node('nav',{class:'guide-index','aria-label':'Guide topics'});
+  const picker = select(guideTopics.map(topic => [topic.id,topic.title]),guideTopics[0]?.id,
+    {'aria-label':'Guide topic',onchange:event => reveal(event.target.value)});
+  const dialog = node('dialog',{id:'bcm-guide',class:'card','aria-labelledby':'bcm-guide-title'},
+    row(node('h2',{id:'bcm-guide-title'},'BCM Remote Guide'),button('Close',() => dialog.close())),
+    node('div',{class:'guide-picker'},picker),
+    node('div',{class:'guide-body'},index,content));
+  for (const topic of guideTopics) {
+    const control = button(topic.title,() => reveal(topic.id),{symbol:topicIcons[topic.id] || 'actions'});
+    control.dataset.topic = topic.id;
+    index.append(control);
+  }
+  reveal(guideTopics[0]?.id);
+  showDialog(dialog);
+
+  function reveal(id) {
+    const topic = guideTopics.find(item => item.id === id);
+    if (!topic) return;
+    picker.value = id;
+    for (const button of index.querySelectorAll('button'))
+      button.setAttribute('aria-current',button.dataset.topic === id ? 'true' : 'false');
+    // The build escapes and renders the packaged Markdown before embedding it.
+    content.innerHTML = topic.html;
+    content.scrollTop = 0;
+  }
 }
 
 export function actionSearch(current,state,h) {
@@ -372,10 +436,22 @@ function favorites(pc, state, h, pinned) {
   }));
 }
 
+export function padAllowed(pc,state) {
+  return remoteInputAvailable(pc,state) && pc.endpoint===location.origin && state.connection==='Online' &&
+    state.remoteInputReady && state.gamepadReady && state.componentEnabled?.['bcm-remote']!==false;
+}
+
+function padButtons(h) {
+  return node('div',{class:'toolbar pad-buttons'},
+    button('Open Virtual Pad',h.openPad,{symbol:'controllers',id:'open-virtual-pad'}),
+    button('Edit Pad Layout',h.editPad,{id:'edit-pad-layout'}));
+}
+
 export function mappings(pc, state, h, kind) {
   const keyboard = kind === 'keyboard';
   const page = title(keyboard ? 'Keyboard shortcuts' : 'Controllers',
     'Edits are saved on this device. Sync to validate and apply them on the PC.');
+  if (!keyboard && padAllowed(pc,state)) page.append(padButtons(h));
   if (!pc?.draft) return node('div', {}, page, card(notice('Pair a PC and complete the first sync.')));
   const config = pc.draft;
   const makeId = () => localId().replaceAll('-', '');
@@ -619,7 +695,7 @@ export function fileTransferPage(pc,state,h) {
 
 export function clipboardPage(pc,state,h) {
   return node('div',{class:'stack clipboard-page'},title('Clipboard',
-    'Exchange text between this device and the PC. Clipboard access is separate from Remote Input.'),
+    'Read the PC clipboard or send text to a focused field.'),
     clipboardPanel(pc,state,h));
 }
 
@@ -654,6 +730,8 @@ export function remoteInputPage(pc,state,h) {
     node('span',{class:'remote-touchpad-label'},'Touchpad'),
     node('span',{class:'remote-touchpad-help'},'Drag to move · tap to click · two fingers to scroll'));
   const pointers = new Map();
+  const held = new Map();
+  let holdTimer;
   let startPoint;
   let movePoint;
   let twoFingerY;
@@ -677,7 +755,7 @@ export function remoteInputPage(pc,state,h) {
     pad.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
     if (pointers.size === 1) {
-      startPoint = {x:event.clientX,y:event.clientY,time:performance.now(),moved:false};
+      startPoint = {x:event.clientX,y:event.clientY,time:performance.now(),moved:held.size>0};
       movePoint = {x:event.clientX,y:event.clientY};
       twoFingerY = undefined;
     } else {
@@ -719,7 +797,7 @@ export function remoteInputPage(pc,state,h) {
       flushMotion();
       motionX = motionY = 0;
     }
-    if (wasSingle && startPoint && !startPoint.moved && performance.now()-startPoint.time<450 &&
+    if (!held.size && wasSingle && startPoint && !startPoint.moved && performance.now()-startPoint.time<450 &&
         Math.hypot(point.x-startPoint.x,point.y-startPoint.y)<9) send({type:'click',button:'left'});
     startPoint = undefined;
     movePoint = pointers.size === 1 ? pointers.values().next().value : undefined;
@@ -727,6 +805,14 @@ export function remoteInputPage(pc,state,h) {
   };
   pad.addEventListener('pointerup',endPointer);
   const resetPointers = () => {
+    if (held.size) {
+      const buttons = [...held];
+      held.clear();
+      publishButtons();
+      for (const [id,control] of buttons) {
+        try { control.releasePointerCapture(id); } catch {}
+      }
+    }
     const captured = [...pointers.keys()];
     pointers.clear();
     for (const id of captured) {
@@ -741,8 +827,39 @@ export function remoteInputPage(pc,state,h) {
   for (const type of ['pointercancel','lostpointercapture']) pad.addEventListener(type,event => {
     if (pointers.has(event.pointerId)) resetPointers();
   });
-  const left = button('Left click',() => send({type:'click',button:'left'}),{disabled:!ready});
-  const right = button('Right click',() => send({type:'click',button:'right'}),{disabled:!ready});
+  function publishButtons() {
+    clearTimeout(holdTimer);
+    const names = new Set([...held.values()].map(el=>el.dataset.mouse));
+    for (const control of [left,right]) control.classList.toggle('held',names.has(control.dataset.mouse));
+    if (send({type:'buttons',held:[...names]}) && held.size) holdTimer = setTimeout(publishButtons,600);
+  }
+  function mouseButton(name,label) {
+    const control = button(label,event=>{
+      // Keyboard, assistive activation and older workers use an atomic click.
+      if ((event.detail===0 || h.buttonHold?.()===false) && !held.size) send({type:'click',button:name});
+    },{disabled:!ready});
+    control.dataset.mouse = name;
+    control.addEventListener('contextmenu',event=>event.preventDefault());
+    control.addEventListener('pointerdown',event=>{
+      if (event.button!==0 || control.disabled || h.buttonHold?.()===false) return;
+      event.preventDefault();
+      try { control.setPointerCapture(event.pointerId); } catch { if (event.isTrusted) return; }
+      flushMotion();
+      if (startPoint) startPoint.moved = true;
+      held.set(event.pointerId,control);
+      publishButtons();
+    });
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+      control.addEventListener(type,event=>{
+        if (!held.delete(event.pointerId)) return;
+        flushMotion();
+        publishButtons();
+      });
+    }
+    return control;
+  }
+  const left = mouseButton('left','Left click');
+  const right = mouseButton('right','Right click');
   const controls = node('div',{class:'remote-input-bar'},
     node('div',{class:'toolbar spread'},node('h1',{},'Remote Input'),row(status,connect,disconnect)),detail);
   const pointerSettings = node('details',{class:'remote-pointer-settings'},
@@ -753,18 +870,22 @@ export function remoteInputPage(pc,state,h) {
   const closeKeyboard = () => {
     keyboard.hidden = true;
     deviceText.blur();
+    deviceText.hidden = true;
     clearModifiers();
     modeButtons.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed','false'));
   };
   const keyboard = node('section',{class:'card stack remote-virtual-keyboard',id:'remote-input-keyboard',hidden:true,
     'aria-label':'Remote Input keyboard'});
-  const deviceText = node('textarea',{id:'remote-device-keyboard',class:'remote-device-keyboard',rows:'2',maxlength:'4096',
-    autocomplete:'on',spellcheck:'true','aria-label':'Text for the PC',hidden:true,disabled:!enabled,
-    placeholder:'Tap here to open your device keyboard'});
+  const deviceText = node('textarea',{id:'remote-device-keyboard',class:'remote-device-keyboard',rows:'1',maxlength:'4096',
+    autocomplete:'on',spellcheck:'true','aria-label':'Text for the PC',hidden:true,disabled:!enabled,tabindex:'-1'});
   let committedText = '';
   let composing = false;
   const resetText = () => { committedText = ''; deviceText.value = ''; composing = false; };
-  deviceText.addEventListener('blur',resetText);
+  deviceText.addEventListener('blur',()=>{
+    resetText();
+    deviceText.hidden = true;
+    modeButtons.querySelector('[data-mode=device]').setAttribute('aria-pressed','false');
+  });
   const sendDeviceEdit = () => {
     if (composing) return;
     const edit = textEdit(committedText,deviceText.value);
@@ -801,6 +922,13 @@ export function remoteInputPage(pc,state,h) {
       event.preventDefault(); send({type:'key',keys:['BACKSPACE']});
     }
   });
+  deviceText.addEventListener('beforeinput',event=>{
+    if (event.isComposing || composing || !event.cancelable) return;
+    if (event.inputType==='deleteContentBackward' && !deviceText.value) {
+      event.preventDefault();
+      send({type:'key',keys:['BACKSPACE']});
+    }
+  });
   const modeButtons = node('div',{class:'remote-keyboard-modes','role':'group','aria-label':'Keyboard mode'});
   const groupButtons = node('div',{class:'remote-keyboard-groups','role':'group','aria-label':'System keyboard groups'});
   const keyboardBody = node('div',{class:'remote-keyboard-body'});
@@ -815,7 +943,11 @@ export function remoteInputPage(pc,state,h) {
         return;
       }
       const modifiers = [...keyboard.querySelectorAll('.remote-key[aria-pressed=true]')].map(button => button.dataset.key);
-      send({type:'key',keys:[...modifiers,name]});
+      if (!modifiers.length && extra.text !== undefined) {
+        send({type:'text',erase:0,text:extra.text});
+      } else {
+        send({type:'key',keys:[...modifiers,name]});
+      }
       clearModifiers();
     });
     return control;
@@ -825,6 +957,14 @@ export function remoteInputPage(pc,state,h) {
     clearModifiers();
     send({type:'key',keys});
   },{disabled:!enabled,title:description});
+  const literal = char => {
+    const control = node('button',{type:'button',class:'remote-key','data-character':char,disabled:!enabled},char);
+    control.addEventListener('click',() => {
+      clearModifiers();
+      send({type:'text',erase:0,text:char});
+    });
+    return control;
+  };
   const groupViews = new Map();
   const makeGroup = (name,rows) => {
     const id = 'input-keys-'+name.toLowerCase().replace(/[^a-z]+/g,'-');
@@ -839,15 +979,18 @@ export function remoteInputPage(pc,state,h) {
     groupButtons.append(tab);
     keyboardBody.append(section);
   };
-  const letters = (...rows) => rows.map(chars => keyRow(...[...chars].map(char => key(char,char))));
+  const letters = (...rows) => rows.map(chars => keyRow(...[...chars].map(char =>
+    key(char,char,{text:char.toLowerCase()}))));
   makeGroup('Main',[
     keyRow(key('Esc','ESC'),key('Tab','TAB'),key('⌫','BACKSPACE',{label:'Backspace'}),key('Del','DELETE'),key('Enter','ENTER',{wide:true})),
-    keyRow(...[...'1234567890'].map(char => key(char,char))),
+    ...letters('1234567890'),
     ...letters('QWERTYUIOP','ASDFGHJKL'),
     ...letters('ZXCVBNM'),
     keyRow(key('Space','SPACE',{wide:true}),key('Menu','MENU'),key('←','LEFT'),key('↑','UP'),key('↓','DOWN'),key('→','RIGHT')),
-    keyRow(...[['−','MINUS'],['=','EQUAL'],['[','LEFTBRACE'],[']','RIGHTBRACE'],[';','SEMICOLON'],["'",'APOSTROPHE'],[',','COMMA'],['.','DOT'],['/','SLASH']].map(([label,name])=>key(label,name))),
+    keyRow(...[['-','MINUS'],['=','EQUAL'],['[','LEFTBRACE'],[']','RIGHTBRACE'],[';','SEMICOLON'],["'",'APOSTROPHE'],[',','COMMA'],['.','DOT'],['/','SLASH']].map(([label,name])=>key(label,name,{text:label}))),
   ]);
+  makeGroup('Symbols',['?!.,:;-_','+=*/@#€%','&()[]{}<>',"\"'\\£$¥",'àèéìòù']
+    .map(chars => keyRow(...[...chars].map(literal))));
   makeGroup('Navigation',[
     keyRow(key('Esc','ESC'),key('Tab','TAB'),key('Home','HOME'),key('End','END'),key('Page Up','PAGEUP'),key('Page Down','PAGEDOWN')),
     keyRow(key('Insert','INSERT'),key('Delete','DELETE'),key('Backspace','BACKSPACE'),key('Enter','ENTER')),
@@ -886,15 +1029,15 @@ export function remoteInputPage(pc,state,h) {
   groupButtons.querySelector('button')?.setAttribute('aria-pressed','true');
   const modifiers = node('div',{class:'remote-modifiers','role':'group','aria-label':'Modifiers for the next key'},
     keyRow(key('Ctrl','LEFTCTRL',{modifier:true}),key('Alt','LEFTALT',{modifier:true}),
-      key('Shift','LEFTSHIFT',{modifier:true}),key('Super','LEFTMETA',{modifier:true})));
+      key('Shift','LEFTSHIFT',{modifier:true}),key('AltGr','RIGHTALT',{modifier:true}),
+      key('Super','LEFTMETA',{modifier:true})));
   const switchMode = mode => {
     if (!enabled) return;
-    if (!keyboard.hidden && mode === 'system' &&
-        modeButtons.querySelector('[data-mode=system]').getAttribute('aria-pressed') === 'true') {
+    if (modeButtons.querySelector('[data-mode='+mode+']').getAttribute('aria-pressed') === 'true') {
       closeKeyboard();
       return;
     }
-    keyboard.hidden = false;
+    keyboard.hidden = mode !== 'system';
     modeButtons.querySelectorAll('button').forEach(control=>control.setAttribute('aria-pressed',String(control.dataset.mode===mode)));
     keyboardBody.hidden = mode !== 'system';
     groupButtons.hidden = mode !== 'system';
@@ -907,20 +1050,26 @@ export function remoteInputPage(pc,state,h) {
   for (const [mode,label] of [['system','BCM System Keyboard'],['device','Device Keyboard']]) {
     const control = button(label,()=>switchMode(mode),{
       id:mode==='system' ? 'remote-input-keyboard-toggle' : 'remote-input-device-toggle',disabled:!enabled});
+    control.addEventListener('pointerdown',event=>{
+      if (document.activeElement===deviceText) event.preventDefault();
+    });
     control.dataset.mode=mode;
-    control.setAttribute('aria-controls',keyboard.id);
+    control.setAttribute('aria-controls',mode==='device'?deviceText.id:keyboard.id);
     control.setAttribute('aria-pressed','false');
     modeButtons.append(control);
   }
   keyboard.append(node('div',{class:'toolbar spread'},node('h2',{},'Keyboard'),
-    button('Close keyboard',closeKeyboard,{kind:'tiny'})),groupButtons,modifiers,keyboardBody,deviceText);
+    button('Close keyboard',closeKeyboard,{kind:'tiny'})),groupButtons,modifiers,keyboardBody);
   const page = node('div',{class:'remote-input-page'},controls,available && node('div',{class:'remote-input-controls'},
-    pad,node('div',{class:'remote-input-tools'},row(left,right,pointerSettings),modeButtons),keyboard));
+    pad,node('div',{class:'remote-input-tools'},row(left,right,pointerSettings),modeButtons),keyboard),deviceText);
+  if (padAllowed(pc,state)) controls.append(padButtons(h));
+  page.addEventListener('reset-mouse',resetPointers);
+  page.addEventListener('open-pad',()=>{ closeKeyboard(); resetPointers(); resetText(); });
   page.addEventListener('input-text-rejected',resetText);
   page.addEventListener('inputconnection',event => {
     left.disabled = right.disabled = !event.detail;
     if (event.detail) return;
-    clearModifiers();
+    closeKeyboard();
     resetPointers();
     resetText();
     deviceText.blur();
@@ -1155,7 +1304,7 @@ export function settingsPage(pc, state, h, pcs) {
   const manual = node('div', {class:'stack'}, field('Pairing link', invite),
     row(button('Continue', () => h.invitation(invite.value.trim()))));
   const pair = card(node('div', {class:'toolbar spread'}, node('h2', {}, 'Pair a PC'),
-    node('a', {class:'btn', href:'./guide.txt', target:'_blank', rel:'noopener'}, 'BCM Remote guide')),
+    button('Guide',openGuide)),
     invitation ? node('div', {class:'stack'},
       notice('Pair with ' + invitation.name),
       !invitation.code && field('Pairing code', code), field('Device name', device),
@@ -1264,7 +1413,7 @@ function showHostStatus(info) {
   const componentNames = {
     displays:'Display & HDR', audio:'System Audio', clipboard:'Clipboard', power:'Power',
     system:'System Controls', session:'Session Control', steam:'Steam Controls',
-    'display-manager':'Display Manager Control', 'bcm-remote':'BCM Remote', 'remote-desktop':'Remote Desktop',
+    'display-manager':'Display Manager Control', 'bcm-remote':'BCM Remote', 'remote-streaming':'Remote Streaming',
     'remote-input':'Remote Input', decky:'Decky Plugin', 'controller-input':'Controller Input',
     keyboard:'Keyboard Shortcuts', ssh:'SSH Commands',
   };
@@ -1290,7 +1439,7 @@ function showHostStatus(info) {
           info.componentEnabled?.[key] === true ? 'Installed · Enabled' : 'Installed',
       ])),
       services('managed','BCM services'),
-      services('dependencies','System dependencies'),
+      services('dependencies','System services'),
       wake.length ? section('Wake on Controller',wake.map(item => [item.name,item.state])) : null));
   showDialog(dialog);
 

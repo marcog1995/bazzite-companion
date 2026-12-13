@@ -243,7 +243,8 @@ def session_environment():
             r=run([systemctl,'--user','show-environment'], timeout=2)
             for line in r.stdout.decode(errors='replace').splitlines():
                 key, _, value = line.partition('=')
-                if key in {'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'}:
+                if key in {'DISPLAY', 'WAYLAND_DISPLAY', 'GAMESCOPE_WAYLAND_DISPLAY', 'XAUTHORITY',
+                           'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'}:
                     env[key] = value
         except (OSError, subprocess.TimeoutExpired):
             pass
@@ -353,13 +354,20 @@ def insert_text(data):
     if not data:
         raise RuntimeError('Empty text: no keys will be sent')
     if mode() == 'game':
-        # Game Mode requires direct text injection with ydotool, not Ctrl+V.
-        ydo('type','--file','-',input=data)
-        print('GAME MODE: text typed with ydotool (without Ctrl+V)')
+        from gamescope_keyboard import TextUnavailable, text_events, insert_edits
+        if insert_edits([(0,data,None)],session_environment().get('GAMESCOPE_WAYLAND_DISPLAY',''),max_commits=400):
+            return
+        text = data.decode('utf-8')
+        chords = game_chords()
+        if not set(text).issubset(chords):
+            raise TextUnavailable('Some characters are unavailable on the active Gamescope keyboard layout.')
+        for offset in range(0,len(text),640):
+            send_game_keys(text_events(text[offset:offset+640],chords))
+        print('Text sent to the focused Game Mode field.')
     else:
         write_plasma_clipboard(data)
         ydo('key','29:1','47:1','47:0','29:0')
-        print('PLASMA: wl-copy and Ctrl+V via ydotool')
+        print('Text pasted into the focused desktop field.')
 
 
 def live_edits(raw):
@@ -385,11 +393,29 @@ def live_edits(raw):
     return edits
 
 
+def game_chords():
+    from gamescope_keyboard import focused_group, layout_chords, seat_keymap
+
+    env = session_environment()
+    mapping = seat_keymap(env.get('GAMESCOPE_WAYLAND_DISPLAY',''))
+    return layout_chords(mapping,focused_group(env.get('DISPLAY','')))
+
+
+def send_game_keys(events):
+    from gamescope_keyboard import TextUnavailable
+
+    if mode() != 'game':
+        raise TextUnavailable('The active graphical session changed during text entry.')
+    ydo('key','--key-delay','0',*events)
+
+
 def insert_live_edits(edits):
     if mode() == 'game':
-        from gamescope_keyboard import TextUnavailable, layout_chords, seat_keymap, text_events
+        from gamescope_keyboard import text_events, insert_edits
+        if insert_edits(edits,session_environment().get('GAMESCOPE_WAYLAND_DISPLAY','')):
+            return
         # Plan every character before deleting any existing text.
-        chords = layout_chords(seat_keymap()) if any(data for _,data,_ in edits) else {}
+        chords = game_chords() if any(data for _,data,_ in edits) else {}
         events = []
         for erase,data,key in edits:
             events.extend(['14:1','14:0']*erase)
@@ -397,9 +423,7 @@ def insert_live_edits(edits):
             if key:
                 code = '28' if key == 'Enter' else '111'
                 events.extend((code+':1',code+':0'))
-        if mode() != 'game':
-            raise TextUnavailable('The active graphical session changed during text entry.')
-        ydo('key','--key-delay','0',*events)
+        send_game_keys(events)
         return
     for erase,data,key in edits:
         keys = ['14:1','14:0']*erase

@@ -103,22 +103,55 @@ class RemoteTests(unittest.TestCase):
         (self.manager.BIN/'gamescope_keyboard.py').touch()
         return 8766
 
+    def test_public_installation_resources_on_https(self):
+        import struct
+        port = self.start_https()
+        self.config.update(staticDirectory=str(self.payload/'BCM-Remote'))
+        self.access.save_connections({'https':self.config})
+        def get(path):
+            status, data, headers = self.send(port,path,origin=None,raw_response=True)
+            self.assertEqual(status,200,path)
+            status,empty,head = self.send(port,path,origin=None,raw_response=True,method='HEAD')
+            self.assertEqual((status,empty,head['Content-Length']),(200,b'',str(len(data))))
+            return data,headers['Content-Type']
+        self.assertIn(b'rel="manifest" href="manifest.webmanifest"',get('/')[0])
+        raw, mime = get('/manifest.webmanifest')
+        self.assertEqual(mime,'application/manifest+json')
+        manifest = json.loads(raw)
+        self.assertEqual([manifest[k] for k in ('id','start_url','scope','display')],
+                         ['./bcm-remote','./','./','standalone'])
+        self.assertEqual(get('/remote-worker.js')[0],get('/sw.js')[0])
+        sizes = set()
+        for icon in manifest['icons']:
+            png,mime = get('/'+icon['src'])
+            self.assertEqual(mime,'image/png')
+            self.assertEqual(png[:4],bytes.fromhex('89504e47'))
+            width,height = struct.unpack('>II',png[16:24])
+            self.assertEqual(icon['sizes'],f'{width}x{height}')
+            if icon['purpose'] == 'maskable':
+                self.assertIn(png[25],(0,2,3))
+                self.assertNotIn(b'tRNS',png)
+            sizes.add((icon['purpose'],width,height))
+        self.assertTrue({('any',192,192),('any',512,512),('maskable',512,512)} <= sizes)
+        for private in ('/bcm/v1/config','/remote-devices.json','/bcm-streaming/stream.html'):
+            self.assertEqual(self.send(port,private,method='HEAD')[0],404)
+
     def test_keep_display_layout_requires_streaming_scope_and_confirmation(self):
         port = self.start_https()
         authorized, _ = self.pair(port,streaming=True)
         regular, _ = self.pair(port)
-        self.server.desktop = SimpleNamespace(keep_current_layout=Mock(),layout_pending=lambda: False,
+        self.server.streaming = SimpleNamespace(keep_current_layout=Mock(),layout_pending=lambda: False,
                                                recovery_status=lambda: 'clear')
-        with patch.object(self.backend.desktop,'local_app',return_value=True), \
+        with patch.object(self.backend.capture,'local_app',return_value=True), \
                 patch.object(self.manager,'component_enabled',return_value=True):
-            route = 'desktop-keep-layout'
+            route = 'streaming-keep-layout'
             self.assertEqual(self.send(port,route,{'confirmed':True},auth=regular)[0],403)
             self.assertEqual(self.send(port,route,{},auth=authorized)[0],422)
-            self.server.desktop.keep_current_layout.assert_not_called()
+            self.server.streaming.keep_current_layout.assert_not_called()
             status, reply, _ = self.send(port,route,{'confirmed':True},auth=authorized)
             self.assertEqual(status,200,reply)
             self.assertEqual(reply['displayRecovery'],'clear')
-            self.server.desktop.keep_current_layout.assert_called_once_with()
+            self.server.streaming.keep_current_layout.assert_called_once_with()
 
     def run_input_websocket(self, auth, *, event=None, revoke=False, abrupt=False, idle=False):
         import base64
@@ -163,7 +196,7 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual(first[0]&0x0f,1)
                 length=first[1]&0x7f
                 ready=json.loads(incoming.read(length))
-                self.assertEqual(ready,{'type':'ready'})
+                self.assertEqual(ready,{'type':'ready','buttonHold':True})
                 if idle:
                     def send_frame(opcode, payload):
                         mask = b'abcd'
@@ -259,6 +292,21 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(self.send(port,'action',payload,auth=allowed)[0],200)
             runner.assert_called_once()
 
+    def test_gamepad_uses_only_remote_input_authorization(self):
+        port=self.start_https()
+        event={'type':'gamepad','buttons':1,'axes':[0,0,20,-42],'triggers':[100,0]}
+        for scope,peer_event,revoke,expected in [(False,event,False,None),(True,event,False,[event]),
+                    (True,{**event,'buttons':1<<22},False,[]),(True,event,True,[])]:
+            auth,_=self.pair(port,**{'remote-input':scope,'configuration':False})
+            response,workers=self.run_input_websocket(auth,event=peer_event,revoke=revoke)
+            if expected is None:
+                self.assertIn(b'403 Forbidden',response)
+                self.assertFalse(workers)
+            else:
+                self.assertIn(b'101 Switching Protocols',response)
+                self.assertEqual(workers[0].events,expected)
+                self.assertTrue(workers[0].closed)
+
     def test_remote_input_websocket_scope_events_and_revocation(self):
         port=self.start_https()
         allowed,_=self.pair(port,**{'remote-input':True,'configuration':False})
@@ -313,7 +361,8 @@ class RemoteTests(unittest.TestCase):
             values['Content-Length'] = len(payload)
         values.update(headers)
         method = values.pop('method', 'GET' if body is None else 'POST')
-        raw = f'{method} /bcm/v1/{route} HTTP/1.1\r\n'
+        path = route if route.startswith('/') else '/bcm/v1/'+route
+        raw = f'{method} {path} HTTP/1.1\r\n'
         raw += ''.join(f'{key}: {value}\r\n' for key, value in values.items()) + '\r\n'
         if self.access.mode(self.config) == 'https':
             client_in, client_out, server_in, server_out = (ssl.MemoryBIO() for _ in range(4))
@@ -356,7 +405,7 @@ class RemoteTests(unittest.TestCase):
             server.write(result)
             client_in.write(server_out.read())
             result = received(client)
-        response = HTTPResponse(SimpleNamespace(makefile=lambda *_: BytesIO(result)))
+        response = HTTPResponse(SimpleNamespace(makefile=lambda *_: BytesIO(result)),method=method)
         response.begin()
         raw = response.read()
         return response.status, raw if raw_response else json.loads(raw) if raw else {}, dict(response.getheaders())
@@ -630,7 +679,7 @@ class RemoteTests(unittest.TestCase):
         unavailable = OSError(errno.EADDRNOTAVAIL, 'Address is not available yet')
         with patch.object(access,'listener',return_value=('127.0.0.1',0)):
             with patch.object(self.backend.RemoteServer,'server_bind',side_effect=unavailable), \
-                    patch.object(self.backend.desktop,'Sessions') as sessions:
+                    patch.object(self.backend.capture,'Sessions') as sessions:
                 with self.assertRaises(OSError) as error:
                     self.backend.RemoteServer(config)
                 self.assertEqual(error.exception.errno,errno.EADDRNOTAVAIL)
@@ -678,22 +727,22 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual(check(server,'GET','/bcm/v1/status',auth=secure_device)[0],401)
                 self.assertEqual(check(server,'GET','/bcm/v1/status',auth=auth,origin='http://elsewhere.test')[0],403)
                 self.assertEqual(check(server,'GET','/api/state',auth=auth)[0],404)
-                self.assertEqual(check(server,'GET','/bcm-desktop/stream.html',auth=auth)[0],403)
+                self.assertEqual(check(server,'GET','/bcm-streaming/stream.html',auth=auth)[0],403)
                 lease = 'a'*43
                 # The test supplies a simulated installed streaming provider.
                 self.enterContext(patch.object(access,'addon_installed',return_value=True))
-                self.enterContext(patch.object(self.backend.desktop,'installed',return_value=True))
-                with patch.object(server.desktop,'begin',return_value=({'lease':'id'},lease)) as begin:
-                    route = '/bcm/v1/desktop-start'
+                self.enterContext(patch.object(self.backend.capture,'installed',return_value=True))
+                with patch.object(server.streaming,'begin',return_value=({'lease':'id'},lease)) as begin:
+                    route = '/bcm/v1/streaming-start'
                     self.assertEqual(check(server,'POST',route,{},secure_device)[0],401)
                     self.assertEqual(check(server,'POST',route,{},auth,origin='http://elsewhere.test')[0],403)
                     begin.assert_not_called()
                     status, result, cookie = check(server,'POST',route,{},auth)
                     self.assertEqual(status,200)
-                    self.assertEqual(cookie,f'bcmDesktopHttp={lease}; Path=/bcm-desktop/; HttpOnly; SameSite=Strict')
-                with patch.object(server.desktop,'forward',return_value=(200,{},'application/json',{})) as forward:
-                    route = '/bcm-desktop/stream.html'
-                    check(server,'GET',route,extra={'Cookie':'bcmDesktop='+lease})
+                    self.assertEqual(cookie,f'bcmStreamingHttp={lease}; Path=/bcm-streaming/; HttpOnly; SameSite=Strict')
+                with patch.object(server.streaming,'forward',return_value=(200,{},'application/json',{})) as forward:
+                    route = '/bcm-streaming/stream.html'
+                    check(server,'GET',route,extra={'Cookie':'bcmStreaming='+lease})
                     self.assertIsNone(forward.call_args.args[0])
                     self.assertEqual(check(server,'GET',route,extra={'Cookie':cookie.split(';')[0]})[0],200)
                     self.assertEqual(forward.call_args.args[0],lease)
@@ -767,7 +816,7 @@ class RemoteTests(unittest.TestCase):
                     self.assertEqual(set(runtime.listeners),enabled)
                     for kind in enabled:
                         server = runtime.listeners[kind]
-                        self.assertIs(server.desktop,runtime.application.desktop)
+                        self.assertIs(server.streaming,runtime.application.streaming)
                         self.assertIs(server.session_lock,runtime.application.session_lock)
                         if kind in previous:
                             self.assertIs(server,previous[kind])
@@ -1112,7 +1161,7 @@ class RemoteTests(unittest.TestCase):
         manager = self.manager
         decky = importlib.import_module('decky_installer')
         with (patch.object(manager,'installed_components',return_value={
-                part:part in ('ssh','displays','bcm-remote','remote-desktop') for part in manager.COMPONENTS}),
+                part:part in ('ssh','displays','bcm-remote','remote-streaming') for part in manager.COMPONENTS}),
               patch.object(manager,'installed_universal',return_value=True),
               patch.object(decky,'installed_loader',return_value=False),
               patch.object(manager,'install_start',return_value={'jobToken':'test'}) as install):
@@ -1139,23 +1188,22 @@ class RemoteTests(unittest.TestCase):
         bridge.write_text(
             "import os, runpy, sys\n"
             f"sys.path.insert(0,{str(toolkit)!r})\n"
+            "import gamescope_keyboard\n"
+            "gamescope_keyboard.insert_edits = lambda *args, **kwargs: False  # No compositor text protocol\n"
             f"main = runpy.run_path({str(toolkit/'clipboard_bridge.py')!r})['main']\n"
             "main.__globals__.update(mode=lambda: os.environ['BCM_FIXTURE_MODE'], "
-            "session_environment=lambda: dict(os.environ), plasma_wayland=lambda env=None: 'fixture')\n"
+            "session_environment=lambda: dict(os.environ), plasma_wayland=lambda env=None: 'fixture', "
+            "game_chords=lambda: {'?': (42,12), '-': (53,)})\n"
             "main()\n")
         for binary, code in {
             'wl-copy':'cat > "$BCM_FIXTURE_SELECTION"',
             'wl-paste':'cat "$BCM_FIXTURE_SELECTION"',
             'ydotool':'''
                 test "${BCM_FIXTURE_FAIL:-0}" != 1 || exit 1
-                if test "$1" = type; then
-                    test "$2:$3" = --file:-
-                    cat > "$BCM_FIXTURE_INPUT"
-                else
-                    printf '%s\n' "$*" >> "$BCM_FIXTURE_KEYS"
-                    if test "$*" = "key 29:1 47:1 47:0 29:0"; then
-                        cat "$BCM_FIXTURE_SELECTION" > "$BCM_FIXTURE_INPUT"
-                    fi
+                test "$1" = key
+                printf '%s\n' "$*" >> "$BCM_FIXTURE_KEYS"
+                if test "$*" = "key 29:1 47:1 47:0 29:0"; then
+                    cat "$BCM_FIXTURE_SELECTION" > "$BCM_FIXTURE_INPUT"
                 fi
             ''',
             'sg':'exit 1',
@@ -1181,18 +1229,23 @@ class RemoteTests(unittest.TestCase):
             code, reply, headers = self.send(port,'clipboard',{'operation':'read'},auth=auth)
             self.assertEqual((code,reply['text'],headers['Cache-Control']), (200,'Read from PC ✓\nmore','no-store'))
             value = 'Über \n--copy $HOME & "quoted" 😀'
-            for mode in ('plasma','game'):
-                env['BCM_FIXTURE_MODE'] = mode
-                real_run([str(command)], input=value.encode(), env=env, check=True, capture_output=True)
-                self.assertEqual(injected.read_bytes(), value.encode())
-                injected.unlink()
-                status, result, _ = self.send(port,'clipboard',{'operation':'insert','text':value},auth=auth)
-                self.assertEqual((status,result['message']), (200,'Text sent to the focused field.'))
-                self.assertEqual(forwarded[-1],value.encode())
-                self.assertEqual(injected.read_bytes(),value.encode())
-                literal = '<html>Été + 42</html>\n\n--copy'
-                self.backend.clipboard({'operation':'insert','text':literal},plain=True)
-                self.assertEqual(injected.read_bytes(),literal.encode())
+            real_run([str(command)], input=value.encode(), env=env, check=True, capture_output=True)
+            self.assertEqual(injected.read_bytes(), value.encode())
+            injected.unlink()
+            status, result, _ = self.send(port,'clipboard',{'operation':'insert','text':value},auth=auth)
+            self.assertEqual((status,result['message']), (200,'Text sent to the focused field.'))
+            self.assertEqual(forwarded[-1],value.encode())
+            self.assertEqual(injected.read_bytes(),value.encode())
+            literal = '<html>Été + 42</html>\n\n--copy'
+            self.backend.clipboard({'operation':'insert','text':literal},plain=True)
+            self.assertEqual(injected.read_bytes(),literal.encode())
+            keys.write_text('')
+            env['BCM_FIXTURE_MODE'] = 'game'
+            status, result, _ = self.send(port,'clipboard',{'operation':'insert','text':'?-'},auth=auth)
+            self.assertEqual((status,result['message']),(200,'Text sent to the focused field.'))
+            self.assertEqual(forwarded[-1],b'?-')
+            self.assertEqual(keys.read_text(),'key --key-delay 0 42:1 12:1 12:0 42:0 53:1 53:0\n')
+            self.assertEqual(self.send(port,'clipboard',{'operation':'insert','text':'😀'},auth=auth)[0],422)
             self.assertEqual(self.send(port,'clipboard',{'operation':'insert','text':''},auth=auth)[0],422)
             env['BCM_FIXTURE_MODE']='plasma'
             keys.write_text('')
@@ -1449,9 +1502,13 @@ class RemoteTests(unittest.TestCase):
         self.assertIn('Install BCM Remote and enable access', guide)
         self.assertIn('Tailscale HTTPS', guide)
         self.assertIn('Let’s Encrypt limits and renewals', guide)
-        self.assertIn('Search Actions', guide)
         bundle = self.payload/'BCM-Remote'
-        self.assertEqual((bundle/'guide.txt').read_text(encoding='utf-8'),guide)
+        remote_guide = (bundle/'guide.txt').read_text(encoding='utf-8')
+        self.assertIn('# BCM Remote app guide',remote_guide)
+        self.assertIn('Search Actions',remote_guide)
+        self.assertNotIn('Let’s Encrypt',remote_guide)
+        self.assertNotIn('Install BCM Remote and enable access',remote_guide)
+        self.assertIn('guide-content',(bundle/'ui.js').read_text(encoding='utf-8'))
 
     def test_bundled_component_imports_local_tls_and_preserves_original(self):
         access = self.access
@@ -1467,7 +1524,7 @@ class RemoteTests(unittest.TestCase):
         core = runpy.run_path(str(self.manager.CORE_INSTALLER))
         steps, choice = self.manager.plan_install(['bcm-remote'],'none')
         self.assertEqual(choice, 'none')
-        self.assertEqual(core['expand'](steps), ['bcm-remote','clipboard','remote-desktop','remote-input'])
+        self.assertEqual(core['expand'](steps), ['bcm-remote','clipboard','remote-input','remote-streaming'])
         with patch.object(access, 'LETS_ENCRYPT_LIVE', live):
             self.assertTrue(access.install_addon(bundled))
         self.assertTrue(access.addon_installed())
@@ -1884,8 +1941,8 @@ class RemoteTests(unittest.TestCase):
             self.manager.stage_cleanup_modules(staged)
             script = (
                 'import sys; sys.path.insert(0,sys.argv[1]); '
-                'import remote_desktop, remote_tailscale; '
-                'assert remote_desktop.remote_layout.discovery.__file__.startswith(sys.argv[1])'
+                'import remote_streaming, remote_tailscale; '
+                'assert remote_streaming.remote_layout.discovery.__file__.startswith(sys.argv[1])'
             )
             result = subprocess.run([sys.executable,'-I','-c',script,str(staged)],
                                     text=True,capture_output=True,timeout=10)

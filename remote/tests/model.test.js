@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
-import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
-import {clampView} from '../public/desktop-viewer.js';
+import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
+import {standardPad,mergePads,streamingSink,stickAxes,padDefaults} from '../public/gamepad.js';
+import {clampView, playbackState} from '../public/streaming-viewer.js';
 import {referencePDF} from '../public/pdf.js';
 import '../public/display-layout.js';
 
@@ -182,7 +183,7 @@ test('validates each shell before activation and only promotes when all app clie
   }});
   const first = client('first',scope,() => true);
   const second = client('second',scope+'index.html?launch=1#settings',() => safe);
-  const viewer = client('viewer',scope+'bcm-desktop/stream.html',() => false);
+  const viewer = client('viewer',scope+'bcm-streaming/stream.html',() => false);
   const self = {registration:{scope}, clients:{claim:async () => {claimed = true;},
     matchAll:async () => [first,second,viewer]},
     addEventListener:(event,handler) => {events[event] = handler;}, skipWaiting:async () => {update = true;}};
@@ -317,4 +318,103 @@ test('bounds panning for portrait, super ultrawide and keyboard-covered viewport
   assert.equal(ultrawide.x,936);
   assert.ok(ultrawide.y <= 0);
   assert.deepEqual(clampView({x:0,y:0},1200,600,1900,900,0,600),{x:0,y:0});
+});
+
+test('checks playback progress and distinguishes black frames from a visible Game Mode picture', () => {
+  let sampled = 0;
+  let brightness = 0;
+  const ctx = {drawImage:() => sampled++, getImageData:() => ({data:[brightness,0,0,255]})};
+  const video = {readyState:2,videoWidth:1280,currentTime:0,
+    ownerDocument:{createElement:() => ({getContext:() => ctx})}};
+  const probe = {};
+  assert.equal(playbackState(video,probe,true),'waiting');
+  video.currentTime++;
+  assert.equal(playbackState(video,probe,true),'dark');
+  brightness = 180;
+  assert.equal(playbackState(video,probe,true),'waiting');
+  video.currentTime++;
+  assert.equal(playbackState(video,probe,true),'playing');
+  video.currentTime++;
+  assert.equal(playbackState(video,probe,true),'playing');
+  assert.equal(playbackState(video,{},false),'playing');
+  assert.equal(sampled,2);
+  video.paused = true;
+  assert.equal(playbackState(video,probe,false),'waiting');
+});
+
+test('navigation additions become choices without rewriting pins or bypassing eligibility', () => {
+  const saved = ['desktop','controllers','streaming','clipboard','steam','audio'];
+  const selected = quickAccess(saved);
+  assert.deepEqual(selected,['streaming','controllers','clipboard','actions']);
+  const initial = quickAccess();
+  destinations.example = {name:'Example'};
+  try {
+    assert.ok(quickChoices(id=>id!=='streaming').includes('example'));
+    assert.ok(!quickChoices(id=>id!=='streaming').includes('streaming'));
+    assert.ok(quickChoices(()=>true).includes('remote-input'));
+    assert.ok(quickChoices(()=>true).includes('guide'));
+    assert.deepEqual(quickAccess(),initial);
+    assert.deepEqual(quickAccess(saved),selected);
+    assert.deepEqual(quickAccess([]),[]);
+  } finally { delete destinations.example; }
+  assert.deepEqual(quickAccess(['example','controllers']),['controllers']);
+});
+
+test('standard gamepad positions, analog ownership, Moonlight flags and teardown', () => {
+  const buttons = Array.from({length:17},()=>({pressed:false,value:0}));
+  const physical = {mapping:'standard',connected:true,buttons,axes:[1,-1,.5,-.5]};
+  assert.equal(standardPad({...physical,mapping:''}),null);
+  assert.equal(standardPad({...physical,connected:false}),null);
+  const events=[];
+  const input={connected:true,controlStream:{},sendControllerAdd:i=>events.push(['add',i]),
+    sendController:(i,state)=>events.push(state),sendControllerRemove:i=>events.push(['remove',i])};
+  const send=streamingSink({contentWindow:{app:{stream:{getInput:()=>input}}}});
+  for (const [index,key] of ['a','b','x','y','lb','rb',null,null,'back','play','lsClk','rsClk','up','down','left','right','special'].entries()) {
+    if (!key) continue;
+    buttons[index].pressed=true;
+    send(standardPad(physical),0);
+    const flags=events.at(-1).buttonFlags;
+    assert.deepEqual(Object.keys(flags).filter(k=>flags[k]),[key]);
+    buttons[index].pressed=false;
+  }
+  buttons[0].pressed=true; buttons[6].value=.5; buttons[7].value=1;
+  const pad=standardPad(physical);
+  const touch={buttons:3,axes:[0,0,0,0],sticks:new Set([1]),triggers:[10,255]};
+  const mixed=mergePads(pad,touch);
+  assert.equal(mixed.buttons,3);
+  assert.deepEqual(mixed.axes,[32767,-32767,0,0]);
+  assert.deepEqual(mixed.triggers,[128,255]);
+  touch.buttons=0;
+  assert.equal(mergePads(pad,touch).buttons,1);
+  send(mixed,0);
+  assert.equal(events.at(-1).leftStickY,-1);
+  assert.equal(events.at(-1).rightTrigger,1);
+  send(null,0);
+  assert.deepEqual(events[0],['add',0]);
+  assert.equal(events.filter(x=>x[0]==='add').length,1);
+  assert.equal(events.at(-2).buttonFlags.a,false);
+  assert.deepEqual(events.at(-1),['remove',0]);
+});
+
+test('touch sticks start at neutral and preserve signed circular travel after resizing',()=>{
+  for (const radius of [34,68,125]) {
+    assert.deepEqual(stickAxes(0,0,radius),[0,0]);
+    assert.deepEqual(stickAxes(0,1,radius),[0,0]);
+    const samples=[.1,.25,.5,.75,1].map(f=>stickAxes(radius*f,0,radius)[0]);
+    assert.ok(samples[0]>0 && samples[0]<.05);
+    assert.ok(samples.every((v,i)=>!i || v>samples[i-1]));
+    assert.ok(Math.abs(samples[4]-1)<1e-8);
+    const [x,y]=stickAxes(-radius,radius,radius);
+    assert.ok(x<0 && y===-x && Math.abs(Math.hypot(x,y)-1)<1e-8);
+    assert.ok(stickAxes(0,-radius,radius)[1]<-.999);
+  }
+});
+
+test('landscape pad keeps both sticks outside the directional and face controls',()=>{
+  for (const [w,h] of [[568,267],[834,335],[1180,765],[1366,960]]) {
+    const b=padDefaults(w,h,true);
+    assert.ok(b[17].x+b[17].w/2 < b[12].x-b[12].w/2);
+    assert.ok(b[18].x-b[18].w/2 > b[1].x+b[1].w/2);
+    assert.ok(b[8].x<b[16].x && b[16].x<b[9].x);
+  }
 });

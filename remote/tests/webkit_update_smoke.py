@@ -24,8 +24,17 @@ from release_manager import REMOTE_ASSETS
 from remote_access import authorize, digest
 import remote_access
 
-MAJOR, MINOR, PATCH = map(int, VERSION.split('.'))
-PREVIOUS = f'{MAJOR}.{MINOR}.{max(0,PATCH-1)}'
+# A release ending in .0 also needs a distinct, older worker.
+def previous_fixture_version(version):
+    major, minor, patch = map(int, version.split('.'))
+    if patch:
+        return f'{major}.{minor}.{patch-1}'
+    if minor:
+        return f'{major}.{minor-1}.0'
+    return f'{major-1}.0.0'
+
+
+PREVIOUS = previous_fixture_version(VERSION)
 
 
 class Fixture:
@@ -38,7 +47,10 @@ class Fixture:
         self.replacing = threading.Event()
         self.replaced = threading.Event()
         self.offline = False
+        self.input_enabled = True
         self.recovery = 'clear'
+        self.session = 'wayland'
+        self.capture_issue = ''
         self.device = '1'*32
         self.token = 'a'*43
         self.scopes = ['control','streaming','clipboard']
@@ -73,7 +85,7 @@ class Fixture:
                 fixture.counts[path] += 1
                 if path in fixture.bundle and path in REMOTE_ASSETS:
                     return self.reply(fixture.bundle[path], REMOTE_ASSETS[path])
-                if path == 'bcm-desktop/stream.html':
+                if path == 'bcm-streaming/stream.html':
                     return self.reply(b'<title>Viewer fixture</title><video></video>', 'text/html')
                 self.api(path)
 
@@ -88,28 +100,35 @@ class Fixture:
                 except PermissionError:
                     return self.reply({'error':'Denied'}, code=401)
                 if path == 'bcm/v1/status':
-                    return self.reply({'protocol':1,'manager':fixture.manager,'desktop':True,
-                                       'scopes':fixture.scopes,'session':'wayland','mode':'https',
+                    return self.reply({'protocol':1,'manager':fixture.manager,'streaming':'streaming' in fixture.scopes,
+                                       'components':{'remote-input':True,'clipboard':True},'revision':'pad',
+                                       'componentEnabled':{'remote-input':fixture.input_enabled},
+                                       'gamepadReady':fixture.input_enabled,'remoteInputReady':fixture.input_enabled,
+                                       'scopes':fixture.scopes,'session':fixture.session,'mode':'https',
                                        'displayRecovery':fixture.recovery})
-                if path == 'bcm/v1/desktop-displays':
-                    return self.reply({'displays':[],'layouts':{'adaptive':True,'profiles':['Fixture']},
+                if path == 'bcm/v1/streaming-displays':
+                    layouts = {'adaptive':True,'profiles':['Fixture']} if fixture.session == 'wayland' else {
+                        'adaptive':False,'profiles':[]}
+                    return self.reply({'displays':[],'layouts':layouts,'session':fixture.session,
+                                       'captureIssue':fixture.capture_issue,
                                        'displayRecovery':fixture.recovery,'recoveryPending':fixture.recovery!='clear'})
-                if path == 'bcm/v1/desktop-recover':
+                if path == 'bcm/v1/streaming-recover':
                     return self.reply({'error':'Fixture could not verify the display layout'},code=422)
-                if path == 'bcm/v1/desktop-keep-layout':
+                if path == 'bcm/v1/streaming-keep-layout':
                     if body.get('confirmed') is not True:
                         return self.reply({'error':'Expected confirmation'},code=422)
                     fixture.recovery = 'clear'
                     return self.reply({'displayRecovery':'clear','recoveryPending':False})
-                if path == 'bcm/v1/desktop-start':
+                if path == 'bcm/v1/streaming-start':
                     if body.get('replaceLease'):
+                        fixture.request = body
                         fixture.replacing.set()
                         if not fixture.replaced.wait(8):
                             return self.reply({'error':'Replacement timed out'},code=503)
-                    return self.reply({'path':'/bcm-desktop/stream.html?fixture=1','lease':'fixture'})
-                if path == 'bcm/v1/desktop-refresh':
+                    return self.reply({'path':'/bcm-streaming/stream.html?fixture=1','lease':'fixture'})
+                if path == 'bcm/v1/streaming-refresh':
                     return self.reply({'active':True})
-                if path == 'bcm/v1/desktop-stop':
+                if path == 'bcm/v1/streaming-stop':
                     fixture.stopping.set()
                     if fixture.stopped.wait(8):
                         return self.reply({'active':False,'recoveryPending':False})
@@ -173,6 +192,197 @@ class Browser:
         wait_for(lambda: self.js('return document.querySelector("#view h1")?.textContent') == heading)
 
 
+
+def exercise_pads(web,fixture):
+    # A host without streaming permission. Retain the same authenticated PC.
+    fixture.scopes = ['remote-input','configuration']
+    count = fixture.counts['bcm/v1/streaming-start']
+    web.js("""
+        const build = document.querySelector('meta[name="bcm-remote-build"]').content;
+        const storage = await import('./storage.js?b='+build);
+        const [pc] = await storage.pcs();
+        const scopes = ['remote-input','configuration'];
+        await storage.putPC({...pc,scopes,draft:null,base:null,snapshot:{revision:'pad',scopes}});
+        return true;
+    """)
+    web.view.reload()
+    web.loaded()
+    wait_for(lambda:web.js('''return !!document.querySelector('#navigation [href="#remote-input"]')''')=='true')
+    web.js("""
+        document.querySelector('.quick').closest('.card').querySelector('button').click();
+        document.querySelector('[data-quick-choice="remote-input"] input').click();
+        return true;
+    """)
+    for enabled in (False,True):
+        fixture.input_enabled = enabled
+        web.js("window.dispatchEvent(new Event('pageshow'));return true")
+        wait_for(lambda:web.js("""return !!document.querySelector('[data-quick-choice="remote-input"]')""")==str(enabled).lower())
+    assert web.js("""
+        const active=document.querySelector('[data-quick-choice="remote-input"] input').checked;
+        document.getElementById('quick-editor').close();
+        return active;
+    """)=='true'
+    web.js("""
+        window.padEvents=[];window.padConnections=0;
+        window.haptics=[];
+        Object.defineProperty(navigator,'vibrate',{configurable:true,value:ms=>haptics.push(ms)});
+        window.WebSocket=class extends EventTarget {
+          static OPEN=1;static CLOSING=2;
+          constructor(url,protocols){
+            super();padConnections++;this.protocol=protocols[0];
+            if(!url.endsWith('/remote-input-socket')) throw Error('Wrong transport');
+            queueMicrotask(()=>{this.readyState=1;
+              this.dispatchEvent(new Event('open'));
+              this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({type:'ready',buttonHold:true})}));});
+          }
+          send(value){padEvents.push(JSON.parse(value))}
+          close(){this.readyState=3}
+        };
+        return true;
+    """)
+    for route,title,width,height in [('remote-input','Remote Input',390,760),('controllers','Controllers',844,390)]:
+        web.window.set_default_size(width,height)
+        wait_for(lambda:int(web.js('return innerWidth'))==width)
+        web.page('#'+route,title)
+        if route=='remote-input':
+            wait_for(lambda:web.js("return document.querySelector('#remote-input-status').textContent")=='Connected')
+            assert web.js("return padConnections")=='1'
+            assert web.js("""
+                const open=document.querySelector('#open-virtual-pad');
+                const edit=document.querySelector('#edit-pad-layout');
+                const rect=edit.getBoundingClientRect(), left=open.getBoundingClientRect();
+                if (rect.left<left.right || Math.abs(rect.top-left.top)>1 || rect.right>innerWidth) return false;
+                const count=padEvents.length;
+                edit.click();
+                const editor=document.querySelector('.pad-editor');
+                const key=editor.querySelector('.pad-k0');
+                key.dispatchEvent(new PointerEvent('pointerdown',{button:0,pointerId:22}));
+                key.dispatchEvent(new PointerEvent('pointerup',{button:0,pointerId:22}));
+                window.dispatchEvent(new Event('pageshow'));
+                await new Promise(resolve=>setTimeout(resolve,300));
+                editor.querySelector('.pad-head button').click();
+                return padEvents.length===count && padConnections===1 &&
+                  document.querySelector('#remote-input-status').textContent==='Connected';
+            """)=='true'
+            wait_for(lambda:web.js("return !history.state?.virtualPad")=='true')
+            web.js("document.querySelector('#remote-input-disconnect').click();window.dispatchEvent(new Event('pageshow'));return true")
+            assert web.js("""
+                document.querySelector('#edit-pad-layout').click();
+                document.querySelector('.pad-editor .primary').click();
+                await new Promise(resolve=>setTimeout(resolve,750));
+                return !document.querySelector('.pad-editor') && !history.state?.virtualPad && padConnections===1 && document.querySelector('#remote-input-status').textContent==='Disconnected';
+            """)=='true'
+            web.js("document.querySelector('#remote-input-connect').click();return true")
+            wait_for(lambda:web.js("return document.querySelector('#remote-input-status').textContent")=='Connected')
+        else:
+            assert web.js("""
+                const open=document.querySelector('#edit-pad-layout');
+                const count=padEvents.length;
+                open.click();
+                const editor=document.querySelector('.pad-editor'), stick=editor.querySelector('.pad-k17');
+                const start=stick.getBoundingClientRect();
+                const choose=editor.querySelector('select');
+                choose.value='12';choose.dispatchEvent(new Event('change'));
+                editor.querySelector('[data-hide]').click();
+                if(!editor.querySelector('.pad-cross').hidden) return false;
+                for(const [type,dx] of [['pointerdown',0],['pointermove',140],['pointerup',140]]){
+                  stick.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:66,clientX:start.x+dx,clientY:start.y}));
+                }
+                const range=editor.querySelector('input[type=range]');
+                range.value='0.8';range.dispatchEvent(new Event('input'));
+                const end=stick.getBoundingClientRect();
+                if(end.width>=start.width || end.x<start.x+80 || padEvents.length!==count) throw Error('Pad edit');
+                editor.querySelector('input[type=checkbox]').click();
+                editor.querySelector('.primary').click();
+                return padConnections===2;
+            """)=='true'
+            wait_for(lambda:web.js("return !document.querySelector('.pad-editor') && !history.state?.virtualPad")=='true')
+            assert web.js("""
+                document.querySelector('#edit-pad-layout').click();
+                const e=document.querySelector('.pad-editor');
+                if(!e.querySelector('.pad-cross').hidden) return false;
+                const sel=e.querySelector('select');
+                sel.value='12';sel.dispatchEvent(new Event('change'));
+                e.querySelector('[data-hide]').click();
+                if(e.querySelector('.pad-cross').hidden) return false;
+                e.querySelector('[data-default]').click();
+                const scale=e.querySelector('input[type=range]').value;
+                e.querySelector('.pad-head button').click();
+                const storage=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+                const config=await storage.getSetting('pad-layout:fixture');
+                return padConnections===2 && config.landscape[12].hidden && config.landscape[17].scale===.8 && scale==='1';
+            """)=='true'
+            wait_for(lambda:web.js("return !history.state?.virtualPad")=='true')
+        web.js("document.querySelector('#open-virtual-pad').click();return true;")
+        wait_for(lambda:web.js("return padEvents.at(-1)?.type")== 'gamepad')
+        events = web.js("""
+          const keys=Array.from({length:19},(_,i)=>document.querySelector(".pad-screen .pad-k"+i));
+          const box=el=>el.getBoundingClientRect();
+          const close=document.querySelector('.pad-head button');
+          if (innerWidth>innerHeight) {
+            if(!document.querySelector('.pad-cross').hidden || box(keys[1]).right>box(keys[18]).left)
+              throw Error('Incorrect saved layout');
+            keys.splice(12,4);
+          }
+          if (document.querySelectorAll('.pad-key svg').length!==3) throw Error('Pad icons');
+          const boxes=[...keys,close].map(box);
+          if(keys.length!==(innerWidth>innerHeight?15:19) || !document.querySelector('.pad-screen[open]')) throw Error('Missing controls');
+          for(const [i,b] of boxes.entries()){
+            if(b.width<24 || b.height<24 || b.left<0 || b.top<0 || b.right>innerWidth || b.bottom>innerHeight)
+              throw Error('Clipped key '+i+' '+JSON.stringify(b));
+            if(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)?.closest('button')!==[...keys,close][i])
+              throw Error('Covered key '+i);
+            if(boxes.slice(0,i).some(c=>b.left<c.right-1 && b.right>c.left+1 && b.top<c.bottom-1 && b.bottom>c.top+1))
+              throw Error('Overlapping key '+i);
+          }
+          for(const [i,type] of [[0,'pointerdown'],[1,'pointerdown'],[0,'pointercancel'],[1,'pointerup']]){
+            const b=boxes[i];
+            keys[i].dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:i+1,clientX:b.x+b.width/2,clientY:b.y+b.height/2}));
+          }
+          return padEvents.slice(-4).map(e=>e.buttons).join(',');
+        """)
+        assert events == "1,3,2,0", events
+        if route=='controllers':
+            assert web.js("""
+                const fire=(i,type)=>document.querySelector('.pad-k'+i).dispatchEvent(
+                  new PointerEvent(type,{bubbles:true,button:0,pointerId:i+1,pointerType:'touch'}));
+                fire(0,'pointerdown');fire(0,'pointerup');
+                fire(18,'pointerdown');fire(18,'pointermove');fire(18,'pointerup');
+                return haptics.length===1 && haptics[0]>0 && haptics[0]<20;
+            """)=='true'
+            web.js('''
+              const buttons=Array.from({length:17},()=>({pressed:false,value:0}));
+              buttons[0].pressed=true;
+              buttons[7].value=.5;
+              const pad={id:'fixture',index:0,connected:true,mapping:'standard',buttons,axes:[-1,1,0,0]};
+              Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[pad]});
+              window.dispatchEvent(new Event('gamepadconnected'));
+              return true;
+            ''')
+            wait_for(lambda:web.js("return padEvents.at(-1)?.buttons")=='1')
+            assert web.js('''
+              const a=document.querySelector('.pad-k0');
+              for(const type of ['pointerdown','pointerup'])
+                a.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:7}));
+              const held=padEvents.at(-1);
+              Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[]});
+              window.dispatchEvent(new Event('gamepaddisconnected'));
+              return held.buttons===1 && held.axes.join(',')==='-32767,32767,0,0' && held.triggers[1]===128;
+            ''')=='true'
+            wait_for(lambda:web.js("return padEvents.at(-1)?.buttons")=='0')
+            web.js("history.back();return true")
+        else:
+            web.js("document.querySelector('.pad-head button').click();return true")
+        wait_for(lambda:web.js("return !document.querySelector('.pad-screen') && !history.state?.virtualPad")=='true')
+        assert web.js('return location.hash')=='#'+route
+        if route=='remote-input':
+            assert web.js("return padConnections===2 && padEvents.at(-1).type==='gamepad-close' && document.querySelector('#remote-input-status').textContent==='Connected'")=='true'
+        else:
+            assert web.js("return padConnections===3 && padEvents.at(-1).type==='release'")=='true'
+    assert fixture.counts['bcm/v1/streaming-start']==count
+    print('Both Virtual Pad routes verified with a simulated input socket, multitouch and no streaming lease.')
+
+
 def run(legacy=None):
     first, second = site_files(PREVIOUS), site_files(VERSION)
     if legacy:
@@ -200,7 +410,7 @@ def run(legacy=None):
             web = Browser(session,url)
             web.loaded()
             settings = {'name':'Paired fixture','device':fixture.device,'token':fixture.token,
-                        'scopes':fixture.scopes,'autoSync':False,'quickAccess':['clipboard','desktop'],
+                        'scopes':fixture.scopes,'autoSync':False,'quickAccess':['clipboard','desktop' if legacy else 'streaming'],
                         'draft':{'favorites':{'action:test':True}}}
             web.js('const pc = '+json.dumps(settings)+''';
                 const build = document.querySelector('meta[name="bcm-remote-build"]')?.content;
@@ -209,6 +419,8 @@ def run(legacy=None):
                 await storage.putSetting('theme','dark');
                 await storage.putSetting('selected','fixture');
                 await storage.putSetting('pointer-sensitivity:fixture',2.75);
+                await storage.putSetting('pad-layout:fixture',{portrait:{18:{scale:0.9}}});
+                await storage.putSetting('desktop-layout:fixture',{configuration:'adaptive',profile:'Office'});
                 localStorage.setItem('bcm-stream-tools-position','fixture');
                 await caches.open('another-application');
                 return true;
@@ -234,16 +446,66 @@ def run(legacy=None):
                     input.dispatchEvent(new Event('input',{bubbles:true}));
                     return true;""")
                 web.js('globalThis.RTCPeerConnection ??= class {}; return true')
-                web.page('#desktop','Remote Desktop')
-                wait_for(lambda: web.js('return document.getElementById("desktop-start").disabled') == 'false')
-                web.js('document.getElementById("desktop-start").click(); return true')
-                video = 'document.querySelector("iframe.desktop-stream")?.contentDocument?.querySelector("video")'
+                web.page('#streaming','Remote Streaming')
+                wait_for(lambda: web.js('return document.getElementById("streaming-start").disabled') == 'false')
+                web.js('document.getElementById("streaming-start").click(); return true')
+                video = 'document.querySelector("iframe.streaming-stream")?.contentDocument?.querySelector("video")'
                 wait_for(lambda: web.js(f'return !!({video})') == 'true')
-                web.js(f'Object.defineProperty({video},"readyState",{{value:2}}); return true')
-                wait_for(lambda: web.js('return !document.getElementById("desktop-apply-quality").disabled') == 'true')
-                web.js('document.getElementById("desktop-fps").value = "60";'
-                       'document.getElementById("desktop-apply-quality").click(); return true')
+                web.js(f'Object.defineProperties({video},{{readyState:{{value:2}},videoWidth:{{value:1280}},paused:{{value:false}},currentTime:{{get:()=>Date.now()/1000}}}}); return true')
+                wait_for(lambda: web.js('return !document.getElementById("streaming-apply-quality").disabled') == 'true')
+                assert web.js("""
+                    const stage=document.getElementById('streaming-stage');
+                    const frame=stage.querySelector('iframe');
+                    window.reports=[];
+                    const input={connected:true,controlStream:{},sendControllerAdd:()=>reports.push('add'),
+                        sendController:(_,state)=>reports.push(state.buttonFlags.a),
+                        sendControllerRemove:()=>reports.push('remove')};
+                    frame.contentWindow.app={stream:{getInput:()=>input}};
+                    for (const theme of ['light','dark']) {
+                      document.documentElement.dataset.theme=theme;
+                      for(const selector of ['html','body','#streaming-screen','#streaming-stage','#streaming-viewer','iframe.streaming-stream']){
+                        if(getComputedStyle(document.querySelector(selector)).backgroundColor!=='rgb(0, 0, 0)') throw Error(selector);
+                      }
+                    }
+                    document.getElementById('streaming-gamepad').click();
+                    window.pressPad=(type)=>document.querySelector('.pad-overlay .pad-k0').dispatchEvent(
+                        new PointerEvent(type,{bubbles:true,button:0,pointerId:6}));
+                    pressPad('pointerdown');
+                    return reports.join(',')==='add,false,true';
+                """)=='true'
+                wait_for(lambda:web.js("return document.getElementById('streaming-controls-area').hasAttribute('data-asleep')")=='true')
+                assert web.js("""
+                    pressPad('pointerup');pressPad('pointerdown');pressPad('pointercancel');window.released=performance.now();
+                    return !document.querySelector('.pad-asleep') && reports.at(-1)===false &&
+                      document.getElementById('streaming-controls-area').hasAttribute('data-asleep');
+                """)=='true'
+                wait_for(lambda:web.js("return !!document.querySelector('.pad-overlay.pad-asleep')")=='true')
+                assert web.js("""
+                    if(performance.now()-window.released<9999) throw Error('Early hide');
+                    const overlay=document.querySelector('.pad-overlay');
+                    const count=reports.length;
+                    overlay.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+                    if (reports.length!==count) throw Error('Wake gesture sent gamepad input');
+                    if (overlay.classList.contains('pad-asleep')) throw Error('Virtual Pad did not wake');
+                    if (document.getElementById('streaming-controls-area').hasAttribute('data-asleep'))
+                        throw Error('Streaming controls did not wake');
+                    document.getElementById('streaming-gamepad').click();
+                    if (reports.at(-1)!=='remove') throw Error('Controller was not released');
+                    if (document.querySelector('.pad-overlay')) throw Error('Virtual Pad remained visible');
+                    return true;
+                """)=='true'
+                web.js("""
+                  const set=(key,value)=>{
+                    const field=document.getElementById('streaming-'+key);
+                    field.value=value;field.dispatchEvent(new Event('change'));
+                  };
+                  for (const key of ['size','fps','bitrate']) set(key,'custom');
+                  set('width',2560);set('height',1440);set('rate',120);set('mbps',72.125);
+                  document.getElementById('streaming-apply-quality').click();
+                  return true;
+                """)
                 wait_for(fixture.replacing.is_set)
+                assert [fixture.request[key] for key in ('resolution','fps','bitrate')]==['2560x1440',120,72125]
                 fixture.publish(second)
                 web.js("""Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
                     document.dispatchEvent(new Event('visibilitychange'));
@@ -253,17 +515,17 @@ def run(legacy=None):
                 wait_for(lambda: web.js('return !!(await navigator.serviceWorker.getRegistration()).waiting') == 'true')
                 assert web.version() == editor.version() == PREVIOUS
                 assert editor.js('return document.getElementById("clipboard-text").value') == 'draft survives the update'
-                assert fixture.counts['bcm/v1/desktop-stop'] == 0
-                web.js('document.getElementById("desktop-stop").click(); return true')
+                assert fixture.counts['bcm/v1/streaming-stop'] == 0
+                web.js('document.getElementById("streaming-stop").click(); return true')
                 assert not fixture.stopping.is_set()
-                assert web.js('return document.getElementById("desktop-start").disabled') == 'true'
+                assert web.js('return document.getElementById("streaming-start").disabled') == 'true'
                 fixture.replaced.set()
                 wait_for(fixture.stopping.is_set)
                 assert web.version() == PREVIOUS
                 fixture.stopped.set()
-                wait_for(lambda: web.js('return document.getElementById("desktop-start").disabled') == 'false')
+                wait_for(lambda: web.js('return document.getElementById("streaming-start").disabled') == 'false')
                 assert web.version() == editor.version() == PREVIOUS
-                assert fixture.counts['bcm/v1/desktop-stop'] == 1
+                assert fixture.counts['bcm/v1/streaming-stop'] == 1
                 # Clear is a programmatic edit, so the app must reevaluate when it completes.
                 editor.js('document.querySelector(\'[aria-label="Clear text"]\').click(); return true')
                 wait_for(lambda: editor.version() == VERSION)
@@ -277,33 +539,56 @@ def run(legacy=None):
                 const response = await fetch('/bcm/v1/status',{headers:{Authorization:'Bearer '+pc.device+'.'+pc.token}});
                 return JSON.stringify({authenticated:response.ok, pc, selected:await storage.getSetting('selected'),
                     theme:await storage.getSetting('theme'), sensitivity:await storage.getSetting('pointer-sensitivity:fixture'),
+                    pad:await storage.getSetting('pad-layout:fixture'),
+                    layout:await storage.getSetting('streaming-layout:fixture'),
+                    stale:await storage.getSetting('desktop-layout:fixture'),
                     dock:localStorage.getItem('bcm-stream-tools-position'),
                     caches:await caches.keys()});"""))
             assert state['authenticated'], state
             assert {key:state['pc'][key] for key in settings} == settings
             assert (state['selected'],state['theme'],state['dock']) == ('fixture','dark','fixture')
             assert state['sensitivity'] == 2.75
+            assert state['pad']['portrait']['18']['scale']==.9
+            assert 'stale' not in state
+            if legacy:
+                assert state['layout']['profile']=='Office'
+            web.page("#dashboard","Dashboard")
+            assert web.js('''return !!document.querySelector('.quick a[href="#streaming"]')''')=='true'
             assert 'another-application' in state['caches'], state['caches']
             assert 'bcm-shell-version:/' in state['caches'], state['caches']
             assert len([name for name in state['caches'] if name.startswith('bcm-remote:/:')]) <= 2
             assert any(cache.startswith(f'bcm-remote:/:{VERSION}-') for cache in state['caches'])
             assert fixture.counts['bcm/v1/pair'] == 0
             assert fixture.counts['sw.js'] < 14, fixture.counts
-            web.page('#desktop','Remote Desktop')
+            web.page('#streaming','Remote Streaming')
             fixture.recovery = 'pending'
             web.js("for (const event of ['focus','pageshow','online']) window.dispatchEvent(new Event(event)); return true;")
-            wait_for(lambda: web.js('return !document.getElementById("desktop-recovery").hidden') == 'true')
-            web.js('document.getElementById("desktop-recover").click(); return true;')
-            wait_for(lambda: 'could not verify' in web.js('return document.getElementById("desktop-recovery-message").textContent'))
-            assert web.js('return !document.getElementById("desktop-recover").disabled') == 'true'
+            wait_for(lambda: web.js('return !document.getElementById("streaming-recovery").hidden') == 'true')
+            web.js('document.getElementById("streaming-recover").click(); return true;')
+            wait_for(lambda: 'could not verify' in web.js('return document.getElementById("streaming-recovery-message").textContent'))
+            assert web.js('return !document.getElementById("streaming-recover").disabled') == 'true'
             fixture.recovery = 'clear'
             web.js("window.dispatchEvent(new Event('focus')); return true;")
-            wait_for(lambda: web.js('return document.getElementById("desktop-recovery").hidden') == 'true')
+            wait_for(lambda: web.js('return document.getElementById("streaming-recovery").hidden') == 'true')
             fixture.recovery = 'pending'
             web.js("window.dispatchEvent(new Event('pageshow')); return true;")
-            wait_for(lambda: web.js('return !document.getElementById("desktop-recovery").hidden') == 'true')
-            web.js('window.confirm=()=>true; document.getElementById("desktop-keep-layout").click(); return true;')
-            wait_for(lambda: web.js('return document.getElementById("desktop-recovery").hidden') == 'true')
+            wait_for(lambda: web.js('return !document.getElementById("streaming-recovery").hidden') == 'true')
+            web.js('window.confirm=()=>true; document.getElementById("streaming-keep-layout").click(); return true;')
+            wait_for(lambda: web.js('return document.getElementById("streaming-recovery").hidden') == 'true')
+            fixture.session = 'game'
+            fixture.capture_issue = 'Game Mode needs an active native Sunshine service.'
+            web.js("window.dispatchEvent(new Event('focus')); return true;")
+            wait_for(lambda: 'active native Sunshine' in web.js('return document.querySelector("#streaming-status").textContent'))
+            assert web.js("""const layout = document.querySelector('#streaming-configuration');
+                return layout.disabled && layout.value === 'adaptive' && layout.querySelector('[value=profile]').hidden &&
+                    layout.querySelector('[value=current]').hidden && document.querySelector('#streaming-start').disabled;
+            """) == 'true'
+            fixture.session = 'wayland'
+            fixture.capture_issue = ''
+            web.js("window.dispatchEvent(new Event('pageshow')); return true;")
+            wait_for(lambda: web.js("""const layout = document.querySelector('#streaming-configuration');
+                return !layout.disabled && !layout.querySelector('[value=profile]').hidden;
+            """) == 'true')
 
             def reopen(loaded=True):
                 web.view.load_uri('about:blank')
@@ -314,6 +599,8 @@ def run(legacy=None):
                     fresh.loaded()
                 return fresh
 
+            exercise_pads(web,fixture)
+            fixture.scopes = ['control','streaming','clipboard']
             fixture.offline = True
             web = reopen()
             wait_for(lambda: 'unreachable' in web.js('return document.getElementById("connection-note").textContent').lower())

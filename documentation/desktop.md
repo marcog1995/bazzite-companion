@@ -43,7 +43,7 @@ Install **BCM Remote** to enable **File Transfer**. Under **Receive Files**, sel
 
 Choose **System Default**, **Light**, or **Dark** under **Appearance**. The change applies immediately in the Manager. It keeps the KDE theme and BCM Remote's appearance independent. Use **Start maximized** to choose how the native window opens. **Reset Appearance** restores these two preferences. KDE and the compositor decide where to place windows and native file dialogs.
 
-Use the switch beside BCM Remote, Controller Input or Keyboard Shortcuts to pause or resume that feature. Open **BCM Remote features** to manage Remote Input, Remote Desktop, remote Clipboard and File Transfer independently. BCM Remote closes capture and restores displays before stopping. Finish any active file transfers first. **Diagnostics** provides the detailed service and dependency status.
+Use the switch beside BCM Remote, Controller Input or Keyboard Shortcuts to pause or resume that feature. Open **BCM Remote features** to manage Remote Input, Remote Streaming, remote Clipboard and File Transfer independently. BCM Remote closes capture and restores displays before stopping. Finish any active file transfers first. **Diagnostics** provides the detailed service and dependency status.
 
 You can configure **Wake-on-LAN (Ethernet)** here when BCM Remote is absent. If BCM Remote is installed, its connection page shows the Ethernet settings alongside paired devices.
 

@@ -17,10 +17,10 @@ Only the portable Manager is needed to open Dashboard, installation, settings, d
 | Component | Provides | BCM requirements and access |
 | --- | --- | --- |
 | Clipboard | Read, paste and send text through the installed control methods. | Included with System Features and reused by BCM Remote. The Remote text panel requires the device's Clipboard permission. |
-| BCM Remote | Complete browser/PWA interface, including Remote Desktop, Remote Input, File Transfer and remote Clipboard support. | Installed as one interface package. Reuses Clipboard scripts and their shared ydotool dependency. File Transfer and each remote permission remain separately authorized. |
+| BCM Remote | Complete browser/PWA interface, including Remote Streaming, Remote Input, File Transfer and remote Clipboard support. | Installed as one interface package. Reuses Clipboard scripts and their shared ydotool dependency. File Transfer and each remote permission remain separately authorized. |
 | Remote Input | Direct pointer and keyboard control over the authenticated BCM Remote connection. | Included with BCM Remote and uses the existing `ydotool`/uinput input path. Does not use Sunshine or Moonlight. |
 | Input Methods | Controller Input, Keyboard Shortcuts and SSH Commands. | Independently installed control methods that reuse BCM's central action registry instead of installing duplicate action backends. |
-| Remote Desktop Streaming | Sunshine and the Moonlight viewer, with temporary display and audio recovery. | Included with BCM Remote. The viewing lease requires Desktop streaming permission. Native text injection uses the installed Clipboard tools. |
+| Remote Streaming | Sunshine and the Moonlight viewer, with temporary display and audio recovery. | Included with BCM Remote. The viewing lease requires Remote Streaming permission. Native text injection uses the installed Clipboard tools. |
 | Audio, Displays, Steam, Session, Power, System | Installed together with System Features and enabled individually. | Remote actions require Action control. Editing keyboard shortcuts, mappings or profiles requires Configuration. |
 | Keyboard shortcuts and controllers | Local input listeners with saved action mappings. | Each mapped action needs its corresponding component. Pausing a listener keeps the bindings. |
 | Display Manager restart | An explicit privileged restart action. | Includes System controls and requires its own narrowly scoped authorization setup. |
@@ -31,7 +31,7 @@ Use **Install & updates → Preview install** to see needed packages. The instal
 
 The desktop window uses Qt 6 WebEngine through PySide6 or PyQt6, or GTK 4 with WebKitGTK 6 through PyGObject. If neither embedded engine is available, the Manager tries a Chromium-family app window. Use `--browser` to open the Manager in your regular browser.
 
-The installer uses systemd, sudo and GNU tar. Controller and keyboard readers need access to the corresponding Linux input devices. Display capture uses an active Plasma session. Game Mode switching needs the session tools supplied on compatible Bazzite images. Steam actions need Steam, and audio actions use `wpctl` when available.
+The installer uses systemd, sudo and GNU tar. Controller and keyboard readers need access to the corresponding Linux input devices. Managed capture uses KWin on Plasma Wayland and native Sunshine on compatible Gamescope systems. BCM uses the shared `xprop` tool to request a composed picture for the duration of a managed Game Mode stream. The Manager verifies the matching Fedora RPM before staging it for the next boot. Layered packages can affect major Bazzite upgrades. Check compatibility before upgrading. Game Mode switching needs the session tools supplied on compatible Bazzite images. Steam actions need Steam, and audio actions use `wpctl` when available.
 
 **Wake-on-LAN (Ethernet)** uses NetworkManager and the host's `ethtool` to configure and verify the wired adapter. Configure it under **BCM Remote**, or under **Manager Settings** when BCM Remote is absent.
 

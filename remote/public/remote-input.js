@@ -1,5 +1,8 @@
 import {request} from './model.js';
 
+// Browser clients may send 1000 or an application code in 3000–4999.
+const INPUT_RETRY = 4001;
+const INPUT_INVALID = 4002;
 const HEARTBEAT_MS = 18_000;
 const HEARTBEAT_TIMEOUT_MS = 45_000;
 const RETRY_MS = [600, 1200, 2500, 5000, 9000, 15000];
@@ -91,6 +94,7 @@ export class RemoteInputSession {
           const message = JSON.parse(event.data);
           if (message.type === 'ready') {
             clearTimeout(readyTimer);
+            this.buttonHold = message.buttonHold === true;
             this.attempt = 0;
             this.lastHeartbeat = Date.now();
             this.startHeartbeat(socket);
@@ -102,7 +106,7 @@ export class RemoteInputSession {
           } else if (message.type === 'heartbeat') {
             this.lastHeartbeat = Date.now();
           }
-        } catch { socket.close(1002,'Invalid server response'); }
+        } catch { socket.close(INPUT_INVALID,'Invalid server response'); }
       });
       socket.addEventListener('close',event => {
         clearTimeout(readyTimer);
@@ -142,7 +146,7 @@ export class RemoteInputSession {
       await ready;
     } catch (error) {
       clearTimeout(readyTimer);
-      if (this.socket === socket && socket.readyState < WebSocket.CLOSING) socket.close(1001,'Retry connection');
+      if (this.socket === socket && socket.readyState < WebSocket.CLOSING) socket.close(INPUT_RETRY,'Retry connection');
       throw error;
     }
   }
@@ -152,12 +156,12 @@ export class RemoteInputSession {
     this.heartbeatTimer = setInterval(() => {
       if (socket !== this.socket || socket.readyState !== WebSocket.OPEN) return;
       if (Date.now()-this.lastHeartbeat > HEARTBEAT_TIMEOUT_MS) {
-        socket.close(1001,'Remote Input heartbeat timed out');
+        socket.close(INPUT_RETRY,'Remote Input heartbeat timed out');
         return;
       }
-      if (socket.bufferedAmount > 2048) { socket.close(1001,'Input connection is congested'); return; }
+      if (socket.bufferedAmount > 2048) { socket.close(INPUT_RETRY,'Input connection is congested'); return; }
       try { socket.send('{"type":"keepalive"}'); }
-      catch { socket.close(1001,'Input connection failed'); }
+      catch { socket.close(INPUT_RETRY,'Input connection failed'); }
     },HEARTBEAT_MS);
   }
 
@@ -178,9 +182,13 @@ export class RemoteInputSession {
 
   send(event) {
     const socket = this.socket;
-    if (this.state !== 'Connected' || !socket || socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 2048) return false;
+    if (this.state !== 'Connected' || !socket || socket.readyState !== WebSocket.OPEN) return false;
+    if (socket.bufferedAmount > 2048) {
+      socket.close(INPUT_RETRY,'Input connection is congested');
+      return false;
+    }
     try { socket.send(JSON.stringify(event)); return true; }
-    catch { socket.close(1001,'Input connection failed'); return false; }
+    catch { socket.close(INPUT_RETRY,'Input connection failed'); return false; }
   }
 
   suspend(message = 'Paused while BCM Remote is in the background.') {
@@ -196,7 +204,7 @@ export class RemoteInputSession {
     if (socket && socket.readyState === WebSocket.OPEN) {
       try { socket.send('{"type":"release"}'); } catch {}
     }
-    if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1001,'Input paused');
+    if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000,'Input paused');
     this.update('Disconnected',message);
   }
 
@@ -212,6 +220,7 @@ export class RemoteInputSession {
     if (socket && socket.readyState === WebSocket.OPEN) {
       try { socket.send('{"type":"release"}'); } catch {}
     }
+    this.socket = null;
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000,'Remote Input stopped');
     this.update('Disconnected','Input stopped.');
   }

@@ -1,4 +1,4 @@
-"""Desktop WebKitGTK integration smoke test with real IndexedDB and Service Worker."""
+"""Streaming WebKitGTK integration smoke test with real IndexedDB and Service Worker."""
 from functools import partial
 from base64 import urlsafe_b64encode
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -230,6 +230,31 @@ def main():
         http.server_close()
         view.load_uri(url)
         loaded()
+        page.set_default_size(320,740)
+        wait_for(lambda: run("return innerWidth") == '320')
+        assert run("""const control = document.querySelector('#open-guide');
+          const search = document.querySelector('#search-actions');
+          const wasHidden = search.hidden;
+          search.hidden = false;
+          const fits = document.querySelector('#mobile-menu').getBoundingClientRect().right <= innerWidth;
+          search.hidden = wasHidden;
+          control.click();
+          const dialog = document.querySelector('#bcm-guide');
+          const picker = dialog.querySelector('select');
+          picker.value = 'remote-streaming';
+          picker.dispatchEvent(new Event('change'));
+          document.documentElement.dataset.theme = 'dark';
+          const dark = getComputedStyle(dialog).backgroundColor;
+          document.documentElement.dataset.theme = 'light';
+          const light = getComputedStyle(dialog).backgroundColor;
+          const works = fits && dialog.open && dark !== light && dialog.scrollWidth === dialog.clientWidth &&
+            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 10;
+          dialog.close();
+          document.documentElement.dataset.theme = 'auto';
+          return works;
+        """) == 'true'
+        page.set_default_size(390,760)
+        wait_for(lambda: run("return innerWidth") == '390')
         assert run("return document.querySelector('.pc-summary h2')?.textContent") == 'Alpha'
         assert run("return [...document.querySelectorAll('.quick a')].every(link=>link.querySelector('svg') && link.textContent.trim())") == 'true'
         run("""
@@ -358,9 +383,22 @@ def main():
         assert 'Create iOS Shortcut' not in run('return document.querySelector("main").innerText')
         run("location.hash='#settings'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Settings')
-        guide = run("return (await fetch(document.querySelector('main a[href=\"./guide.txt\"]').href)).text()")
-        assert 'Pair and install the app on your device' in guide
-        assert 'Send Phone Clipboard' in guide
+        run("document.querySelector('#open-guide').click();return true;")
+        wait_for(lambda: run("return document.querySelector('#bcm-guide h2')?.textContent") == 'BCM Remote Guide')
+        assert run("""const picker = document.querySelector('#bcm-guide select');
+          for (const id of ['controllers-and-shortcuts','remote-input']) {
+            picker.value=id;
+            picker.dispatchEvent(new Event('change'));
+            const body=document.querySelector('#bcm-guide article').textContent;
+            if (!body.includes('Open Virtual Pad') || !body.includes('Edit Pad Layout') ||
+                !body.includes('Reset to Default')) throw Error('Missing pad guide in '+id);
+          }
+          picker.value = 'clipboard';
+          picker.dispatchEvent(new Event('change'));
+          const text = document.querySelector('#bcm-guide article').textContent;
+          return text.includes('Send Phone Clipboard') && !text.includes('Let’s Encrypt');
+        """) == 'true'
+        run("document.querySelector('#bcm-guide button').click();return true;")
         run("location.hash='#controllers'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Controllers')
         run('''
@@ -577,7 +615,7 @@ def main():
         assert run("""const report = document.querySelector('#host-status-report');
           const rows = [...report.querySelectorAll('dl > div')];
           return window.hostChecks === 1 &&
-            [...report.querySelectorAll('h3')].map(h => h.textContent).join(',') === 'Components,BCM services,System dependencies,Wake on Controller' &&
+            [...report.querySelectorAll('h3')].map(h => h.textContent).join(',') === 'Components,BCM services,System services,Wake on Controller' &&
             rows.find(r => r.querySelector('dt').textContent === 'Controller Input').querySelector('dd').textContent === 'Installed · Enabled' &&
             rows.find(r => r.querySelector('dt').textContent.startsWith('bcm-controller-gamepads.service')).querySelector('dd').textContent === 'Running' &&
             rows.find(r => r.querySelector('dt').textContent.startsWith('pipewire.service')).querySelector('dd').textContent === 'Stopped' &&
@@ -796,9 +834,9 @@ def main():
         wait_for(lambda: run("return document.querySelector('#banner').textContent") == 'Changes saved on this device.')
         assert run("return !document.querySelector('main details[open], [data-apply-profile]') && scrollY === 0") == 'true'
         keyboard_batches = json.loads(run(r"""
-          const {DesktopKeyboard} = await import('./desktop-keyboard.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const {StreamingKeyboard} = await import('./streaming-keyboard.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
           const batches = [], controller = new AbortController();
-          const keyboard = new DesktopKeyboard(document,{
+          const keyboard = new StreamingKeyboard(document,{
             send:async edits => batches.push(edits), state:()=>{}, forward:()=>{},
             error:message => {throw Error(message);}, signal:controller.signal,
           });
@@ -839,29 +877,29 @@ def main():
             [{'erase':0,'text':'Voce: sì!'}], [{'erase':0,'text':'\n--copy 😀'}],
         ], keyboard_batches
         assert run("""
-          const {playbackState} = await import('./desktop-audio.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const {playbackState} = await import('./streaming-audio.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
           return playbackState({packets:10,samples:480,time:1},{packets:30,samples:1440,time:2}) === 'playing' &&
             playbackState({packets:10,samples:480,time:1},{packets:30,samples:480,time:2}) === 'stalled' &&
             playbackState({packets:10,samples:480,time:1},{packets:10,samples:480,time:1}) === 'waiting';
         """) == 'true'
         assert run("""
-          const {desktopPage} = await import('./ui.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          const {trackDesktopControls} = await import('./desktop-viewer.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const {streamingPage} = await import('./ui.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const {trackStreamingControls} = await import('./streaming-viewer.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
           let stops = 0, keyboards = 0, recoveries = 0;
-          const element = desktopPage({stop:() => stops++,keyboard:() => keyboards++,recover:() => recoveries++});
+          const element = streamingPage({stop:() => stops++,keyboard:() => keyboards++,recover:() => recoveries++});
           document.body.append(element);
-          element.querySelector('#desktop-recover').click();
+          element.querySelector('#streaming-recover').click();
           if (recoveries !== 1) throw Error('Saved display recovery action is unavailable');
-          const stage = element.querySelector('#desktop-stage'); stage.hidden = false;
-          const panel = stage.querySelector('#desktop-controls');
-          const tab = stage.querySelector('#desktop-controls-toggle');
-          const shield = stage.querySelector('#desktop-controls-shield');
-          const shortcuts = stage.querySelector('#desktop-shortcuts');
-          const area = stage.querySelector('#desktop-controls-area');
+          const stage = element.querySelector('#streaming-stage'); stage.hidden = false;
+          const panel = stage.querySelector('#streaming-controls');
+          const tab = stage.querySelector('#streaming-controls-toggle');
+          const shield = stage.querySelector('#streaming-controls-shield');
+          const shortcuts = stage.querySelector('#streaming-shortcuts');
+          const area = stage.querySelector('#streaming-controls-area');
           area.getBoundingClientRect = () => ({left:0,top:0,width:400,height:700});
           localStorage.removeItem('bcm-stream-tools-position');
           const aborter = new AbortController();
-          trackDesktopControls(stage,aborter.signal);
+          trackStreamingControls(stage,aborter.signal);
           const emit = (type,x,y,pointerType='touch') => tab.dispatchEvent(new PointerEvent(type,{
             bubbles:true,cancelable:true,pointerId:8,isPrimary:true,clientX:x,clientY:y,pointerType,
           }));
@@ -870,7 +908,7 @@ def main():
           if (area.dataset.edge !== 'left' || area.style.getPropertyValue('--control-y') !== '350px')
             throw Error('Unexpected default controls position');
           emit('pointerdown',24,350); emit('pointerup',24,350); click();
-          if (!open() || shortcuts.children.length !== 3 || shortcuts.inert || shield.hidden) throw Error('Tap did not open three controls');
+          if (!open() || shortcuts.children.length !== 4 || shortcuts.inert || shield.hidden) throw Error('Tap did not open four controls');
           click();
           if (open() || !shortcuts.inert) throw Error('Second tap did not close the controls');
           click(); shield.click();
@@ -891,18 +929,18 @@ def main():
           if (open() || area.dataset.edge !== 'top') throw Error('Mouse drag did not dock on top');
           aborter.abort();
           const resumed = new AbortController();
-          trackDesktopControls(stage,resumed.signal);
+          trackStreamingControls(stage,resumed.signal);
           if (area.dataset.edge !== 'top' || area.style.getPropertyValue('--control-x') !== '210px') throw Error('Position was not restored');
           area.getBoundingClientRect = () => ({left:0,top:0,width:700,height:290});
-          stage.dispatchEvent(new Event('desktop-viewport'));
+          stage.dispatchEvent(new Event('streaming-viewport'));
           if (area.style.getPropertyValue('--control-x') !== '367.5px') throw Error('Rotation did not preserve the position on the edge');
           document.dispatchEvent(new KeyboardEvent('keydown',{code:'F10',ctrlKey:true,shiftKey:true}));
           if (!open()) throw Error('Keyboard shortcut did not open the controls');
-          stage.querySelector('#desktop-settings').click();
-          if (panel.hidden || panel.querySelector('#desktop-stop,#desktop-keyboard') || !panel.querySelector('#desktop-fullscreen'))
+          stage.querySelector('#streaming-settings').click();
+          if (panel.hidden || panel.querySelector('#streaming-stop,#streaming-keyboard') || !panel.querySelector('#streaming-fullscreen'))
             throw Error('Streaming Settings lost tools or duplicated a shortcut');
-          shield.click(); click(); stage.querySelector('#desktop-keyboard').click();
-          stage.querySelector('#desktop-stop').click();
+          shield.click(); click(); stage.querySelector('#streaming-keyboard').click();
+          stage.querySelector('#streaming-stop').click();
           if (keyboards !== 1 || stops !== 1) throw Error('Floating buttons did not use the existing handlers');
           resumed.abort();
           const closed = panel.hidden && shortcuts.inert && shield.hidden;
@@ -910,21 +948,21 @@ def main():
           return closed;
         """) == 'true'
         assert run("""
-          const {desktopPage} = await import('./ui.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          const {desktopPan} = await import('./desktop-viewer.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          const element = desktopPage({});
+          const {streamingPage} = await import('./ui.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const {streamingPan} = await import('./streaming-viewer.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
+          const element = streamingPage({});
           document.body.append(element);
-          const stage = element.querySelector('#desktop-stage'); stage.hidden = false;
-          stage.querySelector('#desktop-controls-area').getBoundingClientRect = () => ({top:0,height:350});
-          const pan = stage.querySelector('#desktop-pan');
+          const stage = element.querySelector('#streaming-stage'); stage.hidden = false;
+          stage.querySelector('#streaming-controls-area').getBoundingClientRect = () => ({top:0,height:350});
+          const pan = stage.querySelector('#streaming-pan');
           pan.setPointerCapture = () => {};
           const iframe = document.createElement('iframe');
-          stage.querySelector('#desktop-viewer').append(iframe);
+          stage.querySelector('#streaming-viewer').append(iframe);
           iframe.getBoundingClientRect = () => ({top:0,width:400,height:750});
           const controller = new AbortController();
-          const move = desktopPan(stage,controller.signal,{close(){}});
+          const move = streamingPan(stage,controller.signal,{close(){}});
           move.attach(iframe,controller.signal);
-          stage.classList.add('desktop-keyboard-open');
+          stage.classList.add('streaming-keyboard-open');
           move.toggle();
           const emit = (type,x,y) => pan.dispatchEvent(new PointerEvent(type,{
             bubbles:true,cancelable:true,isPrimary:true,pointerId:4,button:0,clientX:x,clientY:y,
@@ -933,8 +971,8 @@ def main():
           const css = iframe.contentDocument.documentElement.style;
           if (css.getPropertyValue('--view-x') !== '70px' || css.getPropertyValue('--view-y') !== '-120px')
             throw Error('Move View did not translate the viewer');
-          if (stage.querySelector('#desktop-reset-view').hidden) throw Error('No reset for shifted viewer');
-          stage.classList.remove('desktop-keyboard-open');
+          if (stage.querySelector('#streaming-reset-view').hidden) throw Error('No reset for shifted viewer');
+          stage.classList.remove('streaming-keyboard-open');
           stage.dispatchEvent(new Event('keyboard-visibility'));
           if (css.getPropertyValue('--view-y') !== '0px') throw Error('Keyboard dismissal did not restore the view');
           move.toggle();
@@ -1048,7 +1086,7 @@ def main():
           }
         """) == 'true'
         run("""
-          publishCapabilities({clipboard:false,fileTransfer:true,incomingCount:0});
+          publishCapabilities({clipboard:false,fileTransfer:true,incomingCount:0,scopes:['configuration','clipboard','control','file-transfer']});
           return true;
         """)
         wait_for(lambda: run("""return !!document.querySelector('#navigation a[href="#file-transfer"]');""") == 'true')
@@ -1099,6 +1137,17 @@ def main():
           const pointer=(type,id,x,y)=>pad.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:'touch',
             clientX:x,clientY:y,button:0,bubbles:true,cancelable:true}));
           pointer('pointerdown',1,20,20);pointer('pointermove',1,34,25);pointer('pointerup',1,34,25);
+          const mouse=(name,type,id)=>page.querySelector('[data-mouse='+name+']').dispatchEvent(
+            new PointerEvent(type,{pointerId:id,pointerType:'touch',button:0,bubbles:true,cancelable:true}));
+          const before=sent.length;
+          mouse('left','pointerdown',10);
+          pointer('pointerdown',11,30,30);pointer('pointermove',11,34,32);
+          mouse('right','pointerdown',12);
+          pointer('pointerup',11,34,32);
+          mouse('left','pointercancel',10);mouse('right','lostpointercapture',12);
+          if(JSON.stringify(sent.slice(before))!==JSON.stringify([
+            {type:'buttons',held:['left']},{type:'move',dx:4,dy:2},{type:'buttons',held:['left','right']},
+            {type:'buttons',held:['right']},{type:'buttons',held:[]}]))throw Error('Drag sequence');
           const slider=page.querySelector('#remote-input-sensitivity');
           const setSensitivity=value=>{
             slider.value=value;
@@ -1121,16 +1170,26 @@ def main():
           page.querySelector('#remote-input-keyboard-toggle').click();
           if (page.querySelector('[data-key-group="Windows"]') ||
               page.querySelectorAll('[data-key-group="Function"] [data-key^="F"]').length!==12)return false;
+          for (const key of ['A','1','MINUS','SLASH']) page.querySelector('[data-key="'+key+'"]').click();
+          const printable = sent.splice(-4);
+          if (printable.some(event=>event.type!=='text'||event.erase!==0) ||
+              printable.map(event=>event.text).join('')!=='a1-/') return false;
           page.querySelector('[aria-label="Ctrl"]').click();page.querySelector('[aria-label="C"]').click();
           page.querySelector('[aria-label="Super"]').click();page.querySelector('[aria-label="E"]').click();
+          page.querySelector('[aria-label="AltGr"]').click();page.querySelector('[aria-label="E"]').click();
+          [...page.querySelectorAll('.remote-keyboard-groups button')].find(button=>button.textContent==='Symbols').click();
+          page.querySelector('[data-character="?"]').click();
           page.querySelector('[aria-label="Ctrl"]').click();
           page.querySelector('[data-mode="device"]').click();
           if (page.querySelector('[aria-label="Ctrl"]').getAttribute('aria-pressed')!=='false')return false;
           const native=page.querySelector('#remote-device-keyboard');
+          if(document.activeElement!==native || !page.querySelector('#remote-input-keyboard').hidden ||
+            getComputedStyle(native).opacity!=='0' || native.getBoundingClientRect().height>22)
+            throw Error('Native keyboard capture field');
           native.dispatchEvent(new CompositionEvent('compositionstart'));
           native.value='Éé';
           native.dispatchEvent(new InputEvent('input',{isComposing:true}));
-          if (sent.some(event=>event.type==='text')) return false;
+          if (sent.filter(event=>event.type==='text').length !== 1) return false;
           native.dispatchEvent(new CompositionEvent('compositionend'));
           native.value='É';
           native.dispatchEvent(new InputEvent('input'));
@@ -1143,6 +1202,8 @@ def main():
             sent.some(event=>event.type==='scroll'&&event.delta===1)&&
             sent.some(event=>event.type==='key'&&event.keys.join(',')==='LEFTCTRL,C')&&
             sent.some(event=>event.type==='key'&&event.keys.join(',')==='LEFTMETA,E')&&
+            sent.some(event=>event.type==='key'&&event.keys.join(',')==='RIGHTALT,E')&&
+            sent.some(event=>event.type==='text'&&event.text==='?'&&event.erase===0)&&
             sent.some(event=>event.type==='click'&&event.button==='right')&&
             sent.some(event=>event.type==='text'&&event.text==='Éé'&&event.erase===0)&&
             sent.some(event=>event.type==='text'&&event.text===''&&event.erase===1);
@@ -1158,7 +1219,10 @@ def main():
               queueMicrotask(()=>{this.readyState=1;this.dispatchEvent(new Event('open'));
                 this.dispatchEvent(new MessageEvent('message',{data:'{\"type\":\"ready\"}'}));});}
             send(value){this.sent.push(value)}
-            close(){this.readyState=3;this.dispatchEvent(new Event('close'))}
+            close(code=1000){
+              if(code!==1000 && (code<3000 || code>4999))throw new DOMException('Invalid close code','InvalidAccessError');
+              this.readyState=3;this.dispatchEvent(new CloseEvent('close',{code}));
+            }
           }
           window.fetch=(url,options)=>url===pc.endpoint+'/bcm/v1/status' ?
             Promise.resolve(Response.json({protocol:1,components:{'remote-input':true},remoteInputReady:true,scopes:['remote-input']})) :
@@ -1176,7 +1240,9 @@ def main():
             for(let attempt=0;attempt<30&&session.state!=='Connected';attempt++)
               await new Promise(resolve=>setTimeout(resolve,35));
             if(session.state!=='Connected'||session.socket===first||session.socket.sent.length)return false;
+            const paused=session.socket;
             session.suspend();
+            if(paused.readyState!==3||session.socket||JSON.parse(paused.sent.at(-1)).type!=='release')return false;
             await Promise.all([session.resume(),session.resume()]);
             if(session.state!=='Connected'||session.socket.sent.length)return false;
             session.disconnect();

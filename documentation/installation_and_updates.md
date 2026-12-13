@@ -12,10 +12,12 @@ Use **Install All** to install compatible missing components in one operation. T
 The installer checks the entire selection before applying changes. If an installation step fails, it stops and restores the previous component files and service settings. Check the operation log for errors encountered during restoration.
 
 - **System Features** installs local Clipboard, System Audio, Display & HDR, power, session, Steam and system controls together. Enable or disable individual features in **Manager Settings → Installed Components**. BCM keeps their settings and dependencies.
-- **Additional Interfaces** offers **BCM Remote** and the **Decky Plugin** separately. BCM Remote includes [Remote Desktop Streaming](remote_desktop.md), [Remote Input](remote_input.md), [File Transfer](bcm_remote.md#file-transfer) and remote Clipboard. Decky requires an existing Decky Loader.
+- **Additional Interfaces** offers **BCM Remote** and the **Decky Plugin** separately. BCM Remote includes [Remote Streaming](remote_streaming.md), [Remote Input](remote_input.md), [File Transfer](bcm_remote.md#file-transfer) and remote Clipboard. Decky requires an existing Decky Loader.
 - **Input Methods** offers **Controller Input**, **Keyboard Shortcuts** and **SSH Commands**. Install and enable them independently. A shortcut for a disabled feature remains saved until you enable its target again.
 
 The installer resolves dependencies for each selection. Local and remote Clipboard share the host tools they use, and the same ydotool daemon can serve Clipboard and Remote Input. See [Component requirements](dependencies.md).
+
+For Game Mode capture, installing or updating **BCM Remote** on a supported Bazzite image stages the official Sunshine package if BCM manages capture. Approve the package installation in the local terminal. Keep using Desktop Mode until the next regular boot. [Remote Streaming](remote_streaming.md)
 
 Configure optional Wake-on-Controller in **Controllers**. A Manager update keeps controller choices for Game Mode and existing USB wake rules. [Wake-on-Controller](controllers.md#wake-on-controller)
 
@@ -25,9 +27,9 @@ To update an installed BCM copy, open **Install & updates → Update the complet
 
 If the installed Manager fails before updating the components, extract the new release and open its PYZ directly. Choose **Update Installed Manager** from that window to use the updater bundled with the new release.
 
-The complete update refreshes the KDE app and installed packages and keeps your settings. A previously installed BCM Remote receives the complete Remote bundle. To repair or update just one package from the open Manager build, select only that package and choose **Install or repair selection**. You can reapply the current release or install a newer one from the same channel. Follow any prompts in Konsole. For updates started in the Manager, the terminal closes when the update finishes and the global **Operation log** displays the result for five minutes. If an update is interrupted, correct the reported error and retry.
+The complete update refreshes the KDE app and installed packages and keeps your settings. To repair or update just one package from the open Manager build, select only that package and choose **Install or repair selection**. You can reapply the current release or install a newer one from the same channel. Follow any prompts in Konsole. For updates started in the Manager, the terminal closes when the update finishes and the global **Operation log** displays the result for five minutes. If an update is interrupted, correct the reported error and retry.
 
-The updater checks for an active BCM Remote stream before changing the backend. Finish streaming before retrying an update that was deferred. For the first update from an older Manager, launch the updater from the new PYZ to use this check.
+The updater checks for an active BCM Remote stream before changing the backend. Finish streaming before retrying an update that was deferred.
 
 BCM Remote applies the new web app automatically when it is safe to reload. Keep using the same paired app and address. The update preserves paired devices, pending invitations, the receive folder, queued files and saved client preferences. [Automatic app updates](bcm_remote.md#automatic-app-updates)
 

@@ -14,22 +14,45 @@ VERSION = json.loads((ROOT.parent / 'sources/release.json').read_text())['versio
 ICON = ROOT.parent / 'assets/bcm-icon.png'
 
 
-def icon(size, *, apple=False):
-    background = ['-background','#191548','-alpha','remove','-alpha','off'] if apple else []
-    return subprocess.check_output(['magick', str(ICON), '-strip', '-resize', f'{size}x{size}', *background, 'PNG:-'])
+def icon(size, *, apple=False, maskable=False):
+    background = ['-background','#191548','-alpha','remove','-alpha','off'] if apple or maskable else []
+    # Fit the entire square mark inside the maskable icon's 80% safe circle.
+    edge = int(size * 0.56) if maskable else size
+    padding = ['-gravity','center','-extent',f'{size}x{size}'] if maskable else []
+    return subprocess.check_output(['magick', str(ICON), '-strip', '-resize', f'{edge}x{edge}',
+                                    *background, *padding, 'PNG:-'])
 
 
 def site_files(version=VERSION):
+    from guide_build import render, slug
+
     files = {}
     for path in sorted(PUBLIC.rglob('*')):
         if path.is_file():
             if path.is_symlink():
                 raise ValueError('The PWA bundle must contain regular files')
             files[path.relative_to(PUBLIC).as_posix()] = path.read_bytes()
-    files['guide.txt'] = (ROOT.parent / 'documentation/bcm_remote.md').read_bytes()
+    # Pre-1.0.14 launchers check these module names against the integrity map.
+    for module in ('viewer','keyboard','audio'):
+        files[f'desktop-{module}.js'] = f"export * from './streaming-{module}.js';\n".encode()
+    guide_path = 'documentation/bcm_remote_app.md'
+    guide = (ROOT.parent / guide_path).read_text(encoding='utf-8')
+    files['guide.txt'] = guide.encode()
+    topics = []
+    sections = re.split(r'^## ',guide,flags=re.M)[1:]
+    # Reuse the same offline instructions at both Virtual Pad entry points.
+    pad = next(part for section in sections for part in re.split(r'(?=^### )',section,flags=re.M)
+               if part.startswith('### Virtual Pad\n'))
+    for section in sections:
+        if section.startswith('Controllers and shortcuts\n'):
+            section += pad
+        topic = render('## '+section,guide_path,{})
+        topics.append({'id':slug(topic['title']),'title':topic['title'],'html':topic['html']})
+    files['ui.js'] = files['ui.js'].replace(b'/* guide topics */ []',json.dumps(topics,ensure_ascii=False).encode())
     for name, size in (('icon-192.png',192), ('icon-512.png',512),
                        ('apple-touch-icon.png',180), ('favicon.png',32)):
         files['icons/' + name] = icon(size, apple=name == 'apple-touch-icon.png')
+    files['icons/maskable-512.png'] = icon(512,maskable=True)
     icon_version = sha256(b''.join(data for name,data in files.items() if name.startswith('icons/'))).hexdigest()[:16].encode('ascii')
     for name in ('index.html','manifest.webmanifest','sw.js'):
         files[name] = files[name].replace(b'__ICON_VERSION__',icon_version)
@@ -72,4 +95,6 @@ def build():
 
 
 if __name__ == '__main__':
+    import sys
+    sys.path.insert(0,str(ROOT.parent))
     build()

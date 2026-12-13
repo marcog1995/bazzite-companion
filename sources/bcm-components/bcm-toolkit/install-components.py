@@ -22,7 +22,7 @@ SRC = Path(__file__).resolve().parent
 if str(SRC.parent.parent) not in sys.path:
     sys.path.insert(0,str(SRC.parent.parent))
 import bcm_paths
-from components import COMPONENTS, CONTROLLER_RUNTIME, SCRIPTS, required_modules
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, SCRIPTS, required_modules
 import release_manager
 import host_dependencies
 import wake_on_controller
@@ -39,7 +39,7 @@ SYSTEM_COMMANDS = host_dependencies.COMMANDS
 
 
 def expand(selected):
-    chosen=set(selected)
+    chosen={component_id(key) for key in selected}
     if not chosen or not chosen <= ALL:
         raise ValueError('Select one or more valid components')
     return sorted(required_modules(chosen))
@@ -80,9 +80,11 @@ def plan(selected):
         import remote_access
         if remote_access.qr_library() is None:
             pkgs.add('qrencode-libs')
-    if 'remote-desktop' in expanded:
-        import remote_desktop
-        remote_desktop.preflight()
+    if 'remote-streaming' in expanded:
+        import remote_streaming
+        kind,_,_ = remote_streaming.preflight()
+        if remote_streaming.needs_native_package(kind):
+            pkgs.add('Sunshine')
     return expanded,scripts,sorted(pkgs)
 
 def file_sha(path):
@@ -136,13 +138,16 @@ def setup_shared_backend():
     dest.mkdir(parents=True,exist_ok=True)
     for filename in ('manager.py','manager_preferences.py','bcm_paths.py','components.py','component_state.py','display_discovery.py',
                      'release_manager.py','release.json','update_install.py','install_selected.py',
-                     'file_transfer.py','remote_access.py','remote_acme.py','remote_sync.py','remote_server.py','remote_input.py','remote_desktop.py','remote_layout.py','remote_tailscale.py','remote_dns.py',
+                     'file_transfer.py','remote_access.py','remote_acme.py','remote_sync.py','remote_server.py','remote_input.py','remote_streaming.py','remote_layout.py','remote_tailscale.py','remote_dns.py',
                      'service_maintenance.py','host_dependencies.py','button_glyphs.json','wake_on_controller.py','wake_on_lan.py'):
         origin=source/filename
         if not origin.is_file():raise ValueError('Missing backend resource '+filename)
         target=dest/filename
         if target.is_symlink():raise ValueError('Unsafe backend resource: '+str(target))
         release_manager._atomic_bytes(target,origin.read_bytes())
+    previous = dest/'remote_desktop.py'
+    if previous.is_file() and not previous.is_symlink():
+        previous.unlink()
     icons=dest/'assets'
     if icons.is_symlink():raise ValueError('Backend assets directory cannot be a symlink')
     icons.mkdir(parents=True,exist_ok=True)
@@ -521,6 +526,8 @@ def main():
     print('Selected and required components:', ', '.join(expanded))
     print('Shared scripts:', ', '.join(scripts) if scripts else '(none)')
     print('Missing system packages:', ', '.join(pkgs) if pkgs else '(none)')
+    if 'Sunshine' in pkgs:
+        print('Game Mode uses the official Sunshine RPM for privileged screen capture. It activates at the next boot.')
     essentials=['python3','systemctl','systemd-run','loginctl','sudo','visudo','konsole']
     unavailable=[cmd for cmd in essentials if not command_available(cmd)]
     print('Host prerequisites:', 'OK' if not unavailable else 'MISSING: '+', '.join(unavailable))
@@ -540,12 +547,11 @@ def main():
         raise ValueError('Missing host prerequisite: '+', '.join(unavailable))
     metadata=json.loads((SRC.parent.parent/'release.json').read_text(encoding='utf-8'))
     release_manager.check_update_version(metadata)
-    # Stage missing host dependencies only on explicit component install,
-    # never block or force rpm-ostree layering during a Manager update (--upgrade).
+    # Only the managed capture provider is migrated during a Remote upgrade.
     if pkgs and not (a.upgrade or a.defer_packages):
         stage_packages(pkgs)
-    elif pkgs and a.upgrade:
-        print('NOTE: optional host packages not present ('+', '.join(pkgs)+'); skipping rpm-ostree layering during Manager update.')
+    elif a.upgrade and set(pkgs)-{'Sunshine'}:
+        print('NOTE: optional host packages not present ('+', '.join(sorted(set(pkgs)-{'Sunshine'}))+'); skipping rpm-ostree layering during Manager update.')
     installed=store_scripts(scripts)
     setup_shared_backend()
     for c in expanded:write_config(c)
@@ -577,15 +583,15 @@ def main():
     if 'power' in expanded:setup_power(upgrade=a.upgrade)
     if 'display-manager' in expanded:setup_display_manager(upgrade=a.upgrade)
     if 'keyboard' in expanded:setup_keyboard(upgrade=a.upgrade)
-    if 'remote-desktop' in expanded:
-        import remote_desktop
-        remote_desktop.install()
-        print('Open BCM Remote in the Manager to configure Remote Desktop Streaming.')
+    if 'remote-streaming' in expanded:
+        import remote_streaming
+        remote_streaming.install()
+        print('Open BCM Remote in the Manager to configure Remote Streaming.')
     # Record only files this particular installer placed. Preserve installed components.
     manifest=CONF/'components.json'
     try:data=json.loads(manifest.read_text()) if manifest.exists() else {}
     except (OSError,ValueError):data={}
-    data['components']=sorted((set(data.get('components',[]))-{'lan-web'})|(set(expanded)-{'decky'}))
+    data['components']=sorted((set(map(component_id,data.get('components',[])))-{'lan-web'})|(set(expanded)-{'decky'}))
     data['files']={**data.get('files',{}),**installed}
     data['channel']=release_manager.CHANNEL
     release_manager._atomic_bytes(manifest,(json.dumps(data,indent=2)+'\n').encode(),0o600)
@@ -599,6 +605,8 @@ def main():
         if unit=='bcm-ydotoold.service' and not command_available('ydotoold'):continue
         active=subprocess.run(['systemctl','is-active','--quiet',unit],capture_output=True).returncode==0
         if not active:print('SERVICE CHECK: '+unit+' not active (verify after reboot if dependencies were layered)')
+    if a.upgrade and 'Sunshine' in pkgs:
+        stage_packages(['Sunshine'],idempotent=True)
     print('DONE. Components staged:',', '.join(expanded))
     return 0
 

@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 
 import bcm_paths
-from components import COMPONENTS, CONTROLLER_RUNTIME, REQUIRES, SCRIPTS as SHARED_SCRIPTS
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, REQUIRES, SCRIPTS as SHARED_SCRIPTS
 import release_manager
 import pwd
 import shutil
@@ -89,7 +89,7 @@ def unit_identity(path):
 
 
 def installed():
-    data=manifest();manifest_parts=set(data.get('components',[]))
+    data=manifest();manifest_parts=set(map(component_id,data.get('components',[])))
     exists=lambda path: path.is_file() and not path.is_symlink()
     found=set()
     for feature,names in SCRIPTS.items():
@@ -106,8 +106,8 @@ def installed():
     if owned_decky():found.add('decky')
     import remote_access
     if remote_access.addon_installed():found.add('bcm-remote')
-    import remote_desktop
-    if remote_desktop.installed():found.add('remote-desktop')
+    import remote_streaming
+    if remote_streaming.installed():found.add('remote-streaming')
     if wake_on_controller.cleanup_pending(wake_on_controller.Host(), HOME, os.getuid()):
         found.add('controllers')
     return found
@@ -300,10 +300,10 @@ def remove_locked(plan):
             raise ValueError(f'Wake-on-Controller cleanup failed. Removal stopped before deleting components: {exc}') from exc
     if 'bcm-remote' in plan['selected']:
         import remote_access
-        import remote_desktop
+        import remote_streaming
         import remote_tailscale
         import wake_on_lan
-        remote_desktop.stop_and_restore()
+        remote_streaming.stop_and_restore()
         wake_on_lan.cleanup(HOME)
         remote_tailscale.remove(remote_access.connection('tailscale'),interactive=True)
     for unit in plan['user_services']:
@@ -319,9 +319,9 @@ def remove_locked(plan):
     for path in owned_rules:
         if not execute('sudo','rm','-f','--',str(path)):
             raise ValueError('Unable to remove '+str(path))
-    if 'remote-desktop' in plan['selected']:
-        import remote_desktop
-        remote_desktop.remove(preserve_settings=True)
+    if 'remote-streaming' in plan['selected']:
+        import remote_streaming
+        remote_streaming.remove(preserve_settings=True)
     for path in plan['files']:
         remove_owned(path)
     for path in plan['user_paths']:
@@ -338,7 +338,7 @@ def remove_locked(plan):
     if plan['system_services']:execute('sudo','systemctl','daemon-reload')
     # Manifest accurately reflects removed modules; shared files remain managed.
     data=manifest()
-    comps=set(data.get('components',[]))-set(plan['selected'])
+    comps=set(map(component_id,data.get('components',[])))-set(plan['selected'])
     if 'controllers' in plan['selected']:comps.discard('controller-runtime')
     data['components']=sorted(comps)
     files=data.get('files',{})

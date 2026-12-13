@@ -44,6 +44,10 @@ If the adapter blocks wake, look under **Bluetooth adapters**. Select **Enable A
 
 The adapter setting can let any paired device that BlueZ already allows wake the PC. The per-controller **Enable wake** switch still controls that controller's BlueZ policy. To undo both changes, restore the controller's previous setting first, then select **Restore Previous Setting** on the adapter.
 
+The Bluetooth row shows the input services reported by the controller. **Classic HID** and **HID over LE** can both support wake. Classic Bluetooth uses incoming connection requests. Low Energy relies on the adapter scanning for the paired device while the PC sleeps. Controller firmware, adapter support and the selected sleep mode can affect each path differently.
+
+To check one controller, leave other controllers off and select **Verify wake**. Try a cycle with the controller disconnected before suspend and another with it connected. If the PC stays asleep, wake it independently and check the recorded activity. A reconnection within six seconds can trigger **Game Mode after wake** even if another device woke the PC. It does not establish which device woke the hardware.
+
 ### Wake through a USB hub or host controller
 
 The controller and its wake path appear in one row. BCM checks the USB device and its USB or HID interfaces. It looks for a usable hub or USB root hub when the device lacks its own wake control. On an identified USB PCI host that blocks an otherwise usable path, **Retry Wake Setup** can enable that host's wake control with confirmation and verify the result. Shared paths can also wake the PC for other devices on that path. [Linux USB power management](https://docs.kernel.org/driver-api/usb/power-management.html#the-user-interface-for-dynamic-pm)

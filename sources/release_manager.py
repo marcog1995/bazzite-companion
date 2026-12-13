@@ -26,7 +26,7 @@ def _xdg_root(variable, default, home):
     return path if path.is_absolute() and path.is_relative_to(home) else default
 
 
-VERSION = '1.0.10'
+VERSION = '1.1.0'
 CHANNEL = 'stable'
 VERSION_LABEL = VERSION.removesuffix('.0') if VERSION.count('.') == 2 else VERSION
 APP_ID = bcm_paths.APP_ID
@@ -78,6 +78,7 @@ REMOTE_ASSETS = {
     'remote-worker.js': 'text/javascript',
     'manifest.webmanifest': 'application/manifest+json',
     'icons/icon-192.png': 'image/png', 'icons/icon-512.png': 'image/png',
+    'icons/maskable-512.png': 'image/png',
     'icons/apple-touch-icon.png': 'image/png',
 }
 REMOTE_ASSETS.update({
@@ -87,9 +88,13 @@ REMOTE_ASSETS.update({
 REMOTE_ASSETS['display-layout.js'] = 'text/javascript'
 REMOTE_ASSETS['file-transfer.js'] = 'text/javascript'
 REMOTE_ASSETS['guide.txt'] = 'text/plain; charset=utf-8'
-REMOTE_ASSETS['desktop-viewer.js'] = 'text/javascript'
-REMOTE_ASSETS['desktop-keyboard.js'] = 'text/javascript'
-REMOTE_ASSETS.update({'desktop-audio.js':'text/javascript','qr-worker.js':'text/javascript',
+# The 1.0.13 updater verifies the old names and each worker checksum.
+LEGACY_MODULES = {f'desktop-{name}.js':f'streaming-{name}.js' for name in ('audio','keyboard','viewer')}
+REMOTE_ASSETS.update({name:'text/javascript' for name in LEGACY_MODULES})
+REMOTE_ASSETS['gamepad.js'] = 'text/javascript'
+REMOTE_ASSETS['streaming-viewer.js'] = 'text/javascript'
+REMOTE_ASSETS['streaming-keyboard.js'] = 'text/javascript'
+REMOTE_ASSETS.update({'streaming-audio.js':'text/javascript','qr-worker.js':'text/javascript',
                       'remote-input.js':'text/javascript'})
 MINIMUM_CONTENT = {
     '__main__.py','manager.py','release_manager.py','update_install.py',
@@ -100,7 +105,7 @@ MINIMUM_CONTENT = {
     'Decky/BazziteCompanionManager/package.json',
     'Decky/BazziteCompanionManager/dist/index.js', 'release.json',
     'install_selected.py', 'host_dependencies.py', 'wake_on_controller.py', 'wake_on_lan.py',
-    'remote_access.py', 'remote_acme.py', 'remote_desktop.py', 'remote_dns.py', 'remote_layout.py',
+    'remote_access.py', 'remote_acme.py', 'remote_streaming.py', 'remote_dns.py', 'remote_layout.py',
     'remote_server.py', 'remote_sync.py', 'remote_tailscale.py', 'display_discovery.py',
     'BCM-Components/BCM-Toolkit/bin/display_audio.py',
 }
@@ -180,6 +185,9 @@ def inspect_pyz(pyz):
             # own release. New resources must not make the preceding valid
             # launcher look corrupt while a maintenance update is replacing it.
             required_content = set(MINIMUM_CONTENT)
+            if version_tuple(version) < (1,0,14):
+                required_content.remove('remote_streaming.py')
+                required_content.add('remote_desktop.py')
             if version_tuple(version) >= (1,0,7):
                 required_content.update(REMOTE_INPUT_CONTENT)
             if version_tuple(version) >= (1,0,10):
@@ -195,6 +203,11 @@ def inspect_pyz(pyz):
             # Maintenance validates the installed package as well as the candidate.
             # The automatic update client first shipped in 1.0.2.
             assets = set(REMOTE_ASSETS)
+            if version_tuple(version) < (1,0,14):
+                assets.difference_update(LEGACY_MODULES.values())
+                assets.discard('gamepad.js')
+            if version_tuple(version) < (1,0,13):
+                assets.discard('icons/maskable-512.png')
             if version_tuple(version) < (1,0,2):
                 assets = assets - {'app-update.js'}
             if version_tuple(version) < (1,0,4):
@@ -487,7 +500,7 @@ def _owned_executable(value, home):
         if path.parent == app and re.fullmatch(
                 r'Bazzite-Companion-Manager(?:-\d+\.\d+\.\d+)?\.pyz',path.name,re.I):
             return True
-        if path.is_relative_to(data/'remote-desktop') and path.name == 'sunshine':
+        if path.is_relative_to(bcm_paths.streaming_dir(data)) and path.name == 'sunshine':
             return True
     return False
 

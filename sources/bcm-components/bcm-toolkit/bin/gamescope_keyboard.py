@@ -1,13 +1,17 @@
 """Translate literal text against the keymap published by the Game Mode seat."""
 from array import array
+from contextlib import ExitStack, contextmanager
 import ctypes as c
 import os
 from pathlib import Path
+import re
 import socket
+import subprocess
 import struct
 import time
 
 MAX_KEYMAP = 1024 * 1024
+IME_CHUNK = 40
 
 
 class TextUnavailable(RuntimeError):
@@ -77,27 +81,179 @@ def read_keymap(connection):
     raise TextUnavailable('The Gamescope keyboard layout is unavailable.')
 
 
-def seat_keymap():
-    runtime = Path(f'/run/user/{os.getuid()}')
+@contextmanager
+def compositor(display='', runtime=None):
+    runtime = runtime or Path(f'/run/user/{os.getuid()}')
     # Standard Gamescope socket names are allocated from the free slots.
     # An ambiguous seat is safer to reject than to read a nested game's map.
     candidates = [path for path in runtime.glob('gamescope-*')
                   if path.name.removeprefix('gamescope-').isdecimal() and path.is_socket()]
-    if len(candidates) != 1:
-        raise TextUnavailable('The active Gamescope keyboard socket could not be identified.')
-    with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as connection:
-        connection.settimeout(1)
+    if display and (runtime/display) in candidates:
+        candidates = [runtime/display]
+    with ExitStack() as stack:
+        peers = []
+        for path in candidates:
+            connection = stack.enter_context(socket.socket(socket.AF_UNIX,socket.SOCK_STREAM))
+            connection.settimeout(.25)
+            try:
+                connection.connect(str(path))
+                pid,uid,_ = struct.unpack('=3i',connection.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
+                if uid == os.getuid() and Path(f'/proc/{pid}/comm').read_text().strip() in ('gamescope','gamescope-wl'):
+                    peers.append(connection)
+            except OSError:
+                continue  # Ignore stale sockets after a session transition.
+        if len(peers) != 1:
+            raise TextUnavailable('The active Gamescope keyboard socket could not be identified.')
         try:
-            connection.connect(str(candidates[0]))
-            pid,uid,_ = struct.unpack('=3i',connection.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
-            if uid == os.getuid() and Path(f'/proc/{pid}/comm').read_text().strip() == 'gamescope':
-                return read_keymap(connection)
+            yield peers[0]
         except OSError as error:
             raise TextUnavailable('The Gamescope keyboard layout is unavailable.') from error
-    raise TextUnavailable('The Gamescope keyboard layout is unavailable.')
 
 
-def layout_chords(keymap):
+def seat_keymap(display=''):
+    with compositor(display) as connection:
+        return read_keymap(connection)
+
+
+def wire_string(value):
+    data = value.encode('utf-8') + b'\0'
+    return struct.pack('=I',len(data)) + data + bytes(-len(data) % 4)
+
+
+def roundtrip(connection, callback):
+    """Wait for all preceding requests, including input method creation."""
+    connection.sendall(message(1,0,struct.pack('=I',callback)))
+    until = time.monotonic()+1
+
+    def read(length):
+        data = bytearray()
+        while len(data) < length:
+            remaining = until-time.monotonic()
+            if remaining <= 0:
+                raise TextUnavailable('Gamescope did not respond.')
+            connection.settimeout(remaining)
+            part = connection.recv(length-len(data))
+            if not part:
+                raise TextUnavailable('The Gamescope session ended.')
+            data.extend(part)
+        return bytes(data)
+
+    for _ in range(512):
+        obj,header = struct.unpack('=II',read(8))
+        size,opcode = header >> 16,header & 0xffff
+        if size < 8 or size % 4 or (obj == 1 and opcode == 0):
+            break
+        data = read(size-8)
+        if obj == callback and opcode == 0:
+            return
+        yield obj,opcode,data
+    raise TextUnavailable('Invalid Gamescope input response.')
+
+
+def commit_text(connection,edits):
+    """Use Gamescope's UTF-8 input method. Never replay a partially sent edit."""
+    globals_by_name = {}
+    connection.sendall(message(1,1,struct.pack('=I',2)))
+    for obj,opcode,data in roundtrip(connection,3):
+        if obj == 2 and opcode == 0 and len(data) >= 12:
+            name,length = struct.unpack_from('=II',data)
+            globals_by_name[data[8:8+length-1]] = name
+    interfaces = (b'wl_seat',b'gamescope_input_method_manager')
+    if not all(name in globals_by_name for name in interfaces):
+        return False
+    for target,interface in enumerate(interfaces,4):
+        bind = struct.pack('=I',globals_by_name[interface]) + wire_string(interface.decode()) + struct.pack('=II',1,target)
+        connection.sendall(message(2,0,bind))
+
+    # Each input method uses a finite ring of printable keycodes. Start a
+    # fresh context before it wraps, and wait for each batch before release.
+    operations = []
+    for erase,data,key in edits:
+        operations.extend([(3,struct.pack('=I',2))]*erase)
+        text = data.decode('utf-8')
+        for index,line in enumerate(text.split('\n')):
+            if index:
+                operations.append((3,struct.pack('=I',1)))
+            for offset in range(0,len(line),IME_CHUNK):
+                operations.append((2,wire_string(line[offset:offset+IME_CHUNK])))
+        if key:
+            operations.append((3,struct.pack('=I',1 if key == 'Enter' else 3)))
+    for index,(opcode,payload) in enumerate(operations):
+        method = 6+index*3
+        connection.sendall(message(5,1,struct.pack('=II',4,method)))
+        serial = None
+        for obj,event,data in roundtrip(connection,method+1):
+            if obj == method and event == 1 and len(data) == 4:
+                serial = data
+        if serial is None:
+            raise TextUnavailable('The Gamescope input method is busy.')
+        connection.sendall(message(method,opcode,payload)+message(method,1,serial))
+        for obj,event,_ in roundtrip(connection,method+2):
+            if obj == method and event == 0:
+                raise TextUnavailable('The Gamescope input method closed.')
+        # Gamescope releases the final key after 30 ms. Keep its temporary
+        # map alive through release so Xwayland consumes the matching events.
+        if opcode == 2:
+            time.sleep(.04)
+        connection.sendall(message(method,0,b''))
+    return True
+
+
+def focused_group(display):
+    # Gamescope publishes the focused Xwayland display as a packed CARDINAL.
+    # Ask that server for its effective group instead of using a locale.
+    if not re.fullmatch(r':[0-9]+(?:[.]0)?',display):
+        return None
+    try:
+        prop = subprocess.run(['xprop','-display',display,'-root','GAMESCOPE_KEYBOARD_FOCUS_DISPLAY'],
+                              capture_output=True,timeout=1,check=True)
+        words = prop.stdout.split(b'=',1)[1].split(b',')
+        name = b''.join(struct.pack('=I',int(word)) for word in words[:4]).split(b'\0',1)[0]
+        if not re.fullmatch(rb':[0-9]+',name):
+            return None
+        lib = c.CDLL('libX11.so.6')
+        lib.XOpenDisplay.argtypes = [c.c_char_p]
+        lib.XOpenDisplay.restype = c.c_void_p
+        lib.XkbGetState.argtypes = [c.c_void_p,c.c_uint,c.c_void_p]
+        lib.XCloseDisplay.argtypes = [c.c_void_p]
+        handle = lib.XOpenDisplay(name)
+        if handle:
+            try:
+                # The first member of XkbStateRec is the effective group.
+                state = (c.c_ubyte*32)()
+                if lib.XkbGetState(handle,0x100,state) == 0:
+                    return state[0]
+            finally:
+                lib.XCloseDisplay(handle)
+    except (OSError,ValueError,IndexError,struct.error,subprocess.SubprocessError):
+        pass
+    return None
+
+
+def insert_edits(edits,display='',*,max_commits=64):
+    # Tab is a physical key. Gamescope's input method has no Tab action.
+    text = ''.join(data.decode('utf-8') for _,data,_ in edits)
+    if any(ord(char) < 32 and char not in '\n\t' or 127 <= ord(char) < 160 for char in text):
+        raise TextUnavailable('Unsupported control character.')
+    if not text or '\t' in text:
+        return False
+    # Allow for the release interval within the calling worker's deadline.
+    # Plan a long paste on the key path before sending any part of the edit.
+    lines = [line for _,data,_ in edits for line in data.decode().split('\n')]
+    if sum((len(line)+IME_CHUNK-1)//IME_CHUNK for line in lines) > max_commits:
+        return False
+    # Gamescope's single-ASCII shortcut searches all groups but sends the
+    # matching key on the default group. Resolve those keys on the focused
+    # group instead. Full UTF-8 commits use Gamescope's generated keymap.
+    if any(len(part) % IME_CHUNK == 1 and part[-1].isascii() for part in lines):
+        mapping = seat_keymap(display)
+        if re.search(rb'\b(?:name|symbols)\s*\[\s*(?:Group)?2\s*\]\s*=',mapping):
+            return False
+    with compositor(display) as connection:
+        return commit_text(connection,edits)
+
+
+def layout_chords(keymap,active_group=None):
     """Resolve actual Shift and level-three keys without changing seat state."""
     library = c.CDLL('libxkbcommon.so.0')
     pointer,u32 = c.c_void_p,c.c_uint32
@@ -131,7 +287,12 @@ def layout_chords(keymap):
             # in every layout group. The seat does not advertise an unfocused
             # client's current group, so ambiguous chords are omitted.
             candidates = {}
-            for group in range(layout_count(mapping)):
+            groups = range(layout_count(mapping))
+            if active_group is not None:
+                if active_group not in groups:
+                    raise TextUnavailable('The active keyboard group changed.')
+                groups = [active_group]
+            for group in groups:
                 group_chords = {}
                 for modifiers in ((),(42,),(100,),(42,100)):
                     state = state_new(mapping)
@@ -147,7 +308,7 @@ def layout_chords(keymap):
                                 group_chords[(*modifiers,code)] = chr(value)
                     finally:
                         state_unref(state)
-                candidates = group_chords if group == 0 else {
+                candidates = group_chords if group == groups[0] else {
                     chord:char for chord,char in candidates.items() if group_chords.get(chord) == char}
             chars = {}
             for chord,char in candidates.items():

@@ -14,6 +14,66 @@ import remote_input
 
 
 class RemoteInputTests(unittest.TestCase):
+    def test_virtual_pad_schema_position_and_independent_axes(self):
+        event = dict(type='gamepad',buttons=(1<<15)|(1<<12)|3,
+                     axes=[-32767,32767,20,-42],triggers=[140,255])
+        self.assertIsNone(remote_input.event_arguments(event))
+        sample = dict(zip(remote_input.VirtualPad.codes,remote_input.pad_values(event)))
+        self.assertEqual({k:v for k,v in sample.items() if v},
+                         {(1,304):1,(1,305):1,(3,0):-32767,(3,1):32767,(3,3):20,
+                          (3,4):-42,(3,2):140,(3,5):255,(3,16):1,(3,17):-1})
+        for invalid in [dict(buttons=True),dict(buttons=64),dict(buttons=1<<17),
+                        dict(axes=[0,0,0,32768]),dict(axes=[1,2]),dict(triggers=[0,False]),
+                        dict(triggers=[0,256]),dict(device='path')]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                remote_input.event_arguments({**event,**invalid})
+
+    def test_virtual_pad_neutralizes_stale_input_and_closes(self):
+        pad = remote_input.VirtualPad()
+        pad.deadline = remote_input.time.monotonic()+2
+        with patch.object(remote_input.select,'select',return_value=([],[],[])), \
+                patch.object(pad,'apply') as apply,patch.object(pad,'close') as close:
+            messages = pad.messages(BytesIO(b'request\n'))
+            self.assertEqual(next(messages),b'request\n')
+            apply.assert_called_once_with(pad.neutral)
+            messages.close()
+            close.assert_called_once()
+
+    def test_mouse_reports_require_unique_named_buttons(self):
+        for held in (['left'],['right','middle'],[]):
+            self.assertIsNone(remote_input.event_arguments(dict(type='buttons',held=held)))
+        for held in (['left','left'],['extra'],[0],['0x40'],'left',[{}],None):
+            with self.assertRaises(ValueError):
+                remote_input.event_arguments(dict(type='buttons',held=held))
+
+    def test_held_buttons_are_independent_and_release_on_eof(self):
+        mouse = remote_input.MouseButtons('ydotool',{})
+        pad = remote_input.VirtualPad()
+        with patch.object(remote_input.subprocess,'run') as invoke:
+            mouse.apply(['left'])
+            mouse.apply(['left'])
+            mouse.apply(['left','right'])
+            mouse.apply(['right'])
+            with tempfile.TemporaryFile() as eof:
+                self.assertEqual(list(pad.messages(eof,mouse)),[])
+            self.assertEqual([call.args[0][-1] for call in invoke.call_args_list],
+                             ['0x40','0x41','0x80','0x81'])
+            self.assertFalse(mouse.held)
+
+    def test_mouse_expiration_does_not_cancel_a_live_pad(self):
+        mouse = remote_input.MouseButtons('ydotool',{})
+        pad = remote_input.VirtualPad()
+        with patch.object(remote_input.subprocess,'run') as invoke:
+            mouse.apply(['middle'])
+            mouse.deadline = remote_input.time.monotonic()-1
+            pad.deadline = remote_input.time.monotonic()+1
+            with patch.object(remote_input.select,'select',return_value=([1],[],[])):
+                reader = pad.messages(BytesIO(b'move\n'),mouse)
+                self.assertEqual(next(reader),b'move\n')
+                self.assertTrue(pad.deadline)
+                self.assertEqual(invoke.call_args.args[0][-1],'0x82')
+                reader.close()
+
     def test_event_schema_maps_only_bounded_pointer_scroll_mouse_and_keys(self):
         self.assertEqual(remote_input.event_arguments({'type':'move','dx':-12,'dy':24}),
                          ['mousemove','-x','-12','-y','24'])
@@ -35,6 +95,7 @@ class RemoteInputTests(unittest.TestCase):
             {'type':'move','dx':0,'dy':0},
             {'type':'scroll','delta':6},
             {'type':'click','button':'forward'},
+            {'type':'click','button':['left']},
             {'type':'key','keys':['LEFTCTRL','NOT_A_KEY']},
             {'type':'key','keys':['C','C']},
             {'type':'key','keys':['C'],'command':'id'},

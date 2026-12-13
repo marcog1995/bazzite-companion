@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 import bcm_paths
-from components import COMPONENTS, CONTROLLER_RUNTIME, PACKAGE_REQUIREMENTS, SCRIPTS, required_modules
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, PACKAGE_REQUIREMENTS, SCRIPTS, required_modules
 import subprocess
 import sys
 import tempfile
@@ -32,13 +32,13 @@ def installed_components():
         data=json.loads(manifest.read_text(encoding='utf-8')) if manifest.is_file() else {}
     except (OSError,ValueError,TypeError):data={}
     recorded=data.get('components',[]) if isinstance(data,dict) else []
-    selection={c for c in recorded if isinstance(c,str) and c in ALLOWED} if isinstance(recorded,list) else set()
+    selection={component_id(c) for c in recorded if isinstance(c,str) and component_id(c) in ALLOWED} if isinstance(recorded,list) else set()
     # An installation manifest can become stale when a user removes optional
     # modules manually. Never reactivate LAN, Decky or hotkey readers solely
     # because their old manifest entries remain.
     observed_optional = {
         'bcm-remote': (APP/'remote-app/index.html').is_file(),
-        'remote-desktop': any((APP/'remote-desktop').glob('*/web-server')),
+        'remote-streaming': any((bcm_paths.streaming_dir(APP)).glob('*/web-server')),
         'keyboard': any((Path('/etc/systemd/system')/unit).is_file()
                         for unit in release.KEYBOARD_UNITS),
         'decky': False,
@@ -55,7 +55,7 @@ def installed_components():
         else:
             selection.discard(component)
     if observed_optional['bcm-remote'] or release.lan_web_installed(HOME):selection.add('bcm-remote')
-    if observed_optional['remote-desktop']:selection.add('remote-desktop')
+    if observed_optional['remote-streaming']:selection.add('remote-streaming')
     if observed_optional['keyboard']:selection.add('keyboard')
     controller=(APP/'bin/steam_hid.py').is_file() and (APP/'bin/bcm-controller-gamepads.py').is_file()
     controller|=(HOME/'.config/systemd/user/bcm-controller-steam.service').is_file()
@@ -107,12 +107,12 @@ def apply_locked(package,mode):
     plan=preview(package,mode)
     if 'bcm-remote' in plan['components']:
         try:
-            active = subprocess.run(['systemctl','--user','is-active','--quiet',bcm_paths.REMOTE_DESKTOP_UNIT],
+            active = subprocess.run(['systemctl','--user','is-active','--quiet',bcm_paths.REMOTE_STREAMING_UNIT,bcm_paths.LEGACY_STREAM_UNIT],
                                     capture_output=True, timeout=5)
         except subprocess.TimeoutExpired as exc:
-            raise ValueError('Could not check the Remote Desktop Streaming service. Retry the Manager update.') from exc
+            raise ValueError('Could not check the Remote Streaming service. Retry the Manager update.') from exc
         if active.returncode == 0:
-            raise ValueError('Remote Desktop Streaming is active. Stop streaming before updating the Manager.')
+            raise ValueError('Remote Streaming is active. Stop streaming before updating the Manager.')
     print('Bazzite Companion Manager update',flush=True)
     print('Current version:',plan['currentVersion'],'New version:',plan['version'])
     print('Mode:',plan['description'])

@@ -1,23 +1,87 @@
 """Ownership of optional RPM layers and SSH changes made by the Manager."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
+from pathlib import Path
+import platform
 import re
+import shutil
 import subprocess
+import tempfile
 
 from release_manager import _atomic_bytes
 
 COMMANDS = {
     'ssh': {'sshd':'openssh-server'},
     'clipboard': {'ydotool':'ydotool','ydotoold':'ydotool','wl-copy':'wl-clipboard',
-                  'wl-paste':'wl-clipboard','xclip':'xclip'},
+                  'wl-paste':'wl-clipboard','xclip':'xclip','xprop':'xprop'},
+    'remote-streaming': {'xprop':'xprop'},
     'remote-input': {'ydotool':'ydotool','ydotoold':'ydotool'},
     'audio': {'pactl':'pulseaudio-utils','playerctl':'playerctl'},
     'displays': {'kscreen-doctor':'libkscreen'},
     'steam': {'xprop':'xprop'},
     'system': {'bluetoothctl':'bluez','nmcli':'NetworkManager'},
 }
-PACKAGES = frozenset({'bluez','qrencode-libs','lego','tailscale'} |
+# Official Sunshine Fedora RPMs ship the KMS worker and its file capabilities.
+# Keep the release aligned with the managed desktop runtime.
+SUNSHINE_VERSION = '2026.914.233613'
+SUNSHINE_RPMS = {
+    ('43','x86_64'): 'e44612e6e85458a183dc47a535c93c367ecf7f260b05daeac54bf0f4f5637080',
+    ('43','aarch64'): 'c57db800dc688b52fa2237ca1ceee55b76f5caa057c27d44b6888d3cfd783889',
+    ('44','x86_64'): '2abb16033ecde677f5c45322b39b6d6ae4cf297ac3e36707aa90bd3911d0e00f',
+    ('44','aarch64'): '1b2782828cc998c160eb5545082783e278df2f94d72b603a92143ffc7295f50c',
+    ('45','x86_64'): 'a46b83e8c8e6c8fc2e0601464b43e9c3fd2f67907a23b537ea64ff58ba4fadf3',
+    ('45','aarch64'): 'b46d98b0f675833814e61372c26faf35f128e137a4f4763d1b083dfbca87a7e2',
+    ('46','x86_64'): '451c6c1ccee6edaa8734f12cd3fb9b0ffe2ce3d21cfe2681c9e9fd8c17c859c1',
+    ('46','aarch64'): '92e1b0cadfb2055fe5c8a52e3b9082147d20d951f21aac7efa50e89a9873b4ac',
+}
+
+
+def sunshine_rpm():
+    if not Path('/run/ostree-booted').exists() or not shutil.which('gamescope'):
+        return None
+    if not any(Path('/usr/share/wayland-sessions').glob('gamescope*.desktop')):
+        return None
+    try:
+        host = platform.freedesktop_os_release()
+    except OSError:
+        return None
+    version = host.get('VERSION_ID','').split('.')[0]
+    arch = platform.machine()
+    digest = SUNSHINE_RPMS.get((version,arch))
+    if host.get('ID') == 'bazzite' and digest:
+        return f'Sunshine-{SUNSHINE_VERSION}-1.fc{version}.{arch}',digest
+    return None
+
+
+@contextmanager
+def verified_sunshine():
+    from remote_streaming import download_verified
+
+    package = sunshine_rpm()
+    if not package:
+        raise ValueError('No matching Sunshine package for this Bazzite deployment.')
+    name,digest = package
+    with tempfile.TemporaryDirectory(prefix='bcm-sunshine-') as work:
+        rpm = Path(work)/(name+'.rpm')
+        url = f'https://github.com/SunshineStream/Sunshine/releases/download/v{SUNSHINE_VERSION}/{rpm.name}'
+        download_verified(url,rpm,digest,90_000_000)
+        # Recheck the root-owned copy immediately before the deployment.
+        staging = Path(subprocess.check_output(['sudo','mktemp','-d','/var/tmp/bcm-rpm.XXXXXXXXXX'],text=True).strip())
+        target = staging/rpm.name
+        try:
+            subprocess.run(['sudo','install','-m','0600','--',str(rpm),str(target)],check=True)
+            actual = subprocess.check_output(['sudo','sha256sum','--',str(target)],text=True).split()[0]
+            if actual != digest:
+                raise ValueError('Sunshine package verification failed.')
+            yield str(target)
+        finally:
+            subprocess.run(['sudo','rm','-f','--',str(target)],check=True)
+            subprocess.run(['sudo','rmdir','--',str(staging)],check=True)
+
+
+PACKAGES = frozenset({'Sunshine','bluez','qrencode-libs','lego','tailscale'} |
                      {package for group in COMMANDS.values() for package in group.values()})
 EXTERNAL_SERVICES = {'tailscaled.service':'tailscale'}
 SHARED_HOST_PACKAGES = frozenset({'bluez','NetworkManager','ydotool'})
@@ -32,6 +96,8 @@ def references(modules):
     consumers = {}
     for module in sorted(required_modules(modules)):
         packages = set(COMMANDS.get(module,{}).values())
+        if module == 'remote-streaming' and sunshine_rpm():
+            packages.add('Sunshine')
         if module == 'bcm-remote':
             packages.add('qrencode-libs')
         for package in sorted(packages):
@@ -85,7 +151,12 @@ def requested_layers():
         layers = default['requested-packages']
         if default.get('osname') != booted.get('osname') or not isinstance(layers,list):
             return None
-        return {package for package in layers if isinstance(package,str)} & PACKAGES
+        result = {package for package in layers if isinstance(package,str)} & (PACKAGES-{'Sunshine'})
+        local = default.get('requested-local-packages',[])
+        package = sunshine_rpm()
+        if package and any(isinstance(item,str) and item.split(':')[-1] == package[0] for item in local):
+            result.add('Sunshine')
+        return result
     except (OSError,ValueError,TypeError,KeyError,IndexError,StopIteration,subprocess.SubprocessError):
         return None
 
@@ -110,7 +181,15 @@ def stage(home, packages, runner, *, idempotent=False):
     pending = selected - (before or set()) - preexisting
     args = ['sudo','rpm-ostree','install']
     if pending:
-        runner([*args,*(['--idempotent'] if idempotent else []),*sorted(pending)])
+        if idempotent:
+            args.append('--idempotent')
+        if 'Sunshine' in pending:
+            if before is None or installed['Sunshine'] is not False:
+                raise ValueError('Cannot verify the current Sunshine deployment.')
+            with verified_sunshine() as rpm:
+                runner([*args,*sorted(pending-{'Sunshine'}),rpm])
+        else:
+            runner([*args,*sorted(pending)])
     after = requested_layers() if pending else before
     if before is not None and after is not None:
         owned = set(data.get('packages',[])) & PACKAGES

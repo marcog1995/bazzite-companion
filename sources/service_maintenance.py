@@ -83,8 +83,8 @@ def set_enabled(unit, enabled, home=None):
         if not unit_info(unit,home or Path.home())['canToggle']:
             raise ValueError('The installed BCM service identity could not be verified.')
         if unit == bcm_paths.REMOTE_UNIT and not enabled:
-            import remote_desktop
-            remote_desktop.stop_and_restore()
+            import remote_streaming
+            remote_streaming.stop_and_restore()
         prefix = ['sudo','systemctl'] if unit in SYSTEM_UNITS else ['systemctl','--user']
         action = 'enable' if enabled else 'disable'
         result = call([*prefix,action,'--now',unit])
@@ -129,10 +129,10 @@ def restart_managed(home=Path.home()):
                 continue
             from file_transfer import maintenance_gate
             from release_manager import installation_lock
-            import remote_desktop
+            import remote_streaming
             try:
                 with installation_lock(), maintenance_gate(exclusive=True):
-                    remote_desktop.stop_and_restore()
+                    remote_streaming.stop_and_restore()
                     result=call(prefix+['restart',unit])
                 if result is None or result.returncode:
                     errors.append(unit+': restart failed')

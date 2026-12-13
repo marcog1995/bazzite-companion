@@ -40,7 +40,7 @@ window.pushLocalChange = keys => {
 };
 function pairedDevices(){
  return [{id:'http-phone',name:'Paired phone',realm:'http',
-   scopes:['configuration',...(desktopAccess?['streaming']:[]),...(fileAccess?['file-transfer']:[])]},...pairedExtra];
+   scopes:['configuration',...(streamingAccess?['streaming']:[]),...(fileAccess?['file-transfer']:[])]},...pairedExtra];
 }
 const wakeRequests = [];
 let cleanupRequest;
@@ -59,13 +59,13 @@ const remoteStates = {
   https:{enabled:true,configured:true,state:'Active',address:'https://fixture.duckdns.org:8766/'},
   tailscale:{enabled:false,configured:false,state:'Not Configured'},
 };
-let desktopConfigured = false;
+let streamingConfigured = false;
 let managedSunshineRunning = true;
-let desktopFailure = false;
-let desktopAccess = false;
+let streamingFailure = false;
+let streamingAccess = false;
 let fileAccess = false;
 let invitePermission;
-let finishDesktopCheck;
+let finishStreamingCheck;
 const managerFetch = window.fetch.bind(window);
 window.fetch = async (path, opts = {}) => {
   const operation = JSON.parse(opts.body || '{}').operation;
@@ -184,17 +184,17 @@ window.fetch = async (path, opts = {}) => {
     if (delayInvitation) await new Promise(resolve => setTimeout(resolve,300));
     return Response.json({code:'a'.repeat(43), link:'https://fixture.example.test/#pair=fixture', qr:[[1]]});
   }
-  const streaming = {installed:true,managed:true,configured:desktopConfigured,
-    available:desktopConfigured,session:'wayland',sunshinePort:47989,
+  const streaming = {installed:true,managed:true,configured:streamingConfigured,
+    available:streamingConfigured,session:'wayland',sunshinePort:47989,
     canStop:managedSunshineRunning,bridgeActive:false,managedSunshineActive:managedSunshineRunning};
-  if (operation === 'desktop-stop') {
+  if (operation === 'streaming-stop') {
     managedSunshineRunning = false;
     return Response.json({bridgeActive:false,managedSunshineActive:false,canStop:false});
   }
-  if (operation === 'desktop-configure') {
-    await new Promise(resolve => {finishDesktopCheck = resolve;});
-    if (desktopFailure) return Response.json({error:'Sunshine screen capture was denied.'}, {status:400});
-    desktopConfigured = true;
+  if (operation === 'streaming-configure') {
+    await new Promise(resolve => {finishStreamingCheck = resolve;});
+    if (streamingFailure) return Response.json({error:'Sunshine screen capture was denied.'}, {status:400});
+    streamingConfigured = true;
     return Response.json({...streaming,configured:true,available:true});
   }
   if (path === '/api/file-transfer') {
@@ -211,7 +211,7 @@ window.fetch = async (path, opts = {}) => {
     return Response.json({});
   }
   if (operation === 'streaming-permission') {
-    desktopAccess = JSON.parse(opts.body).enabled;
+    streamingAccess = JSON.parse(opts.body).enabled;
     return Response.json({});
   }
   if (path.startsWith('/api/lan/remote/status')) return Response.json({installed:true,status:remoteStates,backend:'active'});
@@ -311,39 +311,39 @@ def exercise(html, origin, width):
     run("document.querySelector('#remoteTailnetDns').click();return true;")
     assert run("return requests.includes('/api/lan/remote/tailnet-dns')") == 'true'
 
-    run("document.querySelector('#remoteDesktopStop').click();return true;")
-    wait_for(lambda: run("return document.querySelector('#remoteDesktopStop').disabled") == 'true')
-    assert run("return requests.includes('desktop-stop')") == 'true'
+    run("document.querySelector('#remoteStreamingStop').click();return true;")
+    wait_for(lambda: run("return document.querySelector('#remoteStreamingStop').disabled") == 'true')
+    assert run("return requests.includes('streaming-stop')") == 'true'
     assert run("return document.querySelector('#operationResult').parentElement.tagName") == 'MAIN'
     assert run("return document.querySelector('#bcm-remote').classList.contains('visible')") == 'true'
 
     run("""
       await refreshRemote();
-      desktopFailure=true;
-      document.querySelector('#remoteDesktopConfig').open=true;
-      document.querySelector('#remoteDesktopSetup').click();
+      streamingFailure=true;
+      document.querySelector('#remoteStreamingConfig').open=true;
+      document.querySelector('#remoteStreamingSetup').click();
       return true;
     """)
-    assert run("return document.querySelector('#remoteDesktopSetup').textContent") == 'Configuring…'
-    assert run("return document.querySelector('#remoteDesktopSetup').disabled") == 'true'
-    assert run("return requests.filter(item=>item==='desktop-configure').length") == '1'
+    assert run("return document.querySelector('#remoteStreamingSetup').textContent") == 'Configuring…'
+    assert run("return document.querySelector('#remoteStreamingSetup').disabled") == 'true'
+    assert run("return requests.filter(item=>item==='streaming-configure').length") == '1'
     run("document.querySelector('#operationClose').click();return true;")
     assert run("return document.querySelector('#operationResult').hidden") == 'true'
-    run("finishDesktopCheck();return true;")
-    wait_for(lambda: run("return document.querySelector('#remoteDesktopStatus').textContent") == 'Sunshine screen capture was denied.')
-    assert run("return !document.querySelector('#remoteDesktopSetup').disabled") == 'true'
+    run("finishStreamingCheck();return true;")
+    wait_for(lambda: run("return document.querySelector('#remoteStreamingStatus').textContent") == 'Sunshine screen capture was denied.')
+    assert run("return !document.querySelector('#remoteStreamingSetup').disabled") == 'true'
     assert run("return document.querySelector('#operationResult').hidden") == 'true'
     assert run("return !document.querySelector('#remotePairDevice').open") == 'true'
-    run("desktopFailure=false;document.querySelector('#remoteDesktopSetup').click();finishDesktopCheck();return true;")
-    wait_for(lambda: 'enable Desktop access for your paired device' in run(
-        "return document.querySelector('#remoteDesktopStatus').textContent"))
+    run("streamingFailure=false;document.querySelector('#remoteStreamingSetup').click();finishStreamingCheck();return true;")
+    wait_for(lambda: 'enable Remote Streaming for your paired device' in run(
+        "return document.querySelector('#remoteStreamingStatus').textContent"))
     assert run("return document.querySelector('#remotePairDevice').open") == 'true'
     assert run("return document.querySelector('#remoteQr').hidden && !document.querySelector('#remoteCode').value && !document.querySelector('#remoteLink').value && document.querySelector('#remoteCopyLink').disabled") == 'true'
     assert run("return document.querySelector('#toast').textContent") == 'Sunshine pairing verified.'
     assert run("return document.querySelector('#remoteDevices label:last-of-type input').checked") == 'false'
     run("window.confirm=()=>true;document.querySelector('#remoteDevices label:last-of-type input').click();return true;")
-    wait_for(lambda: 'open Remote Desktop and select Start Streaming' in run(
-        "return document.querySelector('#remoteDesktopStatus').textContent"))
+    wait_for(lambda: 'open Remote Streaming and select Start Streaming' in run(
+        "return document.querySelector('#remoteStreamingStatus').textContent"))
     run("document.querySelector('#remoteConfigureHttps').click();return true;")
     assert run("return document.querySelector('#remoteAutomatic').open") == 'true'
     assert run("return document.querySelector('#remoteDnsName').value") == 'fixture'

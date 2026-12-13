@@ -23,7 +23,7 @@ class Rules(c.Structure):
     _fields_ = [(name,c.c_char_p) for name in ('rules','model','layout','variant','options')]
 
 
-def keymap(layout):
+def keymap(layout,variant=''):
     xkb = c.CDLL('libxkbcommon.so.0')
     libc = c.CDLL(None)
     xkb.xkb_context_new.argtypes = [c.c_uint]
@@ -36,7 +36,7 @@ def keymap(layout):
     xkb.xkb_context_unref.argtypes = [c.c_void_p]
     libc.free.argtypes = [c.c_void_p]
     context = xkb.xkb_context_new(0)
-    rules = Rules(layout=layout.encode())
+    rules = Rules(layout=layout.encode(),variant=variant.encode())
     mapping = xkb.xkb_keymap_new_from_names(context,c.byref(rules),0)
     assert mapping, layout
     data = xkb.xkb_keymap_get_as_string(mapping,1)
@@ -57,8 +57,8 @@ class GamescopeKeyboardTests(unittest.TestCase):
         self.assertEqual(us['-'],(12,))
         self.assertEqual(italian['-'],(53,))
         self.assertIn(100,italian['€'])
-        for text,chords in [('abc ABC 0123456789 ?!.,:;-_+=*/ @#%&()[]{}<>',us),
-                            ('abc ABC 0123456789 ?!.,:;-_+=*/ @#€%&()[]{}<> àèéìòù',italian)]:
+        common = 'abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789 ?!.,:;-_+=*/ @#%&()[]{}<> "\'\\'
+        for text,chords in [(common,us),(common+' € àèéìòù',italian)]:
             pressed = []
             for event in keyboard.text_events(text,chords):
                 key,direction = map(int,event.split(':'))
@@ -80,6 +80,7 @@ class GamescopeKeyboardTests(unittest.TestCase):
         text = '?!Ààèéìòù €'.encode()
         # The portable launcher loads toolkit scripts from their shared bin directory.
         with patch.dict(sys.modules,{'gamescope_keyboard':keyboard}), \
+                patch.object(keyboard,'insert_edits',return_value=False), \
                 patch.object(bridge,'mode',return_value='game'), \
                 patch.object(keyboard,'seat_keymap',return_value=keymap('it')), \
                 patch.object(bridge,'ydo') as keys:
@@ -98,6 +99,66 @@ class GamescopeKeyboardTests(unittest.TestCase):
             bridge.insert_live_edits([(0,text,None)])
             copy.assert_called_once_with(text)
             keys.assert_called_once_with('key','29:1','47:1','47:0','29:0')
+
+    def test_clipboard_text_and_live_text_use_the_same_game_layout(self):
+        phrase = '?!-_ @#€ àèéìòù'.encode()
+        with patch.dict(sys.modules,{'gamescope_keyboard':keyboard}), \
+                patch.object(keyboard,'insert_edits',return_value=False), \
+                patch.object(bridge,'mode',return_value='game'), \
+                patch.object(bridge,'game_chords',return_value=keyboard.layout_chords(keymap('it'))), \
+                patch.object(bridge,'ydo') as keys:
+            bridge.insert_text(phrase)
+            clipboard_call = keys.call_args
+            keys.reset_mock()
+            bridge.insert_live_edits([(0,phrase,None)])
+            self.assertEqual(keys.call_args,clipboard_call)
+            keys.reset_mock()
+            with self.assertRaises(keyboard.TextUnavailable):
+                bridge.insert_text(b'?'*640+'😀'.encode())
+            keys.assert_not_called()
+
+    def test_multiple_groups_and_variants(self):
+        combined = keymap('us,it')
+        for index,layout in enumerate(('us','it')):
+            active = keyboard.layout_chords(combined,index)
+            expected = keyboard.layout_chords(keymap(layout))
+            for char in '?-!':
+                self.assertEqual(active[char],expected[char])
+        for layout in ['us','gb','de','fr','it','es','ru','gr']:
+            with self.subTest(layout=layout):
+                chords = keyboard.layout_chords(keymap(layout))
+                self.assertIn(' ',chords)
+                self.assertIn('1',chords)
+                self.assertIn('?',chords)
+        self.assertNotEqual(keyboard.layout_chords(keymap('us','dvorak'))['q'],
+                            keyboard.layout_chords(keymap('us'))['q'])
+
+    def test_game_text_uses_compositor_and_never_replays_a_failed_commit(self):
+        edits = [(1,'àé€ 日本語'.encode(),'Delete')]
+        with patch.dict(sys.modules,{'gamescope_keyboard':keyboard}), \
+                patch.object(bridge,'mode',return_value='game'), \
+                patch.object(bridge,'session_environment',return_value={}), \
+                patch.object(keyboard,'compositor') as connection, \
+                patch.object(keyboard,'commit_text',return_value=True) as commit, \
+                patch.object(bridge,'ydo') as keys:
+            bridge.insert_live_edits(edits)
+            commit.assert_called_once_with(connection.return_value.__enter__.return_value,edits)
+            commit.side_effect = keyboard.TextUnavailable('closed')
+            with self.assertRaises(keyboard.TextUnavailable):
+                bridge.insert_live_edits(edits)
+            keys.assert_not_called()
+
+    def test_single_ascii_on_multiple_groups_requires_focused_mapping(self):
+        with patch.object(keyboard,'seat_keymap',return_value=keymap('us,it')), \
+                patch.object(keyboard,'compositor') as connect:
+            self.assertFalse(keyboard.insert_edits([(0,b'?',None)]))
+            connect.assert_not_called()
+
+    def test_long_paste_is_planned_before_the_first_edit(self):
+        with patch.object(keyboard,'compositor') as connect:
+            self.assertFalse(keyboard.insert_edits([(1,b'word\n'*80,None)]))
+            self.assertFalse(keyboard.insert_edits([(0,b'x'*32768,None)],max_commits=400))
+            connect.assert_not_called()
 
     def test_wayland_keymap_is_read_from_the_seat_descriptor(self):
         data = keymap('it')

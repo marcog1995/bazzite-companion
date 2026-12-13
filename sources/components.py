@@ -1,9 +1,14 @@
 """Shared component identifiers, script ownership and install dependencies."""
 from pathlib import Path
 
+def component_id(key):
+    # Older launchers also pass this identifier to the incoming installer.
+    return 'remote-streaming' if key == 'remote-desktop' else key
+
+
 COMPONENTS = (
     'ssh', 'clipboard', 'audio', 'displays', 'session', 'steam', 'power', 'system',
-    'bcm-remote', 'remote-desktop', 'remote-input', 'keyboard', 'display-manager', 'decky',
+    'bcm-remote', 'remote-streaming', 'remote-input', 'keyboard', 'display-manager', 'decky',
 )
 CONTROLLER_RUNTIME = 'controller-runtime'
 # Public install choices deliberately hide implementation modules. The installer
@@ -12,7 +17,7 @@ CONTROLLER_RUNTIME = 'controller-runtime'
 SYSTEM_FEATURES = ('clipboard', 'audio', 'displays', 'session', 'steam', 'power', 'system', 'display-manager')
 PACKAGE_CHOICES = {
     'system-features': SYSTEM_FEATURES,
-    'bcm-remote': ('bcm-remote', 'remote-desktop', 'remote-input'),
+    'bcm-remote': ('bcm-remote', 'remote-streaming', 'remote-input'),
     'decky': ('decky',),
     'input-controller': (CONTROLLER_RUNTIME,),
     'input-keyboard': ('keyboard',),
@@ -28,14 +33,14 @@ FEATURES = {
     'system-power': ('power',), 'system-session': ('session',), 'system-controls': ('system',),
     'steam-controls': ('steam',), 'display-manager': ('display-manager',),
     'file-transfer': ('bcm-remote',), 'remote-clipboard': ('bcm-remote', 'clipboard'),
-    'remote-input': ('bcm-remote', 'remote-input'), 'remote-desktop': ('bcm-remote', 'remote-desktop'),
+    'remote-input': ('bcm-remote', 'remote-input'), 'remote-streaming': ('bcm-remote', 'remote-streaming'),
     'controller-input': (CONTROLLER_RUNTIME,), 'keyboard-shortcuts': ('keyboard',), 'ssh-commands': ('ssh',),
 }
 FEATURE_FOR_COMPONENT = {
     'bcm-remote': 'bcm-remote', 'decky': 'decky', 'clipboard': 'clipboard', 'audio': 'system-audio',
     'displays': 'display-hdr', 'power': 'system-power', 'session': 'system-session',
     'system': 'system-controls', 'steam': 'steam-controls', 'display-manager': 'display-manager',
-    'remote-input': 'remote-input', 'remote-desktop': 'remote-desktop', 'keyboard': 'keyboard-shortcuts',
+    'remote-input': 'remote-input', 'remote-streaming': 'remote-streaming', 'keyboard': 'keyboard-shortcuts',
     'ssh': 'ssh-commands', CONTROLLER_RUNTIME: 'controller-input',
 }
 SCRIPTS = {
@@ -54,7 +59,7 @@ REQUIRES = {
     # scripts and shared ydotool dependency rather than adding a second path.
     'bcm-remote': {'clipboard'},
     'decky': {CONTROLLER_RUNTIME},
-    'remote-desktop': {'bcm-remote'},
+    'remote-streaming': {'bcm-remote'},
     'remote-input': {'bcm-remote'},
     'display-manager': {'system'},
 }

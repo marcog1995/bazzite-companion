@@ -1,5 +1,40 @@
 # Release notes
 
+## 1.1.0
+
+- Open the Virtual Pad layout editor directly from Remote Input or Controllers.
+- Find the same Virtual Pad instructions in both sections of the offline guide.
+
+## 1.0.15
+
+- Customize Virtual Pad positions, sizes and visibility for each orientation. Enable touch feedback on supported devices.
+- Use small stick movements for precision and full travel for speed. Streaming pad controls stay visible for ten seconds after release.
+- Connect automatically in Remote Input. Hold a mouse button while moving on the touchpad and type with the device keyboard without a visible text box.
+
+## 1.0.14
+
+- Customize Quick Access from available pages and keep shortcuts when access changes.
+- Use touch or standard browser gamepads with Remote Streaming and Remote Input.
+- Move the floating controls across the viewer and choose custom video dimensions, frame rate and bitrate.
+
+## 1.0.13
+
+- Request temporary Gamescope composition for experimental managed capture. Distinguish lost capture, dark frames and stalled playback.
+- Support browser installation prompts and maskable Android icons. Keep the offline app and paired PCs on the same origin.
+- Show Bluetooth HID services, distinguish post-resume activity from verified wake and keep controller tests open when an excluded device reconnects first.
+- Release the Remote Input connection on suspension and recheck streaming authorization during startup.
+
+## 1.0.12
+
+- Send literal text from both remote keyboards through the focused session. Preserve physical shortcuts and account for the active keyboard group in Game Mode.
+- Stage the native Sunshine package for managed Game Mode capture on compatible Bazzite deployments. Game Mode streaming remains experimental.
+
+## 1.0.11
+
+- Add an offline **BCM Remote Guide** with topics for app controls, permissions and synchronization.
+- Add literal **Symbols** and a physical **AltGr** modifier to the BCM System Keyboard. Use the active Gamescope keymap for Clipboard and keyboard text.
+- Use Adaptive Streaming with a compatible native Sunshine KMS service in Game Mode. Keep the physical layout in place and offer the existing video quality controls, including **60 fps**.
+
 ## 1.0.10
 
 - Launch the latest validated BCM Remote shell offline. Prevent stale server packages and older cached shells from rolling back an installed update.

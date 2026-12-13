@@ -80,8 +80,8 @@ def snapshot_paths(parts, directory, system_backups, extra_paths=(), *, installi
         # Pairings and invitations are owned by the live backend, not maintenance.
         user.extend([USER_UNITS/LAN_UNIT,
                      APP/'remote-app',CONF/'remote-tls/imported',CONF/'remote-settings.json'])
-    if 'remote-desktop' in parts:
-        user.extend([APP/'remote-desktop',CONF/'remote-desktop'])
+    if 'remote-streaming' in parts:
+        user.extend([bcm_paths.streaming_dir(APP),bcm_paths.streaming_dir(CONF)])
     if 'controller-runtime' in parts:
         user.extend([APP/'controllers', CONF/'controllers/steam.json',
                      CONF/'controllers/generic.json', CONF/'preferences.json'])
@@ -254,9 +254,9 @@ def install(steps, preferred):
     if packages and not shutil.which('rpm-ostree'):
         raise ValueError('rpm-ostree required for missing system packages')
     if 'bcm-remote' in parts:
-        import remote_desktop
-        if remote_desktop.active(remote_desktop.BRIDGE_UNIT):
-            raise ValueError('Stop Remote Desktop Streaming before repairing or updating BCM Remote.')
+        import remote_streaming
+        if any(remote_streaming.active(unit) for unit in (remote_streaming.BRIDGE_UNIT,bcm_paths.LEGACY_STREAM_UNIT)):
+            raise ValueError('Stop Remote Streaming before repairing or updating BCM Remote.')
 
     import host_dependencies
     with component_transaction(parts, changes_firewall=True, extra_paths=(host_dependencies.ledger_path(HOME),)) as attempted:
