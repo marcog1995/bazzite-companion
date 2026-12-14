@@ -32,12 +32,12 @@ a {color:var(--accent)}
 select:focus {outline:none}
 :root:not([data-pointer-input]) select:focus {outline:2px solid var(--fg);outline-offset:-3px}
 .layout {display:grid;grid-template-columns:clamp(194px,17vw,248px) minmax(0,1fr);min-height:100vh}
-nav {background:var(--nav);padding:16px 10px;border-right:1px solid var(--border);display:flex;flex-direction:column;gap:3px;position:sticky;top:0;height:100vh;overflow:auto}
-nav button {background:transparent;border:0;text-align:left;padding:.62rem .72rem;min-height:41px;border-radius:11px;color:var(--muted);font-weight:640}
-nav button:hover,nav button[aria-current=page] {background:var(--accent-soft);color:var(--accent)}
-nav .bottom {margin-top:auto}
+#mainNav {background:var(--nav);padding:16px 10px;border-right:1px solid var(--border);display:flex;flex-direction:column;gap:3px;position:sticky;top:0;height:100vh;overflow:auto}
+#mainNav button {background:transparent;border:0;text-align:left;padding:.62rem .72rem;min-height:41px;border-radius:11px;color:var(--muted);font-weight:640}
+#mainNav button:hover,#mainNav button[aria-current=page] {background:var(--accent-soft);color:var(--accent)}
+#mainNav .bottom {margin-top:auto}
 .nav-icon {width:20px;height:20px;flex:none;color:var(--accent)}
-nav button[data-tab] {display:flex;align-items:center;gap:9px}
+#mainNav button[data-tab] {display:flex;align-items:center;gap:9px}
 .content {container-type:inline-size;min-width:0;padding:clamp(15px,2.4vw,44px);width:100%;max-width:1800px;margin-inline:auto}
 h2,h3,h4 {line-height:1.26;overflow-wrap:anywhere}
 h2 {font-size:clamp(1.7rem,2.8vw,2.5rem);letter-spacing:-.05em;margin:0}
@@ -81,8 +81,8 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .select-inline {min-width:min(100%,11rem)}
 @media (max-width:760px) {
   .layout {display:block}
-  nav {position:static;height:auto;display:flex;flex-direction:row;flex-wrap:wrap;border:0;border-bottom:1px solid var(--border)}
-  nav .bottom {margin:0}
+  #mainNav {position:static;height:auto;display:flex;flex-direction:row;flex-wrap:wrap;border:0;border-bottom:1px solid var(--border)}
+  #mainNav .bottom {margin:0}
 }
 
 .service-list{list-style:none;padding:0;margin:0}
@@ -251,9 +251,9 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .transfer-row > span {min-width:0;overflow-wrap:anywhere}
 .transfer-row small {display:block}
 @container (min-width:720px) {
-  #install,#custom,#steam,#diagnostics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #install,#custom,#steam {grid-template-columns:repeat(2,minmax(0,1fr))}
   #install > .panel {align-self:stretch}
-  #custom > .panel:last-child,#diagnostics > .panel:last-child {grid-column:1/-1}
+  #custom > .panel:last-child {grid-column:1/-1}
   #remotePanel {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @container (min-width:1050px) {
@@ -261,8 +261,6 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
   #custom {grid-template-columns:repeat(3,minmax(0,1fr))}
   #custom > .panel:nth-last-child(2) {grid-column:span 2}
   #custom > .panel:last-child {grid-column:auto}
-  #diagnostics {grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,.8fr)}
-  #diagnostics > .panel:last-child {grid-column:auto}
 }
 @container (max-width:520px) {
   .wake-device,.controller-edit-grid,.controller-button-slots,.ref-row {grid-template-columns:minmax(0,1fr)}
@@ -271,7 +269,7 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
   .topline {align-items:start}
 }
 /* Form controls share the available column; long option text stays inside it. */
-nav {min-width:0}
+#mainNav {min-width:0}
 select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-width:100%}
 .toolbar label > select, .controls label > select {min-width:0}
 /* WebKit can count a native option's full text as ancestor overflow. */
@@ -325,9 +323,8 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .page-title .lead {margin:.35rem 0 0}
 .tab-panel {display:none;min-width:0;grid-template-columns:minmax(0,1fr);gap:var(--gap);align-items:start}
 .tab-panel.visible {display:grid}
-.tab-panel > :is(h2,.lead,.page-heading) {grid-column:1/-1}
+.tab-panel > :is(h2,.lead) {grid-column:1/-1}
 .view > .subtabs,.view > .tab-panel {grid-column:1/-1}
-.tab-panel .page-heading h2 {font-size:clamp(1.35rem,2.1vw,1.8rem)}
 .subtabs {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.35rem;padding:.3rem;border:1px solid var(--border);background:var(--panel);border-radius:12px;box-shadow:var(--shadow);min-width:0;max-width:100%}
 .subtabs [role=tab] {appearance:none;border:1px solid transparent;background:transparent;color:var(--muted);font-weight:650;padding:.5rem .8rem;min-height:2.35rem;border-radius:9px;max-width:100%;text-align:left;overflow-wrap:anywhere}
 .subtabs [role=tab]:hover {background:var(--accent-soft);color:var(--accent)}
@@ -380,8 +377,14 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .alert-row > .btn {flex:none}
 .alert-row.danger {border-left:3px solid var(--bad);padding-left:.55rem}
 .alert-row.warning {border-left:3px solid var(--warn);padding-left:.55rem}
-.diagnostic-categories {grid-column:1/-1;display:grid;gap:var(--gap);grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));align-items:start}
+.diagnostic-categories {grid-column:1/-1;display:grid;gap:.75rem;grid-template-columns:minmax(0,1fr);align-items:start;min-width:0}
+#diagnostics {grid-template-columns:minmax(0,1fr)}
+#diagnostics > * {grid-column:1/-1;min-width:0}
 .diagnostic-category {min-width:0}
+.diagnostic-category>summary {justify-content:space-between;flex-wrap:wrap}
+.diagnostic-category-title {flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
+.diagnostic-category>.details-body {padding-top:0}
+.diagnostic-category .check-row[data-status=passed] .check-title {font-weight:600}
 .check-list {list-style:none;padding:0;margin:0;display:grid;gap:0}
 .check-list .check-row {display:grid;grid-template-columns:auto minmax(0,1fr);gap:.55rem;align-items:start;padding:.55rem 0;border-bottom:1px solid var(--border);margin:0}
 .check-list .check-row:last-child {border-bottom:0}
@@ -413,14 +416,17 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .guide-body :not(pre) > code {display:inline-block;max-width:100%;overflow-x:auto;vertical-align:bottom;white-space:nowrap}
 .guide-body pre code {padding:0}
 .guide-body img {max-width:100%;height:auto}
-.guide-toc {border:1px solid var(--border);background:var(--panel2);border-radius:12px;padding:.75rem .9rem;margin:0 0 1.25rem;max-width:74ch}
-.guide-toc strong {display:block;font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:.35rem}
-.guide-toc ul {list-style:none;padding:0;margin:0;display:grid;gap:.12rem;max-width:none}
+.guide-toc {border:1px solid var(--border);background:var(--panel2);border-radius:12px;margin:0 0 1.25rem;max-width:min(100%,40rem);overflow:hidden}
+.guide-toc>summary {display:flex;align-items:center;gap:.5rem;padding:.55rem .8rem;font-size:.82rem;font-weight:750;letter-spacing:.03em;color:var(--muted);text-transform:uppercase;cursor:pointer;list-style:none}
+.guide-toc>summary::-webkit-details-marker {display:none}
+.guide-toc>summary::before {content:'▸';color:var(--accent);flex:none}
+.guide-toc[open]>summary::before {content:'▾'}
+.guide-toc>ul {list-style:none;padding:0 .8rem .7rem;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.12rem .75rem;max-height:13rem;overflow:auto;align-content:start}
 .guide-toc li {margin:0}
 .guide-toc a {display:block;padding:.22rem .35rem;border-radius:6px;text-decoration:none;font-size:.9rem;overflow-wrap:anywhere}
 .guide-toc a:hover {background:var(--accent-soft);color:var(--accent)}
-.guide-toc .toc-depth-3 {padding-left:1rem}
-.guide-toc .toc-depth-4,.guide-toc .toc-depth-5,.guide-toc .toc-depth-6 {padding-left:1.8rem;font-size:.85rem}
+.guide-toc .toc-depth-3 {padding-left:.85rem}
+.guide-toc .toc-depth-4,.guide-toc .toc-depth-5,.guide-toc .toc-depth-6 {padding-left:1.55rem;font-size:.85rem}
 .package-grid,.component-management,.settings-preferences {align-items:start}
 #install > .panel {align-self:start}
 #install > :is(.package-grid,.package-actions,#managerInstallCard,#resetPanel) {grid-column:1/-1}
@@ -535,22 +541,25 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .classification-note{margin:.15rem 0 .75rem}
 .device-list{display:grid;gap:.5rem}
 .device-row{display:grid;gap:.5rem;padding:.65rem .75rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2);min-width:0}
-.device-row-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(11rem,14rem);gap:.65rem 1rem;align-items:start;min-width:0}
+.device-row-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(12rem,15.5rem);gap:.65rem 1rem;align-items:start;min-width:0}
 .device-row-head{display:flex;flex-wrap:wrap;gap:.35rem .55rem;align-items:center;min-width:0}
 .device-row-head strong{overflow-wrap:anywhere}
 .device-row-meta{display:flex;flex-wrap:wrap;gap:.3rem .45rem;align-items:center;margin-top:.35rem;min-width:0}
 .device-row-meta .badge,.device-row-meta .chip{padding:.15rem .5rem;font-size:.76rem;white-space:normal}
 .device-identity-line{margin:.3rem 0 0;overflow-wrap:anywhere}
-.device-row-classify{display:grid;gap:.28rem;min-width:0}
-.device-row-classify select{width:100%}
-.device-details-grid{display:flex;flex-wrap:wrap;gap:.4rem;align-items:flex-start;min-width:0}
-.device-detail{flex:1 1 13rem;max-width:100%;min-width:0;border:1px solid var(--border);border-radius:9px;background:var(--panel);overflow:hidden}
+.device-row-classify{display:grid;gap:.28rem;min-width:0;align-self:start}
+.device-row-classify select{width:100%;min-width:0}
+.device-row-classify .classification-static{display:flex;align-items:center;min-height:2.5rem;padding:.45rem .6rem;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
+.device-detail{min-width:0;border:1px solid var(--border);border-radius:9px;background:var(--panel);overflow:hidden}
 .device-detail>summary{cursor:pointer;padding:.45rem .6rem;font-size:.84rem;font-weight:650;list-style:none}
 .device-detail>summary::-webkit-details-marker{display:none}
 .device-detail>summary::before{content:'▸';color:var(--accent);margin-right:.3rem}
 .device-detail[open]>summary::before{content:'▾'}
-.device-detail-body{padding:0 .65rem .65rem;display:grid;gap:.4rem;min-width:0}
-.device-detail-body .controls{margin:.2rem 0 0}
+.device-detail-body{padding:0 .7rem .7rem;display:grid;gap:.6rem;min-width:0}
+.device-detail-section{display:grid;gap:.35rem;min-width:0;padding-top:.55rem;border-top:1px solid var(--border)}
+.device-detail-section:first-child{border-top:0;padding-top:.1rem}
+.device-detail-section>h5{margin:0;font-size:.84rem;color:var(--muted);letter-spacing:.02em}
+.device-detail-body .controls{margin:.15rem 0 0}
 .device-detail-body p{margin:0}
 .device-info-list{display:grid;grid-template-columns:minmax(0,1fr);gap:.22rem;margin:0;font-size:.84rem}
 .device-info-list div{display:grid;grid-template-columns:minmax(7.5rem,.75fr) minmax(0,1.25fr);gap:.5rem;min-width:0}
@@ -682,7 +691,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <div class="summary-top"><h3>Installed components</h3><span class="badge primary" id="overviewComponentsBadge">Checking</span></div>
   <p class="summary-value" id="dashboardComponentCount">Checking…</p>
   <p class="summary-meta" id="dashboardComponents"></p>
-  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="install">Install &amp; updates</button></div>
+  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="install">Install &amp; Updates</button></div>
  </article>
  <article class="panel summary-card" data-module-panel="bcm-remote" data-summary="remote" hidden>
   <div class="summary-top"><h3>Remote connection</h3><span class="badge neutral" id="overviewRemoteBadge">Checking</span></div>
@@ -712,7 +721,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <div class="summary-top"><h3>Remote Streaming</h3><span class="badge neutral" id="dashboardStreamingBadge">Checking</span></div>
   <p class="summary-value" id="dashboardStreamingStatus">Checking…</p>
   <p class="summary-meta" id="dashboardStreamingSummary"></p>
-  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="bcm-remote">Manage streaming</button></div>
+  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="remote-streaming">Manage streaming</button></div>
  </article>
  <article class="panel summary-card" data-module-panel="fileTransfer" data-summary="transfers" hidden>
   <div class="summary-top"><h3>Recent file activity</h3><span class="badge neutral" id="dashboardTransfersBadge">Checking</span></div>
@@ -812,7 +821,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 
 <div class="tab-panel" id="remote-paired" role="tabpanel" data-section="remote-paired" aria-labelledby="tab-remote-paired">
 <div class="remote-paired-layout">
-<details class="remote-section remote-pair-panel" id="remotePairDevice"><summary>Pair Device</summary><div class="remote-section-content">
+<details class="remote-section remote-pair-panel" id="remotePairDevice" open><summary>Pair Device</summary><div class="remote-section-content">
 <label class="field">Connection<select id="remotePairConnection"></select></label>
 <p class="mini-note">All available permissions start selected for full remote control. Uncheck any features you do not want this device to use. The device gains access after it completes pairing.</p>
 <div class="permission-grid">
@@ -958,7 +967,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  <div id="displayLayoutDetails" class="mini-note"></div>
 </div>
 <div id="screenOutputs"></div>
-<details class="display-detail display-audio-details" id="screenAudioPanel">
+<details class="display-detail display-audio-details" id="screenAudioPanel" open>
  <summary><span>Profile Audio Output</span><span class="chip" id="screenAudioStatusChip">Automatic</span></summary>
  <div class="display-audio-body">
  <div class="grid2">
@@ -978,7 +987,6 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <header class="page-heading"><div class="page-title"><h2>Controllers</h2><p class="lead">Detect controllers, configure Wake on Controller and edit controller mappings.</p></div><div class="page-actions"></div></header>
 <div class="subtabs" role="tablist" aria-label="Controllers sections" data-subtab-bar="controllers"></div>
 <div class="tab-panel" id="controller-devices" role="tabpanel" data-section="controller-devices" aria-labelledby="tab-controller-devices">
-<header class="page-heading panel-heading"><div class="page-title"><h2>Devices</h2><p class="lead">Choose which detected devices are controllers and configure audio output for supported USB controllers.</p></div><div class="page-actions"></div></header>
 <section class="panel" id="controllerDetected">
  <div class="wake-tab-toolbar">
   <div>
@@ -998,10 +1006,9 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div class="panel" id="controllerBatteryPanel" hidden><div class="topline"><h3>Controller Batteries</h3></div><div id="controllerBatteries" class="controls" role="status" aria-live="polite"></div></div>
 </div>
 <div class="tab-panel" id="controller-wake" role="tabpanel" data-section="controller-wake" aria-labelledby="tab-controller-wake">
-<header class="page-heading panel-heading"><div class="page-title"><h2>Wake on Controller</h2><p class="lead">Enable wake for classified controllers and choose whether they switch to Game Mode.</p></div><div class="page-actions"></div></header>
 <section class="panel" id="controllerWake">
  <div class="wake-tab-toolbar">
-  <div class="topline"><h3>Wake on Controller</h3><span id="wakeCount" class="chip" role="status">Checking controllers…</span></div>
+  <div class="topline"><h3>Wake status</h3><span id="wakeCount" class="chip" role="status">Checking controllers…</span></div>
   <button class="btn tiny" type="button" id="wakeRefresh">Refresh Devices</button>
  </div>
  <div class="wake-global-setting">
@@ -1030,8 +1037,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </section>
 </div>
 <div class="tab-panel" id="controller-mappings" role="tabpanel" data-section="controller-mappings" aria-labelledby="tab-controller-mappings">
-<header class="page-heading panel-heading"><div class="page-title"><h2>Mappings</h2><p class="lead">Edit controller shortcuts and preview saved mappings for each controller.</p></div><div class="page-actions"></div></header>
-<p class="lead" id="controllerMappingHelp">Install Controllers under Install &amp; updates to configure shortcut mappings.</p>
+<p class="notice" id="controllerMappingHelp">Install Controllers under Install &amp; Updates to configure shortcut mappings.</p>
 <div id="controllerMappings" hidden>
 <div class="panel">
  <div class="controller-mapping-tools">
@@ -1062,11 +1068,9 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <header class="page-heading"><div class="page-title"><h2>Shortcuts</h2><p class="lead">Configure keyboard shortcuts and build printable reference sheets.</p></div><div class="page-actions"></div></header>
 <div class="subtabs" role="tablist" aria-label="Shortcuts sections" data-subtab-bar="shortcuts"></div>
 <div class="tab-panel" id="keyboard" role="tabpanel" data-section="keyboard" aria-labelledby="tab-keyboard">
-<header class="page-heading panel-heading"><div class="page-title"><h2>Keyboard</h2><p class="lead">Choose key combinations to run your registered actions from the desktop.</p></div><div class="page-actions"></div></header>
 <div class="panel"><div id="keyboardRows" class="shortcut-list"></div><div class="controls"><button class="btn" id="keyboardAdd" type="button">Add shortcut</button><button class="btn primary" id="keyboardSave" type="button">Save keyboard shortcuts</button><button class="btn" id="keyboardPdf" type="button">Download keyboard PDF</button><button class="btn" id="keyboardExport" type="button">Export keyboard</button><button class="btn" id="keyboardImport" type="button">Import keyboard</button><button class="btn warning" id="keyboardRestoreDefaults" type="button">Restore default keyboard shortcuts</button></div><div class="notice">For safety, each shortcut requires at least two modifiers (Ctrl, Alt or Shift). Conflicts with your personal KDE shortcuts are checked when their configuration file is accessible.</div><div id="keyboardConflict"></div></div>
 </div>
 <div class="tab-panel" id="reference" role="tabpanel" data-section="reference" aria-labelledby="tab-reference">
-<header class="page-heading panel-heading"><div class="page-title"><h2>Reference &amp; PDF</h2><p class="lead">Build one PDF from any saved sections and preview one section at a time.</p></div><div class="page-actions"></div></header>
 <div class="panel">
  <h3>PDF Export Sections</h3>
  <p class="mini-note">Choose any combination of available sections for a single PDF. These checkboxes do not change the preview below.</p>
@@ -1087,7 +1091,6 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <header class="page-heading"><div class="page-title"><h2>Actions</h2><p class="lead">Run PC actions, add custom scripts and manage aliases and SSH commands.</p></div><div class="page-actions"></div></header>
 <div class="subtabs" role="tablist" aria-label="Actions sections" data-subtab-bar="actions"></div>
 <div class="tab-panel" id="steam" role="tabpanel" data-section="steam" aria-labelledby="tab-steam">
-<header class="page-heading panel-heading"><div class="page-title"><h2>Run Actions</h2><p class="lead">Run a registered PC action.</p></div><div class="page-actions"></div></header>
 <div class="panel action-run-panel" id="actionRunPanel">
  <h3>Run an Action</h3>
  <div class="grid2"><div class="field"><label for="actionTestCategory">Category</label><select id="actionTestCategory"></select></div><div class="field"><label for="actionTestOperation">Action</label><select id="actionTestOperation"></select></div></div>
@@ -1120,7 +1123,6 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </details>
 </div>
 <div class="tab-panel" id="custom" role="tabpanel" data-section="custom" aria-labelledby="tab-custom">
-<header class="page-heading panel-heading"><div class="page-title"><h2>Custom Actions</h2><p class="lead">Add your own scripts and run them through shortcuts or Remote. Import scripts you trust.</p></div><div class="page-actions"></div></header>
 <div class="panel" id="customRegisteredPanel">
  <div class="topline"><h3>Registered Actions</h3><span id="customActionResultCount" class="badge neutral">0</span></div>
  <div id="customActionsList" class="mini-note">No custom actions.</div>
@@ -1148,7 +1150,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  </div>
  <div class="grid2">
   <div class="field"><label for="customActionName">Action name</label><input id="customActionName" placeholder="e.g. system-task" spellcheck="false"></div>
-  <div class="field"><label for="customActionCategory">Category</label><div class="category-picker" data-category-picker><input type="hidden" id="customActionCategory" value="custom"><button class="category-current" type="button" aria-haspopup="listbox" aria-expanded="false">Custom <span aria-hidden="true">▾</span></button><div class="category-options" role="listbox" aria-label="Action category" hidden><button type="button" role="option" data-category-value="custom" aria-selected="true">Custom</button><button type="button" role="option" data-category-value="audio" aria-selected="false">Audio</button><button type="button" role="option" data-category-value="clipboard" aria-selected="false">Clipboard</button><button type="button" role="option" data-category-value="displays" aria-selected="false">Displays</button><button type="button" role="option" data-category-value="power" aria-selected="false">Power</button><button type="button" role="option" data-category-value="session" aria-selected="false">Session</button><button type="button" role="option" data-category-value="steam" aria-selected="false">Steam</button><button type="button" role="option" data-category-value="system" aria-selected="false">System</button></div></div>
+  <div class="field"><label for="customActionCategory">Category</label><div class="category-picker" data-category-picker><input type="hidden" id="customActionCategory" value="custom"><button class="category-current" type="button" aria-haspopup="listbox" aria-expanded="false">Custom <span aria-hidden="true">▾</span></button><div class="category-options" role="listbox" aria-label="Action category" hidden><button type="button" role="option" data-category-value="custom" aria-selected="true">Custom</button><button type="button" role="option" data-category-value="audio" aria-selected="false">Audio</button><button type="button" role="option" data-category-value="clipboard" aria-selected="false">Clipboard</button><button type="button" role="option" data-category-value="displays" aria-selected="false">Displays</button><button type="button" role="option" data-category-value="power" aria-selected="false">Power</button><button type="button" role="option" data-category-value="session" aria-selected="false">Session</button><button type="button" role="option" data-category-value="steam" aria-selected="false">Steam</button><button type="button" role="option" data-category-value="system" aria-selected="false">System</button></div></div></div>
  </div>
  <label class="field" for="customActionArgs">Optional arguments<input id="customActionArgs" placeholder="e.g. --profile gaming" spellcheck="false"></label>
  <p class="mini-note">Separate arguments with spaces. Use quotes only to group text that contains spaces. Arguments are passed literally, never executed as shell commands.</p>
@@ -1157,7 +1159,6 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div>
 </div>
 <div class="tab-panel" id="aliases" role="tabpanel" data-section="aliases" aria-labelledby="tab-aliases">
-<header class="page-heading panel-heading"><div class="page-title"><h2>Aliases &amp; SSH</h2><p class="lead">Give an action a short name so it is easier to find and run from your shortcuts and remote devices.</p></div><div class="page-actions"></div></header>
 <div class="panel"><div class="topline"><h3>Available actions</h3><button class="btn" id="aliasRefresh" type="button">Refresh actions</button></div>
 <p class="mini-note">Use unique names with letters and numbers. Clear a name to disable its alias.</p>
 <label class="field search-field alias-search-bar" for="aliasSearch"><span class="field-label">Search actions</span><input id="aliasSearch" type="search" placeholder="Search by action name, category or alias" autocomplete="off"></label>
@@ -1220,7 +1221,6 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <header class="page-heading"><div class="page-title"><h2>System Management</h2><p class="lead">Install and maintain components, configure features and review diagnostics.</p></div><div class="page-actions"></div></header>
 <div class="subtabs" role="tablist" aria-label="System Management sections" data-subtab-bar="system"></div>
 <div class="tab-panel" id="install" role="tabpanel" data-section="install" aria-labelledby="tab-install">
-<header class="page-heading panel-heading"><div class="page-title"><h2>Install &amp; Updates</h2><p class="lead">Choose packages to install or repair, manage the KDE application and update the Manager.</p></div><div class="page-actions"></div></header>
 <div class="package-grid"><div class="panel" data-install-group="system"><div class="topline"><h3>System Features</h3><div class="controls"><button class="btn tiny" type="button" data-select-group="system">Select</button><button class="btn tiny ghost" type="button" data-clear-group="system">Clear</button></div></div><div class="component-grid">
 <label class="component-choice"><input type="checkbox" data-package="system-features"><span><strong>Complete System Features</strong><small>Clipboard, audio, displays and HDR, power, session, Steam and system controls.</small></span><em data-installed="system-features">Not installed</em></label>
 </div></div>
@@ -1290,12 +1290,11 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div>
 <div class="tab-panel" id="manager-settings" role="tabpanel" data-section="manager-settings" aria-labelledby="tab-manager-settings">
 
-<header class="page-heading panel-heading"><div class="page-title"><h2>Settings</h2><p class="lead">Pause installed features while keeping their settings, choose appearance and manage configuration backups.</p></div><div class="page-actions"></div></header>
- <div class="topline settings-heading"><h3>Installed Components</h3><button class="btn tiny ghost" data-goto="install">Install &amp; updates</button></div>
+ <div class="topline settings-heading"><h3>Installed Components</h3><button class="btn tiny ghost" data-goto="install">Install &amp; Updates</button></div>
  <div class="component-management">
   <section class="panel"><h3>System Features</h3><div id="systemFeatureSettings" class="feature-list"></div></section>
   <section class="panel"><h3>Additional Interfaces</h3><div id="interfaceSettings" class="feature-list"></div>
-    <details id="remoteFeatureSettingsPanel" hidden><summary>Remote features</summary><div id="remoteFeatureSettings" class="feature-list"></div></details>
+    <details id="remoteFeatureSettingsPanel" open hidden><summary>Remote features</summary><div id="remoteFeatureSettings" class="feature-list"></div></details>
   </section>
   <section class="panel"><h3>Input Methods</h3><div id="inputMethodSettings" class="feature-list"></div></section>
  </div>
@@ -1319,7 +1318,6 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  <template id="lanWakeFallback"></template>
 </div>
 <div class="tab-panel" id="diagnostics" role="tabpanel" data-section="diagnostics" aria-labelledby="tab-diagnostics">
-<header class="page-heading panel-heading"><div class="page-title"><h2>Diagnostics</h2><p class="lead">Review dependencies, services, connections and session checks grouped by category.</p></div><div class="page-actions"></div></header>
 <div class="panel" id="diagnosticToolbar">
  <div class="topline">
   <div><h3>System checks</h3><p class="mini-note" id="diagnosticSummaryText">Dependency and service checks follow the live Manager state. Select Run Checks to verify host commands.</p></div>
@@ -1341,7 +1339,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <header class="page-heading"><div class="page-title"><h2>Guides</h2><p class="lead">Read the built-in manual for setup, features, permissions and troubleshooting.</p></div><div class="page-actions"></div></header>
 <div class="guide-layout">
  <aside class="panel guide-index" aria-label="Guide index">
-  <label class="field search-field" for="guideSearch">Search guides<input id="guideSearch" type="search" placeholder="Find a topic or command"></label>
+  <label class="field search-field" for="guideSearch">Search guides<input id="guideSearch" type="search" placeholder="Search guides…"></label>
   <p class="mini-note guide-search-status" id="guideSearchStatus" role="status"></p>
   <ul id="guideTopics" class="guide-topics"></ul>
  </aside>
@@ -1395,6 +1393,32 @@ const $=id=>document.getElementById(id);
 let preferredController='steam',controllerPreferenceInitialized=false,controllersInstalled=false;const CONTROLLER_ORDER=['steam','dualsense','dualshock4','xbox'];
 let screens=null,screenBaseline=null,curScreen='',detectedDisplays=[],detectedAudio={available:false,outputs:[],current:null},audioOptionTargets=new Map();let controller=null,controllerKind='steam';let keyboard=null;let customRegistry={actions:{}},aliasRegistry=null,refDoc=null,refSelected=new Set();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Expandable sections keep their state by stable key across navigation and refreshes.
+const detailsState=new Map();
+function detailsKeyFor(el){
+ if(!el||el.tagName!=='DETAILS')return '';
+ if(el.dataset.detailsKey)return el.dataset.detailsKey;
+ if(el.id)return 'id:'+el.id;
+ if(el.dataset.aliasGroup)return 'alias-group:'+el.dataset.aliasGroup;
+ if(el.dataset.sshGroup)return 'ssh-group:'+el.dataset.sshGroup;
+ if(el.dataset.dependencyGroup)return 'dependency-group:'+el.dataset.dependencyGroup;
+ if(el.dataset.diagnosticCategory)return 'diagnostic-category:'+el.dataset.diagnosticCategory;
+ if(el.dataset.detailKey)return 'detail:'+el.dataset.detailKey;
+ return '';
+}
+function applyDetailsState(root=document){
+ if(!root)return;
+ const list=root.tagName==='DETAILS'?[root]:[...(root.querySelectorAll?root.querySelectorAll('details'):[])];
+ for(const el of list){
+  const key=detailsKeyFor(el);if(!key)continue;
+  el.dataset.detailsKey=key;
+  if(el.dataset.detailsTracked!=='1'){
+   el.dataset.detailsTracked='1';
+   el.addEventListener('toggle',()=>{detailsState.set(key,el.open);});
+  }
+  if(detailsState.has(key)){const open=detailsState.get(key);if(el.open!==open)el.open=open;}
+ }
+}
 function notify(message,bad=false){let t=$('toast');t.textContent=message;t.className='toast'+(bad?' bad':'');t.style.display='block';clearTimeout(notify.h);notify.h=setTimeout(()=>t.style.display='none',5000)}
 async function api(path,data,keepalive=false,signal){const opts={keepalive,signal,headers:{'X-Bazzite-Token':TOKEN}};if(data!==undefined){opts.method='POST';opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(data)}let res=await fetch(path,opts),r=await res.json();if(!res.ok)throw Error(r.error||'Request failed');return r}
 async function run(fn){try{await fn()}catch(e){notify(e.message,true)}}
@@ -1752,8 +1776,8 @@ function resetSection(which){
   customSuggestedName='';
   selectCustomMethod('import');
  }
- section.querySelectorAll('details').forEach(el=>{el.open=false;});
  if(which==='keyboard')stopShortcutRecording('');
+
  if(which==='reference'){
   $('referencePreview').innerHTML='<p class="mini-note">Loading saved mappings…</p>';
   if($('referencePreviewSelector'))$('referencePreviewSelector').replaceChildren();
@@ -1804,7 +1828,16 @@ function tab(which,guide,anchor){
   run(refreshLanWake);
  }
  if(tabId==='manager-settings'&&!installedModules['bcm-remote'])run(refreshLanWake);
- if(tabId==='steam')run(refreshSleepTimer);
+ if(tabId==='steam'){
+  run(refreshSleepTimer);
+  if(!actionTestGroups.length)run(loadActionsTest);
+ }
+ if(tabId==='custom'&&!Object.keys(customRegistry.actions||{}).length&&!document.querySelector('#customActionsList [data-custom-action]'))run(loadCustomActions);
+ if(tabId==='aliases'&&(!aliasRegistry||!document.querySelector('#aliasActionRows [data-alias-row]')))run(loadAliases);
+ if(tabId==='keyboard'&&!keyboard)run(loadKeyboard);
+ if(tabId==='reference'&&!refDoc)run(loadReference);
+ if(pageId==='screens'&&!screens)run(loadScreens);
+ if(tabId==='clipboard'&&installedModules.fileTransfer)run(refreshTransfers);
  if(tabId==='guides')run(()=>loadGuides(guide,anchor));
  if(tabId==='diagnostics')run(async()=>{try{await refreshConnectionStatus();}catch(_){}renderDiagnostics();});
  queueLive(['*']);
@@ -2117,6 +2150,7 @@ function renderDependencyInventory(report){
   dependencyGroup('missing','Missing (required)',missingRequired,missingRequired.length>0,'All required dependencies are installed.')+
   dependencyGroup('installed','Installed',installedRequired,false,'No required dependencies are installed yet.')+
   dependencyGroup('optional','Optional',optional,false,'No optional dependencies are listed.');
+ applyDetailsState(root);
 }
 function serviceDisplayModel({dependencies=[],managed=[]}={}){
  const runningUnits=new Set([...dependencies,...managed]
@@ -2646,6 +2680,7 @@ function renderPairedDevices(devices,streaming){
   if(openDevices.has(device.id))card.querySelector('details')?.setAttribute('open','');
   return card;
  }));
+ applyDetailsState(target);
  if(prior&&selected){
   [...target.querySelectorAll('article')].find(row=>row.dataset.id===prior)?.querySelector(
    '[data-permission="'+selected+'"]')?.focus({preventScroll:true});
@@ -2679,6 +2714,7 @@ function deviceCard(device,revoke,streaming){
  item.append(head);
  const details=document.createElement('details');
  details.className='device-permissions';
+ details.dataset.detailsKey='paired:'+device.id;
  const summary=document.createElement('summary');
  summary.textContent='Permissions';
  details.append(summary);
@@ -3779,12 +3815,13 @@ function captureAliasEdits(){if(!aliasRegistry)return;for(const input of documen
  else aliasRegistry.preferences.overrides[target]=name;
 }}
 function renderAliases(){
- const open=new Set([...document.querySelectorAll('[data-alias-group][open]')].map(group=>group.dataset.aliasGroup));
  const order=['audio','clipboard','displays','power','session','steam','system','custom'];
  const targets=[...aliasTargets()].sort((a,b)=>{const i=order.indexOf(a.category),j=order.indexOf(b.category);return (i<0?100:i)-(j<0?100:j)||a.label.localeCompare(b.label)});
  const prefs=aliasRegistry.preferences||{overrides:{},extra:{}};
  const groups=new Map();for(const t of targets){const group=t.category||'other';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t)}
- $('aliasActionRows').innerHTML=[...groups].map(([category,rows])=>`<details class="command-section" data-alias-group="${esc(category)}" ${open.has(category)?'open':''}><summary>${esc(category[0].toUpperCase()+category.slice(1))} <span class="mini-note" data-alias-count>(${rows.length})</span></summary><div class="command-body">${rows.map(t=>{
+ $('aliasActionRows').innerHTML=[...groups].map(([category,rows])=>{
+  const groupOpen=detailsState.has('alias-group:'+category)?detailsState.get('alias-group:'+category):true;
+  return `<details class="command-section" data-alias-group="${esc(category)}" data-details-key="alias-group:${esc(category)}" ${groupOpen?'open':''}><summary>${esc(category[0].toUpperCase()+category.slice(1))} <span class="mini-note" data-alias-count>(${rows.length})</span></summary><div class="command-body">${rows.map(t=>{
  const defaultName=t.defaultAlias||'';
  const value=t.target.startsWith('hdr:')?(Object.entries(prefs.extra).find(([n,v])=>v===t.target)?.[0]||''):(Object.prototype.hasOwnProperty.call(prefs.overrides,t.target)?prefs.overrides[t.target]:defaultName);
  const saved=t.aliases?.[0]||'';
@@ -3796,7 +3833,7 @@ function renderAliases(){
   command?`<button class="btn tiny" type="button" data-copy-ssh="${esc(command)}">Copy command</button>`:''
  ].filter(Boolean).join('');
  const commandBlock=saved?
-  `<span class="mini-note">Saved alias</span><code class="ssh-command">${esc(saved)}</code>${command?`<details class="alias-full-command"><summary>Full command</summary><code class="ssh-command">${esc(command)}</code></details>`:''}`:
+  `<span class="mini-note">Saved alias</span><code class="ssh-command">${esc(saved)}</code>${command?`<details class="alias-full-command" data-details-key="alias-full:${esc(t.target)}"><summary>Full command</summary><code class="ssh-command">${esc(command)}</code></details>`:''}`:
   (command?`<code class="ssh-command">${esc(command)}</code>`:'<span class="mini-note">No registered command is available for this action.</span>');
  return `<div class="alias-row ${saved?'has-alias':''}" data-alias-row data-alias-search="${esc(search)}">
   <div class="alias-main">
@@ -3806,7 +3843,8 @@ function renderAliases(){
   </div>
   <div class="alias-command">${commandBlock}</div>
  </div>`;
- }).join('')}</div></details>`).join('');
+ }).join('')}</div></details>`;}).join('');
+ applyDetailsState($('aliasActionRows'));
  const covered=new Set(targets.map(target=>target.command));
  const additionalGroups=(aliasRegistry.commands||[]).filter(group=>group.id!=='aliases')
   .map(group=>({...group,entries:group.entries.filter(entry=>!covered.has(entry.command)||entry.input)}))
@@ -3815,6 +3853,7 @@ function renderAliases(){
  $('sshCatalog').innerHTML=additionalGroups.map(group=>`<details class="command-section" data-ssh-group="${esc(group.id)}"><summary>${esc(group.title)} <span class="mini-note">(${group.entries.length})</span></summary><div class="command-body">${group.entries.map(entry=>`<div class="ssh-entry"><div><strong>${esc(entry.name)}</strong>
   <p class="mini-note">${esc(entry.description)}</p>${entry.input?`<p class="mini-note">${esc(entry.input)}</p>`:''}
   ${entry.risk?`<p class="mini-note">${esc(entry.risk)}</p>`:''}${sshCommandHTML(entry.command)}</div></div>`).join('')}</div></details>`).join('');
+ applyDetailsState($('sshCatalog'));
  filterAliasRows();
 }
 function filterAliasRows(){
@@ -3948,7 +3987,7 @@ function minHoldForAction(id){return aliasTargets().find(target=>'target:'+targe
 function renderController(openIndex=-1){
  $('controllerInstallStatus').textContent=controller.installed?'Configuration installed':'Editing package defaults';
  const opts=controllerActions(),buttons=controller.buttons||buttonsFor(controllerKind);
- $('controllerRows').innerHTML=controller.bindings.map((b,i)=>`<details class="controller-card" data-crow="${i}" ${i===openIndex?'open':''}><summary><span class="controller-summary"><strong>${esc(b.name||b.action)}</strong><small>${esc(displayButtons(b.buttons))} · <span data-shortcut-action>${esc(actionLabel(b.action))}</span>${b.enabled===false?' · Disabled':''}</small></span></summary><div class="controller-card-body"><div class="controller-edit-grid"><div class="field"><label>Shortcut name</label><input data-f="name" maxlength="70" value="${esc(b.name??b.action)}"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,opts)}${opts.map(id=>`<option value="${esc(id)}" ${id===b.action?'selected':''}>${esc(actionLabel(id))}</option>`).join('')}</select></div></div><div class="field"><label>Button combination</label><div class="controller-button-slots">${[0,1,2].map(slot=>`<label><small>Button ${slot+1}${slot===2?' (optional)':''}</small><select data-button-slot="${slot}">${controllerButtonOptions(buttons,b.buttons[slot]||'',slot===2)}</select></label>`).join('')}</div></div><div class="controller-edit-grid"><div class="field"><label>Hold time (ms)</label><input data-f="hold_ms" type="number" min="100" max="15000" value="${b.hold_ms}"></div><div class="field"><label>Cooldown (ms)</label><input data-f="cooldown_ms" type="number" min="0" max="60000" value="${b.cooldown_ms??0}"></div></div><div class="controls"><label><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" data-cdel="${i}">Delete shortcut</button></div></div></details>`).join('');
+ $('controllerRows').innerHTML=controller.bindings.map((b,i)=>`<details class="controller-card" data-crow="${i}" data-details-key="controller-row:${esc(controllerKind)}:${esc(b.sync_id||b.name||i)}" ${i===openIndex?'open':''}><summary><span class="controller-summary"><strong>${esc(b.name||b.action)}</strong><small>${esc(displayButtons(b.buttons))} · <span data-shortcut-action>${esc(actionLabel(b.action))}</span>${b.enabled===false?' · Disabled':''}</small></span></summary><div class="controller-card-body"><div class="controller-edit-grid"><div class="field"><label>Shortcut name</label><input data-f="name" maxlength="70" value="${esc(b.name??b.action)}"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,opts)}${opts.map(id=>`<option value="${esc(id)}" ${id===b.action?'selected':''}>${esc(actionLabel(id))}</option>`).join('')}</select></div></div><div class="field"><label>Button combination</label><div class="controller-button-slots">${[0,1,2].map(slot=>`<label><small>Button ${slot+1}${slot===2?' (optional)':''}</small><select data-button-slot="${slot}">${controllerButtonOptions(buttons,b.buttons[slot]||'',slot===2)}</select></label>`).join('')}</div></div><div class="controller-edit-grid"><div class="field"><label>Hold time (ms)</label><input data-f="hold_ms" type="number" min="100" max="15000" value="${b.hold_ms}"></div><div class="field"><label>Cooldown (ms)</label><input data-f="cooldown_ms" type="number" min="0" max="60000" value="${b.cooldown_ms??0}"></div></div><div class="controls"><label><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" data-cdel="${i}">Delete shortcut</button></div></div></details>`).join('');
  document.querySelectorAll('[data-crow]').forEach((row,i)=>wireShortcutName(row,controller.bindings[i]));
  document.querySelectorAll('[data-cdel]').forEach(el=>el.onclick=()=>{
    readController();const idx=Number(el.dataset.cdel);controller.bindings.splice(idx,1);changedSections.add('controller-mappings');
@@ -3967,6 +4006,7 @@ function renderController(openIndex=-1){
    updateControllerOverlap();
  });
  updateControllerOverlap();
+ applyDetailsState($('controllerRows'));
 }
 document.addEventListener('input',e=>{if(e.target.closest?.('#controllerRows'))updateControllerOverlap()});
 document.addEventListener('change',e=>{if(e.target.closest?.('#controllerRows'))updateControllerOverlap()});
@@ -4040,7 +4080,7 @@ function deviceRoleBadge(device){
  return '';
 }
 function classificationControl(device){
- if(!device.canClassify)return '';
+ if(!device.canClassify)return '<div class="device-row-classify"><span class="field-label">Classification</span><span class="mini-note classification-static">Automatic</span></div>';
  const selected=device.manualClassification?device.classification:'Automatic';
  return '<label class="device-row-classify"><span class="field-label">Classification</span><select aria-label="Classification for '+esc(device.name)+
   '" data-wake-classify="'+esc(device.id)+'">'+DETECTED_CLASSIFICATIONS.map(([value,label])=>
@@ -4049,8 +4089,6 @@ function classificationControl(device){
 }
 function renderDetectedDevices(payload){
  lastWakePayload=payload;
- const openDetails=new Set([...document.querySelectorAll('#detectedDevices details[open][data-detail-key]')].map(el=>el.dataset.detailKey));
- const othersOpen=Boolean($('detectedOtherDevices')?.open);
  const controllers=payload.devices.filter(device=>device.classification==='Controller');
  const others=payload.devices.filter(device=>device.classification!=='Controller');
  $('detectedCount').textContent=controllers.length+' of '+payload.devices.length+
@@ -4072,8 +4110,8 @@ function renderDetectedDevices(payload){
    const toggle=device.classification==='Controller'&&audio.supported&&audio.available?
     '<label><input type="checkbox" role="switch" aria-label="Enable Audio Output for '+esc(device.name)+
     '" data-controller-audio="'+esc(device.id)+'"'+(audio.enabled?' checked':'')+'> Enable Audio Output</label>':'';
-   audioHTML='<details class="device-detail" data-device-details="audio" data-detail-key="'+esc(device.id)+':audio"><summary>Audio configuration</summary><div class="device-detail-body">'+
-    notes.map(note=>'<p class="mini-note">'+esc(note)+'</p>').join('')+(toggle?'<div class="controls">'+toggle+'</div>':'')+'</div></details>';
+   audioHTML='<section class="device-detail-section" data-device-detail-section="audio" data-device-details="audio"><h5>Audio Configuration</h5>'+
+    notes.map(note=>'<p class="mini-note">'+esc(note)+'</p>').join('')+(toggle?'<div class="controls">'+toggle+'</div>':'')+'</section>';
   }
   const technical=infoList([
    ['Connection',device.connection||'Unknown'],
@@ -4104,6 +4142,8 @@ function renderDetectedDevices(payload){
   if(device.alias&&device.originalName&&device.alias!==device.originalName)identityParts.push('Detected as '+device.originalName);
   const identity=deviceIdentity(device);if(identity)identityParts.push(identity);
   if(Array.isArray(device.usbModel)&&device.usbModel.length)identityParts.push('USB '+device.usbModel.join(':'));
+  const detailKey='device:'+device.id;
+  const detailOpen=detailsState.get(detailKey)===true;
   return '<article class="wake-device device-row" data-device-id="'+esc(device.id)+'" data-classification="'+esc(device.classification)+'">'+
    '<div class="device-row-main"><div class="device-row-info"><div class="device-row-head"><strong>'+esc(device.name)+
    '</strong><span class="badge '+(device.classification==='Controller'?'primary':'neutral')+'" data-device-classification>Effective: '+esc(effective)+'</span></div>'+
@@ -4111,21 +4151,20 @@ function renderDetectedDevices(payload){
    '<span class="badge '+(connected?'success':'neutral')+'" data-device-state>'+esc(connected?'Connected':'Disconnected')+'</span>'+
    deviceRoleBadge(device)+deviceBatteryHTML(device,payload.devices)+'</div>'+
    '<p class="mini-note device-identity-line">'+esc(identityParts.join(' · '))+'</p></div>'+
-   (classificationControl(device)||'<span class="mini-note">Classification is automatic for this device.</span>')+'</div>'+
-   '<div class="device-details-grid">'+audioHTML+
-   '<details class="device-detail" data-device-details="technical" data-detail-key="'+esc(device.id)+':technical"><summary>Technical device info</summary><div class="device-detail-body">'+technical+'</div></details>'+
-   '<details class="device-detail" data-device-details="adapter" data-detail-key="'+esc(device.id)+':adapter"><summary>Adapter info</summary><div class="device-detail-body">'+infoList(adapterRows)+'</div></details>'+
-   '<details class="device-detail" data-device-details="classification" data-detail-key="'+esc(device.id)+':classification"><summary>Classification details</summary><div class="device-detail-body">'+classification+'</div></details>'+
-   '</div></article>';
+   classificationControl(device)+'</div>'+
+   '<details class="device-detail" data-device-details="device" data-detail-key="'+esc(device.id)+'" data-details-key="'+esc(detailKey)+'"'+(detailOpen?' open':'')+'><summary>Device details</summary><div class="device-detail-body">'+
+   audioHTML+
+   '<section class="device-detail-section" data-device-detail-section="technical" data-device-details="technical"><h5>Technical Device Info</h5>'+technical+'</section>'+
+   '<section class="device-detail-section" data-device-detail-section="adapter" data-device-details="adapter"><h5>Adapter Info</h5>'+infoList(adapterRows)+'</section>'+
+   '<section class="device-detail-section" data-device-detail-section="classification" data-device-details="classification"><h5>Classification Details</h5>'+classification+'</section>'+
+   '</div></details></article>';
  };
  $('detectedControllerRows').innerHTML=controllers.length?controllers.map(renderDevice).join(''):
   '<p class="mini-note">No devices are currently classified as controllers. Classify a detected device or connect a controller, then refresh.</p>';
  $('detectedOtherRows').innerHTML=others.map(renderDevice).join('');
  $('detectedOtherDevices').hidden=!others.length;
  $('detectedOtherCount').textContent=others.length?'('+others.length+')':'';
- if(others.length&&othersOpen)$('detectedOtherDevices').open=true;
- if(!others.length)$('detectedOtherDevices').open=false;
- document.querySelectorAll('#detectedDevices details[data-detail-key]').forEach(el=>{el.open=openDetails.has(el.dataset.detailKey);});
+ applyDetailsState($('detectedDevices'));
 }
 function renderWakeDevices(payload){
  lastWakePayload=payload;
@@ -4160,7 +4199,7 @@ function renderWakeDevices(payload){
   const restore=adapter.canRestore?'<button class="btn tiny" type="button" data-adapter-restore="'+esc(adapter.id)+
    '">Restore Previous Setting</button>':'';
   const setup=adapter.setupControllers?.length?'<button class="btn tiny primary" data-setup-scan="'+esc(adapter.id)+'">Set up Bluetooth wake</button>':'';
-  const interval=adapter.interval?'<details data-options="'+esc(adapter.id)+'"><summary>Scan interval · '+esc(adapter.interval)+' ms</summary>'+
+  const interval=adapter.interval?'<details data-options="'+esc(adapter.id)+'" data-details-key="wake-interval:'+esc(adapter.id)+'"><summary>Scan interval · '+esc(adapter.interval)+' ms</summary>'+
    '<p class="mini-note">How often this adapter listens for Bluetooth Low Energy controllers during sleep. Shorter intervals can improve wake reliability but may use more power.</p>'+
    '<div class="controls"><label>Interval (ms) <input required type="number" min="5" max="10240" step="5" data-interval="'+esc(adapter.id)+'" value="'+esc(adapter.interval)+'"></label>'+
    '<button class="btn tiny primary" data-apply-scan="'+esc(adapter.id)+'">Apply</button>'+
@@ -4214,7 +4253,7 @@ function renderWakeDevices(payload){
    '<div class="wake-row-status"><span class="chip neutral">'+esc(device.connection||'Unknown')+'</span><span class="badge '+(connected?'success':'neutral')+'" data-wake-connection>'+esc(connected?'Connected':'Disconnected')+'</span><span class="badge '+(device.enabled?'success':'neutral')+'" data-wake-state>'+esc(statusText)+'</span></div>'+
    '<div class="wake-row-toggle">'+toggle+'</div>'+
    '<div class="wake-row-gamemode">'+gameMode+'</div>'+
-   '<details class="wake-row-details" data-options="'+esc(device.id)+'"><summary>Details &amp; verification</summary><div class="wake-row-details-body">'+
+   '<details class="wake-row-details" data-options="'+esc(device.id)+'" data-details-key="wake-row:'+esc(device.id)+'"><summary>Details &amp; verification</summary><div class="wake-row-details-body">'+
    hubLabel+saved+observed+lastReconnect+test+'<p class="mini-note">'+esc(device.diagnostic)+'</p>'+
    (device.alias?'<p class="mini-note">Detected as '+esc(device.originalName)+'</p>':'')+names+
    '<div class="controls">'+verify+rename+retry+restore+remove+'</div>'+
@@ -4223,6 +4262,7 @@ function renderWakeDevices(payload){
  $('wakeControllerRows').innerHTML=controllers.length?controllers.map(renderDevice).join(''):
   '<p class="mini-note">No controllers detected. Pair a Bluetooth controller or connect a USB device, then refresh.</p>';
  $('controllerWake').querySelectorAll('details[data-options]').forEach(el=>el.open=options.has(el.dataset.options));
+ applyDetailsState($('controllerWake'));
  $('wakeAdapterRows').querySelectorAll('[data-interval]').forEach(el=>{
   if(drafts.has(el.dataset.interval)){el.value=drafts.get(el.dataset.interval);el.dataset.dirty='1';}
  });
@@ -4344,6 +4384,7 @@ async function loadController(live=false){
   const binding=controller.bindings[Number(row.dataset.crow)];
   row.open=open.has(binding.sync_id||binding.name);
  }
+ applyDetailsState($('controllerRows'));
  await loadControllerReference(which);
 }
 async function loadControllerReference(which){
@@ -4466,7 +4507,7 @@ function renderKeyboard(openRows){
  if(shortcutRecorder)stopShortcutRecording('');
  const open=openRows instanceof Set?openRows:new Set([...document.querySelectorAll('#keyboardRows [data-krow][open]')].map(row=>Number(row.dataset.krow)));
  const actionOptions=aliasOptions().map(x=>x.id);
- $('keyboardRows').innerHTML=keyboard.bindings.map((b,i)=>`<details class="shortcut-row controller-card" data-krow="${i}" ${open.has(i)?'open':''}><summary><span class="shortcut-summary"><strong data-shortcut-name>${esc(b.name??b.id??'Shortcut')}</strong><small class="action-label" data-shortcut-action>${esc(actionLabel(b.action))}</small></span><span class="key-combo" data-keycaps>${shortcutKeycapsHTML(b)}</span><span class="badge ${b.enabled!==false?'success':'neutral'}" data-enabled-state>${b.enabled!==false?'Enabled':'Disabled'}</span></summary><div class="controller-card-body"><div class="grid2"><div class="field"><label>Shortcut name</label><input class="keyboard-name" data-f="name" aria-label="Shortcut name" maxlength="70" value="${esc(b.name??b.id??'Shortcut')}" placeholder="Shortcut name"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,actionOptions)}${actionOptions.map(a=>`<option value="${esc(a)}" ${a===b.action?'selected':''}>${esc(actionLabel(a))}</option>`).join('')}</select></div></div><div class="shortcut-recorder"><button class="btn tiny" type="button" data-krecord="${i}" aria-pressed="false">Record Shortcut</button><span class="mini-note" data-krecord-status role="status">Press the button, then press a letter or F1–F12 with at least two modifiers. Escape cancels.</span></div><div class="grid2"><div class="field"><label>Key</label><select data-f="key">${keyOptions(b.key)}</select></div><div class="field"><span class="field-label">Modifiers</span><div class="check-row">${['CTRL','ALT','SHIFT'].map(m=>`<label><input data-mod="${m}" type="checkbox" ${b.modifiers.includes(m)?'checked':''}> ${m==='CTRL'?'Ctrl':m==='ALT'?'Alt':'Shift'}</label>`).join('')}</div></div><label class="check"><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label></div><div class="controls"><button class="btn tiny warning" type="button" data-kdel="${i}">Remove shortcut</button></div></div></details>`).join('');
+ $('keyboardRows').innerHTML=keyboard.bindings.map((b,i)=>`<details class="shortcut-row controller-card" data-krow="${i}" data-details-key="keyboard-row:${esc(b.id||i)}" ${open.has(i)?'open':''}><summary><span class="shortcut-summary"><strong data-shortcut-name>${esc(b.name??b.id??'Shortcut')}</strong><small class="action-label" data-shortcut-action>${esc(actionLabel(b.action))}</small></span><span class="key-combo" data-keycaps>${shortcutKeycapsHTML(b)}</span><span class="badge ${b.enabled!==false?'success':'neutral'}" data-enabled-state>${b.enabled!==false?'Enabled':'Disabled'}</span></summary><div class="controller-card-body"><div class="grid2"><div class="field"><label>Shortcut name</label><input class="keyboard-name" data-f="name" aria-label="Shortcut name" maxlength="70" value="${esc(b.name??b.id??'Shortcut')}" placeholder="Shortcut name"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,actionOptions)}${actionOptions.map(a=>`<option value="${esc(a)}" ${a===b.action?'selected':''}>${esc(actionLabel(a))}</option>`).join('')}</select></div></div><div class="shortcut-recorder"><button class="btn tiny" type="button" data-krecord="${i}" aria-pressed="false">Record Shortcut</button><span class="mini-note" data-krecord-status role="status">Press the button, then press a letter or F1–F12 with at least two modifiers. Escape cancels.</span></div><div class="grid2"><div class="field"><label>Key</label><select data-f="key">${keyOptions(b.key)}</select></div><div class="field"><span class="field-label">Modifiers</span><div class="check-row">${['CTRL','ALT','SHIFT'].map(m=>`<label><input data-mod="${m}" type="checkbox" ${b.modifiers.includes(m)?'checked':''}> ${m==='CTRL'?'Ctrl':m==='ALT'?'Alt':'Shift'}</label>`).join('')}</div></div><label class="check"><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label></div><div class="controls"><button class="btn tiny warning" type="button" data-kdel="${i}">Remove shortcut</button></div></div></details>`).join('');
  document.querySelectorAll('#keyboardRows [data-krow]').forEach((row,i)=>{
   wireShortcutName(row,keyboard.bindings[i]);
   row.querySelectorAll('input,select').forEach(field=>{field.addEventListener('input',()=>updateShortcutRowSummary(row));field.addEventListener('change',()=>updateShortcutRowSummary(row));});
@@ -4481,9 +4522,10 @@ function renderKeyboard(openRows){
   });
   row.querySelector('[data-krecord]')?.addEventListener('click',()=>startShortcutRecording(Number(row.dataset.krow)));
  });
+ applyDetailsState($('keyboardRows'));
 }
 function readKeyboard(){if(!keyboard)return;keyboard.bindings=[...document.querySelectorAll('#keyboardRows [data-krow]')].map((row,i)=>Object.assign(keyboard.bindings[i],rowShortcutValues(row)))}
-async function loadKeyboard(live=false){await loadAliasData();screens=(await api('/api/screens')).doc;customRegistry=await api('/api/actions');const r=await api('/api/hotkeys');if(live&&!editorIdle('keyboard')){deferredEditors.add('keyboard');return;}if(shortcutRecorder)stopShortcutRecording('');keyboard=r.hotkeys;renderKeyboard();renderConflicts(r.conflicts||[])}
+async function loadKeyboard(live=false){await loadAliasData();screens=(await api('/api/screens')).doc;customRegistry=await api('/api/actions');const r=await api('/api/hotkeys');if(live&&(shortcutRecorder||!editorIdle('keyboard'))){deferredEditors.add('keyboard');return;}if(shortcutRecorder)stopShortcutRecording('');keyboard=r.hotkeys;renderKeyboard();renderConflicts(r.conflicts||[])}
 function renderConflicts(xs){$('keyboardConflict').innerHTML=xs.length?`<div class="alertbox">Potential conflicts found in your KDE shortcut configuration:<ul>${xs.map(x=>`<li>${esc(x.combination)}: ${esc(x.line)}</li>`).join('')}</ul></div>`:'<p class="mini-note">No matching entries found in your local KDE shortcuts file. This does not rule out shortcuts from other software.</p>'}
 $('keyboardAdd').onclick=()=>run(async()=>{
  const defaultAction=aliasOptions()[0];
@@ -4842,6 +4884,7 @@ async function refreshTransfers(force=false){
    setBadge(transferBadge,pending.length?'Pending':recent.length?'Recent':'None',pending.length?'warning':recent.length?'primary':'neutral');
    transferSummary.textContent=recent.length?(recent.length===1?'1 recent transfer':recent.length+' recent transfers'):'No recent transfers';
    transferMeta.textContent=pending.length?`${pending.length} active or pending · ${transferBytes(result.stagedBytes||0)} staged`:'No active or pending files.';
+   if($('dashboardTransfers'))$('dashboardTransfers').hidden=!recent.length;
   }
   renderDashboardAlerts();
   $('transferFolder').textContent=result.folder;
@@ -5106,10 +5149,11 @@ const DIAGNOSTIC_STATUS={
  failed:{label:'Failed',kind:'danger',priority:0},
  warning:{label:'Warning',kind:'warning',priority:1},
  unavailable:{label:'Unavailable',kind:'neutral',priority:2},
- unsupported:{label:'Unsupported',kind:'neutral',priority:3},
- 'not-checked':{label:'Not checked',kind:'neutral',priority:4},
- 'not-needed':{label:'Not needed',kind:'neutral',priority:5},
- passed:{label:'Passed',kind:'success',priority:6},
+ disabled:{label:'Disabled',kind:'neutral',priority:3},
+ unsupported:{label:'Unsupported',kind:'neutral',priority:4},
+ 'not-checked':{label:'Not checked',kind:'neutral',priority:5},
+ 'not-needed':{label:'Not needed',kind:'neutral',priority:6},
+ passed:{label:'Passed',kind:'success',priority:7},
 };
 const DIAGNOSTIC_CATEGORIES=[
  {id:'dependencies',title:'Dependencies'},
@@ -5132,7 +5176,7 @@ function diagFeature(state,feature,label,description){
   if(info.health==='missing-dependencies')return {id:'feature:'+feature,label,status:'failed',detail:'Missing host tools: '+(info.missing||[]).join(', ')+'.'};
   if(!info.installed)return {id:'feature:'+feature,label,status:'unavailable',detail:'Not installed. '+description};
   const desired=Boolean(info.desired??info.enabled);
-  if(!desired||info.enabled===false)return {id:'feature:'+feature,label,status:'warning',detail:'Installed but disabled in Settings. '+description};
+  if(!desired||info.enabled===false)return {id:'feature:'+feature,label,status:'disabled',detail:'Installed but disabled in Settings. '+description};
   const runtime=feature==='bcm-remote'?state.interfaces?.['bcm-remote']:'';
   if(runtime==='Error'||runtime==='Unavailable')return {id:'feature:'+feature,label,status:'failed',detail:'Enabled but runtime state is '+runtime+'.'};
   if(runtime==='Stopped'||runtime==='Disabled')return {id:'feature:'+feature,label,status:'warning',detail:'Enabled but runtime state is '+runtime+'.'};
@@ -5262,22 +5306,50 @@ function diagnosticRow(item){
  body.append(title,detail);row.append(badge,body);
  return row;
 }
+function diagnosticCategorySummary(sorted){
+ const count=status=>sorted.filter(item=>item.status===status).length;
+ const failed=count('failed'),warnings=count('warning'),disabled=count('disabled'),
+  unavailable=count('unavailable'),unsupported=count('unsupported'),notChecked=count('not-checked'),
+  notNeeded=count('not-needed'),passed=count('passed');
+ if(failed||warnings){
+  const parts=[];
+  if(failed)parts.push(failed+' failed');
+  if(warnings)parts.push(warnings+(warnings===1?' warning':' warnings'));
+  return {text:parts.join(' · '),kind:failed?'danger':'warning'};
+ }
+ if(notChecked)return {text:'Not checked · '+notChecked,kind:'neutral'};
+ if(disabled||unavailable||unsupported){
+  const parts=[];
+  if(disabled)parts.push(disabled+' disabled');
+  if(unavailable)parts.push(unavailable+' unavailable');
+  if(unsupported)parts.push(unsupported+' unsupported');
+  return {text:parts.join(' · '),kind:'neutral'};
+ }
+ if(notNeeded&&!passed)return {text:'Not needed · '+notNeeded,kind:'neutral'};
+ if(passed)return {text:'Passed · '+passed+(notNeeded?' · '+notNeeded+' not needed':''),kind:'success'};
+ return {text:'Not checked',kind:'neutral'};
+}
 function renderDiagnostics(state=lastState,live=lastDashboardRemote){
  const root=$('diagnosticCategories');if(!root)return;
  const categories=diagnosticCategoryData(state,live);
  const all=categories.flatMap(category=>category.items.map(item=>({...item,categoryTitle:category.title})));
- const counts={failed:0,warning:0,passed:0,unavailable:0,unsupported:0,'not-checked':0};
- for(const item of all){const key=Object.hasOwn(counts,item.status)?item.status:item.status==='not-needed'?'not-checked':'unavailable';counts[key]++;}
+ const counts={failed:0,warning:0,passed:0,disabled:0,unavailable:0,unsupported:0,'not-checked':0,'not-needed':0};
+ for(const item of all){const key=Object.hasOwn(counts,item.status)?item.status:'unavailable';counts[key]++;}
  const totalBadges=[];
- for(const [key,count] of [['failed','Failed'],['warning','Warnings'],['passed','Passed'],['not-checked','Not checked'],['unavailable','Unavailable'],['unsupported','Unsupported']]){
+ const badgeLabels={failed:'Failed',warning:'Warnings',passed:'Passed',disabled:'Disabled',
+  unavailable:'Unavailable',unsupported:'Unsupported','not-checked':'Not checked','not-needed':'Not needed'};
+ for(const key of ['failed','warning','passed','disabled','unavailable','unsupported','not-checked','not-needed']){
   const meta=DIAGNOSTIC_STATUS[key];
-  const badge=document.createElement('span');badge.className='badge '+(count?meta.kind:'neutral');badge.textContent=labelFor(key)+' · '+count;totalBadges.push(badge);
+  const badge=document.createElement('span');
+  badge.className='badge '+(counts[key]?meta.kind:'neutral');
+  badge.dataset.diagnosticCount=key;
+  badge.textContent=badgeLabels[key]+' · '+counts[key];
+  totalBadges.push(badge);
  }
- function labelFor(key){return {failed:'Failed',warning:'Warnings',passed:'Passed','not-checked':'Not checked',unavailable:'Unavailable',unsupported:'Unsupported'}[key]||key;}
  $('diagnosticCounts').replaceChildren(...totalBadges);
- $('diagnosticSummaryText').textContent=diagnosticHostChecks?
-  `${counts.failed} failed · ${counts.warning} warnings · ${counts.passed} passed · ${counts['not-checked']} not checked.`
-  :'Dependency and service checks follow the live Manager state. Select Run Checks to verify host commands.';
+ $('diagnosticSummaryText').textContent=
+  `${counts.failed} failed · ${counts.warning} ${counts.warning===1?'warning':'warnings'} · ${counts.passed} passed · ${counts['not-checked']} not checked.`+
+  (diagnosticHostChecks?' Includes live service and dependency checks.':' Host checks have not been run; select Run Checks to verify host commands.');
  const alerts=$('diagnosticAlerts');
  const alertItems=all.filter(item=>item.status==='failed'||item.status==='warning');
  alerts.replaceChildren();
@@ -5294,29 +5366,30 @@ function renderDiagnostics(state=lastState,live=lastDashboardRemote){
  }else alerts.hidden=true;
  root.replaceChildren();
  for(const category of categories){
-  const section=document.createElement('section');section.className='panel diagnostic-category';section.dataset.diagnosticCategory=category.id;
   const sorted=[...category.items].sort((a,b)=>(DIAGNOSTIC_STATUS[a.status]?.priority??9)-(DIAGNOSTIC_STATUS[b.status]?.priority??9));
-  const active=sorted.filter(item=>item.status!=='passed');
-  const passed=sorted.filter(item=>item.status==='passed');
-  const head=document.createElement('div');head.className='topline';
-  const title=document.createElement('h3');title.textContent=category.title;
-  const issueCount=active.filter(item=>item.status==='failed'||item.status==='warning').length;
-  const badge=document.createElement('span');badge.className='badge '+(issueCount?'warning':'success');badge.textContent=issueCount?issueCount+(issueCount===1?' issue':' issues'):'No issues';
-  head.append(title,badge);section.append(head);
+  const issueCount=sorted.filter(item=>item.status==='failed'||item.status==='warning').length;
+  const summary=diagnosticCategorySummary(sorted);
+  const section=document.createElement('details');
+  section.className='details-card diagnostic-category';
+  section.dataset.diagnosticCategory=category.id;
+  section.dataset.detailsKey='diagnostic:'+category.id;
+  if(issueCount>0)section.open=true;
+  const summaryEl=document.createElement('summary');
+  const title=document.createElement('span');title.className='diagnostic-category-title';title.textContent=category.title;
+  const badge=document.createElement('span');badge.className='badge '+summary.kind;badge.textContent=summary.text;
+  const total=document.createElement('span');total.className='mini-note';total.textContent=sorted.length+(sorted.length===1?' check':' checks');
+  summaryEl.append(title,badge,total);
+  section.append(summaryEl);
+  const body=document.createElement('div');body.className='details-body';
   const list=document.createElement('ul');list.className='check-list';
-  const visibleItems=active.length?active:passed;
-  for(const item of visibleItems)list.append(diagnosticRow(item));
-  if(!visibleItems.length)list.append(diagnosticRow({status:'not-checked',label:'No checks',detail:'No checks are available for this category.'}));
-  section.append(list);
-  if(active.length&&passed.length){
-   const details=document.createElement('details');details.className='details-card compact-details check-passed';
-   const summary=document.createElement('summary');summary.textContent='Passed checks ('+passed.length+')';
-   const passedList=document.createElement('ul');passedList.className='check-list';
-   for(const item of passed)passedList.append(diagnosticRow(item));
-   details.append(summary,passedList);section.append(details);
+  if(sorted.length){
+   for(const item of sorted)list.append(diagnosticRow(item));
+  }else{
+   list.append(diagnosticRow({status:'not-checked',label:'No checks',detail:'No checks are available for this category.'}));
   }
-  root.append(section);
+  body.append(list);section.append(body);root.append(section);
  }
+ applyDetailsState(root);
 }
 $('runDiagnostic').onclick=()=>run(async()=>{
  const r=await api('/api/diagnose',{});
@@ -5465,8 +5538,8 @@ function enhanceGuideArticle(id,article){
  const guide=manuals[id];if(!guide)return;
  const headings=Array.isArray(guide.headings)?guide.headings:[];
  if(headings.length<3)return;
- const toc=document.createElement('nav');toc.className='guide-toc';toc.id='guideToc';toc.setAttribute('aria-label','In this guide');
- const label=document.createElement('strong');label.textContent='In this guide';toc.append(label);
+ const toc=document.createElement('details');toc.className='guide-toc';toc.id='guideToc';toc.dataset.detailsKey='guide-toc';
+ const label=document.createElement('summary');label.textContent='In this guide';toc.append(label);
  const list=document.createElement('ul');
  for(const heading of headings){
   const target=document.getElementById('guide-'+heading.anchor);
@@ -5477,6 +5550,7 @@ function enhanceGuideArticle(id,article){
   item.append(link);list.append(item);
  }
  if(!list.children.length)return;
+ label.textContent='In this guide · '+list.children.length+' sections';
  toc.append(list);
  const title=article.querySelector('h2');
  if(title)title.after(toc);else article.prepend(toc);
@@ -5489,6 +5563,7 @@ function showGuide(id,anchor='',reveal=false){
   article.dataset.guide=id;
   article.innerHTML=manuals[id].html;
   enhanceGuideArticle(id,article);
+  applyDetailsState(article);
  }
  renderGuideIndex();
  if(reveal){
@@ -5704,6 +5779,7 @@ setInterval(()=>{
  if(currentTab!=='steam'||document.hidden||!sleepTimerAvailable)return;
  run(refreshSleepTimer);
 },30000);
+applyDetailsState(document);
 renderNavigationShell();
 applyNavigationState('overview','overview');
 updateContextGuide('overview','overview');

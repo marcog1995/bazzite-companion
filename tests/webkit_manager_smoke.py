@@ -18,6 +18,9 @@ from webkit_smoke import wait_for, GLib, Gtk, WebKit
 
 FIXTURE = """
 <script>
+window.__pageErrors = [];
+window.addEventListener('error', event => { window.__pageErrors.push(String(event.message || event.error || 'error')); });
+window.addEventListener('unhandledrejection', event => { window.__pageErrors.push(String(event.reason?.message || event.reason || 'rejection')); });
 const requests = [];
 let fixtureCursor = 1, fixtureKeys = ['*'], fixtureResolve;
 let pairedExtra = [];
@@ -594,6 +597,7 @@ def browser_script(view):
 def verify_visual_layout(run, view, window):
     """Visit every page and internal tab across themes, sizes and zoom."""
     run(r"""
+        window.__pageErrors.length=0;
         window.confirm=()=>true;
         fixtureModules={'bcm-remote':true,audio:true,displays:true,clipboard:true,keyboard:true,ssh:true,power:true,session:true,steam:true,system:true};
         fixtureControllers=true;fixtureTransfer=true;
@@ -794,6 +798,7 @@ def verify_visual_layout(run, view, window):
       ];
       window.__runVisualAudit=function(){
         const failures=[];
+        const savedDetails=new Map(detailsState);
         const savedWaiting=window.__auditFixture.waiting,savedActivity=window.__auditFixture.activity;
         for(const state of window.__visualStates){
           try{
@@ -871,6 +876,8 @@ def verify_visual_layout(run, view, window):
           renderTransfers('transferPending',savedWaiting,{recipient:'Fixture phone'},true);
           renderTransfers('transferActivity',savedActivity,{recipient:'Fixture phone'});
         }catch(_){}
+        const entries=[...savedDetails];
+        setTimeout(()=>{detailsState.clear();for(const [key,value] of entries)detailsState.set(key,value);},0);
         return failures.join(' @@ ');
       };
       return true;
@@ -946,7 +953,10 @@ def verify_visual_layout(run, view, window):
             wait_for(lambda: int(run("return innerWidth")) == width)
             run("await new Promise(resolve=>requestAnimationFrame(resolve));return true;")
             issues = run("return window.__runVisualAudit();")
+            run("await new Promise(resolve=>setTimeout(resolve,0));return true;")
             assert not issues, f'{theme} {width}x{height} zoom {zoom}: {issues}'
+    page_errors = run("return window.__pageErrors.join(' | ')")
+    assert not page_errors, page_errors
     view.set_zoom_level(1)
     window.set_default_size(1180,760)
     wait_for(lambda: int(run("return innerWidth")) == 1180)
@@ -994,8 +1004,15 @@ def exercise(html, origin, width):
         !!document.querySelector('#dashboardSystemDependencies') &&
         !!document.querySelector('#dashboardSystemDependencies #dependencyInventory') &&
         !!document.querySelector('#dashboardManagerServices #managedServices');''') == 'true'
+    assert run('''const expanded=['screenAudioPanel','remotePairDevice','remoteFeatureSettingsPanel'];
+      const collapsed=['remoteAutomatic','remoteAdvanced','remoteStreamingDiagnosticsDetails','remoteStreamingCodecs',
+        'remoteStreamingQuality','remoteStreamingEncoderTuning','wakeAdvanced','controllerTestDetails',
+        'actionCommandDetails','fileStoragePanel','package-removal','resetPanel','diagnosticRawDetails',
+        'detectedOtherDevices'];
+      return expanded.every(id=>document.getElementById(id).open) &&
+        collapsed.every(id=>{const el=id==='package-removal'?document.querySelector('.package-removal'):document.getElementById(id);return el&&el.tagName==='DETAILS'&&!el.open;});''') == 'true'
     assert run("return document.querySelector('[data-tab=steam]').textContent.trim()") == 'Run Actions'
-    assert run("return document.querySelector('#steam h2').textContent") == 'Run Actions'
+    assert run("return document.querySelector('#actions > .page-heading h2').textContent === 'Actions' && !document.querySelector('#steam h2') && !document.querySelector('#steam .page-heading')") == 'true'
     assert run("return !!document.querySelector('#steam #sleepTimerPanel') && !!document.querySelector('#steam #actionTestCommand')") == 'true'
     run("document.querySelector('[data-tab=steam]').click();return true;")
     assert run("return currentTab === 'steam' && document.querySelector('#steam').classList.contains('visible')") == 'true'
@@ -1034,6 +1051,23 @@ def exercise(html, origin, width):
       guides:['guides','guides']};
       return Object.entries(routes).every(([token,[page,tab]])=>{const route=routeForToken(token);
         return route && route.page===page && route.tab===tab;});''') == 'true'
+    assert run('''const consolidated=['bcm-remote','controllers','actions','shortcuts','system'];
+      const pages=[...document.querySelectorAll('.view')];
+      return pages.length===9 && pages.every(page=>{
+        const headings=page.querySelectorAll(':scope > .page-heading');
+        const heading=headings[0];
+        const h2=heading?.querySelector('h2');
+        const lead=heading?.querySelector('.lead');
+        const guide=heading?.querySelector('[data-context-guide]');
+        const tabs=page.querySelector(':scope > .subtabs');
+        if(headings.length!==1||!h2||!lead||!guide)return false;
+        if(page.querySelectorAll('.tab-panel h2,.tab-panel .page-heading').length)return false;
+        if(consolidated.includes(page.id)){
+          if(!tabs||!tabs.querySelector('[role=tab]'))return false;
+          if(!(heading.compareDocumentPosition(tabs)&Node.DOCUMENT_POSITION_FOLLOWING))return false;
+        }else if(tabs)return false;
+        return true;
+      }) && consolidated.every(id=>document.querySelector('#'+id+' > .page-heading h2').textContent.trim().length>0);''') == 'true'
     assert run('''document.querySelector('[data-tab=custom]').click();
       const draft=document.querySelector('#customActionName');
       draft.value='phase-one-draft';
@@ -1147,7 +1181,7 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return document.querySelector('#remoteStreamingStatus').textContent") == 'Sunshine screen capture was denied.')
     assert run("return !document.querySelector('#remoteStreamingSetup').disabled") == 'true'
     assert run("return document.querySelector('#operationResult').hidden") == 'true'
-    assert run("return !document.querySelector('#remotePairDevice').open") == 'true'
+    assert run("return document.querySelector('#remotePairDevice').open && document.querySelector('#remoteQr').hidden") == 'true'
     run("streamingFailure=false;document.querySelector('#remoteStreamingSetup').click();finishStreamingCheck();return true;")
     wait_for(lambda: 'enable Remote Streaming for your paired device' in run(
         "return document.querySelector('#remoteStreamingStatus').textContent"))
@@ -1282,10 +1316,10 @@ def exercise(html, origin, width):
     run('window.confirm=()=>true;' + leave)
     assert run("return document.querySelector('#remoteCode').value.length") == '0'
     assert run("return document.querySelector('#remoteQr').hidden") == 'true'
-    assert run("return document.querySelector('#remoteAdvanced').open") == 'false'
+    assert run("return document.querySelector('#remoteAdvanced').open") == 'true'
     assert run("return requests.filter(item=>item==='cancel-invite').length") == '1'
     run(open_remote)
-    assert run("return document.querySelector('#remoteAutomatic').open === false && !document.querySelector('#remoteAgreement').checked") == 'true'
+    assert run("return document.querySelector('#remoteAutomatic').open === true && !document.querySelector('#remoteAgreement').checked") == 'true'
     run("delayInvitation=true;document.querySelector('#remoteInvite').click();return true;")
     run(leave)
     wait_for(lambda: run("return requests.filter(item=>item==='cancel-invite').length") == '2')
@@ -1302,7 +1336,13 @@ def exercise(html, origin, width):
       document.querySelector('#controller-devices .classification-note').textContent.includes('Changing a classification does not enable wake') &&
       ![...document.querySelectorAll('#detectedControllerRows .device-row')].some(row=>row.textContent.includes('Changing a classification does not enable wake'));""") == 'true'
     assert run("""const rows=[...document.querySelectorAll('#detectedControllerRows .device-row')];
-      return rows.length === 2 && rows.every(row=>row.dataset.deviceId && row.querySelector('strong') && row.querySelector('[data-device-connection]') && row.querySelector('[data-device-state]') && row.querySelector('[data-device-classification]') && row.querySelector('[data-wake-classify]') && row.querySelector('details[data-device-details=technical]') && row.querySelector('details[data-device-details=adapter]') && row.querySelector('details[data-device-details=classification]')) &&
+      const details=document.querySelectorAll('#detectedControllerRows details.device-detail');
+      const selects=[...document.querySelectorAll('#detectedControllerRows [data-wake-classify]')].map(el=>el.getBoundingClientRect());
+      return rows.length === 2 && rows.every(row=>row.dataset.deviceId && row.querySelector('strong') && row.querySelector('[data-device-connection]') && row.querySelector('[data-device-state]') && row.querySelector('[data-device-classification]') && row.querySelector('[data-wake-classify]') &&
+          row.querySelectorAll('details').length === 1 && row.querySelector('details.device-detail > summary').textContent.trim() === 'Device details' &&
+          row.querySelector('[data-device-detail-section=technical]') && row.querySelector('[data-device-detail-section=adapter]') && row.querySelector('[data-device-detail-section=classification]')) &&
+        details.length === 2 && [...details].every(item=>!item.open) &&
+        selects.length === 2 && selects.every(rect=>Math.abs(rect.left-selects[0].left)<2 && Math.abs(rect.width-selects[0].width)<2) &&
         document.querySelectorAll('#controller-devices [data-wake-classify]').length === 4 &&
         document.querySelector('#detectedOtherDevices').tagName === 'DETAILS' && !document.querySelector('#detectedOtherDevices').open &&
         document.querySelector('#detectedOtherDevices').hidden === false &&
@@ -1314,19 +1354,27 @@ def exercise(html, origin, width):
         row.querySelector('[data-device-state]').textContent === 'Connected' &&
         row.querySelector('[data-device-classification]').textContent.includes('Effective: Controller') &&
         row.querySelector('[data-device-battery]').textContent.includes('72%') &&
-        row.querySelector('details[data-device-details=audio] [data-controller-audio=usb-fixture]') !== null &&
-        !row.querySelector('details[data-device-details=audio] [data-controller-audio=usb-fixture]').checked &&
+        row.querySelector('[data-device-detail-section=audio] [data-controller-audio=usb-fixture]') !== null &&
+        !row.querySelector('[data-device-detail-section=audio] [data-controller-audio=usb-fixture]').checked &&
         !bt.querySelector('[data-controller-audio]') &&
-        bt.querySelector('details[data-device-details=audio]').textContent.includes('Audio output is available over USB only (not supported over Bluetooth on Linux).') &&
+        bt.querySelector('[data-device-detail-section=audio]').textContent.includes('Audio output is available over USB only (not supported over Bluetooth on Linux).') &&
         !document.querySelector('[data-device-id=generic-fixture] [data-device-battery]');""") == 'true'
     assert run("return document.querySelectorAll('#detectedOtherDevices [data-controller-audio]').length === 0") == 'true'
-    run("""const usb=document.querySelector('[data-device-id=usb-fixture] details[data-device-details=audio]');
+    run("""const usb=document.querySelector('[data-device-id=usb-fixture] > details.device-detail');
       usb.open=true;
       usb.querySelector('[data-controller-audio=usb-fixture]').click();
       return true;""")
     wait_for(lambda: run("return audioRequests.length === 1 && audioRequests[0].id === 'usb-fixture' && audioRequests[0].enabled === true && document.querySelector('[data-controller-audio=usb-fixture]').checked") == 'true')
     run("""document.querySelector('[data-device-id=usb-fixture] [data-controller-audio=usb-fixture]').click();return true;""")
     wait_for(lambda: run("return audioRequests.length === 2 && audioRequests[1].enabled === false && !document.querySelector('[data-controller-audio=usb-fixture]').checked") == 'true')
+    run("await new Promise(resolve=>setTimeout(resolve,0));return true;")
+    assert run("return document.querySelector('[data-device-id=usb-fixture] > details.device-detail').open") == 'true'
+    run("await loadWakeDevices();await new Promise(resolve=>setTimeout(resolve,0));return true;")
+    assert run("return document.querySelector('[data-device-id=usb-fixture] > details.device-detail').open") == 'true'
+    run("const d=document.querySelector('[data-device-id=usb-fixture] > details.device-detail');d.querySelector('summary').click();await new Promise(resolve=>setTimeout(resolve,0));return !d.open;")
+    assert run("return !document.querySelector('[data-device-id=usb-fixture] > details.device-detail').open") == 'true'
+    run("await loadWakeDevices();await new Promise(resolve=>setTimeout(resolve,0));return true;")
+    assert run("return !document.querySelector('[data-device-id=usb-fixture] > details.device-detail').open") == 'true'
     run("""extraWakeDevices=[{id:'usb-fixture-copy',name:'Fixture wireless controller',state:'Disabled for this controller',connection:'Wireless receiver',location:'1-2.4.4',present:true,
       classification:'Controller',manualClassification:false,automaticClassification:'Controller',names:[],enabled:false,canToggle:true,canRetry:true,canClassify:true,
       audio:{supported:false,available:false,enabled:false,note:''},diagnostic:'Fixture duplicate receiver.',canTest:false,gameModeEnabled:false}];
@@ -1568,7 +1616,7 @@ def exercise(html, origin, width):
         preview.getBoundingClientRect().width > outputs.getBoundingClientRect().width &&
         document.querySelectorAll('#screenOutputs [data-output]').length === 1 &&
         document.querySelector('#screenOutputs [data-output]').dataset.output === 'DP-1' &&
-        audio.tagName === 'DETAILS' && !audio.open &&
+        audio.tagName === 'DETAILS' && audio.open &&
         audio.querySelector('summary').textContent.includes('Profile Audio Output') &&
         audio.querySelector('#screenAudioMode') !== null &&
         audio.querySelector('#screenAudioDevice') !== null &&
@@ -1622,9 +1670,24 @@ def exercise(html, origin, width):
         {mode:'1920x1080@60',scale:1.25,orientation:'right',position:'0,0'},live);
       return rotated.w===720 && rotated.h===1280 && rotated.x===10 && rotated.y===20 &&
         right.w===864 && right.h===1536;''') == 'true'
-    run("document.querySelector('#screenAudioPanel summary').click();document.querySelector('#displayMonitorBar [data-monitor-select=DP-1]').click();return true;")
+    run("document.querySelector('#displayMonitorBar [data-monitor-select=DP-1]').click();return true;")
     assert run("return document.querySelector('#screenAudioPanel').open && document.querySelector('#screenAudioMode').value==='auto' && document.querySelector('#screenAudioStatusChip').textContent==='Automatic' && document.querySelector('#screenAudioDevice').options.length===2 && document.querySelector('#displayMonitorBar [data-monitor-select=DP-1]').getAttribute('aria-selected')==='true'") == 'true'
+    run("const panel=document.querySelector('#screenAudioPanel');panel.querySelector('summary').click();return true;")
+    assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
+    run("await loadScreens();displayScreen();return true;")
+    assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
+    run("document.querySelector('#screenAudioPanel summary').click();return true;")
+    assert run("return document.querySelector('#screenAudioPanel').open") == 'true'
+    run("await loadScreens();displayScreen();return true;")
+    assert run("return document.querySelector('#screenAudioPanel').open") == 'true'
     run("changedSections.delete('screens');document.querySelector('[data-tab=overview]').click();return true;")
+    run("document.querySelector('[data-tab=screens]').click();return true;")
+    assert run("return currentTab==='screens' && document.querySelector('#screenAudioPanel').open") == 'true'
+    run("document.querySelector('#screenAudioPanel summary').click();return true;")
+    assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
+    run("document.querySelector('[data-tab=overview]').click();document.querySelector('[data-tab=screens]').click();return true;")
+    assert run("return currentTab==='screens' && !document.querySelector('#screenAudioPanel').open") == 'true'
+    run("document.querySelector('#screenAudioPanel summary').click();document.querySelector('[data-tab=overview]').click();return true;")
 
     run("""
       pairedExtra=[{id:'new-device',name:'New paired tablet',scopes:['file-transfer'],realm:'https'}];
@@ -1641,7 +1704,7 @@ def exercise(html, origin, width):
         !!card.querySelector('#selfUpdateNow') && !!card.querySelector('#chooseManagerUpdate') &&
         !!card.querySelector('#applyManagerUpdate');
       document.querySelector('[data-tab=manager-settings]').click();
-      return ok && !document.querySelector('#resetPanel').open;''') == 'true'
+      return ok && document.querySelector('#resetPanel').open;''') == 'true'
     run('''
       window.confirm=()=>true;
       const theme=document.querySelector('#managerTheme');
@@ -1695,8 +1758,54 @@ def exercise(html, origin, width):
     run("tab('guides','docs-remote');return true;")
     wait_for(lambda: run("return document.querySelector('#guideContent').dataset.guide") == 'docs-remote')
     assert run("""const toc=document.querySelector('#guideToc');
-      return !!toc && toc.querySelectorAll('a[data-toc-anchor]').length >= 3 &&
+      return !!toc && toc.tagName === 'DETAILS' && !toc.open &&
+        toc.querySelectorAll('a[data-toc-anchor]').length >= 3 &&
         [...toc.querySelectorAll('a[data-toc-anchor]')].every(link=>!!document.getElementById('guide-'+link.dataset.tocAnchor));""") == 'true'
+    geometry = run("""
+      const article=document.querySelector('#guideContent');
+      article.style.minHeight='';
+      const toc=document.querySelector('#guideToc');
+      const tocRect=toc.getBoundingClientRect();
+      const articleRect=article.getBoundingClientRect();
+      const children=[...article.children].filter(el=>el.getBoundingClientRect().height>0);
+      const contentBottom=Math.max(...children.map(el=>el.getBoundingClientRect().bottom));
+      const gap=articleRect.bottom-contentBottom;
+      const ok=toc.tagName==='DETAILS' && !toc.open && tocRect.height>0 && tocRect.height<180 && tocRect.height<innerHeight*0.25 &&
+        article.querySelectorAll('.guide-table').length>=1 && article.querySelectorAll('h3,h4').length>=3 &&
+        article.querySelectorAll('code').length>=1 &&
+        [...article.querySelectorAll('.guide-table')].every(table=>table.getBoundingClientRect().right<=innerWidth+1) &&
+        gap>=0 && gap<160 && !document.querySelector('nav.guide-toc') &&
+        article.textContent.includes('Uninstall');
+      return ok?'ok':'toc='+Math.round(tocRect.height)+' gap='+Math.round(gap)+' article='+Math.round(articleRect.height);
+    """)
+    assert geometry == 'ok', geometry
+    assert run("""
+      const toc=document.querySelector('#guideToc');
+      toc.querySelector('summary').click();
+      await new Promise(resolve=>setTimeout(resolve,0));
+      const height=toc.getBoundingClientRect().height;
+      const ok=toc.open && height>0 && height<innerHeight*0.65 && height<340;
+      toc.querySelector('summary').click();
+      return ok;
+    """) == 'true'
+    run("tab('guides','docs-remote_streaming');return true;")
+    wait_for(lambda: run("return document.querySelector('#guideContent').dataset.guide") == 'docs-remote_streaming')
+    geometry = run("""
+      const article=document.querySelector('#guideContent');
+      article.style.minHeight='';
+      const toc=document.querySelector('#guideToc');
+      const tocRect=toc.getBoundingClientRect();
+      const articleRect=article.getBoundingClientRect();
+      const children=[...article.children].filter(el=>el.getBoundingClientRect().height>0);
+      const contentBottom=Math.max(...children.map(el=>el.getBoundingClientRect().bottom));
+      const gap=articleRect.bottom-contentBottom;
+      const ok=toc.tagName==='DETAILS' && !toc.open && tocRect.height>0 && tocRect.height<180 && tocRect.height<innerHeight*0.25 &&
+        article.querySelectorAll('h3,h4').length>=3 && article.querySelectorAll('li').length>=5 &&
+        article.querySelectorAll('code').length>=1 &&
+        gap>=0 && gap<160 && article.textContent.includes('Components and licenses');
+      return ok?'ok':'toc='+Math.round(tocRect.height)+' gap='+Math.round(gap)+' article='+Math.round(articleRect.height);
+    """)
+    assert geometry == 'ok', geometry
     assert run("""
       const topics = [...document.querySelectorAll('#mainNav button[data-tab]')].map(button=>button.dataset.tab);
       return topics.every(id=>document.querySelectorAll('#'+id+' > .page-heading [data-context-guide]').length===1) &&
@@ -1915,10 +2024,13 @@ def exercise(html, origin, width):
 
     run("document.querySelector('[data-tab=aliases]').click();return true;")
     wait_for(lambda: run("return document.querySelectorAll('#aliasActionRows [data-alias-row]').length===3") == 'true')
-    assert run("""const rows=[...document.querySelectorAll('#aliasActionRows [data-alias-row]')];
+    assert run("""const panel=document.getElementById('aliases');
+      const allDirect=[...document.querySelectorAll('.tab-panel')].every(p=>p.parentElement&&p.parentElement.classList.contains('view'));
+      const rows=[...document.querySelectorAll('#aliasActionRows [data-alias-row]')];
       const up=document.querySelector('[data-alias-primary="builtin:VolumeUp"]').closest('[data-alias-row]');
       const down=document.querySelector('[data-alias-primary="builtin:VolumeDown"]').closest('[data-alias-row]');
-      return rows.length===3 && up.classList.contains('has-alias') && up.querySelector('[data-alias-state]').textContent==='Configured' &&
+      return allDirect && panel && panel.parentElement.id==='actions' && panel.getBoundingClientRect().height>100 &&
+        rows.length===3 && up.classList.contains('has-alias') && up.querySelector('[data-alias-state]').textContent==='Configured' &&
         !down.classList.contains('has-alias') && down.querySelector('[data-alias-state]').textContent==='Not configured' &&
         up.querySelector('[data-copy-alias]') && up.querySelector('[data-copy-alias]').dataset.copyAlias==='VolumeUp' &&
         up.querySelector('[data-copy-ssh]').dataset.copySsh.endsWith('audio-control volume-up') &&
@@ -1927,7 +2039,13 @@ def exercise(html, origin, width):
         up.querySelector('.alias-command details.alias-full-command') && !up.querySelector('.alias-full-command').open &&
         !!document.querySelector('#aliasSearch') && !!document.querySelector('#sshAdditional') && !document.querySelector('#sshAdditional').hidden &&
         document.querySelectorAll('#sshCatalog details[data-ssh-group]').length===2 &&
-        [...document.querySelectorAll('#sshCatalog details[data-ssh-group]')].every(group=>!group.open);""") == 'true'
+        [...document.querySelectorAll('#sshCatalog details[data-ssh-group]')].every(group=>!group.open) &&
+        [...document.querySelectorAll('#aliasActionRows details[data-alias-group]')].every(group=>group.open);""") == 'true'
+    run("const group=document.querySelector('#aliasActionRows details[data-alias-group=audio]');group.querySelector('summary').click();await new Promise(resolve=>setTimeout(resolve,0));return !group.open;")
+    assert run("return !document.querySelector('#aliasActionRows details[data-alias-group=audio]').open") == 'true'
+    run("await loadAliases();await new Promise(resolve=>setTimeout(resolve,0));return true;")
+    assert run("return !document.querySelector('#aliasActionRows details[data-alias-group=audio]').open") == 'true'
+    run("document.querySelector('#aliasActionRows details[data-alias-group=audio] summary').click();return true;")
     run("const search=document.querySelector('#aliasSearch');search.value='Volume up';search.dispatchEvent(new Event('input'));return true;")
     assert run("""const visible=[...document.querySelectorAll('#aliasActionRows [data-alias-row]')].filter(row=>!row.hidden).map(row=>row.querySelector('[data-alias-primary]').dataset.aliasPrimary);
       return visible.join()==='builtin:VolumeUp' && document.querySelector('#aliasSearchStatus').textContent==='1 matching action';""") == 'true'
@@ -2037,22 +2155,55 @@ def exercise(html, origin, width):
         """) == 'true'
     run("document.querySelector('[data-tab=diagnostics]').click();return true;")
     wait_for(lambda: run("return document.querySelectorAll('#diagnosticCategories .diagnostic-category').length") == '6')
-    assert run("""const categories=[...document.querySelectorAll('#diagnosticCategories .diagnostic-category')].map(item=>item.dataset.diagnosticCategory);
-      return categories.join() === 'dependencies,services,network,controllers-input,displays-session,sunshine-streaming' &&
-        document.querySelector('#diagnosticCategories').textContent.includes('Not checked') &&
-        !document.querySelector('#diagnosticCategories [data-diagnostic-category=dependencies]').textContent.includes('Sunshine') &&
-        document.querySelector('#diagnosticCategories [data-diagnostic-category=sunshine-streaming]').textContent.includes('Sunshine') &&
-        document.querySelector('#diagnosticCategories [data-diagnostic-category=dependencies]').textContent.includes('python3') &&
+    assert run("""const root=document.querySelector('#diagnosticCategories');
+      const categories=[...root.querySelectorAll('.diagnostic-category')];
+      const text=document.documentElement.textContent;
+      return categories.map(item=>item.dataset.diagnosticCategory).join() === 'dependencies,services,network,controllers-input,displays-session,sunshine-streaming' &&
+        categories.every(item=>item.tagName==='DETAILS' && item.querySelector(':scope > summary') && item.querySelector('.check-list')) &&
+        root.textContent.includes('Not checked') &&
+        !root.textContent.includes('No issues') &&
+        !/(Failed|Passed|Warning|Warnings|Unavailable|Unsupported|Disabled|Not checked)\\s*·\\s*\\1/.test(text) &&
+        !root.querySelector('[data-diagnostic-category=dependencies]').textContent.includes('Sunshine') &&
+        root.querySelector('[data-diagnostic-category=sunshine-streaming]').textContent.includes('Sunshine') &&
+        root.querySelector('[data-diagnostic-category=dependencies]').textContent.includes('python3') &&
         !!document.querySelector('#runDiagnostic') && !!document.querySelector('#refreshDiagnosticState') &&
-        !!document.querySelector('#exportSupportBundle');""") == 'true'
+        !!document.querySelector('#exportSupportBundle') &&
+        !document.querySelector('#diagnosticRawDetails').open;""") == 'true'
+    assert run("""const root=document.querySelector('#diagnosticCategories');
+      const rects=[...root.querySelectorAll('.diagnostic-category')].map(item=>item.getBoundingClientRect());
+      const rr=root.getBoundingClientRect();
+      const controls=document.querySelector('#diagnosticToolbar .controls');
+      return getComputedStyle(root).gridTemplateColumns.split(' ').filter(Boolean).length===1 &&
+        rects.length===6 && rects.every(rect=>rect.left>=rr.left-1 && rect.right<=rr.right+1 && rect.width>=rr.width-2) &&
+        rects.every((rect,index)=>index===0||rect.top>=rects[index-1].bottom-1) &&
+        ['runDiagnostic','refreshDiagnosticState','exportSupportBundle'].every(id=>controls.contains(document.getElementById(id)));""") == 'true'
     run("document.querySelector('#runDiagnostic').click();return true;")
     wait_for(lambda: run("return document.querySelector('#diagnosticLog').textContent.includes('Fixture diagnostics output') && document.querySelector('#diagnosticSummaryText').textContent.includes('passed')") == 'true')
-    assert run("""const cat=document.querySelector('[data-diagnostic-category=sunshine-streaming]');
-      const rows=[...cat.querySelectorAll('.check-row')];
-      const issueIndex=rows.findIndex(row=>['failed','warning'].includes(row.dataset.status));
-      const passed=cat.querySelector('.check-passed');
-      return issueIndex >= 0 && passed && cat.querySelector('.check-list').contains(rows[issueIndex]) &&
-        !!document.querySelector('#diagnosticLog').closest('details#diagnosticRawDetails');""") == 'true'
+    assert run("""const allRows=[...document.querySelectorAll('#diagnosticCategories .check-row')];
+      const counts={};for(const row of allRows)counts[row.dataset.status]=(counts[row.dataset.status]||0)+1;
+      const sunshine=document.querySelector('[data-diagnostic-category=sunshine-streaming]');
+      const deps=document.querySelector('[data-diagnostic-category=dependencies]');
+      const categories=[...document.querySelectorAll('#diagnosticCategories .diagnostic-category')];
+      const issueCats=categories.filter(item=>item.querySelector('.check-row[data-status=failed],.check-row[data-status=warning]'));
+      return document.querySelector('[data-diagnostic-count=failed]').textContent==='Failed · '+(counts.failed||0) &&
+        document.querySelector('[data-diagnostic-count=passed]').textContent==='Passed · '+(counts.passed||0) &&
+        counts.failed>=1 && issueCats.length>=1 && issueCats.every(item=>item.open) &&
+        sunshine.tagName==='DETAILS' && sunshine.open &&
+        sunshine.querySelector('.check-list').contains([...sunshine.querySelectorAll('.check-row')].find(row=>['failed','warning'].includes(row.dataset.status))) &&
+        deps.tagName==='DETAILS' && !deps.open &&
+        !/(Failed|Passed|Warning|Warnings|Unavailable|Unsupported|Disabled|Not checked)\\s*·\\s*\\1/.test(document.documentElement.textContent) &&
+        !document.querySelector('#diagnosticCategories').textContent.includes('No issues') &&
+        !document.querySelector('#diagnosticRawDetails').open &&
+        !!document.querySelector('#diagnosticLog').closest('details#diagnosticRawDetails') &&
+        !document.querySelector('#diagnosticCategories .check-passed');""") == 'true'
+    run("const cat=document.querySelector('[data-diagnostic-category=sunshine-streaming]');cat.querySelector(':scope>summary').click();await new Promise(resolve=>setTimeout(resolve,0));return !cat.open;")
+    assert run("return !document.querySelector('[data-diagnostic-category=sunshine-streaming]').open") == 'true'
+    run("renderDiagnostics();await new Promise(resolve=>setTimeout(resolve,0));return true;")
+    assert run("return !document.querySelector('[data-diagnostic-category=sunshine-streaming]').open") == 'true'
+    run("const cat=document.querySelector('[data-diagnostic-category=dependencies]');cat.querySelector(':scope>summary').click();await new Promise(resolve=>setTimeout(resolve,0));return cat.open;")
+    assert run("return document.querySelector('[data-diagnostic-category=dependencies]').open") == 'true'
+    run("renderDiagnostics();await new Promise(resolve=>setTimeout(resolve,0));return true;")
+    assert run("return document.querySelector('[data-diagnostic-category=dependencies]').open") == 'true'
     run("document.querySelector('[data-tab=guides]').click();return true;")
     for theme in ('light','dark','system'):
         selected = repr(theme)
@@ -2154,6 +2305,53 @@ runpy.run_path(sys.argv[0], run_name='test_bootstrap')['launch'](Path(sys.argv[0
         manager.communicate(timeout=10)
 
 
+def exercise_fresh_aliases(html, origin):
+    """Open Actions -> Aliases & SSH on a fresh load without visiting Displays."""
+    session = WebKit.NetworkSession.new_ephemeral()
+    view = WebKit.WebView(network_session=session)
+    window = Gtk.Window(default_width=1180, default_height=760)
+    window.set_child(view)
+    window.present()
+    view.load_html(html.replace('__SESSION_TOKEN__','fixture')
+                   .replace('__CONTROLLER_GLYPHS__','{}').replace('<head>','<head>'+FIXTURE,1),
+                   origin)
+    run = browser_script(view)
+    wait_for(lambda: not view.is_loading())
+    wait_for(lambda: run("return document.querySelector('#dependencyInventory').textContent.includes('Sunshine')") == 'true')
+    assert run("return currentTab==='overview' && !requests.includes('/api/screens')") == 'true'
+    run("document.querySelector('#mainNav [data-tab=actions]').click();return true;")
+    run("document.querySelector('.subtabs [data-tab=aliases]').click();return true;")
+    wait_for(lambda: run("return currentTab") == 'aliases')
+    wait_for(lambda: run("return document.querySelectorAll('#aliasActionRows [data-alias-row]').length") == '3')
+    assert run("""const groups=[...document.querySelectorAll('#aliasActionRows details[data-alias-group]')];
+      return currentTab==='aliases' && document.querySelector('#aliases').classList.contains('visible') &&
+        groups.length===2 && groups.map(group=>group.dataset.aliasGroup).join()==='audio,displays' &&
+        groups.every(group=>group.open) &&
+        document.querySelectorAll('#aliasActionRows [data-alias-row]').length===3 &&
+        document.querySelector('#sshCatalog details[data-ssh-group]')!==null &&
+        !requests.includes('/api/screens');""") == 'true'
+    run("""const field=document.querySelector('[data-alias-primary="builtin:VolumeDown"]');
+      field.value='FreshAliasDraft';field.dispatchEvent(new Event('input',{bubbles:true}));
+      return true;""")
+    for _ in range(2):
+        run("document.querySelector('[data-tab=steam]').click();return true;")
+        wait_for(lambda: run("return currentTab==='steam' && document.querySelector('#actionTestOperation').options.length>0") == 'true')
+        run("document.querySelector('[data-tab=custom]').click();return true;")
+        wait_for(lambda: run("return currentTab==='custom' && document.querySelectorAll('#customActionsList [data-custom-action]').length===2") == 'true')
+        run("document.querySelector('[data-tab=aliases]').click();return true;")
+        wait_for(lambda: run("return currentTab==='aliases'") == 'true')
+        assert run('''return document.querySelectorAll('#aliasActionRows [data-alias-row]').length===3 &&
+          document.querySelector('[data-alias-primary="builtin:VolumeDown"]').value==='FreshAliasDraft' &&
+          changedSections.has('aliases');''') == 'true'
+        run("await new Promise(resolve=>setTimeout(resolve,260));return true;")
+        assert run('''return document.querySelector('[data-alias-primary="builtin:VolumeDown"]').value==='FreshAliasDraft';''') == 'true'
+    run("document.querySelector('#aliasSave').click();return true;")
+    wait_for(lambda: run("return fixtureDownAlias") == 'FreshAliasDraft')
+    assert run("return !requests.includes('/api/screens')") == 'true'
+    assert run("return window.__pageErrors.join(' | ')") == ''
+    window.destroy()
+
+
 if __name__ == '__main__':
     Gtk.init()
     root = Path(__file__).resolve().parents[1]
@@ -2185,6 +2383,7 @@ if __name__ == '__main__':
             worker.start()
             try:
                 exercise(html,origin,1180)
+                exercise_fresh_aliases(html,origin)
             finally:
                 server.shutdown()
                 worker.join()

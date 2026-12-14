@@ -1586,7 +1586,7 @@ def status(remote=None, *, diagnostics=False):
     present = installed()
     configured = bool(present and config.get('appId'))
     managed = bool(config.get('managed'))
-    result = {'installed': present, 'configured': configured,
+    result = {'installed': present, 'configured': configured, 'managed': managed,
               'available': configured and local_app(remote),
               'encoder': stored_preferences(config)['encoder'] if managed else 'auto'}
     if diagnostics:

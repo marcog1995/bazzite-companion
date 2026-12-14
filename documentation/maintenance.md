@@ -4,7 +4,7 @@
 
 - Use **Dashboard → Refresh status** to recheck installed components and service states.
 - Use **Dashboard → Manager services → Restart managed services** to restart active or enabled Manager services and recover from systemd start-limit errors.
-- Use **System Management → Diagnostics → Run Checks** to inspect dependencies and installation errors.
+- **System Management → Diagnostics** lists compact expandable categories in one full-width column. **Run Checks** inspects host commands, **Refresh Services** rereads live service state and **Export Support Bundle** saves the sanitized report. Failed and warning categories open automatically; successful categories and raw output stay collapsed. Host checks that have not been run are shown as **Not checked** rather than **No issues**.
 - Use **System Management → Diagnostics → Export Support Bundle** to save a sanitized diagnostics report (components, services, connection health and recent user service logs with credentials, keys and pairing links removed).
 - Use **System Management → Settings → Configuration Backup** to export, preview and restore display profiles, controller mappings, keyboard shortcuts, aliases, favorites, custom action metadata and feature states without touching paired devices, TLS certificates or DNS tokens.
 - Use **Restore default controller mappings**, **Restore default keyboard shortcuts** or **Restore default aliases** to restore that category after confirmation.

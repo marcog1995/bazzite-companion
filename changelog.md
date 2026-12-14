@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.2.9
+
+- Fix the Manager Guides reader by scoping sidebar navigation styles to the main navigation, rendering a compact collapsible in-article table of contents, and keeping long guides, tables, headings and code blocks fully readable and scrollable.
+- Rebuild Diagnostics as a single-column stack of compact expandable categories with accurate status counts for failed, warning, passed, disabled, unavailable, unsupported, not checked and not needed checks. Failures and warnings open by default, successful categories stay collapsed, pending host checks are clearly marked **Not checked** before **Run Checks**, and duplicated status labels are removed.
+- Load **Actions → Aliases & SSH** directly on a fresh Manager start without waiting for another page, keep action categories expanded by default, and preserve unsaved alias edits across repeated internal tab switches.
+- Simplify **Controllers → Devices** to one aligned **Device details** disclosure per device containing **Audio Configuration**, **Technical Device Info**, **Adapter Info** and **Classification Details** subsections, with classification selectors aligned across mixed devices.
+- Standardize all nine page headers and the five consolidated page tabs so titles, descriptions, contextual Guide buttons and tabs follow one hierarchy without duplicated inner page headings.
+- Remember expandable section state by stable key across navigation and live refreshes. **Displays → Profile Audio Output** and other compact primary sections start expanded while advanced configuration, detailed hardware diagnostics, raw logs, individual item editors, permissions, device details, maintenance operations and successful checks start collapsed.
+
 ## 1.2.8
 
 - Reorganize the Manager sidebar into nine grouped pages driven by one navigation registry, with consolidated internal tabs, remembered tab routing, legacy hash aliases and unsaved-edits guards.
