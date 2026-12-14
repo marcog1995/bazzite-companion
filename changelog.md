@@ -3,6 +3,7 @@
 ## 1.2.5
 
 - Move connected controller battery status into **Controllers** in Manager and Remote (while keeping **Host status**), move **Sleep timer** into **Actions Test** and Remote **Power** actions under verified power enablement, and keep both Dashboards clean.
+- Add an optional **Video encoder** selector (`Automatic` / `Software (CPU)`) for managed Sunshine in Manager Remote Streaming settings, with diagnostic hints for repeated VAAPI/EGL frame-conversion errors.
 - Align user guides and cleanup minor unused helpers; add maintainer-only pinned asset verification script outside release packages.
 
 ## 1.2.4

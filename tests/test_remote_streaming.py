@@ -405,6 +405,115 @@ class RemoteStreamingTests(unittest.TestCase):
                         self.start_capture_host(config,'game')
                 self.assertEqual(start.call_count,2)
 
+    def test_managed_encoder_launch_options_and_invalid_values(self):
+        config = {**self.config,'managed':True,'nativeCapture':True,'kind':'portable'}
+        with tempfile.TemporaryDirectory() as work:
+            native = Path(work)/'sunshine'
+            native.touch()
+            with (patch.object(streaming,'NATIVE',native),
+                  patch.object(streaming,'provider',return_value=('native',str(native),[])),
+                  patch.object(streaming,'prepare_managed'),
+                  patch.object(streaming,'kms_permission',return_value=True),
+                  patch.object(streaming,'game_display',return_value=Path(work)/'gamescope-3'),
+                  patch.object(streaming,'prepare_composition'),
+                  patch.object(streaming.Path,'glob',return_value=[Path(work)]),
+                  patch.object(streaming,'tcp_open',return_value=False),
+                  patch.object(streaming,'start_unit') as start):
+                for session,method in [('wayland','kwin'),('game','kms')]:
+                    for encoder,expected in [
+                        ('auto',[native,streaming.sunshine_config(),'capture='+method]),
+                        ('software',[native,streaming.sunshine_config(),'capture='+method,'encoder=software']),
+                    ]:
+                        config['encoder'] = encoder
+                        self.start_capture_host(config,session)
+                        self.assertEqual(start.call_args.args,(streaming.HOST_UNIT,expected))
+                before = start.call_count
+                config['encoder'] = 'vaapi'
+                with self.assertRaisesRegex(ValueError,'Automatic or Software'):
+                    self.start_capture_host(config,'wayland')
+                self.assertEqual(start.call_count,before)
+                for invalid in ('vaapi','Software','nvenc',True,None):
+                    with self.assertRaisesRegex(ValueError,'Automatic or Software'):
+                        streaming.validate_encoder(invalid)
+                with self.assertRaisesRegex(ValueError,'Automatic or Software'):
+                    streaming.encoder_preference({'managed':True,'encoder':'vaapi'})
+                self.assertEqual(streaming.encoder_preference({'managed':False,'encoder':'vaapi'}),'auto')
+
+    def test_encoder_preference_persists_and_preserves_external_configuration(self):
+        root = streaming.ROOT / 'encoder-case'
+        root.mkdir(mode=0o700, parents=True)
+        settings = root/'settings.json'
+        original = {'kind':'native','managed':True,'hostId':8,'appId':30,
+                    'sunshinePort':47989,'bridgeHeader':'fixture'}
+        def read_settings():
+            return streaming.access.read(settings,{})
+        with (patch.object(Path,'home',return_value=streaming.HOME),
+              patch.object(streaming,'ROOT',root), patch.object(streaming,'SETTINGS',settings),
+              patch.object(streaming.access,'ROOT',root),
+              patch.object(streaming,'settings',side_effect=read_settings),
+              patch.object(streaming,'installed',return_value=True),
+              patch.object(streaming,'capture_log',return_value='')):
+            streaming.access.write(settings,original)
+            self.assertEqual(streaming.encoder_preference(),'auto')
+            result = streaming.set_encoder('software')
+            self.assertEqual(result['encoder'],'software')
+            self.assertEqual(streaming.settings(),{**original,'encoder':'software'})
+            self.assertEqual(settings.stat().st_mode & 0o777,0o600)
+            for invalid in ('vaapi','Software',True,None,'nvenc'):
+                with self.assertRaisesRegex(ValueError,'Automatic or Software'):
+                    streaming.set_encoder(invalid)
+            self.assertEqual(streaming.settings()['encoder'],'software')
+            result = streaming.set_encoder('auto')
+            self.assertEqual(result['encoder'],'auto')
+            self.assertEqual({key:value for key,value in streaming.settings().items() if key!='encoder'},original)
+        with (patch.object(streaming,'settings',return_value={'kind':'native','managed':False}),
+              patch.object(streaming.access,'write') as write):
+            with self.assertRaisesRegex(ValueError,'managed Sunshine'):
+                streaming.set_encoder('software')
+            write.assert_not_called()
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            external = root/'sunshine'
+            external.mkdir()
+            conf = external/'sunshine.conf'
+            conf.write_text('encoder = vaapi\ncapture = kwin\n',encoding='utf-8')
+            original_conf = conf.read_bytes()
+            native = root/'sunshine-bin'
+            native.touch()
+            config = {**self.config,'kind':'native','managed':False,'scope':str(native),
+                      'encoder':'software'}
+            with (patch.object(streaming,'NATIVE',native),
+                  patch.object(streaming,'sunshine_paths',return_value=external),
+                  patch.object(streaming,'provider',return_value=('native',str(native),[])),
+                  patch.object(streaming,'game_capture_issue',return_value=''),
+                  patch.object(streaming,'game_display',return_value=root/'gamescope-3'),
+                  patch.object(streaming,'desktop_entry'),
+                  patch.object(streaming,'tcp_open',return_value=False),
+                  patch.object(streaming,'start_unit') as start):
+                self.start_capture_host(config,'game')
+                self.assertEqual(conf.read_bytes(),original_conf)
+                self.assertNotIn('encoder=software',start.call_args.args[1])
+                self.assertEqual(start.call_args.args[0],streaming.HOST_UNIT)
+
+    def test_encoder_diagnostics_detect_repeated_frame_import_failures(self):
+        self.config['managed'] = True
+        cases = [
+            ('',False),
+            ("Couldn't import RGB Image: 0000300C\nCould not convert image\n",True),
+            ("Couldn't import RGB Image: 0000300C\n"*2,True),
+            ('Could not convert image\n',False),
+        ]
+        for log,expected in cases:
+            with self.subTest(log=log), patch.object(streaming,'capture_log',return_value=log):
+                result = streaming.status(diagnostics=True)
+                self.assertEqual(result['encoder'],'auto')
+                self.assertEqual(bool(result['encoderHint']),expected)
+                if expected:
+                    self.assertIn('Software (CPU)',result['encoderHint'])
+        self.config['encoder'] = 'software'
+        with patch.object(streaming,'capture_log',return_value="Couldn't import RGB Image\n"*2):
+            self.assertEqual(streaming.status(diagnostics=True)['encoderHint'],'')
+
     def test_stale_gamescope_socket_is_not_ready(self):
         with tempfile.TemporaryDirectory() as work:
             path = Path(work)/'gamescope-0'

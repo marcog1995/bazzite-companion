@@ -1,5 +1,7 @@
 # Bazzite Companion Experimental 1.2.5
 
+- [x] Add managed Sunshine **Video encoder** preference (`auto` default, `software` CPU fallback) with strict validation, status/diagnostics hint for repeated EGL/VAAPI frame-import failures, Manager Remote Streaming control without re-pairing, external configuration preservation, troubleshooting documentation and unit coverage.
+- [ ] Verify Software (CPU) restores live Remote Streaming video on Radeon RX 580 / VAAPI EGL import failure hardware and confirm normal Automatic hardware encoding on supported GPUs.
 - [x] Move controller battery status to Manager **Controllers** and Remote **Controllers** (keeping **Host status**) and move **Sleep timer** controls to Manager **Actions Test** and Remote **Actions → Power** under verified power enablement; keep Dashboards clean, update user guides and changelog, audit internal Markdown links and stale UI branding, and remove dead helpers.
 - [x] Add maintainer-only `tools/check_pinned_assets.py` for GitHub release checks and bounded, URL-restricted Sunshine/Moonlight asset SHA-256 refresh with atomic dry-run/apply updates, maintenance documentation and mocked-HTTP tests; keep `tools/` excluded from the PYZ and release ZIP.
 - [x] Pass 295 Python tests, 25 JavaScriptCore tests and all three 4096×2304 Xvfb WebKitGTK suites (`webkit_smoke.py`, `webkit_update_smoke.py`, `webkit_manager_smoke.py`), then build and verify `bazzite-companion-1.2.5.pyz` and `bazzite-companion-1.2.5-experimental.zip`.

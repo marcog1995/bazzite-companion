@@ -61,6 +61,7 @@ const remoteStates = {
   tailscale:{enabled:false,configured:false,state:'Not Configured'},
 };
 let streamingConfigured = false;
+let streamingEncoder = 'auto';
 let managedSunshineRunning = true;
 let streamingFailure = false;
 let streamingAccess = false;
@@ -187,8 +188,12 @@ window.fetch = async (path, opts = {}) => {
     return Response.json({code:'a'.repeat(43), link:'https://fixture.example.test/#pair=fixture', qr:[[1]]});
   }
   const streaming = {installed:true,managed:true,configured:streamingConfigured,
-    available:streamingConfigured,session:'wayland',sunshinePort:47989,
+    available:streamingConfigured,session:'wayland',sunshinePort:47989,encoder:streamingEncoder,encoderHint:'',
     canStop:managedSunshineRunning,bridgeActive:false,managedSunshineActive:managedSunshineRunning};
+  if (operation === 'streaming-encoder') {
+    streamingEncoder = JSON.parse(opts.body).encoder;
+    return Response.json({...streaming,encoder:streamingEncoder});
+  }
   if (operation === 'streaming-stop') {
     managedSunshineRunning = false;
     return Response.json({bridgeActive:false,managedSunshineActive:false,canStop:false});
@@ -344,6 +349,15 @@ def exercise(html, origin, width):
     assert run("return document.querySelector('#remotePairDevice').open") == 'true'
     assert run("return document.querySelector('#remoteQr').hidden && !document.querySelector('#remoteCode').value && !document.querySelector('#remoteLink').value && document.querySelector('#remoteCopyLink').disabled") == 'true'
     assert run("return document.querySelector('#toast').textContent") == 'Sunshine pairing verified.'
+    assert run("return !document.querySelector('#remoteStreamingManagedSettings').hidden && document.querySelector('#remoteStreamingEncoder').value === 'auto'") == 'true'
+    run("""
+      const encoder=document.querySelector('#remoteStreamingEncoder');
+      encoder.value='software';
+      encoder.dispatchEvent(new Event('change'));
+      return true;
+    """)
+    wait_for(lambda: run("return requests.includes('streaming-encoder') && document.querySelector('#remoteStreamingEncoder').value === 'software'") == 'true')
+    wait_for(lambda: run("return document.querySelector('#toast').textContent") == 'Video encoder saved: Software (CPU).')
     assert run("return document.querySelector('#remoteDevices label:last-of-type input').checked") == 'false'
     run("window.confirm=()=>true;document.querySelector('#remoteDevices label:last-of-type input').click();return true;")
     wait_for(lambda: 'open Remote Streaming and select Start Streaming' in run(

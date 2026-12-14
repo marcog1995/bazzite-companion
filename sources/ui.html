@@ -551,6 +551,10 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <p id="remoteStreamingStatus" role="status"></p>
 <p class="mini-note" id="remoteStreamingDiagnostics"></p>
 <p class="mini-note" id="remoteStreamingManaged">Keep the local KDE session open while the Manager checks screen capture and available video encoders.</p>
+<div class="grid2" id="remoteStreamingManagedSettings" hidden>
+<label class="field">Video encoder (managed Sunshine)<select id="remoteStreamingEncoder"><option value="auto">Automatic (default)</option><option value="software">Software (CPU — compatibility fallback)</option></select></label>
+</div>
+<p class="mini-note" id="remoteStreamingEncoderHint" hidden></p>
 <div class="grid2" id="remoteStreamingExisting">
 <label class="field">Existing Sunshine username<input id="remoteStreamingUser" maxlength="128" autocomplete="off"></label>
 <label class="field">Existing Sunshine password<input id="remoteStreamingPassword" type="password" maxlength="256" autocomplete="off"></label>
@@ -1632,10 +1636,17 @@ function renderRemoteStreaming(){
    }
  }
  const busy=!!remoteStreamingOperation;
+ const managed=Boolean(streaming.managed);
  $('remoteStreamingConfig').hidden=!streaming.installed;
  $('remoteStreamingSetup').disabled=busy||!streaming.installed;
  $('remoteStreamingRestart').disabled=busy||!streaming.configured;
  $('remoteStreamingStop').disabled=busy||(!streaming.canStop&&!streaming.recoveryPending);
+ $('remoteStreamingManagedSettings').hidden=!managed;
+ const encoderSelect=$('remoteStreamingEncoder');
+ encoderSelect.disabled=!managed||busy;
+ if(managed&&!busy)encoderSelect.value=streaming.encoder||'auto';
+ $('remoteStreamingEncoderHint').hidden=!streaming.encoderHint;
+ $('remoteStreamingEncoderHint').textContent=streaming.encoderHint||'';
  $('remoteStreamingSetup').textContent=remoteStreamingOperation==='streaming-configure'?'Configuring…':'Configure and pair';
  const status=$('remoteStreamingStatus');
  status.classList.toggle('error',!!remoteStreamingError||streaming.recoveryPending===true);
@@ -1662,6 +1673,7 @@ function renderRemoteStreaming(){
   ...streaming.gpu||[],
   streaming.capture,
   ...Object.entries(streaming.codecs||{}).map(([codec,encoder])=>codec+' '+encoder),
+  managed?(streaming.encoder==='software'?'Video encoder: Software (CPU)':'Video encoder: Automatic'):'',
   streaming.displays?.length?streaming.displays.length+' connected displays.':'',
   streaming.audioAvailable?streaming.audioOutputs+' audio outputs detected.':'Audio output detection is unavailable.',
   streaming.captureIssue,
@@ -1669,6 +1681,21 @@ function renderRemoteStreaming(){
   streaming.inputReady?'':'Host input access needs attention.',
  ].filter(Boolean).join(' ');
 }
+$('remoteStreamingEncoder').onchange=()=>run(async()=>{
+ if(remoteStreamingOperation)return;
+ const encoder=$('remoteStreamingEncoder').value;
+ remoteStreamingOperation='streaming-encoder';
+ remoteStreamingError='';
+ renderRemoteStreaming();
+ try{
+  await api('/api/lan/remote',{operation:'streaming-encoder',encoder});
+  await refreshRemote();
+  notify(encoder==='software'?'Video encoder saved: Software (CPU).':'Video encoder saved: Automatic.');
+ }finally{
+  remoteStreamingOperation='';
+  if(currentTab==='bcm-remote')renderRemoteStreaming();
+ }
+});
 for(const [id,operation] of [['remoteStreamingSetup','streaming-configure'],['remoteStreamingRestart','streaming-restart'],['remoteStreamingStop','streaming-stop']]){
  $(id).onclick=()=>run(async()=>{
   if(remoteStreamingOperation)return;

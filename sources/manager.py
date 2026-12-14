@@ -3848,12 +3848,14 @@ class Handler(BaseHTTPRequestHandler):
                 elif operation=='streaming-permission':
                     remote_access.streaming_permission(data.get('id'),data.get('enabled'))
                     out={}
-                elif operation in ('streaming-configure','streaming-restart','streaming-stop'):
+                elif operation in ('streaming-configure','streaming-restart','streaming-stop','streaming-encoder'):
                     import remote_streaming
                     with release_manager.installation_lock():
                         if operation=='streaming-stop':
                             remote_streaming.stop_and_restore()
                             out=remote_streaming.service_status()
+                        elif operation=='streaming-encoder':
+                            out=remote_streaming.set_encoder(data.get('encoder'))
                         else:
                             if operation=='streaming-restart':
                                 remote_streaming.stop()

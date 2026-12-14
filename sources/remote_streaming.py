@@ -62,6 +62,7 @@ SUNSHINE_PORT = 47989
 LEASE_SECONDS = 55
 GPU_VENDORS = {'0x1002': 'AMD', '0x10de': 'NVIDIA', '0x8086': 'Intel'}
 REQUIRED_COMMANDS = ('systemd-run', 'systemctl', 'loginctl', 'ip', 'pgrep')
+ENCODERS = ('auto', 'software')
 STATIC = re.compile(r'(?:stream\.html|config\.js|stream\.js|common\.js|[0-9]+\.js|moonlight\.svg|[a-f0-9]{20}\.(?:js|png|svg|wasm))')
 STREAM = re.compile(WEBRTC + r'/[0-9]{1,10}')
 COOKIE_TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
@@ -100,6 +101,29 @@ def start_unit(unit, argv, *, cwd=None, variables=()):
 
 def settings():
     return access.read(SETTINGS, {})
+
+
+def validate_encoder(value):
+    if not isinstance(value, str) or value not in ENCODERS:
+        raise ValueError('Choose Automatic or Software (CPU) for the managed Sunshine video encoder.')
+    return value
+
+
+def encoder_preference(config=None):
+    config = settings() if config is None else config
+    if not config.get('managed'):
+        return 'auto'
+    return validate_encoder(config.get('encoder', 'auto'))
+
+
+def set_encoder(value):
+    value = validate_encoder(value)
+    config = settings()
+    if not config.get('managed'):
+        raise ValueError('Video encoder selection is only available for managed Sunshine.')
+    config['encoder'] = value
+    access.write(SETTINGS, config)
+    return status(diagnostics=True)
 
 
 def installed():
@@ -450,6 +474,8 @@ def install():
     if current.get('kind') and current['kind'] != kind and not (current.get('managed') and managed):
         raise ValueError('The Sunshine provider changed. Remove and reinstall Remote Streaming to select it.')
     current.update(kind=kind, scope=scope, managed=managed)
+    if managed:
+        current['encoder'] = validate_encoder(current.get('encoder', 'auto'))
     if 'bridgeHeader' not in current:
         current['bridgeHeader'] = 'X-bcm-Bridge-' + secrets.token_hex(18)
     access.write(SETTINGS, current)
@@ -520,6 +546,7 @@ def start_host(config, mode, output=''):
         variables = ('WAYLAND_DISPLAY='+display.name, 'XDG_RUNTIME_DIR='+str(display.parent),
                      'XDG_SESSION_TYPE=wayland')
     if config.get('managed'):
+        encoder = encoder_preference(config)
         if units:
             raise ValueError('Another Sunshine service is active. Stop it before using the managed instance.')
         prepare_managed(config)
@@ -528,6 +555,8 @@ def start_host(config, mode, output=''):
         options = ['capture='+{'game':'kms','wayland':'kwin','x11':'x11'}[mode]]
         if output:
             options.append('output_name='+output)
+        if encoder == 'software':
+            options.append('encoder=software')
         binary = managed_executable(config)
         if mode == 'game':
             prepare_composition(display)
@@ -802,6 +831,17 @@ def capture_info(config):
     return codecs, capture[-1].strip() if capture else ''
 
 
+def encoder_failure_hint(config):
+    if not config.get('managed') or config.get('encoder','auto') == 'software':
+        return ''
+    log = capture_log(config)
+    failures = len(re.findall(r"Couldn't import RGB Image|Could not convert image", log))
+    if failures >= 2:
+        return ('Repeated Sunshine frame conversion errors were detected. '
+                'Choose Software (CPU) for the managed Video encoder if streaming shows a black screen.')
+    return ''
+
+
 def verify_host(config, *, seconds):
     wait_port(config.get('sunshinePort', SUNSHINE_PORT), HOST_UNIT if config['managed'] else None, seconds=seconds)
     if config['managed'] and not capture_info(config)[0]:
@@ -826,7 +866,8 @@ def status(remote=None, *, diagnostics=False):
     config = settings()
     present = installed()
     configured = bool(present and config.get('appId'))
-    result = {'installed':present, 'configured':configured, 'available':configured and local_app(remote)}
+    result = {'installed':present, 'configured':configured, 'available':configured and local_app(remote),
+              'encoder':encoder_preference(config)}
     if diagnostics:
         mode = session_kind() if present else 'unavailable'
         vendors = set()
@@ -845,6 +886,7 @@ def status(remote=None, *, diagnostics=False):
         if config.get('managed'):
             provider_kind = 'native' if managed_executable(config) == NATIVE else 'portable'
         result.update(session=mode, provider=provider_kind, managed=bool(config.get('managed')),
+                      encoder=encoder_preference(config), encoderHint=encoder_failure_hint(config),
                       **service_status(), gpu=sorted(vendors),
                       codecs=codecs, capture=capture, sunshinePort=config.get('sunshinePort', SUNSHINE_PORT),
                       inputReady=os.access('/dev/uinput',os.W_OK),
