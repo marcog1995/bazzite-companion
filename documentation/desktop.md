@@ -1,6 +1,6 @@
 # Desktop Manager
 
-**Dashboard** shows whether the KDE application is installed. **Manager services** lists the components managed by the app. **System dependencies** lists services provided by Bazzite and by the desktop session. If a capability has an active provider, the Dashboard hides its inactive alternative. D-Bus appears once, with separate system and user statuses when they differ.
+**Dashboard** shows whether the KDE application is installed. **Manager services** lists the components managed by the app. **System dependencies** shows installed dependencies, missing required dependencies and optional or unused dependencies for your installed and enabled features, followed by services provided by Bazzite and by the desktop session. If a capability has an active provider, the Dashboard hides its inactive alternative. D-Bus appears once, with separate system and user statuses when they differ.
 
 Use **Refresh status** after changing the installation in Konsole. **Diagnostics → Run checks** reports the status of each detected unit. **Install & updates** controls which editors and actions are available. The optional LAN service and controller readers can run after the desktop window closes.
 
@@ -16,17 +16,17 @@ Use **Export keyboard** to back up your shortcuts before restoring defaults.
 
 | Feature | What you can do |
 | --- | --- |
-| Audio and media | Cycle the output or microphone, adjust volume, mute, pause playback or change tracks. Use a display profile to select audio together with a screen layout. |
+| Audio and media | Cycle the output or microphone, adjust volume, mute, pause playback or change tracks. Enabled USB controller audio outputs appear as standard PC audio devices and take part in output cycling. Use a display profile to select audio together with a screen layout. |
 | Steam | Refresh the Steam interface, close the current game, restart Steam or restart its Gamescope session. Game Mode recovery actions require an identifiable active session. |
 | Session | Switch between Plasma and Game Mode on supported Bazzite images. A session change can close the current game or application. |
 | System and power | Control Wi-Fi and Bluetooth, suspend, reboot or power off. Restarting the display manager requires the separately installed authorization and ends the graphical session. |
 | Clipboard | Use Remote, SSH commands or configured shortcuts to copy, paste or send text. Focus the intended field before pasting. |
 
-## Actions Test
+## Run Actions
 
-Open **Actions Test** to preview the command for a registered action. Running the action affects the current PC session. Review the confirmation shown for disruptive commands. **Action Aliases & SSH** shows the saved alias or full command for each installed action.
+Open **Run Actions** to preview or run a registered PC action. Running the action affects the current PC session. Review the confirmation shown for disruptive commands. **Action Aliases & SSH** shows the saved alias or full command for each installed action.
 
-With the power component installed and enabled, **Actions Test** shows a **Sleep timer** panel. Choose 15, 30, 60, 90 or 120 minutes to suspend the PC after a delay, or select **Cancel** to stop a pending timer. The remaining time refreshes every 30 seconds. Starting a new timer replaces the current one.
+With the power component installed and enabled, **Run Actions** shows a **Sleep timer** panel. Choose 15, 30, 60, 90 or 120 minutes to suspend the PC after a delay, or select **Cancel** to stop a pending timer. The remaining time refreshes every 30 seconds. Starting a new timer replaces the current one.
 
 ## Shortcut reference
 
@@ -46,6 +46,8 @@ Install **Remote** to enable **File Transfer**. Under **Receive Files**, select 
 Choose **System Default**, **Light**, or **Dark** under **Appearance**. The change applies immediately in the Manager. It keeps the KDE theme and Remote's appearance independent. Use **Start maximized** to choose how the native window opens. **Reset Appearance** restores these two preferences. KDE and the compositor decide where to place windows and native file dialogs.
 
 Use the switch beside Remote, Controller Input or Keyboard Shortcuts to pause or resume that feature. Open **Remote features** to manage Remote Input, Remote Streaming, remote Clipboard and File Transfer independently. Remote closes capture and restores displays before stopping. Finish any active file transfers first. **Diagnostics** provides the detailed service and dependency status.
+
+On the **Remote** page, connections, pairing and paired devices appear first. **Remote Streaming** is at the bottom of the page below them and the Ethernet wake panel. For managed Sunshine it shows the detected GPU, recommended encoder, effective encoder and session, with controls for the video encoder, graphics adapter and capture method plus collapsible **Codecs & HDR**, **Quality & Performance** and **Encoder-Specific Tuning** groups. **Save settings** stores managed changes for the next stream start; **Restore Recommended Defaults** resets only managed streaming preferences. Compatibility warnings explain unsupported choices. Reused external Sunshine installations keep their own configuration and show only their pairing fields.
 
 You can configure **Wake-on-LAN (Ethernet)** here when Remote is absent. If Remote is installed, its connection page shows the Ethernet settings alongside paired devices.
 

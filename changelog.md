@@ -1,12 +1,21 @@
 # Release notes
 
+## 1.2.7
+
+- Centralize device detection under **Detected Controllers** above **Wake on Controller**, with one classification source for Wake on Controller and correlated read-only controller battery reporting.
+- Keep Wake on Controller, Game Mode after wake and controller batteries separate from classification and controller audio, and refresh Manager and Remote battery data through the existing change feed.
+- Add USB **Controller Audio Output** for DualSense, DualSense Edge, DualShock 4 and the official Sony USB Wireless Adaptor with honest USB-only/Bluetooth and offline notes, preserved default audio output, reconnection reconciliation in the controller reader, and standard PC audio output integration in Desktop Mode and Game Mode.
+- Centralize the host dependency inventory for Dashboard **System dependencies** and Diagnostics, distinguishing installed, missing required and optional or unused dependencies without reporting disabled features as missing requirements.
+- Rename the action runner page to **Run Actions** while keeping the Sleep timer, action aliases and SSH commands.
+- Move **Remote Streaming** to the bottom of the Manager Remote page and expand its managed Sunshine configuration with GPU, driver, session and encoder auto-detection, verified Linux options for encoder, render-node adapter, capture method, codecs/HDR, quality and encoder-specific tuning, strict validation, compatibility warnings, Save settings and **Restore Recommended Defaults**. Legacy encoder preferences migrate and external Sunshine configurations stay unchanged.
+
 ## 1.2.6
 
 - Add an optional **Video encoder** selector (`Automatic` / `Software (CPU)`) for managed Sunshine in Manager Remote Streaming settings, with diagnostic hints for repeated VAAPI/EGL frame-conversion errors.
 
 ## 1.2.5
 
-- Move connected controller battery status into **Controllers** in Manager and Remote (while keeping **Host status**), move **Sleep timer** into **Actions Test** and Remote **Power** actions under verified power enablement, and keep both Dashboards clean.
+- Move connected controller battery status into **Controllers** in Manager and Remote (while keeping **Host status**), move **Sleep timer** into **Run Actions** and Remote **Power** actions under verified power enablement, and keep both Dashboards clean.
 - Align user guides and cleanup minor unused helpers; add maintainer-only pinned asset verification script outside release packages.
 
 ## 1.2.4

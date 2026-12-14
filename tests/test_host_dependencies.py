@@ -76,6 +76,127 @@ class HostDependencyTests(unittest.TestCase):
         self.assertEqual(dependencies.references(['remote-streaming','steam'])['xprop'],
                          ['clipboard','remote-streaming','steam'])
 
+    def test_central_inventory_covers_sunshine_and_recent_features(self):
+        specs = {spec['id']: spec for spec in dependencies.DEPENDENCIES}
+        required = {
+            'sunshine', 'streaming-bridge', 'flatpak', 'ydotool', 'ydotoold',
+            'wl-copy', 'wl-paste', 'xclip', 'xprop', 'bluez', 'bluetoothctl',
+            'busctl', 'udevadm', 'btmgmt', 'ethtool', 'nmcli', 'pactl',
+            'playerctl', 'wpctl', 'kscreen-doctor', 'sshd', 'lego', 'tailscale',
+            'openssl', 'qrencode', 'python3', 'systemctl', 'systemd-run',
+            'steamos-session', 'power-supply-sysfs',
+        }
+        self.assertTrue(required <= set(specs), sorted(required - set(specs)))
+        self.assertIn('sleep timer', specs['systemd-run']['note'])
+        self.assertIn('controller audio', specs['pactl']['note'])
+        self.assertIn('battery', specs['power-supply-sysfs']['note'])
+        self.assertIn('configuration backup', specs['python3']['note'])
+        self.assertEqual(dependencies.COMMANDS['clipboard']['ydotool'], 'ydotool')
+        self.assertEqual(dependencies.COMMANDS['remote-streaming'], {'xprop':'xprop'})
+
+    def test_installed_missing_required_and_optional_classification(self):
+        entries = dependencies.evaluate_dependencies(
+            {'clipboard': True, 'audio': True},
+            {'clipboard': True, 'system-audio': True},
+            probes={'ydotool': False, 'wl-copy': True, 'pactl': False, 'playerctl': True})
+        by_id = {entry['id']: entry for entry in entries}
+        self.assertEqual((by_id['ydotool']['status'], by_id['ydotool']['requirement']),
+                         ('missing', 'required'))
+        self.assertEqual((by_id['wl-copy']['status'], by_id['wl-copy']['requirement']),
+                         ('installed', 'required'))
+        self.assertEqual((by_id['pactl']['status'], by_id['pactl']['requirement']),
+                         ('missing', 'required'))
+        report = dependencies.dependency_report(
+            {'clipboard': True, 'audio': True},
+            {'clipboard': True, 'system-audio': True},
+            probes={'ydotool': False, 'wl-copy': True, 'pactl': False, 'playerctl': True})
+        missing = {entry['id'] for entry in report['missingRequired']}
+        self.assertIn('ydotool', missing)
+        self.assertIn('pactl', missing)
+        self.assertNotIn('wl-copy', missing)
+        self.assertGreaterEqual(report['summary']['missingRequired'], 2)
+
+    def test_disabled_features_never_report_their_dependencies_missing(self):
+        entries = dependencies.evaluate_dependencies(
+            {'clipboard': True},
+            {'clipboard': True, 'system-audio': False, 'bcm-remote': False,
+             'controller-input': False},
+            probes={'ydotool': True, 'pactl': False, 'playerctl': False,
+                    'ethtool': False, 'lego': False, 'bluez': False})
+        by_id = {entry['id']: entry for entry in entries}
+        for identifier in ('pactl', 'playerctl', 'ethtool', 'lego', 'bluez'):
+            with self.subTest(identifier=identifier):
+                self.assertEqual(by_id[identifier]['requirement'], 'optional')
+                self.assertEqual(by_id[identifier]['status'], 'not-needed')
+                self.assertFalse(by_id[identifier]['required'])
+        report = dependencies.dependency_report(
+            {'clipboard': True},
+            {'clipboard': True, 'system-audio': False, 'bcm-remote': False,
+             'controller-input': False},
+            probes={'ydotool': True, 'pactl': False, 'playerctl': False,
+                    'ethtool': False, 'lego': False, 'bluez': False})
+        missing = {entry['id'] for entry in report['missingRequired']}
+        self.assertFalse(missing & {'pactl', 'playerctl', 'ethtool', 'lego', 'bluez'})
+        statuses = {entry['id']: entry['status'] for entry in report['entries']}
+        for identifier in ('pactl', 'playerctl', 'ethtool', 'lego', 'bluez'):
+            self.assertEqual(statuses[identifier], 'not-needed')
+
+    def test_optional_dependency_can_be_missing_without_becoming_required(self):
+        entries = dependencies.evaluate_dependencies(
+            {'bcm-remote': True},
+            {'bcm-remote': True},
+            probes={'openssl': True, 'qrencode': True, 'ip': True, 'ethtool': False,
+                    'lego': False, 'tailscale': True})
+        by_id = {entry['id']: entry for entry in entries}
+        self.assertEqual((by_id['ethtool']['status'], by_id['ethtool']['requirement']),
+                         ('missing', 'optional'))
+        self.assertEqual((by_id['lego']['status'], by_id['lego']['requirement']),
+                         ('missing', 'optional'))
+        self.assertEqual((by_id['tailscale']['status'], by_id['tailscale']['requirement']),
+                         ('installed', 'optional'))
+        report = dependencies.dependency_report(
+            {'bcm-remote': True}, {'bcm-remote': True},
+            probes={'openssl': True, 'qrencode': True, 'ip': True, 'ethtool': False,
+                    'lego': False, 'tailscale': True})
+        self.assertEqual(report['missingRequired'], [])
+        optional_missing = {entry['id'] for entry in report['entries']
+                            if entry['status'] == 'missing' and entry['requirement'] == 'optional'}
+        self.assertTrue({'ethtool', 'lego'} <= optional_missing)
+
+    def test_sunshine_probe_uses_shared_remote_streaming_detection(self):
+        import remote_streaming
+        for provider, detail in (
+                (('flatpak', '--user', []), 'Flatpak Sunshine detected (user).'),
+                (('native', '/usr/bin/sunshine', ['sunshine.service']), 'Native or external Sunshine installation detected.')):
+            with self.subTest(provider=provider), \
+                    patch.object(remote_streaming, 'provider', return_value=provider), \
+                    patch.object(remote_streaming, 'settings', return_value={}):
+                entries = dependencies.evaluate_dependencies(
+                    {'remote-streaming': True, 'bcm-remote': True},
+                    {'remote-streaming': True},
+                    probes={'xprop': True, 'streaming-bridge': True, 'openssl': True,
+                            'qrencode': True, 'ip': True},
+                    cache={})
+                sunshine = next(entry for entry in entries if entry['id'] == 'sunshine')
+                self.assertEqual((sunshine['status'], sunshine['requirement']),
+                                 ('installed', 'required'))
+                self.assertEqual(sunshine['detail'], detail)
+                self.assertIn('remote-streaming', sunshine['features'])
+        with patch.object(remote_streaming, 'provider', return_value=(None, '', [])), \
+                patch.object(remote_streaming, 'settings', return_value={}), \
+                patch.object(remote_streaming, 'PORTABLE', self.home/'missing-portable'), \
+                patch.object(remote_streaming, 'NATIVE', self.home/'missing-sunshine'), \
+                patch.object(dependencies, 'sunshine_rpm', return_value=None):
+            entries = dependencies.evaluate_dependencies(
+                {'remote-streaming': True, 'bcm-remote': True},
+                {'remote-streaming': True},
+                probes={'xprop': True, 'streaming-bridge': True, 'openssl': True,
+                        'qrencode': True, 'ip': True}, cache={})
+            sunshine = next(entry for entry in entries if entry['id'] == 'sunshine')
+            self.assertEqual((sunshine['status'], sunshine['requirement']),
+                             ('missing', 'required'))
+            self.assertIn('No Sunshine installation detected.', sunshine['detail'])
+
     def test_uninstall_preserves_native_and_unconfirmed_layers(self):
         dependencies.write(self.home,{'packages':['lego','native-example'],'preexisting':['bluez']})
         run = Mock()

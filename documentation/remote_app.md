@@ -16,7 +16,7 @@ Check whether the PC is reachable, how you are connected, and when its configura
 Open a category to see its commands. Select **Run** to perform an action on the PC. **Preview** shows what an action would run, and **Copy** copies the displayed command.
 
 - Use **Search Actions** in the top bar to find a command by name, category, description or alias.
-- In **Audio actions**, select **Scan audio outputs**, choose a playback device and select **Switch output**.
+- In **Audio actions**, select **Scan audio outputs**, choose a playback device and select **Switch output**. Enabled USB controller audio outputs appear as standard playback devices.
 - **System**, **Power**, **Sessions** and **Steam** contain controls such as locking the PC, restarting Steam and switching sessions. Read the confirmation before running actions that can interrupt applications.
 - Open **Power management** to use **Sleep timer** when Control permission is granted and the power component is installed and enabled. Choose 15, 30, 60, 90 or 120 minutes to suspend the PC after a delay, or select **Cancel** to stop a pending timer. The remaining time updates while the Actions page is open. Starting a new timer replaces the current one.
 - Use the **Clipboard** category to find text actions. **Open Clipboard** lets you review the text before sending it.
@@ -25,7 +25,7 @@ Open a category to see its commands. Select **Run** to perform an action on the 
 
 Under **Controllers**, select the controller type to see its mappings and choose the preferred controller. Open a mapping to change its buttons, timing or assigned action. Use **Keyboard shortcuts** to set keyboard combinations for the PC.
 
-When connected controllers report battery levels, **Controllers** shows a **Controller batteries** card at the top while the PC is online. Levels and charging state are read-only. **Settings → Host status** also lists detected controller batteries.
+When connected controllers report battery levels, **Controllers** shows a **Controller batteries** card while the PC is online. Only devices classified as controllers on the PC are included. Levels and charging state are read-only, and the card updates when classifications change on the PC. **Settings → Host status** also lists detected controller batteries.
 
 1. Select **Save locally** in the editor.
 2. Select **Sync now** to apply the saved changes to the PC, or enable automatic sending in Settings.
@@ -87,6 +87,8 @@ Use **Streaming Settings → Edit Virtual Pad** to adjust the pad while watching
 In Game Mode, Adaptive Streaming adjusts video quality without changing the displays. If the picture stays black, open the Steam menu on the PC and check **Statistics**. Stop and reconnect if video does not resume. Switching sessions can end the stream.
 
 If KDE display recovery is pending, **Retry Display Recovery** checks the saved layout. Use **Keep Current Display Layout** to accept the layout you see on the PC.
+
+Managed Sunshine encoding and capture preferences are configured on the PC in the Manager's **Remote → Remote Streaming** section, at the bottom of the Remote page. The Manager detects the GPU, session and available encoders, recommends Automatic settings, warns about unsupported choices and can restore recommended defaults. Existing Sunshine installations keep their own configuration. [Remote Streaming setup and settings](remote_streaming.md)
 
 ## Settings
 

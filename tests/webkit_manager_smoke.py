@@ -51,6 +51,16 @@ let wakeGameModeResult = 'confirmed';
 let wakeRemoved = false;
 let wakeAlias = '';
 let wakeTest = null;
+let usbAudio = false;
+const audioRequests = [];
+let controllerOverrides = {};
+const controllerDefaults = {'usb-fixture':'Controller','bt-fixture':'Controller',
+  'generic-fixture':'Generic Device','unknown-fixture':'Unclassified'};
+const controllerClass = id => controllerOverrides[id] || controllerDefaults[id];
+const fixtureBatteries = {
+  'usb-fixture':{name:'Fixture wireless controller',capacity:72,status:'Discharging',model:''},
+  'generic-fixture':{name:'Fixture keyboard',capacity:80,status:'Discharging',model:''},
+};
 let delayInvitation = false;
 let failHostnamePreview = false;
 let certificateRunning = false;
@@ -61,7 +71,50 @@ const remoteStates = {
   tailscale:{enabled:false,configured:false,state:'Not Configured'},
 };
 let streamingConfigured = false;
-let streamingEncoder = 'auto';
+let streamingManaged = true;
+let streamingSettings = {encoder:'auto',adapter_name:'auto',capture:'auto',hevc_mode:0,av1_mode:0,
+ qp:28,min_threads:2,fec_percentage:20,lan_encryption_mode:0,sw_preset:'superfast',sw_tune:'zerolatency',
+ nvenc_preset:1,nvenc_twopass:'quarter_res',nvenc_spatial_aq:false,nvenc_vbv_increase:0,nvenc_h264_cavlc:false,
+ vaapi_quality:'auto',vaapi_rc:'auto',vaapi_blbrc:false,vaapi_strict_rc_buffer:false,vk_tune:'ll',vk_rc_mode:'cbr'};
+const fixtureStreamingDefaults = JSON.parse(JSON.stringify(streamingSettings));
+let streamingSavedWarnings = [];
+const streamingHardware = {
+ gpus:[{path:'/dev/dri/renderD128',vendor:'AMD',name:'AMD Radeon RX 580 Series',driver:'amdgpu',
+  bootVga:true,active:true,encoders:['vaapi'],probed:true,
+  codecs:{h264:true,hevc:true,hevc10:false,av1:false,av1_10:false}}],
+ encoders:{auto:true,software:true,nvenc:false,vaapi:true,vulkan:false},
+ codecs:{h264:true,hevc:true,hevc10:false,av1:false,av1_10:false},
+ recommendedEncoder:'vaapi',hdr:{available:false,note:'HDR depends on the client, codec and session.'},
+ captureMethods:[{id:'auto',label:'Automatic',available:true,note:''},
+  {id:'kms',label:'KMS (DRM)',available:true,note:''},
+  {id:'kwin',label:'KWin ScreenCast',available:true,note:''},
+  {id:'x11',label:'X11',available:false,note:'X11 capture requires an X11 desktop session.'},
+  {id:'wlr',label:'wlroots',available:false,note:'wlroots capture requires a wlroots Wayland compositor.'},
+  {id:'portal',label:'XDG Portal',available:true,note:''},
+  {id:'nvfbc',label:'NvFBC',available:false,note:'NvFBC capture requires an NVIDIA GPU with NvFBC support.'}],
+ session:'wayland'};
+function fixtureStreamingWarnings(){
+ const warnings=[];
+ if(streamingSettings.encoder==='nvenc' && !streamingHardware.encoders.nvenc)
+  warnings.push('NVIDIA NVENC was selected, but no usable NVIDIA NVENC encoder was detected on this PC. Choose Automatic or Software (CPU).');
+ if(streamingSettings.av1_mode>=2 && !streamingHardware.codecs.av1)
+  warnings.push('AV1 was selected, but no AV1 encoder was detected for the chosen encoder. Sunshine will fall back to H.264 or HEVC.');
+ if(streamingSettings.capture==='x11' && !streamingHardware.captureMethods.find(method=>method.id==='x11').available)
+  warnings.push('X11 capture requires an X11 desktop session.');
+ if(streamingSettings.nvenc_preset!==1 && streamingSettings.encoder!=='nvenc')
+  warnings.push('NVENC tuning applies only when NVIDIA NVENC is used on this PC.');
+ return warnings;
+}
+function fixtureStreaming(){
+ const recommended=streamingHardware.recommendedEncoder;
+ const effective=streamingSettings.encoder==='auto'?recommended:streamingSettings.encoder;
+ const warnings=streamingSavedWarnings.length?streamingSavedWarnings:fixtureStreamingWarnings();
+ return {installed:true,managed:streamingManaged,configured:streamingConfigured,
+  available:streamingConfigured,session:'wayland',sunshinePort:47989,encoder:streamingSettings.encoder,
+  effectiveEncoder:effective,recommendedEncoder:recommended,encoderHint:'',
+  settings:{...streamingSettings},hardware:streamingHardware,warnings,
+  canStop:managedSunshineRunning,bridgeActive:false,managedSunshineActive:managedSunshineRunning};
+}
 let managedSunshineRunning = true;
 let streamingFailure = false;
 let streamingAccess = false;
@@ -134,19 +187,34 @@ window.fetch = async (path, opts = {}) => {
     sleep:{states:['mem'],modes:['deep'],active:'deep'},diagnostics:[],packages:[],
     adapters:wakeRemoved?[{id:'adapter-fixture',name:'Radio',interval:scanMs,setupControllers:scanMs?[]:['bt-fixture'],state:'Enabled'}]:[],
     devices:[{id:'usb-fixture',name:'Fixture wireless controller',state:wakeEnabled?'Via USB hub':'Disabled for this controller',connection:'USB',location:'1-2.4.3',
-      present:true,classification:'Controller',names:[],enabled:wakeEnabled,canToggle:true,canRetry:true,
+      present:true,classification:controllerClass('usb-fixture'),manualClassification:Boolean(controllerOverrides['usb-fixture']),
+      automaticClassification:'Controller',names:[],enabled:wakeEnabled,canToggle:true,canRetry:true,canClassify:true,
+      audio:{supported:true,available:true,enabled:usbAudio,transport:'usb',note:''},
       diagnostic:wakeEnabled?'Wake uses the shared USB hub.':'The hub may still wake the PC, but the Manager ignores this receiver.',
       hubWake:{id:'hub-fixture',name:'USB hub fixture',location:'1-2.4',enabled:true,shared:true,canChange:true},
       canTest:wakeEnabled,wakeVerified:wakeTest==='verified',lastWake:{observed:1796580000,gameMode:wakeGameModeResult},
       gameModeEnabled:wakeGameMode,testStatus:wakeTest},
       {id:'bt-fixture',name:wakeAlias||'Wireless Controller',originalName:'Wireless Controller',alias:wakeAlias,
-        state:'Enabled',connection:'Bluetooth',present:true,names:[],canTest:true,gameModeEnabled:true,
-        classification:'Controller'},
+        state:'Enabled',connection:'Bluetooth',present:true,names:[],canTest:true,gameModeEnabled:true,canClassify:true,
+        classification:controllerClass('bt-fixture'),manualClassification:Boolean(controllerOverrides['bt-fixture']),
+        automaticClassification:'Controller',
+        audio:{supported:true,available:false,enabled:false,transport:'bluetooth',
+          note:'Audio output is available over USB only (not supported over Bluetooth on Linux).'}},
       {id:'generic-fixture',name:'Fixture keyboard',state:'Disabled',connection:'USB',present:true,names:[],
-        classification:'Generic Device',canClassify:true},
+        classification:controllerClass('generic-fixture'),manualClassification:Boolean(controllerOverrides['generic-fixture']),
+        automaticClassification:'Generic Device',canClassify:true,
+        audio:{supported:false,available:false,enabled:false,note:''}},
       {id:'unknown-fixture',name:'Fixture receiver',state:'Disabled',connection:'USB',present:true,names:[],
-        classification:'Unclassified',canClassify:true}].filter(device=>!wakeRemoved||device.id!=='usb-fixture')
+        classification:controllerClass('unknown-fixture'),manualClassification:Boolean(controllerOverrides['unknown-fixture']),
+        automaticClassification:'Unclassified',canClassify:true,
+        audio:{supported:false,available:false,enabled:false,note:''}}].filter(device=>!wakeRemoved||device.id!=='usb-fixture')
   });
+  }
+  if (path === '/api/controller/audio') {
+    const body = JSON.parse(opts.body);
+    audioRequests.push(body);
+    if (body.id === 'usb-fixture') usbAudio = body.enabled;
+    return Response.json({message:body.enabled?'Controller audio output enabled.':'Controller audio output disabled.'});
   }
   if (path === '/api/controller/wake/device') {
     const body = JSON.parse(opts.body);
@@ -155,6 +223,10 @@ window.fetch = async (path, opts = {}) => {
     if (body.action === 'test') wakeTest = 'pending';
     if (body.action === 'rename') wakeAlias = body.name;
     if (body.action === 'remove') wakeRemoved = body.confirmed;
+    if (body.action === 'classify') {
+      if (body.name === 'Automatic') delete controllerOverrides[body.id];
+      else controllerOverrides[body.id] = body.name;
+    }
     return Response.json({message:'Wake setting saved.'});
   }
   if (path === '/api/state') return Response.json({
@@ -166,7 +238,26 @@ window.fetch = async (path, opts = {}) => {
       'remote-input':{installed:true,enabled:serviceActive,desired:true,health:'healthy'},
     },
     packages:{'bcm-remote':{installed:true,enabled:serviceActive}},
-    services:{managed:[],dependencies:[]}, dependencies:{}});
+    services:{managed:[],dependencies:[]}, dependencies:{},
+    systemDependencies:{
+      summary:{installedRequired:1,missingRequired:1,optional:1,optionalMissing:0},
+      entries:[
+        {id:'python3',name:'python3',package:'python3',group:'core',groupLabel:'Core host tools',
+         kind:'command',status:'installed',requirement:'required',required:true,active:true,available:true,
+         features:[],components:['manager'],note:'Runs the Manager and installed helper scripts.',detail:''},
+        {id:'sunshine',name:'Sunshine',package:'Sunshine',group:'streaming',groupLabel:'Remote Streaming',
+         kind:'asset',status:'missing',requirement:'required',required:true,active:true,available:false,
+         features:['remote-streaming'],components:['remote-streaming'],
+         note:'Managed, native, Flatpak or external Sunshine provider for Remote Streaming.',
+         detail:'No Sunshine installation detected.'},
+        {id:'ethtool',name:'ethtool',package:'ethtool',group:'remote',groupLabel:'Remote, HTTPS and networking',
+         kind:'command',status:'not-needed',requirement:'optional',required:false,active:false,available:false,
+         features:['bcm-remote'],components:['bcm-remote'],
+         note:'Checks and applies Ethernet Wake-on-LAN without sending Magic Packets from Remote.',detail:''}
+      ]},
+    controllerBatteries:Object.entries(fixtureBatteries)
+      .filter(([id])=>controllerClass(id)==='Controller'&&!(wakeRemoved&&id==='usb-fixture'))
+      .map(([,row])=>row)});
   if (path === '/api/lan/remote/hostname') {
     if (failHostnamePreview) return Response.json({}, {status:500});
     return managerFetch(path, opts);
@@ -187,12 +278,21 @@ window.fetch = async (path, opts = {}) => {
     if (delayInvitation) await new Promise(resolve => setTimeout(resolve,300));
     return Response.json({code:'a'.repeat(43), link:'https://fixture.example.test/#pair=fixture', qr:[[1]]});
   }
-  const streaming = {installed:true,managed:true,configured:streamingConfigured,
-    available:streamingConfigured,session:'wayland',sunshinePort:47989,encoder:streamingEncoder,encoderHint:'',
-    canStop:managedSunshineRunning,bridgeActive:false,managedSunshineActive:managedSunshineRunning};
+  const streaming = fixtureStreaming();
   if (operation === 'streaming-encoder') {
-    streamingEncoder = JSON.parse(opts.body).encoder;
-    return Response.json({...streaming,encoder:streamingEncoder});
+    streamingSettings.encoder = JSON.parse(opts.body).encoder;
+    streamingSavedWarnings = [];
+    return Response.json(fixtureStreaming());
+  }
+  if (operation === 'streaming-settings') {
+    streamingSettings = {...streamingSettings, ...JSON.parse(opts.body).settings};
+    streamingSavedWarnings = [];
+    return Response.json(fixtureStreaming());
+  }
+  if (operation === 'streaming-defaults') {
+    streamingSettings = JSON.parse(JSON.stringify(fixtureStreamingDefaults));
+    streamingSavedWarnings = [];
+    return Response.json(fixtureStreaming());
   }
   if (operation === 'streaming-stop') {
     managedSunshineRunning = false;
@@ -268,6 +368,16 @@ def exercise(html, origin, width):
     run = browser_script(view)
     wait_for(lambda: not view.is_loading())
     wait_for(lambda: run("return document.querySelector('#overviewRemoteStatus')?.textContent") == 'Backend · active')
+    wait_for(lambda: run("return document.querySelector('#dependencyInventory').textContent.includes('Sunshine')") == 'true')
+    assert run("return document.querySelector('#dependencyInventory').textContent.includes('Missing (required)') && document.querySelector('#dependencyInventory').textContent.includes('Installed') && document.querySelector('#dependencyInventory').textContent.includes('Optional')") == 'true'
+    assert run("return document.querySelector('#dependencyInventory [data-dependency=sunshine]').dataset.status === 'missing' && document.querySelector('#dependencyInventory [data-dependency=python3]').dataset.status === 'installed' && document.querySelector('#dependencyInventory [data-dependency=ethtool]').dataset.status === 'not-needed'") == 'true'
+    assert run("return !!document.querySelector('#dependencyServices') && !!document.querySelector('#managedServices')") == 'true'
+    assert run("return document.querySelector('[data-tab=steam]').textContent.trim()") == 'Run Actions'
+    assert run("return document.querySelector('#steam h2').textContent") == 'Run Actions'
+    assert run("return !!document.querySelector('#steam #sleepTimerPanel') && !!document.querySelector('#steam #actionTestCommand')") == 'true'
+    run("document.querySelector('[data-tab=steam]').click();return true;")
+    assert run("return currentTab === 'steam' && document.querySelector('#steam').classList.contains('visible')") == 'true'
+    run("document.querySelector('[data-tab=overview]').click();return true;")
     assert run("return !document.querySelector('#overviewLanStatus')") == 'true'
     assert run("return !!document.querySelector('#installAll') && !document.querySelector('#uninstallDecky')") == 'true'
     wait_for(lambda: 'Local HTTP · Active' in run(
@@ -350,6 +460,18 @@ def exercise(html, origin, width):
     assert run("return document.querySelector('#remoteQr').hidden && !document.querySelector('#remoteCode').value && !document.querySelector('#remoteLink').value && document.querySelector('#remoteCopyLink').disabled") == 'true'
     assert run("return document.querySelector('#toast').textContent") == 'Sunshine pairing verified.'
     assert run("return !document.querySelector('#remoteStreamingManagedSettings').hidden && document.querySelector('#remoteStreamingEncoder').value === 'auto'") == 'true'
+    assert run("return document.querySelector('#bcm-remote').lastElementChild.id === 'remoteStreamingConfig'") == 'true'
+    assert run("const cfg=document.querySelector('#remoteStreamingConfig');return (document.querySelector('#remotePanel').compareDocumentPosition(cfg)&Node.DOCUMENT_POSITION_FOLLOWING)!==0 && (document.querySelector('#remotePairDevice').compareDocumentPosition(cfg)&Node.DOCUMENT_POSITION_FOLLOWING)!==0 && (document.querySelector('#remoteDevices').compareDocumentPosition(cfg)&Node.DOCUMENT_POSITION_FOLLOWING)!==0 && (document.querySelector('#lanWakePanel').compareDocumentPosition(cfg)&Node.DOCUMENT_POSITION_FOLLOWING)!==0") == 'true'
+    assert run("return document.querySelector('#remoteStreamingHardware').textContent.includes('AMD Radeon RX 580 Series') && document.querySelector('#remoteStreamingHardware').textContent.includes('VAAPI')") == 'true'
+    assert run("return [...document.querySelector('#remoteStreamingAdapter').options].some(option=>option.value==='/dev/dri/renderD128') && document.querySelector('#remoteStreamingCapture').options.length===7") == 'true'
+    assert run("return ['remoteStreamingCodecs','remoteStreamingQuality','remoteStreamingEncoderTuning'].every(id=>{const el=document.getElementById(id);return el.tagName==='DETAILS'&&!el.open})") == 'true'
+    run("""
+      document.querySelector('#remoteStreamingCodecs').open=true;
+      document.querySelector('#remoteStreamingQuality').open=true;
+      document.querySelector('#remoteStreamingEncoderTuning').open=true;
+      return true;
+    """)
+    assert run("return ['remoteStreamingCodecs','remoteStreamingQuality','remoteStreamingEncoderTuning'].every(id=>document.getElementById(id).open) && !!document.querySelector('#remoteStreamingHevcMode') && !!document.querySelector('#remoteStreamingQp') && !!document.querySelector('#remoteStreamingNvencPreset')") == 'true'
     run("""
       const encoder=document.querySelector('#remoteStreamingEncoder');
       encoder.value='software';
@@ -358,6 +480,23 @@ def exercise(html, origin, width):
     """)
     wait_for(lambda: run("return requests.includes('streaming-encoder') && document.querySelector('#remoteStreamingEncoder').value === 'software'") == 'true')
     wait_for(lambda: run("return document.querySelector('#toast').textContent") == 'Video encoder saved: Software (CPU).')
+    run("""
+      const set=(id,value)=>{const field=document.getElementById(id);field.value=value;field.dispatchEvent(new Event('change'));};
+      set('remoteStreamingCapture','x11');
+      set('remoteStreamingAv1Mode','2');
+      set('remoteStreamingNvencPreset','4');
+      document.querySelector('#remoteStreamingSave').click();
+      return true;
+    """)
+    wait_for(lambda: run("return requests.includes('streaming-settings') && !document.querySelector('#remoteStreamingWarnings').hidden && document.querySelector('#remoteStreamingWarnings').textContent.includes('AV1') && document.querySelector('#remoteStreamingWarnings').textContent.includes('NVENC tuning') && document.querySelector('#remoteStreamingSaveStatus').textContent.includes('Saved for the next stream start')") == 'true')
+    assert run("return document.querySelector('#toast').textContent") == 'Sunshine settings saved.'
+    run("document.querySelector('#remoteStreamingDefaults').click();return true;")
+    wait_for(lambda: run("return requests.includes('streaming-defaults') && document.querySelector('#remoteStreamingCapture').value==='auto' && document.querySelector('#remoteStreamingAv1Mode').value==='0' && document.querySelector('#remoteStreamingNvencPreset').value==='1' && document.querySelector('#remoteStreamingWarnings').hidden && document.querySelector('#remoteStreamingEncoder').value==='auto' && document.querySelector('#remoteStreamingSaveStatus').textContent.includes('Recommended defaults restored')") == 'true')
+    assert run("return document.querySelector('#toast').textContent") == 'Recommended Sunshine settings restored.'
+    run("streamingManaged=false;await refreshRemote();return true;")
+    wait_for(lambda: run("return document.querySelector('#remoteStreamingManagedSettings').hidden && !document.querySelector('#remoteStreamingExternalNote').hidden") == 'true')
+    run("streamingManaged=true;await refreshRemote();return true;")
+    wait_for(lambda: run("return !document.querySelector('#remoteStreamingManagedSettings').hidden && document.querySelector('#remoteStreamingExternalNote').hidden") == 'true')
     assert run("return document.querySelector('#remoteDevices label:last-of-type input').checked") == 'false'
     run("window.confirm=()=>true;document.querySelector('#remoteDevices label:last-of-type input').click();return true;")
     wait_for(lambda: 'open Remote Streaming and select Start Streaming' in run(
@@ -439,18 +578,35 @@ def exercise(html, origin, width):
       return true;
     """)
     wait_for(lambda: 'Via USB hub' in run("return document.querySelector('#wakeDevices').textContent"))
+    wait_for(lambda: 'Fixture wireless controller' in run("return document.querySelector('#controllerBatteries').textContent"))
+    assert run("return document.querySelector('#controllerBatteryPanel').hidden") == 'false'
+    assert run("return !document.querySelector('#controllerDetected').open && !document.querySelector('#controllerWake').open") == 'true'
+    assert run("const s=document.querySelector('#controllers');return [...s.children].indexOf(document.querySelector('#controllerDetected')) < [...s.children].indexOf(document.querySelector('#controllerWake')) && document.querySelector('#controllerDetected').nextElementSibling.id==='controllerWake'") == 'true'
+    run("document.querySelector('#controllerDetected>summary').click();return true;")
+    assert run("return document.querySelector('#controllerDetected').open") == 'true'
+    assert run("return document.querySelectorAll('#controllerWake [data-wake-classify]').length === 0 && !document.querySelector('#wakeOtherDevices')") == 'true'
+    assert run("return document.querySelectorAll('#controllerDetected [data-wake-classify]').length === 4") == 'true'
+    assert run("return !!document.querySelector('#controllerDetected [data-controller-audio=usb-fixture]') && !document.querySelector('#controllerDetected [data-controller-audio=usb-fixture]').checked") == 'true'
+    assert run("return !document.querySelector('#controllerDetected [data-controller-audio=bt-fixture]')") == 'true'
+    assert run("return document.querySelector('#detectedControllerRows').innerText.includes('Audio output is available over USB only (not supported over Bluetooth on Linux).')") == 'true'
+    assert run("return document.querySelectorAll('#detectedOtherDevices [data-controller-audio]').length") == '0'
+    run("document.querySelector('#controllerDetected [data-controller-audio=usb-fixture]').click();return true;")
+    wait_for(lambda: run("return audioRequests.length === 1 && audioRequests[0].id === 'usb-fixture' && audioRequests[0].enabled === true && document.querySelector('#controllerDetected [data-controller-audio=usb-fixture]').checked") == 'true')
+    run("document.querySelector('#controllerDetected [data-controller-audio=usb-fixture]').click();return true;")
+    wait_for(lambda: run("return audioRequests.length === 2 && audioRequests[1].enabled === false && !document.querySelector('#controllerDetected [data-controller-audio=usb-fixture]').checked") == 'true')
+    run("document.querySelector('#detectedOtherDevices summary').click();return true;")
+    other = run("return document.querySelector('#detectedOtherDevices').innerText")
+    assert all(label in other for label in ('Fixture keyboard','Fixture receiver'))
+    assert run("return [...document.querySelectorAll('#controllerDetected select option')].some(option=>option.textContent.includes('Not a Controller'))") == 'true'
+    assert run("return document.querySelectorAll('#detectedOtherDevices [data-wake-toggle],#detectedOtherDevices [data-wake-session]').length") == '0'
+    assert run("return document.querySelector('#detectedOtherDevices').open") == 'true'
     assert run("return document.querySelector('#controllerWake').open") == 'false'
     assert run("return document.querySelector('#wakeCount').innerText") == 'Enabled · 1 of 2 controllers'
     assert run("return document.querySelector('#wakeModeSummary').innerText") == 'Game Mode after wake · On'
     assert run("return document.querySelector('#controllerWake>summary').offsetHeight>=72") == 'true'
     run("document.querySelector('#controllerWake>summary').click();return true;")
     assert 'USB hub · USB hub fixture · 1-2.4' in run("return document.querySelector('#wakeControllerRows').innerText")
-    assert run("return !document.querySelector('#wakeOtherDevices').open") == 'true'
     assert 'Fixture keyboard' not in run("return document.querySelector('#wakeDevices').innerText")
-    run("document.querySelector('#wakeOtherDevices summary').click();return true;")
-    other = run("return document.querySelector('#wakeOtherDevices').innerText")
-    assert all(label in other for label in ('Fixture keyboard','Fixture receiver','Disabled'))
-    assert run("return document.querySelectorAll('#wakeOtherDevices [data-wake-toggle],#wakeOtherDevices [data-wake-session]').length") == '0'
     run("document.querySelector('[data-wake-session]').click();return true;")
     wait_for(lambda: run("return wakeRequests.length === 1 && !document.querySelector('[data-wake-session]').checked") == 'true')
     assert 'Via USB hub' in run("return document.querySelector('#wakeControllerRows').innerText")
@@ -466,7 +622,7 @@ def exercise(html, origin, width):
     assert run("return !document.querySelector('[data-wake-session=usb-fixture]').checked") == 'true'
     run("document.querySelector('[data-wake-test]').click();return true;")
     wait_for(lambda: 'Test ready' in run("return document.querySelector('#wakeDevices').textContent"))
-    assert run("return document.querySelector('#wakeOtherDevices').open") == 'true'
+    assert run("return document.querySelector('#detectedOtherDevices').open") == 'true'
     assert run("return wakeRequests[3].action") == 'test'
     run("wakeTest='verified';document.querySelector('#wakeRefresh').click();return true;")
     wait_for(lambda: 'Game Mode confirmed' in run("return document.querySelector('#wakeDevices').textContent"))
@@ -485,6 +641,22 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return !document.querySelector('[data-wake-remove=usb-fixture]').disabled") == 'true')
     run("document.querySelector('[data-wake-remove=usb-fixture]').click();return true;")
     wait_for(lambda: run("return wakeRemoved&&!document.querySelector('[data-wake-retry=usb-fixture]')") == 'true')
+    run("""
+      const select = document.querySelector('[data-wake-classify="generic-fixture"]');
+      select.value = 'Controller';
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+      return true;
+    """)
+    wait_for(lambda: run("return wakeRequests.some(request=>request.action==='classify'&&request.id==='generic-fixture'&&request.name==='Controller')&&document.querySelector('#wakeControllerRows').textContent.includes('Fixture keyboard')") == 'true')
+    wait_for(lambda: run("return !document.querySelector('#controllerBatteryPanel').hidden&&document.querySelector('#controllerBatteries').textContent.includes('Fixture keyboard')") == 'true')
+    assert run("return wakeRequests.some(request=>request.action==='classify')&&!wakeRequests.some(request=>request.id==='generic-fixture'&&['enable','disable'].includes(request.action))") == 'true'
+    run("""
+      const select = document.querySelector('[data-wake-classify="generic-fixture"]');
+      select.value = 'Generic Device';
+      select.dispatchEvent(new Event('change',{bubbles:true}));
+      return true;
+    """)
+    wait_for(lambda: run("return controllerOverrides['generic-fixture']==='Generic Device'&&!document.querySelector('#wakeControllerRows').textContent.includes('Fixture keyboard')&&!document.querySelector('#controllerBatteries').textContent.includes('Fixture keyboard')") == 'true')
     run("document.querySelector('[data-setup-scan]').click();return true;")
     wait_for(lambda: run("return scanMs===160 && !document.querySelector('[data-setup-scan]') && !!document.querySelector('[data-interval]')") == 'true')
     run("document.querySelector('#wakeAdapterRows details').open=true;document.querySelector('[data-interval]').value='240';document.querySelector('[data-apply-scan]').click();return true;")

@@ -12,17 +12,6 @@ import tempfile
 
 from release_manager import _atomic_bytes
 
-COMMANDS = {
-    'ssh': {'sshd':'openssh-server'},
-    'clipboard': {'ydotool':'ydotool','ydotoold':'ydotool','wl-copy':'wl-clipboard',
-                  'wl-paste':'wl-clipboard','xclip':'xclip','xprop':'xprop'},
-    'remote-streaming': {'xprop':'xprop'},
-    'remote-input': {'ydotool':'ydotool','ydotoold':'ydotool'},
-    'audio': {'pactl':'pulseaudio-utils','playerctl':'playerctl'},
-    'displays': {'kscreen-doctor':'libkscreen'},
-    'steam': {'xprop':'xprop'},
-    'system': {'bluetoothctl':'bluez','nmcli':'NetworkManager'},
-}
 # Official Sunshine Fedora RPMs ship the KMS worker and its file capabilities.
 # Keep the release aligned with the managed desktop runtime.
 SUNSHINE_VERSION = '2026.914.233613'
@@ -81,6 +70,280 @@ def verified_sunshine():
             subprocess.run(['sudo','rmdir','--',str(staging)],check=True)
 
 
+GROUP_LABELS = {
+    'core': 'Core host tools',
+    'clipboard': 'Clipboard and input',
+    'streaming': 'Remote Streaming',
+    'remote': 'Remote, HTTPS and networking',
+    'controllers': 'Controllers and Wake on Controller',
+    'audio-display': 'Audio, displays and media',
+    'system': 'System, power and session',
+    'ssh': 'SSH',
+}
+GROUP_ORDER = tuple(GROUP_LABELS)
+
+
+def _dep(identifier, name, *, kind='command', package='', group='core',
+         required_by=(), optional_by=(), modules=(), note='', probe=None,
+         always_required=False, checks=()):
+    return {
+        'id': identifier,
+        'name': name,
+        'kind': kind,
+        'package': package,
+        'group': group,
+        'required_by': tuple(required_by),
+        'optional_by': tuple(optional_by),
+        'install_modules': tuple(modules),
+        'note': note,
+        'probe': probe,
+        'always_required': always_required,
+        'checks': tuple(checks),
+    }
+
+
+def _command_available(name):
+    if name == 'sshd':
+        return bool(shutil.which('sshd') or Path('/usr/sbin/sshd').is_file())
+    if name == 'ethtool':
+        return shutil.which('ethtool', path='/usr/sbin:/usr/bin') is not None
+    if name == 'btmgmt':
+        return bool(shutil.which('btmgmt') or Path('/usr/bin/btmgmt').is_file())
+    return shutil.which(name) is not None
+
+
+def _path_probe(path, message, *, directory=False):
+    def probe():
+        target = Path(path)
+        available = target.is_dir() if directory else target.exists()
+        return available, '' if available else message
+    return probe
+
+
+def _probe_sunshine():
+    try:
+        import remote_streaming as streaming
+    except (ImportError, OSError):
+        return False, 'Remote Streaming support is unavailable.'
+    try:
+        provider, scope, units = streaming.provider()
+    except ValueError as error:
+        return False, str(error)
+    except (OSError, subprocess.SubprocessError):
+        provider, scope, units = None, '', []
+    if provider == 'flatpak':
+        scope_label = scope.lstrip('-') or 'flatpak'
+        return True, f'Flatpak Sunshine detected ({scope_label}).'
+    if provider == 'native':
+        return True, 'Native or external Sunshine installation detected.'
+    try:
+        config = streaming.settings()
+    except (OSError, ValueError):
+        config = {}
+    if (streaming.PORTABLE / 'usr/bin/sunshine').is_file():
+        return True, 'Managed Sunshine AppImage is installed.'
+    if streaming.NATIVE.is_file() and config.get('managed'):
+        return True, 'Managed native Sunshine is available.'
+    if config.get('kind') == 'flatpak':
+        return True, 'Configured Flatpak Sunshine provider.'
+    if sunshine_rpm():
+        return False, 'No Sunshine installation detected. The verified RPM can be staged during installation.'
+    return False, 'No Sunshine installation detected.'
+
+
+def _probe_bridge():
+    try:
+        import remote_streaming as streaming
+    except (ImportError, OSError):
+        return False, 'Remote Streaming support is unavailable.'
+    artifact = streaming.ARTIFACT
+    if (artifact / 'web-server').is_file() and (artifact / 'static/stream.html').is_file():
+        return True, 'Pinned Moonlight Web Stream bridge is installed.'
+    return False, 'The bridge is downloaded during Remote Streaming installation.'
+
+
+def _probe_bluez():
+    paths = (
+        Path('/usr/lib/systemd/system/bluetooth.service'),
+        Path('/usr/libexec/bluetooth/bluetoothd'),
+        Path('/usr/lib/bluetooth/bluetoothd'),
+        Path('/usr/sbin/bluetoothd'),
+    )
+    available = any(path.is_file() for path in paths)
+    return available, '' if available else 'BlueZ service files were not found.'
+
+
+def _probe_qrencode():
+    try:
+        import ctypes
+        ctypes.CDLL('libqrencode.so.4')
+    except OSError:
+        return False, 'libqrencode.so.4 was not found.'
+    return True, ''
+
+
+def _probe_steamos():
+    available = bool(shutil.which('steamosctl') or shutil.which('steamos-session-select'))
+    return available, '' if available else 'Neither steamosctl nor steamos-session-select was found.'
+
+
+DEPENDENCIES = (
+    # Core host prerequisites used by the Manager and installed helpers.
+    _dep('python3', 'python3', package='python3',
+         note='Runs the Manager, configuration backup and installed helper scripts.', always_required=True),
+    _dep('bash', 'bash', package='bash', note='Runs installed action and setup scripts.',
+         always_required=True),
+    _dep('systemctl', 'systemctl', package='systemd', note='Controls system and user services.',
+         always_required=True, checks=('streaming',)),
+    _dep('systemd-run', 'systemd-run', package='systemd',
+         note='Runs temporary user services for actions, sleep timer and streaming.',
+         always_required=True, checks=('streaming',)),
+    _dep('loginctl', 'loginctl', package='systemd', note='Detects the active desktop or Game Mode session.',
+         always_required=True, checks=('streaming',)),
+    _dep('sudo', 'sudo', package='sudo', note='Runs approved privileged setup and host actions.',
+         always_required=True),
+    _dep('visudo', 'visudo', package='sudo', note='Validates installed sudo rules.', always_required=True),
+    _dep('konsole', 'konsole', package='konsole', note='Shows installer and setup prompts.',
+         always_required=True),
+    _dep('rpm-ostree', 'rpm-ostree', package='rpm-ostree',
+         note='Stages missing host packages and verifies Manager updates.', always_required=True),
+    _dep('xdg-open', 'xdg-open', package='xdg-utils', optional_by=('bcm-remote', 'file-transfer'),
+         note='Opens folders and browser consent pages.'),
+    _dep('kdialog', 'kdialog', package='kdialog', optional_by=('file-transfer',),
+         note='Native file and folder picker in the desktop Manager.'),
+    _dep('pkexec', 'pkexec', package='polkit', optional_by=('bcm-remote', 'system-controls'),
+         note='Polkit authorization prompts for desktop system tools.'),
+
+    # Clipboard and virtual input tools.
+    _dep('ydotool', 'ydotool', package='ydotool', group='clipboard', modules=('clipboard', 'remote-input'),
+         required_by=('clipboard', 'remote-clipboard', 'remote-input'),
+         note='Virtual keyboard and pointer input for Clipboard and Remote Input.'),
+    _dep('ydotoold', 'ydotoold', package='ydotool', group='clipboard', modules=('clipboard', 'remote-input'),
+         required_by=('clipboard', 'remote-clipboard', 'remote-input'),
+         note='Shared ydotool daemon for Clipboard and Remote Input.'),
+    _dep('wl-copy', 'wl-copy', package='wl-clipboard', group='clipboard', modules=('clipboard',),
+         required_by=('clipboard', 'remote-clipboard'), note='Copies text to the Wayland clipboard.'),
+    _dep('wl-paste', 'wl-paste', package='wl-clipboard', group='clipboard', modules=('clipboard',),
+         required_by=('clipboard', 'remote-clipboard'), note='Reads text from the Wayland clipboard.'),
+    _dep('xclip', 'xclip', package='xclip', group='clipboard', modules=('clipboard',),
+         required_by=('clipboard', 'remote-clipboard'), note='X11 clipboard fallback.'),
+    _dep('xprop', 'xprop', package='xprop', group='clipboard', modules=('clipboard', 'remote-streaming', 'steam'),
+         required_by=('clipboard', 'remote-clipboard', 'remote-streaming', 'steam-controls'),
+         note='Reads active windows and sets Gamescope composition for streaming.'),
+    _dep('sg', 'sg', package='shadow-utils', group='clipboard', optional_by=('clipboard', 'remote-clipboard'),
+         note='Runs clipboard tools with the ydotool group when needed.'),
+    _dep('uinput', '/dev/uinput', kind='device', group='clipboard', required_by=('remote-input',),
+         optional_by=('remote-streaming',),
+         note='Virtual input device for Remote Input and streaming input.',
+         probe=_path_probe('/dev/uinput', 'The kernel uinput device is unavailable.')),
+    _dep('input-devices', '/dev/input', kind='directory', group='controllers',
+         required_by=('controller-input', 'keyboard-shortcuts'),
+         note='Linux input device access for controller and keyboard readers.',
+         probe=_path_probe('/dev/input', 'Linux input devices are unavailable.', directory=True)),
+
+    # Remote Streaming providers, bridge and runtime tools.
+    _dep('sunshine', 'Sunshine', kind='asset', package='Sunshine', group='streaming',
+         required_by=('remote-streaming',),
+         note='Managed, native, Flatpak or external Sunshine provider for Remote Streaming.',
+         probe=_probe_sunshine),
+    _dep('streaming-bridge', 'Moonlight Web Stream bridge', kind='asset', group='streaming',
+         required_by=('remote-streaming',),
+         note='Pinned viewer bridge downloaded by Remote Streaming.', probe=_probe_bridge),
+    _dep('flatpak', 'flatpak', package='flatpak', group='streaming', optional_by=('remote-streaming',),
+         note='Detects and runs an existing Flatpak Sunshine provider.'),
+
+    # Remote access, HTTPS, DNS and networking.
+    _dep('ip', 'ip', package='iproute', group='remote',
+         required_by=('bcm-remote', 'remote-streaming'), checks=('streaming',),
+         note='Reads local network addresses, routes and tailnet peer checks.'),
+    _dep('openssl', 'openssl', package='openssl', group='remote', required_by=('bcm-remote',),
+         note='Verifies HTTPS and ACME certificates.'),
+    _dep('qrencode', 'libqrencode', kind='library', package='qrencode-libs', group='remote',
+         required_by=('bcm-remote',), note='Generates pairing QR codes.', probe=_probe_qrencode),
+    _dep('lego', 'lego', package='lego', group='remote', optional_by=('bcm-remote',),
+         note='Automatic Local HTTPS certificate setup and renewal.'),
+    _dep('tailscale', 'tailscale', package='tailscale', group='remote', optional_by=('bcm-remote',),
+         note='Optional Tailscale HTTPS listener.'),
+    _dep('ethtool', 'ethtool', package='ethtool', group='remote', optional_by=('bcm-remote',),
+         note='Checks and applies Ethernet Wake-on-LAN without sending Magic Packets from Remote.'),
+
+    # Controllers, Wake on Controller and recent controller capabilities.
+    _dep('bluez', 'BlueZ', kind='package', package='bluez', group='controllers',
+         required_by=('controller-input',),
+         note='BlueZ service and Bluetooth Management support for Wake on Controller.',
+         probe=_probe_bluez),
+    _dep('bluetoothctl', 'bluetoothctl', package='bluez', group='controllers', modules=('system',),
+         required_by=('system-controls',), optional_by=('controller-input',),
+         note='Controls Bluetooth radio and inspects adapters; optional for wake.'),
+    _dep('busctl', 'busctl', package='systemd', group='controllers',
+         required_by=('controller-input', 'system-power'),
+         note='Reads BlueZ properties and logind through the system D-Bus.'),
+    _dep('udevadm', 'udevadm', package='systemd-udev', group='controllers',
+         required_by=('controller-input',),
+         note='Correlates controllers with physical USB devices and hubs.'),
+    _dep('btmgmt', 'btmgmt', package='bluez', group='controllers', optional_by=('controller-input',),
+         note='Optional Bluetooth adapter scan interval control for Wake on Controller.'),
+    _dep('sysfs-devices', '/sys/devices', kind='directory', group='controllers',
+         required_by=('controller-input',),
+         note='Reads wake, USB and controller information from Linux sysfs.',
+         probe=_path_probe('/sys/devices', 'Linux sysfs device information is unavailable.', directory=True)),
+    _dep('power-supply-sysfs', '/sys/class/power_supply', kind='directory', group='controllers',
+         optional_by=('controller-input',),
+         note='Read-only controller battery reporting when supported by the kernel.',
+         probe=_path_probe('/sys/class/power_supply', 'No kernel power supply entries are available.',
+                           directory=True)),
+
+    # Audio, display and media tools.
+    _dep('pactl', 'pactl', package='pulseaudio-utils', group='audio-display', modules=('audio',),
+         required_by=('system-audio',), optional_by=('display-hdr', 'remote-streaming', 'controller-input'),
+         note='Controls PipeWire/PulseAudio outputs, display audio and USB controller audio output.'),
+    _dep('playerctl', 'playerctl', package='playerctl', group='audio-display', modules=('audio',),
+         required_by=('system-audio',), note='Media playback actions.'),
+    _dep('wpctl', 'wpctl', package='wireplumber', group='audio-display',
+         optional_by=('system-audio', 'display-hdr', 'controller-input'),
+         note='Optional PipeWire helper for audio and USB controller output switching.'),
+    _dep('kscreen-doctor', 'kscreen-doctor', package='libkscreen', group='audio-display', modules=('displays',),
+         required_by=('display-hdr',), optional_by=('remote-streaming',),
+         note='Reads and applies KDE display profiles and HDR settings.'),
+    _dep('flock', 'flock', package='util-linux', group='audio-display', required_by=('display-hdr',),
+         note='Serializes display profile changes.'),
+
+    # System, power, session and Steam actions.
+    _dep('steamos-session', 'steamosctl or steamos-session-select', kind='alternative', group='system',
+         required_by=('system-session',), optional_by=('controller-input',),
+         note='Switches between Desktop Mode and Game Mode.',
+         probe=_probe_steamos),
+    _dep('steam', 'steam', package='steam', group='system', required_by=('steam-controls',),
+         note='Required for Steam actions and Game Mode checks.'),
+    _dep('nmcli', 'nmcli', package='NetworkManager', group='system', modules=('system',),
+         required_by=('system-controls',), optional_by=('bcm-remote',),
+         note='Controls Wi-Fi and configures Ethernet Wake-on-LAN.'),
+    _dep('pgrep', 'pgrep', package='procps-ng', group='system',
+         required_by=('display-hdr', 'remote-streaming', 'controller-input'),
+         checks=('streaming',), note='Detects active Plasma, Gamescope and Steam processes.'),
+    _dep('timeout', 'timeout', package='coreutils', group='system', required_by=('system-controls',),
+         note='Bounds Bluetooth control commands.'),
+    _dep('runuser', 'runuser', package='util-linux', group='system', required_by=('keyboard-shortcuts',),
+         note='Runs keyboard shortcut actions as the desktop user.'),
+
+    # SSH and firewall support.
+    _dep('sshd', 'sshd', package='openssh-server', group='ssh', modules=('ssh',),
+         required_by=('ssh-commands',), note='OpenSSH server for SSH command access.'),
+    _dep('firewall-cmd', 'firewall-cmd', package='firewalld', group='ssh',
+         optional_by=('ssh-commands',),
+         note='Adds and restores the managed SSH firewall allowance when firewalld is active.'),
+)
+
+
+COMMANDS = {}
+for _spec in DEPENDENCIES:
+    for _module in _spec['install_modules']:
+        COMMANDS.setdefault(_module, {})[_spec['name']] = _spec['package']
+
+STREAMING_REQUIRED_COMMANDS = tuple(
+    spec['name'] for spec in DEPENDENCIES if 'streaming' in spec['checks'])
+
+
 PACKAGES = frozenset({'Sunshine','bluez','qrencode-libs','lego','tailscale'} |
                      {package for group in COMMANDS.values() for package in group.values()})
 EXTERNAL_SERVICES = {'tailscaled.service':'tailscale'}
@@ -103,6 +366,212 @@ def references(modules):
         for package in sorted(packages):
             consumers.setdefault(package,[]).append(module)
     return consumers
+
+
+_MISSING = object()
+
+
+def _normalize_installed(installed):
+    if installed is None:
+        return {}
+    if isinstance(installed, dict):
+        return {str(key): bool(value) for key, value in installed.items()}
+    return {str(item): True for item in installed}
+
+
+def _feature_active(feature, installed, enabled):
+    from components import FEATURES
+
+    raw = enabled.get(feature)
+    if raw is None:
+        for provider in FEATURES.get(feature, ()):
+            if provider != feature and provider not in FEATURES and provider in enabled:
+                raw = enabled[provider]
+                break
+    if isinstance(raw, dict):
+        if raw.get('enabled') is False or raw.get('installed') is False:
+            return False
+        if 'enabled' in raw:
+            if not raw.get('enabled'):
+                return False
+        elif not (raw.get('installed', True) and raw.get('desired', True)):
+            return False
+    elif raw is None or not raw:
+        return False
+    for provider in FEATURES.get(feature, ()):
+        if provider in installed and not installed[provider]:
+            return False
+    return True
+
+
+def _run_probe(spec, probes, cache):
+    key = spec['id']
+    if cache is not None and key in cache:
+        return cache[key]
+    result = _MISSING
+    if isinstance(probes, dict):
+        override = probes.get(key, probes.get(spec['name'], _MISSING))
+        if override is not _MISSING:
+            if callable(override):
+                override = override()
+            if isinstance(override, dict):
+                result = (bool(override.get('available')), str(override.get('detail') or override.get('note') or ''))
+            elif isinstance(override, tuple) and len(override) == 2:
+                result = (bool(override[0]), str(override[1] or ''))
+            else:
+                result = (bool(override), '')
+    if result is _MISSING:
+        probe = spec.get('probe')
+        try:
+            if probe is not None:
+                result = probe()
+            else:
+                result = (_command_available(spec['name']), '')
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            result = (False, str(error))
+        if isinstance(result, dict):
+            result = (bool(result.get('available')), str(result.get('detail') or result.get('note') or ''))
+        elif not (isinstance(result, tuple) and len(result) == 2):
+            result = (bool(result), '')
+        else:
+            result = (bool(result[0]), str(result[1] or ''))
+    if cache is not None:
+        cache[key] = result
+    return result
+
+
+def _associated_components(spec, features):
+    from components import FEATURES
+
+    components = set(spec['install_modules'])
+    for feature in features:
+        for provider in FEATURES.get(feature, ()):
+            components.add(provider)
+    if spec['always_required']:
+        components.add('manager')
+    return sorted(components)
+
+
+def evaluate_dependencies(installed=None, enabled=None, *, probes=None, cache=None):
+    """Classify host dependencies for installed and enabled features.
+
+    ``installed`` maps component/module identifiers to booleans or is an
+    iterable of installed identifiers. ``enabled`` maps feature identifiers to
+    booleans or to component-health mappings containing ``enabled`` and
+    ``installed``. Only dependencies required by installed and enabled
+    features can become missing requirements; disabled or absent features
+    leave their dependencies optional or not needed.
+    """
+    installed_map = _normalize_installed(installed)
+    enabled_map = enabled if isinstance(enabled, dict) else {}
+    feature_cache = {}
+
+    def active(feature):
+        if feature not in feature_cache:
+            feature_cache[feature] = _feature_active(feature, installed_map, enabled_map)
+        return feature_cache[feature]
+
+    entries = []
+    for spec in DEPENDENCIES:
+        required_active = spec['always_required'] or any(active(item) for item in spec['required_by'])
+        optional_active = any(active(item) for item in spec['optional_by'])
+        available, detail = _run_probe(spec, probes, cache)
+        requirement = 'required' if required_active else 'optional'
+        dependency_active = required_active or optional_active
+        if available:
+            status = 'installed'
+        elif dependency_active:
+            status = 'missing'
+        else:
+            status = 'not-needed'
+        features = sorted(set(spec['required_by']) | set(spec['optional_by']))
+        entries.append({
+            'id': spec['id'],
+            'name': spec['name'],
+            'kind': spec['kind'],
+            'package': spec['package'],
+            'group': spec['group'],
+            'groupLabel': GROUP_LABELS.get(spec['group'], spec['group']),
+            'status': status,
+            'requirement': requirement,
+            'required': requirement == 'required',
+            'active': dependency_active,
+            'available': bool(available),
+            'features': features,
+            'components': _associated_components(spec, features),
+            'note': spec['note'],
+            'detail': detail,
+        })
+    return entries
+
+
+def missing_by_feature(features, *, probes=None, cache=None):
+    """Return unavailable required dependency names for each feature."""
+    result = {str(feature): [] for feature in features}
+    for spec in DEPENDENCIES:
+        targets = [feature for feature in spec['required_by'] if feature in result]
+        if not targets:
+            continue
+        available, _detail = _run_probe(spec, probes, cache)
+        if not available:
+            for feature in targets:
+                result[feature].append(spec['name'])
+    return {feature: sorted(set(names)) for feature, names in result.items()}
+
+
+def dependency_report(installed=None, enabled=None, *, probes=None, cache=None):
+    """Return the central dependency inventory and summary for UI surfaces."""
+    entries = evaluate_dependencies(installed, enabled, probes=probes, cache=cache)
+    groups = []
+    for group_key in GROUP_ORDER:
+        rows = [entry for entry in entries if entry['group'] == group_key]
+        if not rows:
+            continue
+        groups.append({
+            'id': group_key,
+            'label': GROUP_LABELS[group_key],
+            'entries': rows,
+            'installed': [entry for entry in rows
+                          if entry['status'] == 'installed' and entry['requirement'] == 'required'],
+            'missing': [entry for entry in rows
+                        if entry['status'] == 'missing' and entry['requirement'] == 'required'],
+            'optional': [entry for entry in rows if entry['requirement'] == 'optional'],
+        })
+    missing_required = [entry for entry in entries
+                        if entry['status'] == 'missing' and entry['requirement'] == 'required']
+    summary = {
+        'total': len(entries),
+        'required': sum(entry['requirement'] == 'required' for entry in entries),
+        'installedRequired': sum(entry['requirement'] == 'required' and entry['status'] == 'installed'
+                                 for entry in entries),
+        'missingRequired': len(missing_required),
+        'optional': sum(entry['requirement'] == 'optional' for entry in entries),
+        'optionalInstalled': sum(entry['requirement'] == 'optional' and entry['status'] == 'installed'
+                                 for entry in entries),
+        'optionalMissing': sum(entry['requirement'] == 'optional' and entry['status'] == 'missing'
+                               for entry in entries),
+        'notNeeded': sum(entry['status'] == 'not-needed' for entry in entries),
+        'installed': sum(entry['status'] == 'installed' for entry in entries),
+        'missing': sum(entry['status'] == 'missing' for entry in entries),
+    }
+    return {'entries': entries, 'groups': groups, 'summary': summary,
+            'missingRequired': missing_required}
+
+
+evaluate = evaluate_dependencies
+
+
+def command_available(name):
+    """Probe one command using the central registry's availability rules."""
+    return _command_available(name)
+
+
+def dependency_available(identifier, *, probes=None, cache=None):
+    """Probe one registered dependency by identifier."""
+    for spec in DEPENDENCIES:
+        if spec['id'] == identifier:
+            return _run_probe(spec, probes, cache)[0]
+    raise KeyError(identifier)
 
 
 def ledger_path(home):

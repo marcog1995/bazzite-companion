@@ -10,6 +10,41 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+
+def hardware_fixture(*, recommended='vaapi', session='wayland', codecs=None,
+                     capture_methods=None, gpus=None, encoders=None):
+    codecs = {'h264': True, 'hevc': True, 'hevc10': False, 'av1': False, 'av1_10': False} if codecs is None else codecs
+    software = {'h264': True, 'hevc': False, 'hevc10': False, 'av1': False, 'av1_10': False}
+    unavailable = {'h264': False, 'hevc': False, 'hevc10': False, 'av1': False, 'av1_10': False}
+    encoders = {'auto': True, 'software': True, 'nvenc': False, 'vaapi': True,
+                'vulkan': False} if encoders is None else encoders
+    gpus = ([{'path': '/dev/dri/renderD128', 'vendor': 'AMD',
+              'name': 'AMD Radeon RX 580 Series (amdgpu)', 'driver': 'amdgpu',
+              'bootVga': True, 'active': True, 'encoders': ['vaapi'],
+              'codecs': dict(codecs), 'probed': True}] if gpus is None else gpus)
+    if capture_methods is None:
+        capture_methods = [
+            {'id': 'auto', 'label': 'Automatic', 'available': True, 'note': ''},
+            {'id': 'kms', 'label': 'KMS (DRM)', 'available': True, 'note': ''},
+            {'id': 'kwin', 'label': 'KWin ScreenCast', 'available': session == 'wayland', 'note': '' if session == 'wayland' else 'Requires KDE Plasma Wayland.'},
+            {'id': 'x11', 'label': 'X11', 'available': session == 'x11', 'note': '' if session == 'x11' else 'Requires an X11 desktop session.'},
+            {'id': 'wlr', 'label': 'wlroots', 'available': False, 'note': 'Requires a wlroots compositor.'},
+            {'id': 'portal', 'label': 'XDG Portal', 'available': session in ('wayland', 'x11'), 'note': ''},
+            {'id': 'nvfbc', 'label': 'NvFBC', 'available': False, 'note': 'Requires an NVIDIA GPU.'},
+        ]
+    return {
+        'gpus': gpus, 'encoders': encoders,
+        'encoderCodecs': {
+            'auto': dict(codecs), 'nvenc': dict(unavailable), 'vaapi': dict(codecs),
+            'vulkan': dict(unavailable), 'software': dict(software),
+        },
+        'codecs': dict(codecs), 'recommendedEncoder': recommended,
+        'hdr': {'available': bool(codecs.get('hevc10') or codecs.get('av1_10')),
+                'note': 'HDR depends on the client, codec and session.'},
+        'captureMethods': capture_methods, 'session': session,
+    }
+
+
 class RemoteStreamingTests(unittest.TestCase):
     def test_quality_requests_independent_of_physical_output(self):
         for size,fps,rate in [('4k',120,150000),('1440p',144,90000),('2304x1536',90,65001),
@@ -378,6 +413,7 @@ class RemoteStreamingTests(unittest.TestCase):
 
     def test_deployed_provider_launches_kms_and_kwin_with_one_private_profile(self):
         config = {**self.config,'managed':True,'nativeCapture':True,'kind':'portable'}
+        hardware = hardware_fixture()
         with tempfile.TemporaryDirectory() as work:
             native = Path(work)/'sunshine'
             native.touch()
@@ -385,15 +421,16 @@ class RemoteStreamingTests(unittest.TestCase):
                   patch.object(streaming,'provider',return_value=('native',str(native),[])),
                   patch.object(streaming,'prepare_managed'),
                   patch.object(streaming,'kms_permission',return_value=True),
+                  patch.object(streaming,'detect_hardware',return_value=hardware),
                   patch.object(streaming,'game_display',return_value=Path(work)/'gamescope-3'),
                   patch.object(streaming,'prepare_composition') as compose,
-                  patch.object(streaming.Path,'glob',return_value=[Path(work)]),
                   patch.object(streaming,'tcp_open',return_value=False),
                   patch.object(streaming,'start_unit') as start):
                 for session,method in [('game','kms'),('wayland','kwin')]:
                     self.start_capture_host(config,session)
                     self.assertEqual(start.call_args.args,
-                        (streaming.HOST_UNIT,[native,streaming.sunshine_config(),'capture='+method]))
+                        (streaming.HOST_UNIT,[native,streaming.sunshine_config(),
+                                              'capture='+method,'encoder=vaapi']))
                     variables = streaming.portable_environment()
                     if session == 'game':
                         variables += ('WAYLAND_DISPLAY=gamescope-3','XDG_RUNTIME_DIR='+work,'XDG_SESSION_TYPE=wayland')
@@ -407,6 +444,9 @@ class RemoteStreamingTests(unittest.TestCase):
 
     def test_managed_encoder_launch_options_and_invalid_values(self):
         config = {**self.config,'managed':True,'nativeCapture':True,'kind':'portable'}
+        hardware = hardware_fixture()
+        software_hardware = hardware_fixture(recommended='software')
+        unknown_hardware = hardware_fixture(recommended='auto')
         with tempfile.TemporaryDirectory() as work:
             native = Path(work)/'sunshine'
             native.touch()
@@ -416,28 +456,39 @@ class RemoteStreamingTests(unittest.TestCase):
                   patch.object(streaming,'kms_permission',return_value=True),
                   patch.object(streaming,'game_display',return_value=Path(work)/'gamescope-3'),
                   patch.object(streaming,'prepare_composition'),
-                  patch.object(streaming.Path,'glob',return_value=[Path(work)]),
                   patch.object(streaming,'tcp_open',return_value=False),
                   patch.object(streaming,'start_unit') as start):
                 for session,method in [('wayland','kwin'),('game','kms')]:
                     for encoder,expected in [
-                        ('auto',[native,streaming.sunshine_config(),'capture='+method]),
+                        ('auto',[native,streaming.sunshine_config(),'capture='+method,'encoder=vaapi']),
                         ('software',[native,streaming.sunshine_config(),'capture='+method,'encoder=software']),
+                        ('vaapi',[native,streaming.sunshine_config(),'capture='+method,'encoder=vaapi']),
                     ]:
-                        config['encoder'] = encoder
+                        config['sunshine'] = {**streaming.default_preferences(),'encoder':encoder}
                         self.start_capture_host(config,session)
                         self.assertEqual(start.call_args.args,(streaming.HOST_UNIT,expected))
+                config['sunshine'] = streaming.default_preferences()
+                with patch.object(streaming,'detect_hardware',return_value=software_hardware):
+                    self.start_capture_host(config,'wayland')
+                    self.assertEqual(start.call_args.args,
+                        (streaming.HOST_UNIT,[native,streaming.sunshine_config(),
+                                              'capture=kwin','encoder=software']))
+                with patch.object(streaming,'detect_hardware',return_value=unknown_hardware):
+                    self.start_capture_host(config,'wayland')
+                    self.assertEqual(start.call_args.args,
+                        (streaming.HOST_UNIT,[native,streaming.sunshine_config(),'capture=kwin']))
                 before = start.call_count
-                config['encoder'] = 'vaapi'
-                with self.assertRaisesRegex(ValueError,'Automatic or Software'):
+                config['sunshine']['encoder'] = 'quicksync'
+                with self.assertRaisesRegex(ValueError,'Choose Automatic'):
                     self.start_capture_host(config,'wayland')
                 self.assertEqual(start.call_count,before)
-                for invalid in ('vaapi','Software','nvenc',True,None):
-                    with self.assertRaisesRegex(ValueError,'Automatic or Software'):
+                for invalid in ('quicksync','Software',True,None,'wgc'):
+                    with self.assertRaisesRegex(ValueError,'Choose Automatic'):
                         streaming.validate_encoder(invalid)
-                with self.assertRaisesRegex(ValueError,'Automatic or Software'):
-                    streaming.encoder_preference({'managed':True,'encoder':'vaapi'})
-                self.assertEqual(streaming.encoder_preference({'managed':False,'encoder':'vaapi'}),'auto')
+                self.assertEqual(streaming.encoder_preference(
+                    {'managed':True,'encoder':'vaapi'}),'vaapi')
+                self.assertEqual(streaming.encoder_preference(
+                    {'managed':False,'encoder':'quicksync'}),'auto')
 
     def test_encoder_preference_persists_and_preserves_external_configuration(self):
         root = streaming.ROOT / 'encoder-case'
@@ -445,6 +496,7 @@ class RemoteStreamingTests(unittest.TestCase):
         settings = root/'settings.json'
         original = {'kind':'native','managed':True,'hostId':8,'appId':30,
                     'sunshinePort':47989,'bridgeHeader':'fixture'}
+        hardware = hardware_fixture()
         def read_settings():
             return streaming.access.read(settings,{})
         with (patch.object(Path,'home',return_value=streaming.HOME),
@@ -452,24 +504,34 @@ class RemoteStreamingTests(unittest.TestCase):
               patch.object(streaming.access,'ROOT',root),
               patch.object(streaming,'settings',side_effect=read_settings),
               patch.object(streaming,'installed',return_value=True),
+              patch.object(streaming,'session_kind',return_value='wayland'),
+              patch.object(streaming,'detect_hardware',return_value=hardware),
               patch.object(streaming,'capture_log',return_value='')):
             streaming.access.write(settings,original)
             self.assertEqual(streaming.encoder_preference(),'auto')
             result = streaming.set_encoder('software')
             self.assertEqual(result['encoder'],'software')
-            self.assertEqual(streaming.settings(),{**original,'encoder':'software'})
+            saved = streaming.settings()
+            self.assertEqual(saved['sunshine']['encoder'],'software')
+            self.assertNotIn('encoder',saved)
+            self.assertEqual({key:value for key,value in saved.items() if key!='sunshine'},original)
             self.assertEqual(settings.stat().st_mode & 0o777,0o600)
-            for invalid in ('vaapi','Software',True,None,'nvenc'):
-                with self.assertRaisesRegex(ValueError,'Automatic or Software'):
+            for invalid in ('quicksync','Software',True,None,'wgc'):
+                with self.assertRaisesRegex(ValueError,'Choose Automatic'):
                     streaming.set_encoder(invalid)
-            self.assertEqual(streaming.settings()['encoder'],'software')
+            self.assertEqual(streaming.settings()['sunshine']['encoder'],'software')
             result = streaming.set_encoder('auto')
             self.assertEqual(result['encoder'],'auto')
-            self.assertEqual({key:value for key,value in streaming.settings().items() if key!='encoder'},original)
+            self.assertEqual(streaming.settings()['sunshine']['encoder'],'auto')
+            self.assertEqual({key:value for key,value in streaming.settings().items() if key!='sunshine'},original)
         with (patch.object(streaming,'settings',return_value={'kind':'native','managed':False}),
               patch.object(streaming.access,'write') as write):
             with self.assertRaisesRegex(ValueError,'managed Sunshine'):
                 streaming.set_encoder('software')
+            with self.assertRaisesRegex(ValueError,'managed Sunshine'):
+                streaming.set_preferences({'encoder':'software'})
+            with self.assertRaisesRegex(ValueError,'managed Sunshine'):
+                streaming.restore_defaults()
             write.assert_not_called()
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -497,22 +559,304 @@ class RemoteStreamingTests(unittest.TestCase):
 
     def test_encoder_diagnostics_detect_repeated_frame_import_failures(self):
         self.config['managed'] = True
-        cases = [
-            ('',False),
-            ("Couldn't import RGB Image: 0000300C\nCould not convert image\n",True),
-            ("Couldn't import RGB Image: 0000300C\n"*2,True),
-            ('Could not convert image\n',False),
-        ]
-        for log,expected in cases:
-            with self.subTest(log=log), patch.object(streaming,'capture_log',return_value=log):
-                result = streaming.status(diagnostics=True)
-                self.assertEqual(result['encoder'],'auto')
-                self.assertEqual(bool(result['encoderHint']),expected)
-                if expected:
-                    self.assertIn('Software (CPU)',result['encoderHint'])
-        self.config['encoder'] = 'software'
-        with patch.object(streaming,'capture_log',return_value="Couldn't import RGB Image\n"*2):
-            self.assertEqual(streaming.status(diagnostics=True)['encoderHint'],'')
+        hardware = hardware_fixture()
+        with patch.object(streaming,'detect_hardware',return_value=hardware):
+            cases = [
+                ('',False),
+                ("Couldn't import RGB Image: 0000300C\nCould not convert image\n",True),
+                ("Couldn't import RGB Image: 0000300C\n"*2,True),
+                ('Could not convert image\n',False),
+            ]
+            for log,expected in cases:
+                with self.subTest(log=log), patch.object(streaming,'capture_log',return_value=log):
+                    result = streaming.status(diagnostics=True)
+                    self.assertEqual(result['encoder'],'auto')
+                    self.assertEqual(bool(result['encoderHint']),expected)
+                    if expected:
+                        self.assertIn('Software (CPU)',result['encoderHint'])
+            self.config['encoder'] = 'software'
+            with patch.object(streaming,'capture_log',return_value="Couldn't import RGB Image\n"*2):
+                self.assertEqual(streaming.status(diagnostics=True)['encoderHint'],'')
+
+    def _gpu_node(self, root, name, vendor, *, device='0x0000', boot=False, driver='', slot='0000:01:00.0'):
+        device_dir = root/name/'device'
+        device_dir.mkdir(parents=True)
+        (device_dir/'vendor').write_text(vendor)
+        (device_dir/'device').write_text(device)
+        (device_dir/'uevent').write_text(f'DRIVER={driver}\nPCI_ID={vendor[2:]}:1234\nPCI_SLOT_NAME={slot}\n')
+        if boot:
+            (device_dir/'boot_vga').write_text('1')
+        return device_dir
+
+    def test_gpu_detection_vendor_probes_and_recommendations(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            sysfs = root/'drm'
+            sysfs.mkdir()
+            missing = root/'missing'
+            with (patch.object(streaming,'DRM_SYSFS',sysfs),
+                  patch.object(streaming,'DRI_DEVICE_DIR',root/'dev-dri'),
+                  patch.object(streaming,'NVIDIA_MODULE',missing),
+                  patch.object(streaming,'NATIVE',missing/'sunshine')):
+                # AMD Radeon RX 580: H.264 + HEVC Main, no HEVC Main10 or AV1 encode.
+                self._gpu_node(sysfs,'renderD128','0x1002',boot=True,driver='amdgpu')
+                vainfo = {'encoding': True, 'name': 'AMD Radeon RX 580 Series',
+                          'profiles': ['VAProfileH264Main','VAProfileHEVCMain'], 'driver': 'Mesa'}
+                with patch.object(streaming.shutil,'which',return_value='/usr/bin/tool'), \
+                     patch.object(streaming,'probe_vainfo',return_value=vainfo), \
+                     patch.object(streaming,'probe_nvidia',return_value={'available':False,'names':{}}), \
+                     patch.object(streaming,'probe_vulkan',return_value=None):
+                    hardware = streaming.detect_hardware(session='wayland')
+                self.assertEqual([gpu['path'] for gpu in hardware['gpus']], ['/dev/dri/renderD128'])
+                self.assertEqual(hardware['gpus'][0]['vendor'],'AMD')
+                self.assertIn('Radeon RX 580',hardware['gpus'][0]['name'])
+                self.assertEqual(hardware['gpus'][0]['encoders'],['vaapi'])
+                self.assertNotIn('quicksync',hardware['encoders'])
+                self.assertEqual(hardware['recommendedEncoder'],'vaapi')
+                self.assertTrue(hardware['codecs']['h264'])
+                self.assertTrue(hardware['codecs']['hevc'])
+                self.assertFalse(hardware['codecs']['hevc10'])
+                self.assertFalse(hardware['codecs']['av1'])
+                self.assertFalse(hardware['hdr']['available'])
+                kms = next(row for row in hardware['captureMethods'] if row['id']=='kms')
+                self.assertFalse(kms['available'])
+                # NVIDIA NVENC with AV1-capable RTX 40 series.
+                for child in list(sysfs.iterdir()):
+                    if child.is_dir() and not child.is_symlink():
+                        import shutil as _shutil
+                        _shutil.rmtree(child)
+                self._gpu_node(sysfs,'renderD129','0x10de',driver='nvidia')
+                nvidia = {'available': True, 'names': {'0000:01:00.0':'NVIDIA GeForce RTX 4080'}}
+                with patch.object(streaming.shutil,'which',return_value='/usr/bin/tool'), \
+                     patch.object(streaming,'probe_vainfo',return_value=None), \
+                     patch.object(streaming,'probe_nvidia',return_value=nvidia), \
+                     patch.object(streaming,'probe_vulkan',return_value=None):
+                    hardware = streaming.detect_hardware(session='x11')
+                self.assertEqual(hardware['gpus'][0]['encoders'],['nvenc'])
+                self.assertIn('RTX 4080',hardware['gpus'][0]['name'])
+                self.assertEqual(hardware['recommendedEncoder'],'nvenc')
+                self.assertTrue(hardware['codecs']['av1'])
+                self.assertTrue(hardware['codecs']['hevc10'])
+                self.assertTrue(hardware['encoders']['nvenc'])
+                self.assertFalse(hardware['encoders']['vaapi'])
+                # Intel uses VAAPI on Linux Sunshine, not QuickSync.
+                import shutil as _shutil
+                _shutil.rmtree(sysfs/'renderD129')
+                self._gpu_node(sysfs,'renderD128','0x8086',boot=True,driver='i915')
+                intel = {'encoding': True, 'name': 'Intel Arc A770',
+                         'profiles': ['VAProfileH264Main','VAProfileHEVCMain','VAProfileHEVCMain10',
+                                      'VAProfileAV1Profile0'], 'driver': 'Mesa'}
+                with patch.object(streaming.shutil,'which',return_value='/usr/bin/tool'), \
+                     patch.object(streaming,'probe_vainfo',return_value=intel), \
+                     patch.object(streaming,'probe_nvidia',return_value={'available':False,'names':{}}), \
+                     patch.object(streaming,'probe_vulkan',return_value=None):
+                    hardware = streaming.detect_hardware(session='wayland')
+                self.assertEqual(hardware['gpus'][0]['encoders'],['vaapi'])
+                self.assertEqual(hardware['recommendedEncoder'],'vaapi')
+                self.assertTrue(hardware['codecs']['hevc10'])
+                self.assertTrue(hardware['codecs']['av1'])
+                self.assertTrue(hardware['hdr']['available'])
+                # Multi-GPU: both render nodes are listed and the active boot GPU is recommended.
+                self._gpu_node(sysfs,'renderD129','0x10de',driver='nvidia')
+                with patch.object(streaming.shutil,'which',return_value='/usr/bin/tool'), \
+                     patch.object(streaming,'probe_vainfo',return_value=intel), \
+                     patch.object(streaming,'probe_nvidia',return_value={'available':True,
+                         'names':{'0000:01:00.0':'NVIDIA GeForce RTX 4080'}}), \
+                     patch.object(streaming,'probe_vulkan',return_value=None):
+                    hardware = streaming.detect_hardware(session='wayland')
+                self.assertEqual(sorted(gpu['path'] for gpu in hardware['gpus']),
+                                 ['/dev/dri/renderD128','/dev/dri/renderD129'])
+                self.assertTrue(hardware['encoders']['nvenc'])
+                self.assertTrue(hardware['encoders']['vaapi'])
+                self.assertEqual(hardware['recommendedEncoder'],'vaapi')
+                # Missing probe tools degrade without inventing hardware capabilities.
+                import shutil as _shutil
+                _shutil.rmtree(sysfs/'renderD129')
+                with patch.object(streaming.shutil,'which',return_value=None), \
+                     patch.object(streaming,'probe_vulkan',return_value=None):
+                    hardware = streaming.detect_hardware(session='wayland')
+                self.assertEqual(len(hardware['gpus']),1)
+                self.assertFalse(hardware['gpus'][0]['probed'])
+                self.assertEqual(hardware['recommendedEncoder'],'auto')
+                import shutil as _shutil
+                _shutil.rmtree(sysfs/'renderD128')
+                with patch.object(streaming.shutil,'which',return_value=None), \
+                     patch.object(streaming,'probe_vulkan',return_value=None):
+                    hardware = streaming.detect_hardware(session='wayland')
+                self.assertEqual(hardware['gpus'],[])
+                self.assertEqual(hardware['recommendedEncoder'],'software')
+                self.assertFalse(hardware['encoders']['vaapi'])
+                self.assertTrue(hardware['encoders']['software'])
+                options = streaming.managed_options(
+                    {'managed':True,'sunshine':streaming.default_preferences()},'wayland')
+                self.assertIn('encoder=software',options)
+                self.assertIn('capture=kwin',options)
+
+    def test_preference_validation_migration_defaults_and_warnings(self):
+        root = streaming.ROOT / 'settings-case'
+        root.mkdir(mode=0o700, parents=True)
+        settings = root/'settings.json'
+        original = {'kind':'native','managed':True,'hostId':8,'appId':30,
+                    'sunshinePort':47989,'bridgeHeader':'fixture','encoder':'software'}
+        hardware = hardware_fixture()
+        gpus = hardware['gpus']
+        def read_settings():
+            return streaming.access.read(settings,{})
+        with (patch.object(Path,'home',return_value=streaming.HOME),
+              patch.object(streaming,'ROOT',root), patch.object(streaming,'SETTINGS',settings),
+              patch.object(streaming.access,'ROOT',root),
+              patch.object(streaming,'settings',side_effect=read_settings),
+              patch.object(streaming,'installed',return_value=True),
+              patch.object(streaming,'session_kind',return_value='wayland'),
+              patch.object(streaming,'detect_hardware',return_value=hardware),
+              patch.object(streaming,'detect_gpus',return_value=gpus),
+              patch.object(streaming,'capture_log',return_value='')):
+            streaming.access.write(settings,original)
+            self.assertEqual(streaming.stored_preferences(streaming.settings())['encoder'],'software')
+            updated = streaming.set_preferences({'qp':30,'min_threads':3})
+            self.assertEqual(updated['settings']['encoder'],'software')
+            self.assertEqual(updated['settings']['qp'],30)
+            self.assertEqual(updated['settings']['min_threads'],3)
+            self.assertEqual(updated['warnings'],[])
+            saved = streaming.settings()
+            self.assertNotIn('encoder',saved)
+            self.assertEqual(saved['sunshine']['encoder'],'software')
+            for key,value in original.items():
+                if key!='encoder':
+                    self.assertEqual(saved[key],value)
+            self.assertEqual(settings.stat().st_mode & 0o777,0o600)
+            self.assertEqual(streaming.encoder_preference(),'software')
+            # Reload preserves explicit preferences and fills missing fields with defaults.
+            partial = {**saved,'sunshine':{'encoder':'software','qp':30}}
+            streaming.access.write(settings,partial)
+            loaded = streaming.stored_preferences(streaming.settings())
+            self.assertEqual(loaded['qp'],30)
+            self.assertEqual(loaded['sw_preset'],'superfast')
+            self.assertEqual(loaded['adapter_name'],'auto')
+            before = streaming.settings()
+            invalid_updates = [
+                {'unknown':1}, {'encoder':'quicksync'}, {'encoder':'wgc'},
+                {'capture':'wgc'}, {'hevc_mode':4}, {'av1_mode':-1}, {'qp':52},
+                {'min_threads':0}, {'min_threads':257}, {'fec_percentage':0},
+                {'fec_percentage':256}, {'lan_encryption_mode':3},
+                {'sw_preset':'bad'}, {'sw_tune':'bad'}, {'nvenc_preset':0},
+                {'nvenc_preset':8}, {'nvenc_twopass':'bad'}, {'vaapi_quality':'bad'},
+                {'vaapi_rc':'bad'}, {'vk_tune':'bad'}, {'vk_rc_mode':3},
+                {'nvenc_spatial_aq':'yes'}, {'adapter_name':'/etc/passwd'},
+                {'adapter_name':'/dev/dri/renderD999'},
+            ]
+            for update in invalid_updates:
+                with self.subTest(update=update):
+                    with self.assertRaises(ValueError):
+                        streaming.set_preferences(update)
+            self.assertEqual(streaming.settings(),before)
+            valid = {'adapter_name':'/dev/dri/renderD128','qp':31,'min_threads':4,
+                     'fec_percentage':25,'lan_encryption_mode':2,'sw_preset':'fast',
+                     'sw_tune':'film','nvenc_preset':5,'nvenc_twopass':'full_res',
+                     'nvenc_spatial_aq':True,'nvenc_vbv_increase':150,'nvenc_h264_cavlc':True,
+                     'vaapi_quality':'quality','vaapi_rc':'cbr','vaapi_blbrc':True,
+                     'vaapi_strict_rc_buffer':True,'vk_tune':'ull','vk_rc_mode':'vbr'}
+            result = streaming.set_preferences(valid)
+            for key,value in valid.items():
+                self.assertEqual(result['settings'][key],value)
+            # Unsupported overrides produce clear compatibility warnings.
+            result = streaming.set_preferences({'encoder':'nvenc','av1_mode':2})
+            self.assertTrue(any('NVIDIA NVENC' in warning for warning in result['warnings']))
+            self.assertTrue(any('AV1' in warning for warning in result['warnings']))
+            result = streaming.set_preferences({'encoder':'vaapi','av1_mode':3,'hevc_mode':3})
+            self.assertTrue(any('Main10' in warning for warning in result['warnings']))
+            self.assertTrue(any('AV1' in warning for warning in result['warnings']))
+            result = streaming.set_preferences({
+                'encoder':'vaapi','av1_mode':0,'hevc_mode':0,
+                'nvenc_preset':1,'nvenc_twopass':'quarter_res','nvenc_spatial_aq':False,
+                'nvenc_vbv_increase':0,'nvenc_h264_cavlc':False,
+                'sw_preset':'superfast','sw_tune':'zerolatency','vk_tune':'ll','vk_rc_mode':'cbr'})
+            self.assertEqual(result['warnings'],[])
+            result = streaming.set_preferences({'encoder':'software','hevc_mode':2})
+            self.assertTrue(any('cannot encode HEVC' in warning for warning in result['warnings']))
+            result = streaming.restore_defaults()
+            self.assertEqual(result['settings'],streaming.default_preferences())
+            self.assertEqual(result['warnings'],[])
+            saved = streaming.settings()
+            self.assertEqual(saved['sunshine'],streaming.default_preferences())
+            self.assertNotIn('encoder',saved)
+            for key,value in original.items():
+                if key!='encoder':
+                    self.assertEqual(saved[key],value)
+            # Restore defaults and saves never touch an external Sunshine configuration.
+            external = root/'external'
+            external.mkdir()
+            conf = external/'sunshine.conf'
+            conf.write_text('capture = kms\nencoder = vaapi\n',encoding='utf-8')
+            original_conf = conf.read_bytes()
+            external_config = {**original,'managed':False}
+            streaming.access.write(settings,external_config)
+            with self.assertRaisesRegex(ValueError,'managed Sunshine'):
+                streaming.set_preferences({'encoder':'nvenc'})
+            with self.assertRaisesRegex(ValueError,'managed Sunshine'):
+                streaming.restore_defaults()
+            self.assertEqual(conf.read_bytes(),original_conf)
+            self.assertEqual(streaming.settings(),external_config)
+
+    def test_managed_options_auto_and_overrides_preserve_capture_defaults(self):
+        config = {'kind':'portable','managed':True,'nativeCapture':True}
+        hardware = hardware_fixture()
+        defaults = {'managed':True,'sunshine':streaming.default_preferences()}
+        self.assertEqual(streaming.managed_options(defaults,'wayland','DP-1',hardware),
+                         ['capture=kwin','output_name=DP-1','encoder=vaapi'])
+        self.assertEqual(streaming.managed_options(defaults,'game','',hardware),
+                         ['capture=kms','encoder=vaapi'])
+        self.assertEqual(streaming.managed_options(defaults,'x11','',hardware),
+                         ['capture=x11','encoder=vaapi'])
+        software = hardware_fixture(recommended='software')
+        self.assertEqual(streaming.managed_options(defaults,'wayland','',software),
+                         ['capture=kwin','encoder=software'])
+        unknown = hardware_fixture(recommended='auto')
+        self.assertEqual(streaming.managed_options(defaults,'wayland','',unknown),
+                         ['capture=kwin'])
+        overrides = {
+            **streaming.default_preferences(),
+            'encoder':'software','adapter_name':'/dev/dri/renderD128','capture':'x11',
+            'hevc_mode':3,'av1_mode':2,'qp':30,'min_threads':4,'fec_percentage':25,
+            'lan_encryption_mode':1,'sw_preset':'fast','sw_tune':'film',
+            'nvenc_preset':5,'nvenc_twopass':'full_res','nvenc_spatial_aq':True,
+            'nvenc_vbv_increase':150,'nvenc_h264_cavlc':True,
+            'vaapi_quality':'quality','vaapi_rc':'cbr','vaapi_blbrc':True,
+            'vaapi_strict_rc_buffer':True,'vk_tune':'ull','vk_rc_mode':'vbr',
+        }
+        config['sunshine'] = overrides
+        self.assertEqual(streaming.managed_options(config,'wayland','DP-1',hardware), [
+            'capture=x11','output_name=DP-1','encoder=software',
+            'adapter_name=/dev/dri/renderD128','hevc_mode=3','av1_mode=2','qp=30',
+            'min_threads=4','fec_percentage=25','lan_encryption_mode=1',
+            'sw_preset=fast','sw_tune=film','nvenc_preset=5','nvenc_twopass=full_res',
+            'nvenc_spatial_aq=enabled','nvenc_vbv_increase=150','nvenc_h264_cavlc=enabled',
+            'vaapi_quality=quality','vaapi_rc=cbr','vaapi_blbrc=enabled',
+            'vaapi_strict_rc_buffer=enabled','vk_tune=3','vk_rc_mode=4',
+        ])
+        # Start host still applies KMS/KWin defaults and Gamescope composition when capture is Automatic.
+        config['sunshine'] = streaming.default_preferences()
+        with tempfile.TemporaryDirectory() as work:
+            native = Path(work)/'sunshine'
+            native.touch()
+            with (patch.object(streaming,'NATIVE',native),
+                  patch.object(streaming,'provider',return_value=('native',str(native),[])),
+                  patch.object(streaming,'prepare_managed'),
+                  patch.object(streaming,'kms_permission',return_value=True),
+                  patch.object(streaming,'detect_hardware',return_value=hardware),
+                  patch.object(streaming,'game_display',return_value=Path(work)/'gamescope-3'),
+                  patch.object(streaming,'prepare_composition') as compose,
+                  patch.object(streaming,'tcp_open',return_value=False),
+                  patch.object(streaming,'start_unit') as start):
+                self.start_capture_host(config,'game','')
+                self.assertEqual(start.call_args.args,
+                    (streaming.HOST_UNIT,[native,streaming.sunshine_config(),
+                                          'capture=kms','encoder=vaapi']))
+                compose.assert_called_once_with(Path(work)/'gamescope-3')
+                self.start_capture_host(config,'wayland','DP-1')
+                self.assertEqual(start.call_args.args,
+                    (streaming.HOST_UNIT,[native,streaming.sunshine_config(),
+                                          'capture=kwin','output_name=DP-1','encoder=vaapi']))
 
     def test_stale_gamescope_socket_is_not_ready(self):
         with tempfile.TemporaryDirectory() as work:

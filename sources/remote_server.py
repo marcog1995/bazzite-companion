@@ -1000,7 +1000,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                       'features': ['clipboard-send','clipboard-paste','clipboard-insert','display-audio','remote-input'],
                       'cursor':cursor, **sync.version_info(device)}
             if {'control', 'configuration'}.intersection(scopes):
-                result['controllerBatteries'] = wake_on_controller.controller_batteries()
+                result['controllerBatteries'] = wake_on_controller.controller_batteries(home=bcm.HOME)
             if 'control' in scopes:
                 timer = bcm.sleep_timer_status()
                 result['sleepTimer'] = timer.get('deadline') if timer.get('active') else None
@@ -1041,7 +1041,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return {'components':components, 'controllers':controllers,
                     'componentEnabled':component_enablement(components), 'services':bcm.visible_services(),
                     'controllerWake':bcm.wake_inventory() if controllers else {},
-                    'controllerBatteries':wake_on_controller.controller_batteries(),
+                    'controllerBatteries':wake_on_controller.controller_batteries(home=bcm.HOME),
                     'httpsCertificate':certificate}
         if route == 'audio-outputs':
             return bcm.screen_audio_outputs()

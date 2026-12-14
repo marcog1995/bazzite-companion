@@ -115,6 +115,21 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .service-statuses{display:grid;text-align:right}
 .service-panels .controls{margin:10px 0 0}
 .service-panels p{margin:8px 0}
+.dependency-summary{display:flex;flex-wrap:wrap;gap:.35rem .45rem;margin:0 0 .55rem}
+.dependency-summary .chip.ok{background:var(--good-bg);color:var(--good)}
+.dependency-summary .chip.bad{background:var(--warn-bg);color:var(--bad)}
+.dependency-group{border:1px solid var(--border);border-radius:9px;margin:.4rem 0;background:var(--panel2);overflow:hidden}
+.dependency-group>summary{cursor:pointer;padding:7px 10px;font-weight:650;font-size:.9rem}
+.dependency-group>summary::marker,.dependency-group>summary::-webkit-details-marker{color:var(--accent)}
+.dependency-list{list-style:none;margin:0;padding:0 10px 7px}
+.dependency-list li{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--border);font-size:.86rem}
+.dependency-list li>span:first-child{min-width:0;overflow-wrap:anywhere}
+.dependency-note{display:block;color:var(--muted);font-size:.77rem;line-height:1.35}
+.dependency-status{flex:none;font-size:.77rem;font-weight:650;color:var(--muted);text-align:right}
+.dependency-status.installed{color:var(--good)}
+.dependency-status.missing{color:var(--bad)}
+.dependency-panel .service-subheading{font-size:.88rem;margin:.85rem 0 .3rem;color:var(--muted)}
+.dependency-panel .service-list li{padding:5px 0;font-size:.87rem}
 .btn:disabled{cursor:default;opacity:.55}
 
 /* Compact expandable mapping editor. */
@@ -123,7 +138,7 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .controller-card summary{display:flex;align-items:center;gap:12px;cursor:pointer;padding:16px;list-style:none}
 .controller-card summary::-webkit-details-marker{display:none}
 .controller-card summary::before{content:'▸';color:var(--accent);font-size:1.13rem}
-.controller-card[open]>summary::before,.wake-panel details[open]>summary::before{content:'▾'}
+.controller-card[open]>summary::before,.wake-panel details[open]>summary::before,.detected-panel details[open]>summary::before{content:'▾'}
 .controller-summary{min-width:0;display:grid;gap:4px}
 .controller-summary small{overflow-wrap:anywhere;font-size:0.8rem}
 .controller-card-body{padding:16px;border-top:1px solid var(--border);display:grid;gap:14px}
@@ -134,17 +149,17 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .wake-panel>summary .chip{font-size:.9rem;padding:6px 12px;white-space:normal}
 .wake-panel>summary .chip.active{background:var(--good-bg);color:var(--good);border-color:transparent}
 .wake-panel details>summary{padding:6px 0;gap:6px;font-size:.92rem;font-weight:600}
-.wake-panel .wake-device{grid-template-columns:minmax(0,1fr);padding:12px;gap:6px}
-.wake-panel .wake-device .controls{justify-content:flex-start;flex-wrap:wrap}
-.wake-panel .wake-device .controls label{display:flex;gap:6px;align-items:center}
+.wake-panel .wake-device,.detected-panel .wake-device{grid-template-columns:minmax(0,1fr);padding:12px;gap:6px}
+.wake-panel .wake-device .controls,.detected-panel .wake-device .controls{justify-content:flex-start;flex-wrap:wrap}
+.wake-panel .wake-device .controls label,.detected-panel .wake-device .controls label{display:flex;gap:6px;align-items:center}
 .wake-panel .wake-device .controls input[type=number]{width:7em}
-.wake-panel .wake-device .topline{flex-wrap:wrap;gap:5px}
-.wake-panel .wake-device .topline strong{overflow-wrap:anywhere}
+.wake-panel .wake-device .topline,.detected-panel .wake-device .topline{flex-wrap:wrap;gap:5px}
+.wake-panel .wake-device .topline strong,.detected-panel .wake-device .topline strong{overflow-wrap:anywhere}
 .wake-panel .wake-device details{border-top:1px solid var(--border)}
 .wake-panel .wake-device details .controls{margin-top:8px}
 .wake-panel>summary:hover{background:var(--panel2)}
 .wake-panel>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
-.wake-panel .controller-card-body{padding:10px 14px 14px;gap:8px}
+.wake-panel .controller-card-body,.detected-panel .controller-card-body{padding:10px 14px 14px;gap:8px}
 .wake-panel p{margin:0;overflow-wrap:anywhere}
 .wake-panel :is(#wakeSleep,#wakeDiagnostics,#wakeMessage):empty{display:none}
 .wake-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start}
@@ -269,6 +284,21 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .permission-grid small {display:block;margin-top:.17rem}
 .remote-device-panel {padding:.8rem}
 #remoteDevices:empty::after {content:'No paired devices.';color:var(--muted)}
+.remote-streaming-panel{margin-top:var(--gap)}
+.remote-streaming-panel > summary{font-weight:650;cursor:pointer}
+.remote-streaming-panel .remote-section-content{display:grid;gap:10px;margin-top:10px;min-width:0}
+.streaming-summary{display:flex;flex-wrap:wrap;gap:.4rem .5rem;align-items:center;min-width:0}
+.streaming-summary .chip{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.streaming-warnings{margin:0;border:1px solid var(--warn);background:var(--warn-bg);color:var(--fg)}
+.streaming-warnings ul{margin:0;padding-left:1.15rem}
+.streaming-warnings li+li{margin-top:.25rem}
+.streaming-group{border:1px solid var(--border);border-radius:10px;background:var(--panel2);min-width:0}
+.streaming-group>summary{cursor:pointer;padding:8px 10px;font-weight:650;font-size:.9rem}
+.streaming-group>summary::marker,.streaming-group>summary::-webkit-details-marker{color:var(--accent)}
+.streaming-group-body{display:grid;gap:8px;padding:0 10px 10px;min-width:0}
+.streaming-group-body .mini-note{margin:0}
+.streaming-group-body .check{display:flex;align-items:flex-start;gap:7px;font-size:.87rem;overflow-wrap:anywhere}
+.streaming-core-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
 .device-card {min-width:0;display:grid;gap:.55rem;justify-items:start;overflow-wrap:anywhere}
 .display-editor {grid-template-areas:'tools' 'description' 'audio' 'preview' 'outputs' 'actions' 'log'}
 .display-editor > .toolbar {grid-area:tools;margin:0}
@@ -403,7 +433,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <button data-tab="custom"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 7a4 4 0 0 0-5 5l-6 6a2 2 0 0 0 3 3l6-6a4 4 0 0 0 5-5l-3 3-3-3Z"/></svg> Custom actions</button>
 <button data-tab="aliases"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg> Action Aliases &amp; SSH</button>
 <button data-tab="reference"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h10l4 4v16H5Z"/><path d="M15 2v5h4M8 11h8M8 15h8M8 19h6"/></svg> Shortcut reference</button>
-<button data-tab="steam"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/></svg> Actions Test</button>
+<button data-tab="steam"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/></svg> Run Actions</button>
 <button data-tab="diagnostics"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4H4v6c0 4 2 6 6 6s6-2 6-6V4h-4"/><circle cx="18" cy="17" r="3"/><path d="M10 16v2c0 2 3 3 5 1"/></svg> Diagnostics</button>
 <button data-tab="manager-settings"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h16 M8 3v4m8 3v4m-6 3v4"/></svg> Manager Settings</button>
 <button data-tab="guides"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5c-2-2-5-3-9-2v16c4-1 7 0 9 2m0-16c2-2 5-3 9-2v16c-4-1-7 0-9 2m0-16v16"/></svg> Guides</button>
@@ -428,8 +458,10 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
     <div id="managedServices">Checking systemd…</div>
     <div class="controls"><button class="btn tiny warning" id="restartManagedServices" disabled>Restart managed services</button></div>
   </section>
-  <section class="panel" aria-labelledby="dependencyServicesTitle">
+  <section class="panel dependency-panel" aria-labelledby="dependencyServicesTitle">
     <h4 id="dependencyServicesTitle">System dependencies</h4>
+    <div id="dependencyInventory">Checking dependencies…</div>
+    <h5 class="service-subheading">Dependency services</h5>
     <div id="dependencyServices">Checking systemd…</div>
   </section>
 </div></section>
@@ -547,21 +579,6 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div>
 <div class="controls"><button class="btn" type="button" id="remoteEnable">Apply manual HTTPS settings</button></div>
 </div></details>
-<details id="remoteStreamingConfig" class="remote-section" hidden><summary>Remote Streaming</summary><div class="remote-section-content">
-<p id="remoteStreamingStatus" role="status"></p>
-<p class="mini-note" id="remoteStreamingDiagnostics"></p>
-<p class="mini-note" id="remoteStreamingManaged">Keep the local KDE session open while the Manager checks screen capture and available video encoders.</p>
-<div class="grid2" id="remoteStreamingManagedSettings" hidden>
-<label class="field">Video encoder (managed Sunshine)<select id="remoteStreamingEncoder"><option value="auto">Automatic (default)</option><option value="software">Software (CPU — compatibility fallback)</option></select></label>
-</div>
-<p class="mini-note" id="remoteStreamingEncoderHint" hidden></p>
-<div class="grid2" id="remoteStreamingExisting">
-<label class="field">Existing Sunshine username<input id="remoteStreamingUser" maxlength="128" autocomplete="off"></label>
-<label class="field">Existing Sunshine password<input id="remoteStreamingPassword" type="password" maxlength="256" autocomplete="off"></label>
-<label class="field">Sunshine HTTP port<input id="remoteStreamingPort" type="number" min="1025" max="65534" value="47989"></label>
-</div>
-<div class="controls"><button class="btn primary" id="remoteStreamingSetup">Configure and pair</button><button class="btn" id="remoteStreamingRestart">Recheck services</button><button class="btn warning" id="remoteStreamingStop">Stop streaming services</button></div>
-</div></details>
 <details class="remote-section" id="remotePairDevice"><summary>Pair Device</summary><div class="remote-section-content">
 <label class="field">Connection<select id="remotePairConnection"></select></label>
 <p class="mini-note">All available permissions start selected for full remote control. Uncheck any features you do not want this device to use. The device gains access after it completes pairing.</p>
@@ -595,6 +612,65 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  <div id="lanWakeAdapters" class="wake-devices" aria-live="polite"></div>
  <p class="mini-note" id="lanWakeMessage" role="status" hidden></p>
 </div>
+<details id="remoteStreamingConfig" class="panel remote-section remote-streaming-panel" hidden><summary>Remote Streaming</summary><div class="remote-section-content">
+<p id="remoteStreamingStatus" role="status"></p>
+<p class="mini-note" id="remoteStreamingDiagnostics"></p>
+<p class="mini-note" id="remoteStreamingManaged">Keep the local KDE session open while the Manager checks screen capture and available video encoders.</p>
+<p class="mini-note" id="remoteStreamingExternalNote" hidden>These controls apply only to Bazzite Companion's managed Sunshine profile. Existing Sunshine installations keep their own configuration.</p>
+<div id="remoteStreamingManagedSettings" hidden>
+ <div class="streaming-summary" id="remoteStreamingHardware" role="status"></div>
+ <p class="mini-note" id="remoteStreamingRecommended"></p>
+ <div class="grid2 streaming-core-grid">
+  <label class="field">Video encoder<select id="remoteStreamingEncoder"><option value="auto">Automatic (recommended)</option><option value="nvenc">NVIDIA NVENC</option><option value="vaapi">VAAPI</option><option value="vulkan">Vulkan</option><option value="software">Software (CPU — compatibility fallback)</option></select></label>
+  <label class="field">Graphics adapter<select id="remoteStreamingAdapter"><option value="auto">Automatic</option></select></label>
+  <label class="field">Capture method<select id="remoteStreamingCapture"><option value="auto">Automatic</option><option value="kms">KMS (DRM)</option><option value="kwin">KWin ScreenCast</option><option value="x11">X11</option><option value="wlr">wlroots</option><option value="portal">XDG Portal</option><option value="nvfbc">NvFBC</option></select></label>
+ </div>
+ <p class="mini-note" id="remoteStreamingEncoderHint" hidden></p>
+ <div class="notice streaming-warnings" id="remoteStreamingWarnings" role="status" hidden></div>
+ <details class="streaming-group" id="remoteStreamingCodecs"><summary>Codecs &amp; HDR</summary><div class="streaming-group-body">
+  <p class="mini-note" id="remoteStreamingH264Note">H.264 is always available, including with Software (CPU).</p>
+  <div class="grid2">
+   <label class="field">HEVC mode<select id="remoteStreamingHevcMode"><option value="0">Automatic (advertise when supported)</option><option value="1">Disabled</option><option value="2">Advertise HEVC Main (8-bit)</option><option value="3">Advertise HEVC Main and Main10 (HDR)</option></select></label>
+   <label class="field">AV1 mode<select id="remoteStreamingAv1Mode"><option value="0">Automatic (advertise when supported)</option><option value="1">Disabled</option><option value="2">Advertise AV1 Main (8-bit)</option><option value="3">Advertise AV1 Main and Main10 (HDR)</option></select></label>
+  </div>
+  <p class="mini-note" id="remoteStreamingHdrNote">HDR depends on the client, codec and active session. Linux Sunshine advertises 10-bit HEVC/AV1 through these modes; Remote requests SDR.</p>
+ </div></details>
+ <details class="streaming-group" id="remoteStreamingQuality"><summary>Quality &amp; Performance</summary><div class="streaming-group-body">
+  <div class="grid2">
+   <label class="field">Quantization parameter (QP)<input id="remoteStreamingQp" type="number" min="0" max="51" step="1" value="28"></label>
+   <label class="field">Minimum CPU threads<input id="remoteStreamingMinThreads" type="number" min="1" max="256" step="1" value="2"></label>
+   <label class="field">FEC percentage<input id="remoteStreamingFec" type="number" min="1" max="255" step="1" value="20"></label>
+   <label class="field">LAN encryption<select id="remoteStreamingLanEncryption"><option value="0">Disabled (default)</option><option value="1">Enabled for supported clients</option><option value="2">Required for all clients</option></select></label>
+   <label class="field">Software preset<select id="remoteStreamingSwPreset"><option value="ultrafast">ultrafast</option><option value="superfast">superfast (default)</option><option value="veryfast">veryfast</option><option value="faster">faster</option><option value="fast">fast</option><option value="medium">medium</option><option value="slow">slow</option><option value="slower">slower</option><option value="veryslow">veryslow</option></select></label>
+   <label class="field">Software tune<select id="remoteStreamingSwTune"><option value="film">film</option><option value="animation">animation</option><option value="grain">grain</option><option value="stillimage">stillimage</option><option value="fastdecode">fastdecode</option><option value="zerolatency">zerolatency (default)</option></select></label>
+  </div>
+ </div></details>
+ <details class="streaming-group" id="remoteStreamingEncoderTuning"><summary>Encoder-Specific Tuning</summary><div class="streaming-group-body">
+  <p class="mini-note">These options apply only when the matching Linux Sunshine encoder is used. Unsupported choices show a compatibility warning.</p>
+  <div class="grid2">
+   <label class="field">NVENC preset<select id="remoteStreamingNvencPreset"><option value="1">P1 (fastest, default)</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option><option value="5">P5</option><option value="6">P6</option><option value="7">P7 (slowest)</option></select></label>
+   <label class="field">NVENC two-pass<select id="remoteStreamingNvencTwopass"><option value="disabled">Disabled</option><option value="quarter_res">Quarter resolution (default)</option><option value="full_res">Full resolution</option></select></label>
+   <label class="field">NVENC VBV increase (%)<input id="remoteStreamingNvencVbv" type="number" min="0" max="400" step="1" value="0"></label>
+   <label class="field">VAAPI quality<select id="remoteStreamingVaapiQuality"><option value="auto">Automatic (default)</option><option value="speed">speed</option><option value="balanced">balanced</option><option value="quality">quality</option></select></label>
+   <label class="field">VAAPI rate control<select id="remoteStreamingVaapiRc"><option value="auto">Automatic (default)</option><option value="avbr">avbr</option><option value="vbr">vbr</option><option value="cbr">cbr</option><option value="cqp">cqp</option><option value="icq">icq</option><option value="qvbr">qvbr</option></select></label>
+   <label class="field">Vulkan tuning<select id="remoteStreamingVkTune"><option value="auto">Automatic</option><option value="hq">High Quality (hq)</option><option value="ll">Low Latency (ll, default)</option><option value="ull">Ultra Low Latency (ull)</option></select></label>
+   <label class="field">Vulkan rate control<select id="remoteStreamingVkRcMode"><option value="auto">Automatic</option><option value="cqp">CQP</option><option value="cbr">CBR (default)</option><option value="vbr">VBR</option></select></label>
+   <label class="check"><input id="remoteStreamingNvencSpatialAq" type="checkbox"> NVENC spatial AQ</label>
+   <label class="check"><input id="remoteStreamingNvencCavlc" type="checkbox"> NVENC H.264 CAVLC</label>
+   <label class="check"><input id="remoteStreamingVaapiBlbrc" type="checkbox"> VAAPI block-level bitrate control</label>
+   <label class="check"><input id="remoteStreamingVaapiStrict" type="checkbox"> VAAPI strict frame bitrate limits (AMD H.264/HEVC)</label>
+  </div>
+ </div></details>
+ <div class="controls"><button class="btn primary" id="remoteStreamingSave" type="button">Save settings</button><button class="btn" id="remoteStreamingDefaults" type="button">Restore Recommended Defaults</button></div>
+ <p class="mini-note" id="remoteStreamingSaveStatus" role="status"></p>
+</div>
+<div class="grid2" id="remoteStreamingExisting">
+<label class="field">Existing Sunshine username<input id="remoteStreamingUser" maxlength="128" autocomplete="off"></label>
+<label class="field">Existing Sunshine password<input id="remoteStreamingPassword" type="password" maxlength="256" autocomplete="off"></label>
+<label class="field">Sunshine HTTP port<input id="remoteStreamingPort" type="number" min="1025" max="65534" value="47989"></label>
+</div>
+<div class="controls"><button class="btn primary" id="remoteStreamingSetup">Configure and pair</button><button class="btn" id="remoteStreamingRestart">Recheck services</button><button class="btn warning" id="remoteStreamingStop">Stop streaming services</button></div>
+</div></details>
 </section>
 <section class="view" id="screens"><h2>Displays</h2><p class="lead">Create up to 10 display profiles, detect outputs and preview layouts before applying them.</p>
 <div class="panel display-editor"><div class="toolbar profile-toolbar">
@@ -603,7 +679,25 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div><div class="field compact"><label>Profile description</label><input id="screenDescription" placeholder="Describe this layout"><small id="screenAlias" class="mini-note">Profile aliases can be reviewed and edited under Action aliases.</small></div><div class="display-detail" id="screenAudioPanel" style="margin-top:12px"><div class="topline"><strong>Audio output (applied with layout)</strong><span class="chip" id="screenAudioStatusChip">Automatic</span></div><div class="grid2" style="margin-top:10px"><div class="field"><label for="screenAudioMode">Audio behavior</label><select id="screenAudioMode"><option value="auto">Automatic (captured output, fallback to display HDMI/DP)</option><option value="display">Follow enabled display audio (HDMI / DisplayPort)</option><option value="device">Selected audio device only</option><option value="keep">Keep current audio (do not switch)</option></select></div><div class="field"><label for="screenAudioDevice">Target audio output</label><select id="screenAudioDevice"><option value="">Auto-detect display HDMI/DP audio</option></select></div></div><div class="controls" style="margin:10px 0 6px"><button class="btn tiny" type="button" id="screenAudioCapture">Capture current audio</button><button class="btn tiny" type="button" id="screenAudioRefresh">Refresh audio outputs</button><button class="btn tiny" type="button" id="screenAudioTest">Test audio switch</button><label class="mini-note"><input type="checkbox" id="screenAudioMoveStreams" checked> Move active audio streams</label></div><div class="mini-note" id="screenAudioSummary">Automatic mode uses resilient hardware &amp; EDID matching when Linux renumbers sinks or card profiles. Also available via SSH: <code>display-profiles capture &lt;name&gt;</code>.</div></div><div id="screenOutputs"></div><div class="layout-preview"><div class="topline"><strong>Layout preview</strong><span class="mini-note">Live preview · does not modify displays</span></div><svg id="displayLayoutSvg" viewBox="0 0 740 300" role="group" aria-label="Arrange displays"></svg><label class="check"><input id="screenSnap" type="checkbox" checked> Snap to edges</label><div id="displayLayoutDetails" class="mini-note"></div></div><div class="controls"><label class="field">Available display <select id="screenOutputChoice" class="select-inline"><option value="">Detect displays first</option></select></label><button class="btn" id="screenAddOutput">Add selected display</button><button class="btn" id="screenArrangeH">Arrange side by side</button><button class="btn" id="screenArrangeV">Stack vertically</button><button class="btn primary" id="screenSave">Save profiles</button><button class="btn" id="screenExport">Export all profiles</button><button class="btn" id="screenImport">Import profiles</button><button class="btn" id="screenPreview">Preview commands</button><button class="btn warning" id="screenApply">Apply this layout</button></div><pre id="screenLog" hidden></pre></div>
 <div class="panel"><h3>Connected displays</h3><div id="displayDiscovery" class="mini-note">Detection runs automatically in KDE Plasma.</div><div class="controls"><button class="btn" id="screenStatus">Refresh detected displays</button></div><p class="mini-note">Connected displays and supported resolution/refresh-rate options are read from KDE Plasma automatically. Start this manager from KDE Plasma to configure outputs.</p><pre id="screenStatusLog" hidden></pre></div></section>
 <section class="view" id="controllers"><h2>Controllers</h2>
-<div class="panel" id="controllerBatteryPanel" hidden><h3>Controller batteries</h3><div id="controllerBatteries" class="controls" role="status" aria-live="polite"></div></div>
+<details class="controller-card detected-panel" id="controllerDetected">
+ <summary>
+  <span class="controller-summary">Detected Controllers<small id="detectedSummary">Devices Linux reports on this PC. Classification controls Wake on Controller and controller batteries.</small></span>
+  <span id="detectedCount" class="chip" role="status">Checking devices…</span>
+ </summary>
+ <div class="controller-card-body">
+  <div class="wake-toolbar">
+   <p class="mini-note">Choose which detected devices are controllers. Changing a classification does not enable wake. Only devices classified as controllers appear under Wake on Controller and Controller batteries.</p>
+   <button class="btn tiny" type="button" id="detectedRefresh">Refresh Devices</button>
+  </div>
+  <div id="detectedDevices" class="wake-devices" aria-live="polite">
+   <div id="detectedControllerRows" class="wake-devices"><p class="mini-note">Looking for controllers…</p></div>
+   <details id="detectedOtherDevices" class="wake-other-devices" hidden>
+    <summary>Other devices</summary>
+    <div id="detectedOtherRows" class="wake-devices"></div>
+   </details>
+  </div>
+ </div>
+</details>
 <details class="controller-card wake-panel" id="controllerWake">
  <summary>
   <span class="controller-summary">Wake on Controller<small id="wakeModeSummary"></small></span>
@@ -619,10 +713,6 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <button class="btn tiny wake-dependencies" type="button" id="wakeInstallDependencies" hidden>Install Missing Dependencies</button>
   <div id="wakeDevices" class="wake-devices" aria-live="polite">
    <div id="wakeControllerRows" class="wake-devices"><p class="mini-note">Looking for controllers…</p></div>
-   <details id="wakeOtherDevices" class="wake-other-devices" hidden>
-    <summary>Other devices</summary>
-    <div id="wakeOtherRows" class="wake-devices"></div>
-   </details>
   </div>
   <div class="wake-adapters" id="wakeAdapters" hidden>
    <h4>Bluetooth adapters</h4>
@@ -635,6 +725,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <p class="mini-note" id="wakeMessage" role="status" hidden></p>
  </div>
 </details>
+<div class="panel" id="controllerBatteryPanel" hidden><h3>Controller batteries</h3><div id="controllerBatteries" class="controls" role="status" aria-live="polite"></div></div>
 <p class="lead" id="controllerMappingHelp">Install Controllers under Install &amp; updates to configure shortcut mappings.</p>
 <div id="controllerMappings" hidden>
 <div class="panel"><div class="toolbar"><label>Controller <select id="controllerSelect" class="select-inline"><option value="steam">Steam Controller</option><option value="dualsense">DualSense</option><option value="dualshock4">DualShock 4</option><option value="xbox">Xbox</option></select></label><label>Preferred Controller <select id="controllerPreferred" class="select-inline"><option value="steam">Steam Controller</option><option value="dualsense">DualSense</option><option value="dualshock4">DualShock 4</option><option value="xbox">Xbox</option></select></label><span id="controllerInstallStatus" class="chip"></span></div><p class="mini-note">Open a mapping to edit its buttons, hold time and cooldown. Use Synchronize to copy equivalent mappings to the other controller types.</p><div id="controllerRows" class="controller-mappings"></div><div id="controllerOverlapNote" role="status" hidden></div><div class="controls"><button class="btn" id="controllerAdd">Add mapping</button><button class="btn primary" id="controllerSave">Save controller mappings</button><button class="btn" id="controllerExport">Export all controllers</button><button class="btn" id="controllerImport">Import controllers</button><button class="btn warning" id="controllerRestoreDefaults">Restore default controller mappings</button><label class="mini-note"><input type="checkbox" id="controllerSync" checked> Synchronize mappings across controllers</label></div><p class="mini-note">Assign aliases from <strong>Action aliases</strong>. Import scripts under <strong>Custom actions</strong>.</p><hr class="muted-sep"><h4>Safe controller input test</h4><div class="controls"><label>Seconds <input id="testSeconds" type="number" min="10" max="120" value="30" style="width:80px"></label><button class="btn" id="controllerTest">Open dry-run reader</button></div><p class="mini-note">The test only reports detected combinations. It does not run restart, power or other mapped actions.</p></div>
@@ -667,7 +758,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <details id="sshAdditional" class="command-section" hidden><summary>Additional commands</summary><div id="sshCatalog" class="command-body"></div></details>
 </div></section>
 <section class="view" id="reference"><h2>Shortcut reference</h2><p class="lead">Choose which saved shortcuts to preview and include in a single PDF.</p><div class="panel"><h3>Choose sections for export</h3><div id="referenceSelection" class="check-row" role="group" aria-label="Sections to export"></div><div class="controls"><button class="btn" id="selectAllReference">Select all</button><button class="btn" id="clearReference">Clear selection</button><button class="btn" id="refreshReference">Refresh current mappings</button><button class="btn primary" id="downloadReferencePdf" disabled>Download selected PDF</button></div><div id="referencePreview" class="reference-view reference-grid"><p class="mini-note">Select at least one section above.</p></div><p class="mini-note">Only enabled, saved shortcuts appear. The PDF contains the saved shortcuts and their controller button symbols. Unsaved edits do not appear.</p></div></section>
-<section class="view" id="steam"><h2>Actions Test</h2><p class="lead">Preview or run a registered PC action.</p>
+<section class="view" id="steam"><h2>Run Actions</h2><p class="lead">Preview or run a registered PC action.</p>
 <div class="panel" id="sleepTimerPanel" hidden>
  <div class="topline"><h3>Sleep timer</h3><span class="chip" id="sleepTimerState">Off</span></div>
  <p class="mini-note" id="sleepTimerStatus" role="status">No timer set.</p>
@@ -1060,6 +1151,7 @@ async function loadState(){
  installedPackages=packages;
  selectionState();
  renderServices(s.services);
+ renderDependencyInventory(s.systemDependencies);
  return s;
 }
 const SERVICE_LABELS={
@@ -1103,6 +1195,31 @@ function renderServiceStatus(state,scope=''){
  return `<strong class="${style}">${esc(scope?scope+' · '+status:status)}</strong>`;
 }
 
+function dependencyRow(entry){
+ const statusLabel=entry.status==='installed'?'Installed':
+  entry.status==='missing'?(entry.requirement==='required'?'Missing':'Missing (optional)'):'Not needed';
+ const parts=[entry.note,entry.detail].filter(Boolean);
+ const assoc=Array.isArray(entry.features)&&entry.features.length?'Features: '+entry.features.join(', '):'';
+ const details=[parts.join(' '),assoc].filter(Boolean).join(' · ');
+ return `<li data-dependency="${esc(entry.id)}" data-status="${esc(entry.status)}" data-requirement="${esc(entry.requirement)}"><span><strong>${esc(entry.name)}</strong>${entry.package?` <small>${esc(entry.package)}</small>`:''}${details?`<small class="dependency-note">${esc(details)}</small>`:''}</span><span class="dependency-status ${esc(entry.status)}">${esc(statusLabel)}</span></li>`;
+}
+function dependencyGroup(id,label,entries,open,emptyText){
+ const rows=entries.map(entry=>dependencyRow(entry)).join('');
+ return `<details class="dependency-group" data-dependency-group="${esc(id)}" ${open?'open':''}><summary>${esc(label)} <span class="mini-note">(${entries.length})</span></summary>${rows?`<ul class="dependency-list">${rows}</ul>`:`<p class="mini-note" style="padding:0 10px 7px;margin:0">${esc(emptyText)}</p>`}</details>`;
+}
+function renderDependencyInventory(report){
+ const root=$('dependencyInventory');
+ if(!root)return;
+ const entries=Array.isArray(report?.entries)?report.entries:[];
+ if(!entries.length){root.innerHTML='<p class="dim">Dependency information is unavailable.</p>';return;}
+ const missingRequired=entries.filter(entry=>entry.requirement==='required'&&entry.status==='missing');
+ const installedRequired=entries.filter(entry=>entry.requirement==='required'&&entry.status==='installed');
+ const optional=entries.filter(entry=>entry.requirement!=='required');
+ root.innerHTML=`<div class="dependency-summary" role="status"><span class="chip ${missingRequired.length?'bad':'ok'}">Missing required · ${missingRequired.length}</span><span class="chip">Installed required · ${installedRequired.length}</span><span class="chip">Optional · ${optional.length}</span></div>`+
+  dependencyGroup('missing','Missing (required)',missingRequired,missingRequired.length>0,'All required dependencies are installed.')+
+  dependencyGroup('installed','Installed',installedRequired,false,'No required dependencies are installed yet.')+
+  dependencyGroup('optional','Optional',optional,false,'No optional dependencies are listed.');
+}
 function renderServices({dependencies,managed}){
  const runningUnits=new Set([...dependencies,...managed]
   .filter(({state})=>RUNNING_SERVICE_STATES.includes(state))
@@ -1244,7 +1361,48 @@ let remoteIdleStatus='';
 window.addEventListener('pagehide',()=>{if(currentTab==='bcm-remote')clearRemoteInvite();});
 let remoteProvisionTimer;
 let remoteConnection;
-let remoteStreamingOperation='',remoteStreamingError='';
+let remoteStreamingOperation='',remoteStreamingError='',streamingSettingsDirty=false;
+const streamingEncoderLabels={auto:'Automatic',nvenc:'NVIDIA NVENC',vaapi:'VAAPI',vulkan:'Vulkan',software:'Software (CPU)'};
+const streamingDefaultSettings={encoder:'auto',adapter_name:'auto',capture:'auto',hevc_mode:0,av1_mode:0,
+ qp:28,min_threads:2,fec_percentage:20,lan_encryption_mode:0,sw_preset:'superfast',sw_tune:'zerolatency',
+ nvenc_preset:1,nvenc_twopass:'quarter_res',nvenc_spatial_aq:false,nvenc_vbv_increase:0,nvenc_h264_cavlc:false,
+ vaapi_quality:'auto',vaapi_rc:'auto',vaapi_blbrc:false,vaapi_strict_rc_buffer:false,vk_tune:'ll',vk_rc_mode:'cbr'};
+const streamingFieldIds=['remoteStreamingEncoder','remoteStreamingAdapter','remoteStreamingCapture',
+ 'remoteStreamingHevcMode','remoteStreamingAv1Mode','remoteStreamingQp','remoteStreamingMinThreads',
+ 'remoteStreamingFec','remoteStreamingLanEncryption','remoteStreamingSwPreset','remoteStreamingSwTune',
+ 'remoteStreamingNvencPreset','remoteStreamingNvencTwopass','remoteStreamingNvencVbv',
+ 'remoteStreamingNvencSpatialAq','remoteStreamingNvencCavlc','remoteStreamingVaapiQuality',
+ 'remoteStreamingVaapiRc','remoteStreamingVaapiBlbrc','remoteStreamingVaapiStrict',
+ 'remoteStreamingVkTune','remoteStreamingVkRcMode'];
+function streamingEncoderLabel(value){return streamingEncoderLabels[value]||'Automatic';}
+function streamingCodecLabel(value){return value===true?'supported':value===false?'not detected':'unverified';}
+function collectStreamingSettings(){
+ const number=id=>{const raw=$(id).value.trim();return raw===''?null:Number(raw);};
+ return {
+  encoder:$('remoteStreamingEncoder').value,
+  adapter_name:$('remoteStreamingAdapter').value,
+  capture:$('remoteStreamingCapture').value,
+  hevc_mode:number('remoteStreamingHevcMode'),
+  av1_mode:number('remoteStreamingAv1Mode'),
+  qp:number('remoteStreamingQp'),
+  min_threads:number('remoteStreamingMinThreads'),
+  fec_percentage:number('remoteStreamingFec'),
+  lan_encryption_mode:number('remoteStreamingLanEncryption'),
+  sw_preset:$('remoteStreamingSwPreset').value,
+  sw_tune:$('remoteStreamingSwTune').value,
+  nvenc_preset:number('remoteStreamingNvencPreset'),
+  nvenc_twopass:$('remoteStreamingNvencTwopass').value,
+  nvenc_spatial_aq:$('remoteStreamingNvencSpatialAq').checked,
+  nvenc_vbv_increase:number('remoteStreamingNvencVbv'),
+  nvenc_h264_cavlc:$('remoteStreamingNvencCavlc').checked,
+  vaapi_quality:$('remoteStreamingVaapiQuality').value,
+  vaapi_rc:$('remoteStreamingVaapiRc').value,
+  vaapi_blbrc:$('remoteStreamingVaapiBlbrc').checked,
+  vaapi_strict_rc_buffer:$('remoteStreamingVaapiStrict').checked,
+  vk_tune:$('remoteStreamingVkTune').value,
+  vk_rc_mode:$('remoteStreamingVkRcMode').value,
+ };
+}
 let remoteConnectionBusy='';
 let remoteStatusGeneration=0;
 const connectionLabels={http:'Local HTTP',https:'Local HTTPS',tailscale:'Tailscale HTTPS'};
@@ -1626,6 +1784,78 @@ function remoteStreamingPermission(){
  return paired.length?'grant':'pair';
 }
 let displayRecoveryAnnounced=false;
+function renderStreamingHardware(streaming,hardware){
+ const summary=$('remoteStreamingHardware');
+ summary.replaceChildren();
+ const gpus=hardware.gpus||[];
+ const add=(text,extra='')=>{
+  const chip=document.createElement('span');
+  chip.className='chip'+(extra?' '+extra:'');
+  chip.textContent=text;
+  summary.append(chip);
+ };
+ add('Detected GPU: '+(gpus.length?gpus.map(gpu=>(gpu.name||gpu.vendor||'GPU')+' ('+gpu.path+')').join(', '):'No GPU detected'));
+ add('Recommended: '+streamingEncoderLabel(streaming.recommendedEncoder||hardware.recommendedEncoder||'auto'));
+ add('Effective encoder: '+streamingEncoderLabel(streaming.effectiveEncoder||streaming.encoder||'auto'));
+ const session=streaming.session==='game'?'Game Mode':streaming.session==='wayland'?'Wayland desktop':
+  streaming.session==='x11'?'X11 desktop':'Session unavailable';
+ add(session);
+ const codecs=hardware.codecs||{};
+ const hdr=hardware.hdr||{};
+ $('remoteStreamingRecommended').textContent=
+  'Hardware codecs: H.264 '+streamingCodecLabel(codecs.h264)+
+  ' · HEVC '+streamingCodecLabel(codecs.hevc)+
+  ' · HEVC 10-bit '+streamingCodecLabel(codecs.hevc10)+
+  ' · AV1 '+streamingCodecLabel(codecs.av1)+'.';
+ if(hdr.note)$('remoteStreamingHdrNote').textContent=hdr.note;
+}
+function renderStreamingOptions(streaming,hardware,settings,busy,managed){
+ const adapterSelect=$('remoteStreamingAdapter');
+ const adapter=streamingSettingsDirty?adapterSelect.value:(settings.adapter_name||'auto');
+ const adapterOptions=[['auto','Automatic']];
+ for(const gpu of hardware.gpus||[])adapterOptions.push([gpu.path,(gpu.name||gpu.vendor||'GPU')+' · '+gpu.path]);
+ if(adapter!=='auto'&&!adapterOptions.some(([value])=>value===adapter))adapterOptions.push([adapter,adapter+' (not detected)']);
+ adapterSelect.replaceChildren(...adapterOptions.map(([value,label])=>{
+  const option=document.createElement('option');option.value=value;option.textContent=label;return option;
+ }));
+ adapterSelect.value=adapter;
+ const captureSelect=$('remoteStreamingCapture');
+ const capture=streamingSettingsDirty?captureSelect.value:(settings.capture||'auto');
+ const methods=hardware.captureMethods||[];
+ const captureOptions=methods.length?methods.map(method=>[method.id,
+   (method.label||method.id)+(method.available===false?' — unavailable':'')]):
+  [['auto','Automatic'],['kms','KMS (DRM)'],['kwin','KWin ScreenCast'],['x11','X11'],
+   ['wlr','wlroots'],['portal','XDG Portal'],['nvfbc','NvFBC']];
+ if(!captureOptions.some(([value])=>value===capture))captureOptions.push([capture,capture+' — unavailable']);
+ captureSelect.replaceChildren(...captureOptions.map(([value,label])=>{
+  const option=document.createElement('option');option.value=value;option.textContent=label;return option;
+ }));
+ captureSelect.value=capture;
+ for(const id of streamingFieldIds)$(id).disabled=!managed||busy;
+ if(!managed||busy||streamingSettingsDirty)return;
+ const set=(id,value)=>{$(id).value=String(value);};
+ const check=(id,value)=>{$(id).checked=Boolean(value);};
+ set('remoteStreamingEncoder',settings.encoder);
+ set('remoteStreamingHevcMode',settings.hevc_mode);
+ set('remoteStreamingAv1Mode',settings.av1_mode);
+ set('remoteStreamingQp',settings.qp);
+ set('remoteStreamingMinThreads',settings.min_threads);
+ set('remoteStreamingFec',settings.fec_percentage);
+ set('remoteStreamingLanEncryption',settings.lan_encryption_mode);
+ set('remoteStreamingSwPreset',settings.sw_preset);
+ set('remoteStreamingSwTune',settings.sw_tune);
+ set('remoteStreamingNvencPreset',settings.nvenc_preset);
+ set('remoteStreamingNvencTwopass',settings.nvenc_twopass);
+ set('remoteStreamingNvencVbv',settings.nvenc_vbv_increase);
+ check('remoteStreamingNvencSpatialAq',settings.nvenc_spatial_aq);
+ check('remoteStreamingNvencCavlc',settings.nvenc_h264_cavlc);
+ set('remoteStreamingVaapiQuality',settings.vaapi_quality);
+ set('remoteStreamingVaapiRc',settings.vaapi_rc);
+ check('remoteStreamingVaapiBlbrc',settings.vaapi_blbrc);
+ check('remoteStreamingVaapiStrict',settings.vaapi_strict_rc_buffer);
+ set('remoteStreamingVkTune',settings.vk_tune);
+ set('remoteStreamingVkRcMode',settings.vk_rc_mode);
+}
 function renderRemoteStreaming(){
  const {streaming}=remoteConnection;
  if(!streaming.recoveryPending){
@@ -1637,14 +1867,16 @@ function renderRemoteStreaming(){
  }
  const busy=!!remoteStreamingOperation;
  const managed=Boolean(streaming.managed);
+ const settings={...streamingDefaultSettings,...(streaming.settings||{})};
+ const hardware=streaming.hardware||{};
  $('remoteStreamingConfig').hidden=!streaming.installed;
  $('remoteStreamingSetup').disabled=busy||!streaming.installed;
  $('remoteStreamingRestart').disabled=busy||!streaming.configured;
  $('remoteStreamingStop').disabled=busy||(!streaming.canStop&&!streaming.recoveryPending);
  $('remoteStreamingManagedSettings').hidden=!managed;
- const encoderSelect=$('remoteStreamingEncoder');
- encoderSelect.disabled=!managed||busy;
- if(managed&&!busy)encoderSelect.value=streaming.encoder||'auto';
+ $('remoteStreamingExternalNote').hidden=!streaming.installed||managed;
+ $('remoteStreamingSave').disabled=busy||!managed;
+ $('remoteStreamingDefaults').disabled=busy||!managed;
  $('remoteStreamingEncoderHint').hidden=!streaming.encoderHint;
  $('remoteStreamingEncoderHint').textContent=streaming.encoderHint||'';
  $('remoteStreamingSetup').textContent=remoteStreamingOperation==='streaming-configure'?'Configuring…':'Configure and pair';
@@ -1663,23 +1895,56 @@ function renderRemoteStreaming(){
   grant:'Under Paired devices, enable Remote Streaming for your paired device.',
   ready:'On your approved device, open Remote Streaming and select Start Streaming.'
  };
+ const busyText=remoteStreamingOperation==='streaming-stop'?'Stopping streaming services…':
+  remoteStreamingOperation==='streaming-settings'?'Saving Sunshine settings…':
+  remoteStreamingOperation==='streaming-defaults'?'Restoring recommended Sunshine settings…':
+  remoteStreamingOperation==='streaming-encoder'?'Saving video encoder…':
+  'Checking Sunshine and its pairing. Approve screen capture on this PC if prompted.';
  status.textContent=remoteStreamingError||(busy
-  ? (remoteStreamingOperation==='streaming-stop'?'Stopping streaming services…':'Checking Sunshine and its pairing. Approve screen capture on this PC if prompted.')
+  ? busyText
   : !streaming.configured?'Configure Sunshine and pair it with Remote.'
   : 'Sunshine is paired. '+(streaming.available?next[remoteStreamingPermission()]:'Enable Remote to connect from a browser.'));
+ if(managed){
+  renderStreamingOptions(streaming,hardware,settings,busy,managed);
+  renderStreamingHardware(streaming,hardware);
+  const warnings=Array.isArray(streaming.warnings)?streaming.warnings:[];
+  const box=$('remoteStreamingWarnings');
+  box.replaceChildren();
+  if(warnings.length){
+   const list=document.createElement('ul');
+   for(const warning of warnings){const item=document.createElement('li');item.textContent=warning;list.append(item);}
+   box.append(list);
+   box.hidden=false;
+  }else box.hidden=true;
+ }else{
+  $('remoteStreamingWarnings').hidden=true;
+  $('remoteStreamingHardware').replaceChildren();
+  $('remoteStreamingRecommended').textContent='';
+ }
  $('remoteStreamingDiagnostics').textContent=[
   streaming.session==='game'?'Game Mode':streaming.session==='transition'?'Switching graphical sessions':
     streaming.session==='unavailable'?'No active graphical session':'Desktop Mode',
   ...streaming.gpu||[],
   streaming.capture,
   ...Object.entries(streaming.codecs||{}).map(([codec,encoder])=>codec+' '+encoder),
-  managed?(streaming.encoder==='software'?'Video encoder: Software (CPU)':'Video encoder: Automatic'):'',
+  managed?'Video encoder: '+streamingEncoderLabel(settings.encoder)+
+    (streaming.effectiveEncoder&&streaming.effectiveEncoder!==settings.encoder?' (effective: '+streamingEncoderLabel(streaming.effectiveEncoder)+')':''):'',
   streaming.displays?.length?streaming.displays.length+' connected displays.':'',
   streaming.audioAvailable?streaming.audioOutputs+' audio outputs detected.':'Audio output detection is unavailable.',
   streaming.captureIssue,
   streaming.recoveryPending?'Display recovery pending. Current Configuration can still stream.':'',
   streaming.inputReady?'':'Host input access needs attention.',
  ].filter(Boolean).join(' ');
+}
+for(const id of streamingFieldIds){
+ if(id==='remoteStreamingEncoder')continue;
+ const field=$(id);
+ const mark=()=>{
+  streamingSettingsDirty=true;
+  $('remoteStreamingSaveStatus').textContent='Unsaved changes.';
+ };
+ field.addEventListener('input',mark);
+ field.addEventListener('change',mark);
 }
 $('remoteStreamingEncoder').onchange=()=>run(async()=>{
  if(remoteStreamingOperation)return;
@@ -1688,9 +1953,53 @@ $('remoteStreamingEncoder').onchange=()=>run(async()=>{
  remoteStreamingError='';
  renderRemoteStreaming();
  try{
-  await api('/api/lan/remote',{operation:'streaming-encoder',encoder});
+  const result=await api('/api/lan/remote',{operation:'streaming-encoder',encoder});
+  if(result&&typeof result==='object')Object.assign(remoteConnection.streaming,result);
   await refreshRemote();
-  notify(encoder==='software'?'Video encoder saved: Software (CPU).':'Video encoder saved: Automatic.');
+  notify(encoder==='software'?'Video encoder saved: Software (CPU).':
+    encoder==='auto'?'Video encoder saved: Automatic.':'Video encoder saved: '+streamingEncoderLabel(encoder)+'.');
+ }finally{
+  remoteStreamingOperation='';
+  if(currentTab==='bcm-remote')renderRemoteStreaming();
+ }
+});
+$('remoteStreamingSave').onclick=()=>run(async()=>{
+ if(remoteStreamingOperation)return;
+ remoteStreamingOperation='streaming-settings';
+ remoteStreamingError='';
+ renderRemoteStreaming();
+ try{
+  const result=await api('/api/lan/remote',{operation:'streaming-settings',settings:collectStreamingSettings()});
+  Object.assign(remoteConnection.streaming,result);
+  streamingSettingsDirty=false;
+  await refreshRemote();
+  $('remoteStreamingSaveStatus').textContent='Saved for the next stream start.';
+  notify('Sunshine settings saved.');
+ }catch(error){
+  remoteStreamingError=error.message;
+  $('remoteStreamingSaveStatus').textContent=error.message;
+  notify(error.message,true);
+ }finally{
+  remoteStreamingOperation='';
+  if(currentTab==='bcm-remote')renderRemoteStreaming();
+ }
+});
+$('remoteStreamingDefaults').onclick=()=>run(async()=>{
+ if(remoteStreamingOperation)return;
+ remoteStreamingOperation='streaming-defaults';
+ remoteStreamingError='';
+ renderRemoteStreaming();
+ try{
+  const result=await api('/api/lan/remote',{operation:'streaming-defaults'});
+  Object.assign(remoteConnection.streaming,result);
+  streamingSettingsDirty=false;
+  await refreshRemote();
+  $('remoteStreamingSaveStatus').textContent='Recommended defaults restored.';
+  notify('Recommended Sunshine settings restored.');
+ }catch(error){
+  remoteStreamingError=error.message;
+  $('remoteStreamingSaveStatus').textContent=error.message;
+  notify(error.message,true);
  }finally{
   remoteStreamingOperation='';
   if(currentTab==='bcm-remote')renderRemoteStreaming();
@@ -2529,9 +2838,54 @@ $('wakeGameMode').onchange=event=>run(async()=>{
  catch(error){control.checked=!enabled;control.disabled=false;throw error;}
 });
 let wakeBusy=false,wakeLoading=false;
+const DETECTED_CLASSIFICATIONS=[
+ ['Automatic','Automatic'],
+ ['Controller','Controller'],
+ ['Generic Device','Not a Controller (Generic Device)'],
+ ['Unclassified','Not a Controller (Unclassified)'],
+];
+function classificationControl(device){
+ if(!device.canClassify)return '';
+ const selected=device.manualClassification?device.classification:'Automatic';
+ return '<label>Classification <select aria-label="Classification for '+esc(device.name)+
+  '" data-wake-classify="'+esc(device.id)+'">'+DETECTED_CLASSIFICATIONS.map(([value,label])=>
+   '<option value="'+esc(value)+'"'+(selected===value?' selected':'')+'>'+esc(label)+'</option>').join('')+
+  '</select></label>';
+}
+function renderDetectedDevices(payload){
+ const controllers=payload.devices.filter(device=>device.classification==='Controller');
+ const others=payload.devices.filter(device=>device.classification!=='Controller');
+ $('detectedCount').textContent=controllers.length+' of '+payload.devices.length+
+  (payload.devices.length===1?' device':' devices');
+ const detailsLine=device=>[device.connection,device.location,
+  !device.present||device.connected===false?'Disconnected':'Connected'].filter(Boolean).join(' · ');
+ const renderDevice=device=>{
+  const names=Array.isArray(device.names)&&device.names.length?
+   '<p class="mini-note">Detected inputs: '+device.names.map(esc).join(', ')+'</p>':'';
+  const alias=device.alias?'<p class="mini-note">Detected as '+esc(device.originalName)+'</p>':'';
+  const note=device.classification==='Controller'?'<p class="mini-note">Used by Wake on Controller and Controller batteries.</p>':
+   '<p class="mini-note">Hidden from Wake on Controller and Controller batteries.</p>';
+  const audio=device.audio||{};
+  const audioToggle=device.classification==='Controller'&&audio.supported&&audio.available?
+   '<label><input type="checkbox" role="switch" aria-label="Enable Audio Output for '+esc(device.name)+
+   '" data-controller-audio="'+esc(device.id)+'"'+(audio.enabled?' checked':'')+'> Enable Audio Output</label>':'';
+  const audioNote=device.classification==='Controller'&&audio.supported&&!audio.available&&audio.note?
+   '<p class="mini-note">'+esc(audio.note)+'</p>':'';
+  return '<article class="wake-device"><div><div class="topline"><strong>'+esc(device.name)+
+   '</strong><span class="chip">'+esc(device.classification)+'</span></div>'+
+   '<p class="mini-note">'+esc(detailsLine(device))+'</p>'+alias+names+audioNote+note+'</div>'+
+   '<div class="controls">'+classificationControl(device)+audioToggle+'</div></article>';
+ };
+ $('detectedControllerRows').innerHTML=controllers.length?controllers.map(renderDevice).join(''):
+  '<p class="mini-note">No devices are currently classified as controllers. Classify a detected device or connect a controller, then refresh.</p>';
+ $('detectedOtherRows').innerHTML=others.map(renderDevice).join('');
+ $('detectedOtherDevices').hidden=!others.length;
+ if(!others.length)$('detectedOtherDevices').open=false;
+}
 function renderWakeDevices(payload){
  const options=new Set(Array.from($('controllerWake').querySelectorAll('details[open][data-options]'),el=>el.dataset.options));
  const drafts=new Map(Array.from($('wakeAdapterRows').querySelectorAll('input[data-dirty]'),el=>[el.dataset.interval,el.value]));
+ renderDetectedDevices(payload);
  const controllers=payload.devices.filter(d=>d.classification==='Controller');
  const enabled=controllers.filter(d=>d.enabled&&d.canTest).length;
  const count=controllers.length;
@@ -2572,7 +2926,7 @@ function renderWakeDevices(payload){
  const renderDevice=device=>{
   const details=[device.connection,device.location,!device.present||device.connected===false?'Disconnected':'Connected']
    .filter(Boolean).join(' · ');
-  const names=device.names.length?'<p class="mini-note">Detected inputs: '+device.names.map(esc).join(', ')+'</p>':'';
+  const names=Array.isArray(device.names)&&device.names.length?'<p class="mini-note">Detected inputs: '+device.names.map(esc).join(', ')+'</p>':'';
   const gameModeLabel=state=>({'wake-disabled':'Wake disabled for this controller',disabled:'Game Mode disabled',skipped:'Game Mode skipped',failed:'Game Mode switch failed',returned:'Returned to Desktop Mode during startup',unconfirmed:'Game Mode startup unconfirmed',
    requested:'Game Mode requested',confirmed:'Game Mode confirmed'}[state]||'');
   const gameModeResult=gameModeLabel(device.lastWake?.gameMode);
@@ -2591,10 +2945,6 @@ function renderWakeDevices(payload){
    '"'+(device.testStatus==='pending'?' disabled':'')+'>Verify wake</button>':'';
   const gameMode=device.classification==='Controller'&&setting?.available?'<label><input type="checkbox" role="switch" aria-label="Game Mode after wake from '+
    esc(device.name)+'" data-wake-session="'+esc(device.id)+'"'+(device.gameModeEnabled?' checked':'')+'> Game Mode after wake</label>':'';
-  const classifier=device.canClassify?'<label>Classification <select aria-label="Classification for '+esc(device.name)+
-   '" data-wake-classify="'+esc(device.id)+'">'+['Automatic','Unclassified','Controller','Generic Device'].map(value=>
-    '<option'+((device.manualClassification?device.classification:'Automatic')===value?' selected':'')+'>'+value+'</option>').join('')+
-   '</select></label>':'';
   const rename=device.present?'<button class="btn tiny" type="button" data-wake-rename="'+esc(device.id)+
    '" data-name="'+esc(device.alias||device.name)+'">Rename</button>':'';
   const lastReconnect=device.lastReconnection?'<p class="mini-note">Last activity after resume · '+
@@ -2620,18 +2970,10 @@ function renderWakeDevices(payload){
    '<details data-options="'+esc(device.id)+'"><summary>Device options</summary>'+
    (device.alias?'<p class="mini-note">Detected as '+esc(device.originalName)+'</p>':'')+names+
    (device.hubWake||!device.canToggle?'':'<p class="mini-note">'+esc(device.diagnostic)+'</p>')+
-   '<div class="controls">'+rename+classifier+retry+restore+remove+'</div></details></article>';
+   '<div class="controls">'+rename+retry+restore+remove+'</div></details></article>';
  };
- const group=(type,title)=>{
-  const devices=payload.devices.filter(device=>device.classification===type);
-  return devices.length?'<h4>'+title+'</h4>'+devices.map(renderDevice).join(''):'';
- };
- $('wakeControllerRows').innerHTML=group('Controller','Recognized Controllers')||
+ $('wakeControllerRows').innerHTML=controllers.length?'<h4>Recognized Controllers</h4>'+controllers.map(renderDevice).join(''):
   '<p class="mini-note">No controllers detected. Pair a Bluetooth controller or connect a USB device, then refresh.</p>';
- const otherDevices=group('Unclassified','Unclassified Devices')+group('Generic Device','Generic Devices');
- $('wakeOtherRows').innerHTML=otherDevices;
- $('wakeOtherDevices').hidden=!otherDevices;
- if(!otherDevices)$('wakeOtherDevices').open=false;
  $('controllerWake').querySelectorAll('details[data-options]').forEach(el=>el.open=options.has(el.dataset.options));
  $('wakeAdapterRows').querySelectorAll('[data-interval]').forEach(el=>{
   if(drafts.has(el.dataset.interval)){el.value=drafts.get(el.dataset.interval);el.dataset.dirty='1';}
@@ -2640,24 +2982,26 @@ function renderWakeDevices(payload){
 async function loadWakeDevices(rescan=false){
  if(wakeLoading||wakeBusy)return;
  wakeLoading=true;
- $('wakeRefresh').disabled=true;
+ const refreshButtons=[$('wakeRefresh'),$('detectedRefresh')].filter(Boolean);
+ refreshButtons.forEach(button=>button.disabled=true);
  try{renderWakeDevices(await api('/api/controller/wake'+(rescan?'?rescan=1':'')));}
  catch(e){
-  $('wakeControllerRows').textContent='';
-  $('wakeOtherRows').textContent='';
-  $('wakeOtherDevices').hidden=true;
+  $('detectedControllerRows').textContent=e.message;
+  $('detectedOtherRows').textContent='';
+  $('detectedOtherDevices').hidden=true;
+  $('detectedCount').textContent='Status unavailable';
+  $('wakeControllerRows').textContent=e.message;
   $('wakeAdapters').hidden=true;
   $('wakeCount').classList.remove('active');
   $('wakeCount').textContent='Status unavailable';
   $('wakeModeSummary').textContent='';
-  $('wakeControllerRows').textContent=e.message;
  }
- finally{wakeLoading=false;$('wakeRefresh').disabled=false;}
+ finally{wakeLoading=false;refreshButtons.forEach(button=>button.disabled=false);}
 }
 async function runWakeOperation(path,data){
  if(wakeBusy||wakeLoading)return;
  wakeBusy=true;
- const buttons=$('controllerWake').querySelectorAll('button,input,select');
+ const buttons=document.querySelectorAll('#controllerDetected button,#controllerDetected input,#controllerDetected select,#controllerWake button,#controllerWake input,#controllerWake select');
  buttons.forEach(button=>button.disabled=true);
  try{
   await reportWakeJob(path,data,'wakeMessage');
@@ -2665,17 +3009,25 @@ async function runWakeOperation(path,data){
  finally{
   wakeBusy=false;
   buttons.forEach(button=>button.disabled=false);
-  await loadWakeDevices();
+  await Promise.all([loadWakeDevices(),loadState()]);
  }
 }
-$('wakeRefresh').onclick=()=>run(()=>loadWakeDevices(true));
+$('wakeRefresh').onclick=()=>run(async()=>{await loadWakeDevices(true);await loadState();});
+$('detectedRefresh').onclick=()=>run(async()=>{await loadWakeDevices(true);await loadState();});
 $('wakeInstallDependencies').onclick=()=>run(()=>runWakeOperation('/api/controller/wake/dependencies',{}));
-$('wakeDevices').onchange=event=>{
- const {wakeSession,wakeClassify}=event.target.dataset;
- if(wakeClassify){
-  run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeClassify,action:'classify',name:event.target.value}));
+$('controllerDetected').onchange=event=>{
+ const {wakeClassify,controllerAudio}=event.target.dataset;
+ if(controllerAudio){
+  const enabled=event.target.checked;
+  event.target.checked=!enabled;
+  run(()=>runWakeOperation('/api/controller/audio',{id:controllerAudio,enabled}));
   return;
  }
+ if(!wakeClassify)return;
+ run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeClassify,action:'classify',name:event.target.value}));
+};
+$('wakeDevices').onchange=event=>{
+ const {wakeSession}=event.target.dataset;
  if(wakeSession){
   const enabled=event.target.checked;
   event.target.checked=!enabled;
@@ -3359,7 +3711,7 @@ const contextualGuides={
  overview:['docs-desktop'],install:['docs-installation_and_updates'],'bcm-remote':['docs-remote'],
  screens:['docs-displays_and_audio'],controllers:['docs-controllers'],keyboard:['docs-desktop','keyboard-shortcuts'],
  clipboard:['docs-desktop','file-transfer'],custom:['docs-custom_actions'],aliases:['docs-action_aliases'],
- reference:['docs-desktop','shortcut-reference'],steam:['docs-desktop','actions-test'],
+ reference:['docs-desktop','shortcut-reference'],steam:['docs-desktop','run-actions'],
  diagnostics:['docs-maintenance','diagnostics'],'manager-settings':['docs-desktop','manager-settings'],
  guides:['docs-desktop','guides'],
 };
@@ -3520,9 +3872,12 @@ async function flushLive(){
     (has('hardware','wake-on-lan.json','wake-on-lan-observed.json')||heartbeat))
   tasks.push(refreshLanWake());
  if(page==='controllers'){
-  if((!$('controllerWake').open||!$('controllerWake').contains(document.activeElement))&&
+  const detectedActive=$('controllerDetected').contains(document.activeElement);
+  if(!detectedActive&&(!$('controllerWake').open||!$('controllerWake').contains(document.activeElement))&&
    (has('controller-hardware','wake-bluetooth.json','controller-wake-devices.json','wake-session-switch.json')||heartbeat))
    tasks.push(loadWakeDevices());
+  if(has('controller-hardware','wake-bluetooth.json','controller-wake-devices.json')||heartbeat)
+   tasks.push(loadState());
   if(installedModules.controllers&&(catalog||has('steam.json','generic.json','preferences.json')||deferredEditors.has(page)))
    tasks.push(loadLiveEditor(page,loadController));
  }

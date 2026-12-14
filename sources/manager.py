@@ -35,6 +35,7 @@ import uuid
 import webbrowser
 import release_manager
 import manager_preferences
+import host_dependencies
 import remote_acme
 from release_manager import KEYBOARD_UNIT, KEYBOARD_UNITS
 from service_maintenance import SYSTEM_UNITS as MANAGED_SYSTEM_UNITS, USER_UNITS as MANAGED_USER_UNITS
@@ -675,13 +676,13 @@ def require_component_enabled(component):
         raise ValueError('This feature is disabled in Manager Settings.')
 
 
-def component_health(states=None):
+def component_health(states=None, *, cache=None):
     import component_state
-    from host_dependencies import COMMANDS
     from service_maintenance import remote_paused
     states = states if states is not None else installed_components()
     entries = {}
     disabled = set(component_state.read(HOME)['disabled'])
+    missing_map = host_dependencies.missing_by_feature(FEATURES.keys(), cache=cache)
     for key, providers in FEATURES.items():
         installed = all((installed_universal() if provider == CONTROLLER_RUNTIME else states.get(provider, False))
                         for provider in providers)
@@ -689,8 +690,7 @@ def component_health(states=None):
             installed = installed and file_transfer_ready()
         enabled = installed and component_enabled(key,states,disabled)
         desired = key not in disabled and (key != 'bcm-remote' or not remote_paused(HOME))
-        missing = sorted({command for provider in providers for command in COMMANDS.get(provider, {})
-                          if not shutil.which(command) and not (command == 'sshd' and Path('/usr/sbin/sshd').is_file())})
+        missing = missing_map.get(key, [])
         entries[key] = {'installed': installed, 'enabled': enabled, 'desired': desired,
                         'health': 'missing-dependencies' if installed and missing else 'healthy' if installed else 'not-installed',
                         'missing': missing}
@@ -802,7 +802,6 @@ def selectable_actions():
                   if t.get('aliases') and visible_target(t['target'],t.get('category'),available))
 
 def response_state():
-    from host_dependencies import COMMANDS, references
     path=Path('/usr/local/libexec/bazzite-companion-manager/keyboard_hotkeys.py')
     hotkey_ready = path.exists() and 'CONFIGURABLE_HOTKEYS' in path.read_text(errors='replace')
     app_state=release_manager.launcher_state()
@@ -813,11 +812,20 @@ def response_state():
     needs_self_update=bool(can_self_update and has_install and (
         app_state.get('version')!=APP_VERSION or (installed_core() and core_ver!=APP_VERSION)))
     components = installed_components()
-    feature_states = component_health(components)
-    commands = {command for group in COMMANDS.values() for command in group}
-    commands.update(('python3','systemctl','systemd-run','loginctl','konsole','sudo','visudo','xprop','rpm-ostree'))
-    available = {command:bool(shutil.which(command) or command == 'sshd' and Path('/usr/sbin/sshd').is_file())
-                 for command in sorted(commands)}
+    probe_cache = {}
+    feature_states = component_health(components, cache=probe_cache)
+    report = host_dependencies.dependency_report(components, feature_states, cache=probe_cache)
+    available = {entry['name']: bool(entry['available']) for entry in report['entries']
+                 if entry['kind'] in ('command', 'alternative')}
+    dependency_references = host_dependencies.references(
+        [key for key, present in components.items() if present])
+    missing_dependencies = {}
+    for entry in report['entries']:
+        if entry['status'] == 'missing' and entry['requirement'] == 'required':
+            for component in entry['components']:
+                missing_dependencies.setdefault(component, []).append(entry['name'])
+    missing_dependencies = {component: sorted(set(names))
+                            for component, names in missing_dependencies.items()}
     try:
         custom = bool(available_custom_commands())
     except (OSError,ValueError):
@@ -850,13 +858,13 @@ def response_state():
             'customActions':custom,
             'preferredController':preferred_controller(),
             'controllerOrder':controller_order(),
-            'controllerBatteries':wake_on_controller.controller_batteries(),
+            'controllerBatteries':wake_on_controller.controller_batteries(home=HOME),
             'services':visible_services(),
             'interfaces':interface_states(),
             'dependencies':available,
-            'dependencyReferences':references([key for key, present in components.items() if present]),
-            'missingDependencies':{component:[command for command in group if not available[command]]
-                                   for component,group in COMMANDS.items() if components[component]},
+            'dependencyReferences':dependency_references,
+            'missingDependencies':missing_dependencies,
+            'systemDependencies':report,
             'hotkeysReady':hotkey_ready,
             'session': script_check([str(BIN/'session-switch'),'status'],4)['output'].strip()
             if (BIN/'session-switch').is_file() else 'Not installed'}
@@ -2713,6 +2721,14 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
     return {'message':'Wake test ready. Save your work, suspend the PC, and turn on this controller. Refresh Devices after resuming.'}
 
 
+def controller_audio_action(key, enabled):
+    if not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key) or not key.startswith(('bt-', 'usb-')):
+        raise ValueError('Choose a detected controller.')
+    if type(enabled) is not bool:
+        raise ValueError('Choose whether to enable controller audio output.')
+    return wake_on_controller.set_controller_audio(HOME, key, enabled)
+
+
 def wake_change(key, action, confirmed=False, interval=None):
     if not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key):
         raise ValueError('Choose a detected controller or receiver.')
@@ -2803,17 +2819,23 @@ def diagnose():
     if (BIN/'controller-shortcuts-config').is_file():commands.append(('Controller configuration validation',[str(BIN/'controller-shortcuts-config'),'--check']))
     # Read-only host dependency scan; never layer packages from Diagnostics.
     try:
-        import host_dependencies
         installed=installed_components()
+        probe_cache={}
+        feature_states=component_health(installed,cache=probe_cache)
+        report=host_dependencies.dependency_report(installed,feature_states,cache=probe_cache)
         checks=[]
-        for group,requires in host_dependencies.COMMANDS.items():
-            if not installed.get(group):continue
-            for command,package in requires.items():
-                available = shutil.which(command) or (command=='sshd' and Path('/usr/sbin/sshd').exists())
-                checks.append(f'{group}: {command} -> {"AVAILABLE" if available else "MISSING ("+package+")"}')
+        for entry in report['entries']:
+            if entry['status']=='installed':
+                state='AVAILABLE'
+            elif entry['status']=='missing':
+                label='MISSING OPTIONAL' if entry['requirement']=='optional' else 'MISSING'
+                state=label+(f' ({entry["package"]})' if entry['package'] else '')
+            else:
+                state='NOT NEEDED'
+            checks.append(f'{entry["requirement"]}: {entry["name"]} -> {state}')
         for group, services in visible_services().items():
             checks.extend(f'{group}: {row["unit"]} ({row["scope"]}) → {row["state"]}' for row in services)
-        summary='\n'.join(checks) if checks else 'No installed module dependencies to check'
+        summary='\n'.join(checks) if checks else 'No host dependencies to check'
     except (OSError,ValueError,TypeError) as exc:
         summary=str(exc)
     text=['=== System dependencies ===\n'+summary+'\n']
@@ -3033,8 +3055,8 @@ def ssh_command_catalog(known=None):
             desc['category'] if desc else 'custom','',
             'May change system state' if desc and desc['risk'] else ''))
     add('aliases','Action aliases',alias_commands)
-    # Keep full commands and aliases in the same source for SSH and Actions Test.
-    # Keep underlying commands available for local Actions Test, alongside
+    # Keep full commands and aliases in the same source for SSH and Run Actions.
+    # Keep underlying commands available for local Run Actions, alongside
     # one-word SSH aliases where configured.
     descriptors=ALIASES.available_targets()
     by_command={}
@@ -3054,7 +3076,7 @@ def ssh_command_catalog(known=None):
     return {'groups':groups,'generated':time.strftime('%Y-%m-%d %H:%M')}
 
 # These flags are UI hints ONLY. They never gate SSH commands or the
-# authenticated Actions Test API. The allowlist, authentication and argument
+# authenticated Run Actions API. The allowlist, authentication and argument
 # validation remain independent security checks. Only the browser displays a
 # simple prompt for operations that can abruptly terminate the PC session.
 HIGH_RISK_TESTS = {
@@ -3149,12 +3171,12 @@ def actions_test_catalog(source=None):
 def resolve_test_action(action_id, text_value=''):
     if not isinstance(action_id,str) or not re.fullmatch(r'[a-z]+-[a-f0-9]{12}',action_id):
         raise ValueError('Choose an action from the menu')
-    # Authorize by the Actions Test allowlist, not the broader SSH catalog.
+    # Authorize by the Run Actions allowlist, not the broader SSH catalog.
     # This also prevents a caller guessing the ID of a clipboard-read command.
     catalog=ssh_command_catalog()['groups']
     allowed={e['id'] for g in actions_test_catalog(catalog)['groups'] for e in g['entries']}
     if action_id not in allowed:
-        raise ValueError('This action cannot be run from Actions Test')
+        raise ValueError('This action cannot be run from the Run Actions page.')
     matches=[(g,e) for g in catalog for e in g['entries'] if e['id']==action_id]
     if len(matches)!=1:raise ValueError('Action no longer exists. Refresh the menu.')
     group,item=matches[0]
@@ -3313,7 +3335,7 @@ def resolve_typed_action(command):
            (item['name'] in ALIASES.validate_aliases(check_files=False) and
             any(a['name']==item['name'] and a['target']=='builtin:ClipboardRead'
                 for a in ALIASES.alias_listing()['aliases'])) for item in matches):
-        raise ValueError('Read the PC clipboard in an SSH terminal, not Actions Test.')
+        raise ValueError('Read the PC clipboard in an SSH terminal, not the Run Actions page.')
     # Two phone input formats use the same clipboard transfer command.
     # Preview uses the first deterministic matching action.
     action=matches[0]
@@ -3848,7 +3870,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif operation=='streaming-permission':
                     remote_access.streaming_permission(data.get('id'),data.get('enabled'))
                     out={}
-                elif operation in ('streaming-configure','streaming-restart','streaming-stop','streaming-encoder'):
+                elif operation in ('streaming-configure','streaming-restart','streaming-stop',
+                                   'streaming-encoder','streaming-settings','streaming-defaults'):
                     import remote_streaming
                     with release_manager.installation_lock():
                         if operation=='streaming-stop':
@@ -3856,6 +3879,10 @@ class Handler(BaseHTTPRequestHandler):
                             out=remote_streaming.service_status()
                         elif operation=='streaming-encoder':
                             out=remote_streaming.set_encoder(data.get('encoder'))
+                        elif operation=='streaming-settings':
+                            out=remote_streaming.set_preferences(data.get('settings'))
+                        elif operation=='streaming-defaults':
+                            out=remote_streaming.restore_defaults()
                         else:
                             if operation=='streaming-restart':
                                 remote_streaming.stop()
@@ -3890,6 +3917,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/controller/wake/dependencies':out=wake_install_dependencies()
             elif path=='/api/controller/wake/session':out=set_wake_switch(data.get('enabled'),data.get('confirmed'))
             elif path=='/api/controller/wake/device':out=wake_device_action(data.get('id'),data.get('action'),data.get('enabled'),data.get('name'),data.get('confirmed'))
+            elif path=='/api/controller/audio':out=controller_audio_action(data.get('id'),data.get('enabled'))
             elif path=='/api/controller/defaults':out=restore_default_controllers(data.get('confirmed'))
             elif path=='/api/controller/test':out=test_controller(data['which'],data.get('seconds',30))
             elif path=='/api/hotkeys/save':out=save_hotkeys(data['hotkeys'])

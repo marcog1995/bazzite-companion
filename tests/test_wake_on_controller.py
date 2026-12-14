@@ -85,15 +85,18 @@ class FakeHost(wake.Host):
         super().set_usb(path, identity, value)
         self.writes.append((path, value))
 
-    def usb(self, port, *, value='disabled', name='Example USB device', hub=None):
+    def usb(self, port, *, value='disabled', name='Example USB device', hub=None,
+            vendor='1234', product='5678', serial=''):
         path = (hub or self.pci/'usb1')/f'1-{port}'
         self.put(path/'uevent', 'DEVTYPE=usb_device')
-        self.put(path/'idVendor', '1234')
-        self.put(path/'idProduct', '5678')
+        self.put(path/'idVendor', vendor)
+        self.put(path/'idProduct', product)
         self.put(path/'product', name)
+        if serial:
+            self.put(path/'serial', serial)
         if value is not None:
             self.put(path/'power/wakeup', value)
-        self.ports[path] = ('ID_PATH', f'pci-test-usb-0:{port}', '1234', '5678', '')
+        self.ports[path] = ('ID_PATH', f'pci-test-usb-0:{port}', vendor, product, serial)
         self.link(self.sysfs/'bus/usb/devices'/path.name, path)
         return path
 
@@ -172,6 +175,24 @@ class WakeTests(unittest.TestCase):
         self.assertEqual(row['state'], 'Enabled')
         self.assertTrue(row['gameModeEnabled'])
         self.assertTrue(row['canToggle'])
+
+    def test_classifying_a_device_as_controller_does_not_enable_wake(self):
+        adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
+        path = self.host.bluetooth(adapter, 1, appearance=0, allowed=False)
+        row = self.row('Bluetooth')
+        self.assertEqual(row['classification'], wake.UNCLASSIFIED)
+        self.assertFalse(row['enabled'])
+        self.assertFalse(self.host.bluez_value(path))
+        with wake.edit_wake_monitor(self.home) as state:
+            state['classifications'] = {row['id']: {'classification': wake.CONTROLLER}}
+        row = self.row('Bluetooth')
+        self.assertEqual(row['classification'], wake.CONTROLLER)
+        self.assertTrue(row['manualClassification'])
+        self.assertFalse(row['enabled'])
+        self.assertEqual(row['state'], 'Disabled')
+        self.assertIsNone(row['wakeDesired'])
+        self.assertFalse(self.host.bluez_value(path))
+        self.assertFalse(wake.switch_on_wake_path(self.home).exists())
 
     def test_manual_usb_receiver_classification_gates_the_device_counter(self):
         receiver = self.host.usb(4,value='enabled',name='Wireless adapter')
@@ -1634,9 +1655,15 @@ class WakeTests(unittest.TestCase):
 class ControllerBatteryTests(unittest.TestCase):
     def setUp(self):
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.sysfs = self.base/'sys'
+        self.home = self.base/'home'
+        self.host = FakeHost(self.base)
+        self.sysfs = self.host.sysfs
         self.power = self.sysfs/'class'/'power_supply'
         self.power.mkdir(parents=True)
+        self.enterContext(patch.dict(wake.OBSERVED, clear=True))
+        self.enterContext(patch.object(wake, 'native_dependencies', return_value={
+            'systemd': True, 'D-Bus': True, 'udev': True, 'BlueZ': True, 'bluetoothctl': True, 'sysfs': True,
+        }))
 
     @staticmethod
     def write(path, values):
@@ -1648,19 +1675,67 @@ class ControllerBatteryTests(unittest.TestCase):
     def supply(self, entry, **values):
         return self.write(self.power/entry, values)
 
-    def records(self):
-        return wake.controller_batteries(self.sysfs)
+    def usb_controller(self, port, name, *, value='enabled'):
+        path = self.host.usb(port, value=value, name=name)
+        self.host.input(path, port, name)
+        return path
 
-    def test_reports_sony_xbox_and_generic_devices_without_main_power(self):
-        sony = self.write(self.sysfs/'devices'/'usb1'/'power_supply'/'sony_controller_battery_0', {
-            'scope':'Device', 'type':'Battery', 'name':'DualSense Wireless Controller',
-            'model_name':'Sony DualSense', 'capacity':73, 'status':'Charging',
-        })
-        (self.power/'sony_controller_battery_0').symlink_to(sony)
-        self.supply('xbox_battery', scope='Device', type='Battery', name='Xbox Wireless Controller',
-                    capacity=55, status='Discharging')
-        self.supply('generic_pad', scope='Device', type='Battery', name='Generic Gamepad',
-                    model_name='Generic Pad', capacity=100, status='Full')
+    def usb_battery(self, usb_path, entry, **values):
+        folder = self.write(usb_path/'power_supply'/entry, values)
+        (self.power/entry).symlink_to(folder)
+        return folder
+
+    def bt_battery(self, entry, address, **values):
+        hid = self.sysfs/'devices'/'virtual'/'misc'/'uhid'/f'0005:054C:0CE6.{len(list(self.power.iterdir()))+1:04d}'
+        folder = self.write(hid/'power_supply'/entry, values)
+        self.host.put(hid/'uevent', f'HID_UNIQ={address}')
+        (self.power/entry).symlink_to(folder)
+        return folder
+
+    def rows(self):
+        return wake.inventory(self.host, self.home)['devices']
+
+    def row_named(self, name):
+        return next(row for row in self.rows() if row['name'] == name)
+
+    def classify(self, row, name):
+        with wake.edit_wake_monitor(self.home) as state:
+            saved = state.setdefault('classifications', {})
+            if name == 'Automatic':
+                saved.pop(row['id'], None)
+            else:
+                saved[row['id']] = {'classification': name, 'device': {
+                    'name': row['originalName'], 'connection': row['connection'], 'names': row['names'],
+                    'automatic': row['automaticClassification'], 'usbModel': row['usbModel'],
+                    'usbReceiver': row.get('usbReceiver')}}
+
+    def records(self):
+        return wake.controller_batteries(host=self.host, home=self.home)
+
+    def test_reports_only_classified_controllers_without_main_power(self):
+        sony_usb = self.usb_controller(3, 'DualSense Wireless Controller')
+        self.usb_battery(sony_usb, 'sony_controller_battery_0', scope='Device', type='Battery',
+                         name='DualSense Wireless Controller', model_name='Sony DualSense',
+                         capacity=73, status='Charging')
+        generic_usb = self.usb_controller(5, 'Generic Gamepad')
+        self.usb_battery(generic_usb, 'generic_pad', scope='Device', type='Battery',
+                         name='Generic Gamepad', model_name='Generic Pad', capacity=100, status='Full')
+        adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
+        pad = self.host.bluetooth(adapter, 1, appearance=0x03C4, allowed=True)
+        props = self.host.objects[pad][wake.DEVICE]
+        props['Name'] = 'Xbox Wireless Controller'
+        self.bt_battery('xbox_battery', props['Address'], scope='Device', type='Battery',
+                        name='Xbox Wireless Controller', capacity=55, status='Discharging')
+        keyboard = self.host.usb(4, value='enabled', name='Fixture keyboard')
+        self.host.put(keyboard/'bDeviceClass','00')
+        for field, value in (('bInterfaceClass', '03'), ('bInterfaceSubClass', '01'), ('bInterfaceProtocol', '01')):
+            self.host.put(keyboard/'1-4:1.0'/field, value)
+        self.usb_battery(keyboard, 'keyboard_battery', scope='Device', type='Battery',
+                         name='Fixture keyboard', capacity=80, status='Discharging')
+        headphone = self.host.bluetooth(adapter, 2, appearance=0, allowed=False)
+        self.bt_battery('headphone_battery', self.host.objects[headphone][wake.DEVICE]['Address'],
+                        scope='Device', type='Battery', name='Wireless Headphones', capacity=64,
+                        status='Discharging')
         driver = self.sysfs/'bus'/'hid'/'drivers'/'hidpp'
         driver.mkdir(parents=True)
         self.supply('hidpp_battery_0', scope='System', type='Battery', name='Wireless Peripheral',
@@ -1668,38 +1743,153 @@ class ControllerBatteryTests(unittest.TestCase):
         (self.power/'hidpp_battery_0'/'driver').symlink_to(driver)
         self.supply('BAT0', scope='System', type='Battery', name='BAT0', capacity=91, status='Discharging')
         self.supply('AC', scope='System', type='Mains', name='AC Adapter', online=1)
-        self.assertEqual(self.records(), [
+        rows = self.records()
+        self.assertEqual(rows, [
             {'name':'DualSense Wireless Controller', 'capacity':73, 'status':'Charging', 'model':'Sony DualSense'},
             {'name':'Generic Gamepad', 'capacity':100, 'status':'Full', 'model':'Generic Pad'},
-            {'name':'Wireless Peripheral', 'capacity':40, 'status':'Discharging', 'model':''},
             {'name':'Xbox Wireless Controller', 'capacity':55, 'status':'Discharging', 'model':''},
         ])
+        self.assertNotIn('02:00:00:00:01:01', repr(rows))
+        self.assertNotIn(str(self.sysfs), repr(rows))
+
+    def test_classification_overrides_govern_battery_inclusion_and_do_not_enable_wake(self):
+        keyboard = self.host.usb(4, value='disabled', name='Fixture keyboard')
+        self.host.put(keyboard/'bDeviceClass','00')
+        for field, value in (('bInterfaceClass', '03'), ('bInterfaceSubClass', '01'), ('bInterfaceProtocol', '01')):
+            self.host.put(keyboard/'1-4:1.0'/field, value)
+        self.usb_battery(keyboard, 'keyboard_battery', scope='Device', type='Battery',
+                         name='Fixture keyboard', capacity=80, status='Discharging')
+        mouse = self.host.usb(5, value='disabled', name='Fixture mouse')
+        self.host.put(mouse/'bDeviceClass','00')
+        for field, value in (('bInterfaceClass', '03'), ('bInterfaceSubClass', '01'), ('bInterfaceProtocol', '02')):
+            self.host.put(mouse/'1-5:1.0'/field, value)
+        self.usb_battery(mouse, 'mouse_battery', scope='Device', type='Battery',
+                         name='Fixture mouse', capacity=60, status='Discharging')
+        adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
+        headphone = self.host.bluetooth(adapter, 2, appearance=0, allowed=False)
+        address = self.host.objects[headphone][wake.DEVICE]['Address']
+        self.bt_battery('headphone_battery', address, scope='Device', type='Battery',
+                        name='Wireless Headphones', capacity=64, status='Discharging')
+        self.assertEqual({row['name']: row['classification'] for row in self.rows()}, {
+            'Fixture keyboard':'Generic Device', 'Fixture mouse':'Generic Device', 'Bluetooth device 2':'Unclassified'})
+        self.assertEqual(self.records(), [])
+        keyboard_row = self.row_named('Fixture keyboard')
+        self.classify(keyboard_row, wake.CONTROLLER)
+        self.assertEqual([row['name'] for row in self.records()], ['Fixture keyboard'])
+        row = self.row_named('Fixture keyboard')
+        self.assertEqual(row['classification'], wake.CONTROLLER)
+        self.assertTrue(row['manualClassification'])
+        self.assertFalse(row['enabled'])
+        self.assertEqual(row['state'], 'Disabled')
+        self.assertIsNone(row['wakeDesired'])
+        self.assertEqual(wake.read_text(keyboard/'power/wakeup'), 'disabled')
+        self.assertFalse(wake.switch_on_wake_path(self.home).exists())
+        for name in (wake.GENERIC, wake.UNCLASSIFIED, 'Automatic'):
+            self.classify(keyboard_row, name)
+            self.assertEqual(self.records(), [])
+        headphone_row = next(row for row in self.rows() if row['id'].startswith('bt-') and
+                             row['name'] == 'Bluetooth device 2')
+        self.classify(headphone_row, wake.CONTROLLER)
+        self.assertEqual([row['name'] for row in self.records()], ['Wireless Headphones'])
+        self.classify(headphone_row, wake.GENERIC)
+        self.assertEqual(self.records(), [])
+        # An automatically recognized controller marked Not a Controller disappears
+        # from both wake and controller batteries until restored.
+        pad = self.usb_controller(6, 'USB Pad', value='disabled')
+        self.usb_battery(pad, 'pad_battery', scope='Device', type='Battery',
+                         name='USB Pad', capacity=44, status='Discharging')
+        self.assertEqual([row['name'] for row in self.records()], ['USB Pad'])
+        pad_row = self.row_named('USB Pad')
+        self.classify(pad_row, wake.GENERIC)
+        self.assertEqual(self.records(), [])
+        row = self.row_named('USB Pad')
+        self.assertEqual(row['classification'], wake.GENERIC)
+        self.assertFalse(row['enabled'])
+        self.assertFalse(row['canToggle'])
+        self.assertNotIn('USB Pad', [item['name'] for item in self.rows()
+                                     if item['classification'] == wake.CONTROLLER])
+        self.assertEqual(wake.read_text(pad/'power/wakeup'), 'disabled')
+        self.classify(pad_row, wake.CONTROLLER)
+        row = self.row_named('USB Pad')
+        self.assertEqual(row['classification'], wake.CONTROLLER)
+        self.assertFalse(row['enabled'])
+        self.assertEqual([row['name'] for row in self.records()], ['USB Pad'])
+        self.assertEqual(wake.read_text(pad/'power/wakeup'), 'disabled')
+
+    def test_previously_saved_classifications_load_without_migration_loss(self):
+        adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
+        pad = self.host.bluetooth(adapter, 1, appearance=0x03C4, allowed=False)
+        keyboard = self.host.bluetooth(adapter, 2, appearance=0x03C1, allowed=False)
+        headphone = self.host.bluetooth(adapter, 3, appearance=0, allowed=False)
+        pad_address = self.host.objects[pad][wake.DEVICE]['Address']
+        keyboard_address = self.host.objects[keyboard][wake.DEVICE]['Address']
+        self.bt_battery('pad_battery', pad_address, scope='Device', type='Battery',
+                        name='Saved Pad', capacity=70, status='Charging')
+        self.bt_battery('keyboard_battery', keyboard_address, scope='Device', type='Battery',
+                        name='Saved Keyboard', capacity=50, status='Discharging')
+        rows = {row['name']: row for row in self.rows()}
+        pad_key = rows['Bluetooth device 1']['id']
+        keyboard_key = rows['Bluetooth device 2']['id']
+        headphone_key = rows['Bluetooth device 3']['id']
+        saved = {
+            'classifications': {
+                pad_key: {'classification': wake.GENERIC, 'device': {
+                    'name':'Bluetooth device 1', 'connection':'Bluetooth', 'names':[],
+                    'automatic':wake.CONTROLLER, 'usbModel':None, 'usbReceiver':None}},
+                keyboard_key: {'classification': wake.CONTROLLER, 'device': {
+                    'name':'Bluetooth device 2', 'connection':'Bluetooth', 'names':[],
+                    'automatic':wake.GENERIC, 'usbModel':None, 'usbReceiver':None}},
+                headphone_key: {'classification': wake.UNCLASSIFIED},
+            },
+            'aliases': {pad_key: 'Saved Pad'},
+            'wakeDesired': {pad_key: False},
+        }
+        path = wake.wake_monitor_path(self.home)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(saved, indent=2), encoding='utf-8')
+        loaded = self.rows()
+        self.assertEqual({row['id']: row['classification'] for row in loaded}, {
+            pad_key: wake.GENERIC,
+            keyboard_key: wake.CONTROLLER,
+            headphone_key: wake.UNCLASSIFIED,
+        })
+        pad_row = next(row for row in loaded if row['id'] == pad_key)
+        self.assertTrue(pad_row['manualClassification'])
+        self.assertEqual(pad_row['name'], 'Saved Pad')
+        self.assertFalse(pad_row['wakeDesired'])
+        self.assertFalse(pad_row['enabled'])
+        self.assertEqual([row['name'] for row in self.records()], ['Saved Keyboard'])
+        after = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(after['classifications'], saved['classifications'])
+        self.assertEqual(after['aliases'], saved['aliases'])
+        self.assertEqual(after['wakeDesired'], saved['wakeDesired'])
 
     def test_missing_malformed_unsafe_entries_are_ignored_or_defaulted(self):
-        self.supply('broken', scope='Device', type='Battery', name='Controller 1',
-                    capacity='not-a-number', status='Unexpected')
-        self.supply('missing', scope='Device', type='Battery')
-        self.supply('out_of_range', scope='Device', type='Battery', name='Controller 2',
-                    capacity=150, status='Full')
+        controller = self.usb_controller(3, 'Controller Target')
+        for entry, values in (
+            ('broken', {'scope':'Device', 'type':'Battery', 'name':'Controller 1',
+                        'capacity':'not-a-number', 'status':'Unexpected'}),
+            ('missing', {'scope':'Device', 'type':'Battery'}),
+            ('out_of_range', {'scope':'Device', 'type':'Battery', 'name':'Controller 2',
+                              'capacity':150, 'status':'Full'}),
+            ('linked', {'scope':'Device', 'type':'Battery', 'name':'Controller 3', 'status':'Charging'}),
+            ('private_name', {'scope':'Device', 'type':'Battery',
+                              'name':'DualSense 02:1A:7D:DA:71:13', 'capacity':42, 'status':'Charging'}),
+        ):
+            self.usb_battery(controller, entry, **values)
         outside = self.write(self.base/'outside', {
             'scope':'Device', 'type':'Battery', 'name':'Escape Controller', 'capacity':88, 'status':'Charging',
         })
         (self.power/'escape').symlink_to(outside)
         secret = self.base/'secret'
         secret.write_text('77\n', encoding='utf-8')
-        linked = self.supply('linked', scope='Device', type='Battery', name='Controller 3',
-                             status='Charging')
-        (linked/'capacity').symlink_to(secret)
-        self.supply('private_name', scope='Device', type='Battery',
-                    name='DualSense 02:1A:7D:DA:71:13', capacity=42, status='Charging')
-        rows = {row['name']:row for row in self.records()}
-        self.assertEqual(set(rows), {'Controller 1', 'Controller 2', 'Controller 3', 'Controller battery', 'DualSense'})
-        self.assertEqual(rows['Controller 1'], {'name':'Controller 1', 'capacity':None,
-                                                'status':'Unknown', 'model':''})
-        self.assertEqual(rows['Controller 2']['capacity'], None)
+        (controller/'power_supply'/'linked'/'capacity').symlink_to(secret)
+        rows = {row['name']: row for row in self.records()}
+        self.assertEqual(set(rows), {'Controller 2', 'Controller 3', 'DualSense'})
+        self.assertEqual(rows['Controller 2'], {'name':'Controller 2', 'capacity':None,
+                                                'status':'Full', 'model':''})
         self.assertEqual(rows['Controller 3']['capacity'], None)
-        self.assertEqual(rows['Controller battery'], {'name':'Controller battery', 'capacity':None,
-                                                      'status':'Unknown', 'model':''})
+        self.assertEqual(rows['Controller 3']['status'], 'Charging')
         self.assertEqual(rows['DualSense'], {'name':'DualSense', 'capacity':42,
                                              'status':'Charging', 'model':''})
         self.assertNotIn('02:1A', repr(self.records()))
@@ -1708,6 +1898,293 @@ class ControllerBatteryTests(unittest.TestCase):
 
     def test_missing_root_returns_empty_list(self):
         self.assertEqual(wake.controller_batteries(self.base/'missing'), [])
+
+class ControllerAudioTests(unittest.TestCase):
+    DEFAULT_SINK = 'alsa_output.pci-0000_28_00.3.analog-stereo'
+
+    def setUp(self):
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.home = self.base/'home'
+        self.host = FakeHost(self.base)
+        self.enterContext(patch.dict(wake.OBSERVED, clear=True))
+        self.enterContext(patch.object(wake, 'native_dependencies', return_value={
+            'systemd': True, 'D-Bus': True, 'udev': True, 'BlueZ': True, 'bluetoothctl': True, 'sysfs': True,
+        }))
+        self.cards = []
+        self.default_sink = self.DEFAULT_SINK
+        self.sink_names = [self.DEFAULT_SINK]
+        self.pactl_calls = []
+
+    def pactl(self, args, timeout=4):
+        self.pactl_calls.append(list(args))
+        if args == ['--format=json', 'list', 'cards']:
+            return 0, json.dumps(self.cards), ''
+        if args == ['get-default-sink']:
+            return 0, self.default_sink + '\n', ''
+        if args[:1] == ['set-card-profile']:
+            card = next((item for item in self.cards if item['name'] == args[1]), None)
+            if card is None:
+                return 1, '', 'Unknown card'
+            card['active_profile'] = args[2]
+            if args[2] == 'off':
+                self.sink_names = [name for name in self.sink_names
+                                   if not name.startswith('alsa_output.usb-')]
+                if self.default_sink not in self.sink_names:
+                    self.default_sink = self.sink_names[0] if self.sink_names else ''
+            else:
+                sink = 'alsa_output.usb-Sony_DualSense-00.analog-stereo'
+                if sink not in self.sink_names:
+                    self.sink_names.append(sink)
+                self.default_sink = sink
+            return 0, '', ''
+        if args == ['list', 'short', 'sinks']:
+            lines = [f'{index}\t{name}\tPipeWire\ts32le 2ch 48000Hz\tSUSPENDED'
+                     for index, name in enumerate(self.sink_names)]
+            return 0, '\n'.join(lines) + '\n', ''
+        if args[:1] == ['set-default-sink']:
+            if args[1] in self.sink_names:
+                self.default_sink = args[1]
+                return 0, '', ''
+            return 1, '', 'No such sink'
+        return 1, '', 'Unexpected pactl arguments'
+
+    def card_for(self, path, *, vendor='0x054c', product='0x0ce6', active='off', serial='',
+                 profile_available=True, extra_profiles=None):
+        rel = '/' + str(path.relative_to(self.host.sysfs)).strip('/')
+        profiles = {
+            'off': {'sinks': 0, 'sources': 0, 'available': True},
+            'output:analog-stereo': {'sinks': 1, 'sources': 0, 'available': profile_available},
+            'output:analog-stereo+input:mono-fallback': {
+                'sinks': 1, 'sources': 1, 'available': profile_available},
+            'pro-audio': {'sinks': 1, 'sources': 1, 'available': True},
+        }
+        if extra_profiles:
+            profiles.update(extra_profiles)
+        return {
+            'name': f'alsa_card.usb-Controller-{path.name}',
+            'properties': {
+                'sysfs.path': rel + '/sound/card1',
+                'device.bus': 'usb',
+                'device.vendor.id': vendor,
+                'device.product.id': product,
+                'device.serial': serial,
+                'device.description': 'DualSense Wireless Controller',
+            },
+            'profiles': profiles,
+            'active_profile': active,
+        }
+
+    def add_controller(self, port, *, vendor='054c', product='0ce6', name='DualSense Wireless Controller',
+                       serial='', with_card=True, connected=True, **card_kwargs):
+        path = self.host.usb(port, vendor=vendor, product=product, name=name, serial=serial)
+        self.host.put(path/'bDeviceClass', '00')
+        self.host.input(path, port, name)
+        card = None
+        if with_card:
+            card_vendor = '0x' + vendor
+            card_product = '0x' + product
+            card = self.card_for(path, vendor=card_vendor, product=card_product, serial=serial, **card_kwargs)
+            self.cards.append(card)
+        return path, card
+
+    def rows(self):
+        return wake.inventory(self.host, self.home)['devices']
+
+    def row_for(self, key):
+        return next(row for row in self.rows() if row['id'] == key)
+
+    def test_usb_dualsense_and_dualshock4_expose_verified_card_audio(self):
+        for port, product, name in (
+                (3, '0ce6', 'DualSense Wireless Controller'),
+                (4, '05c4', 'DualShock 4 Wireless Controller'),
+                (5, '0ba0', 'Wireless Controller')):
+            with self.subTest(product=product):
+                path, card = self.add_controller(port, product=product, name=name)
+                with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+                    key = next(row['id'] for row in self.rows() if row['name'] == name)
+                    row = self.row_for(key)
+                self.assertEqual(row['classification'], wake.CONTROLLER)
+                self.assertEqual(row['audio'], {
+                    'supported': True, 'available': True, 'enabled': False,
+                    'transport': 'usb', 'note': '',
+                })
+                self.assertTrue(card['name'])
+                self.assertTrue(path.is_dir())
+
+    def test_bluetooth_and_disconnected_controllers_report_usb_only_without_toggle(self):
+        adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
+        blue = self.host.bluetooth(adapter, 1, appearance=0x03C4, connected=True, allowed=False)
+        props = self.host.objects[blue][wake.DEVICE]
+        props['Name'] = 'DualSense Wireless Controller'
+        props['Alias'] = 'DualSense Wireless Controller'
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            rows = self.rows()
+            row = next(item for item in rows if item['name'] == 'DualSense Wireless Controller')
+            self.assertEqual(row['classification'], wake.CONTROLLER)
+            self.assertEqual(row['audio'], {
+                'supported': True, 'available': False, 'enabled': False,
+                'transport': 'bluetooth',
+                'note': 'Audio output is available over USB only (not supported over Bluetooth on Linux).',
+            })
+            with self.assertRaisesRegex(ValueError, 'USB only'):
+                wake.set_controller_audio(self.home, row['id'], True, host=self.host)
+        self.assertNotIn('audioOutput', wake.wake_monitor_settings(self.home))
+        # A saved Bluetooth controller that is offline uses the offline wording.
+        offline = wake.device_key('usb', 'offline-dualsense')
+        with wake.edit_wake_monitor(self.home) as state:
+            state['classifications'] = {offline: {
+                'classification': wake.CONTROLLER,
+                'device': {'name': 'DualShock 4 Wireless Controller', 'connection': 'Bluetooth',
+                           'names': [], 'automatic': wake.CONTROLLER,
+                           'usbModel': ['054c', '09cc'], 'usbReceiver': None}}}
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            row = self.row_for(offline)
+        self.assertEqual(row['audio'], {
+            'supported': True, 'available': False, 'enabled': False,
+            'transport': 'offline', 'note': 'Connect over USB to use controller audio output.',
+        })
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl), \
+                self.assertRaisesRegex(ValueError, 'Connect over USB'):
+            wake.set_controller_audio(self.home, offline, True, host=self.host)
+
+    def test_other_controllers_require_a_correlated_playback_card(self):
+        self.add_controller(3, vendor='045e', product='0b13', name='Xbox Wireless Controller',
+                            with_card=False)
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            row = next(item for item in self.rows() if item['name'] == 'Xbox Wireless Controller')
+        self.assertEqual(row['audio'], {'supported': False, 'available': False,
+                                        'enabled': False, 'note': ''})
+        # A different USB controller with a real correlated playback card is supported.
+        self.add_controller(4, vendor='045e', product='0b20', name='Xbox USB Audio Controller')
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            row = next(item for item in self.rows() if item['name'] == 'Xbox USB Audio Controller')
+        self.assertEqual(row['audio']['supported'], True)
+        self.assertEqual(row['audio']['available'], True)
+        self.assertEqual(row['audio']['transport'], 'usb')
+
+    def test_non_controllers_never_offer_audio(self):
+        path, _card = self.add_controller(3)
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            row = next(item for item in self.rows() if item['name'] == 'DualSense Wireless Controller')
+            key = row['id']
+            self.assertTrue(row['audio']['available'])
+            with wake.edit_wake_monitor(self.home) as state:
+                state['classifications'] = {key: {
+                    'classification': wake.GENERIC,
+                    'device': {'name': row['originalName'], 'connection': row['connection'],
+                               'names': row['names'], 'automatic': row['automaticClassification'],
+                               'usbModel': row['usbModel'], 'usbReceiver': row.get('usbReceiver')}}}
+            row = self.row_for(key)
+            self.assertEqual(row['classification'], wake.GENERIC)
+            self.assertEqual(row['audio'], {'supported': False, 'available': False,
+                                            'enabled': False, 'note': ''})
+            with self.assertRaisesRegex(ValueError, 'Classify this device as a controller'):
+                wake.set_controller_audio(self.home, key, True, host=self.host)
+
+    def test_enable_and_disable_restores_default_sink_and_persists_private_preference(self):
+        path, card = self.add_controller(3, serial='SERIAL1234')
+        with wake.edit_wake_monitor(self.home) as state:
+            state['aliases'] = {'usb-salient': 'Saved Controller'}
+            state['customKey'] = 'preserved'
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            row = next(item for item in self.rows() if item['name'] == 'DualSense Wireless Controller')
+            key = row['id']
+            result = wake.set_controller_audio(self.home, key, True, host=self.host)
+            self.assertTrue(result['enabled'])
+            self.assertTrue(result['restoredDefault'])
+            self.assertEqual(self.default_sink, self.DEFAULT_SINK)
+            self.assertIn(['set-card-profile', card['name'],
+                           'output:analog-stereo+input:mono-fallback'], self.pactl_calls)
+            self.assertIn(['set-default-sink', self.DEFAULT_SINK], self.pactl_calls)
+            saved = wake.wake_monitor_settings(self.home)
+            self.assertTrue(saved['audioOutput'][key])
+            self.assertEqual(saved['aliases'], {'usb-salient': 'Saved Controller'})
+            self.assertEqual(saved['customKey'], 'preserved')
+            self.assertEqual(wake.wake_monitor_path(self.home).stat().st_mode & 0o777, 0o600)
+            row = self.row_for(key)
+            self.assertTrue(row['audio']['enabled'])
+            self.pactl_calls.clear()
+            wake.set_controller_audio(self.home, key, False, host=self.host)
+            self.assertEqual(self.default_sink, self.DEFAULT_SINK)
+            self.assertIn(['set-card-profile', card['name'], 'off'], self.pactl_calls)
+            saved = wake.wake_monitor_settings(self.home)
+            self.assertFalse(saved['audioOutput'][key])
+            self.assertEqual(saved['aliases'], {'usb-salient': 'Saved Controller'})
+            self.assertEqual(saved['customKey'], 'preserved')
+            for bad_key, bad_value in ((key, 'yes'), ('not-a-key', True), ('adapter-' + '0' * 32, True)):
+                with self.assertRaises(ValueError):
+                    wake.set_controller_audio(self.home, bad_key, bad_value, host=self.host)
+
+    def test_manager_audio_action_routes_through_wake_module_with_validation(self):
+        archive = build_pyz(current_version(), self.base)
+        payload = self.base/'payload'
+        release_manager.extract_payload(archive, payload)
+        spec = importlib.util.spec_from_file_location('desktop_audio_test', payload/'manager.py')
+        manager = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(manager)
+        self.add_controller(3, serial='SERIAL1234')
+        with patch.object(manager, 'HOME', self.home), \
+                patch.object(wake, 'Host', return_value=self.host), \
+                patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            key = next(row['id'] for row in manager.wake_inventory()['devices']
+                       if row['name'] == 'DualSense Wireless Controller')
+            self.assertTrue(manager.wake_inventory()['devices'][0]['audio']['available'])
+            result = manager.controller_audio_action(key, True)
+            self.assertTrue(result['enabled'])
+            self.assertEqual(self.default_sink, self.DEFAULT_SINK)
+            self.assertTrue(manager.wake_inventory()['devices'][0]['audio']['enabled'])
+            with self.assertRaisesRegex(ValueError, 'whether to enable'):
+                manager.controller_audio_action(key, 'yes')
+            with self.assertRaisesRegex(ValueError, 'detected controller'):
+                manager.controller_audio_action('bad-key', True)
+
+    def test_reconcile_on_hotplug_applies_saved_preference_without_hijacking_default(self):
+        path, card = self.add_controller(3, serial='SERIAL1234')
+        self.host.usb(5, value='enabled')
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            row = next(item for item in self.rows() if item['name'] == 'DualSense Wireless Controller')
+            key = row['id']
+        # No saved preference: no audio commands are issued.
+        self.pactl_calls.clear()
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            result = wake.reconcile_controller_audio(self.home, host=self.host)
+        self.assertFalse(result['changed'])
+        self.assertEqual(self.pactl_calls, [])
+        # Save the preference and leave the card off to represent a reconnect.
+        with wake.edit_wake_monitor(self.home) as state:
+            state['audioOutput'] = {key: True}
+            state['wakeDesired'] = {key: False}
+        battery = path/'power_supply'/'controller_battery'
+        battery.mkdir(parents=True)
+        for field, value in (
+                ('scope', 'Device'), ('type', 'Battery'),
+                ('name', 'DualSense Wireless Controller'),
+                ('capacity', '80'), ('status', 'Discharging')):
+            (battery/field).write_text(value + '\n', encoding='utf-8')
+        self.host.link(self.host.sysfs/'class'/'power_supply'/'controller_battery', battery)
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            result = wake.reconcile_controller_audio(self.home, host=self.host)
+            self.assertTrue(result['changed'])
+            self.assertEqual(result['keys'], [key])
+            self.assertEqual(self.default_sink, self.DEFAULT_SINK)
+            self.assertIn(['set-card-profile', card['name'],
+                           'output:analog-stereo+input:mono-fallback'], self.pactl_calls)
+            self.assertIn(['set-default-sink', self.DEFAULT_SINK], self.pactl_calls)
+            saved = wake.wake_monitor_settings(self.home)
+            self.assertTrue(saved['audioOutput'][key])
+            self.assertFalse(saved['wakeDesired'][key])
+            row = self.row_for(key)
+            self.assertEqual(row['classification'], wake.CONTROLLER)
+            self.assertFalse(row['enabled'])
+            self.assertTrue(row['audio']['enabled'])
+            self.assertEqual([item['name'] for item in wake.controller_batteries(
+                host=self.host, home=self.home)], ['DualSense Wireless Controller'])
+            self.pactl_calls.clear()
+            result = wake.reconcile_controller_audio(self.home, host=self.host)
+            self.assertFalse(result['changed'])
+            self.assertFalse(any(call[:2] == ['set-card-profile'] for call in self.pactl_calls))
+        # Explicit helper invocation stays idempotent and also preserves the default sink.
+        self.assertEqual(self.default_sink, self.DEFAULT_SINK)
 
 
 if __name__ == '__main__':

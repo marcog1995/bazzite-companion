@@ -315,9 +315,60 @@ class InputNode:
         except OSError:pass
 
 
+def _is_usb_controller(device):
+    try:
+        resolved=(Path('/sys/class/input')/Path(device['node']).name/'device').resolve(strict=True)
+        return any(part == 'usb' or (part.startswith('usb') and part[3:].isdigit()) for part in resolved.parts)
+    except (OSError,ValueError):
+        return False
+
+
+def reconcile_controller_audio(home=None, log=LOG):
+    home=Path(home) if home is not None else Path.home()
+    path=home/'.local/share/bazzite-companion-manager/backend/wake_on_controller.py'
+    try:
+        if not path.is_file():
+            return False
+        backend=str(path.parent)
+        if backend not in sys.path:
+            sys.path.insert(0,backend)
+        module=sys.modules.get('bcm_controller_audio_wake') or sys.modules.get('bcm_controller_wake')
+        if module is None or getattr(module,'__file__',None) != str(path):
+            spec=importlib.util.spec_from_file_location('bcm_controller_audio_wake',path)
+            if spec is None or spec.loader is None:
+                return False
+            module=importlib.util.module_from_spec(spec)
+            sys.modules[spec.name]=module
+            spec.loader.exec_module(module)
+        module.reconcile_controller_audio(home)
+        return True
+    except Exception as error:
+        log.info('Controller audio preference sync unavailable: %s',error)
+        return False
+
+
 async def run(args):
     actions,configs=load_config(args.config)
     loop=asyncio.get_running_loop(); opened={}; tasks=set(); lock=asyncio.Lock()
+    audio_state={'thread':None,'pending':False}
+    def queue_audio_reconcile(devices):
+        if not args.run or not any(_is_usb_controller(info) for info in devices):
+            return
+        if audio_state['thread'] is not None and audio_state['thread'].is_alive():
+            audio_state['pending']=True
+            return
+        def worker():
+            try:
+                while True:
+                    audio_state['pending']=False
+                    reconcile_controller_audio()
+                    if not audio_state['pending']:
+                        break
+            finally:
+                audio_state['thread']=None
+        thread=threading.Thread(target=worker,name='controller-audio-reconcile',daemon=True)
+        audio_state['thread']=thread
+        thread.start()
     if args.run:
         start_wake_switch()
     # BCS_SHARED_ACTION_DEDUP_V1
@@ -351,16 +402,19 @@ async def run(args):
         for p,node in list(opened.items()):
             if p not in desired or node.fd is None:
                 node.close();del opened[p];LOG.info('Disconnected %s',p)
+        added=[]
         for p,info in desired.items():
             if p not in opened:
                 try:
                     opened[p]=InputNode(loop,info,configs[info['profile']],callback,args.monitor is not None)
+                    added.append(info)
                     LOG.info('Controller %s: %s (%s)',info['profile'],p,info['name'])
                 except OSError as exc:
                     LOG.warning('Cannot read %s: %s',p,exc)
-        return found
+        return found,added
     try:
-        found=scan()
+        found,added=scan()
+        queue_audio_reconcile(added)
         if not found:LOG.warning('Waiting for a physical controller')
         elif not opened:LOG.warning('Controllers detected but not readable: check /dev/input/event* permissions')
         if args.monitor is not None:print(f'MONITOR {args.monitor}s: no actions executed',flush=True)
@@ -374,7 +428,8 @@ async def run(args):
             await asyncio.sleep(max(0,delay))
             now=loop.time()
             if now>=next_scan:
-                scan();next_scan=now+2
+                _found,added=scan();next_scan=now+2
+                queue_audio_reconcile(added)
             if now>=next_resync:
                 for node in list(opened.values()):
                     if node.fd is not None:node.resync()

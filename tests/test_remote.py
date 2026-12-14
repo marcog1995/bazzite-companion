@@ -615,6 +615,30 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(self.send(port, 'host-info', auth=control)[0], 403)
             self.assertEqual(self.send(port, 'host-info', auth=other)[0], 403)
 
+    def test_controller_classification_change_notifies_remote_clients(self):
+        port = self.start_https()
+        auth, _ = self.pair(port, control=True, configuration=False)
+        wake_file = self.backend.wake_on_controller.wake_monitor_path(self.manager.HOME)
+        wake_file.parent.mkdir(parents=True, exist_ok=True)
+        with ExitStack() as cleanup:
+            updates = self.sync.ConfigurationChanges()
+            cleanup.callback(updates.close)
+            self.server.changes = updates
+            _, status, _ = self.send(port, 'status', auth=auth)
+            self.assertIn('controllerBatteries', status)
+            wake_file.write_text(json.dumps({
+                'classifications': {'usb-' + '0' * 32: {'classification': 'Generic Device'}}}), encoding='utf-8')
+            deadline = time.monotonic() + 2
+            while updates.cursor == status['cursor'] and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertNotEqual(updates.cursor, status['cursor'])
+            code, change, _ = self.send(port, 'changes?since=' + status['cursor'], auth=auth)
+            self.assertEqual(code, 200)
+            self.assertNotEqual(change['cursor'], status['cursor'])
+            code, latest, _ = self.send(port, 'status', auth=auth)
+            self.assertEqual(code, 200)
+            self.assertIn('controllerBatteries', latest)
+
     def test_manager_state_reports_controller_batteries(self):
         batteries = [{'name':'Xbox Wireless Controller', 'capacity':55,
                       'status':'Discharging', 'model':''}]
@@ -774,6 +798,66 @@ class RemoteTests(unittest.TestCase):
             inventory = audio.inventory()
         self.assertEqual([row['target']['sink_name'] for row in inventory['outputs']], ['physical-output'])
         self.assertEqual(inventory['current']['target']['sink_name'], 'physical-output')
+
+    def test_audio_inventory_includes_active_controller_sink_and_hides_disabled_controller_card(self):
+        audio = self.manager.DISPLAY_AUDIO
+        controller_props = {
+            'device.name': 'alsa_card.usb-Sony_DualSense-00',
+            'device.description': 'DualSense Wireless Controller',
+            'device.product.name': 'DualSense Wireless Controller',
+            'device.vendor.id': '0x054c', 'device.product.id': '0x0ce6',
+            'device.bus': 'usb', 'device.serial': 'SERIAL1234',
+            'sysfs.path': '/devices/pci0000:00/usb1/1-3/sound/card2',
+        }
+        controller_sink = {
+            'name': 'alsa_output.usb-Sony_DualSense-00.analog-stereo', 'index': 5,
+            'description': 'DualSense Wireless Controller', 'active_port': 'analog-output-speaker',
+            'properties': dict(controller_props),
+        }
+        sunshine_sink = {'name': 'sink-sunshine-stereo', 'index': 6, 'description': 'Streaming sink'}
+        active_card = {
+            'name': 'alsa_card.usb-Sony_DualSense-00', 'properties': controller_props,
+            'profiles': {'off': {'sinks': 0, 'sources': 0, 'available': True},
+                         'output:analog-stereo': {'sinks': 1, 'sources': 0, 'available': True}},
+            'active_profile': 'output:analog-stereo', 'ports': {},
+        }
+        disabled_props = {
+            'device.name': 'alsa_card.usb-Sony_DualShock-00',
+            'device.description': 'DualShock 4 Wireless Controller',
+            'device.vendor.id': '0x054c', 'device.product.id': '0x09cc',
+            'device.bus': 'usb',
+            'sysfs.path': '/devices/pci0000:00/usb1/1-4/sound/card3',
+        }
+        disabled_card = {
+            'name': 'alsa_card.usb-Sony_DualShock-00', 'properties': disabled_props,
+            'profiles': {'off': {'sinks': 0, 'sources': 0, 'available': True},
+                         'output:analog-stereo': {'sinks': 1, 'sources': 0, 'available': True}},
+            'active_profile': 'off',
+            'ports': {'analog-output-speaker': {
+                'description': 'Speaker', 'availability': 'yes',
+                'profiles': ['output:analog-stereo'], 'properties': {'port.type': 'speaker'}}},
+        }
+        with patch.object(audio, '_pactl_available', return_value=True), \
+                patch.object(audio, '_run_pactl',
+                             return_value=(0, 'alsa_output.usb-Sony_DualSense-00.analog-stereo', '')), \
+                patch.object(audio, '_pactl_json',
+                             side_effect=[[controller_sink, sunshine_sink], [active_card, disabled_card]]), \
+                patch.object(audio, 'drm_display_edids', return_value={}), \
+                patch.object(audio, 'alsa_eld_entries', return_value=[]):
+            inventory = audio.inventory()
+        names = [row['target'].get('sink_name') for row in inventory['outputs']]
+        self.assertIn('alsa_output.usb-Sony_DualSense-00.analog-stereo', names)
+        self.assertNotIn('sink-sunshine-stereo', names)
+        self.assertFalse(any(row['target'].get('card_name') == 'alsa_card.usb-Sony_DualShock-00'
+                             for row in inventory['outputs']))
+        controller = next(row for row in inventory['outputs']
+                          if row['target'].get('sink_name') ==
+                          'alsa_output.usb-Sony_DualSense-00.analog-stereo')
+        self.assertEqual(controller['target']['bus'], 'usb')
+        self.assertEqual(controller['target']['vendor_id'], '0x054c')
+        self.assertEqual(controller['target']['product_id'], '0x0ce6')
+        self.assertEqual(inventory['current']['target']['sink_name'],
+                         'alsa_output.usb-Sony_DualSense-00.analog-stereo')
 
     def test_pairing_link_requires_separate_code_and_leaving_invalidates_only_that_invite(self):
         first = self.access.invite({}, owner='desktop-session')
@@ -2012,6 +2096,43 @@ class RemoteTests(unittest.TestCase):
         self.addCleanup(worker.join)
         self.addCleanup(server.shutdown)
         return server
+
+    def test_manager_streaming_settings_and_defaults_routes(self):
+        server = self.start_manager()
+        streaming = self.backend.capture
+
+        def call(body, token=server.secret):
+            headers = {'X-Bazzite-Token': token, 'Content-Type': 'application/json'}
+            with closing(HTTPConnection('127.0.0.1', server.server_port, timeout=3)) as connection:
+                connection.request('POST', '/api/lan/remote', json.dumps(body), headers)
+                reply = connection.getresponse()
+                return reply.status, json.load(reply)
+
+        settings_result = {'settings': {'encoder': 'nvenc'}, 'warnings': ['fixture warning']}
+        defaults_result = {'settings': streaming.default_preferences(), 'warnings': []}
+        with patch.object(streaming, 'set_preferences', return_value=settings_result) as save, \
+             patch.object(streaming, 'restore_defaults', return_value=defaults_result) as restore, \
+             patch.object(streaming, 'set_encoder', return_value={'encoder': 'software'}) as encoder:
+            status, body = call({'operation': 'streaming-settings',
+                                 'settings': {'encoder': 'nvenc', 'capture': 'kms'}})
+            self.assertEqual((status, body), (200, settings_result))
+            save.assert_called_once_with({'encoder': 'nvenc', 'capture': 'kms'})
+            status, body = call({'operation': 'streaming-defaults'})
+            self.assertEqual((status, body), (200, defaults_result))
+            restore.assert_called_once_with()
+            status, body = call({'operation': 'streaming-encoder', 'encoder': 'software'})
+            self.assertEqual((status, body), (200, {'encoder': 'software'}))
+            encoder.assert_called_once_with('software')
+            self.assertEqual(call({'operation': 'streaming-settings'}, token='wrong')[0], 403)
+            save.side_effect = ValueError('Sunshine settings are only available for managed Sunshine.')
+            status, body = call({'operation': 'streaming-settings', 'settings': {'encoder': 'auto'}})
+            self.assertEqual(status, 400)
+            self.assertIn('managed Sunshine', body['error'])
+            save.side_effect = None
+            save.return_value = settings_result
+            status, body = call({'operation': 'streaming-settings', 'settings': {'encoder': 'auto'}})
+            self.assertEqual((status, body), (200, settings_result))
+            self.assertEqual(save.call_args.args, ({'encoder': 'auto'},))
 
     def test_manager_dns_completion_through_local_http(self):
         server = self.start_manager()

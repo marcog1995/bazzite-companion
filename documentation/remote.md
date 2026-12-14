@@ -113,7 +113,7 @@ Installing **Remote** installs the complete remote bundle, including Remote Inpu
 
 ## Remote Streaming
 
-Use **Remote → Remote Streaming → Configure and pair** in the Manager. Grant **Remote Streaming** when pairing or under **Paired devices**. [Setup and troubleshooting](remote_streaming.md) · [Using the viewer](remote_app.md#remote-streaming)
+Use **Remote → Remote Streaming** in the Manager, at the bottom of the Remote page below connections, pairing, paired devices and Ethernet wake. Select **Configure and pair**. Managed Sunshine settings show detected hardware, an encoder recommendation, capture and codec choices, quality and encoder tuning, compatibility warnings, **Save settings** and **Restore Recommended Defaults**. Reused Sunshine installations show only their pairing fields and keep their own configuration. Grant **Remote Streaming** when pairing or under **Paired devices**. [Setup and troubleshooting](remote_streaming.md) · [Using the viewer](remote_app.md#remote-streaming)
 
 ## Remote Input
 

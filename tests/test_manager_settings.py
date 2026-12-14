@@ -94,6 +94,29 @@ printf '<input>'
         self.assertNotIn('href="javascript:',result['html'])
         self.assertNotIn('<script>',result['html'])
 
+    def test_run_actions_rename_preserves_navigation_routes_and_docs(self):
+        root = Path(__file__).resolve().parents[1]
+        legacy_plural = 'Actions' + ' Test'
+        legacy_singular = 'Action' + ' Test'
+        html = (root/'sources/ui.html').read_text(encoding='utf-8')
+        self.assertIn('<button data-tab="steam">', html)
+        self.assertIn('<section class="view" id="steam"><h2>Run Actions</h2>', html)
+        self.assertIn('id="sleepTimerPanel"', html)
+        self.assertIn('id="actionTestCategory"', html)
+        self.assertIn('id="actionTestCommand"', html)
+        self.assertNotIn(legacy_plural, html)
+        self.assertNotIn(legacy_singular, html)
+        manager = (root/'sources/manager.py').read_text(encoding='utf-8')
+        self.assertIn("path=='/api/actions-test'", manager)
+        self.assertNotIn(legacy_plural, manager)
+        self.assertNotIn(legacy_singular, manager)
+        for path in (root/'documentation').glob('*.md'):
+            text = path.read_text(encoding='utf-8')
+            self.assertNotIn(legacy_plural, text, path.name)
+            self.assertNotIn(legacy_singular, text, path.name)
+        self.assertIn('Run Actions', (root/'documentation/desktop.md').read_text(encoding='utf-8'))
+        self.assertIn('Run Actions', (root/'documentation/custom_actions.md').read_text(encoding='utf-8'))
+
     def test_pyz_contains_versioned_manual_without_collaboration_docs(self):
         archive = build_release.build_pyz(build_release.current_version(),self.home)
         with ZipFile(archive) as release:

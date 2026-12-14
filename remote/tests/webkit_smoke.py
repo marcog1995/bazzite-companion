@@ -522,7 +522,7 @@ def main():
               return Promise.resolve(Response.json({controllers:true,components,componentEnabled:{'controller-input':true},
                 services:{managed:[{unit:'bcm-controller-gamepads.service',scope:'user',state:'active'}],
                   dependencies:[{unit:'pipewire.service',scope:'user',state:'inactive'}]},
-                controllerWake:{devices:[{name:'Fixture controller',state:'Unsupported'}]}}));
+                controllerWake:{devices:[{name:'Fixture controller',state:'Unsupported',classification:'Controller'}]}}));
             }
             window.syncRequests.push(route);
             if (route === 'connected-displays') return Promise.resolve(Response.json({canSelect:true,connected:outputs}));

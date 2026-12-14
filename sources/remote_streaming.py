@@ -61,8 +61,67 @@ MEDIA_PORTS = (48950, 48955)
 SUNSHINE_PORT = 47989
 LEASE_SECONDS = 55
 GPU_VENDORS = {'0x1002': 'AMD', '0x10de': 'NVIDIA', '0x8086': 'Intel'}
-REQUIRED_COMMANDS = ('systemd-run', 'systemctl', 'loginctl', 'ip', 'pgrep')
-ENCODERS = ('auto', 'software')
+GPU_PRIORITY = {'NVIDIA': 3, 'AMD': 2, 'Intel': 1}
+REQUIRED_COMMANDS = host_dependencies.STREAMING_REQUIRED_COMMANDS
+ENCODERS = ('auto', 'nvenc', 'vaapi', 'vulkan', 'software')
+ENCODER_LABELS = {'auto': 'Automatic', 'nvenc': 'NVIDIA NVENC', 'vaapi': 'VAAPI',
+                  'vulkan': 'Vulkan', 'software': 'Software (CPU)'}
+CAPTURE_METHODS = ('auto', 'kms', 'kwin', 'x11', 'wlr', 'portal', 'nvfbc')
+CAPTURE_LABELS = {'auto': 'Automatic', 'kms': 'KMS (DRM)', 'kwin': 'KWin ScreenCast',
+                  'x11': 'X11', 'wlr': 'wlroots', 'portal': 'XDG Portal', 'nvfbc': 'NvFBC'}
+SOFTWARE_PRESETS = ('ultrafast', 'superfast', 'veryfast', 'faster', 'fast',
+                    'medium', 'slow', 'slower', 'veryslow')
+SOFTWARE_TUNES = ('film', 'animation', 'grain', 'stillimage', 'fastdecode', 'zerolatency')
+NVENC_TWOPASS = ('disabled', 'quarter_res', 'full_res')
+VAAPI_QUALITIES = ('auto', 'speed', 'balanced', 'quality')
+VAAPI_RCS = ('auto', 'avbr', 'vbr', 'cbr', 'cqp', 'icq', 'qvbr')
+VK_TUNES = ('auto', 'hq', 'll', 'ull')
+VK_RC_MODES = ('auto', 'cqp', 'cbr', 'vbr')
+VK_TUNE_VALUES = {'auto': '0', 'hq': '1', 'll': '2', 'ull': '3'}
+VK_RC_VALUES = {'auto': '0', 'cqp': '1', 'cbr': '2', 'vbr': '4'}
+PREFERENCE_DEFAULTS = {
+    'encoder': 'auto',
+    'adapter_name': 'auto',
+    'capture': 'auto',
+    'hevc_mode': 0,
+    'av1_mode': 0,
+    'qp': 28,
+    'min_threads': 2,
+    'fec_percentage': 20,
+    'lan_encryption_mode': 0,
+    'sw_preset': 'superfast',
+    'sw_tune': 'zerolatency',
+    'nvenc_preset': 1,
+    'nvenc_twopass': 'quarter_res',
+    'nvenc_spatial_aq': False,
+    'nvenc_vbv_increase': 0,
+    'nvenc_h264_cavlc': False,
+    'vaapi_quality': 'auto',
+    'vaapi_rc': 'auto',
+    'vaapi_blbrc': False,
+    'vaapi_strict_rc_buffer': False,
+    'vk_tune': 'll',
+    'vk_rc_mode': 'cbr',
+}
+PREFERENCE_KEYS = tuple(PREFERENCE_DEFAULTS)
+PREFERENCE_LABELS = {
+    'encoder': 'video encoder', 'adapter_name': 'graphics adapter',
+    'capture': 'capture method', 'hevc_mode': 'HEVC mode', 'av1_mode': 'AV1 mode',
+    'qp': 'quantization parameter', 'min_threads': 'minimum CPU thread count',
+    'fec_percentage': 'FEC percentage', 'lan_encryption_mode': 'LAN encryption mode',
+    'sw_preset': 'software preset', 'sw_tune': 'software tuning',
+    'nvenc_preset': 'NVENC preset', 'nvenc_twopass': 'NVENC two-pass mode',
+    'nvenc_spatial_aq': 'NVENC spatial AQ', 'nvenc_vbv_increase': 'NVENC VBV increase',
+    'nvenc_h264_cavlc': 'NVENC H.264 CAVLC', 'vaapi_quality': 'VAAPI quality',
+    'vaapi_rc': 'VAAPI rate control', 'vaapi_blbrc': 'VAAPI block-level bitrate control',
+    'vaapi_strict_rc_buffer': 'VAAPI strict bitrate buffer',
+    'vk_tune': 'Vulkan tuning', 'vk_rc_mode': 'Vulkan rate control',
+}
+DRM_SYSFS = Path('/sys/class/drm')
+DRI_DEVICE_DIR = Path('/dev/dri')
+NVIDIA_MODULE = Path('/sys/module/nvidia')
+HDR_NOTE = ('Linux Sunshine advertises 10-bit HDR through HEVC or AV1 Main10 modes. '
+            'HDR also depends on the client, codec and active session; Bazzite Companion Remote requests SDR.')
 STATIC = re.compile(r'(?:stream\.html|config\.js|stream\.js|common\.js|[0-9]+\.js|moonlight\.svg|[a-f0-9]{20}\.(?:js|png|svg|wasm))')
 STREAM = re.compile(WEBRTC + r'/[0-9]{1,10}')
 COOKIE_TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
@@ -103,9 +162,104 @@ def settings():
     return access.read(SETTINGS, {})
 
 
+def default_preferences():
+    return dict(PREFERENCE_DEFAULTS)
+
+
+def _choice_preference(key, value, allowed):
+    if not isinstance(value, str) or value not in allowed:
+        raise ValueError(f'Choose a supported {PREFERENCE_LABELS.get(key, key)} option.')
+    return value
+
+
+def _int_preference(key, value, low, high):
+    if isinstance(value, str) and re.fullmatch(r'-?[0-9]{1,6}', value):
+        value = int(value)
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError(f'Choose a whole-number value between {low} and {high} for '
+                         f'{PREFERENCE_LABELS.get(key, key)}.')
+    return value
+
+
+def _bool_preference(key, value):
+    if type(value) is bool:
+        return value
+    if isinstance(value, str) and value in ('enabled', 'disabled', 'true', 'false'):
+        return value in ('enabled', 'true')
+    raise ValueError(f'Choose enabled or disabled for {PREFERENCE_LABELS.get(key, key)}.')
+
+
+def _validate_preference(key, value):
+    if key == 'encoder':
+        if not isinstance(value, str) or value not in ENCODERS:
+            raise ValueError('Choose Automatic, NVIDIA NVENC, VAAPI, Vulkan or Software (CPU) '
+                             'for the managed Sunshine video encoder.')
+        return value
+    if key == 'adapter_name':
+        if value == 'auto':
+            return value
+        if (not isinstance(value, str) or not re.fullmatch(r'/dev/dri/renderD[0-9]{1,4}', value)):
+            raise ValueError('Choose Automatic or a detected /dev/dri/renderD* graphics adapter.')
+        return value
+    if key == 'capture':
+        return _choice_preference(key, value, CAPTURE_METHODS)
+    if key in ('hevc_mode', 'av1_mode'):
+        return _int_preference(key, value, 0, 3)
+    if key == 'qp':
+        return _int_preference(key, value, 0, 51)
+    if key == 'min_threads':
+        return _int_preference(key, value, 1, 256)
+    if key == 'fec_percentage':
+        return _int_preference(key, value, 1, 255)
+    if key == 'lan_encryption_mode':
+        return _int_preference(key, value, 0, 2)
+    if key == 'sw_preset':
+        return _choice_preference(key, value, SOFTWARE_PRESETS)
+    if key == 'sw_tune':
+        return _choice_preference(key, value, SOFTWARE_TUNES)
+    if key == 'nvenc_preset':
+        return _int_preference(key, value, 1, 7)
+    if key == 'nvenc_twopass':
+        return _choice_preference(key, value, NVENC_TWOPASS)
+    if key == 'nvenc_vbv_increase':
+        return _int_preference(key, value, 0, 400)
+    if key == 'vaapi_quality':
+        return _choice_preference(key, value, VAAPI_QUALITIES)
+    if key == 'vaapi_rc':
+        return _choice_preference(key, value, VAAPI_RCS)
+    if key == 'vk_tune':
+        return _choice_preference(key, value, VK_TUNES)
+    if key == 'vk_rc_mode':
+        return _choice_preference(key, value, VK_RC_MODES)
+    if key in ('nvenc_spatial_aq', 'nvenc_h264_cavlc', 'vaapi_blbrc', 'vaapi_strict_rc_buffer'):
+        return _bool_preference(key, value)
+    raise ValueError(f'Unknown Sunshine setting: {key}.')
+
+
+def stored_preferences(config):
+    prefs = default_preferences()
+    stored = config.get('sunshine')
+    if stored is None:
+        stored = {}
+    elif not isinstance(stored, dict):
+        raise ValueError('The saved Sunshine settings are invalid.')
+    if 'encoder' not in stored and config.get('encoder') is not None:
+        stored = {**stored, 'encoder': config['encoder']}
+    for key, value in stored.items():
+        if key in PREFERENCE_DEFAULTS:
+            prefs[key] = _validate_preference(key, value)
+    return prefs
+
+
+def _store_preferences(config, prefs):
+    config['sunshine'] = {key: prefs[key] for key in PREFERENCE_KEYS}
+    config.pop('encoder', None)
+
+
 def validate_encoder(value):
     if not isinstance(value, str) or value not in ENCODERS:
-        raise ValueError('Choose Automatic or Software (CPU) for the managed Sunshine video encoder.')
+        raise ValueError('Choose Automatic, NVIDIA NVENC, VAAPI, Vulkan or Software (CPU) '
+                         'for the managed Sunshine video encoder.')
     return value
 
 
@@ -113,7 +267,7 @@ def encoder_preference(config=None):
     config = settings() if config is None else config
     if not config.get('managed'):
         return 'auto'
-    return validate_encoder(config.get('encoder', 'auto'))
+    return validate_encoder(stored_preferences(config)['encoder'])
 
 
 def set_encoder(value):
@@ -121,7 +275,39 @@ def set_encoder(value):
     config = settings()
     if not config.get('managed'):
         raise ValueError('Video encoder selection is only available for managed Sunshine.')
-    config['encoder'] = value
+    prefs = stored_preferences(config)
+    prefs['encoder'] = value
+    _store_preferences(config, prefs)
+    access.write(SETTINGS, config)
+    return status(diagnostics=True)
+
+
+def set_preferences(updates):
+    if not isinstance(updates, dict):
+        raise ValueError('Choose valid Sunshine settings.')
+    unknown = sorted(set(updates) - set(PREFERENCE_KEYS))
+    if unknown:
+        raise ValueError('Unknown Sunshine setting: ' + ', '.join(unknown) + '.')
+    config = settings()
+    if not config.get('managed'):
+        raise ValueError('Sunshine settings are only available for managed Sunshine.')
+    prefs = stored_preferences(config)
+    for key, value in updates.items():
+        prefs[key] = _validate_preference(key, value)
+    if 'adapter_name' in updates and prefs['adapter_name'] != 'auto':
+        detected = {gpu['path'] for gpu in detect_gpus()}
+        if prefs['adapter_name'] not in detected:
+            raise ValueError('Choose Automatic or a detected /dev/dri/renderD* graphics adapter.')
+    _store_preferences(config, prefs)
+    access.write(SETTINGS, config)
+    return status(diagnostics=True)
+
+
+def restore_defaults():
+    config = settings()
+    if not config.get('managed'):
+        raise ValueError('Sunshine settings are only available for managed Sunshine.')
+    _store_preferences(config, default_preferences())
     access.write(SETTINGS, config)
     return status(diagnostics=True)
 
@@ -475,7 +661,7 @@ def install():
         raise ValueError('The Sunshine provider changed. Remove and reinstall Remote Streaming to select it.')
     current.update(kind=kind, scope=scope, managed=managed)
     if managed:
-        current['encoder'] = validate_encoder(current.get('encoder', 'auto'))
+        _store_preferences(current, stored_preferences(current))
     if 'bridgeHeader' not in current:
         current['bridgeHeader'] = 'X-bcm-Bridge-' + secrets.token_hex(18)
     access.write(SETTINGS, current)
@@ -546,17 +732,12 @@ def start_host(config, mode, output=''):
         variables = ('WAYLAND_DISPLAY='+display.name, 'XDG_RUNTIME_DIR='+str(display.parent),
                      'XDG_SESSION_TYPE=wayland')
     if config.get('managed'):
-        encoder = encoder_preference(config)
         if units:
             raise ValueError('Another Sunshine service is active. Stop it before using the managed instance.')
         prepare_managed(config)
         if tcp_open(config.get('sunshinePort', SUNSHINE_PORT)) and not active(HOST_UNIT):
             raise ValueError('Sunshine is already running on the managed port. Close the other instance on the PC.')
-        options = ['capture='+{'game':'kms','wayland':'kwin','x11':'x11'}[mode]]
-        if output:
-            options.append('output_name='+output)
-        if encoder == 'software':
-            options.append('encoder=software')
+        options = managed_options(config, mode, output)
         binary = managed_executable(config)
         if mode == 'game':
             prepare_composition(display)
@@ -832,7 +1013,7 @@ def capture_info(config):
 
 
 def encoder_failure_hint(config):
-    if not config.get('managed') or config.get('encoder','auto') == 'software':
+    if not config.get('managed') or stored_preferences(config)['encoder'] == 'software':
         return ''
     log = capture_log(config)
     failures = len(re.findall(r"Couldn't import RGB Image|Could not convert image", log))
@@ -840,6 +1021,544 @@ def encoder_failure_hint(config):
         return ('Repeated Sunshine frame conversion errors were detected. '
                 'Choose Software (CPU) for the managed Video encoder if streaming shows a black screen.')
     return ''
+
+
+def _read_sysfs(path, limit=8192):
+    try:
+        with path.open(encoding='utf-8', errors='replace') as source:
+            return source.read(limit).strip()
+    except OSError:
+        return ''
+
+
+def _parse_uevent(text):
+    values = {}
+    for line in text.splitlines():
+        if '=' in line:
+            key, value = line.split('=', 1)
+            values[key.strip()] = value.strip()
+    return values
+
+
+def probe_vainfo(device):
+    if not shutil.which('vainfo'):
+        return None
+    try:
+        result = command('vainfo', '--display', 'drm', '--device', str(device), timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    stdout = getattr(result, 'stdout', '') or ''
+    stderr = getattr(result, 'stderr', '') or ''
+    text = stdout + '\n' + stderr
+    if getattr(result, 'returncode', 1) not in (0, None) and 'Supported profile' not in text:
+        return None
+    profiles = set()
+    for line in text.splitlines():
+        match = re.match(r'^\s*(VAProfile[A-Za-z0-9_]+)\s*:\s*(VAEntrypoint[A-Za-z0-9_]+)\s*$', line)
+        if match and match[2] in ('VAEntrypointEncSlice', 'VAEntrypointEncSliceLP', 'VAEntrypointEncPicture'):
+            profiles.add(match[1])
+    driver = ''
+    name = ''
+    match = re.search(r'Driver version:\s*(.+)', text)
+    if match:
+        driver = match[1].strip()
+        name_match = re.search(r'\bfor\s+(.+?)\s*\(', driver)
+        if name_match:
+            name = name_match.group(1).strip()
+    return {'encoding': bool(profiles), 'profiles': sorted(profiles),
+            'driver': driver, 'name': name}
+
+
+def probe_nvidia():
+    if not shutil.which('nvidia-smi'):
+        return {'available': False, 'names': {}}
+    try:
+        result = command('nvidia-smi', '--query-gpu=name,pci.bus_id', '--format=csv,noheader', timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        return {'available': False, 'names': {}}
+    if getattr(result, 'returncode', 1):
+        return {'available': False, 'names': {}}
+    names = {}
+    for line in (getattr(result, 'stdout', '') or '').splitlines():
+        parts = [part.strip() for part in line.split(',')]
+        if len(parts) >= 2 and parts[0] and parts[1]:
+            names[parts[1].lower()] = parts[0]
+    return {'available': bool(names), 'names': names}
+
+
+def probe_vulkan():
+    if not shutil.which('vulkaninfo'):
+        return None
+    try:
+        result = command('vulkaninfo', timeout=4)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if getattr(result, 'returncode', 1):
+        return None
+    text = getattr(result, 'stdout', '') or ''
+    codecs = {
+        'h264': 'VK_KHR_video_encode_h264' in text,
+        'hevc': 'VK_KHR_video_encode_h265' in text,
+        'hevc10': 'VK_KHR_video_encode_h265' in text,
+        'av1': 'VK_KHR_video_encode_av1' in text,
+        'av1_10': 'VK_KHR_video_encode_av1' in text,
+    }
+    if not any(codecs.values()):
+        return None
+    return {'available': True, 'codecs': codecs}
+
+
+def _gpu_av1_capable(name):
+    return bool(re.search(r'(?:RTX\s*(?:40|50)[0-9]{2}|Ada|Blackwell|\bL4\b|\bL40\b|RTX\s+PRO)',
+                          name or '', re.I))
+
+
+def _nvidia_gpu_name(probe, slot, pci_id):
+    names = probe.get('names', {}) if isinstance(probe, dict) else {}
+    slot = (slot or '').lower()
+    for key, value in names.items():
+        if key == slot or (slot and (slot.endswith(key) or key.endswith(slot))):
+            return value
+    return ''
+
+
+def _codec_result(value=True):
+    return {'h264': bool(value), 'hevc': None, 'hevc10': None, 'av1': None, 'av1_10': None}
+
+
+def detect_gpus():
+    candidates = []
+    seen = set()
+    if DRM_SYSFS.is_dir():
+        for node in DRM_SYSFS.glob('renderD*'):
+            if re.fullmatch(r'renderD[0-9]{1,4}', node.name) and ('/dev/dri/' + node.name) not in seen:
+                seen.add('/dev/dri/' + node.name)
+                candidates.append(('/dev/dri/' + node.name, node))
+    if DRI_DEVICE_DIR.is_dir():
+        for node in DRI_DEVICE_DIR.glob('renderD*'):
+            if not re.fullmatch(r'renderD[0-9]{1,4}', node.name):
+                continue
+            path = '/dev/dri/' + node.name
+            if path in seen:
+                continue
+            seen.add(path)
+            candidates.append((path, DRM_SYSFS / node.name))
+    candidates.sort(key=lambda row: int(row[0].rsplit('renderD', 1)[1]))
+    nvidia = probe_nvidia()
+    vainfo_tool = shutil.which('vainfo') is not None
+    gpus = []
+    for path, node in candidates:
+        device = node / 'device'
+        vendor_raw = _read_sysfs(device / 'vendor').lower()
+        if vendor_raw and not vendor_raw.startswith('0x'):
+            vendor_raw = '0x' + vendor_raw
+        vendor = GPU_VENDORS.get(vendor_raw, vendor_raw or 'Unknown')
+        device_id = _read_sysfs(device / 'device')
+        uevent = _parse_uevent(_read_sysfs(device / 'uevent'))
+        driver = uevent.get('DRIVER', '')
+        if not driver and (device / 'driver').exists():
+            driver = Path(os.path.realpath(device / 'driver')).name
+        pci_id = uevent.get('PCI_ID', '')
+        slot = uevent.get('PCI_SLOT_NAME', '')
+        boot_vga = _read_sysfs(device / 'boot_vga') == '1'
+        real_node = os.path.realpath(node)
+        active = False
+        for card in DRM_SYSFS.glob('card[0-9]*'):
+            if not re.fullmatch(r'card[0-9]+', card.name):
+                continue
+            if os.path.realpath(card).rsplit('/', 1)[0] != real_node.rsplit('/', 1)[0]:
+                continue
+            if any(_read_sysfs(status) == 'connected' for status in DRM_SYSFS.glob(card.name + '-*/status')):
+                active = True
+                break
+        name = ''
+        encoders = []
+        codecs = _codec_result(False)
+        probed = False
+        if vendor == 'NVIDIA':
+            nvidia_ready = bool(nvidia.get('available') or nvidia.get('names')
+                                or driver == 'nvidia' or NVIDIA_MODULE.exists()
+                                or Path('/dev/nvidia0').exists())
+            name = _nvidia_gpu_name(nvidia, slot, pci_id) or 'NVIDIA GPU'
+            if nvidia_ready:
+                encoders.append('nvenc')
+                codecs = {'h264': True, 'hevc': True, 'hevc10': True, 'av1': None, 'av1_10': None}
+                if nvidia.get('names'):
+                    av1 = _gpu_av1_capable(name)
+                    codecs['av1'] = av1
+                    codecs['av1_10'] = av1
+                probed = bool(nvidia.get('available') or nvidia.get('names') or driver == 'nvidia')
+        elif vendor in ('AMD', 'Intel'):
+            codecs = _codec_result(True)
+            if not vainfo_tool:
+                encoders.append('vaapi')
+                codecs['hevc'] = None
+                codecs['hevc10'] = None
+                codecs['av1'] = None
+                codecs['av1_10'] = None
+            else:
+                info = probe_vainfo(path)
+                if info is None:
+                    encoders.append('vaapi')
+                    codecs['hevc'] = None
+                    codecs['hevc10'] = None
+                    codecs['av1'] = None
+                    codecs['av1_10'] = None
+                else:
+                    probed = True
+                    if info.get('name'):
+                        name = info['name']
+                    profiles = set(info.get('profiles', []))
+                    if info.get('encoding'):
+                        encoders.append('vaapi')
+                    codecs = {
+                        'h264': any(profile in profiles for profile in
+                                    ('VAProfileH264Main', 'VAProfileH264High', 'VAProfileH264ConstrainedBaseline')),
+                        'hevc': 'VAProfileHEVCMain' in profiles,
+                        'hevc10': 'VAProfileHEVCMain10' in profiles,
+                        'av1': any(profile in profiles for profile in
+                                   ('VAProfileAV1Profile0', 'VAProfileAV1Profile1')),
+                        'av1_10': any(profile in profiles for profile in
+                                      ('VAProfileAV1Profile0', 'VAProfileAV1Profile1')),
+                    }
+            if not name:
+                name = vendor + ' GPU'
+            if driver:
+                name = f'{name} ({driver})' if driver not in name else name
+        else:
+            name = f'{vendor} GPU'
+            if driver:
+                name = f'{name} ({driver})'
+        gpus.append({
+            'path': path, 'vendor': vendor, 'name': name, 'driver': driver,
+            'pciId': pci_id or (f'{vendor_raw}:{device_id}' if vendor_raw or device_id else ''),
+            'bootVga': boot_vga, 'active': active,
+            'encoders': encoders, 'codecs': codecs, 'probed': probed,
+        })
+    return gpus
+
+
+def _merge_codecs(items):
+    result = {}
+    for key in ('h264', 'hevc', 'hevc10', 'av1', 'av1_10'):
+        values = [item[key] for item in items if key in item]
+        if any(value is True for value in values):
+            result[key] = True
+        elif values and all(value is False for value in values):
+            result[key] = False
+        else:
+            result[key] = None
+    result['h264'] = True
+    return result
+
+
+def capture_methods(session, gpus=None):
+    gpus = gpus or []
+    desktop = ' '.join(value or '' for value in
+                       (os.environ.get('XDG_CURRENT_DESKTOP'), os.environ.get('XDG_SESSION_DESKTOP'))).lower()
+    kde = 'kde' in desktop or 'plasma' in desktop
+    kms_access = any(os.access(card, os.R_OK | os.W_OK)
+                     for card in DRI_DEVICE_DIR.glob('card[0-9]*'))
+    kms_native = NATIVE.is_file() and kms_permission(NATIVE)
+    kms_ok = kms_access or kms_native
+    kwin_ok = session == 'wayland' and kde
+    x11_ok = session == 'x11' or (session == 'unavailable' and bool(os.environ.get('DISPLAY')))
+    wlr_ok = session == 'wayland' and not kde
+    portal_ok = session in ('wayland', 'x11')
+    nvfbc_ok = any(gpu.get('vendor') == 'NVIDIA' for gpu in gpus)
+    return [
+        {'id': 'auto', 'label': CAPTURE_LABELS['auto'], 'available': True,
+         'note': 'Uses KWin ScreenCast in KDE Wayland, X11 in X11 and KMS in Game Mode.'},
+        {'id': 'kms', 'label': CAPTURE_LABELS['kms'], 'available': kms_ok,
+         'note': '' if kms_ok else 'KMS capture requires the native Sunshine package with DRM (CAP_SYS_ADMIN) capabilities or access to /dev/dri/card*.'},
+        {'id': 'kwin', 'label': CAPTURE_LABELS['kwin'], 'available': kwin_ok,
+         'note': '' if kwin_ok else 'KWin ScreenCast requires a KDE Plasma Wayland session.'},
+        {'id': 'x11', 'label': CAPTURE_LABELS['x11'], 'available': x11_ok,
+         'note': '' if x11_ok else 'X11 capture requires an X11 desktop session.'},
+        {'id': 'wlr', 'label': CAPTURE_LABELS['wlr'], 'available': wlr_ok,
+         'note': '' if wlr_ok else 'wlroots capture requires a wlroots Wayland compositor.'},
+        {'id': 'portal', 'label': CAPTURE_LABELS['portal'], 'available': portal_ok,
+         'note': '' if portal_ok else 'XDG Portal capture requires an active desktop session and portal approval.'},
+        {'id': 'nvfbc', 'label': CAPTURE_LABELS['nvfbc'], 'available': nvfbc_ok,
+         'note': '' if nvfbc_ok else 'NvFBC capture requires an NVIDIA GPU with NvFBC support.'},
+    ]
+
+
+def _empty_encoder_codecs():
+    unavailable = {'h264': False, 'hevc': False, 'hevc10': False, 'av1': False, 'av1_10': False}
+    software = {'h264': True, 'hevc': False, 'hevc10': False, 'av1': False, 'av1_10': False}
+    return {
+        'auto': _merge_codecs([]),
+        'nvenc': dict(unavailable),
+        'vaapi': dict(unavailable),
+        'vulkan': dict(unavailable),
+        'software': dict(software),
+    }
+
+
+def empty_hardware(session='unavailable'):
+    codecs = {'h264': True, 'hevc': None, 'hevc10': None, 'av1': None, 'av1_10': None}
+    return {
+        'gpus': [],
+        'encoders': {'auto': True, 'software': True, 'nvenc': False, 'vaapi': False, 'vulkan': False},
+        'encoderCodecs': _empty_encoder_codecs(),
+        'codecs': codecs,
+        'recommendedEncoder': 'software',
+        'hdr': {'available': False, 'note': HDR_NOTE},
+        'captureMethods': capture_methods(session, []),
+        'session': session,
+    }
+
+
+def detect_hardware(config=None, *, session=None, log_codecs=None):
+    if session is None:
+        session = session_kind()
+    gpus = detect_gpus()
+    vulkan = probe_vulkan()
+    vulkan_codecs = vulkan.get('codecs', {}) if vulkan and vulkan.get('available') else {}
+    encoder_codecs = _empty_encoder_codecs()
+    for encoder in ('nvenc', 'vaapi'):
+        matching = [gpu['codecs'] for gpu in gpus if encoder in gpu.get('encoders', [])]
+        if matching:
+            encoder_codecs[encoder] = _merge_codecs(matching)
+    if vulkan_codecs:
+        encoder_codecs['vulkan'] = {**{'h264': True}, **vulkan_codecs}
+    codec_items = [gpu['codecs'] for gpu in gpus]
+    if vulkan_codecs:
+        codec_items.append(vulkan_codecs)
+    codecs = _merge_codecs(codec_items)
+    encoders = {
+        'auto': True, 'software': True,
+        'nvenc': any('nvenc' in gpu.get('encoders', []) for gpu in gpus),
+        'vaapi': any('vaapi' in gpu.get('encoders', []) for gpu in gpus),
+        'vulkan': bool(vulkan_codecs),
+    }
+    if isinstance(log_codecs, dict):
+        codec_keys = {'H.264': 'h264', 'HEVC': 'hevc', 'H.265': 'hevc', 'AV1': 'av1'}
+        for codec, encoder_name in log_codecs.items():
+            key = codec_keys.get(str(codec))
+            if not key:
+                continue
+            codecs[key] = True
+            lowered = str(encoder_name).lower()
+            for encoder in ('nvenc', 'vaapi', 'vulkan', 'software'):
+                if encoder in lowered:
+                    encoders[encoder] = True
+                    encoder_codecs[encoder][key] = True
+                    if key in ('hevc', 'av1'):
+                        encoder_codecs[encoder][key + '10'] = True
+    recommended = 'software'
+    if gpus:
+        verified = []
+        for gpu in gpus:
+            if 'nvenc' in gpu.get('encoders', []):
+                choice = 'nvenc'
+            elif 'vaapi' in gpu.get('encoders', []):
+                choice = 'vaapi'
+            elif vulkan_codecs:
+                choice = 'vulkan'
+            else:
+                choice = None
+            if choice and gpu.get('probed'):
+                score = (1 if gpu.get('bootVga') else 0, 1 if gpu.get('active') else 0,
+                         GPU_PRIORITY.get(gpu.get('vendor'), 0))
+                verified.append((score, choice))
+        if verified:
+            verified.sort(key=lambda row: row[0], reverse=True)
+            top = verified[0][0]
+            choices = {choice for score, choice in verified if score == top}
+            recommended = verified[0][1] if len(choices) == 1 else 'auto'
+        elif any(not gpu.get('probed') for gpu in gpus):
+            recommended = 'auto'
+        else:
+            recommended = 'software'
+    hdr_available = bool(codecs.get('hevc10') is True or codecs.get('av1_10') is True)
+    return {
+        'gpus': gpus,
+        'encoders': encoders,
+        'encoderCodecs': encoder_codecs,
+        'codecs': codecs,
+        'recommendedEncoder': recommended,
+        'hdr': {'available': hdr_available, 'note': HDR_NOTE},
+        'captureMethods': capture_methods(session, gpus),
+        'session': session,
+    }
+
+
+def effective_encoder(config=None, capabilities=None):
+    config = settings() if config is None else config
+    if not config.get('managed'):
+        return 'auto'
+    prefs = stored_preferences(config)
+    if prefs['encoder'] != 'auto':
+        return prefs['encoder']
+    capabilities = capabilities if capabilities is not None else detect_hardware(config)
+    recommended = capabilities.get('recommendedEncoder', 'auto')
+    return recommended if recommended in ('nvenc', 'vaapi', 'vulkan', 'software') else 'auto'
+
+
+def _tuning_changed(prefs, keys):
+    return any(prefs[key] != PREFERENCE_DEFAULTS[key] for key in keys)
+
+
+def _selected_gpu(prefs, capabilities):
+    if prefs['adapter_name'] == 'auto':
+        return None
+    return next((gpu for gpu in capabilities.get('gpus', [])
+                 if gpu.get('path') == prefs['adapter_name']), None)
+
+
+def _effective_encoder(prefs, capabilities):
+    encoder = prefs['encoder']
+    if encoder != 'auto':
+        return encoder
+    selected = _selected_gpu(prefs, capabilities)
+    if selected:
+        gpu_encoders = selected.get('encoders', [])
+        if 'nvenc' in gpu_encoders:
+            return 'nvenc'
+        if 'vaapi' in gpu_encoders:
+            return 'vaapi'
+        if capabilities.get('encoders', {}).get('vulkan'):
+            return 'vulkan'
+        return 'software' if selected.get('probed') else 'auto'
+    recommended = capabilities.get('recommendedEncoder', 'auto')
+    return recommended if recommended in ('nvenc', 'vaapi', 'vulkan', 'software') else 'auto'
+
+
+def compatibility_warnings(prefs, capabilities, config=None):
+    warnings = []
+    gpus = capabilities.get('gpus', [])
+    paths = {gpu.get('path') for gpu in gpus}
+    encoders = capabilities.get('encoders', {})
+    encoder = prefs['encoder']
+    selected = _selected_gpu(prefs, capabilities)
+    if prefs['adapter_name'] != 'auto' and prefs['adapter_name'] not in paths:
+        warnings.append(f"The selected graphics adapter {prefs['adapter_name']} is not detected. "
+                        'Choose Automatic or a detected adapter.')
+    if encoder != 'auto' and not encoders.get(encoder, False):
+        warnings.append(f'{ENCODER_LABELS.get(encoder, encoder)} was selected, but no usable '
+                        f'{ENCODER_LABELS.get(encoder, encoder)} encoder was detected on this PC. '
+                        'Choose Automatic or Software (CPU).')
+    elif selected and encoder in ('nvenc', 'vaapi') and encoder not in selected.get('encoders', []):
+        label = ENCODER_LABELS.get(encoder, encoder)
+        gpu_label = selected.get('name') or prefs['adapter_name']
+        warnings.append(f'{label} is not supported by the selected graphics adapter ({gpu_label}). '
+                        'Choose Automatic or a matching adapter.')
+    effective = _effective_encoder(prefs, capabilities)
+    if selected and effective in ('nvenc', 'vaapi') and isinstance(selected.get('codecs'), dict):
+        caps = selected['codecs']
+    else:
+        caps = capabilities.get('encoderCodecs', {}).get(effective)
+        if caps is None and effective == 'auto':
+            caps = capabilities.get('codecs', {})
+    caps = caps or {}
+    if prefs['hevc_mode'] in (2, 3):
+        hevc = caps.get('hevc')
+        if hevc is False:
+            warnings.append('HEVC was selected, but the chosen encoder cannot encode HEVC on this PC. '
+                            'Sunshine will fall back to H.264.')
+        elif hevc is None:
+            warnings.append('HEVC support could not be verified for the chosen encoder. '
+                            'Sunshine will probe it at startup.')
+        elif prefs['hevc_mode'] == 3 and caps.get('hevc10') is False:
+            warnings.append('HEVC Main10 (HDR) was selected, but this GPU or driver does not report '
+                            '10-bit HEVC encoding. Sunshine may fall back to 8-bit HEVC or H.264.')
+    if prefs['av1_mode'] in (2, 3):
+        av1 = caps.get('av1')
+        if av1 is False:
+            warnings.append('AV1 was selected, but no AV1 encoder was detected for the chosen encoder. '
+                            'Sunshine will fall back to H.264 or HEVC.')
+        elif av1 is None:
+            warnings.append('AV1 support could not be verified for the chosen encoder. '
+                            'Sunshine will probe it at startup.')
+        elif prefs['av1_mode'] == 3 and caps.get('av1_10') is False:
+            warnings.append('AV1 Main10 (HDR) was selected, but this GPU or driver does not report '
+                            '10-bit AV1 encoding.')
+    if prefs['capture'] != 'auto':
+        method = next((row for row in capabilities.get('captureMethods', [])
+                       if row.get('id') == prefs['capture']), None)
+        if method and not method.get('available'):
+            warnings.append(method.get('note') or
+                            f"The selected capture method ({prefs['capture']}) is not available on this session.")
+        if capabilities.get('session') == 'game' and prefs['capture'] not in ('auto', 'kms'):
+            warnings.append('Game Mode capture uses KMS. The selected capture method may fail until '
+                            'Automatic or KMS is selected.')
+    nvenc_keys = ('nvenc_preset', 'nvenc_twopass', 'nvenc_spatial_aq',
+                  'nvenc_vbv_increase', 'nvenc_h264_cavlc')
+    if _tuning_changed(prefs, nvenc_keys) and (encoder not in ('auto', 'nvenc') or not encoders.get('nvenc')):
+        warnings.append('NVENC tuning applies only when NVIDIA NVENC is used on this PC.')
+    vaapi_keys = ('vaapi_quality', 'vaapi_rc', 'vaapi_blbrc', 'vaapi_strict_rc_buffer')
+    if _tuning_changed(prefs, vaapi_keys) and (encoder not in ('auto', 'vaapi') or not encoders.get('vaapi')):
+        warnings.append('VAAPI tuning applies only when VAAPI is used on this PC.')
+    vk_keys = ('vk_tune', 'vk_rc_mode')
+    if _tuning_changed(prefs, vk_keys) and (encoder not in ('auto', 'vulkan') or not encoders.get('vulkan')):
+        warnings.append('Vulkan tuning applies only when the Vulkan encoder is used on this PC.')
+    if _tuning_changed(prefs, ('sw_preset', 'sw_tune')) and encoder in ('nvenc', 'vaapi', 'vulkan'):
+        warnings.append('Software encoder settings apply only when Software (CPU) is used.')
+    return warnings
+
+
+def _sunshine_preference_args(prefs):
+    args = []
+    def add(key, value):
+        args.append(f'{key}={value}')
+    if prefs['adapter_name'] != 'auto':
+        add('adapter_name', prefs['adapter_name'])
+    if prefs['hevc_mode']:
+        add('hevc_mode', prefs['hevc_mode'])
+    if prefs['av1_mode']:
+        add('av1_mode', prefs['av1_mode'])
+    if prefs['qp'] != 28:
+        add('qp', prefs['qp'])
+    if prefs['min_threads'] != 2:
+        add('min_threads', prefs['min_threads'])
+    if prefs['fec_percentage'] != 20:
+        add('fec_percentage', prefs['fec_percentage'])
+    if prefs['lan_encryption_mode']:
+        add('lan_encryption_mode', prefs['lan_encryption_mode'])
+    if prefs['sw_preset'] != 'superfast':
+        add('sw_preset', prefs['sw_preset'])
+    if prefs['sw_tune'] != 'zerolatency':
+        add('sw_tune', prefs['sw_tune'])
+    if prefs['nvenc_preset'] != 1:
+        add('nvenc_preset', prefs['nvenc_preset'])
+    if prefs['nvenc_twopass'] != 'quarter_res':
+        add('nvenc_twopass', prefs['nvenc_twopass'])
+    if prefs['nvenc_spatial_aq']:
+        add('nvenc_spatial_aq', 'enabled')
+    if prefs['nvenc_vbv_increase']:
+        add('nvenc_vbv_increase', prefs['nvenc_vbv_increase'])
+    if prefs['nvenc_h264_cavlc']:
+        add('nvenc_h264_cavlc', 'enabled')
+    if prefs['vaapi_quality'] != 'auto':
+        add('vaapi_quality', prefs['vaapi_quality'])
+    if prefs['vaapi_rc'] != 'auto':
+        add('vaapi_rc', prefs['vaapi_rc'])
+    if prefs['vaapi_blbrc']:
+        add('vaapi_blbrc', 'enabled')
+    if prefs['vaapi_strict_rc_buffer']:
+        add('vaapi_strict_rc_buffer', 'enabled')
+    if prefs['vk_tune'] != 'll':
+        add('vk_tune', VK_TUNE_VALUES[prefs['vk_tune']])
+    if prefs['vk_rc_mode'] != 'cbr':
+        add('vk_rc_mode', VK_RC_VALUES[prefs['vk_rc_mode']])
+    return args
+
+
+def managed_options(config, mode, output='', capabilities=None):
+    prefs = stored_preferences(config)
+    capabilities = capabilities if capabilities is not None else detect_hardware(config, session=mode)
+    default_capture = {'game': 'kms', 'wayland': 'kwin', 'x11': 'x11'}.get(mode, 'kwin')
+    capture = prefs['capture'] if prefs['capture'] != 'auto' else default_capture
+    options = ['capture=' + capture]
+    if output:
+        options.append('output_name=' + output)
+    effective = _effective_encoder(prefs, capabilities)
+    if effective in ('nvenc', 'vaapi', 'vulkan', 'software'):
+        options.append('encoder=' + effective)
+    options.extend(_sunshine_preference_args(prefs))
+    return options
 
 
 def verify_host(config, *, seconds):
@@ -866,31 +1585,38 @@ def status(remote=None, *, diagnostics=False):
     config = settings()
     present = installed()
     configured = bool(present and config.get('appId'))
-    result = {'installed':present, 'configured':configured, 'available':configured and local_app(remote),
-              'encoder':encoder_preference(config)}
+    managed = bool(config.get('managed'))
+    result = {'installed': present, 'configured': configured,
+              'available': configured and local_app(remote),
+              'encoder': stored_preferences(config)['encoder'] if managed else 'auto'}
     if diagnostics:
         mode = session_kind() if present else 'unavailable'
-        vendors = set()
-        if present:
-            for node in Path('/sys/class/drm').glob('renderD*'):
-                try:
-                    vendor = (node/'device/vendor').read_text().strip()
-                    vendors.add(GPU_VENDORS.get(vendor, vendor))
-                except OSError:
-                    pass
-        codecs, capture = capture_info(config) if present else ({}, '')
-        provider_kind = config.get('kind','')
         if (present and not configured and not config.get('managed') and config.get('kind') == 'native'
-                and private_native_profile(config, 'native', config.get('scope'), [u for u in EXTERNAL_UNITS if active(u)])):
+                and private_native_profile(config, 'native', config.get('scope'),
+                                           [u for u in EXTERNAL_UNITS if active(u)])):
             config = {**config, 'managed': True, 'nativeCapture': True}
-        if config.get('managed'):
+        managed = bool(config.get('managed'))
+        prefs = stored_preferences(config) if managed else default_preferences()
+        codecs, capture = capture_info(config) if present else ({}, '')
+        hardware = (detect_hardware(config, session=mode, log_codecs=codecs)
+                    if present else empty_hardware(mode))
+        warnings = compatibility_warnings(prefs, hardware, config) if managed and present else []
+        provider_kind = config.get('kind', '')
+        if managed:
             provider_kind = 'native' if managed_executable(config) == NATIVE else 'portable'
-        result.update(session=mode, provider=provider_kind, managed=bool(config.get('managed')),
-                      encoder=encoder_preference(config), encoderHint=encoder_failure_hint(config),
-                      **service_status(), gpu=sorted(vendors),
-                      codecs=codecs, capture=capture, sunshinePort=config.get('sunshinePort', SUNSHINE_PORT),
-                      inputReady=os.access('/dev/uinput',os.W_OK),
-                      captureIssue=stream_session_issue(mode,config))
+        effective = effective_encoder(config, hardware) if managed and present else 'auto'
+        result.update(
+            session=mode, provider=provider_kind, managed=managed,
+            encoder=prefs['encoder'] if managed else 'auto',
+            effectiveEncoder=effective,
+            recommendedEncoder=hardware.get('recommendedEncoder', 'auto'),
+            settings=prefs, hardware=hardware, warnings=warnings,
+            encoderHint=encoder_failure_hint(config) if managed else '',
+            **service_status(),
+            gpu=sorted({gpu.get('vendor') for gpu in hardware.get('gpus', []) if gpu.get('vendor')}),
+            codecs=codecs, capture=capture, sunshinePort=config.get('sunshinePort', SUNSHINE_PORT),
+            inputReady=os.access('/dev/uinput', os.W_OK),
+            captureIssue=stream_session_issue(mode, config))
     return result
 
 

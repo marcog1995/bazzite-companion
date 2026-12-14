@@ -1584,7 +1584,7 @@ function showHostStatus(info) {
       serviceStates[item.state] || 'Unknown',
     ])) : null;
   };
-  const wake = info.controllerWake?.devices || [];
+  const wake = (info.controllerWake?.devices || []).filter(device => device.classification === 'Controller');
   const batteries = batteryRows(info.controllerBatteries);
   const cert = info.httpsCertificate;
   const certRows = cert ? [

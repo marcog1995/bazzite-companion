@@ -25,6 +25,34 @@ TARGET_KEYS = (
 )
 UNAVAILABLE_VALUES = frozenset({'not available', 'no', 'unavailable', 'non disponibile'})
 BLUEZ_MAC_RE = re.compile(r'bluez_(?:output|sink)\.([0-9A-Fa-f]{2}(?:_[0-9A-Fa-f]{2}){5})')
+CONTROLLER_AUDIO_PAIRS = frozenset({
+    ('054c', '0ce6'), ('054c', '0df2'),
+    ('054c', '05c4'), ('054c', '09cc'), ('054c', '0ba0'),
+})
+
+
+def _normalize_usb_id(value):
+    text = str(value or '').strip().lower()
+    if text.startswith('0x'):
+        text = text[2:]
+    return text if re.fullmatch(r'[0-9a-f]{4}', text) else ''
+
+
+def _is_controller_audio_card(card):
+    if not isinstance(card, dict):
+        return False
+    props = card.get('properties') or {}
+    if not isinstance(props, dict):
+        return False
+    if str(props.get('device.bus') or '').strip().lower() != 'usb':
+        return False
+    vendor = _normalize_usb_id(props.get('device.vendor.id') or props.get('device.vendor'))
+    product = _normalize_usb_id(props.get('device.product.id') or props.get('device.product'))
+    if (vendor, product) in CONTROLLER_AUDIO_PAIRS:
+        return True
+    text = ' '.join(str(props.get(key) or '') for key in (
+        'device.description', 'device.product.name', 'alsa.card_name', 'device.name')).casefold()
+    return 'dualsense' in text or 'dualshock' in text
 
 
 def audio_env():
@@ -419,6 +447,8 @@ def inventory() -> dict:
         cports = card.get('ports') or {}
         cprofiles = card.get('profiles') or {}
         active_profile = _clean_str(card.get('active_profile', ''))
+        if active_profile == 'off' and _is_controller_audio_card(card):
+            continue
         alsa_card_num = _clean_str(cprops.get('alsa.card') or '')
         card_sysfs = _clean_str(cprops.get('sysfs.path') or '')
         if card_sysfs and not card_sysfs.startswith('/sys'):
