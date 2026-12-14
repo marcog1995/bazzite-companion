@@ -37,6 +37,13 @@ PREFIX = '/bcm/v1/'
 DOWNLOAD = PREFIX + 'file-download/'
 FAVORITES_ACCEPT = 'application/json; bcm-favorites=1'
 STATIC = access.STATIC
+VERSIONED_STATIC = re.compile(r'^(?:b|v)=[a-f0-9]{16}$')
+IMMUTABLE_STATIC_TYPES = ('text/javascript', 'text/css', 'image/png')
+MAX_RATE_PEERS = 64
+RENEWAL_INITIAL_DELAY = 45
+RENEWAL_POLL_SECONDS = 15 * 60
+RENEWAL_INTERVAL_SECONDS = 12 * 60 * 60
+RENEWAL_RETRY_SECONDS = 30 * 60
 ROUTES = {
     'GET': {'status', 'snapshot', 'audio', 'audio-outputs', 'displays', 'connected-displays', 'changes',
             'streaming-displays', 'aliases', 'host-info', 'wake-on-lan', 'files', 'catalog'},
@@ -112,7 +119,7 @@ def scoped_groups(scopes, groups):
 class RemoteApplication:
     def __init__(self):
         self.streaming = capture.Sessions({},bcm.connected_displays,remote_layout.Layout(bcm.SCREENS,capture.session_kind))
-        self.attempts = {'pair':deque(),'auth':deque()}
+        self.attempts = {'pair':{},'auth':{}}
         self.slots = threading.BoundedSemaphore(12)
         self.action_gate = threading.BoundedSemaphore(1)
         self.session_lock = threading.Lock()
@@ -201,15 +208,36 @@ class RemoteServer(ThreadingHTTPServer):
             self.slots.release()
             raise
 
-    def rate(self, key, limit, seconds):
+    def rate(self, key, limit, seconds, peer=None):
         with self.session_lock:
             now = time.monotonic()
-            attempts = self.attempts[key]
-            while attempts and now - attempts[0] >= seconds:
-                attempts.popleft()
-            if len(attempts) >= limit:
+            buckets = self.attempts[key]
+            if isinstance(buckets, deque):
+                buckets = self.attempts[key] = {'': buckets}
+            for name in tuple(buckets):
+                entries = buckets[name]
+                while entries and now - entries[0] >= seconds:
+                    entries.popleft()
+                if not entries and name:
+                    del buckets[name]
+            if peer is None:
+                bucket = buckets.setdefault('', deque())
+                if len(bucket) >= limit:
+                    return False
+                bucket.append(now)
+                return True
+            if sum(len(entries) for entries in buckets.values()) >= limit * 4:
                 return False
-            attempts.append(now)
+            tag = str(peer)[:64]
+            bucket = buckets.get(tag)
+            if bucket is None:
+                while len(buckets) >= MAX_RATE_PEERS:
+                    oldest = min(buckets, key=lambda name: buckets[name][0] if buckets[name] else 0)
+                    del buckets[oldest]
+                bucket = buckets[tag] = deque()
+            if len(bucket) >= limit:
+                return False
+            bucket.append(now)
             return True
 
 
@@ -304,7 +332,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', mime)
         self.send_header('Content-Length', str(len(payload)))
-        self.send_header('Cache-Control', 'no-store')
+        if not extra or not any(key.lower() == 'cache-control' for key in extra):
+            self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'SAMEORIGIN' if embedded else 'DENY')
         if embedded:
@@ -349,6 +378,9 @@ class RemoteHandler(BaseHTTPRequestHandler):
             peers = self.headers.get_all('X-Forwarded-For') or []
             return remote_tailscale.peer_ipv4(peers[0]) if len(peers) == 1 else ''
         return self.client_address[0]
+
+    def rate_peer(self):
+        return self.media_peer() or self.client_address[0]
 
     def request_origin_allowed(self):
         origin = self.headers.get_all('Origin') or []
@@ -405,7 +437,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
         config = self.server.config
         if not access.active_config(config):
             return self.send(503, {'error':'This connection is disabled or restarting'})
-        route = urlsplit(self.path).path.removeprefix('/') or 'index.html'
+        parsed = urlsplit(self.path)
+        route = parsed.path.removeprefix('/') or 'index.html'
         if route == '.well-known/bcm-remote':
             kind = access.mode(config)
             return self.send(204, extra={'X-BCM-Connection':kind})
@@ -420,7 +453,14 @@ class RemoteHandler(BaseHTTPRequestHandler):
             data = target.read_bytes()
         except OSError:
             return self.send(503, {'error':'Application update in progress. Try again.'})
-        self.send(200, data, STATIC[route])
+        mime = STATIC[route]
+        immutable = (
+            route not in ('sw.js', 'remote-worker.js', 'index.html', 'manifest.webmanifest')
+            and mime.split(';')[0] in IMMUTABLE_STATIC_TYPES
+            and bool(VERSIONED_STATIC.fullmatch(parsed.query))
+        )
+        extra = {'Cache-Control': 'public, max-age=31536000, immutable'} if immutable else None
+        self.send(200, data, mime, extra)
 
     def do_POST(self):
         if self.path.startswith(capture.PREFIX):
@@ -492,20 +532,27 @@ class RemoteHandler(BaseHTTPRequestHandler):
         match = re.fullmatch(r'bcm-auth\.([0-9a-f]{32})\.([A-Za-z0-9_-]{43})',auth_values[0]) if len(auth_values)==1 else None
         device = token = None
         try:
+            valid_key = len(keys)==1 and len(base64.b64decode(keys[0],validate=True))==16
+        except (ValueError,binascii.Error):
+            valid_key = False
+        try:
             if match:
                 device,token = match.groups()
                 authenticated,scopes = access.authorize(f'Bearer {device}.{token}',mode=access.mode(config))
             else:
                 authenticated,scopes = None,()
-            valid_key = len(keys)==1 and len(base64.b64decode(keys[0],validate=True))==16
-        except (ValueError,binascii.Error,PermissionError):
-            valid_key = False
+        except (ValueError,PermissionError):
             authenticated,scopes = None,()
         if (self.path != PREFIX+'remote-input-socket' or not self.host_allowed() or
                 not access.active_config(config) or origins != [self.request_origin()] or
                 self.headers.get('Sec-WebSocket-Version') != '13' or upgrade != ['websocket'] or
-                'upgrade' not in connection or 'bcm-remote-input-v1' not in offered or not valid_key or
-                authenticated != device or remote_input.SCOPE not in scopes):
+                'upgrade' not in connection or 'bcm-remote-input-v1' not in offered or not valid_key):
+            return self.send(403,{'error':'Remote Input access denied'})
+        if authenticated != device:
+            if not self.server.rate('auth', 40, 60, self.rate_peer()):
+                return self.send(429, {'error': 'Wait before retrying authentication'})
+            return self.send(403,{'error':'Remote Input access denied'})
+        if remote_input.SCOPE not in scopes:
             return self.send(403,{'error':'Remote Input access denied'})
         if not bcm.component_enabled('remote-input'):
             return self.send(409,{'error':'Remote Input is disabled in Manager Settings.'})
@@ -663,7 +710,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if not access.active_config(config):
                 return self.send(503, {'error': 'Remote is disabled or restarting'})
             if route == 'pair':
-                if not self.server.rate('pair', 8, 60):
+                if not self.server.rate('pair', 8, 60, self.rate_peer()):
                     return self.send(429, {'error': 'Wait before pairing again'})
                 data = self.content()
                 try:
@@ -674,7 +721,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             try:
                 device, scopes = access.authorize(self.headers.get('Authorization', ''),mode=access.mode(config))
             except PermissionError:
-                if not self.server.rate('auth', 40, 60):
+                if not self.server.rate('auth', 40, 60, self.rate_peer()):
                     return self.send(429, {'error': 'Wait before retrying authentication'})
                 return self.send(401, {'error': 'Pair this device again in the Manager'})
             if route in {'snapshot','sync','displays','audio-outputs','connected-displays'} and 'configuration' not in scopes:
@@ -974,9 +1021,12 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 raise PermissionError
             components = bcm.installed_components()
             controllers = bcm.installed_universal()
+            https_config = access.connection('https')
+            certificate = remote_acme.renewal_status(https_config) if https_config else None
             return {'components':components, 'controllers':controllers,
                     'componentEnabled':component_enablement(components), 'services':bcm.visible_services(),
-                    'controllerWake':bcm.wake_inventory() if controllers else {}}
+                    'controllerWake':bcm.wake_inventory() if controllers else {},
+                    'httpsCertificate':certificate}
         if route == 'audio-outputs':
             return bcm.screen_audio_outputs()
         if 'control' not in scopes:
@@ -1093,15 +1143,26 @@ def start(config, application=None):
     server.listen_thread.start()
     if config.get('acmeProvider'):
         def renew_certificate():
+            next_due = time.time() + RENEWAL_INITIAL_DELAY
             while not server.finished.is_set():
+                now = time.time()
+                if now < next_due:
+                    if server.finished.wait(min(RENEWAL_POLL_SECONDS, max(1.0, next_due - now))):
+                        return
+                    continue
                 try:
                     if remote_acme.renew(config):
                         server.tls = access.tls_context(config)
+                        remote_acme.record_renewal_status(config, 'renewed', 'Certificate renewed automatically.')
                         print('Remote Local HTTPS certificate renewed.',flush=True)
-                except (OSError,ValueError):
+                    else:
+                        remote_acme.record_renewal_status(config, 'ok')
+                    next_due = time.time() + RENEWAL_INTERVAL_SECONDS
+                except (OSError,ValueError) as error:
+                    safe = str(error) if isinstance(error, remote_acme.SetupError) else 'Check the DNS provider in the Manager.'
+                    remote_acme.record_renewal_status(config, 'failed', safe)
                     print('Remote could not renew its Local HTTPS certificate. Check the DNS provider in the Manager.',flush=True)
-                if server.finished.wait(24*60*60):
-                    return
+                    next_due = time.time() + RENEWAL_RETRY_SECONDS
         threading.Thread(target=renew_certificate,daemon=True).start()
     return server
 
@@ -1134,8 +1195,10 @@ class Listeners:
         self.listeners = {}
         self.errors = {}
         self.dns_refresh_due = 0
+        self.dns_refresh_lock = threading.Lock()
         self.http_refresh_due = 0
         self.http_config = None
+        self.https_config = None
         self.route_events = None
 
     def network_changed(self):
@@ -1190,19 +1253,36 @@ class Listeners:
                     print(f'Remote {kind}: {message}',flush=True)
 
     def refresh_network(self, entries):
-        def refresh_https(config):
-            try:
-                refresh_address(config)
-            except (OSError,ValueError):
-                print('Remote could not update the LAN DNS address. Check the provider and network settings.',flush=True)
         https = entries.get('https',{})
-        if https.get('enabled') and https.get('manageDns') and time.monotonic() >= self.dns_refresh_due:
-            self.dns_refresh_due = time.monotonic()+120
-            threading.Thread(target=refresh_https,args=(https,),daemon=True).start()
         http = entries.get('http',{})
-        if http.get('enabled'):
+        https_dns = bool(https.get('enabled') and https.get('manageDns'))
+        http_enabled = bool(http.get('enabled'))
+        if http_enabled or https_dns:
             changed = self.network_changed()
             now = time.monotonic()
+        else:
+            self.close_route_events()
+            self.http_config = None
+            self.https_config = None
+            return entries
+        if https_dns:
+            if changed or https != self.https_config or now >= self.dns_refresh_due:
+                if self.dns_refresh_lock.acquire(blocking=False):
+                    self.https_config = https
+                    self.dns_refresh_due = now + 120
+                    def refresh_https(config):
+                        try:
+                            refresh_address(config)
+                        except (OSError,ValueError):
+                            print('Remote could not update the LAN DNS address. Check the provider and network settings.',flush=True)
+                        finally:
+                            self.dns_refresh_lock.release()
+                    threading.Thread(target=refresh_https,args=(https,),daemon=True).start()
+                elif changed:
+                    self.dns_refresh_due = min(self.dns_refresh_due, now + 5)
+        else:
+            self.https_config = None
+        if http_enabled:
             if changed or http != self.http_config or now >= self.http_refresh_due:
                 self.http_config = http
                 self.http_refresh_due = now + 30
@@ -1212,7 +1292,6 @@ class Listeners:
                 except (OSError,ValueError):
                     self.http_refresh_due = now
         else:
-            self.close_route_events()
             self.http_config = None
         return entries
 

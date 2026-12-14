@@ -562,6 +562,70 @@ def provision(provider, hostname, token, *, progress=None):
     return path
 
 
+def record_renewal_status(config, outcome, message=''):
+    """Persist safe automatic renewal state without credentials or raw logs."""
+    provider = config.get('acmeProvider')
+    hostname = urlsplit(config.get('endpoint', '')).hostname
+    try:
+        if not hostname or hostname != complete_hostname(provider, hostname):
+            return
+    except SetupError:
+        return
+    directory = profile_dir(provider, hostname)
+    if not directory.is_dir() or directory.is_symlink():
+        return
+    safe_outcome = outcome if outcome in ('ok', 'renewed', 'failed') else 'failed'
+    safe_message = str(message or '').strip()[:240]
+    access.write(directory / 'renewal-status.json', {
+        'checkedAt': int(time.time()),
+        'outcome': safe_outcome,
+        'message': safe_message,
+    })
+
+
+def renewal_status(config):
+    """Return read-only Local HTTPS certificate expiry and safe renewal status."""
+    endpoint = config.get('endpoint', '') if isinstance(config, dict) else ''
+    if not endpoint:
+        return None
+    provider = config.get('acmeProvider')
+    expiry = access.certificate_expiry(config)
+    info = {
+        'automatic': bool(provider),
+        'expires': expiry,
+        'outcome': '',
+        'checkedAt': None,
+        'retryAfter': None,
+        'message': '',
+    }
+    if not provider:
+        return info
+    hostname = urlsplit(endpoint).hostname
+    try:
+        if not hostname or hostname != complete_hostname(provider, hostname):
+            return info
+    except SetupError:
+        return info
+    directory = profile_dir(provider, hostname)
+    saved = access.read(directory / 'renewal-status.json', {})
+    if isinstance(saved, dict):
+        if saved.get('outcome') in ('ok', 'renewed', 'failed'):
+            info['outcome'] = saved['outcome']
+        if isinstance(saved.get('checkedAt'), int):
+            info['checkedAt'] = saved['checkedAt']
+        if isinstance(saved.get('message'), str):
+            info['message'] = saved['message'][:240]
+    now = time.time()
+    delays = []
+    for name in ('retry-after.json', 'interrupted.json'):
+        until = access.read(directory / 'lego' / name, {}).get('until', 0)
+        if type(until) in (int, float) and until > now:
+            delays.append(int(until))
+    if delays:
+        info['retryAfter'] = max(delays)
+    return info
+
+
 def renew(config):
     provider = config.get('acmeProvider')
     hostname = urlsplit(config['endpoint']).hostname

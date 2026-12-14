@@ -49,6 +49,8 @@ You can configure **Wake-on-LAN (Ethernet)** here when Remote is absent. If Remo
 
 **File storage** controls the expiry of future outgoing offers. Seven days is the default. **Clear Temporary Files** cancels waiting outgoing offers and removes their staging copies. It leaves source files, received files and already saved downloads in place. The button is separate from **Clear Activity**.
 
+**Configuration Backup** exports or restores your display profiles, controller mappings, keyboard shortcuts, action aliases, favorites, custom action metadata and feature activation states in one JSON file. Previewing a backup validates all sections and highlights any custom scripts that need to be imported on the PC first. Paired devices, TLS certificates, DNS tokens and custom script files are excluded.
+
 ## Transfer Activity and live updates
 
 **Dashboard** shows connection status, paired devices, installed services and the latest transfer activity. Its three recent entries update automatically from the same queue as **File Transfer**, including activity from Remote. The file page also lists every active or waiting file. **Clear Activity** clears the recent display while preserving the queue. Later events can appear again for a file that remains active.

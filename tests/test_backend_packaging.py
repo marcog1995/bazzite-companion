@@ -48,9 +48,10 @@ class BackendPackagingTests(unittest.TestCase):
             def is_socket(self):return False
             def exists(self):return False
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        with patch.dict(setup.__globals__,{'Path':NoSocketPath,'SYSTEM_UNITS':directory,
+        with (patch.dict(setup.__globals__,{'Path':NoSocketPath,'SYSTEM_UNITS':directory,
                                          'command_available':lambda _:False,
-                                         'sudo':lambda *args,**kwargs:calls.append(args)}):
+                                         'sudo':lambda *args,**kwargs:calls.append(args)}),
+              patch.object(subprocess,'run',return_value=subprocess.CompletedProcess([],1))):
             setup()
         self.assertIn(('systemctl','daemon-reload'),calls)
         self.assertIn(('systemctl','enable','bcm-ydotoold.service'),calls)
@@ -232,6 +233,33 @@ class BackendPackagingTests(unittest.TestCase):
                             package.writestr(member,source.read(member))
                 with self.assertRaisesRegex(ValueError,'missing required'):
                     release_manager.inspect_pyz(candidate)
+
+    def test_config_backup_required_from_1_2_3_while_1_2_2_remains_valid(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        archive = build_pyz(current_version(), directory)
+        # Validate that a 1.2.2 launcher without config_backup.py stays valid for maintenance updates.
+        older = directory / 'older-1.2.2.pyz'
+        site = site_files('1.2.2')
+        metadata = {'release.json', 'release_manager.py', 'guides.json', 'Decky/BazziteCompanionManager/package.json'}
+        with ZipFile(archive) as source, ZipFile(older, 'w') as package:
+            for member in source.namelist():
+                if member == 'config_backup.py':
+                    continue
+                data = source.read(member)
+                if member in metadata:
+                    data = data.replace(current_version().encode(), b'1.2.2')
+                if member.startswith('BCM-Remote/'):
+                    data = site[member.removeprefix('BCM-Remote/')]
+                package.writestr(member, data)
+        self.assertEqual(release_manager.inspect_pyz(older)['version'], '1.2.2')
+        if release_manager.version_tuple(current_version()) >= (1, 2, 3):
+            broken = directory / 'missing-config-backup.pyz'
+            with ZipFile(archive) as source, ZipFile(broken, 'w') as package:
+                for member in source.infolist():
+                    if member.filename != 'config_backup.py':
+                        package.writestr(member, source.read(member))
+            with self.assertRaisesRegex(ValueError, 'missing required'):
+                release_manager.inspect_pyz(broken)
 
     def test_zip_launcher_runs_dns_and_wake_helpers(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))

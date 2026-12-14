@@ -1997,6 +1997,133 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(self.send(port,'action',{'action':action['id'],'confirmation':'EXECUTE'},auth=auth)[0],200)
             runner.assert_called_once()
 
+    def test_rate_limits_isolate_peers_and_cover_remote_input_websocket(self):
+        import base64
+        server = self.backend.RemoteServer(self.config)
+        self.addCleanup(server.server_close)
+        for _ in range(40):
+            self.assertTrue(server.rate('auth', 40, 60, '192.168.1.10'))
+        self.assertFalse(server.rate('auth', 40, 60, '192.168.1.10'))
+        # A second peer on the LAN must not be locked out by the first peer.
+        self.assertTrue(server.rate('auth', 40, 60, '192.168.1.11'))
+
+        port = self.start_https()
+        key = base64.b64encode(b'0123456789abcdef').decode('ascii')
+        ws_headers = {
+            'Upgrade': 'websocket',
+            'Connection': 'Upgrade',
+            'Sec-WebSocket-Version': '13',
+            'Sec-WebSocket-Key': key,
+            'Sec-WebSocket-Protocol': 'bcm-remote-input-v1, bcm-auth.' + ('0' * 32) + '.' + ('A' * 43),
+        }
+        for attempt in range(41):
+            code, _, _ = self.send(port, 'remote-input-socket', origin='https://app.example.test', **ws_headers)
+            expected = 403 if attempt < 40 else 429
+            self.assertEqual(code, expected)
+
+    def test_static_cache_headers_immutable_only_for_versioned_assets(self):
+        port = self.start_https()
+        self.config.update(staticDirectory=str(self.payload / 'BCM-Remote'))
+        self.access.save_connections({'https': self.config})
+        def fetch(path):
+            code, _, headers = self.send(port, path, origin=None, raw_response=True)
+            return code, headers['Cache-Control']
+        self.assertEqual(fetch('/app.js?b=0123456789abcdef'), (200, 'public, max-age=31536000, immutable'))
+        self.assertEqual(fetch('/app.js'), (200, 'no-store'))
+        self.assertEqual(fetch('/index.html?b=0123456789abcdef'), (200, 'no-store'))
+        self.assertEqual(fetch('/sw.js?b=0123456789abcdef'), (200, 'no-store'))
+
+    def test_https_manage_dns_uses_netlink_without_overlapping_refreshes(self):
+        runtime = self.backend.Listeners()
+        self.addCleanup(runtime.close)
+        real_monotonic = time.monotonic
+        started = threading.Event()
+        release = threading.Event()
+        calls = []
+        def slow_refresh(cfg):
+            calls.append(cfg)
+            started.set()
+            release.wait(2)
+            return cfg
+        https_entry = {'https': {'mode': 'https', 'enabled': True, 'manageDns': True, 'bind': '192.168.1.20'}}
+        with (patch.object(runtime, 'network_changed', side_effect=[False, True, True]) as net,
+              patch.object(self.backend.time, 'monotonic', side_effect=[10, 12, 14]),
+              patch.object(self.backend, 'refresh_address', side_effect=slow_refresh)):
+            runtime.refresh_network(https_entry)
+            self.assertTrue(started.wait(2))
+            # While the first refresh is still in flight, a route event must not spawn a second thread.
+            runtime.refresh_network(https_entry)
+            self.assertEqual(len(calls), 1)
+            release.set()
+            deadline = real_monotonic() + 2
+            while runtime.dns_refresh_lock.locked() and real_monotonic() < deadline:
+                time.sleep(0.01)
+            runtime.refresh_network(https_entry)
+            deadline = real_monotonic() + 2
+            while len(calls) < 2 and real_monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(net.call_count, 3)
+        with patch.object(runtime, 'close_route_events') as closer:
+            runtime.refresh_network({'https': {'mode': 'https', 'enabled': False, 'manageDns': True}})
+            closer.assert_called_once()
+            self.assertIsNone(runtime.https_config)
+
+    def test_acme_renewal_uses_wall_clock_records_status_and_surfaces_in_host_info(self):
+        port = self.start_https()
+        host = 'pc.fixture.org'
+        acme_config = {
+            **self.config,
+            'endpoint': f'https://{host}:{port}',
+            'app': f'https://{host}:{port}/',
+            'origin': f'https://{host}:{port}',
+            'acmeProvider': 'cloudflare',
+            'bind': '127.0.0.1',
+        }
+        self.config.update(acme_config)
+        self.access.save_connections({'https': self.config})
+        profile = self.acme.profile_dir('cloudflare', host)
+        profile.mkdir(parents=True, exist_ok=True)
+        clock = [1_700_000_000.0]
+        attempts = []
+        failed_once = threading.Event()
+        done = threading.Event()
+        def fake_renew(cfg):
+            attempts.append(clock[0])
+            if len(attempts) == 1:
+                failed_once.set()
+                raise self.acme.SetupError('DNS provider unreachable.')
+            done.set()
+            return True
+        with (patch.object(self.backend, 'RENEWAL_INITIAL_DELAY', 0),
+              patch.object(self.backend, 'RENEWAL_POLL_SECONDS', 0.01),
+              patch.object(self.backend.time, 'time', side_effect=lambda: clock[0]),
+              patch.object(self.acme, 'renew', side_effect=fake_renew),
+              patch.object(self.access, 'listener', return_value=('127.0.0.1', 0))):
+            server = self.backend.start(acme_config)
+            try:
+                self.assertTrue(failed_once.wait(3))
+                deadline = time.monotonic() + 2
+                while (self.acme.renewal_status(self.config) or {}).get('outcome') != 'failed' and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertEqual(self.acme.renewal_status(self.config)['outcome'], 'failed')
+                clock[0] += self.backend.RENEWAL_RETRY_SECONDS + 10
+                self.assertTrue(done.wait(3))
+            finally:
+                server.shutdown()
+                server.server_close()
+        self.assertEqual(len(attempts), 2)
+        info = self.acme.renewal_status(self.config)
+        self.assertTrue(info['automatic'])
+        self.assertEqual(info['outcome'], 'renewed')
+        self.assertTrue(info['expires'])
+        _, authorized = self._device(self.config)
+        code, host_info, _ = self.send(port, 'host-info', auth=authorized,
+                                       Host=f'{host}:{port}', origin=f'https://{host}:{port}')
+        self.assertEqual(code, 200)
+        self.assertEqual(host_info['httpsCertificate']['outcome'], 'renewed')
+        self.assertTrue(host_info['httpsCertificate']['automatic'])
+
 
 if __name__ == '__main__':
     unittest.main()

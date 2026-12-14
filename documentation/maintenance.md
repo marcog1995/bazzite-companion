@@ -5,6 +5,8 @@
 - Use **Dashboard → Refresh status** to recheck installed components and service states.
 - Use **Dashboard → Restart managed services** to restart active or enabled Manager services and recover from systemd start-limit errors.
 - Use **Diagnostics → Run checks** to inspect dependencies and installation errors.
+- Use **Diagnostics → Export Support Bundle** to save a sanitized diagnostics report (components, services, connection health and recent user service logs with credentials, keys and pairing links removed).
+- Use **Manager Settings → Configuration Backup** to export, preview and restore display profiles, controller mappings, keyboard shortcuts, aliases, favorites, custom action metadata and feature states without touching paired devices, TLS certificates or DNS tokens.
 - Use **Restore Defaults** in the controller, keyboard or alias editor to restore that category after confirmation.
 - Use **Install & updates → Uninstall selected components** to remove individual modules.
 - Use **Install & updates → Cleanup & Restore** to reset managed components or uninstall the Manager.

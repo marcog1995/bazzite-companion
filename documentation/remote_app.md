@@ -95,7 +95,7 @@ Choose a paired PC at the top. Expand a heading to edit its settings, then selec
 - **Install Remote** appears when your browser offers installation. Use a trusted HTTPS address. On Android, choose **Install** in Chrome. A shortcut can open a browser tab. On iPhone and iPad, use Safari’s **Share → Add to Home Screen**.
 - **Check aliases** opens the command alias editor. Select **Save aliases** to write changes to the PC, or **Close** to exit. Search Actions can find commands by alias.
 - **Backup & reference** exports configuration and creates keyboard or controller reference sheets. **Individual profiles** imports or exports one configuration section.
-- **Host status** offers an on-demand component and service check. **Wake-on-LAN (Ethernet)** shows the information available for waking the PC from another device.
+- **Host status** offers an on-demand component, service and Local HTTPS certificate check. **Wake-on-LAN (Ethernet)** shows the saved MAC address and a copyable `wakeonlan` command for waking the PC from another device; when the PC is unreachable, **Dashboard** also offers a quick **Copy WoL MAC** button.
 
 ## Sync, permissions and offline use
 

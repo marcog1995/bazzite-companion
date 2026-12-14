@@ -1,4 +1,15 @@
-# Bazzite Companion Experimental 1.2.2
+# Bazzite Companion Experimental 1.2.3
+
+- [x] Fix host-state leakage in `tests/test_backend_packaging.py` (`setup_ydotool` now mocks `systemctl is-enabled ydotool.service`) and replace the last unescaped category-picker `innerHTML` update in `sources/ui.html` with DOM node updates.
+- [x] Isolate Remote pairing and authentication rate limits per peer (bounded to 64 peers with a wider global cap), apply `auth` rate limits to failed Remote Input WebSocket handshakes, and serve immutable cache headers only for exact `?b=`/`?v=` static assets while keeping `no-store` for HTML, workers, manifest, API and downloads.
+- [x] Move automatic Local HTTPS certificate renewal to wall-clock checks (15-minute poll, 45-second boot grace, 12-hour interval, 30-minute transient retry respecting `retry-after.json`/`interrupted.json`), persist safe renewal outcomes in `renewal-status.json` and surface them in Manager Local HTTPS status and Remote **Host status**. Share Netlink route events for Local HTTPS `manageDns` with a non-overlapping refresh lock.
+- [x] Add self-contained `sources/config_backup.py` (staged in backend and required from 1.2.3 while keeping 1.2.2 launchers valid) for Manager **Configuration Backup** export, preview and transactional rollback-safe restore across display profiles, controllers, keyboard, aliases, favorites, custom action metadata and feature states—strictly excluding pairings, TLS certificates/keys, DNS tokens, custom script bodies and ledgers.
+- [x] Add **Export Support Bundle** in Manager Diagnostics with strict redaction of Bearer/WebSocket tokens, PEM private keys, DNS tokens, `#pair=` links, Tailscale consent URLs and `$HOME` paths. Add read-only offline **Copy WoL MAC** on Remote Dashboard and **Copy wakeonlan command** under Remote Settings. Keep Decky Loader plugin unchanged (version metadata synced only).
+- [x] Add `.github/workflows/ci.yml` on `experimental` (excluded from release archives) running PWA build, JavaScriptCore, Python `unittest`, 4K Xvfb WebKitGTK suites and `build_release.py` verification inside `fedora:43`.
+- [x] Pass 279 Python tests, 25 JavaScriptCore tests and all three WebKitGTK headless suites (`webkit_smoke.py`, `webkit_update_smoke.py` migrating to 1.2.3, and `webkit_manager_smoke.py`) on 4096×2304 Xvfb. Verify 118 PYZ entries, 22 ZIP entries, 32 Remote assets (`1.2.3-bfdb934dcaa425bc`), matching standalone vs embedded PYZ bytes (`sha256: 2fb3c578bcc4...`) and zero `shell=True` / bare `except`.
+- [ ] Verify real DHCP IP change on Local HTTPS (`manageDns`), real suspend/resume across ACME renewal checks, real provider certificate issuance, and physical streaming/mobile acceptance on isolated hardware.
+
+## 1.2.2
 
 - [x] Align streaming controls and rename the Remote guides. Preserve installed identities and stage only the selected package using its validated extension.
 

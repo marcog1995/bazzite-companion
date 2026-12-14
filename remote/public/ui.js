@@ -266,6 +266,8 @@ export function dashboard(pc, state, h) {
   const method = {http:'Local HTTP',https:'Local HTTPS',tailscale:'Tailscale'}[state.mode];
   const session = {game:'Game Mode',wayland:'Desktop Mode',x11:'Desktop Mode'}[state.session];
   const meta = (label,value) => node('div',{},node('dt',{},label),node('dd',{},value));
+  const offlineWake = !online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac && a.enabled !== false)
+    || (!online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac));
   const hero = node('section', {class:'pc-summary'},
     node('div', {class:'pc-summary-head'},
       node('div',{class:'pc-identity'},node('span',{class:'pc-emblem'},icon('displays')),
@@ -285,6 +287,7 @@ export function dashboard(pc, state, h) {
     pc && row(online && state.incomingCount > 0 && button(state.incomingCount === 1 ? '1 file ready to download' :
       state.incomingCount+' files ready to download', h.openFiles, {symbol:'clipboard'}),
       state.conflict && button('Review sync conflict',h.review,{kind:'primary'}),
+      offlineWake && button('Copy WoL MAC',() => h.copy(offlineWake.mac),{symbol:'power'}),
       button('Sync now',h.sync,{disabled:syncing,symbol:'sync'})));
   const pages = navigationChoices(pc,state,h.streaming);
   const pinned = visibleFavorites(pc,state);
@@ -1462,8 +1465,10 @@ export function wakeInfo(pc,state,h) {
         adapter.source === 'unverified' && adapter.profileMagic != null &&
           notice(adapter.profileMagic ? 'The saved Ethernet profile requests Magic Packet wake.' :
             'The saved Ethernet profile does not request Magic Packet wake.'),
-        row(node('code',{},adapter.mac),button('Copy MAC',() => h.copy(adapter.mac))))),
-    notice('On your local network, send a Magic Packet from a phone app, router, shortcut or another device. Wake depends on BIOS or UEFI settings, the adapter, the PC power state and the network.'),
+        row(node('code',{},adapter.mac),
+          button('Copy MAC',() => h.copy(adapter.mac)),
+          button('Copy wakeonlan command',() => h.copy('wakeonlan ' + adapter.mac))))),
+    notice('On your local network, send a Magic Packet (UDP port 9) from a phone app, router, shortcut or another device. Wake depends on BIOS or UEFI settings, the adapter, the PC power state and the network.'),
     notice('Away from home, use an authorized router or another online device on the local network to send the packet. Tailscale on a powered-off PC cannot receive it.'));
 }
 
@@ -1531,6 +1536,13 @@ function showHostStatus(info) {
     ])) : null;
   };
   const wake = info.controllerWake?.devices || [];
+  const cert = info.httpsCertificate;
+  const certRows = cert ? [
+    ['Mode', cert.automatic ? 'Automatic renewal' : 'Provided certificate'],
+    ...(cert.expires ? [['Expires', cert.expires]] : []),
+    ...(cert.outcome === 'failed' ? [['Last renewal', cert.message || 'Failed']] :
+        cert.outcome === 'renewed' ? [['Last renewal', 'Renewed automatically']] : []),
+  ] : [];
   const dialog = node('dialog',{id:'host-status-report',class:'card','aria-label':'Host status'},
     row(node('h2',{},'Host status'),button('Close',() => dialog.close())),
     node('div',{class:'host-status-details'},
@@ -1541,6 +1553,7 @@ function showHostStatus(info) {
       ])),
       services('managed','Bazzite Companion services'),
       services('dependencies','System services'),
+      certRows.length ? section('Local HTTPS certificate',certRows) : null,
       wake.length ? section('Wake on Controller',wake.map(item => [item.name,item.state])) : null));
   showDialog(dialog);
 

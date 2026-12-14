@@ -713,6 +713,16 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <p class="mini-note">This applies to copies attached to new offers. Existing offers keep their expiry.</p>
   <p id="transferDiskUsage" class="mini-note"></p><button class="btn warning" id="clearStaged">Clear Temporary Files</button>
  </div>
+ <div class="panel"><h3>Configuration Backup</h3>
+  <p class="mini-note">Export or restore display profiles, controller mappings, keyboard shortcuts, aliases, favorites, custom action metadata and feature states. Paired devices, TLS certificates, DNS tokens and custom script files are excluded.</p>
+  <input type="file" id="configBackupFile" accept=".json,application/json" hidden>
+  <div class="controls">
+   <button class="btn" type="button" id="exportConfigBackup">Export Configuration Backup</button>
+   <button class="btn" type="button" id="chooseConfigBackup">Choose Backup File…</button>
+   <button class="btn warning" type="button" id="restoreConfigBackup" disabled>Restore Configuration</button>
+  </div>
+  <pre id="configBackupPreview" hidden></pre>
+ </div>
  </div>
  <template id="lanWakeFallback"></template>
 </section>
@@ -726,7 +736,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  </div>
 </section>
 <section class="view" id="diagnostics"><h2>Diagnostics</h2><p class="lead">Review dependencies, services and installed scripts.</p>
- <div class="panel"><h3>Diagnostics</h3><div class="controls"><button class="btn primary" id="runDiagnostic">Run checks</button><button class="btn" id="refreshDiagnosticState">Refresh services</button></div><pre id="diagnosticLog" hidden></pre></div>
+ <div class="panel"><h3>Diagnostics</h3><div class="controls"><button class="btn primary" id="runDiagnostic">Run checks</button><button class="btn" id="refreshDiagnosticState">Refresh services</button><button class="btn" id="exportSupportBundle" type="button">Export Support Bundle</button></div><pre id="diagnosticLog" hidden></pre></div>
  <div class="panel"><h3>Safety</h3><p>The KDE interface is local to this PC. Use Local HTTP on trusted networks. Install or update from trusted release ZIPs.</p></div>
 </section>
 </main></div><div class="toast" id="toast"></div>
@@ -761,7 +771,8 @@ function initCategoryPickers(){
   menu.querySelectorAll('[data-category-value]').forEach(choice=>choice.addEventListener('click',()=>{
    field.value=choice.dataset.categoryValue;
    menu.querySelectorAll('[data-category-value]').forEach(btn=>btn.setAttribute('aria-selected',String(btn===choice)));
-   trigger.innerHTML=choice.textContent+' <span aria-hidden="true">▾</span>';
+   const caret=document.createElement('span');caret.setAttribute('aria-hidden','true');caret.textContent='▾';
+   trigger.replaceChildren(document.createTextNode(choice.textContent+' '),caret);
    menu.hidden=true;trigger.setAttribute('aria-expanded','false');trigger.focus();
   }));
   picker.addEventListener('keydown',event=>{if(event.key==='Escape'){menu.hidden=true;trigger.setAttribute('aria-expanded','false');trigger.focus()} });
@@ -3169,6 +3180,55 @@ $('resetNow').onclick=()=>run(async()=>{
 });
 $('runDiagnostic').onclick=()=>run(async()=>{const r=await api('/api/diagnose',{});output('diagnosticLog',r.output)});
 $('refreshDiagnosticState').onclick=()=>run(async()=>{await loadState();notify('Service status refreshed.');});
+$('exportSupportBundle').onclick=()=>run(async()=>{
+ const bundle=await api('/api/diagnostics/bundle');
+ saveBlob(new Blob([bundle.content],{type:'text/plain;charset=utf-8'}),bundle.filename||'bazzite-companion-diagnostics.txt');
+ notify('Sanitized support bundle exported.');
+});
+let pendingConfigBackup=null;
+$('exportConfigBackup').onclick=()=>run(async()=>{
+ const doc=await api('/api/backup/export');
+ const stamp=new Date().toISOString().slice(0,10);
+ saveBlob(new Blob([JSON.stringify(doc,null,2)+'\n'],{type:'application/json;charset=utf-8'}),'bazzite-companion-backup-'+stamp+'.json');
+ notify('Configuration backup exported.');
+});
+$('chooseConfigBackup').onclick=()=>$('configBackupFile').click();
+$('configBackupFile').addEventListener('change',()=>run(async()=>{
+ const file=$('configBackupFile').files[0];
+ pendingConfigBackup=null;
+ $('restoreConfigBackup').disabled=true;
+ if(!file){$('configBackupPreview').hidden=true;return;}
+ if(file.size>1048576)throw Error('Choose a backup JSON file under 1 MiB.');
+ let doc;
+ try{doc=JSON.parse(await file.text());}catch{throw Error('Selected file is not valid JSON.');}
+ const preview=await api('/api/backup/preview',{document:doc});
+ pendingConfigBackup=doc;
+ const labels={displays:'Display profiles',controllers:'Controller mappings',keyboard:'Keyboard shortcuts',
+  aliases:'Action aliases',favorites:'Action favorites',customActions:'Custom actions',componentState:'Disabled features'};
+ const lines=[
+  'Backup file: '+file.name,
+  preview.appVersion?'Created by version: '+preview.appVersion:'',
+  preview.exportedAt?'Exported at: '+preview.exportedAt:'',
+  'Sections to restore:',
+  ...preview.sections.map(s=>'  - '+(labels[s]||s)+': '+preview.counts[s]),
+ ].filter(Boolean);
+ if(preview.warnings?.length){
+  lines.push('','Warnings:',...preview.warnings.map(w=>'  ! '+w));
+ }
+ output('configBackupPreview',lines.join('\n'));
+ $('restoreConfigBackup').disabled=false;
+}));
+$('restoreConfigBackup').onclick=()=>run(async()=>{
+ if(!pendingConfigBackup)return;
+ if(!confirm('Replace this PC’s saved configuration with the previewed backup? Paired devices, TLS certificates and DNS tokens are not changed.'))return;
+ const result=await api('/api/backup/restore',{document:pendingConfigBackup,confirmed:true});
+ pendingConfigBackup=null;
+ $('configBackupFile').value='';
+ $('restoreConfigBackup').disabled=true;
+ $('configBackupPreview').hidden=true;
+ notify(result.message);
+ await loadState();
+});
 const systemAppearance=matchMedia('(prefers-color-scheme: dark)');
 function applyManagerTheme(){
  const selected=$('managerTheme').value;

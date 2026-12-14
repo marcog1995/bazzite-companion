@@ -39,6 +39,7 @@
   "bcm_paths.py": "bcm_paths.py",
   "components.py": "components.py",
   "component_state.py": "component_state.py",
+  "config_backup.py": "config_backup.py",
   "button_glyphs.json": "button_glyphs.json",
   "decky/bazzitecompanionmanager/bridge.py": "Decky/BazziteCompanionManager/bridge.py",
   "decky/bazzitecompanionmanager/dist/index.js": "Decky/BazziteCompanionManager/dist/index.js",

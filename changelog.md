@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.2.3
+
+- Add full **Configuration Backup** export, preview and transactional restore in **Manager Settings**, excluding paired devices, TLS certificates, DNS tokens and custom script files.
+- Add **Export Support Bundle** in **Diagnostics** to save a sanitized diagnostic report for troubleshooting.
+- Use wall-clock checks and shorter retries for automatic Local HTTPS certificate renewal across suspend, show certificate renewal status in Manager and Remote **Host status**, and update managed LAN DNS records on network route events without overlapping refreshes.
+- Isolate Remote pairing and authentication rate limits per peer, include failed Remote Input WebSocket handshakes, and cache versioned static assets cleanly.
+- Add a quick **Copy WoL MAC** button on the Remote Dashboard when a PC is unreachable and a copyable `wakeonlan` command under Settings.
+
 ## 1.2.2
 
 - Align the streaming settings buttons and update Manager and Remote guide names.

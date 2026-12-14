@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [experimental, main]
+  pull_request:
+    branches: [experimental, main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:43
+    steps:
+      - name: Install runtime and headless browser test dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            git python3 python3-gobject ImageMagick openssl qrencode-libs \
+            xorg-x11-server-Xvfb gtk4 webkitgtk6.0 mesa-dri-drivers
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build Remote PWA bundle
+        run: python3 -B remote/build.py
+
+      - name: Run JavaScriptCore model checks
+        run: python3 -B remote/tests/jsc_model.py
+
+      - name: Run Python unit and integration tests
+        run: python3 -B -m unittest discover -s tests -v
+
+      - name: Run headless WebKitGTK smoke suites
+        run: |
+          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 4096x2304x24" python3 -B remote/tests/webkit_smoke.py
+          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 4096x2304x24" python3 -B remote/tests/webkit_update_smoke.py
+          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 4096x2304x24" python3 -B tests/webkit_manager_smoke.py
+
+      - name: Verify release PYZ and ZIP build integrity
+        run: |
+          mkdir -p /tmp/bcm-ci-zip
+          python3 -B build_release.py --experimental --zip-dir /tmp/bcm-ci-zip
+          git status --short

@@ -136,7 +136,7 @@ def setup_shared_backend():
     dest=APP/'backend'
     if dest.is_symlink():raise ValueError('Backend destination is a symlink')
     dest.mkdir(parents=True,exist_ok=True)
-    for filename in ('manager.py','manager_preferences.py','bcm_paths.py','components.py','component_state.py','display_discovery.py',
+    for filename in ('manager.py','manager_preferences.py','bcm_paths.py','components.py','component_state.py','config_backup.py','display_discovery.py',
                      'release_manager.py','release.json','update_install.py','install_selected.py',
                      'file_transfer.py','remote_access.py','remote_acme.py','remote_sync.py','remote_server.py','remote_input.py','remote_streaming.py','remote_layout.py','remote_tailscale.py','remote_dns.py',
                      'service_maintenance.py','host_dependencies.py','button_glyphs.json','wake_on_controller.py','wake_on_lan.py'):

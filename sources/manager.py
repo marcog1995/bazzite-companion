@@ -338,9 +338,13 @@ def connection_statuses(entries=None, tailscale=None):
             if endpoint and tailscale['serving']:
                 certificate = 'Managed by Tailscale Serve'
         if kind == 'https' and endpoint:
+            import remote_acme
             renewal = 'Automatic renewal' if config.get('acmeProvider') else 'Provided certificate'
-            expiry = access.certificate_expiry(config)
+            cert_info = remote_acme.renewal_status(config) or {}
+            expiry = cert_info.get('expires') or access.certificate_expiry(config)
             certificate = renewal + (f' · Expires {expiry}' if expiry else '')
+            if cert_info.get('outcome') == 'failed' and cert_info.get('message'):
+                certificate += ' · Last renewal failed: ' + cert_info['message']
         if enabled:
             if backend == 'activating':
                 state = 'Starting'
@@ -2015,7 +2019,7 @@ def get_hotkeys():
     return obj
 
 
-def validate_hotkeys(h):
+def validate_hotkeys(h, *, aliases=None, custom_actions=None, screen_profiles=None):
     if not isinstance(h,dict) or not isinstance(h.get('bindings'),list):
         raise ValueError('Invalid keyboard configuration')
     binds=h['bindings']
@@ -2024,10 +2028,11 @@ def validate_hotkeys(h):
     allowed={'session-plasma','session-game','steam:refresh-ui','steam:restart-steam',
              'steam:restart-gamescope','steam:force-quit-game','steam:screen-lock'}
     allowed.update(OPTIONAL_ACTIONS)
-    allowed.update(load_custom_actions()['actions'])
-    aliases=aliased_target_ids()
+    allowed.update(load_custom_actions()['actions'] if custom_actions is None else custom_actions)
+    aliases=aliased_target_ids() if aliases is None else aliases
     if any(isinstance(b,dict) and str(b.get('action','')).startswith('screen:') for b in binds):
-        allowed.update('screen:'+p for p in get_screens()['doc']['profiles'])
+        profiles = get_screens()['doc']['profiles'] if screen_profiles is None else screen_profiles
+        allowed.update('screen:'+p for p in profiles)
     for binding in binds:
         if not isinstance(binding,dict):raise ValueError('Invalid keyboard binding')
         if str(binding.get('action','')).startswith('target:'):
@@ -2729,6 +2734,98 @@ def diagnose():
         result=script_check(cmd,12)
         text.append('=== '+name+' ===\n'+result['output']+'\n')
     return {'output':'\n'.join(text)}
+
+
+_DIAGNOSTIC_REDACTIONS = (
+    (re.compile(r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----'), '[REDACTED PRIVATE KEY]'),
+    (re.compile(r'(?i)\b(Bearer|Token)\s+[A-Za-z0-9._~+/=-]{8,}'), r'\1 [REDACTED]'),
+    (re.compile(r'(?i)(bcm-auth\.)[0-9a-f]{32}\.[A-Za-z0-9_-]{16,}'), r'\1[REDACTED]'),
+    (re.compile(r'(?i)(#pair=|\b(?:token|code|password|secret|api[_-]?key)\s*[=:]\s*)[^\s&"\']+'), r'\1[REDACTED]'),
+    (re.compile(r'https://login\.tailscale\.com/\S+'), 'https://login.tailscale.com/[REDACTED]'),
+    (re.compile(r'(?i)\b(DUCKDNS_TOKEN|CF_DNS_API_TOKEN|DESEC_TOKEN|DO_AUTH_TOKEN|X-Bazzite-Token)\s*[:=]\s*\S+'), r'\1=[REDACTED]'),
+)
+
+
+def sanitize_diagnostic_text(text, *, home=None):
+    """Strip credentials, tokens, keys, pairing links and home paths from diagnostic text."""
+    cleaned = str(text or '')
+    for pattern, replacement in _DIAGNOSTIC_REDACTIONS:
+        cleaned = pattern.sub(replacement, cleaned)
+    user_home = str(HOME if home is None else home)
+    if user_home and user_home != '/':
+        cleaned = cleaned.replace(user_home, '$HOME')
+    return cleaned
+
+
+def support_bundle():
+    """Build a read-only, sanitized diagnostic report safe to share in issue reports."""
+    import component_state
+    import platform
+    import remote_access as access
+    import remote_acme
+    import remote_layout
+    import remote_streaming
+
+    try:
+        os_info = platform.freedesktop_os_release()
+        os_summary = f"{os_info.get('PRETTY_NAME', os_info.get('ID', 'Linux'))} ({platform.machine()}, kernel {platform.release()})"
+    except OSError:
+        os_summary = f"Linux ({platform.machine()}, kernel {platform.release()})"
+
+    installed = installed_components()
+    disabled = component_state.read(HOME)['disabled']
+    connections_summary = {}
+    for kind, cfg in access.connections().items():
+        if not isinstance(cfg, dict):
+            continue
+        row = {
+            'enabled': bool(cfg.get('enabled')),
+            'configured': bool(cfg.get('endpoint')),
+            'manageDns': bool(cfg.get('manageDns')) if kind == 'https' else None,
+            'acmeProvider': cfg.get('acmeProvider') if kind == 'https' else None,
+        }
+        if kind == 'https' and cfg.get('endpoint'):
+            row['certificate'] = remote_acme.renewal_status(cfg)
+        connections_summary[kind] = {k: v for k, v in row.items() if v is not None}
+
+    saved_layout = remote_layout.Layout(SCREENS, remote_streaming.session_kind).saved()
+    layout_pending = (
+        {'pending': True, 'version': saved_layout.get('version'),
+         'outputs': sorted((saved_layout.get('original') or {}).keys())}
+        if isinstance(saved_layout, dict) else {'pending': False}
+    )
+    journal_cmd = ['journalctl', '--user', '-n', '80', '--no-pager', '-o', 'short-iso',
+                   '-u', bcm_paths.REMOTE_UNIT, '-u', 'bcm-controller-steam.service',
+                   '-u', 'bcm-controller-gamepads.service', '-u', bcm_paths.REMOTE_STREAMING_UNIT]
+    journal = script_check(journal_cmd, 5)
+    journal_text = journal['output'] if journal['code'] == 0 else 'User service logs unavailable.'
+
+    from datetime import datetime, timezone
+    stamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    sections = [
+        f'Bazzite Companion Support Bundle ({APP_VERSION_LABEL})',
+        f'Generated: {stamp}',
+        f'Host: {os_summary}',
+        f'Desktop session: {os.environ.get("XDG_SESSION_TYPE", "unknown")} / {os.environ.get("XDG_CURRENT_DESKTOP", "unknown")}',
+        '',
+        '=== Installed components ===',
+        json.dumps({'installed': installed, 'disabled': disabled}, indent=2, sort_keys=True),
+        '',
+        '=== Remote connections (sanitized) ===',
+        json.dumps(connections_summary, indent=2, sort_keys=True),
+        '',
+        '=== Display recovery state ===',
+        json.dumps(layout_pending, indent=2, sort_keys=True),
+        '',
+        diagnose()['output'].strip(),
+        '',
+        '=== Recent user service logs (sanitized, max 80 lines) ===',
+        journal_text.strip(),
+        '',
+    ]
+    body = sanitize_diagnostic_text('\n'.join(sections))
+    filename = 'bazzite-companion-diagnostics-' + datetime.now(timezone.utc).strftime('%Y%m%d') + '.txt'
+    return {'filename': filename, 'content': body}
 
 
 
@@ -3491,6 +3588,11 @@ class Handler(BaseHTTPRequestHandler):
                 from urllib.parse import parse_qs
                 kind=parse_qs(path.query).get('section',[''])[0]
                 data=export_portable_profile(kind)
+            elif path.path=='/api/backup/export':
+                import config_backup
+                data=config_backup.export_backup(sys.modules[__name__])
+            elif path.path=='/api/diagnostics/bundle':
+                data=support_bundle()
             elif path.path=='/api/screens':data=get_screens()
             elif path.path=='/api/screens/detect':data=detect_displays()
             elif path.path=='/api/screens/audio':data=screen_audio_outputs()
@@ -3566,9 +3668,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             path=urlparse(self.path).path
             size=int(self.headers.get('Content-Length',0))
-            limit=600000 if path in ('/api/actions/import','/api/profile/import') else 120000
+            limit=(1100000 if path in ('/api/backup/preview','/api/backup/restore') else
+                   600000 if path in ('/api/actions/import','/api/profile/import') else 120000)
             if not 2<=size<=limit:return self._json(413,{'error':'Request too large'})
-            data=json.loads(self.rfile.read(size).decode('utf-8'))
+            def _reject_nonfinite(value):
+                raise ValueError('Invalid non-finite number in JSON')
+            data=json.loads(self.rfile.read(size).decode('utf-8'),parse_constant=_reject_nonfinite)
             if not isinstance(data,dict):raise ValueError('Invalid request data')
             path=urlparse(self.path).path
             if path=='/api/file-transfer':out=manage_file_transfer(self.server,data)
@@ -3736,6 +3841,12 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/update/self':out=start_self_update(self.server,data.get('confirmed'))
             elif path=='/api/update/start':out=start_release_update(self.server,data.get('token'),data.get('confirmed'))
             elif path=='/api/diagnose':out=diagnose()
+            elif path=='/api/backup/preview':
+                import config_backup
+                out=config_backup.preview_backup(sys.modules[__name__],data.get('document'))
+            elif path=='/api/backup/restore':
+                import config_backup
+                out=config_backup.restore_backup(sys.modules[__name__],data.get('document'),confirmed=data.get('confirmed') is True)
             elif path=='/api/action-favorites':out=toggle_action_favorite(data['action'],data['enabled'])
             elif path=='/api/actions-test/preview':out=preview_test_action(data['action'],data.get('text',''))
             elif path=='/api/actions-test/run':out=run_test_action(data['action'],data.get('text',''),data.get('confirmed'),data.get('confirmation'))
