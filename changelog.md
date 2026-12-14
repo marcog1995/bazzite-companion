@@ -7,6 +7,7 @@
 - Use wall-clock checks and shorter retries for automatic Local HTTPS certificate renewal across suspend, show certificate renewal status in Manager and Remote **Host status**, and update managed LAN DNS records on network route events without overlapping refreshes.
 - Isolate Remote pairing and authentication rate limits per peer, include failed Remote Input WebSocket handshakes, and cache versioned static assets cleanly.
 - Add a quick **Copy WoL MAC** button on the Remote Dashboard when a PC is unreachable and a copyable `wakeonlan` command under Settings.
+- Show read-only connected controller battery status in the Manager Dashboard and Remote Dashboard / **Host status**.
 
 ## 1.2.2
 

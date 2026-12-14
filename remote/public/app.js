@@ -362,6 +362,18 @@ function learnHost(pc, data, recoveryGeneration) {
   }
   if (typeof data.remoteInputReady === 'boolean') runtime.remoteInputReady = data.remoteInputReady;
   if (typeof data.incomingCount === 'number') runtime.incomingCount = data.incomingCount;
+  if (Array.isArray(data.controllerBatteries)) {
+    runtime.controllerBatteries = data.controllerBatteries
+      .filter(row => row && typeof row === 'object' &&
+        (typeof row.name === 'string' || typeof row.model === 'string'))
+      .slice(0,16)
+      .map(row => ({
+        name:typeof row.name === 'string' ? row.name : '',
+        model:typeof row.model === 'string' ? row.model : '',
+        capacity:Number.isInteger(row.capacity) && row.capacity >= 0 && row.capacity <= 100 ? row.capacity : null,
+        status:['Charging','Discharging','Full','Unknown'].includes(row.status) ? row.status : 'Unknown',
+      }));
+  }
   if (data.session !== undefined && data.session !== runtime.session) {
     if (runtime.session && !activeStream && pc.id === selected) streamingStatus = '';
     runtime.session = data.session;

@@ -421,6 +421,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div class="panel" data-module-panel="bcm-remote" hidden><h3>Remote</h3><span id="overviewRemoteStatus">Checking…</span><div id="overviewRemoteConnections" class="controls" role="status"></div></div>
 <div class="panel" data-module-panel="bcm-remote" hidden><div class="topline"><h3>Paired devices</h3><button class="btn tiny" data-goto="bcm-remote">Manage connections</button></div><div class="compact-list" id="dashboardDevices" aria-live="polite"></div></div>
 <div class="panel" data-module-panel="fileTransfer" hidden><div class="topline"><h3>Transfer Activity</h3><button class="btn tiny" data-clear-activity>Clear Activity</button></div><div id="dashboardTransfers"></div></div>
+<div class="panel" id="controllerBatteryPanel" hidden><h3>Controller batteries</h3><div id="controllerBatteries" class="controls" role="status" aria-live="polite"></div></div>
 <div class="topline service-heading"><h3>Services</h3><button class="btn tiny" id="refreshState">Refresh status</button></div>
 <div class="grid2 service-panels">
   <section class="panel" aria-labelledby="managedServicesTitle">
@@ -953,6 +954,21 @@ function updatePreferredControllerUI(s){
   controllerPreferenceInitialized=true;
  }
 }
+function renderControllerBatteries(rows){
+ const panel=$('controllerBatteryPanel'),list=$('controllerBatteries');
+ if(!panel||!list)return;
+ const items=Array.isArray(rows)?rows.filter(row=>row&&(typeof row.name==='string'||typeof row.model==='string')):[];
+ panel.hidden=!items.length;
+ if(!items.length){list.replaceChildren();return;}
+ list.replaceChildren(...items.map(row=>{
+  const chip=document.createElement('span');
+  chip.className='chip'+(row.status==='Charging'||row.status==='Full'?' success':'');
+  const name=row.model||row.name||'Controller';
+  const level=Number.isInteger(row.capacity)?row.capacity+'%':'Level unavailable';
+  chip.textContent=name+' · '+level+(row.status&&row.status!=='Unknown'?' · '+row.status:'');
+  return chip;
+ }));
+}
 let lastManagerState;
 async function loadState(){
  const s=await api('/api/state');
@@ -962,6 +978,7 @@ async function loadState(){
  updateNavigation(s);
  renderComponentManagement(s);
  if(currentTab!=='controllers'||editorIdle('controllers'))updatePreferredControllerUI(s);
+ renderControllerBatteries(s.controllerBatteries);
  const appInstalled=Boolean(s.application?.installed);
  $('overviewAppStatus').textContent=appInstalled?'Installed':'Not installed';
  $('overviewAppStatus').classList.toggle('success',appInstalled);

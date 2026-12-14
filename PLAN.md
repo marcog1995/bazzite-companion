@@ -1,5 +1,7 @@
 # Bazzite Companion Experimental 1.2.3
 
+- [x] Add read-only connected controller battery reporting from bounded `/sys/class/power_supply` reads in Manager `/api/state` and Remote `status`/`host-info`, with sanitized names, no identifiers or paths, Manager Dashboard chips and Remote Dashboard/Host status rows. Add fake-sysfs and Remote scope tests; pass 284 Python tests, 25 JavaScriptCore tests and rebuild the Remote bundle.
+- [ ] Verify controller battery reporting on physical Bazzite hardware with Sony, Xbox and generic device batteries.
 - [x] Fix host-state leakage in `tests/test_backend_packaging.py` (`setup_ydotool` now mocks `systemctl is-enabled ydotool.service`) and replace the last unescaped category-picker `innerHTML` update in `sources/ui.html` with DOM node updates.
 - [x] Isolate Remote pairing and authentication rate limits per peer (bounded to 64 peers with a wider global cap), apply `auth` rate limits to failed Remote Input WebSocket handshakes, and serve immutable cache headers only for exact `?b=`/`?v=` static assets while keeping `no-store` for HTML, workers, manifest, API and downloads.
 - [x] Move automatic Local HTTPS certificate renewal to wall-clock checks (15-minute poll, 45-second boot grace, 12-hour interval, 30-minute transient retry respecting `retry-after.json`/`interrupted.json`), persist safe renewal outcomes in `renewal-status.json` and surface them in Manager Local HTTPS status and Remote **Host status**. Share Netlink route events for Local HTTPS `manageDns` with a non-overlapping refresh lock.

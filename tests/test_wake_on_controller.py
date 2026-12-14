@@ -1631,5 +1631,84 @@ class WakeTests(unittest.TestCase):
             remove_file.assert_not_called()
 
 
+class ControllerBatteryTests(unittest.TestCase):
+    def setUp(self):
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.sysfs = self.base/'sys'
+        self.power = self.sysfs/'class'/'power_supply'
+        self.power.mkdir(parents=True)
+
+    @staticmethod
+    def write(path, values):
+        path.mkdir(parents=True, exist_ok=True)
+        for key, value in values.items():
+            (path/key).write_text(str(value) + '\n', encoding='utf-8')
+        return path
+
+    def supply(self, entry, **values):
+        return self.write(self.power/entry, values)
+
+    def records(self):
+        return wake.controller_batteries(self.sysfs)
+
+    def test_reports_sony_xbox_and_generic_devices_without_main_power(self):
+        sony = self.write(self.sysfs/'devices'/'usb1'/'power_supply'/'sony_controller_battery_0', {
+            'scope':'Device', 'type':'Battery', 'name':'DualSense Wireless Controller',
+            'model_name':'Sony DualSense', 'capacity':73, 'status':'Charging',
+        })
+        (self.power/'sony_controller_battery_0').symlink_to(sony)
+        self.supply('xbox_battery', scope='Device', type='Battery', name='Xbox Wireless Controller',
+                    capacity=55, status='Discharging')
+        self.supply('generic_pad', scope='Device', type='Battery', name='Generic Gamepad',
+                    model_name='Generic Pad', capacity=100, status='Full')
+        driver = self.sysfs/'bus'/'hid'/'drivers'/'hidpp'
+        driver.mkdir(parents=True)
+        self.supply('hidpp_battery_0', scope='System', type='Battery', name='Wireless Peripheral',
+                    capacity=40, status='Discharging')
+        (self.power/'hidpp_battery_0'/'driver').symlink_to(driver)
+        self.supply('BAT0', scope='System', type='Battery', name='BAT0', capacity=91, status='Discharging')
+        self.supply('AC', scope='System', type='Mains', name='AC Adapter', online=1)
+        self.assertEqual(self.records(), [
+            {'name':'DualSense Wireless Controller', 'capacity':73, 'status':'Charging', 'model':'Sony DualSense'},
+            {'name':'Generic Gamepad', 'capacity':100, 'status':'Full', 'model':'Generic Pad'},
+            {'name':'Wireless Peripheral', 'capacity':40, 'status':'Discharging', 'model':''},
+            {'name':'Xbox Wireless Controller', 'capacity':55, 'status':'Discharging', 'model':''},
+        ])
+
+    def test_missing_malformed_unsafe_entries_are_ignored_or_defaulted(self):
+        self.supply('broken', scope='Device', type='Battery', name='Controller 1',
+                    capacity='not-a-number', status='Unexpected')
+        self.supply('missing', scope='Device', type='Battery')
+        self.supply('out_of_range', scope='Device', type='Battery', name='Controller 2',
+                    capacity=150, status='Full')
+        outside = self.write(self.base/'outside', {
+            'scope':'Device', 'type':'Battery', 'name':'Escape Controller', 'capacity':88, 'status':'Charging',
+        })
+        (self.power/'escape').symlink_to(outside)
+        secret = self.base/'secret'
+        secret.write_text('77\n', encoding='utf-8')
+        linked = self.supply('linked', scope='Device', type='Battery', name='Controller 3',
+                             status='Charging')
+        (linked/'capacity').symlink_to(secret)
+        self.supply('private_name', scope='Device', type='Battery',
+                    name='DualSense 02:1A:7D:DA:71:13', capacity=42, status='Charging')
+        rows = {row['name']:row for row in self.records()}
+        self.assertEqual(set(rows), {'Controller 1', 'Controller 2', 'Controller 3', 'Controller battery', 'DualSense'})
+        self.assertEqual(rows['Controller 1'], {'name':'Controller 1', 'capacity':None,
+                                                'status':'Unknown', 'model':''})
+        self.assertEqual(rows['Controller 2']['capacity'], None)
+        self.assertEqual(rows['Controller 3']['capacity'], None)
+        self.assertEqual(rows['Controller battery'], {'name':'Controller battery', 'capacity':None,
+                                                      'status':'Unknown', 'model':''})
+        self.assertEqual(rows['DualSense'], {'name':'DualSense', 'capacity':42,
+                                             'status':'Charging', 'model':''})
+        self.assertNotIn('02:1A', repr(self.records()))
+        self.assertNotIn(str(self.sysfs), repr(self.records()))
+        self.assertEqual([row['name'] for row in self.records()], sorted(rows, key=str.casefold))
+
+    def test_missing_root_returns_empty_list(self):
+        self.assertEqual(wake.controller_batteries(self.base/'missing'), [])
+
+
 if __name__ == '__main__':
     unittest.main()

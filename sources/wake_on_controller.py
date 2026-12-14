@@ -42,6 +42,107 @@ DEVICE_CLASSES = (CONTROLLER, GENERIC, UNCLASSIFIED)
 INPUT_EVENT = struct.Struct("@llHHi")
 OBSERVED = {}
 OBSERVED_LOCK = threading.Lock()
+SYSFS = Path('/sys')
+POWER_SUPPLY = SYSFS / 'class' / 'power_supply'
+BATTERY_KEYWORDS = re.compile(
+    r'dualsense|dualshock|playstation|sony|xbox|xpad|nintendo|joy-?con|switch|steam|hidpp|gamepad|controller',
+    re.I)
+MAC_TEXT = re.compile(r'(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}', re.I)
+BATTERY_STATUS = {'charging':'Charging', 'discharging':'Discharging', 'full':'Full'}
+
+
+def _battery_read(path, limit=128):
+    """Read one bounded regular sysfs file without following symlinks."""
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            return ''
+        flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
+        fd = os.open(path, flags)
+        try:
+            data = os.read(fd, max(1, limit))
+        finally:
+            os.close(fd)
+        return data.decode('utf-8', 'replace').strip()
+    except (OSError, ValueError):
+        return ''
+
+
+def _battery_text(value, limit=96):
+    text = MAC_TEXT.sub(' ', value or '')
+    text = re.sub(r'(?:/[A-Za-z0-9_.+-]+){2,}', ' ', text)
+    text = ''.join(ch if ch.isprintable() and ch not in '\r\n\t' else ' ' for ch in text)
+    return re.sub(r'\s+', ' ', text).strip()[:limit].strip()
+
+
+def _battery_capacity(value):
+    return int(value) if re.fullmatch(r'[0-9]{1,3}', value or '') and int(value) <= 100 else None
+
+
+def _battery_status(value):
+    return BATTERY_STATUS.get((value or '').strip().casefold(), 'Unknown')
+
+
+def controller_batteries(root=None):
+    """Return sanitized read-only controller battery records from Linux sysfs."""
+    base = Path(POWER_SUPPLY if root is None else root)
+    nested = base / 'class' / 'power_supply'
+    if nested.is_dir():
+        base, guard = nested, base
+    elif base.name == 'power_supply' and base.parent.name == 'class':
+        guard = base.parent.parent
+    else:
+        guard = base
+    try:
+        guard = guard.resolve(strict=True)
+        entries = sorted(base.iterdir(), key=lambda path: path.name.casefold())[:64]
+    except (OSError, ValueError):
+        return []
+    result = []
+    for entry in entries:
+        try:
+            folder = entry.resolve(strict=True)
+            if not folder.is_dir() or os.path.commonpath((str(guard), str(folder))) != str(guard):
+                continue
+        except (OSError, ValueError):
+            continue
+        name = _battery_text(_battery_read(folder / 'name'))
+        model = _battery_text(_battery_read(folder / 'model_name'))
+        if not name:
+            try:
+                parent = (folder / 'device').resolve(strict=True)
+                if parent.is_dir() and os.path.commonpath((str(guard), str(parent))) == str(guard):
+                    name = _battery_text(_battery_read(parent / 'name'))
+            except (OSError, ValueError):
+                pass
+        scope = _battery_read(folder / 'scope').casefold()
+        kind = _battery_read(folder / 'type').casefold()
+        if entry.name.casefold().startswith('bat') or name.casefold().startswith('bat'):
+            continue
+        if kind and kind != 'battery':
+            continue
+        driver = ''
+        try:
+            if (folder / 'driver').is_symlink():
+                driver = Path(os.readlink(folder / 'driver')).name
+        except OSError:
+            pass
+        uevent = _battery_text(_battery_read(folder / 'uevent', 512), 512)
+        detection = ' '.join((name, model, driver, entry.name, uevent))
+        matches = bool(BATTERY_KEYWORDS.search(detection))
+        if scope == 'system' and not matches:
+            continue
+        if scope != 'device' and not matches:
+            continue
+        if not name:
+            name = model or 'Controller battery'
+        result.append({
+            'name': name,
+            'capacity': _battery_capacity(_battery_read(folder / 'capacity')),
+            'status': _battery_status(_battery_read(folder / 'status')),
+            'model': model,
+        })
+    return sorted(result, key=lambda item: (item['name'].casefold(), item['model'].casefold()))
 
 
 @dataclass(frozen=True)

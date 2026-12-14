@@ -259,12 +259,28 @@ export function streamingPage(h) {
         controls)));
 }
 
+function batteryRows(value) {
+  return Array.isArray(value) ? value.filter(row => row && typeof row === 'object' &&
+    (typeof row.name === 'string' || typeof row.model === 'string')) : [];
+}
+function batteryName(row) {
+  return (typeof row.model === 'string' && row.model) || (typeof row.name === 'string' && row.name) || 'Controller';
+}
+function batteryLevel(row) {
+  const level = Number.isInteger(row.capacity) ? row.capacity + '%' : 'Battery level unavailable';
+  return typeof row.status === 'string' && row.status && row.status !== 'Unknown' ? level + ' · ' + row.status : level;
+}
+function batteryText(row) {
+  return batteryName(row) + ' · ' + batteryLevel(row);
+}
+
 export function dashboard(pc, state, h) {
   const syncing = state.syncing || ['Connecting','Synchronizing'].includes(state.connection);
   const pending = pc?.base && !equal(pc.base, pc.draft);
   const online = state.connection === 'Online';
   const method = {http:'Local HTTP',https:'Local HTTPS',tailscale:'Tailscale'}[state.mode];
   const session = {game:'Game Mode',wayland:'Desktop Mode',x11:'Desktop Mode'}[state.session];
+  const batteries = online ? batteryRows(state.controllerBatteries) : [];
   const meta = (label,value) => node('div',{},node('dt',{},label),node('dd',{},value));
   const offlineWake = !online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac && a.enabled !== false)
     || (!online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac));
@@ -279,6 +295,8 @@ export function dashboard(pc, state, h) {
     pc && node('dl',{class:'pc-summary-details'},
       meta('Connection', method || (new URL(pc.endpoint).protocol === 'http:' ? 'Local HTTP' : 'HTTPS')),
       online && session && meta('Session',session),
+      batteries.length > 0 && meta(batteries.length === 1 ? 'Controller battery' : 'Controller batteries',
+        batteries.map(batteryText).join('; ')),
       pc.scopes.includes('configuration') && meta('Last sync',stamp(Math.max(pc.lastSync || 0,state.checkedAt || 0))),
       pc.scopes.includes('configuration') && meta('Configuration',state.conflict ? 'Sync conflict' :
         syncing ? 'Synchronizing' : state.syncError && online ? 'Synchronization failed' :
@@ -1536,6 +1554,7 @@ function showHostStatus(info) {
     ])) : null;
   };
   const wake = info.controllerWake?.devices || [];
+  const batteries = batteryRows(info.controllerBatteries);
   const cert = info.httpsCertificate;
   const certRows = cert ? [
     ['Mode', cert.automatic ? 'Automatic renewal' : 'Provided certificate'],
@@ -1553,6 +1572,7 @@ function showHostStatus(info) {
       ])),
       services('managed','Bazzite Companion services'),
       services('dependencies','System services'),
+      batteries.length ? section('Controller batteries',batteries.map(item => [batteryName(item),batteryLevel(item)])) : null,
       certRows.length ? section('Local HTTPS certificate',certRows) : null,
       wake.length ? section('Wake on Controller',wake.map(item => [item.name,item.state])) : null));
   showDialog(dialog);

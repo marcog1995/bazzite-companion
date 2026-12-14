@@ -560,6 +560,32 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual(info['services'],services)
                 self.assertEqual(headers['Cache-Control'],'no-store')
 
+    def test_controller_batteries_in_status_and_host_info_require_scope(self):
+        port = self.start_https()
+        batteries = [{'name':'DualSense Wireless Controller', 'capacity':73,
+                      'status':'Charging', 'model':'Sony DualSense'}]
+        authorized, _ = self.pair(port, configuration=True)
+        control, _ = self.pair(port, control=True, configuration=False)
+        other, _ = self.pair(port, configuration=False)
+        with patch.object(self.backend.wake_on_controller, 'controller_batteries', return_value=batteries):
+            code, status, _ = self.send(port, 'status', auth=authorized)
+            self.assertEqual((code, status.get('controllerBatteries')), (200, batteries))
+            code, status, _ = self.send(port, 'status', auth=control)
+            self.assertEqual((code, status.get('controllerBatteries')), (200, batteries))
+            code, status, _ = self.send(port, 'status', auth=other)
+            self.assertEqual(code, 200)
+            self.assertNotIn('controllerBatteries', status)
+            code, info, _ = self.send(port, 'host-info', auth=authorized)
+            self.assertEqual((code, info.get('controllerBatteries')), (200, batteries))
+            self.assertEqual(self.send(port, 'host-info', auth=control)[0], 403)
+            self.assertEqual(self.send(port, 'host-info', auth=other)[0], 403)
+
+    def test_manager_state_reports_controller_batteries(self):
+        batteries = [{'name':'Xbox Wireless Controller', 'capacity':55,
+                      'status':'Discharging', 'model':''}]
+        with patch.object(self.manager.wake_on_controller, 'controller_batteries', return_value=batteries):
+            self.assertEqual(self.manager.response_state()['controllerBatteries'], batteries)
+
     def test_https_origin_auth_replay_revocation_and_cache_headers(self):
         port = self.start_https()
         auth, code = self.pair(port)

@@ -850,6 +850,7 @@ def response_state():
             'customActions':custom,
             'preferredController':preferred_controller(),
             'controllerOrder':controller_order(),
+            'controllerBatteries':wake_on_controller.controller_batteries(),
             'services':visible_services(),
             'interfaces':interface_states(),
             'dependencies':available,

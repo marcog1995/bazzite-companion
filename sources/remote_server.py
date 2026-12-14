@@ -32,6 +32,7 @@ import remote_streaming as capture
 import remote_layout
 import remote_input
 import remote_sync as sync
+import wake_on_controller
 
 PREFIX = '/bcm/v1/'
 DOWNLOAD = PREFIX + 'file-download/'
@@ -990,10 +991,13 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 raise PermissionError
             return {'protocol':1, 'cursor':cursor}
         if route == 'status':
-            return {'protocol': 1, 'manager': bcm.APP_VERSION, 'scopes': scopes,
-                    **self.host_state(scopes, device),
-                    'features': ['clipboard-send','clipboard-paste','clipboard-insert','display-audio','remote-input'],
-                    'cursor':cursor, **sync.version_info(device)}
+            result = {'protocol': 1, 'manager': bcm.APP_VERSION, 'scopes': scopes,
+                      **self.host_state(scopes, device),
+                      'features': ['clipboard-send','clipboard-paste','clipboard-insert','display-audio','remote-input'],
+                      'cursor':cursor, **sync.version_info(device)}
+            if {'control', 'configuration'}.intersection(scopes):
+                result['controllerBatteries'] = wake_on_controller.controller_batteries()
+            return result
         if route == 'snapshot':
             result = sync.snapshot(device)
             result['catalog']['groups'] = list(scoped_groups(scopes,result['catalog']['groups']))
@@ -1026,6 +1030,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return {'components':components, 'controllers':controllers,
                     'componentEnabled':component_enablement(components), 'services':bcm.visible_services(),
                     'controllerWake':bcm.wake_inventory() if controllers else {},
+                    'controllerBatteries':wake_on_controller.controller_batteries(),
                     'httpsCertificate':certificate}
         if route == 'audio-outputs':
             return bcm.screen_audio_outputs()
