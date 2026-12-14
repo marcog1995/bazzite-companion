@@ -1,8 +1,8 @@
 # Display profiles and audio
 
-In **Display profiles**, select **New profile** or **Capture current layout**. Profile names can include capital letters and internal spaces. Review the displays and audio output, then select **Save profiles**. Use **Preview commands** to check the layout and **Apply this layout** to activate it.
+In **Displays**, select **New Profile** or **Capture current layout**. Profile names can include capital letters and internal spaces. The layout preview is the main view: drag displays to arrange them, or select a display in the preview or monitor list to edit it. Disabled displays and detected displays not yet in the profile remain available in the selector and are marked there. Only the selected monitor's form is shown, with Enabled, Primary, HDR, rotation, resolution and refresh rate, scale and position. Select **Save profiles** to keep changes or **Apply this layout** to activate it; the preview alone never changes physical displays. **Preview commands** shows the generated commands.
 
-Each profile can switch the audio output together with the display layout. In Remote, open **Audio output** within the profile to scan for and select a device. Use **Audio → Scan audio outputs** to switch live playback independently of a profile.
+Each profile can switch the audio output together with the display layout. Expand **Profile Audio Output** to scan for and select a device, capture the current output, test a switch or move active streams. In Remote, open **Audio actions → Scan audio outputs** to switch live playback independently of a profile.
 
 | Audio mode | Behavior |
 | --- | --- |
@@ -13,6 +13,6 @@ Each profile can switch the audio output together with the display layout. In Re
 
 Use **Capture current audio** to save the active device or **Test audio switch** to try the selected output. Enable **Move active audio streams** to move playback to the selected device.
 
-When **Controller Audio Output** is enabled for a USB DualSense, DualSense Edge, DualShock 4 or official Sony USB Wireless Adaptor, the controller appears naturally as a standard PC audio output in the Manager audio selector, Remote **Audio actions**, display profiles and **Cycle audio output**. Disabled controller cards stay out of these lists. Virtual Sunshine streaming sinks remain excluded from normal output selection and cycling. Enabled controller outputs work the same way in Desktop Mode and Steam Game Mode.
+When **Controller Audio Output** is enabled for a USB DualSense, DualSense Edge, DualShock 4 or official Sony USB Wireless Adaptor, the controller appears naturally as a standard PC audio output in the Manager audio selector, Remote **Audio actions**, **Displays** profile audio and **Cycle audio output**. Disabled controller cards stay out of these lists. Virtual Sunshine streaming sinks remain excluded from normal output selection and cycling. Enabled controller outputs work the same way in Desktop Mode and Steam Game Mode.
 
 From a terminal, use `display-profiles capture NAME` to capture a profile, `display-profiles capture-audio NAME` to update its audio and `display-profiles audio-list` to list live outputs. Use `display-profiles preview NAME` to review the commands and `display-profiles apply NAME` to apply the layout. Put names containing spaces in quotes, for example `display-profiles apply "Living Room"`.

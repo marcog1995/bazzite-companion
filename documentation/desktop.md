@@ -2,13 +2,15 @@
 
 **Dashboard** shows whether the KDE application is installed. **Manager services** lists the components managed by the app. **System dependencies** shows installed dependencies, missing required dependencies and optional or unused dependencies for your installed and enabled features, followed by services provided by Bazzite and by the desktop session. If a capability has an active provider, the Dashboard hides its inactive alternative. D-Bus appears once, with separate system and user statuses when they differ.
 
-Use **Refresh status** after changing the installation in Konsole. **Diagnostics → Run checks** reports the status of each detected unit. **Install & updates** controls which editors and actions are available. The optional LAN service and controller readers can run after the desktop window closes.
+Use **Refresh status** after changing the installation in Konsole. **System Management → Diagnostics → Run Checks** reports the status of each detected unit. **System Management → Install & Updates** controls which editors and actions are available. The optional LAN service and controller readers can run after the desktop window closes.
+
+The sidebar groups nine pages: **Dashboard**; **Remote**, **Displays**, **Controllers** and **File Transfer**; **Actions** and **Shortcuts**; **System Management** and **Guides**. Pages with several sections use the shared horizontal tabs described below.
 
 The Manager starts maximized by default and follows the desktop light or dark preference. The sidebar highlights the current page. The native window normally keeps a minimum of 860 × 600 logical pixels, with a lower limit when the screen work area is smaller. Independent cards share a row when there is room. At smaller window widths the page uses fewer columns and keeps editors, display previews and logs readable. The **Operation Log** appears above the current page and can be dismissed.
 
 ## Keyboard shortcuts
 
-Install keyboard support and the feature you want to control. In **Action Aliases & SSH**, give the target an alias. In **Keyboard shortcuts**, add a shortcut and choose an action. Its name follows the action until you edit it. Select a letter or F1–F12 with two or three of Ctrl, Alt and Shift. Enable the shortcut and save. The listener reloads saved changes automatically. Check overlap warnings against KDE global shortcuts if another application also responds.
+Install keyboard support and the feature you want to control. In **Aliases & SSH**, give the target an alias. Open **Shortcuts → Keyboard**; shortcut rows stay compact with the name, action, keycaps and enabled state visible. Expand a row to edit it, choose a letter or F1–F12 with two or three of Ctrl, Alt and Shift, or select **Record Shortcut** and press the combination directly. Press Escape to cancel recording. Recording rejects combinations with fewer than two modifiers or a duplicate assignment, and while recording or editing it does not activate registered actions. Enable the shortcut and save. The listener reloads saved changes automatically. Check overlap warnings against KDE global shortcuts if another application also responds.
 
 Use **Export keyboard** to back up your shortcuts before restoring defaults.
 
@@ -24,36 +26,40 @@ Use **Export keyboard** to back up your shortcuts before restoring defaults.
 
 ## Run Actions
 
-Open **Run Actions** to preview or run a registered PC action. Running the action affects the current PC session. Review the confirmation shown for disruptive commands. **Action Aliases & SSH** shows the saved alias or full command for each installed action.
+Open **Actions → Run Actions** to preview or run a registered PC action. Ordinary actions use the primary **Run Action** control; only operations that end or interrupt your session ask for confirmation. **Run Registered Command** is available in the expandable advanced section and accepts only registered commands and aliases, never arbitrary shell input. **Aliases & SSH** shows the saved alias or full command for each installed action.
 
-With the power component installed and enabled, **Run Actions** shows a **Sleep timer** panel. Choose 15, 30, 60, 90 or 120 minutes to suspend the PC after a delay, or select **Cancel** to stop a pending timer. The remaining time refreshes every 30 seconds. Starting a new timer replaces the current one.
+With the power component installed and enabled, **Run Actions** shows a compact **Sleep Timer** card with the current status and remaining time. Choose 15, 30, 60, 90 or 120 minutes to suspend the PC after a delay, or select **Cancel** to stop a pending timer. The remaining time refreshes every 30 seconds. Starting a new timer replaces the current one.
 
 ## Shortcut reference
 
-Open **Shortcut reference** to preview saved shortcuts. Select one or more installed control methods and use **Download selected PDF** to export their shortcuts together.
+Open **Shortcuts → Reference & PDF**. The **PDF Export Sections** checkboxes select any combination of installed control methods for **Download selected PDF**, independently from the **Saved Mappings Preview** selector below. The preview shows one section at a time at full width; SSH Commands previews are grouped by category with copy buttons for saved aliases and registered commands.
 
 ## File Transfer
 
-Install **Remote** to enable **File Transfer**. Under **Receive Files**, select **Choose Folder** to use an existing writable receive folder or **Open Folder** to see completed files. Under **Send Files**, select **Choose Files**, check the list, choose a paired recipient and select **Send Files**. Only paired devices with File Transfer permission appear as recipients.
+Install **Remote** to enable **File Transfer**. **Send Files** and **Receive Files** appear together at the top. Drag files from your file manager onto the drop zone or select **Choose Files**, review the list, choose a paired recipient and select **Send Files**. Only paired devices with File Transfer permission appear as recipients. Dropped files are validated and staged privately on this PC before sending; host paths are never accepted from the browser. Under **Receive Files**, select **Choose Folder** to use an existing writable receive folder or **Open Folder** to see completed files. New inboxes default to **Bazzite Companion** under Downloads while existing **BCM** or custom folders stay unchanged. Active and pending transfers and Transfer Activity appear below. Open **Storage Settings** for offer retention, temporary storage usage and **Clear Temporary Files**.
 
 [File Transfer and browser downloads](remote.md#file-transfer) · [Steam Game Mode compatibility](GAMEMODE.md)
 
 
 ## Manager Settings
 
-**Installed Components** groups System Features, Additional Interfaces and Input Methods. Each group shows what is installed and what is enabled. Disabling a feature keeps its configuration and blocks its operations across Bazzite Companion. Open **Install & updates** from this group to install, repair or remove packages.
+Open **System Management → Settings** for installed features, appearance and configuration backup.
+
+**Installed Components** groups System Features, Additional Interfaces and Input Methods. Each group shows what is installed and what is enabled. Disabling a feature keeps its configuration and blocks its operations across Bazzite Companion. Open **System Management → Install & Updates** from this group to install, repair or remove packages.
 
 Choose **System Default**, **Light**, or **Dark** under **Appearance**. The change applies immediately in the Manager. It keeps the KDE theme and Remote's appearance independent. Use **Start maximized** to choose how the native window opens. **Reset Appearance** restores these two preferences. KDE and the compositor decide where to place windows and native file dialogs.
 
-Use the switch beside Remote, Controller Input or Keyboard Shortcuts to pause or resume that feature. Open **Remote features** to manage Remote Input, Remote Streaming, remote Clipboard and File Transfer independently. Remote closes capture and restores displays before stopping. Finish any active file transfers first. **Diagnostics** provides the detailed service and dependency status.
+Use the switch beside Remote, Controller Input or Keyboard Shortcuts to pause or resume that feature. Open **Remote features** to manage Remote Input, Remote Streaming, remote Clipboard and File Transfer independently. Remote closes capture and restores displays before stopping. Finish any active file transfers first. **System Management → Diagnostics** provides the detailed service and dependency status.
 
-On the **Remote** page, connections, pairing and paired devices appear first. **Remote Streaming** is at the bottom of the page below them and the Ethernet wake panel. For managed Sunshine it shows the detected GPU, recommended encoder, effective encoder and session, with controls for the video encoder, graphics adapter and capture method plus collapsible **Codecs & HDR**, **Quality & Performance** and **Encoder-Specific Tuning** groups. **Save settings** stores managed changes for the next stream start; **Restore Recommended Defaults** resets only managed streaming preferences. Compatibility warnings explain unsupported choices. Reused external Sunshine installations keep their own configuration and show only their pairing fields.
+The **Controllers** page has three tabs: **Devices** for compact device rows and classification, **Wake on Controller** for the controller wake table and collapsible **Advanced Wake Settings**, and **Mappings** for the two-column editor with a saved-mappings preview that stays visible while scrolling on larger windows. The **Actions** page has **Run Actions**, **Custom Actions** and **Aliases & SSH**. **Custom Actions** lists registered actions first and uses one **Add Action** workflow with **Import Script**, **Add Variant** and **Register Existing Script** methods. **Aliases & SSH** includes action, category and alias search plus collapsible SSH command categories.
 
-You can configure **Wake-on-LAN (Ethernet)** here when Remote is absent. If Remote is installed, its connection page shows the Ethernet settings alongside paired devices.
+The **Remote** page has four tabs: **Connections**, **Paired Devices**, **Wake-on-LAN** and **Streaming**. **Connections** shows Local HTTP, Local HTTPS and Tailscale HTTPS together; certificate and DNS setup and advanced settings are inside the Local HTTPS card. **Paired Devices** places **Pair Device** beside the device list, with compact rows and expandable permissions. **Wake-on-LAN** shows Ethernet adapter status and controls. **Streaming** groups **System Compatibility**, **Streaming Configuration** and **Sunshine Service Management**. For managed Sunshine, System Compatibility shows detected GPU and driver, active session, recommended and effective encoders, codec capabilities, Sunshine status and collapsible hardware diagnostics. Streaming Configuration has the video encoder, graphics adapter and capture method plus collapsible **Codecs & HDR**, **Quality & Performance** and **Encoder-Specific Tuning** groups. Encoder tuning shows only controls for the selected or automatically resolved encoder. **Save Settings** stores managed changes for the next stream start; **Restore Recommended Defaults** resets only managed streaming preferences. Compatibility warnings explain unsupported choices. Reused external Sunshine installations keep their own configuration and show only their pairing fields.
 
-**File storage** controls the expiry of future outgoing offers. Seven days is the default. **Clear Temporary Files** cancels waiting outgoing offers and removes their staging copies. It leaves source files, received files and already saved downloads in place. The button is separate from **Clear Activity**.
+You can configure **Wake-on-LAN (Ethernet)** under **System Management → Settings** when Remote is absent. If Remote is installed, the **Wake-on-LAN** tab on the Remote page shows the same Ethernet settings.
 
-**Configuration Backup** exports or restores your display profiles, controller mappings, keyboard shortcuts, action aliases, favorites, custom action metadata and feature activation states in one JSON file. Previewing a backup validates all sections and highlights any custom scripts that need to be imported on the PC first. Paired devices, TLS certificates, DNS tokens and custom script files are excluded.
+**Storage Settings** under **File Transfer** controls the expiry of future outgoing offers. Seven days is the default. **Clear Temporary Files** cancels waiting outgoing offers and removes their staging copies. It leaves source files, received files and already saved downloads in place. The button is separate from **Clear Activity**.
+
+**System Management → Settings → Configuration Backup** exports or restores your display profiles, controller mappings, keyboard shortcuts, action aliases, favorites, custom action metadata and feature activation states in one JSON file. Previewing a backup validates all sections and highlights any custom scripts that need to be imported on the PC first. Paired devices, TLS certificates, DNS tokens and custom script files are excluded.
 
 ## Transfer Activity and live updates
 

@@ -1,6 +1,6 @@
 # Decky Loader — Controller shortcuts
 
-1. Select **Decky Plugin** under **Additional Interfaces** from **Install & updates** in the KDE Manager. Decky Loader must already be installed.
+1. Select **Decky Plugin** under **Additional Interfaces** in **System Management → Install & Updates** in the KDE Manager. Decky Loader must already be installed.
 2. Open Decky in Steam Game Mode and choose **Bazzite Companion**.
 3. Open **View Mappings** to see saved shortcuts, including disabled ones. Scroll with D-pad up/down or touch. Change controller profiles with L1/R1 (LB/RB), D-pad left/right or the two arrows beside the controller name. Press B or Circle to go back.
 4. Choose **Open Mapping Editor** to add or edit shortcuts. A new shortcut uses the chosen action's name until you edit it. Select **Save changes** to apply your edits.

@@ -99,8 +99,9 @@ printf '<input>'
         legacy_plural = 'Actions' + ' Test'
         legacy_singular = 'Action' + ' Test'
         html = (root/'sources/ui.html').read_text(encoding='utf-8')
-        self.assertIn('<button data-tab="steam">', html)
-        self.assertIn('<section class="view" id="steam"><h2>Run Actions</h2>', html)
+        self.assertIn("{id:'steam',title:'Run Actions'", html)
+        self.assertIn('<div class="tab-panel" id="steam"', html)
+        self.assertIn('<h2>Run Actions</h2>', html)
         self.assertIn('id="sleepTimerPanel"', html)
         self.assertIn('id="actionTestCategory"', html)
         self.assertIn('id="actionTestCommand"', html)
@@ -116,6 +117,46 @@ printf '<input>'
             self.assertNotIn(legacy_singular, text, path.name)
         self.assertIn('Run Actions', (root/'documentation/desktop.md').read_text(encoding='utf-8'))
         self.assertIn('Run Actions', (root/'documentation/custom_actions.md').read_text(encoding='utf-8'))
+
+    def test_phase_three_manager_panels_use_compact_workflows(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root/'sources/ui.html').read_text(encoding='utf-8')
+        for marker in (
+            "{id:'controller-devices',title:'Devices'",
+            "{id:'controller-wake',title:'Wake on Controller'",
+            "{id:'controller-mappings',title:'Mappings'",
+            'id="wakeAdvanced"',
+            'id="controllerMappings"',
+            'class="controller-mapping-tools"',
+            'Controller (used for editing mappings)',
+            'Preferred Controller (default in Decky and quick selection)',
+            'id="actionRunPanel"',
+            '<h3>Run an Action</h3>',
+            'id="actionCommandDetails"',
+            'Run Registered Command',
+            'id="customRegisteredPanel"',
+            'id="customMethodSelector"',
+            'data-custom-method="import"',
+            'data-custom-method="variant"',
+            'data-custom-method="register"',
+            'id="customActionName"',
+            'id="aliasSearch"',
+            'id="referencePreviewSelector"',
+            'data-krecord',
+            'Record Shortcut',
+        ):
+            self.assertIn(marker, html)
+        for obsolete in ('Test an operation', 'Test a complete command',
+                         'Import a script from your computer', 'Add an action variant',
+                         'Register an imported executable', 'Run a custom action remotely'):
+            self.assertNotIn(obsolete, html)
+        self.assertEqual(html.count('class="mini-note classification-note"'), 1)
+        self.assertEqual(html.count('id="customActionName"'), 1)
+        self.assertIn('<button class="btn primary" id="actionTestExecute"', html)
+        self.assertIn('<details class="details-card" id="actionCommandDetails">', html)
+        self.assertNotIn('id="importCustom"', html)
+        self.assertNotIn('id="registerCustom"', html)
+        self.assertNotIn('id="registerVariant"', html)
 
     def test_pyz_contains_versioned_manual_without_collaboration_docs(self):
         archive = build_release.build_pyz(build_release.current_version(),self.home)

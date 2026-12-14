@@ -1,5 +1,18 @@
 # Release notes
 
+## 1.2.8
+
+- Reorganize the Manager sidebar into nine grouped pages driven by one navigation registry, with consolidated internal tabs, remembered tab routing, legacy hash aliases and unsaved-edits guards.
+- Simplify Dashboard with eight summary cards, top warnings for required dependencies and connection issues, and expandable service and system dependency details.
+- Split Remote into **Connections**, **Paired Devices**, **Wake-on-LAN** and **Streaming** tabs; integrate Local HTTPS certificate/DNS setup and advanced settings into the connection card, compact paired-device permission rows, and group Streaming into System Compatibility, Streaming Configuration and Sunshine Service Management.
+- Make the Displays layout preview the selectable hero view with a synchronized monitor bar, single-monitor editing, disabled and rotated display handling, and expandable Profile Audio Output.
+- Arrange Controllers into **Devices**, **Wake on Controller** and **Mappings** tabs with compact device rows, stable-ID disambiguation, inline batteries, collapsed Other Devices, expandable audio and technical details, a compact wake table with collapsible Advanced Wake Settings, and a two-column Mappings editor with a sticky saved preview.
+- Refine Actions into **Run Actions**, **Custom Actions** and **Aliases & SSH** with primary ordinary execution, compact Sleep Timer status, expandable Run Registered Command, one Add Action method workflow, alias search and categorized SSH copy controls.
+- Rebuild Shortcuts with compact keycap keyboard rows, an in-row Record Shortcut recorder that validates modifiers and conflicts without running actions, and separated Reference & PDF export sections with independent single-section previews.
+- Improve File Transfer with a responsive Send and Receive layout, full-width transfers and activity, drag-and-drop browser uploads staged privately, expandable Storage Settings and new-install `Downloads/Bazzite Companion` defaults.
+- Group System Management into **Install & Updates**, **Settings** and **Diagnostics** tabs with a combined Manager Installation & Updates card, collapsed Cleanup & Restore details, feature switches, configuration backup and categorized diagnostics.
+- Improve Guides with grouped topics, highlighted search results, readable article width and an automatic in-page table of contents, and remove obsolete Manager CSS, navigation copy and dead selectors.
+
 ## 1.2.7
 
 - Centralize device detection under **Detected Controllers** above **Wake on Controller**, with one classification source for Wake on Controller and correlated read-only controller battery reporting.

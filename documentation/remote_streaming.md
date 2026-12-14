@@ -4,25 +4,25 @@ Remote Streaming lets you see and control your PC inside Remote. Sunshine captur
 
 ## Install and pair
 
-1. Open **Install & updates → Additional Interfaces** in the KDE Manager. Select **Remote** and install the selection. The package includes Remote Streaming.
-2. In the Manager, open **Remote → Remote Streaming → Configure and pair**. Keep Desktop Mode active while the Manager checks the capture backend and pairs the bridge. Setup works even when Remote is disabled. The Manager reports the session, GPU and any encoder information Sunshine provides.
+1. Open **System Management → Install & Updates → Additional Interfaces** in the KDE Manager. Select **Remote** and install the selection. The package includes Remote Streaming.
+2. In the Manager, open **Remote → Streaming → Configure and pair**. Keep Desktop Mode active while the Manager checks the capture backend and pairs the bridge. Setup works even when Remote is disabled. The Manager reports the session, GPU and any encoder information Sunshine provides.
 3. Enable any of Local HTTP, Local HTTPS and Tailscale HTTPS. Pair on the address you intend to use. The three connections share a single viewing lease and one set of capture services. Disabling a different connection leaves the current stream available. [Connection setup](remote.md#install-remote-and-enable-access)
-4. When Sunshine is paired, the Manager shows the next step. Under **Pair Device**, grant **Remote Streaming** when creating a pairing code. For a previously paired device, enable **Remote Streaming** under **Paired devices**. Approve only devices you trust with access to the active desktop.
+4. When Sunshine is paired, the Manager shows the next step. Under **Pair Device**, grant **Remote Streaming** when creating a pairing code. For a previously paired device, enable **Remote Streaming** under **Paired Devices**. Approve only devices you trust with access to the active desktop.
 
 The Manager creates a private Sunshine profile and generates its console login automatically for managed streaming. It can reuse an unconfigured system Sunshine executable. **Configure and pair** also repairs the private login. Ordinary removal keeps this profile. Complete Cleanup removes it.
 
 Managed Sunshine uses Automatic selection by default. Bazzite Companion reads the detected GPU, driver, active session and available encoders, then recommends a suitable choice: NVIDIA NVENC when available, VAAPI for AMD and Intel GPUs, Vulkan when reported, or Software (CPU) when no usable hardware encoder is available or verified. Automatic capture keeps KWin ScreenCast in KDE Wayland, X11 in X11 and KMS in Game Mode, so existing Desktop Mode and Steam Game Mode capture and display recovery stay unchanged.
 
-Open **Remote → Remote Streaming** at the bottom of the Remote page, below connections, pairing, paired devices and Ethernet wake. For managed Sunshine, **Remote Streaming** shows detected GPUs, the recommended encoder, the effective encoder and the active session. It provides these verified Linux Sunshine controls:
+Open **Remote → Streaming**. **System Compatibility** shows detected GPUs and drivers, the active desktop or Game Mode session, the recommended encoder, the effective encoder when verified, codec capabilities and Sunshine pairing status, with detailed hardware diagnostics and render nodes in an expandable group. **Streaming Configuration** provides these verified Linux Sunshine controls:
 
 - **Video encoder** — Automatic, NVIDIA NVENC, VAAPI, Vulkan or Software (CPU compatibility fallback). Linux Sunshine uses VAAPI for Intel GPUs rather than QuickSync.
 - **Graphics adapter** — Automatic or a detected render node such as `/dev/dri/renderD128`. Only detected `/dev/dri/renderD*` nodes are accepted.
 - **Capture method** — Automatic, KMS (DRM), KWin ScreenCast, X11, wlroots, XDG Portal or NvFBC. Automatic follows the active desktop or Game Mode as described above.
 - **Codecs & HDR** — H.264 is always available. HEVC and AV1 can be Automatic, Disabled, or advertised as Main/Main10 profiles. Linux Sunshine advertises 10-bit HDR through HEVC or AV1 Main10; HDR also depends on the client, codec and session, and Remote requests SDR.
-- **Quality & Performance** — Quantization parameter (0–51), minimum CPU threads (1–256), FEC percentage (1–255), LAN encryption (Disabled, supported clients or required), and software preset and tune.
-- **Encoder-Specific Tuning** — NVENC preset (P1–P7), two-pass mode, spatial AQ, single-frame VBV increase (0–400%) and H.264 CAVLC; VAAPI quality, rate control, block-level bitrate control and strict AMD H.264/HEVC frame limits; Vulkan tuning and rate control.
+- **Quality & Performance** — Quantization parameter (0–51), minimum CPU threads (1–256), FEC percentage (1–255) and LAN encryption (Disabled, supported clients or required).
+- **Encoder-Specific Tuning** — Shows only settings for the selected or automatically resolved encoder: NVENC preset (P1–P7), two-pass mode, spatial AQ, single-frame VBV increase (0–400%) and H.264 CAVLC; VAAPI quality, rate control, block-level bitrate control and strict AMD H.264/HEVC frame limits; Vulkan tuning and rate control; or Software preset and tune. When Automatic is not yet resolved, the panel explains this and shows the Software (CPU) fallback settings.
 
-Select **Save settings** to apply managed changes to the next stream start without changing pairing, authentication, listeners, external Sunshine or display layouts. Select **Restore Recommended Defaults** to return every managed streaming preference to Automatic and recommended Sunshine defaults. Bazzite Companion shows a compatibility warning when a choice is not supported by the detected hardware, driver or session, such as NVENC on an AMD-only PC, AV1 without an AV1 encoder, KMS without DRM capabilities, or a non-KMS capture override in Game Mode. Settings are validated before saving; unsupported values and arbitrary adapter paths are rejected.
+Select **Save Settings** to apply managed changes to the next stream start without changing pairing, authentication, listeners, external Sunshine or display layouts. An active stream keeps its current settings. Select **Restore Recommended Defaults** to return every managed streaming preference to Automatic and recommended Sunshine defaults. **Sunshine Service Management** holds **Configure and pair**, **Recheck services** and **Stop streaming services**. Bazzite Companion shows a compatibility warning when a choice is not supported by the detected hardware, driver or session, such as NVENC on an AMD-only PC, AV1 without an AV1 encoder, KMS without DRM capabilities, or a non-KMS capture override in Game Mode. Settings are validated before saving; unsupported values and arbitrary adapter paths are rejected.
 
 If streaming shows a black screen and the Sunshine log reports repeated `Couldn't import RGB Image` or `Could not convert image` errors, for example on older AMD GPUs using VAAPI and KWin capture, choose **Software (CPU — compatibility fallback)** for the managed video encoder. Restart the stream after saving. These controls apply only to Bazzite Companion's managed Sunshine profile and leave external Sunshine installations unchanged.
 
@@ -78,7 +78,7 @@ While recovery is pending, **Current Configuration** can stream the existing lay
 
 Use **Update Installed Manager** to update the Manager and its viewer together. Bazzite Companion keeps the local pairing. Update independently installed Sunshine through its original package manager.
 
-Disable **Remote Streaming** in Manager Settings to stop offering streams. Removing **Remote** removes its streaming tools. Uninstall preserves independently installed Sunshine. You can remove the **Remote Streaming** client from a reused Sunshine installation.
+Disable **Remote Streaming** in **System Management → Settings → Remote features** to stop offering streams. Removing **Remote** removes its streaming tools. Uninstall preserves independently installed Sunshine. You can remove the **Remote Streaming** client from a reused Sunshine installation.
 
 ## Components and licenses
 

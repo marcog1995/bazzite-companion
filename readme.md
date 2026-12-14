@@ -12,8 +12,8 @@ Bazzite Companion is an independent community tool for managing, automating and 
 ## Start in Desktop Mode
 
 1. Use the standalone `.pyz` or extract it from the supplied release ZIP. Open it as your desktop user, or run it with `python3` in Konsole. [Project on GitHub](https://github.com/marcog1995/bazzite-companion)
-2. Open **Install & updates**, select your components and use **Preview install** to check dependencies. Choose **Install or repair selection** and follow the prompts in Konsole.
-3. Choose **Install KDE Application** to add the permanent menu entry. Open **Action Aliases & SSH** to name an action, then assign it in the keyboard or controller editor.
+2. Open **Install & Updates**, select your components and use **Preview install** to check dependencies. Choose **Install or repair selection** and follow the prompts in Konsole.
+3. Choose **Install KDE Application** to add the permanent menu entry. Open **Actions → Aliases & SSH** to name an action, then assign it in the keyboard or controller editor.
 
 For an existing Bazzite Companion installation, open the new PYZ and choose **Update Installed Manager**. [Installation, updates and removal](documentation/installation_and_updates.md)
 
@@ -23,7 +23,7 @@ For an existing Bazzite Companion installation, open the new PYZ and choose **Up
 
 Pair only trusted devices and grant the permissions they need. Local HTTP is unencrypted and intended for trusted networks. For browser capabilities such as offline access, use a trusted HTTPS address on the LAN or through optional private Tailscale Serve. Installation as a standalone web app depends on the device and browser. [Browser compatibility and pairing](documentation/remote.md#browser-compatibility)
 
-The installer checks [component requirements](documentation/dependencies.md) and shares host tools where needed. Use **Install & updates** for repair or removal. Ordinary uninstall keeps user settings. Review **Complete Cleanup** carefully before removing saved data. Decky Loader remains shared with other plugins.
+The installer checks [component requirements](documentation/dependencies.md) and shares host tools where needed. Use **Install & Updates** for repair or removal. Ordinary uninstall keeps user settings. Review **Complete Cleanup** carefully before removing saved data. Decky Loader remains shared with other plugins.
 
 ## Build from source
 

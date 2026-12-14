@@ -798,6 +798,24 @@ class RemoteStreamingTests(unittest.TestCase):
             self.assertEqual(conf.read_bytes(),original_conf)
             self.assertEqual(streaming.settings(),external_config)
 
+    def test_effective_encoder_matches_recommendation_and_manual_override(self):
+        config = {'managed': True, 'sunshine': streaming.default_preferences()}
+        self.assertEqual(streaming._effective_encoder(streaming.stored_preferences(config),
+            hardware_fixture(recommended='vaapi')), 'vaapi')
+        self.assertEqual(streaming._effective_encoder(streaming.stored_preferences(config),
+            hardware_fixture(recommended='nvenc')), 'nvenc')
+        self.assertEqual(streaming._effective_encoder(streaming.stored_preferences(config),
+            hardware_fixture(recommended='software')), 'software')
+        self.assertEqual(streaming._effective_encoder(streaming.stored_preferences(config),
+            hardware_fixture(recommended='auto')), 'auto')
+        selected = hardware_fixture(recommended='vaapi')
+        selected['gpus'][0]['encoders'] = ['vulkan']
+        selected['encoders']['vulkan'] = True
+        prefs = {**streaming.default_preferences(), 'adapter_name': '/dev/dri/renderD128'}
+        self.assertEqual(streaming._effective_encoder(prefs, selected), 'vulkan')
+        prefs['encoder'] = 'software'
+        self.assertEqual(streaming._effective_encoder(prefs, selected), 'software')
+
     def test_managed_options_auto_and_overrides_preserve_capture_defaults(self):
         config = {'kind':'portable','managed':True,'nativeCapture':True}
         hardware = hardware_fixture()

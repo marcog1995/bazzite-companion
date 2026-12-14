@@ -194,7 +194,7 @@ def require_connections_backend():
     if not access.addon_installed():
         raise ValueError('Install Remote under Additional Interfaces first.')
     if not connections_backend_ready():
-        raise ValueError('Update the installed Manager from Install & updates to manage connections.')
+        raise ValueError('Update the installed Manager from Install & Updates to manage connections.')
 
 
 def file_transfer_ready():
@@ -230,7 +230,7 @@ def manage_file_transfer(server, data):
     import file_transfer as files
     transfers = files.Transfers()
     if not component_enabled('file-transfer'):
-        raise ValueError('File Transfer is disabled in Manager Settings.')
+        raise ValueError('File Transfer is disabled in System Management → Settings.')
     operation = data.get('operation')
     if operation == 'retention':
         transfers.set_retention(data.get('seconds'))
@@ -291,6 +291,7 @@ def manage_file_transfer(server, data):
         raise ValueError('This device can no longer receive files.')
     if not server.transfer_send.acquire(blocking=False):
         raise ValueError('Other files are being prepared. Try again shortly.')
+    upload_dir = None
     try:
         with files.maintenance_gate():
             if not file_transfer_ready():
@@ -298,11 +299,66 @@ def manage_file_transfer(server, data):
             transfers.enqueue(key, recipient, path)
         with server.transfer_lock:
             server.transfer_paths.pop(key, None)
+            upload_dir = server.transfer_uploads.pop(key, None)
+        if upload_dir is not None:
+            remove_transfer_upload(path, upload_dir)
     except PermissionError:
         raise ValueError('This device or file is no longer available.') from None
     finally:
         server.transfer_send.release()
     return {}
+
+
+def transfer_upload_storage(transfers):
+    root = transfers.root / 'incoming'
+    transfers.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = transfers.root.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError('Bazzite Companion transfer storage must be a private directory.')
+    try:
+        root.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    info = root.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode)
+            or info.st_uid != os.getuid() or info.st_mode & 0o077):
+        raise ValueError('Bazzite Companion dropped-file storage must be a private directory.')
+    return root
+
+
+def prune_transfer_uploads(root, active):
+    import file_transfer as files
+    now = time.time()
+    try:
+        entries = list(root.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if entry.name in active:
+            continue
+        try:
+            info = entry.lstat()
+            if (not stat.S_ISDIR(info.st_mode) or entry.is_symlink()
+                    or info.st_uid != os.getuid() or now - info.st_mtime < files.STALE):
+                continue
+            for child in entry.iterdir():
+                child_info = child.lstat()
+                if stat.S_ISREG(child_info.st_mode) or stat.S_ISLNK(child_info.st_mode):
+                    child.unlink()
+            entry.rmdir()
+        except OSError:
+            continue
+
+
+def remove_transfer_upload(path, directory):
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        return
+    try:
+        directory.rmdir()
+    except OSError:
+        pass
 
 
 def external_transfer_picker(folder):
@@ -403,7 +459,7 @@ def apply_remote_config(config, *, verify_https=False):
         from service_maintenance import remote_paused
         if remote_paused(HOME):
             if config.get('enabled'):
-                raise ValueError('Enable Remote in Manager Settings before changing its connections.')
+                raise ValueError('Enable Remote in System Management → Settings before changing its connections.')
         elif _fresh_status(access.UNIT,user=True) != 'active':
             result = script_check(['systemctl','--user','enable','--now',access.UNIT],12)
             if result['code']:
@@ -673,7 +729,7 @@ def component_enabled(component, states=None, disabled=None):
 def require_component_enabled(component):
     """Reject an operation at its execution boundary if its feature is paused."""
     if not component_enabled(component):
-        raise ValueError('This feature is disabled in Manager Settings.')
+        raise ValueError('This feature is disabled in System Management → Settings.')
 
 
 def component_health(states=None, *, cache=None):
@@ -1124,7 +1180,7 @@ def import_portable_profile(kind, document):
             raise ValueError('Invalid number of '+kind_name+' mappings')
         for binding in rows:
             if not isinstance(binding,dict) or binding.get('action') not in eligible:
-                raise ValueError('An imported '+kind_name+' action is missing its assigned alias. Configure Action aliases first.')
+                raise ValueError('An imported '+kind_name+' action is missing its assigned alias. Configure Aliases & SSH first.')
             if not isinstance(binding.get('name'),str) or len(binding['name'])>100:
                 raise ValueError('Invalid mapping name')
             if not isinstance(binding.get('enabled',True),bool):
@@ -1602,7 +1658,7 @@ def save_controller(which,bindings,new_action=None,sync=False,restart_reader=Tru
     eligible=aliased_target_ids()
     for b in bindings:
         if not isinstance(b,dict) or b.get('action') not in eligible:
-            raise ValueError('Assign an action with an alias in Action aliases before saving controller mappings')
+            raise ValueError('Assign an action with an alias in Aliases & SSH before saving controller mappings')
     if new_action:
         slug=str(new_action.get('slug','')).strip()
         filename=str(new_action.get('script','')).strip()
@@ -2246,7 +2302,7 @@ exit "${PIPESTATUS[0]}"
                 result={'finished':True,'success':False,'exitCode':exit_code or 1,'output':str(exc)}
             on_completion(result)
         threading.Thread(target=finish,daemon=True).start()
-    message = ('Konsole opened for any prompts. The result will appear in Install & updates.'
+    message = ('Konsole opened for any prompts. The result will appear in Install & Updates.'
                if token else 'Konsole opened. Follow the prompts and review the result there.')
     return {'message':message,
             **({'jobToken':token} if token else {})}
@@ -2839,10 +2895,49 @@ def diagnose():
     except (OSError,ValueError,TypeError) as exc:
         summary=str(exc)
     text=['=== System dependencies ===\n'+summary+'\n']
+    host_checks=[]
+    check_specs={
+        'Desktop session':('desktop-session','displays-session'),
+        'ydotool socket':('ydotool-socket','controllers-input'),
+        'Keyboard shortcuts':('keyboard-shortcuts-service','controllers-input'),
+        'Power commands authorization':('power-authorization','dependencies'),
+        'Controller configuration validation':('controller-configuration','controllers-input'),
+    }
     for name,cmd in commands:
         result=script_check(cmd,12)
         text.append('=== '+name+' ===\n'+result['output']+'\n')
-    return {'output':'\n'.join(text)}
+        spec=check_specs.get(name)
+        if not spec:
+            continue
+        identifier,category=spec
+        output=(result.get('output') or '').strip()
+        code=result.get('code',1)
+        detail=' '.join(line.strip() for line in output.splitlines() if line.strip())[:400] or 'No output.'
+        if name=='ydotool socket':
+            if 'SOCKET OK' in output:
+                status_value,detail='passed','ydotool socket is available.'
+            elif 'SOCKET MISSING' in output:
+                status_value,detail='failed','ydotool socket is missing.'
+            else:
+                status_value='unavailable'
+        elif name=='Desktop session':
+            if 'Toolkit is not installed' in output:
+                status_value,detail='unavailable','The desktop session helper is not installed.'
+            else:
+                status_value='passed' if code==0 else 'failed'
+        elif name=='Keyboard shortcuts':
+            lowered=output.lower()
+            if code==0 or lowered.strip()=='active':
+                status_value='passed'
+            elif 'failed' in lowered:
+                status_value='failed'
+            else:
+                status_value='unavailable'
+        else:
+            status_value='passed' if code==0 else 'failed'
+        host_checks.append({'id':identifier,'category':category,'label':name,
+                            'status':status_value,'detail':detail})
+    return {'output':'\n'.join(text),'checks':host_checks}
 
 
 _DIAGNOSTIC_REDACTIONS = (
@@ -3041,7 +3136,7 @@ def ssh_command_catalog(known=None):
     for action,argv in sorted(available_custom_commands().items()):
         cmd=shlex.join(argv)
         custom.append(item(action,cmd,'Your registered executable and fixed arguments. Run only trusted scripts.','custom'))
-    add('custom','Custom actions',custom)
+    add('custom','Custom Actions',custom)
     if known is None:
         known=ALIASES.alias_listing(outputs=installed_display_names())
     by_target={t['target']:t for t in known['targets']}
@@ -3054,7 +3149,7 @@ def ssh_command_catalog(known=None):
             desc['label'] if desc else target,
             desc['category'] if desc else 'custom','',
             'May change system state' if desc and desc['risk'] else ''))
-    add('aliases','Action aliases',alias_commands)
+    add('aliases','Aliases & SSH',alias_commands)
     # Keep full commands and aliases in the same source for SSH and Run Actions.
     # Keep underlying commands available for local Run Actions, alongside
     # one-word SSH aliases where configured.
@@ -3692,6 +3787,10 @@ class Handler(BaseHTTPRequestHandler):
                 if path.query == 'streaming=1':
                     import remote_streaming
                     data['streamingServices']=remote_streaming.service_status()
+                    try:
+                        data['streaming']=remote_streaming.status()
+                    except (OSError,ValueError,TypeError) as exc:
+                        data['streaming']={'installed':False,'configured':False,'available':False,'error':str(exc)}
             elif path.path=='/api/lan/remote/setup':data=remote_setup_status()
             elif path.path=='/api/profile/export':
                 from urllib.parse import parse_qs
@@ -3769,10 +3868,73 @@ class Handler(BaseHTTPRequestHandler):
             self._json(400,{'error':str(exc)})
         finally:self.server.update_lock.release()
 
+    def _upload_transfer(self, parsed):
+        import file_transfer as files
+        from urllib.parse import parse_qs
+        if not component_enabled('file-transfer'):
+            return self._json(400,{'error':'File Transfer is disabled in System Management → Settings.'})
+        if not file_transfer_ready():
+            return self._json(400,{'error':'Install Clipboard & File Transfer and update the installed Remote backend first.'})
+        if self.headers.get('Content-Type','').split(';')[0] != 'application/octet-stream':
+            return self._json(415,{'error':'Binary upload required'})
+        try:
+            query = parse_qs(parsed.query, max_num_fields=1, strict_parsing=False)
+            values = query.get('name', [])
+            if len(values) != 1 or len(parsed.query) > 1024:
+                raise ValueError('Choose a file with a valid name.')
+            name = files.filename(values[0])
+        except (ValueError, UnicodeError) as exc:
+            return self._json(400,{'error':str(exc) or 'Choose a file with a valid name.'})
+        try:
+            size = int(self.headers.get('Content-Length','0'))
+        except ValueError:
+            return self._json(400,{'error':'Invalid upload size.'})
+        if not 0 <= size <= files.MAX_FILE:
+            return self._json(413,{'error':'Each file must be at most 8 GiB.'})
+        if not self.server.transfer_upload.acquire(blocking=False):
+            return self._json(409,{'error':'Other files are being added. Try again shortly.'})
+        transfers = files.Transfers()
+        directory = path = None
+        try:
+            if self.server.closing:
+                raise ValueError('The Manager is closing.')
+            with files.maintenance_gate():
+                with self.server.transfer_lock:
+                    active = set(self.server.transfer_paths)
+                root = transfer_upload_storage(transfers)
+                prune_transfer_uploads(root, active)
+                key = uuid.uuid4().hex
+                directory = root / key
+                os.mkdir(directory, 0o700)
+                path = directory / name
+                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_WRONLY, 0o600)
+                with os.fdopen(fd, 'wb') as destination:
+                    transfers.verify_space(destination.fileno(), size)
+                    remaining = size
+                    while remaining:
+                        chunk = self.rfile.read(min(remaining, files.CHUNK))
+                        if not chunk:
+                            raise ValueError('The upload ended before the file was complete.')
+                        destination.write(chunk)
+                        remaining -= len(chunk)
+                    destination.flush()
+                    os.fsync(destination.fileno())
+            with self.server.transfer_lock:
+                self.server.transfer_paths[key] = path
+                self.server.transfer_uploads[key] = directory
+            self._json(200,{'files':[{'id':key,'name':name,'size':size}]})
+        except (OSError, ValueError) as exc:
+            if path is not None and directory is not None:
+                remove_transfer_upload(path, directory)
+            self._json(400,{'error':str(exc) or 'Could not add the dropped file.'})
+        finally:
+            self.server.transfer_upload.release()
+
     def do_POST(self):
         if not self._authorized():return self._json(403,{'error':'Unauthorized session'})
         parsed=urlparse(self.path)
         if parsed.path=='/api/update/upload':return self._upload_release(parsed)
+        if parsed.path=='/api/file-transfer/upload':return self._upload_transfer(parsed)
         if self.headers.get('Content-Type','').split(';')[0]!='application/json':
             return self._json(415,{'error':'JSON required'})
         try:
@@ -4035,7 +4197,9 @@ class LocalServer(ThreadingHTTPServer):
         self.transfer_picker = threading.Lock()
         self.transfer_lock = threading.Lock()
         self.transfer_send = threading.BoundedSemaphore(2)
+        self.transfer_upload = threading.BoundedSemaphore(2)
         self.transfer_paths = {}
+        self.transfer_uploads = {}
         self._changes = None
         self._changes_lock = threading.Lock()
         super().__init__(*args, **kwargs)

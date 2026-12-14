@@ -21,7 +21,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from zipfile import ZipFile
 
 from build_release import SRC_DIR, build_pyz, current_version
@@ -2133,6 +2133,67 @@ class RemoteTests(unittest.TestCase):
             status, body = call({'operation': 'streaming-settings', 'settings': {'encoder': 'auto'}})
             self.assertEqual((status, body), (200, settings_result))
             self.assertEqual(save.call_args.args, ({'encoder': 'auto'},))
+
+    def test_manager_dropped_file_upload_stages_bounded_files_for_send(self):
+        import file_transfer as files
+        manager = self.manager
+        server = self.start_manager()
+        recipient = 'c' * 32
+        upload_path = '/api/file-transfer/upload?name='
+        payload = b'dropped content'
+
+        def raw_upload(name, body, *, token=server.secret,
+                       content_type='application/octet-stream', content_length=None):
+            headers = {'X-Bazzite-Token': token, 'Content-Type': content_type}
+            with closing(HTTPConnection('127.0.0.1', server.server_port, timeout=3)) as connection:
+                if content_length is None:
+                    connection.request('POST', upload_path + quote(name), body=body, headers=headers)
+                else:
+                    connection.putrequest('POST', upload_path + quote(name))
+                    for key, value in headers.items():
+                        connection.putheader(key, value)
+                    connection.putheader('Content-Length', str(content_length))
+                    connection.endheaders()
+                reply = connection.getresponse()
+                return reply.status, json.loads(reply.read() or b'{}')
+
+        def send_file(key):
+            body = json.dumps({'operation': 'send', 'device': recipient, 'id': key})
+            headers = {'X-Bazzite-Token': server.secret, 'Content-Type': 'application/json'}
+            with closing(HTTPConnection('127.0.0.1', server.server_port, timeout=3)) as connection:
+                connection.request('POST', '/api/file-transfer', body=body, headers=headers)
+                reply = connection.getresponse()
+                return reply.status, json.loads(reply.read() or b'{}')
+
+        with patch.object(manager, 'file_transfer_ready', return_value=True), \
+             patch.object(manager, 'component_enabled', return_value=True), \
+             patch.object(files, 'authorized', return_value=True), \
+             patch.object(files.bcm_paths, 'runtime_dir', return_value=manager.HOME):
+            self.assertEqual(raw_upload('Drop.txt', payload, token='wrong')[0], 403)
+            self.assertEqual(raw_upload('Drop.txt', payload, content_type='application/json')[0], 415)
+            status, error = raw_upload('../outside', payload)
+            self.assertEqual(status, 400)
+            self.assertIn('valid name', error['error'])
+            status, error = raw_upload('Large.bin', b'', content_length=files.MAX_FILE + 1)
+            self.assertEqual(status, 413)
+            status, result = raw_upload('Drop Test.txt', payload)
+            self.assertEqual(status, 200, result)
+            uploaded = result['files'][0]
+            self.assertEqual((uploaded['name'], uploaded['size']), ('Drop Test.txt', len(payload)))
+            self.assertRegex(uploaded['id'], r'[0-9a-f]{32}')
+            transfers = files.Transfers()
+            incoming = transfers.root / 'incoming' / uploaded['id']
+            self.assertTrue((incoming / 'Drop Test.txt').is_file())
+            self.assertEqual((incoming / 'Drop Test.txt').read_bytes(), payload)
+            status, sent = send_file(uploaded['id'])
+            self.assertEqual((status, sent), (200, {}))
+            rows = transfers.rows()
+            self.assertEqual((rows[0]['id'], rows[0]['name'], rows[0]['state']),
+                             (uploaded['id'], 'Drop Test.txt', 'ready'))
+            staged = transfers.root / uploaded['id']
+            self.assertEqual(staged.read_bytes(), payload)
+            self.assertFalse(incoming.exists())
+            self.assertEqual(staged.stat().st_mode & 0o777, 0o600)
 
     def test_manager_dns_completion_through_local_http(self):
         server = self.start_manager()

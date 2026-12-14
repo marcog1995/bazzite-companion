@@ -5,7 +5,7 @@ Install the **SSH** input method in Manager, then set up the PC address, user na
 ## Run a Manager command
 
 1. Add **Run Script over SSH** in Apple Shortcuts.
-2. Set **Script** to the action alias shown in **Action Aliases & SSH** (for example `AudioCycle`).
+2. Set **Script** to the action alias shown in **Actions → Aliases & SSH** (for example `AudioCycle`).
 
 ## Send the clipboard
 

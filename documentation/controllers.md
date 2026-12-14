@@ -1,7 +1,7 @@
 # Controller shortcuts
 
-1. Install **Controllers** under **Install & updates → Input methods**.
-2. Open **Controllers** and select a controller profile. The preferred controller appears first.
+1. Install **Controllers** under **System Management → Install & Updates → Input Methods**.
+2. Open **Controllers → Mappings** and select the controller in **Controller (used for editing mappings)**. **Preferred Controller** only chooses the default controller used in Decky and quick selection.
 3. Add or expand a mapping. Select an **Action** and two or three buttons, then set the hold time and cooldown. A new shortcut uses the action's name until you edit it.
 4. Select **Save controller mappings**. Enable **Synchronize mappings across controllers** to apply equivalent shortcuts to the other controller profiles.
 
@@ -13,23 +13,23 @@ In Game Mode, use **Decky → View Mappings** to consult shortcuts or **Open Map
 
 ## Detected Controllers and batteries
 
-**Controllers** starts with a collapsible **Detected Controllers** section above **Wake on Controller**. It lists detected devices and their **Classification** controls. Only devices classified as **Controller**, automatically or manually, appear under **Wake on Controller** and contribute to **Controller batteries**. Changing a classification does not enable wake. Headphones, keyboards, mice and other non-controller batteries are excluded unless you explicitly classify the device as **Controller**. Changes refresh both sections and paired Remote apps immediately.
+Open **Controllers → Devices** to manage detected devices. The classification explanation appears above the list, and each compact device row shows the device name, connection type, connection state, effective classification, classification selector and battery information when a battery reading is available. Expand **Audio configuration**, **Technical device info**, **Adapter info** or **Classification details** on a row for device-specific details. Devices with identical names remain separate rows identified by their stable device ID or connection details; wireless receivers are labelled where Linux reports that connection type. Only devices classified as **Controller**, automatically or manually, appear under **Wake on Controller** and contribute to **Controller batteries**. Changing a classification does not enable wake. Headphones, keyboards, mice and other non-controller batteries are excluded unless you explicitly classify the device as **Controller**. Non-controller devices stay under the collapsed **Other Devices** group. Changes refresh both tabs and paired Remote apps immediately.
 
-**Controller batteries** shows connected controller battery levels inside **Controllers** when Linux reports a real reading. Each chip shows the controller name, remaining capacity when available and charging state. The panel stays hidden when no classified controller reports a battery. Battery reporting is read-only.
+**Controller batteries** shows connected controller battery levels inside **Controllers → Devices** when Linux reports a real reading. A matching battery reading also appears on the device row. Each chip shows the controller name, remaining capacity when available and charging state. The panel stays hidden when no classified controller reports a battery. Battery reporting is read-only.
 
 ## Controller Audio Output
 
-**Detected Controllers** also shows **Enable Audio Output** for a classified controller when Linux exposes a real USB audio card for it. This includes DualSense, DualSense Edge, DualShock 4 and the official Sony USB Wireless Adaptor over USB. Enabling the switch turns on the controller's Linux audio device as a standard PC audio output and keeps your current default output unchanged. Choose the controller output in **Display profiles**, Remote **Audio actions**, or cycle to it with **Cycle audio output**. Turning the switch off disables the card and removes it from audio output lists.
+Each controller row's **Audio configuration** details show **Enable Audio Output** for a classified controller when Linux exposes a real USB audio card for it. This includes DualSense, DualSense Edge, DualShock 4 and the official Sony USB Wireless Adaptor over USB. Enabling the switch turns on the controller's Linux audio device as a standard PC audio output and keeps your current default output unchanged. Choose the controller output in **Displays** profile audio, Remote **Audio actions**, or cycle to it with **Cycle audio output**. Turning the switch off disables the card and removes it from audio output lists.
 
-Controller audio output is USB-only on Linux. Over Bluetooth, and when a supported controller is disconnected, the row shows a note instead of a switch and explains the USB requirement. A saved preference is applied again when the controller connects over USB. Other controllers appear only when Linux reports a correlated USB audio card with a playback profile. Audio output settings do not change Wake on Controller, controller batteries, input mappings or vibration.
+Controller audio output is USB-only on Linux. Over Bluetooth, and when a supported controller is disconnected, **Audio configuration** shows a note instead of a switch and explains the USB requirement. A saved preference is applied again when the controller connects over USB. Other controllers appear only when Linux reports a correlated USB audio card with a playback profile. Audio output settings do not change Wake on Controller, controller batteries, input mappings or vibration.
 
 ## Wake on Controller
 
 1. Pair the Bluetooth controller or connect its USB cable or receiver.
-2. In **Controllers**, open **Detected Controllers** and confirm the device is classified as **Controller**. Check the wake count and Game Mode status on the **Wake on Controller** card below. Expand it and turn on **Enable wake** for your controller. Approve any request in Konsole. If Bluetooth wake permission is already on, select **Set up Bluetooth wake** under **Bluetooth adapters** once for all enabled controllers.
+2. In **Controllers → Devices**, confirm the device is classified as **Controller**. Open **Wake on Controller** and check the wake count and the **Switch to Game Mode after Wake** setting at the top. Turn on **Enable wake** in the controller row. Approve any request in Konsole. If Bluetooth wake permission is already on, open **Advanced Wake Settings** and select **Set up Bluetooth wake** under **Bluetooth adapters** once for all enabled controllers.
 3. Save your work and use **Verify wake** to test a real suspend cycle. The controller reader is required for verification and automatic Game Mode switching.
 
-If a controller is missing, power it on and select **Refresh Devices**. Look under **Other devices** in **Detected Controllers** if Linux cannot identify it. Use **Device options** under **Wake on Controller** to rename or restore a device. Hardware wake depends on the controller, adapter, firmware and sleep mode.
+If a controller is missing, power it on and select **Refresh Devices**. Look under **Other Devices** in **Controllers → Devices** if Linux cannot identify it. Expand **Details & verification** in the **Wake on Controller** row to use **Verify Wake**, **Rename**, **Retry Wake Setup**, **Restore Previous Setting** or **Remove Device**. Hardware wake depends on the controller, adapter, firmware and sleep mode.
 
 | Connection | How it works |
 | --- | --- |
@@ -51,11 +51,11 @@ If a controller is missing, power it on and select **Refresh Devices**. Look und
 
 **Enable wake** also enables wake on the controller's adapter when Linux exposes a dedicated USB wake control and the upstream path is ready. This can let other paired devices with wake permission wake the PC. A powered-off adapter must be turned on first.
 
-Under **Bluetooth adapters**, expand **Scan interval** to change how often the adapter listens for Low Energy devices during sleep. The setting is shared by all controllers using that adapter. Shorter intervals can improve reliability but may use more power. Select **Apply** to save or **Reset to default** to return to 160 ms on compatible adapters.
+Under **Wake on Controller → Advanced Wake Settings → Bluetooth adapters**, expand **Scan interval** to change how often the adapter listens for Low Energy devices during sleep. The setting is shared by all controllers using that adapter. Shorter intervals can improve reliability but may use more power. Select **Apply** to save or **Reset to default** to return to 160 ms on compatible adapters.
 
 The interval appears when a controller uses this setting and the adapter supports it. Disabling the last controller restores the previous interval and any adapter wake setting enabled automatically by Bazzite Companion. An adapter enabled separately keeps its own setting.
 
-Open **Device options** to see the Bluetooth services reported by the controller. **Classic HID** and **HID over LE** can both support wake. Classic Bluetooth uses incoming connection requests. Low Energy relies on the adapter scanning for the paired device while the PC sleeps. Controller firmware, adapter support and the selected sleep mode can affect each path differently.
+Open **Details & verification** to see the Bluetooth services reported by the controller. **Classic HID** and **HID over LE** can both support wake. Classic Bluetooth uses incoming connection requests. Low Energy relies on the adapter scanning for the paired device while the PC sleeps. Controller firmware, adapter support and the selected sleep mode can affect each path differently.
 
 To check one controller, leave the others off and select **Verify wake**. Try one cycle while connected. For a second cycle, turn the controller off and wait for Bluetooth to show it as disconnected before suspending. Once the PC is asleep, turn on the controller. If the PC stays asleep, wake it independently.
 
@@ -83,7 +83,7 @@ With Plasma locked, the Manager requests Game Mode only through the supported Ba
 
 ### Choose your controller and connection
 
-Start with **Controllers → Detected Controllers** and confirm the physical controller or receiver is classified as **Controller**. Then locate it under **Recognized Controllers** in **Wake on Controller**. If it is missing, expand **Other devices** in **Detected Controllers**, compare its name and USB port or Bluetooth pairing, and use **Refresh Devices**. With **Switch to Game Mode after wake** on, enable **Game Mode after wake** for that row to test the automatic transition. Use **Verify wake** and repeat the hardware check below for each connection you use.
+Start with **Controllers → Devices** and confirm the physical controller or receiver is classified as **Controller**. Then locate its row in **Wake on Controller**. If it is missing, expand **Other Devices** in **Devices**, compare its name and USB port or Bluetooth pairing, and use **Refresh Devices**. With **Switch to Game Mode after Wake** on, enable **Game Mode after wake** for that row to test the automatic transition. Open **Details & verification** and use **Verify Wake**, then repeat the hardware check below for each connection you use.
 
 | Controller or connection | Connect and find it | Hardware setting and known limits |
 | --- | --- | --- |
@@ -112,7 +112,7 @@ Some PCs keep the Bluetooth adapter or USB receiver powered during suspend and c
 
 ### Device classification
 
-**Detected Controllers** at the top of **Controllers** is the single place to manage device classification. Devices classified as **Controller** appear under **Wake on Controller** and in **Controller batteries**. Expand **Other devices** to see generic and unclassified devices. They stay disabled for Wake on Controller regardless of the hardware wake policy and never appear in controller batteries unless explicitly classified as **Controller**. Choose **Automatic** to remove an override, **Controller** for a gamepad or receiver, or **Not a Controller** for a generic or unclassified device. The two non-controller choices preserve **Generic Device** and **Unclassified** classifications from earlier releases. Changing a classification does not enable wake.
+**Controllers → Devices** is the single place to manage device classification. Devices classified as **Controller** appear under **Wake on Controller** and in **Controller batteries**. Expand **Other Devices** to see generic and unclassified devices. They stay disabled for Wake on Controller regardless of the hardware wake policy and never appear in controller batteries unless explicitly classified as **Controller**. Choose **Automatic** to remove an override, **Controller** for a gamepad or receiver, or **Not a Controller** for a generic or unclassified device. The two non-controller choices preserve **Generic Device** and **Unclassified** classifications from earlier releases. Changing a classification does not enable wake.
 
 Automatic detection uses BlueZ class and appearance, USB interface and driver information, and Linux joystick inputs. Classification applies to Wake on Controller and controller battery monitoring. Battery entries are correlated with detected devices through safe Bluetooth, HID, USB and device descriptor matching; unrelated batteries such as headphones, keyboards and mice are excluded. Use **Generic Device** for an identified non-controller, such as a keyboard or a receiver used only for a mouse. Use **Unclassified** for a device you prefer to exclude while its role is uncertain. Correct an incorrect manual classification with the matching option, or select **Automatic** to restore normal detection.
 

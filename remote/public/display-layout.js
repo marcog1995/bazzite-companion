@@ -55,7 +55,7 @@
     return item;
   }
 
-  function render(svg, description, outputs, inventory, onMove, useSnap) {
+  function render(svg, description, outputs, inventory, onMove, useSnap, onSelect, selectedId) {
     const active = [];
     const hidden = [];
     for (const [id, output] of Object.entries(outputs || {})) {
@@ -84,8 +84,10 @@
     for (const d of active) {
       const w = d.w*zoom, h = d.h*zoom;
       const title = d.id + (d.primary ? ' · Primary' : '');
-      const group = element('g', {tabindex:0, class:'layout-output', role:'group',
-        'aria-label':title+' · '+d.description+' · position '+d.x+', '+d.y});
+      const selected = selectedId && d.id === selectedId;
+      const group = element('g', {tabindex:0, class:'layout-output'+(selected?' selected':''), role:'group',
+        'aria-label':title+' · '+d.description+' · position '+d.x+', '+d.y+
+          (selected?' · selected':'')});
       const move = (x,y) => group.setAttribute('transform','translate('+(x*zoom+offsetX)+' '+(y*zoom+offsetY)+')');
       move(d.x,d.y);
       group.append(element('title',{}, title+' · '+d.description),
@@ -98,6 +100,7 @@
       let drag;
       group.onpointerdown = event => {
         if (drag || event.button !== 0) return;
+        if (typeof onSelect === 'function' && !selected) onSelect(d.id);
         const matrix = svg.getScreenCTM();
         if (!matrix) return;
         const inverse = matrix.inverse();
@@ -128,6 +131,12 @@
         if (!drag) return;
         drag = undefined;
         move(d.x,d.y);
+      };
+      group.onclick = () => {
+        if (typeof onSelect === 'function' && !selected) onSelect(d.id);
+      };
+      group.onfocus = () => {
+        if (typeof onSelect === 'function' && !selected) onSelect(d.id);
       };
       group.onkeydown = event => {
         const direction = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[event.key];

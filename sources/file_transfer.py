@@ -448,7 +448,8 @@ class Transfers:
             self.reserve(key, device, 'sent', path.name, before.st_size)
             self.notify()
             try:
-                with part.open('xb') as destination:
+                handle = os.open(part, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(handle, 'wb') as destination:
                     self.verify_space(destination.fileno(), before.st_size)
                     def verify():
                         if not authorized(device):

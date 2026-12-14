@@ -4,9 +4,9 @@ Remote Input lets an authorized paired device control the Bazzite PC's pointer, 
 
 ## Requirements and access
 
-Install **Remote** from **Install & updates**. It includes Remote Input, Remote Streaming, File Transfer and the Clipboard resources used by remote text exchange. Remote Input uses Bazzite Companion's existing `ydotool`/uinput path; it does not add a network port. Check **Manager Settings** and Diagnostics if the input socket or its host dependency is unavailable.
+Install **Remote** from **System Management → Install & Updates**. It includes Remote Input, Remote Streaming, File Transfer and the Clipboard resources used by remote text exchange. Remote Input uses Bazzite Companion's existing `ydotool`/uinput path; it does not add a network port. Check **System Management → Settings** and **System Management → Diagnostics** if the input socket or its host dependency is unavailable.
 
-Select the **Remote Input** permission when pairing a new device. Existing devices keep their saved permissions; change one under **Remote → Paired devices**. The backend checks the paired token, connection origin, installed component, activation state and permission. Only one device can control Remote Input at a time.
+Select the **Remote Input** permission when pairing a new device. Existing devices keep their saved permissions; change one under **Remote → Paired Devices**. The backend checks the paired token, connection origin, installed component, activation state and permission. Only one device can control Remote Input at a time.
 
 ## Connect and control
 
@@ -39,7 +39,7 @@ Local HTTP does not encrypt network traffic. Use Local HTTPS or Tailscale HTTPS 
 
 ## Limitations and troubleshooting
 
-Remote Input relies on the host's ydotool/uinput support and appropriate access to its socket. A missing command or socket makes the input session unavailable; check the ydotool service in **Manager Settings** and the dependency status in Diagnostics. Physical keyboard and mouse input can be used at the same time; injected input is an additional virtual input device.
+Remote Input relies on the host's ydotool/uinput support and appropriate access to its socket. A missing command or socket makes the input session unavailable; check the ydotool service in **System Management → Settings** and the dependency status in **System Management → Diagnostics**. Physical keyboard and mouse input can be used at the same time; injected input is an additional virtual input device.
 
 KDE uses the PC clipboard to paste text into the focused field. Game Mode uses Gamescope text entry or a matching key combination on the active layout. A game that accepts only physical keys may ignore text. Use **Device Keyboard** to compose accented characters before sending them. Release held keys on the PC if they affect the result.
 

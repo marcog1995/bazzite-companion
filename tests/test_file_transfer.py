@@ -40,6 +40,23 @@ class FileTransferTests(unittest.TestCase):
             self.assertEqual(files.default_folder(),downloads/'BCM')
             self.assertEqual(self.store.folder(),self.inbox)
 
+    def test_default_folder_never_migrates_existing_inboxes_or_custom_folder(self):
+        downloads = self.home/'Downloads'
+        downloads.mkdir()
+        legacy = downloads/'BCM'
+        legacy.mkdir()
+        (legacy/'existing.txt').write_bytes(b'keep')
+        custom = self.home/'Chosen Inbox'
+        custom.mkdir()
+        self.store.set_folder(custom)
+        self.addCleanup(files.default_folder.cache_clear)
+        with patch.object(files.subprocess,'run',side_effect=OSError):
+            files.default_folder.cache_clear()
+            self.assertEqual(files.default_folder(),legacy)
+            self.assertEqual(self.store.folder(),custom)
+        self.assertEqual((legacy/'existing.txt').read_bytes(),b'keep')
+        self.assertFalse((downloads/'Bazzite Companion').exists())
+
     def receive(self, key, name, data=b'example'):
         return self.store.receive(key, self.phone, name, len(data), BytesIO(data), lambda: None)
 

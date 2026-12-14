@@ -88,7 +88,7 @@ In Game Mode, Adaptive Streaming adjusts video quality without changing the disp
 
 If KDE display recovery is pending, **Retry Display Recovery** checks the saved layout. Use **Keep Current Display Layout** to accept the layout you see on the PC.
 
-Managed Sunshine encoding and capture preferences are configured on the PC in the Manager's **Remote → Remote Streaming** section, at the bottom of the Remote page. The Manager detects the GPU, session and available encoders, recommends Automatic settings, warns about unsupported choices and can restore recommended defaults. Existing Sunshine installations keep their own configuration. [Remote Streaming setup and settings](remote_streaming.md)
+Managed Sunshine encoding and capture preferences are configured on the PC in the Manager's **Remote → Streaming** tab. The Manager detects the GPU, session and available encoders, recommends Automatic settings, warns about unsupported choices and can restore recommended defaults. Existing Sunshine installations keep their own configuration. [Remote Streaming setup and settings](remote_streaming.md)
 
 ## Settings
 

@@ -1,10 +1,10 @@
-# Action Aliases & SSH
+# Aliases & SSH
 
-Open **Action Aliases & SSH** to set short command names for installed actions. Names must start with a letter, contain only letters and numbers, and be unique regardless of capitalization. Select **Save aliases** to apply your changes.
+Open **Actions → Aliases & SSH** to set short command names for installed actions. Names must start with a letter, contain only letters and numbers, and be unique regardless of capitalization. Use the search field to filter actions by name, category or alias. Configured aliases carry a **Configured** badge; unconfigured actions show **Not configured**. Select **Save aliases** to apply your changes.
 
-Use these names in controller and keyboard mappings or run them from SSH. Select **Copy command** to copy the saved alias path or the complete command if the action has no alias. Paste it into the remote command field in your SSH app. You can also enter a bare alias such as `AudioCycle` if Bazzite Companion's bin directory is on the remote shell's PATH.
+Use these names in controller and keyboard mappings or run them from SSH. **Copy alias** copies the saved alias name and **Copy command** copies the full registered command; the full executable path stays under the collapsed **Full command** details when a valid alias exists. Paste the result into the remote command field in your SSH app. You can also enter a bare alias such as `AudioCycle` if Bazzite Companion's bin directory is on the remote shell's PATH.
 
-**Restore default aliases** restores the included names after confirmation. **Additional commands** lists other supported invocations and explains any inputs. **Download SSH PDF** exports the saved commands. [iPhone and iPad SSH](ios_ssh.md) · [Android SSH](android_ssh.md)
+**Restore default aliases** restores the included names after confirmation. **Additional SSH commands** groups other supported invocations into expandable categories and explains any inputs. **Download SSH PDF** exports the saved commands. [iPhone and iPad SSH](ios_ssh.md) · [Android SSH](android_ssh.md)
 
 ## SSH from a terminal
 

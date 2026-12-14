@@ -3,13 +3,13 @@
 ## Diagnostics
 
 - Use **Dashboard → Refresh status** to recheck installed components and service states.
-- Use **Dashboard → Restart managed services** to restart active or enabled Manager services and recover from systemd start-limit errors.
-- Use **Diagnostics → Run checks** to inspect dependencies and installation errors.
-- Use **Diagnostics → Export Support Bundle** to save a sanitized diagnostics report (components, services, connection health and recent user service logs with credentials, keys and pairing links removed).
-- Use **Manager Settings → Configuration Backup** to export, preview and restore display profiles, controller mappings, keyboard shortcuts, aliases, favorites, custom action metadata and feature states without touching paired devices, TLS certificates or DNS tokens.
-- Use **Restore Defaults** in the controller, keyboard or alias editor to restore that category after confirmation.
-- Use **Install & updates → Uninstall selected components** to remove individual modules.
-- Use **Install & updates → Cleanup & Restore** to reset managed components or uninstall the Manager.
+- Use **Dashboard → Manager services → Restart managed services** to restart active or enabled Manager services and recover from systemd start-limit errors.
+- Use **System Management → Diagnostics → Run Checks** to inspect dependencies and installation errors.
+- Use **System Management → Diagnostics → Export Support Bundle** to save a sanitized diagnostics report (components, services, connection health and recent user service logs with credentials, keys and pairing links removed).
+- Use **System Management → Settings → Configuration Backup** to export, preview and restore display profiles, controller mappings, keyboard shortcuts, aliases, favorites, custom action metadata and feature states without touching paired devices, TLS certificates or DNS tokens.
+- Use **Restore default controller mappings**, **Restore default keyboard shortcuts** or **Restore default aliases** to restore that category after confirmation.
+- Use **System Management → Install & Updates → Remove selected packages** to remove individual modules.
+- Use **System Management → Install & Updates → Cleanup & Restore** to reset managed components or uninstall the Manager.
 
 Review installation, removal and reset results in the global **Operation Log**. For a full release update, check the result in Konsole.
 
@@ -20,7 +20,7 @@ Review installation, removal and reset results in the global **Operation Log**. 
 | A controller shortcut is visible but does nothing | Check that its feature and alias are installed, the row is enabled, and the buttons and hold time match. Run **Open dry-run reader** before changing the mapping. |
 | A controller does not wake the PC | Open **Controllers → Wake on Controller**, refresh the device list and read the diagnostic. Check the connection and selected sleep mode, then follow the [hardware verification steps](controllers.md#verify-on-real-hardware). |
 | The PC wakes and stays in Desktop Mode | Check **Switch to Game Mode after wake** and the controller's **Game Mode after wake** switch. Run **Verify wake**, then refresh the device list after the test to see the result. [Hardware verification steps](controllers.md#verify-on-real-hardware) |
-| A remote shell cannot find an alias | Copy the full executable path from **Action Aliases & SSH**. Connect as the account that owns the mappings. |
+| A remote shell cannot find an alias | Copy the full executable path from **Actions → Aliases & SSH**. Connect as the account that owns the mappings. |
 | Remote cannot be reached | Check the active mode and its address in the Manager. For Local HTTP, make sure the device is on the same local network. |
 | A display profile restores the wrong output | Inspect `display-profiles audio-list`, preview the profile and capture its audio again with the desired device active. |
 | An update stops in Konsole | Read the failing step and any rollback message. If a backup was retained, keep the reported directory until the installation is recovered. Reopen the incoming Bazzite Companion package to retry. |
