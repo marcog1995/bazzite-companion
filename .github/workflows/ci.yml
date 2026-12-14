@@ -19,7 +19,7 @@ jobs:
         run: |
           dnf install -y --setopt=install_weak_deps=False \
             git python3 python3-gobject ImageMagick openssl qrencode-libs \
-            xorg-x11-server-Xvfb gtk4 webkitgtk6.0 mesa-dri-drivers
+            xorg-x11-server-Xvfb xdotool gtk4 webkitgtk6.0 mesa-dri-drivers
 
       - name: Checkout
         uses: actions/checkout@v4
