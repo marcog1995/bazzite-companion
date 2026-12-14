@@ -287,7 +287,6 @@ export function dashboard(pc, state, h) {
   const online = state.connection === 'Online';
   const method = {http:'Local HTTP',https:'Local HTTPS',tailscale:'Tailscale'}[state.mode];
   const session = {game:'Game Mode',wayland:'Desktop Mode',x11:'Desktop Mode'}[state.session];
-  const batteries = online ? batteryRows(state.controllerBatteries) : [];
   const meta = (label,value) => node('div',{},node('dt',{},label),node('dd',{},value));
   const offlineWake = !online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac && a.enabled !== false)
     || (!online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac));
@@ -302,8 +301,6 @@ export function dashboard(pc, state, h) {
     pc && node('dl',{class:'pc-summary-details'},
       meta('Connection', method || (new URL(pc.endpoint).protocol === 'http:' ? 'Local HTTP' : 'HTTPS')),
       online && session && meta('Session',session),
-      batteries.length > 0 && meta(batteries.length === 1 ? 'Controller battery' : 'Controller batteries',
-        batteries.map(batteryText).join('; ')),
       pc.scopes.includes('configuration') && meta('Last sync',stamp(Math.max(pc.lastSync || 0,state.checkedAt || 0))),
       pc.scopes.includes('configuration') && meta('Configuration',state.conflict ? 'Sync conflict' :
         syncing ? 'Synchronizing' : state.syncError && online ? 'Synchronization failed' :
@@ -331,18 +328,9 @@ export function dashboard(pc, state, h) {
     pc && quick);
   const layout=pc?.dashboardLayout || {};
   applyLayout(panels,layout);
-  const sleepTimer = online && pc?.scopes.includes('control') ? node('section',{class:'card stack',id:'sleep-timer-card','aria-label':'Sleep timer'},
-    node('div',{class:'toolbar spread'},node('h2',{},'Sleep timer'),
-      node('span',{id:'sleep-timer-remaining',class:'small muted',role:'status'},sleepTimerLabel(state.sleepTimer))),
-    node('div',{class:'toolbar'},
-      ...[15,30,60,90,120].map(minutes => button(minutes + ' min', () => h.sleepTimer({minutes}),
-        {title:'Suspend in ' + minutes + ' minutes'})),
-      button('Cancel', () => h.sleepTimer({cancel:true}), {id:'sleep-timer-cancel',
-        disabled:!Number.isFinite(state.sleepTimer)})),
-    node('p',{class:'small muted'},'Suspends the PC after the selected delay. Starting a new timer replaces the current one.')) : null;
   const heading=title('Dashboard');
   if (pc) heading.append(button('Edit layout',()=>editDashboard(pc,layout,h),{symbol:'edit'}));
-  return node('div', {class:'stack dashboard'},heading,hero,sleepTimer,panels);
+  return node('div', {class:'stack dashboard'},heading,hero,panels);
 }
 
 function applyLayout(container,layout) {
@@ -568,7 +556,12 @@ export function mappings(pc, state, h, kind) {
   const page = title(keyboard ? 'Keyboard shortcuts' : 'Controllers',
     'Edits are saved on this device. Sync to validate and apply them on the PC.');
   if (!keyboard && padAllowed(pc,state)) page.append(padButtons(h));
-  if (!pc?.draft) return node('div', {}, page, card(notice('Pair a PC and complete the first sync.')));
+  const batteries = !keyboard && state.connection === 'Online' ? batteryRows(state.controllerBatteries) : [];
+  const batteryCard = batteries.length ? node('section',{class:'card stack',id:'controller-battery-card','aria-label':'Controller batteries'},
+    node('h2',{},'Controller batteries'),
+    node('div',{class:'toolbar'},batteries.map(row => status(batteryText(row),
+      row.status === 'Charging' || row.status === 'Full' ? 'online' : '')))) : null;
+  if (!pc?.draft) return node('div', {}, page, batteryCard, card(notice('Pair a PC and complete the first sync.')));
   const config = pc.draft;
   const makeId = () => localId().replaceAll('-', '');
   const rows = keyboard ? config.keyboard : config.controllers[kind];
@@ -592,7 +585,7 @@ export function mappings(pc, state, h, kind) {
     editors.unshift(editor(id, keyboard ? {id, name:'', key:'A', modifiers:['CTRL','ALT'], action:first, enabled:true}
       : {name:'', buttons:[], action:first, hold_ms:1800, cooldown_ms:1500, enabled:true}, true));
   }
-  return node('div', {class:'stack'}, page, control, card(
+  return node('div', {class:'stack'}, page, batteryCard, control, card(
     node('div', {class:'toolbar spread'}, node('h2', {}, keyboard ? 'Saved shortcuts' : LABELS[kind]),
       row(keyboard && button('Restore default keyboard shortcuts',h.keyboardDefaults,{disabled:state.connection!=='Online'}),
         button('Add shortcut', h.addMapping, {kind:'primary', disabled:!actions.length || state.newMapping}))),
@@ -668,10 +661,30 @@ function audioControlsAvailable(pc,state) {
     enabled?.audio !== false && enabled?.['system-audio'] !== false;
 }
 
+function powerControlsAvailable(pc,state) {
+  const components = state.components || pc?.snapshot?.components;
+  const enabled = state.componentEnabled || pc?.snapshot?.componentEnabled;
+  return Boolean(pc?.scopes.includes('control') && components?.power === true &&
+    enabled?.power !== false && enabled?.['system-power'] !== false);
+}
+
+function sleepTimerCard(state,h) {
+  return node('section',{class:'card stack',id:'sleep-timer-card','aria-label':'Sleep timer'},
+    node('div',{class:'toolbar spread'},node('h3',{},'Sleep timer'),
+      node('span',{id:'sleep-timer-remaining',class:'small muted',role:'status'},sleepTimerLabel(state.sleepTimer))),
+    node('div',{class:'toolbar'},
+      ...[15,30,60,90,120].map(minutes => button(minutes + ' min', () => h.sleepTimer({minutes}),
+        {title:'Suspend in ' + minutes + ' minutes'})),
+      button('Cancel', () => h.sleepTimer({cancel:true}), {id:'sleep-timer-cancel',
+        disabled:!Number.isFinite(state.sleepTimer)})),
+    notice('Suspends the PC after the selected delay. Starting a new timer replaces the current one.'));
+}
+
 export function actionPage(pc,state,h,expanded,category) {
   const groups = actionGroups(pc,state).filter(group => group.id !== 'aliases' && (!category || category===group.id));
   const audio = pc && audioControlsAvailable(pc,state);
   const online = state.connection === 'Online';
+  const power = online && powerControlsAvailable(pc,state);
   const liveOutputs = online ? state.audio?.inventory?.outputs?.filter(output => output.available) ?? [] : [];
   const outputChoice = select(liveOutputs.map(output => [output.id,output.label]),state.audio?.inventory?.current?.id);
   const audioLabels = {output:'Output',volume:'Volume',mute:'Output mute',microphone:'Microphone',
@@ -687,7 +700,9 @@ export function actionPage(pc,state,h,expanded,category) {
     const {id,title:label} = group;
     return node('details',{class:'action-category',open:expanded.has(id),'data-action-category':id},
       node('summary',{},icon(Object.hasOwn(paths,id) ? id : actionIcon(group.entries[0])),node('span',{},label)),
-      node('div',{class:'stack'},id === 'audio' && audioState,card(group.entries.map(action => renderAction(group,action)))));
+      node('div',{class:'stack'},id === 'audio' && audioState,
+        id === 'power' && power && sleepTimerCard(state,h),
+        card(group.entries.map(action => renderAction(group,action)))));
   });
   return node('div',{class:'stack'},title('Actions'),category && link('All actions','actions'),sections.length ? sections :
     card(notice('There are no actions available for this device.')));

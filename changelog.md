@@ -1,8 +1,13 @@
 # Release notes
 
+## 1.2.5
+
+- Move connected controller battery status into **Controllers** in Manager and Remote (while keeping **Host status**), move **Sleep timer** into **Actions Test** and Remote **Power** actions under verified power enablement, and keep both Dashboards clean.
+- Align user guides and cleanup minor unused helpers; add maintainer-only pinned asset verification script outside release packages.
+
 ## 1.2.4
 
-- Add a **Sleep timer** to the Manager and Remote Dashboards for 15–120 minute suspend delays with Cancel and live remaining time.
+- Add a **Sleep timer** for 15–120 minute suspend delays with Cancel and live remaining time.
 - Add **Hetzner** and **Gandi LiveDNS** Local HTTPS DNS-01 providers with single-token setup and ownership-safe LAN IPv4 record publishing and cleanup.
 
 ## 1.2.3

@@ -421,20 +421,6 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div class="panel" data-module-panel="bcm-remote" hidden><h3>Remote</h3><span id="overviewRemoteStatus">Checking…</span><div id="overviewRemoteConnections" class="controls" role="status"></div></div>
 <div class="panel" data-module-panel="bcm-remote" hidden><div class="topline"><h3>Paired devices</h3><button class="btn tiny" data-goto="bcm-remote">Manage connections</button></div><div class="compact-list" id="dashboardDevices" aria-live="polite"></div></div>
 <div class="panel" data-module-panel="fileTransfer" hidden><div class="topline"><h3>Transfer Activity</h3><button class="btn tiny" data-clear-activity>Clear Activity</button></div><div id="dashboardTransfers"></div></div>
-<div class="panel" id="controllerBatteryPanel" hidden><h3>Controller batteries</h3><div id="controllerBatteries" class="controls" role="status" aria-live="polite"></div></div>
-<div class="panel" id="sleepTimerPanel" hidden>
- <div class="topline"><h3>Sleep timer</h3><span class="chip" id="sleepTimerState">Off</span></div>
- <p class="mini-note" id="sleepTimerStatus" role="status">No timer set.</p>
- <div class="controls" id="sleepTimerButtons">
-  <button class="btn tiny" type="button" data-sleep-timer="15">15 min</button>
-  <button class="btn tiny" type="button" data-sleep-timer="30">30 min</button>
-  <button class="btn tiny" type="button" data-sleep-timer="60">60 min</button>
-  <button class="btn tiny" type="button" data-sleep-timer="90">90 min</button>
-  <button class="btn tiny" type="button" data-sleep-timer="120">120 min</button>
-  <button class="btn tiny warning" type="button" id="sleepTimerCancel" disabled>Cancel</button>
- </div>
- <p class="mini-note">Suspends the PC after the selected delay. Starting a new timer replaces the current one.</p>
-</div>
 <div class="topline service-heading"><h3>Services</h3><button class="btn tiny" id="refreshState">Refresh status</button></div>
 <div class="grid2 service-panels">
   <section class="panel" aria-labelledby="managedServicesTitle">
@@ -613,6 +599,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div><div class="field compact"><label>Profile description</label><input id="screenDescription" placeholder="Describe this layout"><small id="screenAlias" class="mini-note">Profile aliases can be reviewed and edited under Action aliases.</small></div><div class="display-detail" id="screenAudioPanel" style="margin-top:12px"><div class="topline"><strong>Audio output (applied with layout)</strong><span class="chip" id="screenAudioStatusChip">Automatic</span></div><div class="grid2" style="margin-top:10px"><div class="field"><label for="screenAudioMode">Audio behavior</label><select id="screenAudioMode"><option value="auto">Automatic (captured output, fallback to display HDMI/DP)</option><option value="display">Follow enabled display audio (HDMI / DisplayPort)</option><option value="device">Selected audio device only</option><option value="keep">Keep current audio (do not switch)</option></select></div><div class="field"><label for="screenAudioDevice">Target audio output</label><select id="screenAudioDevice"><option value="">Auto-detect display HDMI/DP audio</option></select></div></div><div class="controls" style="margin:10px 0 6px"><button class="btn tiny" type="button" id="screenAudioCapture">Capture current audio</button><button class="btn tiny" type="button" id="screenAudioRefresh">Refresh audio outputs</button><button class="btn tiny" type="button" id="screenAudioTest">Test audio switch</button><label class="mini-note"><input type="checkbox" id="screenAudioMoveStreams" checked> Move active audio streams</label></div><div class="mini-note" id="screenAudioSummary">Automatic mode uses resilient hardware &amp; EDID matching when Linux renumbers sinks or card profiles. Also available via SSH: <code>display-profiles capture &lt;name&gt;</code>.</div></div><div id="screenOutputs"></div><div class="layout-preview"><div class="topline"><strong>Layout preview</strong><span class="mini-note">Live preview · does not modify displays</span></div><svg id="displayLayoutSvg" viewBox="0 0 740 300" role="group" aria-label="Arrange displays"></svg><label class="check"><input id="screenSnap" type="checkbox" checked> Snap to edges</label><div id="displayLayoutDetails" class="mini-note"></div></div><div class="controls"><label class="field">Available display <select id="screenOutputChoice" class="select-inline"><option value="">Detect displays first</option></select></label><button class="btn" id="screenAddOutput">Add selected display</button><button class="btn" id="screenArrangeH">Arrange side by side</button><button class="btn" id="screenArrangeV">Stack vertically</button><button class="btn primary" id="screenSave">Save profiles</button><button class="btn" id="screenExport">Export all profiles</button><button class="btn" id="screenImport">Import profiles</button><button class="btn" id="screenPreview">Preview commands</button><button class="btn warning" id="screenApply">Apply this layout</button></div><pre id="screenLog" hidden></pre></div>
 <div class="panel"><h3>Connected displays</h3><div id="displayDiscovery" class="mini-note">Detection runs automatically in KDE Plasma.</div><div class="controls"><button class="btn" id="screenStatus">Refresh detected displays</button></div><p class="mini-note">Connected displays and supported resolution/refresh-rate options are read from KDE Plasma automatically. Start this manager from KDE Plasma to configure outputs.</p><pre id="screenStatusLog" hidden></pre></div></section>
 <section class="view" id="controllers"><h2>Controllers</h2>
+<div class="panel" id="controllerBatteryPanel" hidden><h3>Controller batteries</h3><div id="controllerBatteries" class="controls" role="status" aria-live="polite"></div></div>
 <details class="controller-card wake-panel" id="controllerWake">
  <summary>
   <span class="controller-summary">Wake on Controller<small id="wakeModeSummary"></small></span>
@@ -676,7 +663,21 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <details id="sshAdditional" class="command-section" hidden><summary>Additional commands</summary><div id="sshCatalog" class="command-body"></div></details>
 </div></section>
 <section class="view" id="reference"><h2>Shortcut reference</h2><p class="lead">Choose which saved shortcuts to preview and include in a single PDF.</p><div class="panel"><h3>Choose sections for export</h3><div id="referenceSelection" class="check-row" role="group" aria-label="Sections to export"></div><div class="controls"><button class="btn" id="selectAllReference">Select all</button><button class="btn" id="clearReference">Clear selection</button><button class="btn" id="refreshReference">Refresh current mappings</button><button class="btn primary" id="downloadReferencePdf" disabled>Download selected PDF</button></div><div id="referencePreview" class="reference-view reference-grid"><p class="mini-note">Select at least one section above.</p></div><p class="mini-note">Only enabled, saved shortcuts appear. The PDF contains the saved shortcuts and their controller button symbols. Unsaved edits do not appear.</p></div></section>
-<section class="view" id="steam"><h2>Actions Test</h2><p class="lead">Preview or run a registered PC action.</p><div class="panel"><h3>Test an operation</h3>
+<section class="view" id="steam"><h2>Actions Test</h2><p class="lead">Preview or run a registered PC action.</p>
+<div class="panel" id="sleepTimerPanel" hidden>
+ <div class="topline"><h3>Sleep timer</h3><span class="chip" id="sleepTimerState">Off</span></div>
+ <p class="mini-note" id="sleepTimerStatus" role="status">No timer set.</p>
+ <div class="controls" id="sleepTimerButtons">
+  <button class="btn tiny" type="button" data-sleep-timer="15">15 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="30">30 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="60">60 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="90">90 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="120">120 min</button>
+  <button class="btn tiny warning" type="button" id="sleepTimerCancel" disabled>Cancel</button>
+ </div>
+ <p class="mini-note">Suspends the PC after the selected delay. Starting a new timer replaces the current one.</p>
+</div>
+<div class="panel"><h3>Test an operation</h3>
 <div class="grid2"><div class="field"><label for="actionTestCategory">Category</label><select id="actionTestCategory"></select></div><div class="field"><label for="actionTestOperation">Action</label><select id="actionTestOperation"></select></div></div>
 <div id="actionTestDescription" class="notice">Loading available actions…</div>
 <div class="controls"><button class="btn" id="actionTestRefresh">Refresh actions</button><button class="btn" id="actionTestFavorite" aria-pressed="false" disabled>Add favorite</button><button class="btn primary" id="actionTestPreview">Preview selected action</button><button class="btn warning" id="actionTestExecute">Execute selected action</button></div>
@@ -819,6 +820,16 @@ function updateCategoryChoices(){
 }
 const NAV_GATES={screens:'displays',keyboard:'keyboard',controllers:'controllers','bcm-remote':'bcm-remote',
  clipboard:'fileTransfer',aliases:'actions',steam:'testActions',reference:'reference'};
+let sleepTimerAvailable=false;
+function powerControlsAvailable(state){
+ const components=state?.components||{}, enabled=state?.componentEnabled||{};
+ const info=state?.componentState?.['system-power'];
+ const installed=components.power===true||(components.power===undefined&&(info?.installed===true||enabled.power===true));
+ if(!installed)return false;
+ if(enabled.power===false||enabled['system-power']===false)return false;
+ if(info&&(info.installed===false||info.enabled===false))return false;
+ return true;
+}
 function updateNavigation(state){
  const components=state.components||{};
  const controllers=Boolean(state.installed?.controllers);
@@ -828,8 +839,9 @@ function updateNavigation(state){
  installedModules={...components,controllers,actions,testActions,
   fileTransfer:state.fileTransfer===true,reference:controllers||Boolean(components.keyboard||components.ssh&&actions)};
  document.querySelectorAll('[data-module-panel]').forEach(panel=>{panel.hidden=!installedModules[panel.dataset.modulePanel]});
- $('sleepTimerPanel').hidden=!installedModules.power;
- if(!installedModules.power)renderSleepTimer(null);
+ sleepTimerAvailable=powerControlsAvailable(state);
+ $('sleepTimerPanel').hidden=!sleepTimerAvailable;
+ if(!sleepTimerAvailable)renderSleepTimer(null);
  $('remoteClipboardScope').hidden=!installedModules.clipboard;
  const wakeAnchor=$(installedModules['bcm-remote']?'lanWakePosition':'lanWakeFallback');
  if(wakeAnchor.nextElementSibling!==$('lanWakePanel'))wakeAnchor.after($('lanWakePanel'));
@@ -946,7 +958,7 @@ function tab(which,guide,anchor){
   run(refreshLanWake);
  }
  if(which==='manager-settings'&&!installedModules['bcm-remote'])run(refreshLanWake);
- if(which==='overview')run(refreshSleepTimer);
+ if(which==='steam')run(refreshSleepTimer);
  if(which==='guides')run(()=>loadGuides(guide,anchor));
  queueLive(['*']);
  return true;
@@ -1001,7 +1013,7 @@ function renderSleepTimer(status){
  $('sleepTimerCancel').disabled=!active;
 }
 async function refreshSleepTimer(){
- if(!installedModules.power){renderSleepTimer(null);return;}
+ if(!sleepTimerAvailable){renderSleepTimer(null);return;}
  renderSleepTimer(await api('/api/sleep-timer'));
 }
 let lastManagerState;
@@ -2847,7 +2859,6 @@ $('aliases').addEventListener('click',event=>{
  });
 });
 function selectedReferenceSections(){return (refDoc?.sections||[]).filter(s=>refSelected.has(s.id))}
-function referenceRows(){return selectedReferenceSections().flatMap(s=>s.entries.map(e=>({section:s.title,...e}))) }
 function referenceSectionHTML(section){
  return `<div class="ref-group"><h4>${esc(section.title)}</h4>${section.entries.length?section.entries.map(e=>section.id==='ssh'?`<div class="ref-ssh-row"><strong>${esc(e.action)}</strong><code>${esc(e.buttons)}</code>${e.input?`<small>${esc(e.input)}</small>`:''}</div>`:`<div class="ref-row"><span class="ref-key">${referenceChordHTML(e,section.id)}</span><span>${esc(e.action)}</span><span>${esc(e.hold)}</span></div>`).join(''):'<span class="mini-note">No assigned shortcuts</span>'}</div>`;
 }
@@ -3548,14 +3559,14 @@ $('sleepTimerCancel').onclick=()=>run(async()=>{
  renderSleepTimer(await api('/api/sleep-timer',{cancel:true}));notify('Sleep timer cancelled.');
 });
 setInterval(()=>{
- if(currentTab!=='overview'||document.hidden||!installedModules.power)return;
+ if(currentTab!=='steam'||document.hidden||!sleepTimerAvailable)return;
  run(refreshSleepTimer);
 },30000);
 run(async()=>{
  await Promise.all([loadManagerPreferences(),loadState()]).catch(()=>{});
  const state=JSON.parse(lastManagerState||'{}');
  if(state.installed&&!state.installed.core&&!state.installed.controllers)tab('install');
- run(refreshSleepTimer);
+ if(currentTab==='steam')run(refreshSleepTimer);
  queueLive(['*']);
  watchLocalChanges();
 });

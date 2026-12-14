@@ -44,6 +44,10 @@ Review installation, removal and reset results in the global **Operation Log**. 
 
 ## Development checks
 
+`tools/check_pinned_assets.py` is a maintainer-only helper excluded from packages and release archives.
+Run `python3 tools/check_pinned_assets.py --check` from the repository root to compare pinned Sunshine and Moonlight Web Stream versions with the latest GitHub releases.
+Use `--sunshine <version>`, `--bridge <version>`, `--fedora <list>` and `--apply` to checksum and atomically refresh pinned SHA-256 values; without `--apply` it prints the ready-to-paste updates.
+
 Run the Python regression suite and Remote JavaScript tests from the repository root.
 
 ```sh

@@ -1,5 +1,10 @@
-# Bazzite Companion Experimental 1.2.4
+# Bazzite Companion Experimental 1.2.5
 
+- [x] Move controller battery status to Manager **Controllers** and Remote **Controllers** (keeping **Host status**) and move **Sleep timer** controls to Manager **Actions Test** and Remote **Actions → Power** under verified power enablement; keep Dashboards clean, update user guides and changelog, audit internal Markdown links and stale UI branding, and remove dead helpers.
+- [x] Add maintainer-only `tools/check_pinned_assets.py` for GitHub release checks and bounded, URL-restricted Sunshine/Moonlight asset SHA-256 refresh with atomic dry-run/apply updates, maintenance documentation and mocked-HTTP tests; keep `tools/` excluded from the PYZ and release ZIP.
+- [x] Pass 295 Python tests, 25 JavaScriptCore tests and all three 4096×2304 Xvfb WebKitGTK suites (`webkit_smoke.py`, `webkit_update_smoke.py`, `webkit_manager_smoke.py`), then build and verify `bazzite-companion-1.2.5.pyz` and `bazzite-companion-1.2.5-experimental.zip`.
+
+## 1.2.4
 - [x] Add **Hetzner** (`HETZNER_API_TOKEN`) and **Gandi LiveDNS** (`GANDIV5_PERSONAL_ACCESS_TOKEN`) Local HTTPS DNS-01 providers with safe single-token Lego environment passing, bounded urllib LAN IPv4 publishing and ownership-safe restore/delete, CNAME and multiple-A refusals, safe HTTP error mapping, Manager provider labels and urllib-mocked tests.
 - [x] Add a **Sleep timer** with allowed 15/30/60/90/120 minute delays, transient `bcm-sleep-timer` user service running the resolved `power-ssh suspend` action, atomic private `sleep-timer.json` deadline, live status and cancel in Manager and Remote (`control` scope), power feature/provider gates and action gate, fake-subprocess/time unit tests and Remote scope tests.
 - [x] Pass 290 Python tests, 25 JavaScriptCore tests and all three 4096×2304 Xvfb WebKitGTK suites (`webkit_smoke.py`, `webkit_update_smoke.py`, `webkit_manager_smoke.py`), then build and verify `bazzite-companion-1.2.4.pyz` and `bazzite-companion-1.2.4-experimental.zip`.

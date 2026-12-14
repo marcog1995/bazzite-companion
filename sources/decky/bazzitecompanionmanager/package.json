@@ -1,6 +1,6 @@
 {
   "name": "bazzite-companion-decky",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "private": true,
   "type": "module",
   "description": "Self-contained Decky Loader controller mapping panel for Bazzite Companion",

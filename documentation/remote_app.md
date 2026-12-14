@@ -9,7 +9,7 @@ Check whether the PC is reachable, how you are connected, and when its configura
 - Use **Edit layout** to swap the panels and choose an arrangement. Choose **Save**, **Cancel** or **Reset to default**. Panels stack when space is tight. Rotating back restores the saved proportions. Each panel fits its shortcuts to its own width.
 - **Favorites** holds individual actions. Add or remove an action using the star in Actions or Search Actions. Favorites synchronize with the PC.
 - Select a waiting file to open **File Transfer**.
-- With Control permission and the power component enabled, **Sleep timer** lets you suspend the PC after 15, 30, 60, 90 or 120 minutes. Select **Cancel** to stop a pending timer. The remaining time updates while the Dashboard is open.
+- When the PC is unreachable and a saved Wake-on-LAN adapter exists, **Copy WoL MAC** copies its MAC address for a wake app or another device.
 
 ## Actions
 
@@ -18,11 +18,14 @@ Open a category to see its commands. Select **Run** to perform an action on the 
 - Use **Search Actions** in the top bar to find a command by name, category, description or alias.
 - In **Audio actions**, select **Scan audio outputs**, choose a playback device and select **Switch output**.
 - **System**, **Power**, **Sessions** and **Steam** contain controls such as locking the PC, restarting Steam and switching sessions. Read the confirmation before running actions that can interrupt applications.
+- Open **Power management** to use **Sleep timer** when Control permission is granted and the power component is installed and enabled. Choose 15, 30, 60, 90 or 120 minutes to suspend the PC after a delay, or select **Cancel** to stop a pending timer. The remaining time updates while the Actions page is open. Starting a new timer replaces the current one.
 - Use the **Clipboard** category to find text actions. **Open Clipboard** lets you review the text before sending it.
 
 ## Controllers and shortcuts
 
 Under **Controllers**, select the controller type to see its mappings and choose the preferred controller. Open a mapping to change its buttons, timing or assigned action. Use **Keyboard shortcuts** to set keyboard combinations for the PC.
+
+When connected controllers report battery levels, **Controllers** shows a **Controller batteries** card at the top while the PC is online. Levels and charging state are read-only. **Settings → Host status** also lists detected controller batteries.
 
 1. Select **Save locally** in the editor.
 2. Select **Sync now** to apply the saved changes to the PC, or enable automatic sending in Settings.
@@ -96,7 +99,7 @@ Choose a paired PC at the top. Expand a heading to edit its settings, then selec
 - **Install Remote** appears when your browser offers installation. Use a trusted HTTPS address. On Android, choose **Install** in Chrome. A shortcut can open a browser tab. On iPhone and iPad, use Safari’s **Share → Add to Home Screen**.
 - **Check aliases** opens the command alias editor. Select **Save aliases** to write changes to the PC, or **Close** to exit. Search Actions can find commands by alias.
 - **Backup & reference** exports configuration and creates keyboard or controller reference sheets. **Individual profiles** imports or exports one configuration section.
-- **Host status** offers an on-demand component, service and Local HTTPS certificate check. **Wake-on-LAN (Ethernet)** shows the saved MAC address and a copyable `wakeonlan` command for waking the PC from another device; when the PC is unreachable, **Dashboard** also offers a quick **Copy WoL MAC** button.
+- **Host status** offers an on-demand component, service, Local HTTPS certificate and connected controller battery check. **Wake-on-LAN (Ethernet)** shows the saved MAC address and a copyable `wakeonlan` command for waking the PC from another device.
 
 ## Sync, permissions and offline use
 

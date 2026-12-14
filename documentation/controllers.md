@@ -11,6 +11,10 @@ Use **Open dry-run reader** to check buttons without running actions. The saved-
 
 In Game Mode, use **Decky → View Mappings** to consult shortcuts or **Open Mapping Editor** to edit them, if the plugin is installed. A shortcut whose feature is not installed stays saved but cannot run.
 
+## Controller batteries
+
+**Controllers** shows connected controller battery levels at the top when Linux reports them. Each chip shows the controller name, remaining capacity when available and charging state. The panel stays hidden when no controller battery is detected. Battery reporting is read-only.
+
 ## Wake on Controller
 
 1. Pair the Bluetooth controller or connect its USB cable or receiver.

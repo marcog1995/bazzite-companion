@@ -1201,7 +1201,7 @@ function draw(force = false) {
   }
   const actionsKey = route === 'actions' && JSON.stringify([selected,pc?.scopes,pc?.draft?.favorites,pc?.favorites,
     status.connection,status.components || pc?.snapshot?.components,
-    status.componentEnabled || pc?.snapshot?.componentEnabled,status.audio,
+    status.componentEnabled || pc?.snapshot?.componentEnabled,status.audio,status.sleepTimer,
     status.actionGroups || pc?.snapshot?.catalog?.groups]);
   if (actionsKey && !force && !viewChanged && renderedActionsKey === actionsKey) return;
   renderedActionsKey = actionsKey;
@@ -1723,15 +1723,18 @@ async function online(route, body) {
 async function refreshSleepTimer() {
   const pc = current();
   if (!pc || !pc.scopes.includes('control') || state(pc.id).connection !== 'Online' ||
-      route !== 'dashboard' || document.visibilityState === 'hidden') return;
+      route !== 'actions' || document.visibilityState === 'hidden') return;
+  const runtime = state(pc.id);
+  const components = runtime.components || pc.snapshot?.components;
+  const enabled = runtime.componentEnabled || pc.snapshot?.componentEnabled;
+  if (components?.power !== true || enabled?.power === false || enabled?.['system-power'] === false) return;
   try {
     const info = await request(pc, 'sleep-timer');
     if (current()?.id !== pc.id) return;
-    const runtime = state(pc.id);
     const deadline = info && info.active && Number.isFinite(info.deadline) ? info.deadline : null;
     if (runtime.sleepTimer !== deadline) {
       runtime.sleepTimer = deadline;
-      if (route === 'dashboard') draw(true);
+      if (route === 'actions') draw(true);
     } else {
       const label = document.getElementById('sleep-timer-remaining');
       if (label) label.textContent = sleepTimerLabel(runtime.sleepTimer);
@@ -2098,6 +2101,7 @@ async function load() {
     readRoute();
     draw(true);
     if (route === 'displays' || route === 'streaming') scheduleRefresh();
+    else if (route === 'actions') void refreshSleepTimer();
     else if (route === 'settings') {
       if (state().cursor) watchChanges(selected,state().cursor);
       else if (current() && !current().autoSync && !state().wakeChecked) void refreshWakeInfo(current());
