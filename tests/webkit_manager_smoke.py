@@ -224,9 +224,11 @@ window.fetch = async (path, opts = {}) => {
     installed:true,qrAvailable:true,streaming,
     tailscale:{running:true,magicDNS:true,certificates:false,message:'Approve HTTPS for the tailnet.'},
     devices:pairedDevices(),
-    automaticSetup:{providers:{duckdns:'DuckDNS',desec:'deSEC',cloudflare:'Cloudflare',digitalocean:'DigitalOcean'},
+    automaticSetup:{providers:{duckdns:'DuckDNS',desec:'deSEC',cloudflare:'Cloudflare',digitalocean:'DigitalOcean',
+        hetzner:'Hetzner',gandiv5:'Gandi LiveDNS'},
       domains:{duckdns:{suffixes:['duckdns.org'],custom:false},desec:{suffixes:['dedyn.io'],custom:true},
-        cloudflare:{suffixes:[],custom:true},digitalocean:{suffixes:[],custom:true}},available:true}});
+        cloudflare:{suffixes:[],custom:true},digitalocean:{suffixes:[],custom:true},
+        hetzner:{suffixes:[],custom:true},gandiv5:{suffixes:[],custom:true}},available:true}});
   return Response.json({});
 };
 </script>
@@ -348,6 +350,8 @@ def exercise(html, origin, width):
         "return document.querySelector('#remoteStreamingStatus').textContent"))
     run("document.querySelector('#remoteConfigureHttps').click();return true;")
     assert run("return document.querySelector('#remoteAutomatic').open") == 'true'
+    assert run("return [...document.querySelector('#remoteProvider').options].map(option=>[option.value,option.textContent]).filter(([value,label])=>value==='hetzner'&&label==='Hetzner'||value==='gandiv5'&&label==='Gandi LiveDNS').length===2") == 'true'
+    assert run("return document.querySelector('#remoteDnsToken').closest('label').textContent.trim()") == 'DNS API token'
     assert run("return document.querySelector('#remoteDnsName').value") == 'fixture'
     wait_for(lambda: run("return document.querySelector('#remoteGeneratedUrl').textContent") == 'https://fixture.duckdns.org:8766')
     assert run("return document.querySelector('#remoteProvision').disabled") == 'true'

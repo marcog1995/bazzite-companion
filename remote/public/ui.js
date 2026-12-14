@@ -274,6 +274,13 @@ function batteryText(row) {
   return batteryName(row) + ' · ' + batteryLevel(row);
 }
 
+export function sleepTimerLabel(deadline, now = Date.now()) {
+  if (!Number.isFinite(deadline)) return 'No timer set.';
+  const remaining = Math.max(0, deadline * 1000 - now);
+  if (remaining <= 0) return 'Suspending…';
+  return 'Suspends in ' + Math.max(1, Math.ceil(remaining / 60_000)) + ' min';
+}
+
 export function dashboard(pc, state, h) {
   const syncing = state.syncing || ['Connecting','Synchronizing'].includes(state.connection);
   const pending = pc?.base && !equal(pc.base, pc.draft);
@@ -324,9 +331,18 @@ export function dashboard(pc, state, h) {
     pc && quick);
   const layout=pc?.dashboardLayout || {};
   applyLayout(panels,layout);
+  const sleepTimer = online && pc?.scopes.includes('control') ? node('section',{class:'card stack',id:'sleep-timer-card','aria-label':'Sleep timer'},
+    node('div',{class:'toolbar spread'},node('h2',{},'Sleep timer'),
+      node('span',{id:'sleep-timer-remaining',class:'small muted',role:'status'},sleepTimerLabel(state.sleepTimer))),
+    node('div',{class:'toolbar'},
+      ...[15,30,60,90,120].map(minutes => button(minutes + ' min', () => h.sleepTimer({minutes}),
+        {title:'Suspend in ' + minutes + ' minutes'})),
+      button('Cancel', () => h.sleepTimer({cancel:true}), {id:'sleep-timer-cancel',
+        disabled:!Number.isFinite(state.sleepTimer)})),
+    node('p',{class:'small muted'},'Suspends the PC after the selected delay. Starting a new timer replaces the current one.')) : null;
   const heading=title('Dashboard');
   if (pc) heading.append(button('Edit layout',()=>editDashboard(pc,layout,h),{symbol:'edit'}));
-  return node('div', {class:'stack dashboard'},heading,hero,panels);
+  return node('div', {class:'stack dashboard'},heading,hero,sleepTimer,panels);
 }
 
 function applyLayout(container,layout) {

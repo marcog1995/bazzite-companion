@@ -422,6 +422,19 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div class="panel" data-module-panel="bcm-remote" hidden><div class="topline"><h3>Paired devices</h3><button class="btn tiny" data-goto="bcm-remote">Manage connections</button></div><div class="compact-list" id="dashboardDevices" aria-live="polite"></div></div>
 <div class="panel" data-module-panel="fileTransfer" hidden><div class="topline"><h3>Transfer Activity</h3><button class="btn tiny" data-clear-activity>Clear Activity</button></div><div id="dashboardTransfers"></div></div>
 <div class="panel" id="controllerBatteryPanel" hidden><h3>Controller batteries</h3><div id="controllerBatteries" class="controls" role="status" aria-live="polite"></div></div>
+<div class="panel" id="sleepTimerPanel" hidden>
+ <div class="topline"><h3>Sleep timer</h3><span class="chip" id="sleepTimerState">Off</span></div>
+ <p class="mini-note" id="sleepTimerStatus" role="status">No timer set.</p>
+ <div class="controls" id="sleepTimerButtons">
+  <button class="btn tiny" type="button" data-sleep-timer="15">15 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="30">30 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="60">60 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="90">90 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="120">120 min</button>
+  <button class="btn tiny warning" type="button" id="sleepTimerCancel" disabled>Cancel</button>
+ </div>
+ <p class="mini-note">Suspends the PC after the selected delay. Starting a new timer replaces the current one.</p>
+</div>
 <div class="topline service-heading"><h3>Services</h3><button class="btn tiny" id="refreshState">Refresh status</button></div>
 <div class="grid2 service-panels">
   <section class="panel" aria-labelledby="managedServicesTitle">
@@ -815,6 +828,8 @@ function updateNavigation(state){
  installedModules={...components,controllers,actions,testActions,
   fileTransfer:state.fileTransfer===true,reference:controllers||Boolean(components.keyboard||components.ssh&&actions)};
  document.querySelectorAll('[data-module-panel]').forEach(panel=>{panel.hidden=!installedModules[panel.dataset.modulePanel]});
+ $('sleepTimerPanel').hidden=!installedModules.power;
+ if(!installedModules.power)renderSleepTimer(null);
  $('remoteClipboardScope').hidden=!installedModules.clipboard;
  const wakeAnchor=$(installedModules['bcm-remote']?'lanWakePosition':'lanWakeFallback');
  if(wakeAnchor.nextElementSibling!==$('lanWakePanel'))wakeAnchor.after($('lanWakePanel'));
@@ -931,6 +946,7 @@ function tab(which,guide,anchor){
   run(refreshLanWake);
  }
  if(which==='manager-settings'&&!installedModules['bcm-remote'])run(refreshLanWake);
+ if(which==='overview')run(refreshSleepTimer);
  if(which==='guides')run(()=>loadGuides(guide,anchor));
  queueLive(['*']);
  return true;
@@ -968,6 +984,25 @@ function renderControllerBatteries(rows){
   chip.textContent=name+' · '+level+(row.status&&row.status!=='Unknown'?' · '+row.status:'');
   return chip;
  }));
+}
+let sleepTimer={active:false,deadline:null,minutes:null};
+function sleepTimerLabel(status){
+ if(!status||!status.active||typeof status.deadline!=='number')return 'No timer set.';
+ const remaining=Math.max(0,status.deadline*1000-Date.now());
+ const minutes=Math.max(1,Math.ceil(remaining/60000));
+ return 'Suspends in '+minutes+' min';
+}
+function renderSleepTimer(status){
+ const active=Boolean(status&&status.active&&typeof status.deadline==='number');
+ sleepTimer=active?{active:true,deadline:status.deadline,minutes:status.minutes??null}:{active:false,deadline:null,minutes:null};
+ if(!$('sleepTimerStatus'))return;
+ $('sleepTimerStatus').textContent=sleepTimerLabel(sleepTimer);
+ $('sleepTimerState').textContent=active?'Active':'Off';
+ $('sleepTimerCancel').disabled=!active;
+}
+async function refreshSleepTimer(){
+ if(!installedModules.power){renderSleepTimer(null);return;}
+ renderSleepTimer(await api('/api/sleep-timer'));
 }
 let lastManagerState;
 async function loadState(){
@@ -3505,10 +3540,22 @@ document.addEventListener('focusout',()=>{
 });
 
  $('quit').onclick=()=>run(async()=>{if(!confirm('Close Manager?'))return;await api('/api/stop',{});document.body.innerHTML='<main style="padding:4rem;color:white;font:20px system-ui">Manager closed. You can close this window.</main>';try{window.close()}catch(_){}});
+document.querySelectorAll('[data-sleep-timer]').forEach(button=>button.onclick=()=>run(async()=>{
+ const result=await api('/api/sleep-timer',{minutes:Number(button.dataset.sleepTimer)});
+ renderSleepTimer(result);notify('Sleep timer set.');
+}));
+$('sleepTimerCancel').onclick=()=>run(async()=>{
+ renderSleepTimer(await api('/api/sleep-timer',{cancel:true}));notify('Sleep timer cancelled.');
+});
+setInterval(()=>{
+ if(currentTab!=='overview'||document.hidden||!installedModules.power)return;
+ run(refreshSleepTimer);
+},30000);
 run(async()=>{
  await Promise.all([loadManagerPreferences(),loadState()]).catch(()=>{});
  const state=JSON.parse(lastManagerState||'{}');
  if(state.installed&&!state.installed.core&&!state.installed.controllers)tab('install');
+ run(refreshSleepTimer);
  queueLive(['*']);
  watchLocalChanges();
 });

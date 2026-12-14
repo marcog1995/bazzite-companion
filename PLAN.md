@@ -1,5 +1,12 @@
-# Bazzite Companion Experimental 1.2.3
+# Bazzite Companion Experimental 1.2.4
 
+- [x] Add **Hetzner** (`HETZNER_API_TOKEN`) and **Gandi LiveDNS** (`GANDIV5_PERSONAL_ACCESS_TOKEN`) Local HTTPS DNS-01 providers with safe single-token Lego environment passing, bounded urllib LAN IPv4 publishing and ownership-safe restore/delete, CNAME and multiple-A refusals, safe HTTP error mapping, Manager provider labels and urllib-mocked tests.
+- [x] Add a **Sleep timer** with allowed 15/30/60/90/120 minute delays, transient `bcm-sleep-timer` user service running the resolved `power-ssh suspend` action, atomic private `sleep-timer.json` deadline, live status and cancel in Manager and Remote (`control` scope), power feature/provider gates and action gate, fake-subprocess/time unit tests and Remote scope tests.
+- [x] Pass 290 Python tests, 25 JavaScriptCore tests and all three 4096×2304 Xvfb WebKitGTK suites (`webkit_smoke.py`, `webkit_update_smoke.py`, `webkit_manager_smoke.py`), then build and verify `bazzite-companion-1.2.4.pyz` and `bazzite-companion-1.2.4-experimental.zip`.
+- [ ] Verify real certificate issuance and LAN IPv4 record publishing/cleanup with Hetzner and Gandi LiveDNS accounts.
+- [ ] Verify real Sleep timer suspend, cancel, replacement and remaining-time display on physical Bazzite hardware.
+
+## 1.2.3
 - [x] Add read-only connected controller battery reporting from bounded `/sys/class/power_supply` reads in Manager `/api/state` and Remote `status`/`host-info`, with sanitized names, no identifiers or paths, Manager Dashboard chips and Remote Dashboard/Host status rows. Add fake-sysfs and Remote scope tests; pass 284 Python tests, 25 JavaScriptCore tests and rebuild the Remote bundle.
 - [ ] Verify controller battery reporting on physical Bazzite hardware with Sony, Xbox and generic device batteries.
 - [x] Fix host-state leakage in `tests/test_backend_packaging.py` (`setup_ydotool` now mocks `systemctl is-enabled ydotool.service`) and replace the last unescaped category-picker `innerHTML` update in `sources/ui.html` with DOM node updates.

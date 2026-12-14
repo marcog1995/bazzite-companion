@@ -2533,6 +2533,92 @@ def wake_inventory(*, rescan=False):
     return inventory
 
 
+SLEEP_TIMER_DELAYS = (15, 30, 60, 90, 120)
+SLEEP_TIMER_UNIT = 'bcm-sleep-timer.service'
+SLEEP_TIMER_WORKER = (
+    'import subprocess, sys, time\n'
+    'time.sleep(int(sys.argv[1]))\n'
+    'subprocess.run(sys.argv[2:], check=False)\n'
+)
+
+
+def _sleep_timer_path():
+    return CONF/'sleep-timer.json'
+
+
+def _sleep_timer_unit_active():
+    result = script_check(['systemctl','--user','is-active',SLEEP_TIMER_UNIT],4)
+    return result['code'] == 0 and result['output'].strip() == 'active'
+
+
+def _power_suspend_command():
+    action = ALIASES.BUILTIN.get('PowerSuspend')
+    if not action or action[0] != 'power-ssh' or action[1] != 'suspend':
+        raise ValueError('The suspend action is unavailable.')
+    return [str(BIN/action[0]), *action[1:]]
+
+
+def sleep_timer_status():
+    path = _sleep_timer_path()
+    inactive = {'active':False, 'deadline':None, 'minutes':None}
+    if path.is_symlink():
+        try:path.unlink(missing_ok=True)
+        except OSError:pass
+        return inactive
+    if not path.is_file():
+        return inactive
+    deadline = minutes = None
+    active = False
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        if isinstance(data,dict):
+            deadline = data.get('deadline')
+            minutes = data.get('minutes')
+            active = (isinstance(deadline,(int,float)) and not isinstance(deadline,bool)
+                      and time.time() < deadline < 10**12
+                      and isinstance(minutes,int) and not isinstance(minutes,bool)
+                      and minutes in SLEEP_TIMER_DELAYS)
+    except (OSError, ValueError, TypeError):
+        active = False
+    if active and _sleep_timer_unit_active():
+        return {'active':True, 'deadline':deadline, 'minutes':minutes}
+    try:path.unlink(missing_ok=True)
+    except OSError:pass
+    return inactive
+
+
+def start_sleep_timer(minutes):
+    if isinstance(minutes,bool) or not isinstance(minutes,int) or minutes not in SLEEP_TIMER_DELAYS:
+        raise ValueError('Choose 15, 30, 60, 90 or 120 minutes.')
+    require_component_enabled('power')
+    suspend = _power_suspend_command()
+    if not Path(suspend[0]).is_file() or not os.access(suspend[0], os.X_OK):
+        raise ValueError('Install the power module first.')
+    script_check(['systemctl','--user','stop',SLEEP_TIMER_UNIT],4)
+    path = _sleep_timer_path()
+    path.unlink(missing_ok=True)
+    delay = minutes * 60
+    result = script_check([
+        'systemd-run','--user','--unit=bcm-sleep-timer','--collect',
+        '-p',f'RuntimeMaxSec={delay + 120}s','--',
+        sys.executable,'-c',SLEEP_TIMER_WORKER,str(delay),*suspend,
+    ],8)
+    if result['code']:
+        raise ValueError('The sleep timer could not start. '+result['output'][-500:])
+    deadline = time.time() + delay
+    backup_atomic(path, {'deadline':deadline, 'minutes':minutes})
+    return sleep_timer_status()
+
+
+def cancel_sleep_timer():
+    result = script_check(['systemctl','--user','stop',SLEEP_TIMER_UNIT],4)
+    if result['code'] and _sleep_timer_unit_active():
+        raise ValueError('The sleep timer could not be stopped.')
+    try:_sleep_timer_path().unlink(missing_ok=True)
+    except OSError:pass
+    return {'active':False, 'deadline':None, 'minutes':None}
+
+
 def wake_reader_available():
     from importlib.util import find_spec
     return installed_universal() and find_spec('gi') is not None
@@ -3597,6 +3683,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path.path=='/api/screens':data=get_screens()
             elif path.path=='/api/screens/detect':data=detect_displays()
             elif path.path=='/api/screens/audio':data=screen_audio_outputs()
+            elif path.path=='/api/sleep-timer':data=sleep_timer_status()
             elif path.path=='/api/controller/preference':data={'preferredController':preferred_controller(),'controllerOrder':controller_order()}
             elif path.path=='/api/controller/wake':data=wake_inventory(rescan=path.query=='rescan=1')
             elif path.path=='/api/controller/wake/changes':data={'changed':wake_on_controller.wait_device_change()}
@@ -3793,6 +3880,9 @@ class Handler(BaseHTTPRequestHandler):
                          if sync and not data.get('newAction')
                          else save_controller(data['which'],data['bindings'],data.get('newAction')))
                     save_controller_sync_preference(sync)
+            elif path=='/api/sleep-timer':
+                out=(cancel_sleep_timer() if data.get('cancel') is True
+                     else start_sleep_timer(data.get('minutes')))
             elif path=='/api/controller/preference':out=set_preferred_controller(data.get('which'))
             elif path=='/api/controller/wake':out=wake_change(data.get('id'),data.get('action'),data.get('confirmed'),data.get('interval'))
             elif path=='/api/controller/wake/dependencies':out=wake_install_dependencies()

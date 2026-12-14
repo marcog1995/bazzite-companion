@@ -22,6 +22,8 @@ Use **Export keyboard** to back up your shortcuts before restoring defaults.
 | System and power | Control Wi-Fi and Bluetooth, suspend, reboot or power off. Restarting the display manager requires the separately installed authorization and ends the graphical session. |
 | Clipboard | Use Remote, SSH commands or configured shortcuts to copy, paste or send text. Focus the intended field before pasting. |
 
+With the power component installed, the Dashboard shows a **Sleep timer** panel. Choose 15, 30, 60, 90 or 120 minutes to suspend the PC after a delay, or select **Cancel** to stop a pending timer. The remaining time refreshes every 30 seconds. Starting a new timer replaces the current one.
+
 ## Actions Test
 
 Open **Actions Test** to preview the command for a registered action. Running the action affects the current PC session. Review the confirmation shown for disruptive commands. **Action Aliases & SSH** shows the saved alias or full command for each installed action.

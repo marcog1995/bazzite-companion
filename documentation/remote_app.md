@@ -9,6 +9,7 @@ Check whether the PC is reachable, how you are connected, and when its configura
 - Use **Edit layout** to swap the panels and choose an arrangement. Choose **Save**, **Cancel** or **Reset to default**. Panels stack when space is tight. Rotating back restores the saved proportions. Each panel fits its shortcuts to its own width.
 - **Favorites** holds individual actions. Add or remove an action using the star in Actions or Search Actions. Favorites synchronize with the PC.
 - Select a waiting file to open **File Transfer**.
+- With Control permission and the power component enabled, **Sleep timer** lets you suspend the PC after 15, 30, 60, 90 or 120 minutes. Select **Cancel** to stop a pending timer. The remaining time updates while the Dashboard is open.
 
 ## Actions
 

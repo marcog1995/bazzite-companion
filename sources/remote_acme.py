@@ -28,6 +28,8 @@ PROVIDERS = {
     'cloudflare': ('Cloudflare', 'CF_DNS_API_TOKEN', (), True),
     'desec': ('deSEC', 'DESEC_TOKEN', ('dedyn.io',), True),
     'digitalocean': ('DigitalOcean', 'DO_AUTH_TOKEN', (), True),
+    'hetzner': ('Hetzner', 'HETZNER_API_TOKEN', (), True),
+    'gandiv5': ('Gandi LiveDNS', 'GANDIV5_PERSONAL_ACCESS_TOKEN', (), True),
 }
 AGREEMENT_URL = 'https://letsencrypt.org/repository/#let-s-encrypt-subscriber-agreement'
 DIRECTORY = 'https://acme-v02.api.letsencrypt.org/directory'
@@ -325,7 +327,7 @@ def _private_directory(path):
 
 def _environment(provider, token_file):
     # Use known credentials and defaults even if the user's login has its own Lego profile.
-    prefixes = ('LEGO_', 'DUCKDNS_', 'CLOUDFLARE_', 'CF_', 'DESEC_', 'DO_')
+    prefixes = ('LEGO_', 'DUCKDNS_', 'CLOUDFLARE_', 'CF_', 'DESEC_', 'DO_', 'HETZNER_', 'GANDIV5_', 'GANDI_')
     env = {key: value for key, value in os.environ.items() if not key.startswith(prefixes)}
     env[PROVIDERS[provider][1] + '_FILE'] = str(token_file)
     prefix = {'cloudflare':'CLOUDFLARE','digitalocean':'DO'}.get(provider,provider.upper())

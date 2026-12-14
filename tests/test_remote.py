@@ -20,12 +20,47 @@ import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
+from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
 from build_release import SRC_DIR, build_pyz, current_version
 
 sys.path.insert(0, str(SRC_DIR))
 import release_manager
+
+
+class FakeDNSResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, limit=-1):
+        return self.body if limit < 0 else self.body[:limit]
+
+
+class FakeDNSOpener:
+    def __init__(self, respond):
+        self.respond = respond
+        self.requests = []
+
+    def open(self, request, timeout=None):
+        headers = {key.lower(): value for key, value in request.header_items()}
+        payload = request.data
+        record = {'method':request.get_method(), 'url':request.full_url,
+                  'path':urlsplit(request.full_url).path, 'headers':headers,
+                  'data':json.loads(payload.decode('utf-8')) if payload else None,
+                  'timeout':timeout}
+        self.requests.append(record)
+        status, body = self.respond(record)
+        if status >= 400:
+            raise HTTPError(request.full_url, status, 'fixture error', None, None)
+        return FakeDNSResponse(body)
 
 
 class RemoteTests(unittest.TestCase):
@@ -585,6 +620,125 @@ class RemoteTests(unittest.TestCase):
                       'status':'Discharging', 'model':''}]
         with patch.object(self.manager.wake_on_controller, 'controller_batteries', return_value=batteries):
             self.assertEqual(self.manager.response_state()['controllerBatteries'], batteries)
+
+    def test_sleep_timer_delays_start_replace_cancel_and_stale_cleanup(self):
+        manager = self.manager
+        power = manager.BIN/'power-ssh'
+        power.write_text('#!/bin/sh\n', encoding='utf-8')
+        power.chmod(0o755)
+        path = manager.CONF/'sleep-timer.json'
+        clock = [1_700_000_000.0]
+        calls = []
+        active = [True]
+        def fake_run(args, **kwargs):
+            args = list(args)
+            calls.append(args)
+            if args[:4] == ['systemctl','--user','is-active',manager.SLEEP_TIMER_UNIT]:
+                return subprocess.CompletedProcess(args, 0 if active[0] else 3,
+                                                   stdout='active\n' if active[0] else 'inactive\n')
+            return subprocess.CompletedProcess(args, 0, stdout='')
+        with patch.object(manager.subprocess, 'run', side_effect=fake_run), \
+             patch.object(manager.time, 'time', side_effect=lambda: clock[0]):
+            status = manager.start_sleep_timer(15)
+            self.assertEqual(status, {'active':True, 'deadline':clock[0] + 900, 'minutes':15})
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8')),
+                             {'deadline':clock[0] + 900, 'minutes':15})
+            launch = [call for call in calls if call[0] == 'systemd-run'][-1]
+            self.assertEqual(launch[:7], [
+                'systemd-run','--user','--unit=bcm-sleep-timer','--collect','-p','RuntimeMaxSec=1020s','--'])
+            self.assertEqual(launch[7:11], [sys.executable, '-c', manager.SLEEP_TIMER_WORKER, '900'])
+            self.assertEqual(launch[11:], [str(manager.BIN/'power-ssh'), 'suspend'])
+            for invalid in (0, 10, 45, 60.0, '15', True, None):
+                before = len([call for call in calls if call[0] == 'systemd-run'])
+                with self.assertRaisesRegex(ValueError, 'Choose 15'):
+                    manager.start_sleep_timer(invalid)
+                self.assertEqual(len([call for call in calls if call[0] == 'systemd-run']), before)
+            clock[0] += 60
+            replaced = manager.start_sleep_timer(30)
+            self.assertEqual(replaced, {'active':True, 'deadline':clock[0] + 1800, 'minutes':30})
+            launches = [index for index, call in enumerate(calls) if call[0] == 'systemd-run']
+            self.assertTrue(any(call[:4] == ['systemctl','--user','stop',manager.SLEEP_TIMER_UNIT]
+                                for call in calls[:launches[-1]]))
+            launch = calls[launches[-1]]
+            self.assertEqual(launch[5], 'RuntimeMaxSec=1920s')
+            self.assertEqual(launch[10], '1800')
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['minutes'], 30)
+            cancelled = manager.cancel_sleep_timer()
+            self.assertEqual(cancelled, {'active':False, 'deadline':None, 'minutes':None})
+            self.assertFalse(path.exists())
+            self.assertEqual(calls[-1], ['systemctl','--user','stop',manager.SLEEP_TIMER_UNIT])
+            active[0] = False
+            clock[0] += 10
+            path.write_text(json.dumps({'deadline':clock[0] + 900, 'minutes':15}), encoding='utf-8')
+            self.assertEqual(manager.sleep_timer_status(),
+                             {'active':False, 'deadline':None, 'minutes':None})
+            self.assertFalse(path.exists())
+            path.write_text(json.dumps({'deadline':clock[0] - 1, 'minutes':15}), encoding='utf-8')
+            self.assertFalse(manager.sleep_timer_status()['active'])
+            self.assertFalse(path.exists())
+            path.write_text('{broken', encoding='utf-8')
+            self.assertFalse(manager.sleep_timer_status()['active'])
+            self.assertFalse(path.exists())
+
+    def test_sleep_timer_requires_enabled_power_component(self):
+        import component_state
+
+        manager = self.manager
+        power = manager.BIN/'power-ssh'
+        calls = []
+        def fake_run(args, **kwargs):
+            calls.append(list(args))
+            return subprocess.CompletedProcess(args, 0, stdout='active\n')
+        with patch.object(manager.subprocess, 'run', side_effect=fake_run):
+            with self.assertRaises(ValueError):
+                manager.start_sleep_timer(15)
+            self.assertEqual(calls, [])
+        power.write_text('#!/bin/sh\n', encoding='utf-8')
+        power.chmod(0o755)
+        component_state.set_enabled('system-power', False, manager.HOME)
+        with patch.object(manager.subprocess, 'run', side_effect=fake_run):
+            with self.assertRaises(ValueError):
+                manager.start_sleep_timer(15)
+            self.assertEqual(calls, [])
+
+    def test_sleep_timer_remote_scope_feature_and_action_gate(self):
+        import component_state
+
+        port = self.start_https()
+        power = self.manager.BIN/'power-ssh'
+        power.write_text('#!/bin/sh\n', encoding='utf-8')
+        power.chmod(0o755)
+        control, _ = self.pair(port, control=True, configuration=False)
+        configuration, _ = self.pair(port, configuration=True)
+        other, _ = self.pair(port, configuration=False)
+        timer = {'active':True, 'deadline':1234, 'minutes':15}
+        started = {'active':True, 'deadline':2234, 'minutes':30}
+        cancelled = {'active':False, 'deadline':None, 'minutes':None}
+        with patch.object(self.manager, 'sleep_timer_status', return_value=timer), \
+             patch.object(self.manager, 'start_sleep_timer', return_value=started) as start, \
+             patch.object(self.manager, 'cancel_sleep_timer', return_value=cancelled) as cancel:
+            self.assertEqual(self.send(port, 'sleep-timer', auth=control)[:2], (200, timer))
+            self.assertEqual(self.send(port, 'sleep-timer', auth=configuration)[0], 403)
+            self.assertEqual(self.send(port, 'sleep-timer', auth=other)[0], 403)
+            self.assertEqual(self.send(port, 'sleep-timer', {'minutes':30}, auth=control)[:2],
+                             (200, started))
+            start.assert_called_once_with(30)
+            self.assertEqual(self.send(port, 'sleep-timer', {'minutes':30}, auth=configuration)[0], 403)
+            self.assertEqual(self.send(port, 'sleep-timer', {'cancel':True}, auth=control)[:2],
+                             (200, cancelled))
+            cancel.assert_called_once_with()
+            _, status, _ = self.send(port, 'status', auth=control)
+            self.assertEqual(status.get('sleepTimer'), 1234)
+            _, status, _ = self.send(port, 'status', auth=configuration)
+            self.assertNotIn('sleepTimer', status)
+            self.assertTrue(self.server.action_gate.acquire(blocking=False))
+            try:
+                self.assertEqual(self.send(port, 'sleep-timer', {'minutes':15}, auth=control)[0], 422)
+            finally:
+                self.server.action_gate.release()
+        component_state.set_enabled('system-power', False, self.manager.HOME)
+        self.assertEqual(self.send(port, 'sleep-timer', auth=control)[0], 409)
 
     def test_https_origin_auth_replay_revocation_and_cache_headers(self):
         port = self.start_https()
@@ -1185,6 +1339,230 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(api.call_args.kwargs['data']['content'],'192.168.10.2')
             self.assertFalse(api.call_args.kwargs['data']['proxied'])
 
+    def test_hetzner_dns_publish_restore_and_errors(self):
+        dns = self.acme.remote_dns
+        token = 'fixture-hetzner-token-never-log'
+        host = 'pc.example.net'
+        zones = {'example.net': {'id':7, 'name':'example.net'}}
+        rrsets = {}
+        state = {'fail':None, 'leak':False}
+        def respond(request):
+            if state['fail']:
+                url = request['url'] + (('?token='+token) if state['leak'] else '')
+                raise HTTPError(url, state['fail'], 'fixture', None, None)
+            path = request['path']
+            if not path.startswith('/v1/zones/'):
+                raise AssertionError(request)
+            parts = path[len('/v1/zones/'):].split('/')
+            zone = unquote(parts[0])
+            if zone not in zones:
+                return 404, b''
+            if len(parts) == 1 and request['method'] == 'GET':
+                return 200, json.dumps({'zone':zones[zone]}).encode()
+            if len(parts) == 2 and parts[1] == 'rrsets' and request['method'] == 'POST':
+                data = request['data']
+                item = {'id':'pc/A', 'name':data['name'], 'type':data['type'],
+                        'ttl':data.get('ttl'), 'records':data['records']}
+                rrsets[(zone,data['name'],data['type'])] = item
+                return 201, json.dumps({'rrset':item,'action':{'id':1,'status':'running'}}).encode()
+            if len(parts) == 4 and parts[1] == 'rrsets':
+                name, kind = unquote(parts[2]), parts[3]
+                key = (zone,name,kind)
+                if request['method'] == 'GET':
+                    item = rrsets.get(key)
+                    if item is None:
+                        return 404, b''
+                    return 200, json.dumps({'rrset':item}).encode()
+                if request['method'] == 'DELETE' and kind == 'A':
+                    rrsets.pop(key,None)
+                    return 201, json.dumps({'action':{'id':3,'status':'running'}}).encode()
+            if (len(parts) == 6 and parts[1] == 'rrsets' and parts[5] == 'set_records'
+                    and request['method'] == 'POST'):
+                name, kind = unquote(parts[2]), parts[3]
+                rrsets[(zone,name,kind)]['records'] = request['data']['records']
+                return 201, json.dumps({'action':{'id':2,'status':'running'}}).encode()
+            raise AssertionError(request)
+        opener = FakeDNSOpener(respond)
+        with patch.object(dns, 'build_opener', return_value=opener):
+            ownership = dns.publish('hetzner', host, '192.168.10.2', token)
+            self.assertEqual(ownership, {'previous':None, 'applied':{'address':'192.168.10.2'}})
+            key = ('example.net','pc','A')
+            self.assertEqual(rrsets[key]['records'], [{'value':'192.168.10.2'}])
+            created = [row for row in opener.requests
+                       if row['method'] == 'POST' and row['path'].endswith('/rrsets')][-1]
+            self.assertEqual(created['headers']['authorization'], 'Bearer '+token)
+            self.assertEqual(created['data'], {'name':'pc', 'type':'A', 'ttl':120,
+                                               'records':[{'value':'192.168.10.2'}]})
+            self.assertNotIn(token, created['url'])
+            rrsets[key] = {'id':'pc/A', 'name':'pc', 'type':'A', 'ttl':600,
+                           'records':[{'value':'192.168.10.1'}]}
+            ownership = dns.publish('hetzner', host, '192.168.10.2', token)
+            self.assertEqual(ownership, {'previous':{'address':'192.168.10.1'},
+                                         'applied':{'address':'192.168.10.2'}})
+            self.assertEqual(rrsets[key]['records'], [{'value':'192.168.10.2'}])
+            changed = [row for row in opener.requests
+                       if row['path'].endswith('/actions/set_records')][-1]
+            self.assertEqual(changed['data'], {'records':[{'value':'192.168.10.2'}]})
+            rrsets[key]['records'] = [{'value':'192.168.10.9'}]
+            before = len(opener.requests)
+            self.assertIsNone(dns.restore('hetzner', host, token, ownership))
+            self.assertEqual(rrsets[key]['records'], [{'value':'192.168.10.9'}])
+            self.assertFalse(any(row['method'] != 'GET' for row in opener.requests[before:]))
+            rrsets[key]['records'] = [{'value':'192.168.10.2'}]
+            dns.restore('hetzner', host, token, ownership)
+            self.assertEqual(rrsets[key]['records'], [{'value':'192.168.10.1'}])
+            rrsets.clear()
+            created_record = dns.publish('hetzner', host, '192.168.10.2', token)
+            self.assertIn(key, rrsets)
+            dns.restore('hetzner', host, token, created_record)
+            self.assertNotIn(key, rrsets)
+            self.assertEqual(opener.requests[-1]['method'], 'DELETE')
+            rrsets.clear()
+            rrsets[('example.net','pc','CNAME')] = {
+                'id':'pc/CNAME', 'name':'pc', 'type':'CNAME',
+                'records':[{'value':'target.example.net'}]}
+            with self.assertRaisesRegex(ValueError, 'CNAME'):
+                dns.publish('hetzner', host, '192.168.10.2', token)
+            rrsets.clear()
+            rrsets[key] = {'id':'pc/A', 'name':'pc', 'type':'A', 'ttl':120,
+                           'records':[{'value':'192.168.10.1'},{'value':'192.168.10.2'}]}
+            with self.assertRaisesRegex(ValueError, 'multiple IPv4'):
+                dns.publish('hetzner', host, '192.168.10.3', token)
+            rrsets.clear()
+            state['fail'] = 429
+            with self.assertRaisesRegex(ValueError, 'limiting requests') as error:
+                dns.publish('hetzner', host, '192.168.10.2', token)
+            self.assertNotIn(token, str(error.exception))
+            state.update(fail=403, leak=True)
+            with self.assertRaisesRegex(ValueError, 'HTTP 403') as error:
+                dns.publish('hetzner', host, '192.168.10.2', token)
+            self.assertNotIn(token, str(error.exception))
+            self.assertNotIn(token, repr(opener.requests[-1]['url']))
+
+    def test_gandiv5_dns_publish_restore_and_errors(self):
+        dns = self.acme.remote_dns
+        token = 'fixture-gandi-token-never-log'
+        host = 'pc.example.net'
+        zones = {'example.net': {'fqdn':'example.net',
+                                 'domain_href':'https://api.gandi.net/v5/livedns/domains/example.net'}}
+        rrsets = {}
+        state = {'fail':None, 'leak':False}
+        def respond(request):
+            if state['fail']:
+                url = request['url'] + (('?token='+token) if state['leak'] else '')
+                raise HTTPError(url, state['fail'], 'fixture', None, None)
+            path = request['path']
+            prefix = '/v5/livedns/'
+            if not path.startswith(prefix):
+                raise AssertionError(request)
+            parts = path[len(prefix):].split('/')
+            if len(parts) == 2 and parts[0] == 'domains' and request['method'] == 'GET':
+                zone = unquote(parts[1])
+                if zone not in zones:
+                    return 404, b''
+                return 200, json.dumps(zones[zone]).encode()
+            if len(parts) == 5 and parts[0] == 'domains' and parts[2] == 'records':
+                zone, name, kind = unquote(parts[1]), unquote(parts[3]), parts[4]
+                if zone not in zones:
+                    return 404, b''
+                key = (zone,name,kind)
+                if request['method'] == 'GET':
+                    item = rrsets.get(key)
+                    if item is None:
+                        return 404, b''
+                    return 200, json.dumps(item).encode()
+                if request['method'] == 'PUT':
+                    data = request['data']
+                    rrsets[key] = {'rrset_name':name, 'rrset_type':kind,
+                                   'rrset_ttl':data['rrset_ttl'],
+                                   'rrset_values':data['rrset_values']}
+                    return 200, json.dumps({'message':'ok'}).encode()
+                if request['method'] == 'DELETE':
+                    rrsets.pop(key,None)
+                    return 204, b''
+            raise AssertionError(request)
+        opener = FakeDNSOpener(respond)
+        with patch.object(dns, 'build_opener', return_value=opener):
+            ownership = dns.publish('gandiv5', host, '192.168.10.2', token)
+            self.assertEqual(ownership, {'previous':None,
+                                         'applied':{'address':'192.168.10.2', 'ttl':300}})
+            key = ('example.net','pc','A')
+            self.assertEqual(rrsets[key]['rrset_values'], ['192.168.10.2'])
+            created = [row for row in opener.requests if row['method'] == 'PUT'][-1]
+            self.assertEqual(created['headers']['authorization'], 'Bearer '+token)
+            self.assertEqual(created['data'], {'rrset_ttl':300, 'rrset_values':['192.168.10.2']})
+            self.assertNotIn(token, created['url'])
+            rrsets[key] = {'rrset_name':'pc', 'rrset_type':'A', 'rrset_ttl':600,
+                           'rrset_values':['192.168.10.1']}
+            ownership = dns.publish('gandiv5', host, '192.168.10.2', token)
+            self.assertEqual(ownership, {'previous':{'address':'192.168.10.1', 'ttl':600},
+                                         'applied':{'address':'192.168.10.2', 'ttl':600}})
+            self.assertEqual(rrsets[key]['rrset_values'], ['192.168.10.2'])
+            updated = [row for row in opener.requests if row['method'] == 'PUT'][-1]
+            self.assertEqual(updated['data'], {'rrset_ttl':600, 'rrset_values':['192.168.10.2']})
+            rrsets[key]['rrset_values'] = ['192.168.10.9']
+            before = len(opener.requests)
+            self.assertIsNone(dns.restore('gandiv5', host, token, ownership))
+            self.assertEqual(rrsets[key]['rrset_values'], ['192.168.10.9'])
+            self.assertFalse(any(row['method'] != 'GET' for row in opener.requests[before:]))
+            rrsets[key]['rrset_values'] = ['192.168.10.2']
+            dns.restore('gandiv5', host, token, ownership)
+            self.assertEqual(rrsets[key]['rrset_values'], ['192.168.10.1'])
+            self.assertEqual(rrsets[key]['rrset_ttl'], 600)
+            rrsets.clear()
+            created_record = dns.publish('gandiv5', host, '192.168.10.2', token)
+            self.assertIn(key, rrsets)
+            dns.restore('gandiv5', host, token, created_record)
+            self.assertNotIn(key, rrsets)
+            self.assertEqual(opener.requests[-1]['method'], 'DELETE')
+            rrsets.clear()
+            rrsets[('example.net','pc','CNAME')] = {
+                'rrset_name':'pc', 'rrset_type':'CNAME', 'rrset_ttl':300,
+                'rrset_values':['target.example.net']}
+            with self.assertRaisesRegex(ValueError, 'CNAME'):
+                dns.publish('gandiv5', host, '192.168.10.2', token)
+            rrsets.clear()
+            rrsets[key] = {'rrset_name':'pc', 'rrset_type':'A', 'rrset_ttl':300,
+                           'rrset_values':['192.168.10.1','192.168.10.2']}
+            with self.assertRaisesRegex(ValueError, 'multiple IPv4'):
+                dns.publish('gandiv5', host, '192.168.10.3', token)
+            rrsets.clear()
+            state['fail'] = 429
+            with self.assertRaisesRegex(ValueError, 'limiting requests') as error:
+                dns.publish('gandiv5', host, '192.168.10.2', token)
+            self.assertNotIn(token, str(error.exception))
+            state.update(fail=403, leak=True)
+            with self.assertRaisesRegex(ValueError, 'HTTP 403') as error:
+                dns.publish('gandiv5', host, '192.168.10.2', token)
+            self.assertNotIn(token, str(error.exception))
+            self.assertNotIn(token, repr(opener.requests[-1]['url']))
+
+    def test_new_provider_registry_and_lego_environment(self):
+        acme = self.acme
+        info = acme.status()
+        self.assertEqual(info['providers']['hetzner'], 'Hetzner')
+        self.assertEqual(info['providers']['gandiv5'], 'Gandi LiveDNS')
+        for provider in ('hetzner','gandiv5'):
+            self.assertEqual(info['domains'][provider], {'suffixes':(), 'custom':True})
+        token_file = Path.home()/'provider-token'
+        token_file.write_text('fixture-token', encoding='utf-8')
+        token_file.chmod(0o600)
+        for provider, var, prefix in (
+            ('hetzner','HETZNER_API_TOKEN','HETZNER'),
+            ('gandiv5','GANDIV5_PERSONAL_ACCESS_TOKEN','GANDIV5'),
+        ):
+            with patch.dict(os.environ, {var:'user-value', prefix+'_HTTP_TIMEOUT':'999',
+                                         prefix+'_OTHER':'x', 'LEGO_PATH':'strip', 'OTHER_SETTING':'keep'}):
+                env = acme._environment(provider, token_file)
+            self.assertEqual(env[var+'_FILE'], str(token_file))
+            self.assertEqual(env[prefix+'_HTTP_TIMEOUT'], str(acme.HTTP_TIMEOUT))
+            self.assertEqual(env[prefix+'_PROPAGATION_TIMEOUT'], str(acme.PROPAGATION_TIMEOUT))
+            self.assertEqual(env['OTHER_SETTING'], 'keep')
+            self.assertNotIn(var, env)
+            self.assertNotIn(prefix+'_OTHER', env)
+            self.assertNotIn('LEGO_PATH', env)
+            self.assertNotIn('fixture-token', env.values())
+
     def test_install_all_selects_only_missing_compatible_modules(self):
         manager = self.manager
         decky = importlib.import_module('decky_installer')
@@ -1601,7 +1979,7 @@ class RemoteTests(unittest.TestCase):
         request = {'provider':'duckdns','hostname':'PC.DuckDNS.org.','token':'fixture-api-token-123','confirmed':True}
         self.assertEqual(acme.request(request),('duckdns','pc.duckdns.org',request['token']))
         self.assertEqual(acme.request({**request,'hostname':'  PC '}),('duckdns','pc.duckdns.org',request['token']))
-        for provider in ('cloudflare','desec','digitalocean'):
+        for provider in ('cloudflare','desec','digitalocean','hetzner','gandiv5'):
             self.assertEqual(acme.request({**request,'provider':provider,'hostname':'pc.example.net'})[0],provider)
         self.assertEqual(acme.request({**request,'hostname':'https://PC.DuckDNS.org:8766/'})[1],'pc.duckdns.org')
         self.assertEqual(acme.request({**request,'provider':'desec','hostname':'PC','suffix':'dedyn.io'})[1],'pc.dedyn.io')
@@ -1654,6 +2032,8 @@ class RemoteTests(unittest.TestCase):
             ('desec','https://pc.example.net/','dedyn.io','pc.example.net',''),
             ('cloudflare','pc.example.net','','pc.example.net',''),
             ('digitalocean','pc.example.net','','pc.example.net',''),
+            ('hetzner','pc.example.net','','pc.example.net',''),
+            ('gandiv5','pc.example.net','','pc.example.net',''),
             ('duckdns','example.duckdns.org.duckdns.org','duckdns.org','',None),
         ):
             with self.subTest(provider=provider,address=address):

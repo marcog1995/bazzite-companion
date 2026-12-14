@@ -30,11 +30,14 @@ def _request(url, *, method='GET', authorization='', data=None, accept='applicat
             raise ValueError('The DNS provider returned an oversized response.')
         return payload
     except HTTPError as error:
-        if error.code == 404:
+        code = error.code
+        if hasattr(error, 'close'):
+            error.close()
+        if code == 404:
             return None
-        if error.code == 429:
+        if code == 429:
             raise ValueError('The DNS provider is limiting requests. Wait before trying again.') from None
-        raise ValueError(f'The DNS provider rejected the request (HTTP {error.code}). Check token permissions.') from None
+        raise ValueError(f'The DNS provider rejected the request (HTTP {code}). Check token permissions.') from None
     except (URLError, OSError):
         raise ValueError('The DNS provider could not be reached. Check the connection and retry.') from None
 
@@ -186,6 +189,84 @@ def _digitalocean(host, address, token, ownership=None):
         delete=lambda current:api(base+'/'+str(current['id']),method='DELETE'))
 
 
+def _hetzner(host, address, token, ownership=None):
+    base = 'https://api.hetzner.cloud/v1'
+    def api(path, **options):
+        return _json(base, 'Bearer '+token, path, **options)
+
+    def find_zone(name):
+        result = api('/zones/'+quote(name,safe=''))
+        if not isinstance(result,dict) or not isinstance(result.get('zone'),dict):
+            return None
+        return result['zone']
+
+    zone, _ = _zone(host, find_zone)
+    relative = host.removesuffix('.'+zone) if zone != host else '@'
+    zone_path = '/zones/'+quote(zone,safe='')
+    path = zone_path+'/rrsets/'+quote(relative,safe='')
+    if api(path+'/CNAME') is not None:
+        raise ValueError('This hostname already points to a CNAME. Choose a dedicated Remote hostname.')
+    existing = api(path+'/A')
+    old = None
+    if existing is not None:
+        rrset = existing.get('rrset') if isinstance(existing,dict) else None
+        if not isinstance(rrset,dict):
+            raise ValueError('Hetzner returned an invalid DNS response.')
+        records = rrset.get('records') or []
+        if not isinstance(records,list) or any(not isinstance(row,dict) or not isinstance(row.get('value'),str)
+                                              for row in records):
+            raise ValueError('Hetzner returned an invalid DNS response.')
+        current = _one([row['value'] for row in records])
+        if current:
+            old = {'address':current}
+    def write(value,current):
+        records = [{'value':value['address']}]
+        if current:
+            api(path+'/A/actions/set_records', method='POST', data={'records':records})
+        else:
+            api(zone_path+'/rrsets', method='POST',
+                data={'name':relative, 'type':'A', 'ttl':120, 'records':records})
+        return {'address':value['address']}
+    return _reconcile_record(old,address,ownership,write=write,
+        delete=lambda current:api(path+'/A',method='DELETE'))
+
+
+def _gandiv5(host, address, token, ownership=None):
+    base = 'https://api.gandi.net/v5/livedns'
+    def api(path, **options):
+        return _json(base, 'Bearer '+token, path, **options)
+
+    def find_zone(name):
+        result = api('/domains/'+quote(name,safe=''))
+        return result if isinstance(result,dict) else None
+
+    zone, _ = _zone(host, find_zone)
+    subname = host.removesuffix('.'+zone) if zone != host else '@'
+    path = '/domains/'+quote(zone,safe='')+'/records/'+quote(subname,safe='')
+    if api(path+'/CNAME') is not None:
+        raise ValueError('This hostname already points to a CNAME. Choose a dedicated Remote hostname.')
+    existing = api(path+'/A')
+    old = None
+    if existing is not None:
+        if not isinstance(existing,dict) or not isinstance(existing.get('rrset_values'),list):
+            raise ValueError('Gandi LiveDNS returned an invalid DNS response.')
+        values = existing['rrset_values']
+        if any(not isinstance(value,str) for value in values):
+            raise ValueError('Gandi LiveDNS returned an invalid DNS response.')
+        current = _one(values)
+        ttl = existing.get('rrset_ttl')
+        if type(ttl) is not int or ttl < 300:
+            ttl = 300
+        if current:
+            old = {'address':current, 'ttl':ttl}
+    def write(value,current):
+        ttl = value.get('ttl', current['ttl'] if current else 300)
+        api(path+'/A', method='PUT', data={'rrset_ttl':ttl, 'rrset_values':[value['address']]})
+        return {'address':value['address'], 'ttl':ttl}
+    return _reconcile_record(old,address,ownership,write=write,
+        delete=lambda current:api(path+'/A',method='DELETE'))
+
+
 def publish(provider, hostname, address, token, ownership=None):
     if not access.private_ipv4(address) or not access.setup_hostname(hostname):
         raise ValueError('Choose a valid hostname and a private LAN IPv4 address.')
@@ -198,13 +279,15 @@ def publish(provider, hostname, address, token, ownership=None):
         if not result or result.strip() != b'OK':
             raise ValueError('DuckDNS rejected the IPv4 update. Check that the token owns this subdomain.')
         return
-    submit = {'cloudflare':_cloudflare,'desec':_desec,'digitalocean':_digitalocean}.get(provider)
+    submit = {'cloudflare':_cloudflare,'desec':_desec,'digitalocean':_digitalocean,
+              'hetzner':_hetzner,'gandiv5':_gandiv5}.get(provider)
     if not submit:
         raise ValueError('Choose a supported DNS provider.')
     return submit(hostname,address,token,ownership)
 
 def restore(provider, hostname, token, ownership):
-    submit = {'cloudflare':_cloudflare,'desec':_desec,'digitalocean':_digitalocean}.get(provider)
+    submit = {'cloudflare':_cloudflare,'desec':_desec,'digitalocean':_digitalocean,
+              'hetzner':_hetzner,'gandiv5':_gandiv5}.get(provider)
     applied = ownership.get('applied')
     if not submit or not access.setup_hostname(hostname) or not isinstance(applied,dict) or not access.private_ipv4(applied.get('address')):
         raise ValueError('The Manager DNS ownership record could not be verified.')

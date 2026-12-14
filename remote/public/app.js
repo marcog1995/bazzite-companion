@@ -3,7 +3,7 @@ import {KINDS, destinations, destinationId, quickAccess, equal, merge, request, 
 import {pcs, putPC, removePC, getSetting, putSetting} from './storage.js';
 import {node, chrome, dashboard, mappings, actionPage, fileTransferPage, displaysPage, connectedDisplays, canApplyDisplay,
   settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, wakeInfo, permittedSection,
-  clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide} from './ui.js';
+  clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel} from './ui.js';
 import {referencePDF} from './pdf.js';
 import {playbackState,connectionQuality,videoEnded, attachStreamingViewer, streamingPan, exitStreamingFullscreen, toggleStreamingFullscreen,
   trackStreamingControls, trackStreamingViewport} from './streaming-viewer.js';
@@ -373,6 +373,9 @@ function learnHost(pc, data, recoveryGeneration) {
         capacity:Number.isInteger(row.capacity) && row.capacity >= 0 && row.capacity <= 100 ? row.capacity : null,
         status:['Charging','Discharging','Full','Unknown'].includes(row.status) ? row.status : 'Unknown',
       }));
+  }
+  if (data.sleepTimer !== undefined) {
+    runtime.sleepTimer = typeof data.sleepTimer === 'number' && Number.isFinite(data.sleepTimer) ? data.sleepTimer : null;
   }
   if (data.session !== undefined && data.session !== runtime.session) {
     if (runtime.session && !activeStream && pc.id === selected) streamingStatus = '';
@@ -1717,6 +1720,25 @@ async function online(route, body) {
   return request(pc, route, body);
 }
 
+async function refreshSleepTimer() {
+  const pc = current();
+  if (!pc || !pc.scopes.includes('control') || state(pc.id).connection !== 'Online' ||
+      route !== 'dashboard' || document.visibilityState === 'hidden') return;
+  try {
+    const info = await request(pc, 'sleep-timer');
+    if (current()?.id !== pc.id) return;
+    const runtime = state(pc.id);
+    const deadline = info && info.active && Number.isFinite(info.deadline) ? info.deadline : null;
+    if (runtime.sleepTimer !== deadline) {
+      runtime.sleepTimer = deadline;
+      if (route === 'dashboard') draw(true);
+    } else {
+      const label = document.getElementById('sleep-timer-remaining');
+      if (label) label.textContent = sleepTimerLabel(runtime.sleepTimer);
+    }
+  } catch { /* Keep the last known sleep timer status. */ }
+}
+
 const safe = fn => (...args) => attempt(() => fn(...args),selected);
 
 function showResult(title, text) {
@@ -1735,6 +1757,17 @@ const handlers = {
   sync: safe(() => synchronize(selected)),
   edit: safe(edit),
   hostInfo: safe(() => online('host-info')),
+  sleepTimer: safe(async payload => {
+    const pc = current();
+    if (!pc || !pc.scopes.includes('control')) throw Error('Sleep timer requires Control permission.');
+    const result = await online('sleep-timer', payload);
+    if (current()?.id !== pc.id) return result;
+    const runtime = state(pc.id);
+    runtime.sleepTimer = result && result.active && Number.isFinite(result.deadline) ? result.deadline : null;
+    draw(true);
+    completionNotice()(payload.cancel === true ? 'Sleep timer cancelled.' : 'Sleep timer set.');
+    return result;
+  }),
   appearance: safe(async (id,preferences) => {
     const pc=current();
     if (!pc || id!==pc.id) return;
@@ -2108,6 +2141,7 @@ async function load() {
     }
     refreshOnReturn();
   });
+  setInterval(() => { void refreshSleepTimer(); }, 30_000);
   void updates.start();
   await foreground();
 }

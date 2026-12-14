@@ -47,10 +47,10 @@ RENEWAL_INTERVAL_SECONDS = 12 * 60 * 60
 RENEWAL_RETRY_SECONDS = 30 * 60
 ROUTES = {
     'GET': {'status', 'snapshot', 'audio', 'audio-outputs', 'displays', 'connected-displays', 'changes',
-            'streaming-displays', 'aliases', 'host-info', 'wake-on-lan', 'files', 'catalog'},
+            'streaming-displays', 'aliases', 'host-info', 'wake-on-lan', 'files', 'catalog', 'sleep-timer'},
     'POST': {'pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-display',
              'streaming-start', 'streaming-refresh', 'streaming-stop', 'streaming-recover', 'streaming-keep-layout', 'streaming-text', 'aliases-update', 'profile-exchange',
-             'file-upload', 'file-ticket', 'file-decline', 'diagnostics', 'action-preview', 'display-preview', 'display-audio-test','keyboard-defaults'},
+             'file-upload', 'file-ticket', 'file-decline', 'diagnostics', 'action-preview', 'display-preview', 'display-audio-test','keyboard-defaults','sleep-timer'},
 }
 ROUTE_PROVIDERS = {
     'audio': ('audio',), 'audio-outputs': ('audio','displays'),
@@ -58,8 +58,10 @@ ROUTE_PROVIDERS = {
     'displays': ('displays',), 'connected-displays': ('displays',),
     'select-display': ('displays',), 'apply-display': ('displays',),
     'display-preview': ('displays',), 'display-audio-test': ('displays',),
+    'sleep-timer': ('power',),
 }
 ROUTE_FEATURES = {
+    'sleep-timer':'power',
     'clipboard':'remote-clipboard','files':'file-transfer','file-upload':'file-transfer',
     'file-ticket':'file-transfer','file-decline':'file-transfer',
     'streaming-displays':'remote-streaming','streaming-start':'remote-streaming',
@@ -732,6 +734,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 raise PermissionError
             if route == 'clipboard' and 'clipboard' not in scopes:
                 raise PermissionError
+            if route == 'sleep-timer' and 'control' not in scopes:
+                raise PermissionError
             if route in {'files', 'file-upload', 'file-ticket', 'file-decline'} and transfers.SCOPE not in scopes:
                 raise PermissionError
             if route in ROUTE_PROVIDERS and not any(has_scripts(bcm.BIN,name) for name in ROUTE_PROVIDERS[route]):
@@ -997,6 +1001,9 @@ class RemoteHandler(BaseHTTPRequestHandler):
                       'cursor':cursor, **sync.version_info(device)}
             if {'control', 'configuration'}.intersection(scopes):
                 result['controllerBatteries'] = wake_on_controller.controller_batteries()
+            if 'control' in scopes:
+                timer = bcm.sleep_timer_status()
+                result['sleepTimer'] = timer.get('deadline') if timer.get('active') else None
             return result
         if route == 'snapshot':
             result = sync.snapshot(device)
@@ -1020,6 +1027,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if 'configuration' not in scopes:
                 raise PermissionError
             return bcm.wake_on_lan.public_inventory(home=bcm.HOME)
+        if route == 'sleep-timer':
+            if 'control' not in scopes:
+                raise PermissionError
+            return bcm.sleep_timer_status()
         if route == 'host-info':
             if 'configuration' not in scopes:
                 raise PermissionError
@@ -1059,6 +1070,12 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 if 'control' not in scopes:
                     raise PermissionError
                 return bcm.diagnose()
+            if route == 'sleep-timer':
+                if 'control' not in scopes:
+                    raise PermissionError
+                if data.get('cancel') is True:
+                    return bcm.cancel_sleep_timer()
+                return bcm.start_sleep_timer(data.get('minutes'))
             if route == 'action-preview':
                 action_entry(data.get('action'),scopes)
                 return bcm.preview_test_action(data['action'])

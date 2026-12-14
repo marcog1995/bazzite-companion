@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.2.4
+
+- Add a **Sleep timer** to the Manager and Remote Dashboards for 15–120 minute suspend delays with Cancel and live remaining time.
+- Add **Hetzner** and **Gandi LiveDNS** Local HTTPS DNS-01 providers with single-token setup and ownership-safe LAN IPv4 record publishing and cleanup.
+
 ## 1.2.3
 
 - Add full **Configuration Backup** export, preview and transactional restore in **Manager Settings**, excluding paired devices, TLS certificates, DNS tokens and custom script files.
