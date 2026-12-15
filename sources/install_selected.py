@@ -24,8 +24,18 @@ USER_UNITS = HOME / '.config/systemd/user'
 SYSTEM_UNITS = Path('/etc/systemd/system')
 LAN_UNIT = bcm_paths.REMOTE_UNIT
 CONTROLLER_UNITS = (bcm_paths.STEAM_UNIT, bcm_paths.GAMEPAD_UNIT)
+CONTROLLER_AUDIO_UNIT = 'bcm-controller-bt-audio.service'
 YDO_UNIT = bcm_paths.YDOTOOL_UNIT
 TAR_METADATA = ['--acls', '--xattrs']
+
+
+def stop_controller_audio():
+    """Stop the transient Bluetooth audio bridge before updating controller readers."""
+    try:
+        subprocess.run(['systemctl', '--user', 'stop', CONTROLLER_AUDIO_UNIT],
+                       capture_output=True, timeout=5, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def run(args, **kwargs):
@@ -247,6 +257,8 @@ def install(steps, preferred):
     spec.loader.exec_module(core)
     expanded, _, packages = core.plan(set(steps))
     parts = set(expanded)
+    if 'controller-runtime' in parts:
+        stop_controller_audio()
     # Preflight all installers before touching files or services.
     choice = 'universal' if 'controller-runtime' in parts else 'none'
     selected = [part for part in steps if part != 'controller-runtime']

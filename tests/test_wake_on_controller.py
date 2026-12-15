@@ -1639,6 +1639,7 @@ class WakeTests(unittest.TestCase):
               patch.object(reset_tool,'execute',return_value=True),
               patch.object(reset_tool.decky_installer,'plugin_removals',return_value=[]),
               patch.object(reset_tool,'remaining_managed_units',return_value=[]),
+              patch.object(reset_tool.controller_bt_audio,'cleanup'),
               patch.object(wake,'cleanup',side_effect=ValueError('Reconnect Bluetooth adapter'))):
             self.assertEqual(reset_tool.apply('complete', self.home, 'example'), 1)
         self.assertTrue(state.exists())
@@ -1649,6 +1650,21 @@ class WakeTests(unittest.TestCase):
         with patch.object(selective_uninstall, 'removal_plan', return_value=plan),                 patch.object(selective_uninstall, 'remove_owned') as remove_file,                 patch.object(selective_uninstall.os, 'geteuid', return_value=1000),                 patch.object(wake, 'cleanup', side_effect=ValueError('Reconnect Bluetooth adapter')):
             with self.assertRaisesRegex(ValueError, 'cleanup failed'):
                 selective_uninstall.remove(plan)
+            remove_file.assert_not_called()
+
+    def test_selective_uninstall_stops_bluetooth_audio_for_controllers(self):
+        plan = dict(selected=['controllers'], admin_paths=[], system_services=[], sudoers_paths=[],
+                    user_services=[], user_paths=[], files=[], decky=False)
+        with patch.object(selective_uninstall, 'removal_plan', return_value=plan), \
+                patch.object(selective_uninstall, 'HOME', self.home), \
+                patch.object(selective_uninstall, 'remove_owned') as remove_file, \
+                patch.object(selective_uninstall.os, 'geteuid', return_value=1000), \
+                patch.object(selective_uninstall, 'execute', return_value=True), \
+                patch.object(selective_uninstall, 'manifest', return_value={'components': []}), \
+                patch.object(selective_uninstall.controller_bt_audio, 'cleanup') as audio_cleanup, \
+                patch.object(wake, 'cleanup'):
+            selective_uninstall.remove_locked(plan)
+            audio_cleanup.assert_called_once_with(self.home)
             remove_file.assert_not_called()
 
 
@@ -1914,6 +1930,43 @@ class ControllerAudioTests(unittest.TestCase):
         self.default_sink = self.DEFAULT_SINK
         self.sink_names = [self.DEFAULT_SINK]
         self.pactl_calls = []
+        self.dev_root = self.base / 'dev'
+        self.dev_root.mkdir()
+        self.enterContext(patch.object(wake.controller_bt_audio, 'DEV_ROOT', self.dev_root))
+        self.enterContext(patch.object(wake.controller_bt_audio, 'check_prerequisites',
+                                       return_value=(True, '')))
+        self.bt_active = []
+        self.bt_service_calls = []
+
+        def fake_bt_service(home, active, **kwargs):
+            current = [(item['mac'], item['product']) for item in active]
+            previous = [(item['mac'], item['product']) for item in self.bt_active]
+            changed = current != previous
+            self.bt_active = list(active)
+            self.bt_service_calls.append(list(active))
+            return {'active': bool(current), 'started': bool(current) and changed,
+                    'stopped': not current and changed, 'changed': changed}
+
+        self.enterContext(patch.object(wake.controller_bt_audio, 'reconcile_service',
+                                       side_effect=fake_bt_service))
+
+    def add_bt_audio(self, path, product='0ce6', name='DualSense Wireless Controller',
+                     hid_name='Sony DualSense Wireless Controller'):
+        props = self.host.objects[path][wake.DEVICE]
+        props['Name'] = name
+        props['Alias'] = name
+        mac = props['Address'].lower()
+        hid_number = sum(1 for _ in (self.host.sysfs / 'class' / 'hidraw').glob('hidraw*')) \
+            if (self.host.sysfs / 'class' / 'hidraw').is_dir() else 0
+        hidraw = f'hidraw{hid_number}'
+        entry = self.host.sysfs / 'class' / 'hidraw' / hidraw / 'device'
+        entry.mkdir(parents=True, exist_ok=True)
+        (entry / 'uevent').write_text(
+            f'HID_ID=0005:0000054C:{int(product, 16):08X}\n'
+            f'HID_UNIQ={mac}\nHID_NAME={hid_name}\n', encoding='utf-8')
+        node = self.dev_root / hidraw
+        node.write_text('', encoding='utf-8')
+        return node, mac.replace(':', '')
 
     def pactl(self, args, timeout=4):
         self.pactl_calls.append(list(args))
@@ -2011,25 +2064,38 @@ class ControllerAudioTests(unittest.TestCase):
                 self.assertTrue(card['name'])
                 self.assertTrue(path.is_dir())
 
-    def test_bluetooth_and_disconnected_controllers_report_usb_only_without_toggle(self):
+    def test_bluetooth_dualsense_reports_missing_hidraw_and_dualshock4_stays_usb_only(self):
         adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
         blue = self.host.bluetooth(adapter, 1, appearance=0x03C4, connected=True, allowed=False)
         props = self.host.objects[blue][wake.DEVICE]
         props['Name'] = 'DualSense Wireless Controller'
         props['Alias'] = 'DualSense Wireless Controller'
         with patch.object(wake, '_run_pactl', side_effect=self.pactl):
-            rows = self.rows()
-            row = next(item for item in rows if item['name'] == 'DualSense Wireless Controller')
+            row = next(item for item in self.rows() if item['name'] == 'DualSense Wireless Controller')
             self.assertEqual(row['classification'], wake.CONTROLLER)
             self.assertEqual(row['audio'], {
                 'supported': True, 'available': False, 'enabled': False,
-                'transport': 'bluetooth',
-                'note': 'Audio output is available over USB only (not supported over Bluetooth on Linux).',
+                'transport': 'bluetooth', 'mode': 'bluetooth_hid',
+                'sink_name': 'bcm_dualsense_bt_020000000101',
+                'note': wake.AUDIO_BLUETOOTH_UNAVAILABLE_NOTE,
             })
-            with self.assertRaisesRegex(ValueError, 'USB only'):
+            with self.assertRaisesRegex(ValueError, 'not detected'):
                 wake.set_controller_audio(self.home, row['id'], True, host=self.host)
         self.assertNotIn('audioOutput', wake.wake_monitor_settings(self.home))
-        # A saved Bluetooth controller that is offline uses the offline wording.
+        adapter2 = self.host.adapter(2, self.host.usb(2, value='enabled'))
+        ds4 = self.host.bluetooth(adapter2, 2, appearance=0x03C4, connected=True, allowed=False)
+        ds4_props = self.host.objects[ds4][wake.DEVICE]
+        ds4_props['Name'] = 'DualShock 4 Wireless Controller'
+        ds4_props['Alias'] = 'DualShock 4 Wireless Controller'
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            row = next(item for item in self.rows() if item['name'] == 'DualShock 4 Wireless Controller')
+        self.assertEqual(row['audio'], {
+            'supported': True, 'available': False, 'enabled': False,
+            'transport': 'bluetooth', 'note': wake.AUDIO_DS4_BLUETOOTH_NOTE,
+        })
+        with self.assertRaisesRegex(ValueError, 'USB only'):
+            wake.set_controller_audio(self.home, row['id'], True, host=self.host)
+        # A saved Bluetooth controller that is offline uses transport-specific wording.
         offline = wake.device_key('usb', 'offline-dualsense')
         with wake.edit_wake_monitor(self.home) as state:
             state['classifications'] = {offline: {
@@ -2046,6 +2112,95 @@ class ControllerAudioTests(unittest.TestCase):
         with patch.object(wake, '_run_pactl', side_effect=self.pactl), \
                 self.assertRaisesRegex(ValueError, 'Connect over USB'):
             wake.set_controller_audio(self.home, offline, True, host=self.host)
+
+    def test_bluetooth_dualsense_and_edge_expose_available_audio_and_reconcile_service(self):
+        for number, product, name, description in (
+                (1, '0ce6', 'DualSense Wireless Controller',
+                 'DualSense Wireless Controller (Bluetooth Headphones)'),
+                (2, '0df2', 'DualSense Edge Wireless Controller',
+                 'DualSense Edge Wireless Controller (Bluetooth Headphones)')):
+            with self.subTest(product=product):
+                adapter = self.host.adapter(number, self.host.usb(number, value='enabled'))
+                blue = self.host.bluetooth(adapter, number, appearance=0x03C4,
+                                           connected=True, allowed=False)
+                _node, mac_hex = self.add_bt_audio(blue, product=product, name=name)
+                with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+                    row = next(item for item in self.rows() if item['id'].startswith('bt-')
+                               and item['originalName'] == name)
+                    self.assertEqual(row['classification'], wake.CONTROLLER)
+                    self.assertEqual(row['audio'], {
+                        'supported': True, 'available': True, 'enabled': False,
+                        'transport': 'bluetooth', 'mode': 'bluetooth_hid',
+                        'sink_name': 'bcm_dualsense_bt_' + mac_hex,
+                        'note': wake.AUDIO_BLUETOOTH_AVAILABLE_NOTE,
+                    })
+                    result = wake.set_controller_audio(self.home, row['id'], True, host=self.host)
+                    self.assertTrue(result['enabled'])
+                    self.assertEqual(result['transport'], 'bluetooth')
+                    saved = wake.wake_monitor_settings(self.home)
+                    self.assertTrue(saved['audioOutput'][row['id']])
+                    self.assertEqual(wake.wake_monitor_path(self.home).stat().st_mode & 0o777, 0o600)
+                    self.assertEqual(
+                        [(item['mac'], item['product']) for item in self.bt_active],
+                        [(self.host.objects[blue][wake.DEVICE]['Address'].lower(), product)])
+                    self.assertEqual(self.bt_active[0]['description'], description)
+                    self.bt_active = []
+                    self.bt_service_calls.clear()
+                    result = wake.set_controller_audio(self.home, row['id'], False, host=self.host)
+                    self.assertFalse(result['enabled'])
+                    self.assertFalse(wake.wake_monitor_settings(self.home)['audioOutput'][row['id']])
+                    self.assertEqual(self.bt_active, [])
+                # remove the Bluetooth device between sub-tests
+                self.host.objects.pop(blue, None)
+
+    def test_bluetooth_prerequisite_reason_is_reported(self):
+        adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
+        blue = self.host.bluetooth(adapter, 1, appearance=0x03C4, connected=True, allowed=False)
+        self.add_bt_audio(blue, product='0ce6')
+        reason = 'The Opus audio library (libopus.so.0) is not installed.'
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl), \
+                patch.object(wake.controller_bt_audio, 'check_prerequisites',
+                             return_value=(False, reason)):
+            row = next(item for item in self.rows() if item['id'].startswith('bt-'))
+        self.assertEqual(row['audio']['available'], False)
+        self.assertEqual(row['audio']['note'], reason)
+        self.assertEqual(row['audio']['mode'], 'bluetooth_hid')
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl), \
+                patch.object(wake.controller_bt_audio, 'check_prerequisites',
+                             return_value=(False, reason)), \
+                self.assertRaisesRegex(ValueError, 'libopus.so.0'):
+            wake.set_controller_audio(self.home, row['id'], True, host=self.host)
+
+    def test_reconcile_starts_and_stops_bluetooth_service_and_switches_to_usb_card(self):
+        adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
+        blue = self.host.bluetooth(adapter, 1, appearance=0x03C4, connected=True, allowed=False)
+        self.add_bt_audio(blue, product='0ce6')
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            row = next(item for item in self.rows() if item['id'].startswith('bt-'))
+            key = row['id']
+            with wake.edit_wake_monitor(self.home) as state:
+                state['audioOutput'] = {key: True}
+            result = wake.reconcile_controller_audio(self.home, host=self.host)
+            self.assertTrue(result['changed'])
+            self.assertEqual(result['keys'], [key])
+            self.assertEqual(len(self.bt_active), 1)
+            self.assertEqual(self.bt_active[0]['model'], 'DualSense')
+            # Switching the controller to USB stops the Bluetooth bridge and uses the native card.
+            self.host.objects[blue][wake.DEVICE]['Connected'] = False
+            usb_path, card = self.add_controller(4, serial='SERIAL1234')
+            with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+                usb_row = next(item for item in self.rows()
+                               if item['name'] == 'DualSense Wireless Controller'
+                               and item['connection'] == 'USB')
+                with wake.edit_wake_monitor(self.home) as state:
+                    state['audioOutput'][usb_row['id']] = True
+                self.pactl_calls.clear()
+                result = wake.reconcile_controller_audio(self.home, host=self.host)
+            self.assertEqual(self.bt_active, [])
+            self.assertIn(['set-card-profile', card['name'],
+                           'output:analog-stereo+input:mono-fallback'], self.pactl_calls)
+            self.assertTrue(result['changed'])
+            self.assertIn(usb_row['id'], result['keys'])
 
     def test_other_controllers_require_a_correlated_playback_card(self):
         self.add_controller(3, vendor='045e', product='0b13', name='Xbox Wireless Controller',

@@ -17,7 +17,7 @@ import tempfile
 import zipfile
 
 import release_manager as release
-from install_selected import component_transaction
+from install_selected import component_transaction, stop_controller_audio
 
 HOME=Path.home()
 CONF=bcm_paths.config_dir(HOME)
@@ -109,6 +109,8 @@ def apply_locked(package,mode):
             raise ValueError('Could not check the Remote Streaming service. Retry the Manager update.') from exc
         if active.returncode == 0:
             raise ValueError('Remote Streaming is active. Stop streaming before updating the Manager.')
+    if 'controller-runtime' in plan['components']:
+        stop_controller_audio()
     print('Manager update',flush=True)
     print('Current version:',plan['currentVersion'],'New version:',plan['version'])
     print('Mode:',plan['description'])

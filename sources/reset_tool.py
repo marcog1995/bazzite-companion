@@ -16,6 +16,7 @@ import tempfile
 import zipfile
 
 import wake_on_controller
+import controller_bt_audio
 import wake_on_lan
 import host_dependencies
 import decky_installer
@@ -375,6 +376,8 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
             print('Administrator authentication failed; nothing was removed.',file=sys.stderr)
             return 2
         failed.append('Administrator authentication failed. Managed system files were kept for retry.')
+    attempt('Stop Bluetooth controller audio output',lambda:
+            controller_bt_audio.cleanup(home))
     wake_ok = attempt('Restore controller wake settings',lambda:
                       wake_on_controller.cleanup(home,continue_on_error=uninstall))
     if not wake_ok:

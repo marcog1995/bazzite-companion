@@ -33,6 +33,7 @@ class CleanupTests(unittest.TestCase):
         self.enterContext(patch.object(reset_tool, 'remaining_managed_units', return_value=[]))
         self.enterContext(patch.object(reset_tool, 'execute', return_value=True))
         self.enterContext(patch.object(reset_tool.wake_on_controller, 'cleanup'))
+        self.enterContext(patch.object(reset_tool.controller_bt_audio, 'cleanup'))
         self.enterContext(patch.object(reset_tool.wake_on_lan, 'cleanup'))
         self.cache = self.enterContext(patch.object(
             release, 'refresh_kde_menu', return_value={'refreshed':True, 'message':'Fixture index refreshed.'}))

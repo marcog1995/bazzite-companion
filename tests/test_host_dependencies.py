@@ -82,13 +82,17 @@ class HostDependencyTests(unittest.TestCase):
             'sunshine', 'streaming-bridge', 'flatpak', 'ydotool', 'ydotoold',
             'wl-copy', 'wl-paste', 'xclip', 'xprop', 'bluez', 'bluetoothctl',
             'busctl', 'udevadm', 'btmgmt', 'ethtool', 'nmcli', 'pactl',
-            'playerctl', 'wpctl', 'kscreen-doctor', 'sshd', 'lego', 'tailscale',
-            'openssl', 'qrencode', 'python3', 'systemctl', 'systemd-run',
-            'steamos-session', 'power-supply-sysfs',
+            'parec', 'libopus', 'playerctl', 'wpctl', 'kscreen-doctor', 'sshd',
+            'lego', 'tailscale', 'openssl', 'qrencode', 'python3', 'systemctl',
+            'systemd-run', 'steamos-session', 'power-supply-sysfs',
         }
         self.assertTrue(required <= set(specs), sorted(required - set(specs)))
         self.assertIn('sleep timer', specs['systemd-run']['note'])
+        self.assertIn('controller audio', specs['systemd-run']['note'])
         self.assertIn('controller audio', specs['pactl']['note'])
+        self.assertIn('Bluetooth', specs['pactl']['note'])
+        self.assertIn('headphone', specs['parec']['note'])
+        self.assertIn('Opus', specs['libopus']['note'])
         self.assertIn('battery', specs['power-supply-sysfs']['note'])
         self.assertIn('configuration backup', specs['python3']['note'])
         self.assertEqual(dependencies.COMMANDS['clipboard']['ydotool'], 'ydotool')
@@ -121,10 +125,10 @@ class HostDependencyTests(unittest.TestCase):
             {'clipboard': True},
             {'clipboard': True, 'system-audio': False, 'bcm-remote': False,
              'controller-input': False},
-            probes={'ydotool': True, 'pactl': False, 'playerctl': False,
-                    'ethtool': False, 'lego': False, 'bluez': False})
+            probes={'ydotool': True, 'pactl': False, 'parec': False, 'libopus': False,
+                    'playerctl': False, 'ethtool': False, 'lego': False, 'bluez': False})
         by_id = {entry['id']: entry for entry in entries}
-        for identifier in ('pactl', 'playerctl', 'ethtool', 'lego', 'bluez'):
+        for identifier in ('pactl', 'parec', 'libopus', 'playerctl', 'ethtool', 'lego', 'bluez'):
             with self.subTest(identifier=identifier):
                 self.assertEqual(by_id[identifier]['requirement'], 'optional')
                 self.assertEqual(by_id[identifier]['status'], 'not-needed')
@@ -133,8 +137,8 @@ class HostDependencyTests(unittest.TestCase):
             {'clipboard': True},
             {'clipboard': True, 'system-audio': False, 'bcm-remote': False,
              'controller-input': False},
-            probes={'ydotool': True, 'pactl': False, 'playerctl': False,
-                    'ethtool': False, 'lego': False, 'bluez': False})
+            probes={'ydotool': True, 'pactl': False, 'parec': False, 'libopus': False,
+                    'playerctl': False, 'ethtool': False, 'lego': False, 'bluez': False})
         missing = {entry['id'] for entry in report['missingRequired']}
         self.assertFalse(missing & {'pactl', 'playerctl', 'ethtool', 'lego', 'bluez'})
         statuses = {entry['id']: entry['status'] for entry in report['entries']}

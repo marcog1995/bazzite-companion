@@ -108,6 +108,7 @@ def ready_backend():
     bundled={
         APP/'backend/manager.py':SOURCE_ROOT/'manager.py',
         APP/'backend/wake_on_controller.py':SOURCE_ROOT/'wake_on_controller.py',
+        APP/'backend/controller_bt_audio.py':SOURCE_ROOT/'controller_bt_audio.py',
         APP/'backend/wake_on_lan.py':SOURCE_ROOT/'wake_on_lan.py',
         APP/'bin/steam_hid.py':SOURCE_ROOT/'BCM-Components/BCM-Controller-Shortcuts/src/steam_hid.py',
         APP/'bin/bcm-controller-gamepads.py':SOURCE_ROOT/'BCM-Components/BCM-Controller-Shortcuts/src/bcm-controller-gamepads.py',

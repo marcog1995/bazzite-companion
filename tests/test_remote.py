@@ -814,6 +814,15 @@ class RemoteTests(unittest.TestCase):
             'description': 'DualSense Wireless Controller', 'active_port': 'analog-output-speaker',
             'properties': dict(controller_props),
         }
+        bluetooth_sink = {
+            'name': 'bcm_dualsense_bt_aabbccddee01', 'index': 7,
+            'description': 'DualSense Wireless Controller (Bluetooth Headphones)',
+            'properties': {
+                'device.description': 'DualSense Wireless Controller (Bluetooth Headphones)',
+                'device.icon_name': 'input-gaming', 'media.class': 'Audio/Sink',
+                'monitor.channel-volumes': 'true',
+            },
+        }
         sunshine_sink = {'name': 'sink-sunshine-stereo', 'index': 6, 'description': 'Streaming sink'}
         active_card = {
             'name': 'alsa_card.usb-Sony_DualSense-00', 'properties': controller_props,
@@ -841,13 +850,22 @@ class RemoteTests(unittest.TestCase):
                 patch.object(audio, '_run_pactl',
                              return_value=(0, 'alsa_output.usb-Sony_DualSense-00.analog-stereo', '')), \
                 patch.object(audio, '_pactl_json',
-                             side_effect=[[controller_sink, sunshine_sink], [active_card, disabled_card]]), \
+                             side_effect=[[controller_sink, bluetooth_sink, sunshine_sink],
+                                          [active_card, disabled_card]]), \
                 patch.object(audio, 'drm_display_edids', return_value={}), \
                 patch.object(audio, 'alsa_eld_entries', return_value=[]):
             inventory = audio.inventory()
         names = [row['target'].get('sink_name') for row in inventory['outputs']]
         self.assertIn('alsa_output.usb-Sony_DualSense-00.analog-stereo', names)
+        self.assertIn('bcm_dualsense_bt_aabbccddee01', names)
         self.assertNotIn('sink-sunshine-stereo', names)
+        bluetooth_controller = next(
+            row for row in inventory['outputs']
+            if row['target'].get('sink_name') == 'bcm_dualsense_bt_aabbccddee01')
+        self.assertEqual(bluetooth_controller['label'],
+                         'DualSense Wireless Controller (Bluetooth Headphones)')
+        self.assertEqual(bluetooth_controller['target']['bus'], 'bluetooth')
+        self.assertEqual(bluetooth_controller['target']['port_type'], 'bluetooth')
         self.assertFalse(any(row['target'].get('card_name') == 'alsa_card.usb-Sony_DualShock-00'
                              for row in inventory['outputs']))
         controller = next(row for row in inventory['outputs']
@@ -2480,6 +2498,7 @@ class RemoteTests(unittest.TestCase):
         with patch.object(reset,'admin_removals',return_value=[]), \
              patch.object(reset,'execute',return_value=True) as command, \
              patch.object(reset.wake_on_controller,'cleanup'), \
+             patch.object(reset.controller_bt_audio,'cleanup'), \
              patch.object(reset.host_dependencies,'remove') as external:
             with patch.object(reset,'remaining_managed_units',return_value=[]):
                 self.assertEqual(reset.apply('complete',home,'example'),0)
@@ -2503,7 +2522,8 @@ class RemoteTests(unittest.TestCase):
             path.write_text('fixture')
         with patch.object(reset,'admin_removals',return_value=[]), \
              patch.object(reset,'execute',return_value=True), \
-             patch.object(reset.wake_on_controller,'cleanup'):
+             patch.object(reset.wake_on_controller,'cleanup'), \
+             patch.object(reset.controller_bt_audio,'cleanup'):
             self.assertEqual(reset.apply('uninstall',home,'example'),0)
             self.assertEqual(reset.apply('uninstall',home,'example'),0)
         self.assertTrue(all(path.is_file() for path in saved))
@@ -2560,6 +2580,7 @@ class RemoteTests(unittest.TestCase):
         with (patch.object(reset,'admin_removals',return_value=[]),
               patch.object(reset,'execute',return_value=True),
               patch.object(reset.wake_on_controller,'cleanup'),
+              patch.object(reset.controller_bt_audio,'cleanup'),
               patch.object(reset.host_dependencies,'remove',side_effect=ValueError('External removal failed')) as external):
             with patch.object(reset,'remaining_managed_units',return_value=[]):
                 self.assertEqual(reset.apply('complete',home,'example',dependencies={}),1)

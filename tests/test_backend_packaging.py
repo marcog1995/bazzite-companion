@@ -223,7 +223,8 @@ class BackendPackagingTests(unittest.TestCase):
     def test_release_requires_both_wake_helpers(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         archive = build_pyz(current_version(), directory)
-        for helper, label in (('wake_on_controller.py','Wake-on-Controller'),('wake_on_lan.py','Wake-on-LAN')):
+        for helper, label in (('wake_on_controller.py','Wake-on-Controller'),
+                              ('wake_on_lan.py','Wake-on-LAN')):
             with self.subTest(helper=helper):
                 candidate = directory / ('missing-'+helper+'.pyz')
                 with ZipFile(archive) as source, ZipFile(candidate, 'w') as package:
@@ -233,6 +234,38 @@ class BackendPackagingTests(unittest.TestCase):
                             package.writestr(member,source.read(member))
                 with self.assertRaisesRegex(ValueError,'missing required'):
                     release_manager.inspect_pyz(candidate)
+
+    def test_controller_bt_audio_required_from_1_2_10_while_1_2_9_remains_valid(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        archive = build_pyz(current_version(), directory)
+        older = directory / 'older-1.2.9.pyz'
+        site = site_files('1.2.9')
+        metadata = {'release.json', 'release_manager.py', 'guides.json', 'Decky/BazziteCompanionManager/package.json'}
+        with ZipFile(archive) as source, ZipFile(older, 'w') as package:
+            for member in source.namelist():
+                if member == 'controller_bt_audio.py':
+                    continue
+                data = source.read(member)
+                if member in metadata:
+                    data = data.replace(current_version().encode(), b'1.2.9')
+                if member.startswith('BCM-Remote/'):
+                    data = site[member.removeprefix('BCM-Remote/')]
+                package.writestr(member, data)
+        self.assertEqual(release_manager.inspect_pyz(older)['version'], '1.2.9')
+        if release_manager.version_tuple(current_version()) >= (1, 2, 10):
+            with (patch.object(release_manager, 'APP_FILE', older),
+                  patch.object(release_manager.bcm_paths, 'data_dir', return_value=directory),
+                  patch.object(release_manager.bcm_paths, 'config_dir', return_value=directory)):
+                self.assertEqual(
+                    release_manager.check_update_version(release_manager.inspect_pyz(archive)),
+                    '1.2.9')
+            broken = directory / 'missing-controller-bt-audio.pyz'
+            with ZipFile(archive) as source, ZipFile(broken, 'w') as package:
+                for member in source.infolist():
+                    if member.filename != 'controller_bt_audio.py':
+                        package.writestr(member, source.read(member))
+            with self.assertRaisesRegex(ValueError, 'missing required'):
+                release_manager.inspect_pyz(broken)
 
     def test_config_backup_required_from_1_2_3_while_1_2_2_remains_valid(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -339,6 +372,8 @@ with patch.dict(os.environ, {'HOME': home}), patch.object(runpy, 'run_path', exe
             str(installer), str(home),
         ], check=True)
         self.assertEqual(wake_helper.read_bytes(), (payload / 'wake_on_lan.py').read_bytes())
+        self.assertEqual((backend / 'controller_bt_audio.py').read_bytes(),
+                         (payload / 'controller_bt_audio.py').read_bytes())
         subprocess.run([
             sys.executable, '-I', '-B', '-c',
             'import sys; sys.path.insert(0, sys.argv[1]); import remote_server',

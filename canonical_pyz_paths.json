@@ -38,6 +38,7 @@
   "bcm-components/bcm-toolkit/services/bcm-ydotoold.service.in": "BCM-Components/BCM-Toolkit/services/bcm-ydotoold.service.in",
   "bcm_paths.py": "bcm_paths.py",
   "components.py": "components.py",
+  "controller_bt_audio.py": "controller_bt_audio.py",
   "component_state.py": "component_state.py",
   "config_backup.py": "config_backup.py",
   "button_glyphs.json": "button_glyphs.json",

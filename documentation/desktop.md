@@ -18,7 +18,7 @@ Use **Export keyboard** to back up your shortcuts before restoring defaults.
 
 | Feature | What you can do |
 | --- | --- |
-| Audio and media | Cycle the output or microphone, adjust volume, mute, pause playback or change tracks. Enabled USB controller audio outputs appear as standard PC audio devices and take part in output cycling. Use a display profile to select audio together with a screen layout. |
+| Audio and media | Cycle the output or microphone, adjust volume, mute, pause playback or change tracks. Enabled USB controller outputs and supported Bluetooth DualSense and DualSense Edge headphone outputs appear as standard PC audio devices and take part in output cycling. Use a display profile to select audio together with a screen layout. |
 | Steam | Refresh the Steam interface, close the current game, restart Steam or restart its Gamescope session. Game Mode recovery actions require an identifiable active session. |
 | Session | Switch between Plasma and Game Mode on supported Bazzite images. A session change can close the current game or application. |
 | System and power | Control Wi-Fi and Bluetooth, suspend, reboot or power off. Restarting the display manager requires the separately installed authorization and ends the graphical session. |

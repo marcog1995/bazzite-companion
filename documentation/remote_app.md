@@ -16,7 +16,7 @@ Check whether the PC is reachable, how you are connected, and when its configura
 Open a category to see its commands. Select **Run** to perform an action on the PC. **Preview** shows what an action would run, and **Copy** copies the displayed command.
 
 - Use **Search Actions** in the top bar to find a command by name, category, description or alias.
-- In **Audio actions**, select **Scan audio outputs**, choose a playback device and select **Switch output**. Enabled USB controller audio outputs appear as standard playback devices.
+- In **Audio actions**, select **Scan audio outputs**, choose a playback device and select **Switch output**. Enabled USB controller outputs and supported Bluetooth DualSense and DualSense Edge headphone outputs appear as standard playback devices.
 - **System**, **Power**, **Sessions** and **Steam** contain controls such as locking the PC, restarting Steam and switching sessions. Read the confirmation before running actions that can interrupt applications.
 - Open **Power management** to use **Sleep timer** when Control permission is granted and the power component is installed and enabled. Choose 15, 30, 60, 90 or 120 minutes to suspend the PC after a delay, or select **Cancel** to stop a pending timer. The remaining time updates while the Actions page is open. Starting a new timer replaces the current one.
 - Use the **Clipboard** category to find text actions. **Open Clipboard** lets you review the text before sending it.

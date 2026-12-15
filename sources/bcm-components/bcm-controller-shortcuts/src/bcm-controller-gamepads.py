@@ -323,6 +323,23 @@ def _is_usb_controller(device):
         return False
 
 
+def _is_bluetooth_controller(device):
+    if _is_usb_controller(device):
+        return False
+    try:
+        resolved=(Path('/sys/class/input')/Path(device['node']).name/'device').resolve(strict=True)
+        bus=_read_hex(resolved/'id/bustype')
+        return bus==5 or any(part in ('uhid','bluetooth') for part in resolved.parts)
+    except (OSError,ValueError):
+        return False
+
+
+def _is_bluetooth_dualsense(device):
+    return (device.get('profile')=='dualsense'
+            and device.get('product') in (0x0ce6,0x0df2)
+            and _is_bluetooth_controller(device))
+
+
 def reconcile_controller_audio(home=None, log=LOG):
     home=Path(home) if home is not None else Path.home()
     path=home/'.local/share/bazzite-companion-manager/backend/wake_on_controller.py'
@@ -352,7 +369,9 @@ async def run(args):
     loop=asyncio.get_running_loop(); opened={}; tasks=set(); lock=asyncio.Lock()
     audio_state={'thread':None,'pending':False}
     def queue_audio_reconcile(devices):
-        if not args.run or not any(_is_usb_controller(info) for info in devices):
+        if not args.run or not any(
+                _is_usb_controller(info) or _is_bluetooth_dualsense(info)
+                for info in devices):
             return
         if audio_state['thread'] is not None and audio_state['thread'].is_alive():
             audio_state['pending']=True
@@ -399,8 +418,10 @@ async def run(args):
         except (OSError,ImportError):steam_present=False
         desired={x['node']:x for x in found if x['gamepad'] and x['readable']
                  and not (steam_present and is_steam_input_virtual_xbox(x))}
+        removed=[]
         for p,node in list(opened.items()):
             if p not in desired or node.fd is None:
+                removed.append(node.device)
                 node.close();del opened[p];LOG.info('Disconnected %s',p)
         added=[]
         for p,info in desired.items():
@@ -411,10 +432,10 @@ async def run(args):
                     LOG.info('Controller %s: %s (%s)',info['profile'],p,info['name'])
                 except OSError as exc:
                     LOG.warning('Cannot read %s: %s',p,exc)
-        return found,added
+        return found,added,removed
     try:
-        found,added=scan()
-        queue_audio_reconcile(added)
+        found,added,removed=scan()
+        queue_audio_reconcile([*added,*removed])
         if not found:LOG.warning('Waiting for a physical controller')
         elif not opened:LOG.warning('Controllers detected but not readable: check /dev/input/event* permissions')
         if args.monitor is not None:print(f'MONITOR {args.monitor}s: no actions executed',flush=True)
@@ -428,8 +449,8 @@ async def run(args):
             await asyncio.sleep(max(0,delay))
             now=loop.time()
             if now>=next_scan:
-                _found,added=scan();next_scan=now+2
-                queue_audio_reconcile(added)
+                _found,added,removed=scan();next_scan=now+2
+                queue_audio_reconcile([*added,*removed])
             if now>=next_resync:
                 for node in list(opened.values()):
                     if node.fd is not None:node.resync()
@@ -447,6 +468,9 @@ def start_wake_switch():
     path = home/'.local/share/bazzite-companion-manager/backend/wake_on_controller.py'
     def monitor():
         try:
+            backend=str(path.parent)
+            if backend not in sys.path:
+                sys.path.insert(0,backend)
             spec = importlib.util.spec_from_file_location('bcm_controller_wake', path)
             module = importlib.util.module_from_spec(spec)
             sys.modules[spec.name] = module

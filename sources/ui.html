@@ -4103,9 +4103,19 @@ function renderDetectedDevices(payload){
   if(audio.supported||audio.note||audio.enabled){
    const notes=[];
    if(audio.note)notes.push(audio.note);
+   if(audio.transport==='bluetooth'&&audio.mode==='bluetooth_hid'&&audio.available&&
+       !notes.some(note=>note.toLowerCase().includes('headphone jack'))){
+    notes.push('Stereo audio is sent to the 3.5 mm headphone jack over Bluetooth through a managed PipeWire audio output, without blocking gamepad input.');
+   }
    if(device.classification!=='Controller')notes.push('Classify this device as a Controller to configure controller audio output.');
    else if(audio.supported&&!audio.available&&!audio.note){
-    notes.push(device.connection==='Bluetooth'?'Audio output is available over USB only (not supported over Bluetooth on Linux).':'No Linux audio output was detected for this USB controller.');
+    if(device.connection==='Bluetooth'&&audio.mode==='bluetooth_hid'){
+     notes.push('The Bluetooth controller audio device was not detected. Reconnect the controller over Bluetooth.');
+    }else if(device.connection==='Bluetooth'&&audio.transport==='bluetooth'){
+     notes.push('DualShock 4 audio output is available over USB only (not supported over Bluetooth on Linux).');
+    }else{
+     notes.push(device.connection==='Bluetooth'?'Audio output is available over USB only (not supported over Bluetooth on Linux).':'No Linux audio output was detected for this USB controller.');
+    }
    }
    const toggle=device.classification==='Controller'&&audio.supported&&audio.available?
     '<label><input type="checkbox" role="switch" aria-label="Enable Audio Output for '+esc(device.name)+

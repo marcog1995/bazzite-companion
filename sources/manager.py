@@ -2523,7 +2523,7 @@ def selective_remove_preview(components,choice):
 def stage_cleanup_modules(directory):
     source = Path(__file__).parent
     for name in ('release_manager.py','bcm_paths.py','components.py','file_transfer.py','remote_access.py','remote_tailscale.py','remote_streaming.py',
-                 'remote_layout.py','display_discovery.py','host_dependencies.py','wake_on_controller.py','wake_on_lan.py',
+                 'remote_layout.py','display_discovery.py','host_dependencies.py','wake_on_controller.py','controller_bt_audio.py','wake_on_lan.py',
                  'remote_acme.py','remote_dns.py','selective_uninstall.py','decky_installer.py'):
         shutil.copy2(source/name,directory/name)
 

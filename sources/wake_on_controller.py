@@ -23,6 +23,8 @@ import tempfile
 import threading
 import time
 
+import controller_bt_audio
+
 BLUEZ = 'org.bluez'
 DEVICE = BLUEZ + '.Device1'
 ADAPTER = BLUEZ + '.Adapter1'
@@ -59,7 +61,18 @@ KNOWN_AUDIO_CONTROLLERS = frozenset({
     ('054c', '0ce6'), ('054c', '0df2'),
     ('054c', '05c4'), ('054c', '09cc'), ('054c', '0ba0'),
 })
+DUALSENSE_BLUETOOTH_PAIRS = frozenset({('054c', '0ce6'), ('054c', '0df2')})
+DUALSHOCK_USB_ONLY_PAIRS = frozenset({
+    ('054c', '05c4'), ('054c', '09cc'), ('054c', '0ba0'),
+})
 AUDIO_USB_ONLY_NOTE = 'Audio output is available over USB only (not supported over Bluetooth on Linux).'
+AUDIO_DS4_BLUETOOTH_NOTE = 'DualShock 4 audio output is available over USB only (not supported over Bluetooth on Linux).'
+AUDIO_BLUETOOTH_AVAILABLE_NOTE = (
+    'Stereo audio is sent to the 3.5 mm headphone jack over Bluetooth through a managed '
+    'PipeWire audio output, without blocking gamepad input.')
+AUDIO_BLUETOOTH_UNAVAILABLE_NOTE = (
+    'The Bluetooth controller audio device was not detected. Reconnect the controller over Bluetooth.')
+AUDIO_BLUETOOTH_OFFLINE_NOTE = 'Connect the controller over USB or Bluetooth to use controller audio output.'
 AUDIO_OFFLINE_NOTE = 'Connect over USB to use controller audio output.'
 AUDIO_UNAVAILABLE_USB_NOTE = 'No Linux audio output was detected for this USB controller.'
 
@@ -766,6 +779,95 @@ def _controller_audio_capable(key, target, summary=None, objects=None):
                 re.search(r'(?:05c4|09cc|0ba0|0ce6|0df2)', joined))
 
 
+def _volume_controller_props(target, objects=None):
+    props = {}
+    if isinstance(objects, dict) and target.path is not None:
+        candidate = objects.get(str(target.path))
+        if isinstance(candidate, dict) and isinstance(candidate.get(DEVICE), dict):
+            props = candidate.get(DEVICE)
+    return props
+
+
+def _volume_controller_texts(target, summary=None, objects=None):
+    texts = [target.name, *(target.names or [])]
+    if isinstance(summary, dict):
+        texts.extend([summary.get('name'), *(summary.get('names') or [])])
+    props = _volume_controller_props(target, objects)
+    if props:
+        texts.extend(props.get(field) for field in ('Name', 'Alias', 'Modalias'))
+    return [value for value in texts if isinstance(value, str)]
+
+
+def _controller_audio_pair(target, summary=None, objects=None):
+    if target.usb and len(target.usb) >= 4:
+        return (target.usb[2].lower(), target.usb[3].lower())
+    if isinstance(summary, dict):
+        model = summary.get('usbModel')
+        if isinstance(model, (list, tuple)) and len(model) >= 2:
+            return (str(model[0]).lower(), str(model[1]).lower())
+    joined = ' '.join(_volume_controller_texts(target, summary, objects)).casefold()
+    match = re.search(r'054c[^0-9a-f]{0,12}(0ce6|0df2|05c4|09cc|0ba0)', joined)
+    if match:
+        return ('054c', match.group(1))
+    if 'dualsense edge' in joined:
+        return ('054c', '0df2')
+    if 'dualsense' in joined:
+        return ('054c', '0ce6')
+    if 'dualshock' in joined:
+        return ('054c', '09cc')
+    return None
+
+
+def _bluetooth_audio_capable(target, summary=None, objects=None):
+    pair = _controller_audio_pair(target, summary, objects)
+    if pair in DUALSENSE_BLUETOOTH_PAIRS:
+        return True
+    if pair in DUALSHOCK_USB_ONLY_PAIRS:
+        return False
+    joined = ' '.join(_volume_controller_texts(target, summary, objects)).casefold()
+    return 'dualsense' in joined
+
+
+def _controller_audio_identities(target, objects=None):
+    values = [str(target.path)] if target.path is not None else []
+    props = _volume_controller_props(target, objects)
+    if props:
+        values.extend(props.get(field) for field in ('Address', 'Serial', 'Modalias'))
+    return [value for value in values if isinstance(value, str)]
+
+
+def _controller_audio_bluetooth_sink(target, bt_device=None, objects=None):
+    if isinstance(bt_device, dict) and bt_device.get('sink_name'):
+        return bt_device['sink_name']
+    macs = controller_bt_audio.mac_addresses(*_controller_audio_identities(target, objects))
+    for mac in sorted(macs):
+        name = controller_bt_audio.sink_name_for_mac(mac)
+        if name:
+            return name
+    return ''
+
+
+def _correlate_bluetooth_audio(devices, discovered, objects=None):
+    matches = {}
+    if not discovered:
+        return matches
+    for key, target in devices.items():
+        if not (target.connection == 'Bluetooth' or str(key).startswith('bt-')):
+            continue
+        identities = _controller_audio_identities(target, objects)
+        macs = controller_bt_audio.mac_addresses(*identities)
+        if not macs:
+            continue
+        pair = _controller_audio_pair(target, None, objects)
+        product = pair[1] if pair else None
+        match = controller_bt_audio.match_device(discovered, *sorted(macs), product=product)
+        if match is None and product:
+            match = controller_bt_audio.match_device(discovered, *sorted(macs))
+        if match is not None:
+            matches[key] = match
+    return matches
+
+
 def _correlate_controller_audio(host, devices, cards):
     matches = {}
     usb_devices = {}
@@ -820,24 +922,45 @@ def _correlate_controller_audio(host, devices, cards):
     return matches
 
 
-def _controller_audio_state(key, target, selected, card, monitor, summary=None, objects=None):
+def _controller_audio_state(key, target, selected, card, monitor, summary=None,
+                            objects=None, bt_device=None):
     unsupported = {'supported': False, 'available': False, 'enabled': False, 'note': ''}
     if selected != CONTROLLER:
         return unsupported
     prefs = monitor.get('audioOutput') if isinstance(monitor, dict) else {}
     saved = (bool(prefs.get(key)) if isinstance(prefs, dict) and type(prefs.get(key)) is bool else False)
     capable = _controller_audio_capable(key, target, summary, objects)
+    pair = _controller_audio_pair(target, summary, objects)
+    bluetooth_capable = _bluetooth_audio_capable(target, summary, objects)
     bluetooth = target.connection == 'Bluetooth' or str(key).startswith('bt-')
     offline = (not target.present) or (target.connected is False)
     if offline:
         if capable:
+            note = (AUDIO_BLUETOOTH_OFFLINE_NOTE if bluetooth_capable and bluetooth
+                    else AUDIO_OFFLINE_NOTE)
             return {'supported': True, 'available': False, 'enabled': saved,
-                    'transport': 'offline', 'note': AUDIO_OFFLINE_NOTE}
+                    'transport': 'offline', 'note': note}
         return unsupported
     if bluetooth:
+        if bluetooth_capable:
+            sink_name = _controller_audio_bluetooth_sink(target, bt_device, objects)
+            if bt_device is None:
+                return {'supported': True, 'available': False, 'enabled': saved,
+                        'transport': 'bluetooth', 'mode': 'bluetooth_hid',
+                        'sink_name': sink_name, 'note': AUDIO_BLUETOOTH_UNAVAILABLE_NOTE}
+            available, reason = controller_bt_audio.check_prerequisites(bt_device)
+            if not available:
+                return {'supported': True, 'available': False, 'enabled': saved,
+                        'transport': 'bluetooth', 'mode': 'bluetooth_hid',
+                        'sink_name': sink_name, 'note': reason}
+            return {'supported': True, 'available': True, 'enabled': saved,
+                    'transport': 'bluetooth', 'mode': 'bluetooth_hid',
+                    'sink_name': sink_name, 'note': AUDIO_BLUETOOTH_AVAILABLE_NOTE}
         if capable:
+            note = (AUDIO_DS4_BLUETOOTH_NOTE if pair in DUALSHOCK_USB_ONLY_PAIRS
+                    else AUDIO_USB_ONLY_NOTE)
             return {'supported': True, 'available': False, 'enabled': saved,
-                    'transport': 'bluetooth', 'note': AUDIO_USB_ONLY_NOTE}
+                    'transport': 'bluetooth', 'note': note}
         return unsupported
     if card is not None and card.get('profile'):
         return {'supported': True, 'available': True, 'enabled': saved,
@@ -846,6 +969,35 @@ def _controller_audio_state(key, target, selected, card, monitor, summary=None, 
         return {'supported': True, 'available': False, 'enabled': saved,
                 'transport': 'usb', 'note': AUDIO_UNAVAILABLE_USB_NOTE}
     return unsupported
+
+
+def _bluetooth_active_devices(result, context, prefs):
+    active = []
+    if not isinstance(prefs, dict):
+        return active
+    matches = context.get('audio_bt_matches') if isinstance(context, dict) else {}
+    for row in result.get('devices', []):
+        key = row.get('id')
+        if not isinstance(key, str) or prefs.get(key) is not True:
+            continue
+        if row.get('classification') != CONTROLLER:
+            continue
+        audio = row.get('audio') or {}
+        if not (audio.get('supported') and audio.get('available')
+                and audio.get('transport') == 'bluetooth'
+                and audio.get('mode') == 'bluetooth_hid'):
+            continue
+        device = (matches or {}).get(key)
+        if device is not None:
+            active.append(device)
+    return active
+
+
+def _reconcile_bluetooth_service(home, result, context, prefs=None):
+    if prefs is None:
+        prefs = wake_monitor_settings(home).get('audioOutput')
+    return controller_bt_audio.reconcile_service(
+        home, _bluetooth_active_devices(result, context, prefs))
 
 
 def _audio_error_text(value, limit=200):
@@ -911,12 +1063,49 @@ def set_controller_audio(home, key, enabled, *, host=None):
     if row.get('classification') != CONTROLLER:
         raise ValueError('Classify this device as a controller before changing its audio output.')
     audio = row.get('audio') or {}
-    if not audio.get('supported') or not audio.get('available') or audio.get('transport') != 'usb':
+    transport = audio.get('transport')
+    if not audio.get('supported') or not audio.get('available') or transport not in ('usb', 'bluetooth'):
         raise ValueError(audio.get('note') or AUDIO_USB_ONLY_NOTE)
+    if transport == 'bluetooth':
+        if audio.get('mode') != 'bluetooth_hid':
+            raise ValueError(audio.get('note') or AUDIO_DS4_BLUETOOTH_NOTE)
+        previous = wake_monitor_settings(home).get('audioOutput')
+        previous_value = previous.get(key) if isinstance(previous, dict) else None
+        with edit_wake_monitor(home) as state:
+            prefs = state.get('audioOutput')
+            if not isinstance(prefs, dict):
+                prefs = {}
+                state['audioOutput'] = prefs
+            prefs[key] = enabled
+        try:
+            service = _reconcile_bluetooth_service(home, result, context)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            if enabled:
+                with edit_wake_monitor(home) as state:
+                    prefs = state.get('audioOutput')
+                    if isinstance(prefs, dict):
+                        if type(previous_value) is bool:
+                            prefs[key] = previous_value
+                        else:
+                            prefs.pop(key, None)
+            detail = _audio_error_text(str(exc))
+            message = ('Bluetooth controller audio output could not be started.'
+                       if enabled else 'Bluetooth controller audio output could not be stopped.')
+            raise ValueError(message + (' ' + detail if detail else '')) from exc
+        message = ('Controller audio output enabled over Bluetooth.' if enabled
+                   else 'Controller audio output disabled over Bluetooth.')
+        return {
+            'changed': True, 'enabled': enabled, 'transport': 'bluetooth',
+            'sink': audio.get('sink_name'), 'service': service, 'message': message,
+        }
     card = (context.get('audio_matches') or {}).get(key)
     if card is None or not card.get('profile'):
         raise ValueError('This controller audio card is not available.')
     applied = _apply_controller_audio_card(key, enabled, card, home, persist=True)
+    try:
+        _reconcile_bluetooth_service(home, result, context)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        pass
     message = ('Controller audio output enabled.' if enabled
                else 'Controller audio output disabled.')
     if applied.get('restoredDefault'):
@@ -930,6 +1119,12 @@ def reconcile_controller_audio(home, host=None):
     settings = wake_monitor_settings(home)
     prefs = settings.get('audioOutput')
     if not isinstance(prefs, dict) or not any(type(value) is bool for value in prefs.values()):
+        try:
+            bridge = controller_bt_audio.reconcile_service(home, [])
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+            bridge = {'changed': False}
+        if bridge.get('changed'):
+            return {'changed': True, 'keys': [], 'message': 'Controller audio output updated.'}
         return {'changed': False, 'keys': [], 'message': 'No saved controller audio preferences.'}
     host = host or Host()
     try:
@@ -962,9 +1157,21 @@ def reconcile_controller_audio(home, host=None):
             changed.append(key)
         except (OSError, ValueError, subprocess.SubprocessError):
             continue
-    message = ('Controller audio output updated.' if changed
+    bt_changed = False
+    try:
+        bridge = _reconcile_bluetooth_service(home, result, context, prefs)
+        bt_changed = bool(bridge.get('changed'))
+        if bt_changed and bridge.get('active'):
+            for key in [row.get('id') for row in result.get('devices', [])
+                        if row.get('id') in prefs and prefs.get(row.get('id')) is True]:
+                if key not in changed:
+                    changed.append(key)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        pass
+    updated = bool(changed) or bt_changed
+    message = ('Controller audio output updated.' if updated
                else 'Controller audio output is already up to date.')
-    return {'changed': bool(changed), 'keys': changed, 'message': message}
+    return {'changed': updated, 'keys': changed, 'message': message}
 
 
 def physical_input(node):
@@ -2752,12 +2959,26 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
     classes = {key: classification(monitor, key, target.automatic) for key, target in devices.items()}
     audio_cards = []
     audio_matches = {}
-    if audio and any(
+    audio_bt_devices = []
+    audio_bt_matches = {}
+    if audio:
+        usb_audio_needed = any(
             classes.get(key) == CONTROLLER and target.present and
             target.connection != 'Bluetooth' and not str(key).startswith('bt-')
-            for key, target in devices.items()):
-        audio_cards = [card for card in (_normalize_audio_card(raw) for raw in _audio_cards()) if card]
-        audio_matches = _correlate_controller_audio(host, devices, audio_cards)
+            for key, target in devices.items())
+        bluetooth_audio_needed = any(
+            classes.get(key) == CONTROLLER and target.present and
+            (target.connection == 'Bluetooth' or str(key).startswith('bt-'))
+            for key, target in devices.items())
+        if usb_audio_needed:
+            audio_cards = [card for card in (_normalize_audio_card(raw) for raw in _audio_cards()) if card]
+            audio_matches = _correlate_controller_audio(host, devices, audio_cards)
+        if bluetooth_audio_needed:
+            try:
+                audio_bt_devices = controller_bt_audio.discover_devices(sysfs=host.sysfs)
+            except (OSError, ValueError):
+                audio_bt_devices = []
+            audio_bt_matches = _correlate_bluetooth_audio(devices, audio_bt_devices, objects)
     observations = monitor.get('observations', {})
     diagnostics.append(('Wake source evidence: ' + str(len(counters)) +
                         ' readable device event counters. ' if counters else 'Wake source evidence: no readable device event counters. ') +
@@ -2870,7 +3091,7 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
         if audio:
             row['audio'] = _controller_audio_state(
                 target.key, target, selected, audio_matches.get(target.key), monitor,
-                known.get(target.key), objects)
+                known.get(target.key), objects, audio_bt_matches.get(target.key))
         if target.key in managed:
             row.update(usesAdapter=True,canRestore=True)
         if target.adapter and selected == CONTROLLER:
@@ -2894,6 +3115,7 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
         'devices': devices, 'classes': classes, 'monitor': monitor,
         'objects': objects, 'inputs': inputs,
         'audio_cards': audio_cards, 'audio_matches': audio_matches,
+        'audio_bt_devices': audio_bt_devices, 'audio_bt_matches': audio_bt_matches,
     }
     return result, context
 
@@ -3577,6 +3799,13 @@ def privileged_usb_command(key, action, *, controller=None, confirmed=False):
 def cleanup(home, *, host=None, continue_on_error=False):
     host = host or Host()
     errors = []
+    try:
+        if controller_bt_audio.state_file(home).exists():
+            controller_bt_audio.cleanup(home)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        if not continue_on_error:
+            raise
+        errors.append(str(error))
     for key in bt_records(home):
         try:
             try:

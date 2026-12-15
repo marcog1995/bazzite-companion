@@ -26,7 +26,7 @@ def _xdg_root(variable, default, home):
     return path if path.is_absolute() and path.is_relative_to(home) else default
 
 
-VERSION = '1.2.9'
+VERSION = '1.2.10'
 CHANNEL = 'stable'
 VERSION_LABEL = VERSION.removesuffix('.0') if VERSION.count('.') == 2 else VERSION
 APP_ID = bcm_paths.APP_ID
@@ -196,6 +196,8 @@ def inspect_pyz(pyz):
                 required_content.add('component_state.py')
             if version_tuple(version) >= (1,2,3):
                 required_content.add('config_backup.py')
+            if version_tuple(version) >= (1,2,10):
+                required_content.add('controller_bt_audio.py')
             if not required_content.issubset(names):
                 raise ValueError('The application payload is missing required Manager or Decky files')
             plugin=json.loads(z.read('Decky/BazziteCompanionManager/package.json'))

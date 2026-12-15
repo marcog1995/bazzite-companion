@@ -6,7 +6,7 @@ The desktop Manager requires Bazzite with KDE Plasma, Python 3.11 or later and K
 | --- | --- |
 | SSH | OpenSSH server (`sshd`) |
 | Clipboard | `ydotool`, `ydotoold`, `wl-copy`, `wl-paste`, `xclip` |
-| Audio | `pactl`, `playerctl` |
+| Audio | `pactl`, `playerctl`; Bluetooth DualSense/Edge controller headphones also check `parec` and `libopus.so.0` |
 | Displays | `kscreen-doctor` |
 | Steam | `xprop` |
 | System controls | `bluetoothctl`, `nmcli` |
@@ -22,7 +22,7 @@ Only the portable Manager is needed to open **Dashboard**, **System Management**
 | Input Methods | Controller Input, Keyboard Shortcuts and SSH Commands. | Independently installed control methods that reuse Bazzite Companion's central action registry instead of installing duplicate action backends. |
 | Remote Streaming | Sunshine and the Moonlight viewer, with temporary display and audio recovery. | Included with Remote. The viewing lease requires Remote Streaming permission. Native text injection uses the installed Clipboard tools. |
 | Audio, Displays, Steam, Session, Power, System | Installed together with System Features and enabled individually. | Remote actions require Action control. Editing keyboard shortcuts, mappings or profiles requires Configuration. |
-| Keyboard shortcuts and controllers | Local input listeners with saved action mappings. | Each mapped action needs its corresponding component. Pausing a listener keeps the bindings. |
+| Keyboard shortcuts and controllers | Local input listeners with saved action mappings. | Each mapped action needs its corresponding component. Pausing a listener keeps the bindings. Bluetooth DualSense and DualSense Edge headphone output also needs `parec`, `libopus.so.0`, `pactl`, `systemd-run` and a writable hidraw device; missing optional tools appear in Diagnostics and in Audio Configuration. |
 | Display Manager restart | An explicit privileged restart action. | Includes System controls and requires its own narrowly scoped authorization setup. |
 | SSH | OpenSSH access and command aliases in compatible remote shells. | Install the action components to run their commands. |
 | Decky Plugin | Manage controller shortcuts in Game Mode. | Includes the controller runtime. Decky Loader is shared and installed independently. |

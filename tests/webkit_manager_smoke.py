@@ -73,6 +73,7 @@ let wakeRemoved = false;
 let wakeAlias = '';
 let wakeTest = null;
 let usbAudio = false;
+let btAudio = false;
 let extraWakeDevices = [];
 const audioRequests = [];
 let controllerOverrides = {};
@@ -398,7 +399,7 @@ window.fetch = async (path, opts = {}) => {
         classification:controllerClass('bt-fixture'),manualClassification:Boolean(controllerOverrides['bt-fixture']),
         automaticClassification:'Controller',
         audio:{supported:true,available:false,enabled:false,transport:'bluetooth',
-          note:'Audio output is available over USB only (not supported over Bluetooth on Linux).'}},
+          note:'DualShock 4 audio output is available over USB only (not supported over Bluetooth on Linux).'}},
       {id:'generic-fixture',name:'Fixture keyboard',state:'Disabled',connection:'USB',present:true,names:[],
         classification:controllerClass('generic-fixture'),manualClassification:Boolean(controllerOverrides['generic-fixture']),
         automaticClassification:'Generic Device',canClassify:true,
@@ -413,6 +414,11 @@ window.fetch = async (path, opts = {}) => {
     const body = JSON.parse(opts.body);
     audioRequests.push(body);
     if (body.id === 'usb-fixture') usbAudio = body.enabled;
+    if (body.id === 'bt-audio-fixture') {
+      btAudio = body.enabled;
+      const item=extraWakeDevices.find(device=>device.id==='bt-audio-fixture');
+      if(item)item.audio={...item.audio,enabled:body.enabled};
+    }
     return Response.json({message:body.enabled?'Controller audio output enabled.':'Controller audio output disabled.'});
   }
   if (path === '/api/controller/wake/device') {
@@ -615,7 +621,7 @@ def verify_visual_layout(run, view, window):
            connection:'Bluetooth',location:'Adapter hci0 with a very long diagnostic location description',present:true,
            classification:'Controller',manualClassification:true,automaticClassification:'Controller',
            names:['Sony Interactive Entertainment DualSense Wireless Controller Touchpad'],enabled:false,canToggle:true,canRetry:true,canClassify:true,
-           audio:{supported:true,available:false,enabled:false,transport:'bluetooth',note:'Audio output is available over USB only (not supported over Bluetooth on Linux).'},
+           audio:{supported:true,available:false,enabled:false,transport:'bluetooth',note:'DualShock 4 audio output is available over USB only (not supported over Bluetooth on Linux).'},
            diagnostic:'Bluetooth wake is disabled for this device with a deliberately long diagnostic sentence to verify wrapping.',canTest:true,gameModeEnabled:true},
         ];
         window.__auditFixture={waiting:waitingFiles.slice(),activity:activity.slice()};
@@ -1357,7 +1363,7 @@ def exercise(html, origin, width):
         row.querySelector('[data-device-detail-section=audio] [data-controller-audio=usb-fixture]') !== null &&
         !row.querySelector('[data-device-detail-section=audio] [data-controller-audio=usb-fixture]').checked &&
         !bt.querySelector('[data-controller-audio]') &&
-        bt.querySelector('[data-device-detail-section=audio]').textContent.includes('Audio output is available over USB only (not supported over Bluetooth on Linux).') &&
+        bt.querySelector('[data-device-detail-section=audio]').textContent.includes('DualShock 4 audio output is available over USB only (not supported over Bluetooth on Linux).') &&
         !document.querySelector('[data-device-id=generic-fixture] [data-device-battery]');""") == 'true'
     assert run("return document.querySelectorAll('#detectedOtherDevices [data-controller-audio]').length === 0") == 'true'
     run("""const usb=document.querySelector('[data-device-id=usb-fixture] > details.device-detail');
@@ -1367,6 +1373,18 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return audioRequests.length === 1 && audioRequests[0].id === 'usb-fixture' && audioRequests[0].enabled === true && document.querySelector('[data-controller-audio=usb-fixture]').checked") == 'true')
     run("""document.querySelector('[data-device-id=usb-fixture] [data-controller-audio=usb-fixture]').click();return true;""")
     wait_for(lambda: run("return audioRequests.length === 2 && audioRequests[1].enabled === false && !document.querySelector('[data-controller-audio=usb-fixture]').checked") == 'true')
+    run("""extraWakeDevices=[{id:'bt-audio-fixture',name:'DualSense Wireless Controller',state:'Disabled',connection:'Bluetooth',present:true,classification:'Controller',manualClassification:false,automaticClassification:'Controller',names:[],enabled:false,canToggle:true,canRetry:true,canClassify:true,audio:{supported:true,available:true,enabled:false,transport:'bluetooth',mode:'bluetooth_hid',sink_name:'bcm_dualsense_bt_020000000101',note:'Stereo audio is sent to the 3.5 mm headphone jack over Bluetooth through a managed PipeWire audio output, without blocking gamepad input.'},diagnostic:'',canTest:false,gameModeEnabled:true}];
+      document.querySelector('#detectedRefresh').click();return true;""")
+    wait_for(lambda: run("return document.querySelectorAll('#detectedControllerRows .device-row').length === 3 && !!document.querySelector('[data-device-id=bt-audio-fixture] [data-controller-audio=bt-audio-fixture]')") == 'true')
+    assert run("""const btRow=document.querySelector('[data-device-id=bt-audio-fixture]');
+      const section=btRow.querySelector('[data-device-detail-section=audio]');
+      return section.textContent.includes('3.5 mm headphone jack') && section.textContent.includes('without blocking gamepad input') &&
+        !section.querySelector('[data-controller-audio]').checked;""") == 'true'
+    run("""const bt=document.querySelector('[data-device-id=bt-audio-fixture] > details.device-detail');
+      bt.open=true;bt.querySelector('[data-controller-audio=bt-audio-fixture]').click();return true;""")
+    wait_for(lambda: run("return audioRequests.length === 3 && audioRequests[2].id === 'bt-audio-fixture' && audioRequests[2].enabled === true && document.querySelector('[data-controller-audio=bt-audio-fixture]').checked") == 'true')
+    run("extraWakeDevices=[];document.querySelector('#detectedRefresh').click();return true;")
+    wait_for(lambda: run("return document.querySelectorAll('#detectedControllerRows .device-row').length === 2") == 'true')
     run("await new Promise(resolve=>setTimeout(resolve,0));return true;")
     assert run("return document.querySelector('[data-device-id=usb-fixture] > details.device-detail').open") == 'true'
     run("await loadWakeDevices();await new Promise(resolve=>setTimeout(resolve,0));return true;")

@@ -357,6 +357,7 @@ def inventory() -> dict:
                 card_sysfs = str((Path(card_sysfs) / 'device').resolve())
             except OSError:
                 card_sysfs = ''
+        is_bluetooth_controller = sname.startswith('bcm_dualsense_bt_')
         serial = (
             _clean_str(sprops.get('device.serial') or cprops.get('device.serial') or '')
             or _extract_bluez_mac(sname, {**cprops, **sprops})
@@ -373,7 +374,8 @@ def inventory() -> dict:
             'device_serial': serial,
             'vendor_id': _clean_str(sprops.get('device.vendor.id') or cprops.get('device.vendor.id') or ''),
             'product_id': _clean_str(sprops.get('device.product.id') or cprops.get('device.product.id') or ''),
-            'bus': _clean_str(sprops.get('device.bus') or cprops.get('device.bus') or ('bluetooth' if 'bluez' in sname else '')),
+            'bus': _clean_str(sprops.get('device.bus') or cprops.get('device.bus')
+                              or ('bluetooth' if ('bluez' in sname or is_bluetooth_controller) else '')),
         }
 
         if s_ports:
@@ -421,7 +423,8 @@ def inventory() -> dict:
             ) if 'hdmi' in sname.lower() else ''
             target = _normalize_target({
                 **base_meta,
-                'port_type': 'bluetooth' if 'bluez' in sname else ('hdmi' if 'hdmi' in sname.lower() else ''),
+                'port_type': ('bluetooth' if ('bluez' in sname or is_bluetooth_controller)
+                              else ('hdmi' if 'hdmi' in sname.lower() else '')),
                 'display_output': disp_out,
             })
             target['label'] = _build_label(target)

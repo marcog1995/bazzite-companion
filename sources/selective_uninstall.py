@@ -20,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import wake_on_controller
+import controller_bt_audio
 import decky_installer
 
 from release_manager import KEYBOARD_UNITS
@@ -103,7 +104,8 @@ def installed():
     if remote_access.addon_installed():found.add('bcm-remote')
     import remote_streaming
     if remote_streaming.installed():found.add('remote-streaming')
-    if wake_on_controller.cleanup_pending(wake_on_controller.Host(), HOME, os.getuid()):
+    if (wake_on_controller.cleanup_pending(wake_on_controller.Host(), HOME, os.getuid())
+            or controller_bt_audio.state_file(HOME).exists()):
         found.add('controllers')
     return found
 
@@ -218,6 +220,9 @@ def preview(plan):
         lines.append('Remove only the Manager Bash PATH integration (not OpenSSH itself).')
     if 'controllers' in plan['selected']:
         lines.append('Restore previous Wake-on-Controller settings and remove Manager USB wake rules.')
+        lines.append('Stop Bluetooth controller audio output and remove its managed PipeWire sinks.')
+    elif 'bcm-remote' in plan['selected']:
+        lines.append('Stop Bluetooth controller audio output and remove its managed PipeWire sinks.')
     lines += ['PRESERVED: controller mappings, keyboard settings, aliases, custom actions, LAN credentials, shared dependencies and KDE application.',
               'PRESERVED: system packages, SSH server, firewall, Decky Loader, Steam and unrelated files.',
               'This is a preview; no changes have been made.']
@@ -293,6 +298,8 @@ def remove_locked(plan):
             wake_on_controller.cleanup(HOME)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             raise ValueError(f'Wake-on-Controller cleanup failed. Removal stopped before deleting components: {exc}') from exc
+    if plan['selected'] and set(plan['selected']).intersection({'controllers', 'bcm-remote'}):
+        controller_bt_audio.cleanup(HOME)
     if 'bcm-remote' in plan['selected']:
         import remote_access
         import remote_streaming

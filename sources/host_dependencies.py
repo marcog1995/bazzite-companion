@@ -187,6 +187,15 @@ def _probe_steamos():
     return available, '' if available else 'Neither steamosctl nor steamos-session-select was found.'
 
 
+def _probe_opus():
+    try:
+        import ctypes
+        ctypes.CDLL('libopus.so.0')
+    except (OSError, AttributeError):
+        return False, 'libopus.so.0 was not found.'
+    return True, ''
+
+
 DEPENDENCIES = (
     # Core host prerequisites used by the Manager and installed helpers.
     _dep('python3', 'python3', package='python3',
@@ -196,7 +205,7 @@ DEPENDENCIES = (
     _dep('systemctl', 'systemctl', package='systemd', note='Controls system and user services.',
          always_required=True, checks=('streaming',)),
     _dep('systemd-run', 'systemd-run', package='systemd',
-         note='Runs temporary user services for actions, sleep timer and streaming.',
+         note='Runs temporary user services for actions, sleep timer, controller audio and streaming.',
          always_required=True, checks=('streaming',)),
     _dep('loginctl', 'loginctl', package='systemd', note='Detects the active desktop or Game Mode session.',
          always_required=True, checks=('streaming',)),
@@ -296,12 +305,19 @@ DEPENDENCIES = (
     # Audio, display and media tools.
     _dep('pactl', 'pactl', package='pulseaudio-utils', group='audio-display', modules=('audio',),
          required_by=('system-audio',), optional_by=('display-hdr', 'remote-streaming', 'controller-input'),
-         note='Controls PipeWire/PulseAudio outputs, display audio and USB controller audio output.'),
+         note='Controls PipeWire/PulseAudio outputs, display audio and USB and Bluetooth controller audio output.'),
+    _dep('parec', 'parec', package='pulseaudio-utils', group='audio-display',
+         optional_by=('controller-input',),
+         note='Captures the managed DualSense Bluetooth audio sink for headphone playback.'),
+    _dep('libopus', 'libopus.so.0', kind='library', package='opus', group='audio-display',
+         optional_by=('controller-input',),
+         note='Encodes stereo Opus audio for DualSense and DualSense Edge Bluetooth headphone output.',
+         probe=_probe_opus),
     _dep('playerctl', 'playerctl', package='playerctl', group='audio-display', modules=('audio',),
          required_by=('system-audio',), note='Media playback actions.'),
     _dep('wpctl', 'wpctl', package='wireplumber', group='audio-display',
          optional_by=('system-audio', 'display-hdr', 'controller-input'),
-         note='Optional PipeWire helper for audio and USB controller output switching.'),
+         note='Optional PipeWire helper for audio and USB/Bluetooth controller output switching.'),
     _dep('kscreen-doctor', 'kscreen-doctor', package='libkscreen', group='audio-display', modules=('displays',),
          required_by=('display-hdr',), optional_by=('remote-streaming',),
          note='Reads and applies KDE display profiles and HDR settings.'),
