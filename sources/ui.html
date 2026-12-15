@@ -1321,7 +1321,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div class="panel" id="diagnosticToolbar">
  <div class="topline">
   <div><h3>System checks</h3><p class="mini-note" id="diagnosticSummaryText">Dependency and service checks follow the live Manager state. Select Run Checks to verify host commands.</p></div>
-  <div class="controls"><button class="btn primary" id="runDiagnostic" type="button">Run Checks</button><button class="btn" id="refreshDiagnosticState" type="button">Refresh Services</button><button class="btn" id="exportSupportBundle" type="button">Export Support Bundle</button></div>
+  <div class="controls"><button class="btn primary" id="runDiagnostic" type="button">Run Checks</button><button class="btn" id="refreshDiagnosticState" type="button">Refresh Services</button><button class="btn" id="exportSupportBundle" type="button">Export Support Bundle</button><button class="btn" id="openBugReport" type="button">Report a Bug</button></div>
  </div>
  <div class="badge-row" id="diagnosticCounts" role="status" aria-live="polite"></div>
 </div>
@@ -1330,6 +1330,25 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <details class="details-card" id="diagnosticRawDetails">
  <summary>Raw check output</summary>
  <div class="details-body"><pre id="diagnosticLog" hidden></pre><p class="mini-note" id="diagnosticLogEmpty">Select Run Checks to load the detailed host output.</p></div>
+</details>
+<details class="details-card" id="bugReportDetails">
+ <summary>Report a Bug</summary>
+ <div class="details-body">
+  <p class="mini-note">Describe the problem and include only the sanitized system summary if useful. Never include passwords, tokens, keys, pairing links or other private data in a public issue.</p>
+  <div class="grid2">
+   <label class="field" for="bugArea">Area<select id="bugArea"><option value="Controllers &amp; Wake">Controllers &amp; Wake</option><option value="Bluetooth Controller Audio">Bluetooth Controller Audio</option><option value="Remote &amp; Pairing">Remote &amp; Pairing</option><option value="Remote Streaming">Remote Streaming</option><option value="Displays &amp; Audio">Displays &amp; Audio</option><option value="File Transfer">File Transfer</option><option value="Actions &amp; Shortcuts">Actions &amp; Shortcuts</option><option value="Install &amp; Updates">Install &amp; Updates</option><option value="Guides &amp; UI">Guides &amp; UI</option><option value="Other">Other</option></select></label>
+   <label class="field" for="bugTitle">Short summary<input id="bugTitle" type="text" maxlength="120" placeholder="Briefly describe what went wrong"></label>
+  </div>
+  <label class="field" for="bugSteps">Steps to reproduce<textarea id="bugSteps" rows="3" placeholder="List the actions that led to the problem"></textarea></label>
+  <label class="field" for="bugActual">Expected vs actual behavior<textarea id="bugActual" rows="3" placeholder="What did you expect, and what happened instead?"></textarea></label>
+  <div class="controls"><label><input id="bugIncludeSystem" type="checkbox" checked> Include sanitized system summary (version, OS, session, installed modules — no credentials, keys or home paths)</label></div>
+  <pre id="bugPreview" aria-label="Report Markdown preview"></pre>
+  <div class="controls">
+   <button class="btn primary" id="bugOpenGitHub" type="button">Open GitHub Issue</button>
+   <button class="btn" id="bugCopyReport" type="button">Copy Report</button>
+   <button class="btn" id="bugExportBundle" type="button">Export Support Bundle</button>
+  </div>
+ </div>
 </details>
 <div class="panel"><h3>Safety</h3><p>The KDE interface is local to this PC. Use Local HTTP on trusted networks. Install or update from trusted release ZIPs.</p></div>
 </div>
@@ -5416,11 +5435,69 @@ $('refreshDiagnosticState').onclick=()=>run(async()=>{
  if(currentTab==='diagnostics'){try{await refreshConnectionStatus();}catch(_){}renderDiagnostics();}
  notify('Service status refreshed.');
 });
-$('exportSupportBundle').onclick=()=>run(async()=>{
+async function exportSupportBundle(){
  const bundle=await api('/api/diagnostics/bundle');
  saveBlob(new Blob([bundle.content],{type:'text/plain;charset=utf-8'}),bundle.filename||'bazzite-companion-diagnostics.txt');
  notify('Sanitized support bundle exported.');
+}
+$('exportSupportBundle').onclick=()=>run(exportSupportBundle);
+let bugReportContext=null;
+let bugReportLoading=null;
+function bugReportPayload(){
+ const area=$('bugArea').value;
+ const summary=$('bugTitle').value.trim();
+ const steps=$('bugSteps').value.trim();
+ const actual=$('bugActual').value.trim();
+ const title=(summary||'Bug report')+(area?' — '+area:'');
+ const lines=['### Area',area,''];
+ if(summary)lines.push('### Summary',summary,'');
+ lines.push('### Steps to reproduce',steps||'_Not provided._','');
+ lines.push('### Expected vs actual behavior',actual||'_Not provided._','');
+ if($('bugIncludeSystem').checked&&bugReportContext?.summaryMarkdown)lines.push(bugReportContext.summaryMarkdown.trim(),'');
+ const body=lines.join('\n');
+ return {title:title.slice(0,140),body};
+}
+function updateBugPreview(){
+ const payload=bugReportPayload();
+ $('bugPreview').textContent='# '+payload.title+'\n\n'+payload.body;
+}
+async function ensureBugReportContext(){
+ if(bugReportContext)return bugReportContext;
+ if(!bugReportLoading){
+  bugReportLoading=api('/api/diagnostics/bug-report').then(result=>{
+   bugReportContext=result;
+   updateBugPreview();
+   return result;
+  }).finally(()=>{bugReportLoading=null;});
+ }
+ return bugReportLoading;
+}
+$('openBugReport').onclick=()=>run(async()=>{
+ $('bugReportDetails').open=true;
+ $('bugReportDetails').scrollIntoView({block:'nearest'});
+ await ensureBugReportContext();
+ updateBugPreview();
 });
+$('bugReportDetails').addEventListener('toggle',()=>{
+ if($('bugReportDetails').open)ensureBugReportContext().catch(()=>{});
+});
+for(const id of ['bugArea','bugTitle','bugSteps','bugActual','bugIncludeSystem']){
+ $(id).addEventListener(id==='bugIncludeSystem'?'change':'input',updateBugPreview);
+ if(id==='bugArea')$(id).addEventListener('change',updateBugPreview);
+}
+$('bugOpenGitHub').onclick=()=>run(async()=>{
+ await ensureBugReportContext();
+ const result=await api('/api/diagnostics/bug-report/open',bugReportPayload());
+ notify(result.message||(result.opened?'Opened the GitHub issue form in your browser.':'Could not open your browser. Copy the report and open GitHub manually.'),!result.opened);
+});
+$('bugCopyReport').onclick=()=>run(async()=>{
+ const text=$('bugPreview').textContent;
+ await copyTextToClipboard(text);
+ notify('Bug report copied to the clipboard.');
+});
+$('bugExportBundle').onclick=()=>run(exportSupportBundle);
+updateBugPreview();
+applyDetailsState($('bugReportDetails'));
 let pendingConfigBackup=null;
 $('exportConfigBackup').onclick=()=>run(async()=>{
  const doc=await api('/api/backup/export');

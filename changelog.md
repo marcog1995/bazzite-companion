@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.2.11
+
+- Add **System Management → Diagnostics → Report a Bug** with a compact form, live Markdown preview, clipboard copy, allowlisted GitHub issue opening and reused sanitized Support Bundle export (now also including `bcm-controller-bt-audio.service` logs), plus structured GitHub issue templates.
+
 ## 1.2.10
 
 - Add **Bluetooth Controller Audio Output** for Sony DualSense and DualSense Edge 3.5 mm headphone playback through a clean-room hidraw audio protocol, live Opus encoding, and a managed PipeWire sink with volume, mute, silence gating, default-output preservation and automatic teardown. Bluetooth DualShock 4 remains USB-only. Integrate Bluetooth hotplug reconciliation with the controller reader, add transient `bcm-controller-bt-audio.service` cleanup across uninstall and updates, host dependency reporting, UI notes for available and unavailable states, and documentation. Automated tests cover protocol packets, libopus encoding, discovery and prerequisites, PipeWire sink behavior, silence gating and service reconciliation; physical Bluetooth headphone playback remains to be verified.

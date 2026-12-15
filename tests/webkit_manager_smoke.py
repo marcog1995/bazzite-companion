@@ -103,6 +103,7 @@ const fixtureCustomRequests = [];
 let fixtureActionFavorites = {};
 const fixtureActionRequests = [];
 const fixturePdfRequests = [];
+let fixtureBugReportPayload = null;
 let fixtureReferenceRequests = 0;
 const fixtureAliasCommands = [
   {id:'audio',title:'Audio actions',entries:[
@@ -552,6 +553,15 @@ window.fetch = async (path, opts = {}) => {
     {id:'controller-configuration',category:'controllers-input',label:'Controller configuration validation',status:'passed',detail:'Valid'},
   ]});
   if (path === '/api/diagnostics/bundle') return Response.json({filename:'fixture-diagnostics.txt',content:'Sanitized fixture diagnostics'});
+  if (path === '/api/diagnostics/bug-report') return Response.json({version:'fixture',host:'Bazzite fixture x86_64',
+    session:'wayland / KDE',installed:['audio','displays'],disabled:[],
+    issueUrl:'https://github.com/marcog1995/bazzite-companion/issues/new',
+    summaryMarkdown:'### System summary\\n- Bazzite Companion: fixture\\n- Installed modules: audio, displays'});
+  if (path === '/api/diagnostics/bug-report/open') {
+    fixtureBugReportPayload = JSON.parse(opts.body || '{}');
+    return Response.json({opened:true,url:'https://github.com/marcog1995/bazzite-companion/issues/new?title=fixture',
+      truncated:false,message:'Opened the GitHub issue form in your browser.'});
+  }
   if (path === '/api/screens') return Response.json({doc:JSON.parse(JSON.stringify(liveScreenDoc))});
   if (path === '/api/screens/detect') return Response.json({displays:JSON.parse(JSON.stringify(screenDisplays)),
     available:true,message:'Detected 3 displays in KDE Plasma.'});
@@ -1014,7 +1024,7 @@ def exercise(html, origin, width):
       const collapsed=['remoteAutomatic','remoteAdvanced','remoteStreamingDiagnosticsDetails','remoteStreamingCodecs',
         'remoteStreamingQuality','remoteStreamingEncoderTuning','wakeAdvanced','controllerTestDetails',
         'actionCommandDetails','fileStoragePanel','package-removal','resetPanel','diagnosticRawDetails',
-        'detectedOtherDevices'];
+        'bugReportDetails','detectedOtherDevices'];
       return expanded.every(id=>document.getElementById(id).open) &&
         collapsed.every(id=>{const el=id==='package-removal'?document.querySelector('.package-removal'):document.getElementById(id);return el&&el.tagName==='DETAILS'&&!el.open;});''') == 'true'
     assert run("return document.querySelector('[data-tab=steam]').textContent.trim()") == 'Run Actions'
@@ -2222,6 +2232,57 @@ def exercise(html, origin, width):
     assert run("return document.querySelector('[data-diagnostic-category=dependencies]').open") == 'true'
     run("renderDiagnostics();await new Promise(resolve=>setTimeout(resolve,0));return true;")
     assert run("return document.querySelector('[data-diagnostic-category=dependencies]').open") == 'true'
+    assert run("""return !!document.querySelector('#openBugReport') &&
+      ['runDiagnostic','refreshDiagnosticState','exportSupportBundle','openBugReport'].every(id=>document.querySelector('#diagnosticToolbar .controls').contains(document.getElementById(id))) &&
+      !!document.querySelector('#diagnostics #bugReportDetails') &&
+      !document.querySelector('#bugReportDetails').open &&
+      !document.querySelector('#bugReportDetails').closest('details#diagnosticRawDetails') &&
+      document.querySelector('#bugReportDetails').previousElementSibling.id==='diagnosticRawDetails' &&
+      document.querySelector('#bugReportDetails').nextElementSibling.querySelector('h3').textContent==='Safety' &&
+      document.querySelector('#bugIncludeSystem').checked &&
+      !!document.querySelector('#bugArea') && document.querySelectorAll('#bugArea option').length===10 &&
+      document.querySelector('#bugTitle').maxLength===120 &&
+      ['bugSteps','bugActual'].every(id=>document.getElementById(id).rows===3) &&
+      ['bugOpenGitHub','bugCopyReport','bugExportBundle'].every(id=>!!document.getElementById(id));""") == 'true'
+    run("document.querySelector('#openBugReport').click();return true;")
+    wait_for(lambda: run("return document.querySelector('#bugReportDetails').open && document.querySelector('#bugPreview').textContent.includes('Bazzite Companion: fixture')") == 'true')
+    assert run("return requests.includes('/api/diagnostics/bug-report')") == 'true'
+    run("""const set=(id,value)=>{const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event(el.type==='checkbox'?'change':'input',{bubbles:true}));};
+      set('bugArea','Remote Streaming');set('bugTitle','Streaming stops');set('bugSteps','1. Open streaming');set('bugActual','Expected video; saw stop.');
+      return true;""")
+    assert run("""const preview=document.querySelector('#bugPreview').textContent;
+      return preview.includes('# Streaming stops — Remote Streaming') &&
+        preview.includes('### Steps to reproduce') && preview.includes('1. Open streaming') &&
+        preview.includes('Expected video; saw stop.') &&
+        preview.includes('### System summary') && preview.includes('Bazzite Companion: fixture');""") == 'true'
+    run("const box=document.querySelector('#bugIncludeSystem');box.checked=false;box.dispatchEvent(new Event('change',{bubbles:true}));return true;")
+    assert run("return !document.querySelector('#bugPreview').textContent.includes('### System summary')") == 'true'
+    run("const box=document.querySelector('#bugIncludeSystem');box.checked=true;box.dispatchEvent(new Event('change',{bubbles:true}));return true;")
+    assert run("return document.querySelector('#bugPreview').textContent.includes('### System summary')") == 'true'
+    run("document.querySelector('#bugOpenGitHub').click();return true;")
+    wait_for(lambda: run("return fixtureBugReportPayload !== null") == 'true')
+    assert run("""return fixtureBugReportPayload.title==='Streaming stops — Remote Streaming' &&
+      fixtureBugReportPayload.body.includes('### Steps to reproduce') &&
+      fixtureBugReportPayload.body.includes('1. Open streaming') &&
+      fixtureBugReportPayload.body.includes('Expected video; saw stop.') &&
+      fixtureBugReportPayload.body.includes('### System summary') &&
+      fixtureBugReportPayload.body.includes('Bazzite Companion: fixture') &&
+      Object.keys(fixtureBugReportPayload).sort().join(',')==='body,title';""") == 'true'
+    window.set_default_size(900,680)
+    wait_for(lambda: int(run("return innerWidth")) == 900)
+    assert run("""const details=document.querySelector('#bugReportDetails');
+      document.querySelector('#bugPreview').textContent='LongToken'.repeat(600);
+      const preview=document.querySelector('#bugPreview').getBoundingClientRect();
+      const box=details.getBoundingClientRect();
+      return details.scrollWidth<=details.clientWidth+1 && box.right<=innerWidth &&
+        preview.right<=innerWidth && document.documentElement.scrollWidth<=innerWidth+1;""") == 'true'
+    view.set_zoom_level(1.5)
+    run("await new Promise(resolve=>requestAnimationFrame(resolve));return true;")
+    assert run("return document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector('#bugReportDetails').getBoundingClientRect().right<=innerWidth+1") == 'true'
+    view.set_zoom_level(1.0)
+    window.set_default_size(1180,760)
+    wait_for(lambda: int(run("return innerWidth")) == 1180)
+    run("updateBugPreview();return true;")
     run("document.querySelector('[data-tab=guides]').click();return true;")
     for theme in ('light','dark','system'):
         selected = repr(theme)

@@ -1,0 +1,77 @@
+name: Bug report
+description: Report a problem with Bazzite Companion.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Describe what happened using clear steps.
+        Never include passwords, tokens, private keys, pairing links or personal paths.
+        The Manager can export a sanitized Support Bundle from System Management → Diagnostics.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of Bazzite Companion is affected?
+      options:
+        - Controllers & Wake
+        - Bluetooth Controller Audio
+        - Remote & Pairing
+        - Remote Streaming
+        - Displays & Audio
+        - File Transfer
+        - Actions & Shortcuts
+        - Install & Updates
+        - Guides & UI
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Bazzite Companion version
+      placeholder: e.g. 1.2.10
+    validations:
+      required: true
+  - type: dropdown
+    id: session
+    attributes:
+      label: Session / Environment
+      options:
+        - Bazzite Desktop Mode (KDE Plasma Wayland)
+        - Bazzite Desktop Mode (KDE Plasma X11)
+        - Bazzite Game Mode
+        - Remote web app on another device
+        - Other or unknown
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: Describe the problem and its impact.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Select ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy reminder:** Never share secrets, tokens, private keys or pairing links.
+        Review exported Support Bundle or log text before attaching it, and remove any personal information you do not want to publish.

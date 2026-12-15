@@ -33,6 +33,7 @@ import stat
 import time
 import uuid
 import webbrowser
+from urllib.parse import urlencode
 import release_manager
 import manager_preferences
 import host_dependencies
@@ -47,6 +48,7 @@ from urllib.parse import urlparse
 
 APP_VERSION = release_manager.VERSION
 APP_VERSION_LABEL = release_manager.VERSION_LABEL
+GITHUB_ISSUES_NEW_URL = 'https://github.com/marcog1995/bazzite-companion/issues/new'
 HOME = Path.home()
 BIN = bcm_paths.data_dir(HOME)/'bin'
 CUSTOM_BIN = bcm_paths.data_dir(HOME)/'actions'
@@ -2961,6 +2963,100 @@ def sanitize_diagnostic_text(text, *, home=None):
     return cleaned
 
 
+def _bug_report_system_info():
+    import platform
+    try:
+        os_info = platform.freedesktop_os_release()
+        host = f"{os_info.get('PRETTY_NAME', os_info.get('ID', 'Linux'))} ({platform.machine()}, kernel {platform.release()})"
+    except OSError:
+        host = f"Linux ({platform.machine()}, kernel {platform.release()})"
+    session = f"{os.environ.get('XDG_SESSION_TYPE', 'unknown')} / {os.environ.get('XDG_CURRENT_DESKTOP', 'unknown')}"
+    return sanitize_diagnostic_text(host), sanitize_diagnostic_text(session)
+
+
+def bug_report_context():
+    """Return compact, sanitized, read-only context for the local bug report form."""
+    import component_state
+
+    host, session = _bug_report_system_info()
+    installed = sorted(key for key, value in installed_components().items() if value)
+    disabled = component_state.read(HOME)['disabled']
+    installed_text = ', '.join(installed) if installed else 'None detected'
+    disabled_text = ', '.join(disabled) if disabled else 'None'
+    summary = '\n'.join([
+        '### System summary',
+        f'- Bazzite Companion: {APP_VERSION_LABEL}',
+        f'- Host: {host}',
+        f'- Session: {session}',
+        f'- Installed modules: {installed_text}',
+        f'- Disabled features: {disabled_text}',
+    ])
+    return {
+        'version': APP_VERSION_LABEL,
+        'host': host,
+        'session': session,
+        'installed': installed,
+        'disabled': list(disabled),
+        'issueUrl': GITHUB_ISSUES_NEW_URL,
+        'summaryMarkdown': sanitize_diagnostic_text(summary),
+    }
+
+
+BUG_REPORT_URL_LIMIT = 6500
+BUG_REPORT_TRUNCATION_NOTE = ('\n\n_Report truncated to fit the GitHub URL. '
+                              'Paste the copied report or attach the exported Support Bundle for full diagnostics._')
+
+
+def _build_bug_report_url(title, body, labels=('bug',)):
+    cleaned_title = ' '.join(sanitize_diagnostic_text(title).split())[:140].strip() or 'Bug report'
+    cleaned_body = sanitize_diagnostic_text(body).strip()
+    safe_labels = ','.join(label for label in labels if re.fullmatch(r'[a-z0-9-]{1,40}', str(label)))
+    def encode(text):
+        params = {'title': cleaned_title, 'body': text}
+        if safe_labels:
+            params['labels'] = safe_labels
+        return GITHUB_ISSUES_NEW_URL + '?' + urlencode(params)
+    url = encode(cleaned_body)
+    if len(url) <= BUG_REPORT_URL_LIMIT:
+        return url, False
+    note = BUG_REPORT_TRUNCATION_NOTE
+    low, high = 0, len(cleaned_body)
+    best = encode(note)
+    while low <= high:
+        mid = (low + high) // 2
+        candidate = encode(cleaned_body[:mid].rstrip() + note)
+        if len(candidate) <= BUG_REPORT_URL_LIMIT:
+            best = candidate
+            low = mid + 1
+        else:
+            high = mid - 1
+    return best, True
+
+
+def build_bug_report_url(title, body, labels=('bug',)):
+    """Build an allowlisted GitHub new-issue URL with sanitized, length-bounded fields."""
+    return _build_bug_report_url(title, body, labels)[0]
+
+
+def open_bug_report(data):
+    """Open the GitHub issue form for sanitized local bug report fields."""
+    if not isinstance(data, dict):
+        raise ValueError('Bug report data must be an object.')
+    title = data.get('title')
+    body = data.get('body')
+    if not isinstance(title, str) or not isinstance(body, str):
+        raise ValueError('Enter a short summary and describe the problem.')
+    url, truncated = _build_bug_report_url(title, body)
+    opened = bool(webbrowser.open(url, new=2))
+    if opened:
+        message = 'Opened the GitHub issue form in your browser.'
+        if truncated:
+            message += ' The report was shortened for the URL; paste the copied report or attach the Support Bundle for full details.'
+    else:
+        message = 'Could not open your browser. Copy the report and open a GitHub issue manually.'
+    return {'opened': opened, 'url': url, 'truncated': truncated, 'message': message}
+
+
 def support_bundle():
     """Build a read-only, sanitized diagnostic report safe to share in issue reports."""
     import component_state
@@ -3000,7 +3096,8 @@ def support_bundle():
     )
     journal_cmd = ['journalctl', '--user', '-n', '80', '--no-pager', '-o', 'short-iso',
                    '-u', bcm_paths.REMOTE_UNIT, '-u', 'bcm-controller-steam.service',
-                   '-u', 'bcm-controller-gamepads.service', '-u', bcm_paths.REMOTE_STREAMING_UNIT]
+                   '-u', 'bcm-controller-gamepads.service', '-u', 'bcm-controller-bt-audio.service',
+                   '-u', bcm_paths.REMOTE_STREAMING_UNIT]
     journal = script_check(journal_cmd, 5)
     journal_text = journal['output'] if journal['code'] == 0 else 'User service logs unavailable.'
 
@@ -3801,6 +3898,8 @@ class Handler(BaseHTTPRequestHandler):
                 data=config_backup.export_backup(sys.modules[__name__])
             elif path.path=='/api/diagnostics/bundle':
                 data=support_bundle()
+            elif path.path=='/api/diagnostics/bug-report':
+                data=bug_report_context()
             elif path.path=='/api/screens':data=get_screens()
             elif path.path=='/api/screens/detect':data=detect_displays()
             elif path.path=='/api/screens/audio':data=screen_audio_outputs()
@@ -4124,6 +4223,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/update/self':out=start_self_update(self.server,data.get('confirmed'))
             elif path=='/api/update/start':out=start_release_update(self.server,data.get('token'),data.get('confirmed'))
             elif path=='/api/diagnose':out=diagnose()
+            elif path=='/api/diagnostics/bug-report/open':out=open_bug_report(data)
             elif path=='/api/backup/preview':
                 import config_backup
                 out=config_backup.preview_backup(sys.modules[__name__],data.get('document'))
