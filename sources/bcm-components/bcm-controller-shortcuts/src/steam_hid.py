@@ -12,6 +12,7 @@ import os
 import signal
 import re
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Callable
@@ -23,6 +24,8 @@ VALVE_VENDOR = 0x28DE
 TRITON_PRODUCTS = {0x1302, 0x1303, 0x1304, 0x1305}
 STATE_REPORT_IDS = {0x42, 0x45, 0x47}
 DISCONNECT_REPORT_ID = 0x79
+WIRELESS_REPORT_ID = 0x04
+_RUNTIME_LAST = None
 
 # Buttons: 32-bit little-endian mask at HID report offsets 2..5.
 # Protocol reference: SDL Steam Triton HID report layout.
@@ -62,6 +65,55 @@ def decode_report(data: bytes):
     if len(data) >= 2 and data[0] == DISCONNECT_REPORT_ID and data[1] == 1:
         return frozenset()
     return None
+
+
+def decode_wireless_event(data: bytes):
+    """Return wireless connection state from a status report, or None."""
+    if len(data) >= 2 and data[0] == WIRELESS_REPORT_ID and data[1] in (0, 1):
+        return bool(data[1])
+    return None
+
+
+def runtime_path() -> Path:
+    return Path.home() / '.config/bazzite-companion-manager/controller-steam-runtime.json'
+
+
+def publish_runtime_state(readers):
+    """Publish passive reader connection and battery state privately."""
+    global _RUNTIME_LAST
+    try:
+        path = runtime_path()
+        safe = {}
+        for node, info in sorted(readers.items()):
+            if not isinstance(node, str) or not isinstance(info, dict):
+                continue
+            entry = {'connected': info.get('connected') is True}
+            capacity = info.get('capacity')
+            if isinstance(capacity, int) and not isinstance(capacity, bool) and 0 <= capacity <= 100:
+                entry['capacity'] = capacity
+            if info.get('status') in ('Charging', 'Discharging', 'Full', 'Unknown'):
+                entry['status'] = info['status']
+            if isinstance(info.get('name'), str) and info['name']:
+                entry['name'] = info['name'][:96]
+            safe[node] = entry
+        encoded = json.dumps({'version': 1, 'readers': safe}, sort_keys=True, separators=(',', ':'))
+        if encoded == _RUNTIME_LAST:
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp = tempfile.mkstemp(prefix='.' + path.name + '-', dir=path.parent)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                stream.write(encoded + '\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp, path)
+        finally:
+            if os.path.exists(temp):
+                os.unlink(temp)
+        _RUNTIME_LAST = encoded
+    except OSError:
+        return
 
 
 def device_info():
@@ -302,6 +354,15 @@ class HidReader:
         self.transitions = 0
         self.other_reports = 0
         self.last_report_at = 0.0
+        self.wireless = {}
+
+    def _publish_runtime(self):
+        readers = {}
+        for node in sorted(self.nodes.values()):
+            info = dict(self.wireless.get(node, {'connected': True}))
+            info.setdefault('connected', True)
+            readers[node] = info
+        publish_runtime_state(readers)
 
     def scan(self):
         listed = device_info()
@@ -325,6 +386,7 @@ class HidReader:
             except (OSError, ValueError) as exc:
                 LOG.warning("Unable to open %s: %s", node, exc)
         self._publish()
+        self._publish_runtime()
         return listed
 
     def drop(self, fd):
@@ -341,11 +403,14 @@ class HidReader:
             pass
         if node:
             LOG.info("Controller HID disconnected: %s", node)
+            self.wireless.pop(node, None)
         self._publish()
+        self._publish_runtime()
 
     def close(self):
         for fd in list(self.nodes):
             self.drop(fd)
+        publish_runtime_state({})
 
     def _read(self, fd):
         # Never grab devices, write to them or send feature reports.
@@ -360,6 +425,17 @@ class HidReader:
             if not data:
                 self.drop(fd)
                 return
+            wireless = decode_wireless_event(data)
+            if wireless is not None:
+                node = self.nodes.get(fd)
+                if node:
+                    self.wireless[node] = {'connected': wireless}
+                    if not wireless:
+                        self.held[fd] = frozenset()
+                    self._publish_runtime()
+                    if not wireless:
+                        self._publish()
+                continue
             held = decode_report(data)
             if held is None:
                 self.other_reports += 1
@@ -543,6 +619,9 @@ def self_test():
         assert decode_report(packet((1 << 4) | (1 << 7), report)) >= {"QAM", "R4"}
     assert decode_report(bytes([0x79, 1])) == frozenset()
     assert decode_report(bytes([0x43, 0])) is None
+    assert decode_wireless_event(bytes([0x04, 1])) is True
+    assert decode_wireless_event(bytes([0x04, 0])) is False
+    assert decode_wireless_event(bytes([0x04])) is None
     clock = [100.0]
     fired = []
     binding = [{"name": "audio", "buttons": frozenset({"L4", "R4"}),

@@ -10,11 +10,19 @@ import hashlib
 import json
 import os
 from pathlib import Path
-
-import bcm_paths
 import subprocess
 import sys
 import uuid
+
+# Isolated Python (-I) omits the script directory from sys.path.
+try:
+    _SCRIPT_DIRECTORY = str(Path(__file__).resolve().parent)
+except (NameError, OSError, ValueError):
+    _SCRIPT_DIRECTORY = ''
+if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIRECTORY)
+
+import bcm_paths
 
 HOME = Path.home()
 APP = bcm_paths.data_dir(HOME)

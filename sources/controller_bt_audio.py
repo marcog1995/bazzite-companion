@@ -7,6 +7,17 @@ hidraw interface. It never uses shell command strings or elevated privileges.
 """
 from __future__ import annotations
 
+# Isolated Python (-I) omits the script directory from sys.path. Keep helper
+# script discovery reliable from temporary staging directories.
+import sys as _bootstrap_sys
+from pathlib import Path as _BootstrapPath
+try:
+    _script_directory = str(_BootstrapPath(__file__).resolve().parent)
+except (NameError, OSError, ValueError):
+    _script_directory = ''
+if _script_directory and _script_directory not in _bootstrap_sys.path:
+    _bootstrap_sys.path.insert(0, _script_directory)
+
 import argparse
 from contextlib import contextmanager
 import ctypes
@@ -476,13 +487,16 @@ def unload_module(module_id, *, pactl=None):
     return rc == 0
 
 
-def cleanup_stale_modules(*, pactl=None, keep=()):
+def cleanup_stale_modules(*, pactl=None, keep=(), strict=False):
     """Unload managed bcm_dualsense_bt_* null-sink modules."""
     keep = set(keep)
     rc, out, _err = _pactl_call(pactl, ['list', 'short', 'modules'], timeout=4)
     if rc != 0:
+        if strict:
+            raise ValueError('Managed Bluetooth audio modules could not be inspected.')
         return []
     removed = []
+    failed = []
     for line in out.splitlines():
         parts = line.split('\t')
         if len(parts) < 2:
@@ -505,6 +519,10 @@ def cleanup_stale_modules(*, pactl=None, keep=()):
         rc_unload, _out, _err = _pactl_call(pactl, ['unload-module', module_id], timeout=4)
         if rc_unload == 0:
             removed.append(module_id)
+        else:
+            failed.append(module_id)
+    if failed and strict:
+        raise ValueError('Managed Bluetooth audio sinks could not be removed: ' + ', '.join(failed) + '.')
     return removed
 
 
@@ -812,14 +830,25 @@ def reconcile_service(home, active_devices, *, runner=None, script=None):
         existing.get('devices') if isinstance(existing, dict) else [])
     changed_state = desired != existing_devices or (bool(desired) and not path.is_file())
     if not desired:
+        active = service_active(runner=runner)
+        stopped = False
+        if active:
+            stopped = stop_service(runner=runner)
+            if not stopped and service_active(runner=runner):
+                raise RuntimeError('The Bluetooth controller audio service could not be stopped.')
         removed_state = False
-        if path.exists() or path.is_symlink():
+        if not active or stopped:
+            if path.exists() or path.is_symlink():
+                try:
+                    path.unlink()
+                    removed_state = True
+                except OSError:
+                    removed_state = False
+        if stopped:
             try:
-                path.unlink()
-                removed_state = True
-            except OSError:
-                removed_state = False
-        stopped = stop_service(runner=runner)
+                cleanup_stale_modules()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
         return {
             'active': False, 'started': False, 'stopped': stopped,
             'changed': bool(stopped or removed_state or changed_state),
@@ -849,23 +878,41 @@ def reconcile_service(home, active_devices, *, runner=None, script=None):
 
 
 def cleanup(home=None, *, runner=None, pactl=None):
-    """Stop the transient service, unload managed sinks and remove runtime state."""
+    """Stop the transient service, unload managed sinks and remove runtime state.
+
+    Restoration data is retained whenever a stop or sink cleanup step fails so
+    the Manager can show an incomplete operation and retry it safely.
+    """
+    errors = []
+    path = state_file(home) if home is not None else None
+    state_present = bool(path is not None and (path.exists() or path.is_symlink()))
+    active = False
     stopped = False
     try:
-        stopped = stop_service(runner=runner)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        stopped = False
-    try:
-        cleanup_stale_modules(pactl=pactl)
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
-    if home is not None:
+        active = service_active(runner=runner)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        errors.append('The Bluetooth controller audio service could not be checked: ' + str(exc))
+    if active:
         try:
-            path = state_file(home)
+            stopped = stop_service(runner=runner)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            stopped = False
+            errors.append('The Bluetooth controller audio service could not be stopped: ' + str(exc))
+        if not stopped and service_active(runner=runner):
+            errors.append('The Bluetooth controller audio service is still running.')
+    try:
+        cleanup_stale_modules(pactl=pactl, strict=bool(active or state_present))
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        errors.append(str(exc))
+    if path is not None and not errors:
+        try:
             if path.exists() or path.is_symlink():
                 path.unlink()
-        except OSError:
-            pass
+        except OSError as exc:
+            errors.append('Bluetooth controller audio state could not be removed: ' + str(exc))
+    if errors:
+        raise ValueError('Bluetooth controller audio cleanup incomplete: ' +
+                         ' '.join(dict.fromkeys(errors)))
     return stopped
 
 

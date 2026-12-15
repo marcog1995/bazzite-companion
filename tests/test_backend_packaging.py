@@ -39,12 +39,12 @@ class BackendPackagingTests(unittest.TestCase):
         self.assertEqual(planner['expand'](['display-manager']),['display-manager','system'])
         self.assertEqual(planner['expand'](['decky']),['controller-runtime','decky'])
 
-    def test_xclip_plan_is_optional_when_wayland_clipboard_tools_exist(self):
+    def test_xclip_plan_includes_fallback_even_when_wayland_tools_exist(self):
         planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
         with patch.dict(planner['plan'].__globals__,{'command_available':
                 lambda name: name in ('wl-copy','wl-paste')}):
             _, _, packages = planner['plan'](['clipboard'])
-            self.assertNotIn('xclip', packages)
+            self.assertIn('xclip', packages)
         with patch.dict(planner['plan'].__globals__,{'command_available':lambda _: False}):
             _, _, packages = planner['plan'](['clipboard'])
             self.assertIn('xclip', packages)
@@ -57,6 +57,38 @@ class BackendPackagingTests(unittest.TestCase):
                           return_value=True):
             _, _, packages = planner['plan'](['bcm-remote'])
             self.assertIn('lego', packages)
+
+    def test_component_plans_install_all_associated_optional_dependencies_automatically(self):
+        import remote_streaming
+        planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
+        system_modules = ['clipboard','audio','displays','session','steam','power','system','display-manager']
+        remote_modules = ['bcm-remote','remote-streaming','remote-input']
+        missing = Path(self.enterContext(tempfile.TemporaryDirectory()))/'missing'
+        with patch.object(remote_streaming,'provider',return_value=(None,'',[])), \
+             patch.object(remote_streaming,'PORTABLE',missing), \
+             patch.object(remote_streaming,'NATIVE',missing), \
+             patch.object(remote_streaming,'settings',return_value={}), \
+             patch.object(planner['host_dependencies'],'sunshine_rpm',
+                          return_value=('Sunshine-2026.914.233613-1.fc45.x86_64','sha')), \
+             patch.object(planner['host_dependencies'],'_run_probe',return_value=(False,'')), \
+             patch.dict(planner['plan'].__globals__,{'command_available':lambda _: False}):
+            _, _, system_packages, _, _ = planner['plan_details'](system_modules)
+            self.assertTrue({'xclip','wl-clipboard','playerctl'}.issubset(system_packages))
+            _, _, remote_packages, _, _ = planner['plan_details'](remote_modules)
+            self.assertTrue({'lego','Sunshine','tailscale','qrencode-libs',
+                             'wl-clipboard','xclip'}.issubset(remote_packages))
+            expanded, _, input_packages, _, _ = planner['plan_details'](['controller-runtime'])
+            self.assertIn('controller-runtime',expanded)
+            self.assertTrue({'bluez','opus','pulseaudio-utils'}.issubset(input_packages))
+            _, _, all_packages, _, _ = planner['plan_details'](
+                system_modules + remote_modules + ['controller-runtime','keyboard','ssh'])
+            self.assertTrue({'xclip','wl-clipboard','playerctl','lego','Sunshine'}.issubset(all_packages))
+
+    def test_upgrade_installer_reconciles_missing_and_pending_removal_dependencies(self):
+        planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
+        source = (SRC_DIR/'bcm-components/bcm-toolkit/install-components.py').read_text()
+        self.assertNotIn("optional host packages not present", source)
+        self.assertIn('stage_packages(pkgs, idempotent=a.upgrade, components=expanded)', source)
 
     def test_remote_input_staged_package_enables_socket_for_next_boot(self):
         installer=runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))

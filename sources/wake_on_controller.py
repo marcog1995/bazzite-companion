@@ -23,6 +23,16 @@ import tempfile
 import threading
 import time
 
+# Isolated Python (-I) omits the script directory from sys.path. Privileged
+# helper invocations from temporary staging directories, the installed backend
+# or an extracted payload must still import sibling backend modules.
+try:
+    _SCRIPT_DIRECTORY = str(Path(__file__).resolve().parent)
+except (NameError, OSError, ValueError):
+    _SCRIPT_DIRECTORY = ''
+if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIRECTORY)
+
 import controller_bt_audio
 
 BLUEZ = 'org.bluez'
@@ -75,6 +85,10 @@ AUDIO_BLUETOOTH_UNAVAILABLE_NOTE = (
 AUDIO_BLUETOOTH_OFFLINE_NOTE = 'Connect the controller over USB or Bluetooth to use controller audio output.'
 AUDIO_OFFLINE_NOTE = 'Connect over USB to use controller audio output.'
 AUDIO_UNAVAILABLE_USB_NOTE = 'No Linux audio output was detected for this USB controller.'
+STEAM_VENDOR = '28de'
+STEAM_WIRED_PRODUCTS = frozenset({'1102', '1302', '1303', '1304', '1305'})
+STEAM_RECEIVER_PRODUCTS = frozenset({'1142'})
+STEAM_POWER_SUPPLY_PREFIXES = ('steam-controller', 'steam_controller')
 
 
 def _battery_read(path, limit=128):
@@ -341,6 +355,57 @@ def _battery_context(root=None, *, host=None, home=None):
     }
 
 
+def _steam_runtime_battery_records(prepared, result):
+    host = prepared['host']
+    context = prepared['context']
+    devices = context['devices']
+    monitor = context['monitor']
+    aliases = monitor.get('aliases', {}) if isinstance(monitor, dict) else {}
+    readers = steam_runtime_state(prepared['home']).get('readers')
+    if not isinstance(readers, dict):
+        return
+    recorded = {row.get('deviceId') for row in result if row.get('deviceId')}
+    for node, entry in list(readers.items())[:32]:
+        if not isinstance(node, str) or not isinstance(entry, dict) or entry.get('connected') is not True:
+            continue
+        name = Path(node).name
+        if not re.fullmatch(r'hidraw[0-9]+', name):
+            continue
+        try:
+            device = (host.sysfs/'class'/'hidraw'/name/'device').resolve(strict=True)
+        except (OSError, ValueError):
+            continue
+        usb = host.usb_parent(device) or host.usb_parent(device.parent)
+        if usb is None:
+            continue
+        matches = [key for key, target in devices.items()
+                   if target.path == usb and context['classes'].get(key) == CONTROLLER
+                   and getattr(target, 'steam_role', None) != 'receiver'
+                   and getattr(target, 'present', True)
+                   and getattr(target, 'connected', None) is not False
+                   and key not in recorded]
+        if len(matches) != 1:
+            continue
+        key = matches[0]
+        capacity = entry.get('capacity')
+        capacity = capacity if isinstance(capacity, int) and not isinstance(capacity, bool) and 0 <= capacity <= 100 else None
+        status = _battery_status(entry.get('status') if isinstance(entry.get('status'), str) else '')
+        if capacity is None and status == 'Unknown':
+            continue
+        target = devices[key]
+        alias = aliases.get(key) if isinstance(aliases, dict) else None
+        result.append({
+            'name': _battery_text(entry.get('name') if isinstance(entry.get('name'), str) and entry.get('name') else target.name),
+            'capacity': capacity,
+            'status': status,
+            'model': '',
+            'deviceId': key,
+            'deviceName': alias or target.name,
+            'originalName': target.name,
+        })
+        recorded.add(key)
+
+
 def _controller_battery_records(prepared):
     guard, host = prepared['guard'], prepared['host']
     context = prepared['context']
@@ -365,6 +430,9 @@ def _controller_battery_records(prepared):
             continue
         if kind and kind != 'battery':
             continue
+        if (_battery_read(folder / 'present').casefold() in ('0', 'false')
+                or _battery_read(folder / 'online') == '0'):
+            continue
         capacity = _battery_capacity(_battery_read(folder / 'capacity'))
         status = _battery_status(_battery_read(folder / 'status'))
         if capacity is None and status == 'Unknown':
@@ -379,7 +447,8 @@ def _controller_battery_records(prepared):
         device_uevent = _battery_read(device_path / 'uevent', 1024) if device_path is not None else ''
         raw_name = name_raw
         if not raw_name:
-            raw_name = model_raw or 'Controller battery'
+            raw_name = model_raw or ('Steam Controller' if entry.name.casefold().startswith(
+                STEAM_POWER_SUPPLY_PREFIXES) else 'Controller battery')
         name = _battery_text(raw_name)
         model = _battery_text(model_raw)
         battery_evidence = _battery_entry_evidence(
@@ -387,10 +456,14 @@ def _controller_battery_records(prepared):
             [raw_name, model_raw or '', driver, uevent_raw, device_uevent],
             [folder, device_path])
         matches = _battery_matches(evidence, battery_evidence)
+        matches = {key for key in matches
+                   if getattr(devices.get(key), 'steam_role', None) != 'receiver'
+                   and getattr(devices.get(key), 'connection', None) != RECEIVER}
         if not matches or any(not evidence[key]['controller'] for key in matches):
             continue
         present = [key for key in sorted(matches)
-                   if devices.get(key) is not None and getattr(devices[key], 'present', True)]
+                   if devices.get(key) is not None and getattr(devices[key], 'present', True)
+                   and getattr(devices[key], 'connected', None) is not False]
         if not present:
             continue
         device_id = present[0] if len(present) == 1 else None
@@ -410,6 +483,7 @@ def _controller_battery_records(prepared):
             'deviceName': device_name,
             'originalName': original_name,
         })
+    _steam_runtime_battery_records(prepared, result)
     return sorted(result, key=lambda item: (item['name'].casefold(), item['model'].casefold()))
 
 
@@ -434,13 +508,17 @@ def controller_status(home=None, *, host=None):
         selected = context['classes'].get(key)
         if selected != CONTROLLER:
             continue
+        if getattr(target, 'steam_role', None) == 'receiver' or target.connection == RECEIVER:
+            continue
+        if not getattr(target, 'present', True) or getattr(target, 'connected', None) is False:
+            continue
         alias = aliases.get(key) if isinstance(aliases, dict) else None
         devices.append({
             'id': key,
             'name': alias or target.name,
             'originalName': target.name,
             'connection': target.connection,
-            'present': bool(getattr(target, 'present', True)),
+            'present': True,
             'classification': selected,
         })
     devices.sort(key=lambda item: (not item['present'], item['name'].casefold(), item['id']))
@@ -483,6 +561,21 @@ def switch_diagnostic(home):
 
 def wake_monitor_path(home):
     return switch_diagnostic(home).with_name('controller-wake-devices.json')
+
+
+def steam_runtime_path(home):
+    return wake_monitor_path(home).with_name('controller-steam-runtime.json')
+
+
+def steam_runtime_state(home):
+    path = steam_runtime_path(home)
+    try:
+        if path.is_symlink() or not path.is_file() or path.lstat().st_size > 65536:
+            return {}
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) and data.get('version') == 1 else {}
 
 
 def wake_monitor_settings(home):
@@ -1144,14 +1237,13 @@ def set_controller_audio(home, key, enabled, *, host=None):
         try:
             service = _reconcile_bluetooth_service(home, result, context)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
-            if enabled:
-                with edit_wake_monitor(home) as state:
-                    prefs = state.get('audioOutput')
-                    if isinstance(prefs, dict):
-                        if type(previous_value) is bool:
-                            prefs[key] = previous_value
-                        else:
-                            prefs.pop(key, None)
+            with edit_wake_monitor(home) as state:
+                prefs = state.get('audioOutput')
+                if isinstance(prefs, dict):
+                    if type(previous_value) is bool:
+                        prefs[key] = previous_value
+                    else:
+                        prefs.pop(key, None)
             detail = _audio_error_text(str(exc))
             message = ('Bluetooth controller audio output could not be started.'
                        if enabled else 'Bluetooth controller audio output could not be stopped.')
@@ -1387,6 +1479,12 @@ def controller_uevent(packet, sender):
     return (sender[0] == 0 and any(b'SUBSYSTEM='+group in fields for group in
             (b'input',b'hid',b'usb',b'bluetooth')) and
             any(b'ACTION='+action in fields for action in (b'add',b'remove',b'bind',b'unbind')))
+
+
+def controller_battery_uevent(packet, sender):
+    fields = packet.split(b'\0')
+    return (sender[0] == 0 and b'SUBSYSTEM=power_supply' in fields and
+            any(b'ACTION='+action in fields for action in (b'add',b'remove',b'change')))
 
 
 def non_controller_events(host):
@@ -2253,13 +2351,15 @@ class Target:
     serial_key: str | None = None
     ambiguous: bool = False
     index: str | None = None
+    steam_role: str | None = None
 
     def summary(self):
         return {'name': self.name, 'connection': self.connection, 'names': self.names}
 
     def remembered(self):
         return {**self.summary(), 'usbModel': list(self.usb[2:4]) if self.usb else None,
-                'usbReceiver':usb_receiver_key(self.usb), 'automatic': self.automatic}
+                'usbReceiver':usb_receiver_key(self.usb), 'automatic': self.automatic,
+                **({'steamRole': self.steam_role} if self.steam_role else {})}
 
     def public(self, record, uid):
         owned = bool(record and record.get('owner', uid) == uid)
@@ -2684,6 +2784,66 @@ class Host:
             grouped.setdefault(path, {})[node] = read_text(node/'name') or 'Controller'
         return grouped
 
+    def steam_role_for_usb(self, path):
+        vendor = (read_text(path/'idVendor') or '').lower()
+        product = (read_text(path/'idProduct') or '').lower()
+        if vendor != STEAM_VENDOR:
+            return None
+        if product in STEAM_RECEIVER_PRODUCTS:
+            return 'receiver'
+        if product in STEAM_WIRED_PRODUCTS:
+            return 'controller'
+        return None
+
+    def steam_power_supplies(self):
+        entries = []
+        root = self.sysfs/'class'/'power_supply'
+        try:
+            listed = sorted(root.iterdir(), key=lambda item: item.name.casefold())[:64]
+        except OSError:
+            return entries
+        for entry in listed:
+            name = entry.name.casefold()
+            if not (name == 'steam-controller' or name.startswith(STEAM_POWER_SUPPLY_PREFIXES)):
+                continue
+            try:
+                resolved = entry.resolve(strict=True)
+            except (OSError, ValueError):
+                resolved = entry
+            if resolved.is_dir():
+                if (_battery_read(resolved/'present').casefold() in ('0', 'false')
+                        or _battery_read(resolved/'online') == '0'):
+                    continue
+            usb = self.usb_parent(resolved)
+            if usb is None and resolved.is_dir():
+                usb = self.usb_parent(resolved/'device')
+            entries.append((entry.name, resolved, usb))
+        return entries
+
+    def steam_receiver_inputs(self, path, grouped, inputs):
+        nodes = dict(grouped.get(path, {}))
+        for node in sorted(inputs, key=str):
+            if node in nodes:
+                continue
+            try:
+                if self.usb_parent(node) != path:
+                    continue
+            except (OSError, ValueError):
+                continue
+            name = read_text(node/'name') or ''
+            if 'steam' in name.casefold() or 'controller' in name.casefold():
+                nodes[node] = name or 'Steam Controller'
+        return nodes
+
+    def steam_controller_attached(self, path, grouped, supplies=None):
+        if grouped.get(path):
+            return True
+        if supplies is None:
+            supplies = self.steam_power_supplies()
+        return any(usb == path or (usb is not None and usb == path)
+                   or (folder == path or path in folder.parents)
+                   for _name, folder, usb in supplies)
+
     def usb_targets(self, inputs, known, *, discover=False):
         grouped = self.usb_gamepads(inputs)
         steam_interfaces = {}
@@ -2710,14 +2870,62 @@ class Host:
         receivers.update(path for path, interfaces in steam_interfaces.items() if len(interfaces) > 1)
         models = {tuple(summary['usbModel']) for key, summary in known.items()
                   if key.startswith('usb-') and summary.get('usbModel')}
+        steam_supplies = self.steam_power_supplies()
         devices = {}
         for path in self.usb_nodes():
             product = read_text(path/'product')
             names = sorted(grouped.get(path, {}).values(), key=str.casefold)
+            model = (read_text(path/'idVendor'), read_text(path/'idProduct'))
+            steam_role = self.steam_role_for_usb(path)
+            if steam_role == 'receiver':
+                identity = self.usb_identity(path)
+                key = device_key('usb', *identity) if identity is not None else device_key('usb', str(path))
+                status, note, value = self.usb_status(path, identity)
+                note += ' One wake setting applies to the receiver. Steam Controller connection and battery are reported separately.'
+                receiver_target = Target(key, product or 'Steam Controller Wireless Receiver', RECEIVER,
+                                         value, status, note, names=[], usb=identity, path=path,
+                                         location=identity[1] if identity else path.name,
+                                         automatic=CONTROLLER, hardware_key=key, steam_role='receiver')
+                receiver_target.serial_key, receiver_target.fingerprint = self.usb_fingerprint(path)
+                if key in devices:
+                    receiver_target.value = None
+                    receiver_target.usb = None
+                    receiver_target.status = 'Unknown'
+                    receiver_target.note = 'Linux reported multiple USB devices with the same wake identity.'
+                devices[key] = receiver_target
+                controller_nodes = self.steam_receiver_inputs(path, grouped, inputs)
+                attached = bool(controller_nodes) or any(
+                    usb == path or folder == path or path in folder.parents
+                    for _name, folder, usb in steam_supplies)
+                if attached:
+                    controller_names = sorted(controller_nodes.values(), key=str.casefold)
+                    slot = ''
+                    for node in sorted(controller_nodes, key=str):
+                        uniq = read_text(node/'uniq') or ''
+                        if uniq:
+                            slot = uniq
+                            break
+                    if not slot:
+                        for supply_name, _folder, usb in steam_supplies:
+                            if usb == path and '-' in supply_name:
+                                slot = supply_name.rsplit('-', 1)[-1]
+                                break
+                    base_identity = identity if identity is not None else (str(path),)
+                    controller_key = device_key('usb', 'steam-wireless-controller', *base_identity, slot)
+                    controller_name = controller_names[0] if controller_names else 'Steam Controller'
+                    controller_target = Target(
+                        controller_key, controller_name, 'Wireless', None, 'Unsupported',
+                        'The Steam Controller is connected through its wireless receiver. Wake is configured on the receiver row.',
+                        present=True, connected=True, names=controller_names, usb=identity, path=path,
+                        location=identity[1] if identity else path.name, automatic=CONTROLLER,
+                        steam_role='controller')
+                    devices[controller_key] = controller_target
+                continue
             receiver = path in receivers or (
                 bool(names) and re.search(r'\b(receiver|dongle|wireless adapter)\b', product or '', re.I))
-            model = (read_text(path/'idVendor'), read_text(path/'idProduct'))
-            auto = CONTROLLER if names or path in steam_interfaces or receiver else usb_class(path)
+            auto = CONTROLLER if names or path in steam_interfaces or receiver or steam_role == 'controller' else usb_class(path)
+            if steam_role == 'controller':
+                receiver = False
             device_class = read_text(path/'bDeviceClass')
             candidate = (bool(product) and device_class is not None and device_class not in ('09','e0') and
                          (auto == UNCLASSIFIED or any(read_text(node/'bInterfaceClass') == '03'
@@ -2733,7 +2941,7 @@ class Host:
                 continue
             if key in known and known[key]['connection'] == RECEIVER:
                 receiver = True
-            name = (product if receiver or not names else names[0]) or 'USB device'
+            name = (product if receiver or not names else names[0]) or ('Steam Controller' if steam_role == 'controller' else 'USB device')
             status, note, value = self.usb_status(path, identity)
             if receiver:
                 note += ' One wake setting applies to the receiver and all of its controllers.'
@@ -2741,7 +2949,8 @@ class Host:
                 note += ' One wake setting applies to all inputs on this USB device.'
             target = Target(key, name, RECEIVER if receiver else 'USB', value, status, note,
                             names=names if receiver or len(names) > 1 else [], usb=identity, path=path,
-                            location=identity[1] if identity else path.name, automatic=auto, hardware_key=key)
+                            location=identity[1] if identity else path.name, automatic=auto, hardware_key=key,
+                            steam_role=steam_role)
             target.serial_key, target.fingerprint = self.usb_fingerprint(path)
             if key in devices:
                 target.value = None
@@ -3005,9 +3214,12 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
     # This display association never enters the resume evidence classifier.
     known.update({entry['key']:entry['device'] for entry in monitor.get('hubReceivers', {}).values()})
     known_receivers = {summary['usbReceiver']:key for key, summary in known.items()
-                       if summary.get('usbReceiver') and classification(monitor,key,summary.get('automatic')) == CONTROLLER}
+                       if summary.get('usbReceiver') and summary.get('connection') != 'Wireless'
+                       and classification(monitor,key,summary.get('automatic')) == CONTROLLER}
     standby = {}
     for key, target in devices.items():
+        if target.connection == 'Wireless':
+            continue
         previous_key = known_receivers.get(usb_receiver_key(target.usb))
         if (previous_key and previous_key not in devices and target.automatic == UNCLASSIFIED
                 and key not in monitor.get('classifications', {}) and target.value is None):
@@ -3016,6 +3228,8 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
                                if key in standby or classification(monitor,key,target.automatic) == CONTROLLER)
     hub_receivers, restored_rows = set(), set()
     for key, target in tuple(devices.items()):
+        if target.connection == 'Wireless':
+            continue
         if not (target.usb and isinstance(target.path, Path) and target.value is None
                 and any(path in hubs for path in target.path.parents)):
             continue
@@ -3110,8 +3324,8 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
         if path in counters:
             row['diagnostic'] += ' Kernel event counter readable.'
         hub = next((hubs[parent] for parent in path.parents if parent in hubs),None) if (
-            selected == CONTROLLER and isinstance(path, Path) and target.key.startswith('usb-')
-            and target.value is None) else None
+            selected == CONTROLLER and target.connection != 'Wireless' and isinstance(path, Path)
+            and target.key.startswith('usb-') and target.value is None) else None
         receiver = usb_receiver_key(target.usb) or known.get(target.key,{}).get('usbReceiver')
         allowed = game_mode_enabled(monitor,target.key,selected,receiver)
         hub_wake = None
@@ -3165,7 +3379,7 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
                        ((hub and hub.value is False and hub_wake and hub_wake['shared']) or
                         host.upstream_status(target.path)[0])),
                    wakeDesired=monitor.get('wakeDesired',{}).get(target.key),
-                   canRetry=selected == CONTROLLER,
+                   canRetry=selected == CONTROLLER and target.connection != 'Wireless',
                    instance=(bluetooth_instance(target,inputs) if target.connection == 'Bluetooth'
                              else usb_device_instance(target) if target.path else None),
                    testStatus=test.get('status') if test.get('id') == target.key else None,
@@ -3415,6 +3629,7 @@ def sync_scan_hook(host):
     unit = SCAN_DIR/SCAN_UNIT
     link = SCAN_DIR/'sleep.target.wants'/SCAN_UNIT
     script = host.usb_state/'wake-scan.py'
+    helper = host.usb_state/'controller_bt_audio.py'
     present = load_rule(unit)
     if present not in (None,SCAN_SERVICE) or (os.path.lexists(link) and (
             not link.is_symlink() or link.readlink() != unit)):
@@ -3423,10 +3638,16 @@ def sync_scan_hook(host):
     saved = load_rule(script)
     if saved is not None and not saved.startswith(marker):
         raise ValueError('The Bluetooth wake helper is managed outside Bazzite Companion.')
+    if helper.is_symlink() or (helper.exists() and not helper.is_file()):
+        raise ValueError('The Bluetooth wake helper is managed outside Bazzite Companion.')
     if any(row.get('ticks') for row in scan_records(host).values()):
         content = marker + Path(__file__).read_text(encoding='utf-8')
         if saved != content:
             save_text(script,content,0o644)
+        source = Path(controller_bt_audio.__file__).resolve()
+        helper_content = source.read_text(encoding='utf-8')
+        if load_rule(helper) != helper_content:
+            save_text(helper,helper_content,0o644)
         if present and link.is_symlink():
             return
         if not present:
@@ -3436,6 +3657,7 @@ def sync_scan_hook(host):
             link.symlink_to(unit)
     else:
         script.unlink(missing_ok=True)
+        helper.unlink(missing_ok=True)
         if not present and not link.is_symlink():
             return
         link.unlink(missing_ok=True)
@@ -3878,11 +4100,11 @@ def privileged_usb_command(key, action, *, controller=None, confirmed=False):
     return cmd
 
 
-def cleanup(home, *, host=None, continue_on_error=False):
+def cleanup(home, *, host=None, continue_on_error=False, include_audio=True):
     host = host or Host()
     errors = []
     try:
-        if controller_bt_audio.state_file(home).exists():
+        if include_audio and controller_bt_audio.state_file(home).exists():
             controller_bt_audio.cleanup(home)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         if not continue_on_error:

@@ -72,7 +72,40 @@ HOST_USER_UNITS = (
     'plasma-kwin_wayland.service', 'plasma-kwin_x11.service',
 )
 SYSTEM_UNITS = frozenset((*HOST_SYSTEM_UNITS, *MANAGED_SYSTEM_UNITS))
+SYSTEM_UNIT_DIR = Path('/etc/systemd/system')
 BASE = Path(__file__).resolve().parent / 'BCM-Components'
+COMPONENT_LABELS = {
+    'system-features': 'Complete System Features',
+    'bcm-remote': 'Remote',
+    'decky': 'Decky Plugin',
+    'input-controller': 'Controller Input',
+    'input-keyboard': 'Keyboard Shortcuts',
+    'input-ssh': 'SSH Commands',
+    'controller-runtime': 'Controller Input',
+    'clipboard': 'Clipboard',
+    'audio': 'Audio',
+    'displays': 'Displays & HDR',
+    'power': 'Power',
+    'session': 'Session',
+    'steam': 'Steam',
+    'system': 'System Controls',
+    'display-manager': 'Display Manager Recovery',
+    'file-transfer': 'File Transfer',
+    'remote-clipboard': 'Remote Clipboard',
+    'remote-input': 'Remote Input',
+    'remote-streaming': 'Remote Streaming',
+    'system-audio': 'System Audio',
+    'display-hdr': 'Display & HDR',
+    'system-power': 'System & Power',
+    'system-session': 'System & Session Control',
+    'system-controls': 'System Controls',
+    'steam-controls': 'Steam Controls',
+    'keyboard': 'Keyboard Shortcuts',
+    'keyboard-shortcuts': 'Keyboard Shortcuts',
+    'ssh': 'SSH Commands',
+    'ssh-commands': 'SSH Commands',
+    'manager': 'Manager core',
+}
 
 
 def script_check(args, timeout=12):
@@ -734,6 +767,41 @@ def require_component_enabled(component):
         raise ValueError('This feature is disabled in System Management → Settings.')
 
 
+def _component_runtime_failed(key):
+    units = []
+    if key == 'bcm-remote':
+        units = [bcm_paths.REMOTE_UNIT]
+    elif key == 'controller-input':
+        units = [bcm_paths.STEAM_UNIT, bcm_paths.GAMEPAD_UNIT]
+    elif key == 'keyboard-shortcuts':
+        units = list(KEYBOARD_UNITS)
+    for unit in units:
+        try:
+            if status(unit) == 'failed':
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def _component_configuration_required(key):
+    if key == 'remote-streaming':
+        try:
+            import remote_streaming
+            return not bool(remote_streaming.settings().get('appId'))
+        except (OSError, ValueError, ImportError):
+            return False
+    if key == 'bcm-remote':
+        try:
+            import remote_access
+            return not any(bool(config.get('enabled'))
+                           for config in remote_access.connections().values()
+                           if isinstance(config, dict))
+        except (OSError, ValueError, TypeError, ImportError):
+            return False
+    return False
+
+
 def component_health(states=None, *, cache=None):
     import component_state
     from service_maintenance import remote_paused
@@ -742,6 +810,8 @@ def component_health(states=None, *, cache=None):
     disabled = set(component_state.read(HOME)['disabled'])
     missing_map = host_dependencies.missing_by_feature(FEATURES.keys(), cache=cache)
     pending_map = host_dependencies.pending_by_feature(FEATURES.keys(), cache=cache)
+    pending_removal_map = host_dependencies.pending_removal_by_feature(
+        FEATURES.keys(), cache=cache)
     for key, providers in FEATURES.items():
         installed = all((installed_universal() if provider == CONTROLLER_RUNTIME else states.get(provider, False))
                         for provider in providers)
@@ -749,13 +819,40 @@ def component_health(states=None, *, cache=None):
             installed = installed and file_transfer_ready()
         enabled = installed and component_enabled(key,states,disabled)
         desired = key not in disabled and (key != 'bcm-remote' or not remote_paused(HOME))
-        missing = missing_map.get(key, [])
+        pending_removal = pending_removal_map.get(key, [])
+        missing = [name for name in missing_map.get(key, [])
+                   if name not in set(pending_removal)]
         pending = pending_map.get(key, [])
+        if not installed:
+            state = 'missing'
+            health = 'not-installed'
+        elif not enabled or not desired:
+            state = 'disabled'
+            health = 'disabled'
+        elif pending:
+            state = 'pending-install'
+            health = 'pending-reboot'
+        elif pending_removal:
+            state = 'pending-removal'
+            health = 'pending-removal'
+        elif missing:
+            state = 'missing'
+            health = 'missing-dependencies'
+        elif _component_runtime_failed(key):
+            state = 'failed'
+            health = 'failed'
+        elif _component_configuration_required(key):
+            state = 'configuration-required'
+            health = 'configuration-required'
+        else:
+            state = 'installed'
+            health = 'healthy'
         entries[key] = {'installed': installed, 'enabled': enabled, 'desired': desired,
-                        'health': ('missing-dependencies' if installed and missing else
-                                   'pending-reboot' if installed and pending else
-                                   'healthy' if installed else 'not-installed'),
-                        'missing': missing, 'pending': pending}
+                        'health': health,
+                        'state': state,
+                        'stateLabel': host_dependencies.STATE_LABELS.get(state, state),
+                        'missing': missing, 'pending': pending,
+                        'pendingRemoval': pending_removal}
     return entries
 
 
@@ -863,6 +960,222 @@ def selectable_actions():
     return sorted('target:'+t['target'] for t in catalog['targets']
                   if t.get('aliases') and visible_target(t['target'],t.get('category'),available))
 
+_REBOOT_RECONCILE_LOCK = threading.RLock()
+_LAST_RECONCILIATION = {}
+
+
+def _boot_marker_path():
+    return HOME/'.local/state/bazzite-companion-manager/last-boot-id'
+
+
+def _read_boot_marker():
+    path = _boot_marker_path()
+    try:
+        if path.is_symlink() or not path.is_file():
+            return ''
+        return path.read_text(encoding='ascii').strip()[:64]
+    except OSError:
+        return ''
+
+
+def _write_boot_marker(boot_id):
+    if not boot_id:
+        return
+    path = _boot_marker_path()
+    try:
+        if path.parent.is_symlink() or path.is_symlink():
+            return
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd, temp = tempfile.mkstemp(prefix='.last-boot-', dir=path.parent)
+        try:
+            with os.fdopen(fd, 'w', encoding='ascii') as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                stream.write(boot_id+'\n')
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp, path)
+        finally:
+            Path(temp).unlink(missing_ok=True)
+    except OSError:
+        return
+
+
+def _start_owned_service(unit, *, user):
+    prefix = ['systemctl','--user'] if user else ['systemctl']
+    current = script_check([*prefix,'is-active','--quiet',unit], 4)
+    if current['code'] == 0:
+        return {'unit':unit,'user':user,'result':'already-running','success':True}
+    result = script_check([*prefix,'start',unit], 8)
+    if result['code'] and not user:
+        result = script_check(['sudo','-n',*prefix,'start',unit], 8)
+    return {'unit':unit,'user':user,
+            'result':'started' if result['code'] == 0 else 'failed',
+            'success':result['code'] == 0}
+
+
+def activate_owned_services_after_reboot():
+    """Verify and start enabled owned services without overriding pauses."""
+    import component_state
+    from service_maintenance import remote_paused
+    outcomes = []
+
+    def start(unit, *, user, feature=None, condition=None, label=''):
+        path = (HOME/'.config/systemd/user'/unit if user
+                else SYSTEM_UNIT_DIR/unit)
+        if not path.is_file() or not bcm_paths.owns_unit(path):
+            return
+        if feature is not None and not component_state.enabled(feature, HOME):
+            outcomes.append({'unit':unit,'user':user,'result':'disabled','success':False,
+                             'label':label})
+            return
+        if condition is not None and not condition():
+            outcomes.append({'unit':unit,'user':user,'result':'unavailable','success':False,
+                             'label':label})
+            return
+        if feature == 'bcm-remote' and remote_paused(HOME):
+            outcomes.append({'unit':unit,'user':user,'result':'paused','success':False,
+                             'label':label})
+            return
+        outcome = _start_owned_service(unit, user=user)
+        outcome['label'] = label
+        outcomes.append(outcome)
+
+    def ydotool_ready():
+        return bool(host_dependencies.command_available('ydotoold')
+                    or Path('/usr/bin/ydotoold').is_file())
+
+    def ydotool_enabled():
+        return (component_state.enabled('clipboard', HOME)
+                or component_state.enabled('remote-input', HOME))
+
+    start(bcm_paths.REMOTE_UNIT, user=True, feature='bcm-remote', label='Remote')
+    start(bcm_paths.STEAM_UNIT, user=True, feature='controller-input',
+          label='Steam Controller shortcuts')
+    start(bcm_paths.GAMEPAD_UNIT, user=True, feature='controller-input',
+          label='Gamepad shortcuts')
+    start(bcm_paths.YDOTOOL_UNIT, user=False, condition=lambda: ydotool_ready() and ydotool_enabled(),
+          label='ydotool input daemon')
+    for unit in KEYBOARD_UNITS:
+        start(unit, user=False, feature='keyboard-shortcuts', label='Keyboard shortcuts')
+    return outcomes
+
+
+def _reconcile_after_reboot_snapshot(snapshot):
+    global _LAST_RECONCILIATION
+    with _REBOOT_RECONCILE_LOCK:
+        if not isinstance(snapshot, dict) or not snapshot.get('available'):
+            return {}
+        changes = host_dependencies.pending_package_changes(snapshot)
+        pending = bool(changes['pendingInstall'] or changes['pendingRemoval'])
+        boot_id = host_dependencies.current_boot_id()
+        previous_boot_id = _read_boot_marker()
+        try:
+            saved = host_dependencies.read_reboot_state(HOME)
+        except (OSError, ValueError):
+            saved = {}
+        config_present = bcm_paths.config_dir(HOME).is_dir()
+        if pending:
+            if config_present:
+                _write_boot_marker(boot_id)
+            _LAST_RECONCILIATION = {}
+            return {'performed':False,'pending':True,'services':[]}
+        should_reconcile = bool(saved) or bool(
+            previous_boot_id and boot_id and previous_boot_id != boot_id)
+        if config_present:
+            _write_boot_marker(boot_id)
+        if not should_reconcile:
+            return {'performed':False,'pending':False,'services':[]}
+        services = activate_owned_services_after_reboot()
+        try:
+            host_dependencies.clear_reboot_state(HOME)
+        except OSError:
+            pass
+        with _SERVICE_CACHE_LOCK:
+            _SERVICE_CACHE.clear()
+        verification_cache = {'__rpm_ostree_state__': snapshot}
+        components = installed_components()
+        feature_states = component_health(components, cache=verification_cache)
+        verification = host_dependencies.dependency_report(
+            components, feature_states, cache=verification_cache)
+        outcome = {
+            'performed': True,
+            'pending': False,
+            'reason': 'saved-reboot-state-resolved' if saved else 'boot-id-changed',
+            'bootId': boot_id,
+            'services': services,
+            'verified': True,
+            'dependenciesVerified': True,
+            'missingDependencies': [entry['name'] for entry in verification['missingRequired']],
+            'pendingDependencies': [entry['name']
+                                    for entry in verification['pendingInstallRequired']],
+            'componentStates': {key: info['stateLabel']
+                                for key, info in feature_states.items()
+                                if info.get('installed')},
+            'completedAt': int(time.time()),
+        }
+        _LAST_RECONCILIATION = outcome
+        return outcome
+
+
+def reconcile_after_reboot(snapshot=None):
+    """Run post-reboot verification and owned-service activation."""
+    snapshot = snapshot if snapshot is not None else host_dependencies.rpm_ostree_state()
+    return _reconcile_after_reboot_snapshot(snapshot)
+
+
+def _component_label(value):
+    return COMPONENT_LABELS.get(value, str(value).replace('-', ' ').title())
+
+
+def _reboot_notice(report, snapshot, feature_states):
+    runtime = host_dependencies.live_reboot_status(HOME, snapshot=snapshot, report=report)
+    packages = set(runtime.get('packages', []))
+    affected_ids = set(runtime.get('components', []))
+    for entry in report.get('entries', []):
+        if (entry.get('package') in packages
+                and entry.get('status') in ('pending-install', 'pending-removal')):
+            affected_ids.update(entry.get('components', []))
+    affected = sorted({_component_label(item) for item in affected_ids})
+    available = []
+    for key, info in feature_states.items():
+        if info.get('installed') and info.get('state') in ('installed', 'configuration-required'):
+            label = _component_label(key)
+            if label not in available and label not in affected:
+                available.append(label)
+    pending_install = list(runtime.get('pendingInstall', []))
+    pending_removal = list(runtime.get('pendingRemoval', []))
+    if pending_install and pending_removal:
+        summary = 'Restart Bazzite to activate staged packages and complete scheduled package removals.'
+    elif pending_install:
+        summary = 'Restart Bazzite to activate staged packages.'
+    elif pending_removal:
+        summary = 'Restart Bazzite to complete scheduled package removals.'
+    else:
+        summary = ''
+    return {
+        'required': bool(runtime.get('required')),
+        'pendingInstall': pending_install,
+        'pendingRemoval': pending_removal,
+        'packages': sorted(packages),
+        'affectedPackages': sorted(packages),
+        'affectedComponents': affected,
+        'components': affected,
+        'affectedComponentIds': sorted(affected_ids),
+        'availableNow': sorted(available),
+        'summary': summary,
+        'live': bool(runtime.get('snapshotAvailable')),
+        'savedState': bool(runtime.get('saved')),
+    }
+
+
+def cleanup_recovery():
+    import reset_tool
+    try:
+        return reset_tool.read_recovery(HOME)
+    except (OSError, ValueError):
+        return None
+
+
 def response_state():
     path=Path('/usr/local/libexec/bazzite-companion-manager/keyboard_hotkeys.py')
     hotkey_ready = path.exists() and 'CONFIGURABLE_HOTKEYS' in path.read_text(errors='replace')
@@ -875,8 +1188,15 @@ def response_state():
         app_state.get('version')!=APP_VERSION or (installed_core() and core_ver!=APP_VERSION)))
     components = installed_components()
     probe_cache = {}
+    snapshot = host_dependencies.rpm_ostree_state()
+    probe_cache['__rpm_ostree_state__'] = snapshot
+    try:
+        reconciliation = _reconcile_after_reboot_snapshot(snapshot)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        reconciliation = {}
     feature_states = component_health(components, cache=probe_cache)
     report = host_dependencies.dependency_report(components, feature_states, cache=probe_cache)
+    reboot = _reboot_notice(report, snapshot, feature_states)
     available = {entry['name']: bool(entry['available']) for entry in report['entries']
                  if entry['kind'] in ('command', 'alternative')}
     dependency_references = host_dependencies.references(
@@ -906,15 +1226,50 @@ def response_state():
         detected = [module for module in requirements
                     if (controller_installed if module == CONTROLLER_RUNTIME else components.get(module,False))]
         present = len(detected) == len(requirements)
-        missing = sorted({command for module in requirements if module != CONTROLLER_RUNTIME
-                          for command in feature_states.get(FEATURE_FOR_COMPONENT.get(module,''),{}).get('missing',[])})
+        module_states = [feature_states.get(FEATURE_FOR_COMPONENT.get(module, ''), {})
+                         for module in requirements if module != CONTROLLER_RUNTIME]
+        missing = sorted({name for info in module_states for name in info.get('missing', [])})
+        pending_install = sorted({name for info in module_states for name in info.get('pending', [])})
+        pending_removal = sorted({name for info in module_states
+                                  for name in info.get('pendingRemoval', [])})
+        failed_runtime = any(info.get('state') == 'failed' for info in module_states)
+        configuration = any(info.get('state') == 'configuration-required'
+                            for info in module_states)
+        disabled_features = any(info.get('installed') and info.get('enabled') is False
+                                for info in module_states)
+        if not present:
+            state = 'missing'
+        elif pending_install:
+            state = 'pending-install'
+        elif pending_removal:
+            state = 'pending-removal'
+        elif missing:
+            state = 'missing'
+        elif failed_runtime:
+            state = 'failed'
+        elif configuration:
+            state = 'configuration-required'
+        elif disabled_features:
+            state = 'disabled'
+        else:
+            state = 'installed'
         package_states[package] = {
             'installed': present,
             'partial': bool(set(detected).intersection(PACKAGE_CHOICES[package])) and not present,
-            'enabled': present and all(feature_states[FEATURE_FOR_COMPONENT[module]]['enabled']
+            'enabled': present and all(feature_states.get(FEATURE_FOR_COMPONENT.get(module, ''), {}).get('enabled')
                                        for module in PACKAGE_CHOICES[package]),
-            'health': 'not-installed' if not present else 'missing-dependencies' if missing else 'healthy',
+            'health': ('not-installed' if not present else
+                       'pending-reboot' if pending_install else
+                       'pending-removal' if pending_removal else
+                       'missing-dependencies' if missing else
+                       'failed' if failed_runtime else
+                       'configuration-required' if configuration else
+                       'disabled' if disabled_features else 'healthy'),
+            'state': state,
+            'stateLabel': host_dependencies.STATE_LABELS.get(state, state),
             'missing': missing,
+            'pendingInstall': pending_install,
+            'pendingRemoval': pending_removal,
         }
     return {'version':APP_VERSION,'versionLabel':APP_VERSION_LABEL,'application':app_state,
             'installedCoreVersion':core_ver,
@@ -936,6 +1291,10 @@ def response_state():
             'missingDependencies':missing_dependencies,
             'pendingDependencies':pending_dependencies,
             'systemDependencies':report,
+            'reboot': reboot,
+            'rebootRequired': reboot['required'],
+            'reconciliation': reconciliation or _LAST_RECONCILIATION,
+            'cleanupRecovery': cleanup_recovery(),
             'hotkeysReady':hotkey_ready,
             'session': script_check([str(BIN/'session-switch'),'status'],4)['output'].strip()
             if (BIN/'session-switch').is_file() else 'Not installed'}
@@ -2368,6 +2727,7 @@ def install_all(confirmed=False):
     import remote_streaming
     current = installed_components()
     controller_installed=installed_universal()
+    health = component_health(current)
     components=[]
     for choice,modules in PACKAGE_CHOICES.items():
         if choice=='decky' and not decky_installer.installed_loader():
@@ -2375,7 +2735,10 @@ def install_all(confirmed=False):
         required=PACKAGE_REQUIREMENTS.get(choice,modules)
         missing=any(not (controller_installed if module==CONTROLLER_RUNTIME else current.get(module,False))
                     for module in required)
-        if missing: components.append(choice)
+        needs_repair=any(
+            health.get(FEATURE_FOR_COMPONENT.get(module,''),{}).get('state') in ('missing','pending-removal')
+            for module in required if module != CONTROLLER_RUNTIME)
+        if missing or needs_repair: components.append(choice)
     skipped = []
     if 'decky' not in components and not decky_installer.installed_loader() and not current.get('decky'):
         skipped.append('Decky Plugin requires an existing Decky Loader installation.')
@@ -2536,11 +2899,24 @@ def selective_remove_preview(components,choice):
 
 
 def stage_cleanup_modules(directory):
+    """Stage every sibling Manager module for cleanup helpers.
+
+    Cleanup now runs from temporary directories under isolated Python (-I),
+    where the script directory is not on sys.path. Copying the complete top-
+    level module set keeps controller_bt_audio.py and every transitive import
+    available from PYZ payloads, installed backends and temporary staging.
+    """
     source = Path(__file__).parent
-    for name in ('release_manager.py','bcm_paths.py','components.py','file_transfer.py','remote_access.py','remote_tailscale.py','remote_streaming.py',
-                 'remote_layout.py','display_discovery.py','host_dependencies.py','wake_on_controller.py','controller_bt_audio.py','wake_on_lan.py',
-                 'remote_acme.py','remote_dns.py','selective_uninstall.py','decky_installer.py'):
+    names = sorted(path.name for path in source.glob('*.py')
+                   if path.is_file() and not path.is_symlink())
+    if 'controller_bt_audio.py' not in names:
+        raise ValueError('Missing Bluetooth controller audio cleanup module.')
+    for name in names:
         shutil.copy2(source/name,directory/name)
+    for name in ('release.json', 'button_glyphs.json'):
+        resource = source/name
+        if resource.is_file() and not resource.is_symlink():
+            shutil.copy2(resource,directory/name)
 
 
 def selective_remove_start(components,choice,confirmed):
@@ -2593,6 +2969,45 @@ def reset_start(mode,confirmed,remove_dependencies=False):
                                     *(['--remove-dependencies'] if remove_dependencies else [])])+'\n',encoding='utf8')
     launcher.chmod(0o700)
     return terminal(launcher, {'uninstall':'Uninstall Manager','complete':'Complete Cleanup','reset':'Reset Components'}[mode],track_completion=True)
+
+
+def reset_retry_start(confirmed):
+    if confirmed is not True:
+        raise ValueError('Confirm retrying the incomplete cleanup operation.')
+    import reset_tool
+    try:
+        recovery = reset_tool.read_recovery(HOME)
+    except (OSError, ValueError) as error:
+        raise ValueError(str(error))
+    if not recovery:
+        raise ValueError('No incomplete cleanup operation is available to retry.')
+    return reset_start(recovery['mode'], True, recovery['removeDependencies'])
+
+
+def system_reboot(confirmed):
+    """Restart the PC through the existing safe power action after confirmation."""
+    if confirmed is not True:
+        raise ValueError('Confirm restarting this PC before continuing.')
+    power = BIN/'power-ssh'
+    if power.is_file() and not power.is_symlink() and os.access(power, os.X_OK) and component_enabled('power'):
+        args = [str(power), 'reboot']
+    else:
+        args = [shutil.which('systemctl') or '/usr/bin/systemctl',
+                '--no-ask-password', '--no-block', 'reboot']
+    try:
+        confined = re.search(r'^NoNewPrivs:\s*1\s*$',
+                             Path('/proc/self/status').read_text(), re.M) is not None
+    except OSError:
+        confined = False
+    if confined:
+        outcome = script_check(args, 6)
+        if outcome['code']:
+            raise ValueError('Restart request failed ('+str(outcome['code'])+'): '
+                             + outcome['output'][-1500:])
+    else:
+        subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    return {'message': 'Restart requested.', 'output': 'The system is restarting now.'}
 
 
 def wake_inventory(*, rescan=False):
@@ -2896,24 +3311,32 @@ def diagnose():
         report=host_dependencies.dependency_report(installed,feature_states,cache=probe_cache)
         checks=[]
         for entry in report['entries']:
-            if entry['status']=='installed':
-                state='AVAILABLE'
-            elif entry['status']=='optional-available':
-                state='AVAILABLE OPTIONAL'
-            elif entry['status']=='pending-install':
-                state='PENDING INSTALL (reboot required)'
-            elif entry['status']=='pending-removal':
-                state='PENDING REMOVAL (repair required before reboot)'
-            elif entry['status']=='missing':
-                label='MISSING OPTIONAL' if entry['requirement']=='optional' else 'MISSING'
-                state=label+(f' ({entry["package"]})' if entry['package'] else '')
+            state_label = entry.get('stateLabel') or host_dependencies.STATE_LABELS.get(
+                entry.get('state'), entry.get('status', 'Missing'))
+            if entry['status'] == 'installed':
+                state = 'INSTALLED AND OPERATIONAL'
+            elif entry['status'] == 'optional-available':
+                state = 'INSTALLED AND OPERATIONAL (OPTIONAL)'
+            elif entry['status'] == 'pending-install':
+                state = 'PENDING INSTALLATION — REBOOT REQUIRED'
+            elif entry['status'] == 'pending-removal':
+                state = 'PENDING REMOVAL — REBOOT REQUIRED'
+            elif entry.get('state') == 'configuration-required':
+                state = 'CONFIGURATION REQUIRED'
+            elif entry.get('state') == 'failed':
+                state = 'FAILED'
+            elif entry.get('state') == 'disabled':
+                state = 'DISABLED'
+            elif entry['status'] == 'missing':
+                label = 'MISSING OPTIONAL' if entry['requirement'] == 'optional' else 'MISSING'
+                state = label + (f' ({entry["package"]})' if entry['package'] else '')
             else:
-                state='NOT REQUIRED'
+                state = 'NOT REQUIRED'
             checks.append(f'{entry["requirement"]}: {entry["name"]} -> {state}')
         if report['summary'].get('pendingInstall'):
-            checks.append('REBOOT REQUIRED: some required dependencies are staged for the next deployment.')
+            checks.append('PENDING INSTALLATION — REBOOT REQUIRED: some dependencies are staged for the next deployment.')
         if report['summary'].get('pendingRemoval'):
-            checks.append('REPAIR REQUIRED: some dependencies are scheduled for removal in the next deployment.')
+            checks.append('PENDING REMOVAL — REBOOT REQUIRED: some dependencies are scheduled for removal in the next deployment.')
         for group, services in visible_services().items():
             checks.extend(f'{group}: {row["unit"]} ({row["scope"]}) → {row["state"]}' for row in services)
         summary='\n'.join(checks) if checks else 'No host dependencies to check'
@@ -4281,6 +4704,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('Type '+required+' and confirm irreversible cleanup')
                 self.server.reset_token=None
                 out=reset_start(mode,True,remove_dependencies)
+            elif path=='/api/reset/retry':out=reset_retry_start(data.get('confirmed'))
+            elif path=='/api/system/reboot':out=system_reboot(data.get('confirmed'))
             elif path=='/api/document':out=open_document(data['key'])
             elif path=='/api/lan/remote/hostname':out=remote_acme.preview(data)
             elif path=='/api/lan/remote/agreement':
@@ -4697,6 +5122,10 @@ def serve(no_browser=False, port=0, restart_fd=-1, force_browser=False):
     http.update_report=inherit_update_report()
     http.restart_after_shutdown=False
     http.stop_requested=False
+    try:
+        reconcile_after_reboot()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
     cache=bcm_paths.cache_dir(HOME)
     cache.mkdir(parents=True,exist_ok=True)
     http.update_dir=Path(tempfile.mkdtemp(prefix='staging-',dir=cache))

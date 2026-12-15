@@ -24,4 +24,6 @@ The private `manager-ui.json` stores the Manager theme and whether its native wi
 
 The file queue keeps its retention policy and the activity cutoff with its settings. Each waiting file has its own expiry. Clearing activity updates the cutoff. It leaves waiting files, transfer state and user files in place. Ordinary uninstall preserves these settings, and Complete Cleanup removes their Manager-owned storage.
 
+The private `controller-steam-runtime.json` stores passive Steam Controller reader connection and battery state with private permissions and no device paths or credentials. Bazzite Companion reads it only while the controller is connected and falls back to Linux power supply data when available.
+
 The streaming directory keeps Bazzite Companion's private paired Sunshine profile and its managed Sunshine preferences under the `sunshine` object in its settings file. These preferences cover verified Linux Sunshine options for encoder, detected render-node adapter, capture method, codecs, quality and encoder tuning. Legacy `encoder` values migrate automatically. Restoring recommended defaults rewrites only this managed preference object; external Sunshine installations and their configuration files are never modified.

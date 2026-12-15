@@ -167,7 +167,19 @@ class Browser:
         self.window = Gtk.Window(default_width=390, default_height=760)
         self.window.set_child(self.view)
         self.window.present()
+        self.loads = 0
+        self.view.connect('load-changed', self._load_changed)
         self.view.load_uri(url)
+
+    def _load_changed(self, _view, event):
+        if event == WebKit.LoadEvent.FINISHED:
+            self.loads += 1
+
+    def reload(self):
+        before = self.loads
+        self.view.reload()
+        wait_for(lambda: self.loads > before)
+        self.loaded()
 
     def js(self, script):
         result = []
@@ -206,8 +218,7 @@ def exercise_pads(web,fixture):
         await storage.putPC({...pc,scopes,draft:null,base:null,snapshot:{revision:'pad',scopes}});
         return true;
     """)
-    web.view.reload()
-    web.loaded()
+    web.reload()
     wait_for(lambda:web.js('''return !!document.querySelector('#navigation [href="#remote-input"]')''')=='true')
     web.js("""
         document.querySelector('.quick').closest('.card').querySelector('button').click();
@@ -475,8 +486,7 @@ def exercise_pads(web,fixture):
     """)
     wait_for(lambda:web.js("""return !document.querySelector('#navigation a[href="#remote-input"]')""")=='true')
     web.page('#dashboard','Dashboard')
-    web.view.reload()
-    web.loaded()
+    web.reload()
     wait_for(lambda:web.js("return !!document.querySelector('.quick button')")=='true')
     assert web.js("""return !document.querySelector('#navigation a[href="#remote-input"]') &&
         !!document.querySelector('.dash-panels[data-first=quick][data-split=wide] .quick button')""")=='true'

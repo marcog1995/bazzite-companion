@@ -1899,6 +1899,16 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(data['connected'][1]['output'],'HDMI-1')
         self.assertTrue(self.sync.ConfigurationChanges.drm_change(b'ACTION=change\0SUBSYSTEM=drm\0HOTPLUG=1\0',(0,1)))
         self.assertFalse(self.sync.ConfigurationChanges.drm_change(b'SUBSYSTEM=drm\0HOTPLUG=1\0',(10,1)))
+        self.assertTrue(self.sync.ConfigurationChanges.controller_change(
+            b'ACTION=add\0SUBSYSTEM=input\0',(0,1)))
+        self.assertTrue(self.sync.ConfigurationChanges.controller_change(
+            b'ACTION=change\0SUBSYSTEM=power_supply\0POWER_SUPPLY_NAME=steam-controller-1\0',(0,1)))
+        self.assertFalse(self.sync.ConfigurationChanges.controller_change(
+            b'ACTION=add\0SUBSYSTEM=input\0',(10,1)))
+        self.assertFalse(self.sync.ConfigurationChanges.controller_change(
+            b'ACTION=change\0SUBSYSTEM=hid\0',(0,1)))
+        self.assertFalse(self.sync.ConfigurationChanges.controller_change(
+            b'ACTION=add\0SUBSYSTEM=net\0',(0,1)))
 
     def test_apply_named_preview_uses_translated_logical_positions(self):
         screens = self.manager.SCREENS

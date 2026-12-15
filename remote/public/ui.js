@@ -266,7 +266,9 @@ function batteryRows(value) {
 function controllerDevices(value) {
   return Array.isArray(value) ? value.filter(row => row && typeof row === 'object' &&
     typeof row.id === 'string' && typeof row.name === 'string' &&
-    (row.classification === undefined || row.classification === 'Controller')).slice(0, 32) : [];
+    (row.classification === undefined || row.classification === 'Controller') &&
+    !/receiver/i.test(typeof row.connection === 'string' ? row.connection : '') &&
+    row.present !== false && row.connected !== false).slice(0, 32) : [];
 }
 function batteryName(row) {
   return (typeof row.model === 'string' && row.model) || (typeof row.name === 'string' && row.name) || 'Controller';
@@ -293,40 +295,15 @@ function isLowBattery(row) {
 function controllerBatteryEntries(state) {
   const devices = controllerDevices(state?.controllerDevices);
   const batteries = batteryRows(state?.controllerBatteries);
-  const byId = new Map(devices.map(device => [device.id, device]));
-  const used = new Set();
   const entries = [];
-  if (devices.length) {
-    for (const device of devices) {
-      if (device.present === false) continue;
-      const battery = batteries.find(row => row.deviceId === device.id) || null;
-      if (battery) used.add(battery);
-      entries.push({
-        id: device.id,
-        name: device.name || battery?.deviceName || battery?.name || device.originalName || 'Controller',
-        battery,
-        unassociated: false,
-      });
-    }
-    for (const battery of batteries) {
-      if (used.has(battery)) continue;
-      if (battery.deviceId) continue;
-      entries.push({
-        id: '',
-        name: battery.deviceName || battery.name || battery.model || 'Controller',
-        battery,
-        unassociated: true,
-      });
-    }
-  } else {
-    for (const battery of batteries) {
-      entries.push({
-        id: battery.deviceId || '',
-        name: battery.deviceName || batteryName(battery),
-        battery,
-        unassociated: false,
-      });
-    }
+  for (const device of devices) {
+    const battery = batteries.find(row => row.deviceId === device.id) || null;
+    entries.push({
+      id: device.id,
+      name: device.name || battery?.deviceName || battery?.name || device.originalName || 'Controller',
+      battery,
+      unassociated: false,
+    });
   }
   return entries;
 }
@@ -1665,12 +1642,13 @@ function showHostStatus(info) {
   };
   const wake = (info.controllerWake?.devices || []).filter(device => device.classification === 'Controller');
   const hostDevices = controllerDevices(info.controllerDevices);
-  const wakeDevices = wake.filter(device => typeof device.id === 'string').map(device => ({
+  const wakeDevices = wake.filter(device => typeof device.id === 'string' &&
+    device.present !== false && device.connected !== false).map(device => ({
     id: device.id, name: device.name, originalName: device.originalName || device.name,
     connection: device.connection, present: device.present !== false, classification: device.classification,
   }));
   const batteries = controllerBatteryEntries({
-    controllerDevices: hostDevices.length ? hostDevices : wakeDevices,
+    controllerDevices: Array.isArray(info.controllerDevices) ? hostDevices : wakeDevices,
     controllerBatteries: info.controllerBatteries,
   });
   const cert = info.httpsCertificate;

@@ -7,14 +7,21 @@ from contextlib import contextmanager
 import importlib.util
 import os
 from pathlib import Path
-
-import bcm_paths
 import pwd
 import shutil
 import subprocess
 import sys
 import tempfile
 
+# Isolated Python (-I) omits the script directory from sys.path.
+try:
+    _SCRIPT_DIRECTORY = str(Path(__file__).resolve().parent)
+except (NameError, OSError, ValueError):
+    _SCRIPT_DIRECTORY = ''
+if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIRECTORY)
+
+import bcm_paths
 from release_manager import KEYBOARD_UNITS, installation_lock
 
 HOME = Path.home()
@@ -258,12 +265,6 @@ def install(steps, preferred):
     spec.loader.exec_module(core)
     expanded, _, packages = core.plan(set(steps))
     parts = set(expanded)
-    if 'bcm-remote' in parts and host_dependencies.automatic_https_configured():
-        lego_available = shutil.which('lego') is not None
-        lego_state = host_dependencies.package_deployment_state(
-            'lego', available=lego_available)
-        if lego_state in ('missing', 'pending-removal') or (lego_state is None and not lego_available):
-            packages = sorted(set(packages) | {'lego'})
     if 'controller-runtime' in parts:
         stop_controller_audio()
     # Preflight all installers before touching files or services.
@@ -299,7 +300,7 @@ def install(steps, preferred):
         # Package layering is the final step. No later installer can fail
         # after rpm-ostree has staged a deployment.
         if packages:
-            result = host_dependencies.stage(HOME,packages,run)
+            result = host_dependencies.stage(HOME,packages,run,components=sorted(parts))
             if result.get('pendingInstall'):
                 print('System packages are already staged for the next boot: '
                       + ', '.join(result['pendingInstall']) + '. Reboot required.', flush=True)
@@ -308,6 +309,9 @@ def install(steps, preferred):
             if result.get('repaired'):
                 print('Restored required packages scheduled for removal: '
                       + ', '.join(result['repaired']) + '. Reboot required.', flush=True)
+            if result.get('runtime'):
+                print('Verified runtime components installed: '
+                      + ', '.join(result['runtime']) + '.', flush=True)
 
 
 def main():

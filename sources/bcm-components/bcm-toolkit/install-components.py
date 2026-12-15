@@ -55,10 +55,11 @@ def sudo(*argv,check=True):
     return run('sudo',*argv,check=check)
 
 
-def stage_packages(packages, *, idempotent=False):
+def stage_packages(packages, *, idempotent=False, components=()):
     if not shutil.which('rpm-ostree'):
         raise ValueError('rpm-ostree required for missing system packages')
-    host_dependencies.stage(HOME,packages,lambda argv:run(*argv),idempotent=idempotent)
+    host_dependencies.stage(HOME,packages,lambda argv:run(*argv),
+                            idempotent=idempotent,components=components)
     print('System packages staged. Reboot may be required to activate missing commands.')
 
 def script_validation(files):
@@ -76,40 +77,21 @@ def plan_details(selected):
     expanded=expand(selected)
     scripts=sorted({name for component in expanded for name in SCRIPTS.get(component,[])} | {'bcm-action','bcm_action_registry.py'})
     snapshot=host_dependencies.deployment_snapshot()
+    packages=host_dependencies.packages_for_modules(expanded)
     actions=set(); pending_install=set(); pending_removal=set()
-    def consider(command, package, available=None):
-        if available is None:
-            available = command_available(command)
+    for package in sorted(packages):
+        available=host_dependencies.package_available(package, command_check=command_available)
         state=host_dependencies.package_deployment_state(package, available=available, snapshot=snapshot)
         if state=='pending-install':
-            pending_install.add(package); return
+            pending_install.add(package)
+            continue
         if state=='pending-removal':
-            actions.add(package); pending_removal.add(package); return
+            actions.add(package)
+            pending_removal.add(package)
+            continue
         if state=='missing' or (state is None and not available):
             if not available:
                 actions.add(package)
-    for component in expanded:
-        for cmd,pkg in SYSTEM_COMMANDS.get(component,{}).items():
-            consider(cmd,pkg)
-    if 'clipboard' in expanded:
-        wayland_ready = command_available('wl-copy') and command_available('wl-paste')
-        x11_session = os.environ.get('XDG_SESSION_TYPE','').lower() == 'x11'
-        if not wayland_ready or x11_session:
-            consider('xclip','xclip')
-    if 'bcm-remote' in expanded:
-        import remote_access
-        consider('qrencode-libs','qrencode-libs', available=remote_access.qr_library() is not None)
-        if host_dependencies.automatic_https_configured():
-            consider('lego','lego')
-    if 'remote-streaming' in expanded:
-        import remote_streaming
-        kind,_,_ = remote_streaming.preflight()
-        if remote_streaming.needs_native_package(kind):
-            consider('Sunshine','Sunshine', available=False)
-        elif kind=='native':
-            consider('Sunshine','Sunshine', available=True)
-        elif kind is None:
-            consider('Sunshine','Sunshine', available=False)
     return expanded,scripts,sorted(actions),sorted(pending_install),sorted(pending_removal)
 
 def plan(selected):
@@ -601,20 +583,12 @@ def main():
         raise ValueError('Missing host prerequisite: '+', '.join(unavailable))
     metadata=json.loads((SRC.parent.parent/'release.json').read_text(encoding='utf-8'))
     release_manager.check_update_version(metadata)
-    # Only the managed capture provider and pending-removal repairs are staged
-    # during an upgrade. The deferred installer stages missing packages.
-    snapshot = host_dependencies.deployment_snapshot()
-    def package_state(package):
-        return host_dependencies.package_deployment_state(package, snapshot=snapshot)
-    if not (a.upgrade or a.defer_packages) and pkgs:
-        stage_packages(pkgs)
-    elif a.upgrade:
-        repairs = [pkg for pkg in pkgs if package_state(pkg) == 'pending-removal']
-        if repairs:
-            stage_packages(repairs, idempotent=True)
-        missing = [pkg for pkg in pkgs if package_state(pkg) not in ('pending-removal','pending-install')]
-        if set(missing)-{'Sunshine'}:
-            print('NOTE: optional host packages not present ('+', '.join(sorted(set(missing)-{'Sunshine'}))+'); skipping rpm-ostree layering during Manager update.')
+    # Stage or repair every dependency for the selected components in one
+    # consolidated transaction. The bundled installer defers this to the end
+    # of its transaction so a later installer failure never leaves a staged
+    # deployment behind.
+    if not a.defer_packages and pkgs:
+        stage_packages(pkgs, idempotent=a.upgrade, components=expanded)
     installed=store_scripts(scripts)
     setup_shared_backend()
     for c in expanded:write_config(c)
@@ -675,9 +649,7 @@ def main():
         if not active:print('SERVICE CHECK: '+unit+' not active (verify after reboot if dependencies were layered)')
     if a.upgrade and 'Sunshine' in pkgs:
         current = host_dependencies.package_deployment_state('Sunshine')
-        if current in ('missing','pending-removal'):
-            stage_packages(['Sunshine'],idempotent=True)
-        elif current == 'pending-install':
+        if current == 'pending-install':
             print('Sunshine is already staged for the next boot. Restart Bazzite to activate it.')
     print('DONE. Components staged:',', '.join(expanded))
     return 0

@@ -1184,6 +1184,37 @@ class WakeTests(unittest.TestCase):
         self.assertFalse((wake.SCAN_DIR/wake.SCAN_UNIT).exists())
         self.assertFalse(list(self.host.usb_state.iterdir()))
 
+    def test_scan_hook_stages_controller_audio_helper_for_isolated_python(self):
+        transport,(key,_) = self.scan_fixture()
+        self.configure_pad(key,'enable')
+        script = self.host.usb_state/'wake-scan.py'
+        helper = self.host.usb_state/'controller_bt_audio.py'
+        self.assertTrue(script.is_file())
+        self.assertTrue(helper.is_file())
+        self.assertEqual(helper.read_bytes(), (wake.Path(wake.controller_bt_audio.__file__)).read_bytes())
+        process = subprocess.Popen(
+            [sys.executable,'-I','-B',str(script),'--help'],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        out, err = process.communicate(timeout=10)
+        self.assertEqual(process.returncode,0,err)
+        self.assertIn('usage:',out.lower())
+        self.assertNotIn('ModuleNotFoundError',err)
+        self.configure_pad(key,'restore')
+        self.assertFalse(script.exists() or helper.exists())
+
+    def test_privileged_helper_runs_from_isolated_temporary_staging(self):
+        with tempfile.TemporaryDirectory() as work:
+            staged = Path(work)
+            (staged/'wake_on_controller.py').write_bytes(
+                (Path(wake.__file__)).read_bytes())
+            (staged/'controller_bt_audio.py').write_bytes(
+                (Path(wake.controller_bt_audio.__file__)).read_bytes())
+            process = subprocess.run(
+                [sys.executable,'-I','-B',str(staged/'wake_on_controller.py'),'--help'],
+                capture_output=True,text=True,timeout=10,cwd=work)
+            self.assertEqual(process.returncode,0,process.stderr)
+            self.assertNotIn('ModuleNotFoundError',process.stderr)
+
     def test_scan_edit_reboot_reset_and_cleanup_keep_external_adapter(self):
         transport,(key,other) = self.scan_fixture(enabled=True)
         self.configure_pad(key,'enable')
@@ -1747,7 +1778,7 @@ class ControllerBatteryTests(unittest.TestCase):
         self.usb_battery(generic_usb, 'generic_pad', scope='Device', type='Battery',
                          name='Generic Gamepad', model_name='Generic Pad', capacity=100, status='Full')
         adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
-        pad = self.host.bluetooth(adapter, 1, appearance=0x03C4, allowed=True)
+        pad = self.host.bluetooth(adapter, 1, appearance=0x03C4, allowed=True, connected=True)
         props = self.host.objects[pad][wake.DEVICE]
         props['Name'] = 'Xbox Wireless Controller'
         self.bt_battery('xbox_battery', props['Address'], scope='Device', type='Battery',
@@ -1758,7 +1789,7 @@ class ControllerBatteryTests(unittest.TestCase):
             self.host.put(keyboard/'1-4:1.0'/field, value)
         self.usb_battery(keyboard, 'keyboard_battery', scope='Device', type='Battery',
                          name='Fixture keyboard', capacity=80, status='Discharging')
-        headphone = self.host.bluetooth(adapter, 2, appearance=0, allowed=False)
+        headphone = self.host.bluetooth(adapter, 2, appearance=0, allowed=False, connected=True)
         self.bt_battery('headphone_battery', self.host.objects[headphone][wake.DEVICE]['Address'],
                         scope='Device', type='Battery', name='Wireless Headphones', capacity=64,
                         status='Discharging')
@@ -1797,7 +1828,7 @@ class ControllerBatteryTests(unittest.TestCase):
         self.usb_battery(mouse, 'mouse_battery', scope='Device', type='Battery',
                          name='Fixture mouse', capacity=60, status='Discharging')
         adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
-        headphone = self.host.bluetooth(adapter, 2, appearance=0, allowed=False)
+        headphone = self.host.bluetooth(adapter, 2, appearance=0, allowed=False, connected=True)
         address = self.host.objects[headphone][wake.DEVICE]['Address']
         self.bt_battery('headphone_battery', address, scope='Device', type='Battery',
                         name='Wireless Headphones', capacity=64, status='Discharging')
@@ -1850,7 +1881,7 @@ class ControllerBatteryTests(unittest.TestCase):
     def test_previously_saved_classifications_load_without_migration_loss(self):
         adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
         pad = self.host.bluetooth(adapter, 1, appearance=0x03C4, allowed=False)
-        keyboard = self.host.bluetooth(adapter, 2, appearance=0x03C1, allowed=False)
+        keyboard = self.host.bluetooth(adapter, 2, appearance=0x03C1, allowed=False, connected=True)
         headphone = self.host.bluetooth(adapter, 3, appearance=0, allowed=False)
         pad_address = self.host.objects[pad][wake.DEVICE]['Address']
         keyboard_address = self.host.objects[keyboard][wake.DEVICE]['Address']
@@ -1975,6 +2006,173 @@ class ControllerBatteryTests(unittest.TestCase):
         (self.host.sysfs/'bus/usb/devices'/controller.name).unlink()
         self.assertEqual(self.records(), [])
         self.assertEqual(wake.controller_status(host=self.host, home=self.home)['batteries'], [])
+
+    def test_steam_controller_wired_reports_verified_battery_and_shared_name(self):
+        path = self.usb_controller(3, 'Steam Controller', value='enabled')
+        self.host.put(path/'idVendor', '28de')
+        self.host.put(path/'idProduct', '1102')
+        self.host.put(path/'product', 'Steam Controller')
+        self.host.ports[path] = ('ID_PATH', 'pci-test-usb-0:3', '28de', '1102', '')
+        control = self.host.input(path, 3, 'Valve Software Steam Controller')
+        self.assertEqual(wake.read_text(control/'name'), 'Valve Software Steam Controller')
+        self.usb_battery(path, 'steam-controller', scope='Device', type='Battery',
+                         name='Steam Controller', model_name='Valve Steam Controller',
+                         capacity=78, status='Charging')
+        row = self.row_named('Valve Software Steam Controller')
+        self.assertEqual(row['connection'], 'USB')
+        self.assertEqual(row['classification'], wake.CONTROLLER)
+        self.assertTrue(row['present'])
+        self.assertIn('canToggle', row)
+        with wake.edit_wake_monitor(self.home) as state:
+            state.setdefault('aliases', {})[row['id']] = 'Living Room Steam'
+        status = wake.controller_status(host=self.host, home=self.home)
+        self.assertEqual(status['devices'], [{
+            'id': row['id'], 'name': 'Living Room Steam',
+            'originalName': 'Valve Software Steam Controller', 'connection': 'USB',
+            'present': True, 'classification': wake.CONTROLLER,
+        }])
+        self.assertEqual(len(status['batteries']), 1)
+        battery = status['batteries'][0]
+        self.assertEqual((battery['deviceId'], battery['deviceName'], battery['originalName']),
+                         (row['id'], 'Living Room Steam', 'Valve Software Steam Controller'))
+        self.assertEqual((battery['capacity'], battery['status']), (78, 'Charging'))
+        self.classify(row, wake.GENERIC)
+        self.assertEqual(wake.controller_status(host=self.host, home=self.home)['devices'], [])
+        self.assertEqual(self.records(), [])
+
+    def test_steam_receiver_alone_is_not_a_connected_controller_and_keeps_independent_wake(self):
+        receiver = self.host.usb(3, value='enabled', name='Steam Controller Wireless Receiver',
+                                 vendor='28de', product='1142')
+        interface = receiver/'1-3:1.0'
+        self.host.put(interface/'bInterfaceClass', '03')
+        self.host.link(interface/'driver', self.host.sysfs/'bus/usb/drivers/hid-steam')
+        self.host.link(self.host.sysfs/'bus/usb/devices'/interface.name, interface)
+        rows = self.rows()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['connection'], wake.RECEIVER)
+        self.assertEqual(rows[0]['name'], 'Steam Controller Wireless Receiver')
+        self.assertTrue(rows[0]['canToggle'])
+        self.assertFalse(any(row['connection'] == 'Wireless' for row in rows))
+        status = wake.controller_status(host=self.host, home=self.home)
+        self.assertEqual(status, {'devices': [], 'batteries': []})
+        self.assertEqual(self.records(), [])
+        receiver_key = rows[0]['id']
+        wake.change_usb(self.host, os.getuid(), receiver_key, 'disable')
+        self.assertEqual(wake.read_text(receiver/'power/wakeup'), 'disabled')
+        wake.change_usb(self.host, os.getuid(), receiver_key, 'enable')
+        self.assertEqual(wake.read_text(receiver/'power/wakeup'), 'enabled')
+
+    def test_steam_wireless_controller_connects_through_puck_with_battery_and_disconnect_drops_it(self):
+        receiver = self.host.usb(3, value='enabled', name='Steam Controller Wireless Receiver',
+                                 vendor='28de', product='1142')
+        self.host.put(receiver/'1-3:1.0/bInterfaceClass', '03')
+        control = self.host.input(receiver, 1, 'Wireless Steam Controller')
+        self.usb_battery(receiver, 'steam-controller-1', scope='Device', type='Battery',
+                         name='Steam Controller', model_name='Valve Steam Controller',
+                         capacity=63, status='Discharging')
+        rows = self.rows()
+        receiver_row = next(row for row in rows if row['connection'] == wake.RECEIVER)
+        controller_row = next(row for row in rows if row['connection'] == 'Wireless')
+        self.assertNotEqual(receiver_row['id'], controller_row['id'])
+        self.assertEqual(controller_row['name'], 'Wireless Steam Controller')
+        self.assertTrue(controller_row['present'])
+        self.assertFalse(controller_row['canToggle'])
+        self.assertEqual(controller_row['classification'], wake.CONTROLLER)
+        with wake.edit_wake_monitor(self.home) as state:
+            state.setdefault('aliases', {})[controller_row['id']] = 'Couch Steam'
+        status = wake.controller_status(host=self.host, home=self.home)
+        self.assertEqual(status['devices'], [{
+            'id': controller_row['id'], 'name': 'Couch Steam',
+            'originalName': 'Wireless Steam Controller', 'connection': 'Wireless',
+            'present': True, 'classification': wake.CONTROLLER,
+        }])
+        self.assertEqual(len(status['batteries']), 1)
+        battery = status['batteries'][0]
+        self.assertEqual((battery['deviceId'], battery['deviceName'], battery['originalName']),
+                         (controller_row['id'], 'Couch Steam', 'Wireless Steam Controller'))
+        self.assertEqual((battery['capacity'], battery['status']), (63, 'Discharging'))
+        self.assertEqual(battery['name'], 'Steam Controller')
+        # The receiver remains independently configurable while the controller is connected.
+        wake.change_usb(self.host, os.getuid(), receiver_row['id'], 'disable')
+        self.assertEqual(wake.read_text(receiver/'power/wakeup'), 'disabled')
+        wake.change_usb(self.host, os.getuid(), receiver_row['id'], 'enable')
+        # Turn the controller off: hid-steam removes its input and battery.
+        self.host.inputs.remove(control)
+        battery_folder = receiver/'power_supply'/'steam-controller-1'
+        for child in battery_folder.glob('*'):
+            child.unlink()
+        battery_folder.rmdir()
+        (self.power/'steam-controller-1').unlink()
+        rows = self.rows()
+        self.assertEqual([row['connection'] for row in rows if row['present']], [wake.RECEIVER])
+        disconnected = next(row for row in rows if row['connection'] == 'Wireless')
+        self.assertFalse(disconnected['present'])
+        self.assertEqual(wake.controller_status(host=self.host, home=self.home),
+                         {'devices': [], 'batteries': []})
+        self.assertEqual(self.records(), [])
+
+    def test_steam_wireless_controller_without_battery_is_honestly_unavailable(self):
+        receiver = self.host.usb(3, value='enabled', name='Steam Controller Wireless Receiver',
+                                 vendor='28de', product='1142')
+        self.host.input(receiver, 1, 'Wireless Steam Controller')
+        status = wake.controller_status(host=self.host, home=self.home)
+        self.assertEqual(len(status['devices']), 1)
+        self.assertEqual(status['devices'][0]['name'], 'Wireless Steam Controller')
+        self.assertEqual(status['devices'][0]['connection'], 'Wireless')
+        self.assertEqual(status['batteries'], [])
+        self.usb_battery(receiver, 'steam-controller-1', scope='Device', type='Battery',
+                         name='Steam Controller', status='Charging')
+        status = wake.controller_status(host=self.host, home=self.home)
+        self.assertEqual(len(status['batteries']), 1)
+        self.assertIsNone(status['batteries'][0]['capacity'])
+        self.assertEqual(status['batteries'][0]['status'], 'Charging')
+
+    def test_disconnected_bluetooth_controller_is_excluded_from_remote_status_and_batteries(self):
+        adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
+        pad = self.host.bluetooth(adapter, 1, appearance=0x03C4, allowed=True, connected=True)
+        props = self.host.objects[pad][wake.DEVICE]
+        props['Name'] = 'Xbox Wireless Controller'
+        self.bt_battery('xbox_battery', props['Address'], scope='Device', type='Battery',
+                        name='Xbox Wireless Controller', capacity=55, status='Discharging')
+        self.assertEqual(len(wake.controller_status(host=self.host, home=self.home)['devices']), 1)
+        props['Connected'] = False
+        status = wake.controller_status(host=self.host, home=self.home)
+        self.assertEqual(status, {'devices': [], 'batteries': []})
+        self.assertEqual(self.records(), [])
+
+    def test_controller_uevent_classifies_hardware_and_battery_changes(self):
+        self.assertTrue(wake.controller_uevent(b'ACTION=add\0SUBSYSTEM=input\0', (0, 1)))
+        self.assertTrue(wake.controller_uevent(b'ACTION=remove\0SUBSYSTEM=usb\0', (0, 1)))
+        self.assertFalse(wake.controller_uevent(b'ACTION=add\0SUBSYSTEM=input\0', (10, 1)))
+        self.assertTrue(wake.controller_battery_uevent(
+            b'ACTION=change\0SUBSYSTEM=power_supply\0POWER_SUPPLY_NAME=steam-controller-1\0', (0, 1)))
+        self.assertTrue(wake.controller_battery_uevent(
+            b'ACTION=add\0SUBSYSTEM=power_supply\0', (0, 1)))
+        self.assertFalse(wake.controller_battery_uevent(b'ACTION=bind\0SUBSYSTEM=power_supply\0', (0, 1)))
+        self.assertFalse(wake.controller_battery_uevent(b'ACTION=change\0SUBSYSTEM=power_supply\0', (10, 1)))
+
+    def test_steam_controller_reads_fresh_private_runtime_battery_fallback(self):
+        receiver = self.host.usb(3, value='enabled', name='Steam Controller Wireless Receiver',
+                                 vendor='28de', product='1142')
+        self.host.input(receiver, 1, 'Wireless Steam Controller')
+        hidraw = self.host.sysfs/'class'/'hidraw'/'hidraw0'/'device'
+        self.host.link(hidraw, receiver)
+        path = wake.steam_runtime_path(self.home)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({'version': 1, 'readers': {
+            '/dev/hidraw0': {'connected': True, 'capacity': 88, 'status': 'Charging', 'name': 'Steam Controller'},
+        }}), encoding='utf-8')
+        status = wake.controller_status(host=self.host, home=self.home)
+        self.assertEqual(len(status['devices']), 1)
+        self.assertEqual(len(status['batteries']), 1)
+        battery = status['batteries'][0]
+        self.assertEqual((battery['capacity'], battery['status'], battery['deviceId']),
+                         (88, 'Charging', status['devices'][0]['id']))
+        path.write_text(json.dumps({'version': 1, 'readers': {
+            '/dev/hidraw0': {'connected': False, 'capacity': 88, 'status': 'Charging'},
+        }}), encoding='utf-8')
+        status = wake.controller_status(host=self.host, home=self.home)
+        self.assertEqual(status['batteries'], [])
 
     def test_missing_root_returns_empty_list(self):
         self.assertEqual(wake.controller_batteries(self.base/'missing'), [])

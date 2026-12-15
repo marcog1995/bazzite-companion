@@ -114,6 +114,11 @@ class ConfigurationChanges:
         return sender[0] == 0 and b'SUBSYSTEM=drm' in fields and (
             b'HOTPLUG=1' in fields or b'ACTION=add' in fields or b'ACTION=remove' in fields)
 
+    @staticmethod
+    def controller_change(packet, sender):
+        return (bcm.wake_on_controller.controller_uevent(packet, sender) or
+                bcm.wake_on_controller.controller_battery_uevent(packet, sender))
+
     def monitor(self):
         inputs = [self.fd, self.stop_read]
         if self.drm_socket is not None:
@@ -130,7 +135,7 @@ class ConfigurationChanges:
                     changed = hotplug = self.drm_change(packet, sender)
                     if hotplug:
                         affected.add('hardware')
-                    elif self.local and bcm.wake_on_controller.controller_uevent(packet,sender):
+                    elif self.controller_change(packet,sender):
                         changed = True
                         affected.add('controller-hardware')
                     elif self.local and sender[0] == 0 and any(

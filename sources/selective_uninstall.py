@@ -11,14 +11,22 @@ import hashlib
 import json
 import os
 from pathlib import Path
-
-import bcm_paths
-from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, REQUIRES, SCRIPTS as SHARED_SCRIPTS
-import release_manager
 import pwd
 import shutil
 import subprocess
 import sys
+
+# Isolated Python (-I) omits the script directory from sys.path.
+try:
+    _SCRIPT_DIRECTORY = str(Path(__file__).resolve().parent)
+except (NameError, OSError, ValueError):
+    _SCRIPT_DIRECTORY = ''
+if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIRECTORY)
+
+import bcm_paths
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, REQUIRES, SCRIPTS as SHARED_SCRIPTS
+import release_manager
 import wake_on_controller
 import controller_bt_audio
 import decky_installer
@@ -295,11 +303,15 @@ def remove_locked(plan):
             owned_rules.append(path)
     if 'controllers' in plan['selected']:
         try:
-            wake_on_controller.cleanup(HOME)
+            wake_on_controller.cleanup(HOME, include_audio=False)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             raise ValueError(f'Wake-on-Controller cleanup failed. Removal stopped before deleting components: {exc}') from exc
     if plan['selected'] and set(plan['selected']).intersection({'controllers', 'bcm-remote'}):
-        controller_bt_audio.cleanup(HOME)
+        try:
+            controller_bt_audio.cleanup(HOME)
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            raise ValueError('Bluetooth controller audio cleanup failed. Removal stopped before deleting components: '
+                             + str(exc)) from exc
     if 'bcm-remote' in plan['selected']:
         import remote_access
         import remote_streaming

@@ -4,13 +4,20 @@
 No SSH, Steam, display manager, or other third-party system units are touched.
 """
 from pathlib import Path
-
-import bcm_paths
 import argparse
 import os
 import subprocess
 import sys
 
+# Isolated Python (-I) omits the script directory from sys.path.
+try:
+    _SCRIPT_DIRECTORY = str(Path(__file__).resolve().parent)
+except (NameError, OSError, ValueError):
+    _SCRIPT_DIRECTORY = ''
+if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIRECTORY)
+
+import bcm_paths
 from release_manager import KEYBOARD_UNITS
 
 USER_UNITS = (bcm_paths.STEAM_UNIT, bcm_paths.GAMEPAD_UNIT,

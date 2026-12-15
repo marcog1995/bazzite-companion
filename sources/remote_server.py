@@ -967,7 +967,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
         session = capture.session_kind()
         streaming = 'streaming' in scopes and enabled['remote-streaming']
         controller = getattr(self.server,'streaming',None)
-        return {'scopes':scopes, 'fileTransfer':files, 'components':components,'componentEnabled':enabled,
+        state = {'scopes':scopes, 'fileTransfer':files, 'components':components,'componentEnabled':enabled,
                 'gamepadReady':bool(remote_input.SCOPE in scopes and enabled['remote-input']
                                       and components.get('remote-input') and remote_input.pad_available()),
                 'remoteInputReady':bool(components.get('remote-input') and enabled['remote-input'] and remote_input.available(bcm.BIN)),
@@ -975,6 +975,11 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 'incomingCount':self.server.application.transfers.count(device) if files else 0, 'mode':access.mode(self.server.config),'session':session,
                 'streaming':streaming and capture.status(self.server.config)['available'],
                 'displayRecovery':controller.recovery_status(session) if streaming and controller else 'clear'}
+        if {'control', 'configuration'}.intersection(scopes):
+            controller_status = wake_on_controller.controller_status(home=bcm.HOME)
+            state['controllerDevices'] = controller_status['devices']
+            state['controllerBatteries'] = controller_status['batteries']
+        return state
 
     def read_route(self, route, scopes, device):
         changes = getattr(self.server, 'changes', None)
@@ -999,10 +1004,6 @@ class RemoteHandler(BaseHTTPRequestHandler):
                       **self.host_state(scopes, device),
                       'features': ['clipboard-send','clipboard-paste','clipboard-insert','display-audio','remote-input'],
                       'cursor':cursor, **sync.version_info(device)}
-            if {'control', 'configuration'}.intersection(scopes):
-                controller_status = wake_on_controller.controller_status(home=bcm.HOME)
-                result['controllerDevices'] = controller_status['devices']
-                result['controllerBatteries'] = controller_status['batteries']
             if 'control' in scopes:
                 timer = bcm.sleep_timer_status()
                 result['sleepTimer'] = timer.get('deadline') if timer.get('active') else None

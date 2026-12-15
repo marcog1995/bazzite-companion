@@ -1364,10 +1364,10 @@ def exercise(html, origin, width):
     run('window.confirm=()=>true;' + leave)
     assert run("return document.querySelector('#remoteCode').value.length") == '0'
     assert run("return document.querySelector('#remoteQr').hidden") == 'true'
-    assert run("return document.querySelector('#remoteAdvanced').open") == 'true'
+    assert run("return !document.querySelector('#remoteAdvanced').open") == 'true'
     assert run("return requests.filter(item=>item==='cancel-invite').length") == '1'
     run(open_remote)
-    assert run("return document.querySelector('#remoteAutomatic').open === true && !document.querySelector('#remoteAgreement').checked") == 'true'
+    assert run("return document.querySelector('#remoteAutomatic').open === false && !document.querySelector('#remoteAgreement').checked") == 'true'
     run("delayInvitation=true;document.querySelector('#remoteInvite').click();return true;")
     run(leave)
     wait_for(lambda: run("return requests.filter(item=>item==='cancel-invite').length") == '2')
@@ -1453,7 +1453,37 @@ def exercise(html, origin, width):
     run("await loadWakeDevices();await new Promise(resolve=>setTimeout(resolve,0));return true;")
     assert run("return !document.querySelector('[data-device-id=usb-fixture] > details.device-detail').open") == 'true'
     run("""const row=document.querySelector('[data-device-id=usb-fixture]');
-      row.querySelector('[data-device-details-toggle]').click();return true;""")
+      row.querySelector('[data-device-details-toggle]').click();
+      const technical=row.querySelector('[data-device-detail-section=technical]');
+      technical.querySelector('summary').click();
+      await new Promise(resolve=>setTimeout(resolve,0));
+      return row.querySelector('details.device-detail').open && technical.open &&
+        row.querySelector('[data-device-detail-section=audio]').open &&
+        !row.querySelector('[data-device-detail-section=adapter]').open;""")
+    assert run("return document.querySelector('[data-device-id=usb-fixture] > details.device-detail').open && document.querySelector('[data-device-id=usb-fixture] [data-device-detail-section=technical]').open") == 'true'
+    run("await loadWakeDevices();await new Promise(resolve=>setTimeout(resolve,0));return true;")
+    assert run("""const row=document.querySelector('[data-device-id=usb-fixture]');
+      return row.querySelector('details.device-detail').open &&
+        row.querySelector('[data-device-detail-section=technical]').open &&
+        row.querySelector('[data-device-detail-section=audio]').open &&
+        !row.querySelector('[data-device-detail-section=classification]').open;""") == 'true'
+    run("""const row=document.querySelector('[data-device-id=usb-fixture]');
+      row.querySelector('[data-device-details-toggle]').click();
+      row.querySelector('[data-device-detail-section=technical] summary').click();
+      row.querySelector('[data-device-detail-section=audio] summary').click();
+      await new Promise(resolve=>setTimeout(resolve,0));
+      return !row.querySelector('details.device-detail').open &&
+        !row.querySelector('[data-device-detail-section=technical]').open &&
+        !row.querySelector('[data-device-detail-section=audio]').open;""")
+    run("await loadWakeDevices();await new Promise(resolve=>setTimeout(resolve,0));return true;")
+    assert run("""const row=document.querySelector('[data-device-id=usb-fixture]');
+      return !row.querySelector('details.device-detail').open &&
+        !row.querySelector('[data-device-detail-section=technical]').open &&
+        !row.querySelector('[data-device-detail-section=audio]').open;""") == 'true'
+    run("""const row=document.querySelector('[data-device-id=usb-fixture]');
+      row.querySelector('[data-device-details-toggle]').click();
+      await new Promise(resolve=>setTimeout(resolve,0));
+      return row.querySelector('details.device-detail').open;""")
     run("""extraWakeDevices=[{id:'usb-fixture-copy',name:'Fixture wireless controller',state:'Disabled for this controller',connection:'Wireless receiver',location:'1-2.4.4',present:true,
       classification:'Controller',manualClassification:false,automaticClassification:'Controller',names:[],enabled:false,canToggle:true,canRetry:true,canClassify:true,
       audio:{supported:false,available:false,enabled:false,note:''},diagnostic:'Fixture duplicate receiver.',canTest:false,gameModeEnabled:false}];
@@ -1515,13 +1545,16 @@ def exercise(html, origin, width):
     assert run("return !document.querySelector('[data-wake-session=usb-fixture]').checked") == 'true'
     run("document.querySelector('[data-wake-test]').click();return true;")
     wait_for(lambda: 'Test ready' in run("return document.querySelector('#wakeDevices').textContent"))
-    assert run("return document.querySelector('#detectedOtherDevices').open") == 'true'
+    assert run("return !document.querySelector('#detectedOtherDevices').open") == 'true'
     assert run("return wakeRequests[3].action") == 'test'
     run("wakeTest='verified';document.querySelector('#wakeRefresh').click();return true;")
     wait_for(lambda: 'Game Mode confirmed' in run("return document.querySelector('#wakeDevices').textContent"))
     run("wakeGameModeResult='returned';document.querySelector('#wakeRefresh').click();return true;")
     wait_for(lambda: 'Returned to Desktop Mode during startup' in run("return document.querySelector('#wakeDevices').textContent"))
     run("""document.querySelector('[data-tab=controller-devices]').click();return true;""")
+    assert run("""return currentTab==='controller-devices' &&
+      !document.querySelector('#detectedOtherDevices').open &&
+      [...document.querySelectorAll('#detectedControllerRows details.device-detail')].every(item=>!item.open);""") == 'true'
     run("""
       window.prompt = () => 'Living Room DS4';
       document.querySelector('[data-device-id=bt-fixture] [data-wake-rename]').click();
@@ -1787,7 +1820,7 @@ def exercise(html, origin, width):
     run("document.querySelector('#screenAudioPanel summary').click();return true;")
     assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
     run("document.querySelector('[data-tab=overview]').click();document.querySelector('[data-tab=screens]').click();return true;")
-    assert run("return currentTab==='screens' && !document.querySelector('#screenAudioPanel').open") == 'true'
+    assert run("return currentTab==='screens' && document.querySelector('#screenAudioPanel').open") == 'true'
     run("document.querySelector('#screenAudioPanel summary').click();document.querySelector('[data-tab=overview]').click();return true;")
 
     run("""
@@ -1805,7 +1838,7 @@ def exercise(html, origin, width):
         !!card.querySelector('#selfUpdateNow') && !!card.querySelector('#chooseManagerUpdate') &&
         !!card.querySelector('#applyManagerUpdate');
       document.querySelector('[data-tab=manager-settings]').click();
-      return ok && document.querySelector('#resetPanel').open;''') == 'true'
+      return ok && !document.querySelector('#resetPanel').open;''') == 'true'
     run('''
       window.confirm=()=>true;
       const theme=document.querySelector('#managerTheme');
@@ -2150,8 +2183,28 @@ def exercise(html, origin, width):
         [...document.querySelectorAll('#sshCatalog details[data-ssh-group]')].every(group=>!group.open);""") == 'true'
     run("const group=document.querySelector('#aliasActionRows details[data-alias-group=audio]');group.querySelector('summary').click();await new Promise(resolve=>setTimeout(resolve,0));return group.open;")
     assert run("return document.querySelector('#aliasActionRows details[data-alias-group=audio]').open") == 'true'
+    run("""const group=document.querySelector('#aliasActionRows details[data-alias-group=audio]');
+      const technical=group.querySelector('details.alias-full-command');
+      technical.querySelector('summary').click();
+      await new Promise(resolve=>setTimeout(resolve,0));
+      window.__aliasDraftInput=document.querySelector('[data-alias-primary="builtin:VolumeDown"]');
+      window.__aliasDraftSaved=window.__aliasDraftInput.value;
+      window.__aliasDraftInput.value='SamePageDraft';
+      window.__aliasDraftInput.dispatchEvent(new Event('input',{bubbles:true}));
+      return group.open && technical.open;""")
+    assert run("return document.querySelector('#aliasActionRows details[data-alias-group=audio] details.alias-full-command').open && changedSections.has('aliases') && document.querySelector('[data-alias-primary=\"builtin:VolumeDown\"]').value==='SamePageDraft'") == 'true'
+    run("await loadAliases(true);pushLocalChange(['action-aliases.json']);await new Promise(resolve=>setTimeout(resolve,280));return true;")
+    assert run("""const group=document.querySelector('#aliasActionRows details[data-alias-group=audio]');
+      return group.open && group.querySelector('details.alias-full-command').open &&
+        document.querySelector('[data-alias-primary=\"builtin:VolumeDown\"]').value==='SamePageDraft' &&
+        changedSections.has('aliases');""") == 'true'
+    run("""window.__aliasDraftInput.value=window.__aliasDraftSaved;
+      window.__aliasDraftInput.dispatchEvent(new Event('input',{bubbles:true}));
+      changedSections.delete('aliases');
+      await new Promise(resolve=>setTimeout(resolve,0));
+      return true;""")
     run("await loadAliases();await new Promise(resolve=>setTimeout(resolve,0));return true;")
-    assert run("return document.querySelector('#aliasActionRows details[data-alias-group=audio]').open") == 'true'
+    assert run("return document.querySelector('#aliasActionRows details[data-alias-group=audio]').open && document.querySelector('#aliasActionRows details[data-alias-group=audio] details.alias-full-command').open") == 'true'
     run("const search=document.querySelector('#aliasSearch');search.value='Volume up';search.dispatchEvent(new Event('input'));return true;")
     assert run("""const visible=[...document.querySelectorAll('#aliasActionRows [data-alias-row]')].filter(row=>!row.hidden).map(row=>row.querySelector('[data-alias-primary]').dataset.aliasPrimary);
       return visible.join()==='builtin:VolumeUp' && document.querySelector('#aliasSearchStatus').textContent==='1 matching action';""") == 'true'
@@ -2207,6 +2260,11 @@ def exercise(html, origin, width):
     run("document.querySelector('#sshCatalog details[data-ssh-group=displays] [data-copy-ssh]').click();return true;")
     wait_for(lambda: run("return window.copiedCommand==='~/.local/share/bazzite-companion-manager/bin/display-profiles list'") == 'true')
     assert run("return !!document.querySelector('#sshPdf') && document.querySelector('#sshStatus').textContent.includes('SSH control method is installed')") == 'true'
+    run("document.querySelector('[data-tab=custom]').click();document.querySelector('[data-tab=aliases]').click();await new Promise(resolve=>setTimeout(resolve,0));return true;")
+    assert run("""const groups=[...document.querySelectorAll('#aliasActionRows details[data-alias-group]')];
+      return groups.every(group=>!group.open) &&
+        [...document.querySelectorAll('#aliasActionRows details.alias-full-command')].every(item=>!item.open) &&
+        [...document.querySelectorAll('#sshCatalog details[data-ssh-group]')].every(group=>!group.open);""") == 'true'
     run("""
       document.querySelector('[data-tab=clipboard]').click();
       fixtureModules={};fixtureControllers=false;fixtureTransfer=false;
@@ -2376,6 +2434,14 @@ def exercise(html, origin, width):
     view.set_zoom_level(1.5)
     run("await new Promise(resolve=>requestAnimationFrame(resolve));return true;")
     assert run("return document.documentElement.scrollWidth<=innerWidth+1 && document.querySelector('#bugReportDetails').getBoundingClientRect().right<=innerWidth+1") == 'true'
+    run("document.querySelector('[data-tab=manager-settings]').click();document.querySelector('[data-tab=diagnostics]').click();return true;")
+    wait_for(lambda: run("return document.querySelectorAll('#diagnosticCategories .diagnostic-category').length") == '6')
+    assert run("""const categories=[...document.querySelectorAll('#diagnosticCategories .diagnostic-category')];
+      const issueCats=categories.filter(item=>item.querySelector('.check-row[data-status=failed],.check-row[data-status=warning]'));
+      const deps=document.querySelector('[data-diagnostic-category=dependencies]');
+      return currentTab==='diagnostics' && issueCats.length>=1 && issueCats.every(item=>item.open) &&
+        deps && !deps.open && !document.querySelector('#diagnosticRawDetails').open &&
+        !document.querySelector('#bugReportDetails').open;""") == 'true'
     view.set_zoom_level(1.0)
     window.set_default_size(1180,760)
     wait_for(lambda: int(run("return innerWidth")) == 1180)

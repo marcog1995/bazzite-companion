@@ -742,12 +742,87 @@ def main():
           return card?.textContent.includes('Bedroom Controller 2') && !card.textContent.includes('Living Room Controller');""") == 'true')
         assert run("""const card=document.querySelector('#controller-battery-card');
           const rows=[...card.querySelectorAll('.controller-battery-row')];
-          const orphan=rows.find(row=>row.textContent.includes('Orphan Controller'));
           const bedroom=rows.find(row=>row.textContent.includes('Bedroom Controller 2'));
-          return rows.length===3 && bedroom.textContent.includes('40%') && bedroom.textContent.includes('Charging') &&
+          return rows.length===2 && bedroom.textContent.includes('40%') && bedroom.textContent.includes('Charging') &&
             !bedroom.textContent.includes('Low battery') && !card.textContent.includes('Living Room Controller') &&
-            orphan && orphan.classList.contains('unassociated') && orphan.textContent.includes('Unassociated reading') &&
-            orphan.textContent.includes('33%');""") == 'true'
+            !card.textContent.includes('Orphan Controller') && !card.textContent.includes('Unassociated') &&
+            rows.some(row=>row.textContent.includes('Xbox Wireless Controller') &&
+              row.textContent.includes('Battery level unavailable'));""") == 'true'
+        # Disconnected, non-controller and receiver rows never appear; names update live.
+        run("""window.publishControllers({
+            controllerDevices:[
+              {id:'wireless-receiver',name:'Steam Controller Wireless Receiver',originalName:'Steam Controller Wireless Receiver',
+               connection:'Wireless receiver',present:true,classification:'Controller'},
+              {id:'generic-pad',name:'Generic keyboard',originalName:'Generic keyboard',connection:'USB',present:true,classification:'Generic Device'},
+              {id:'bt-off',name:'Offline DualSense',originalName:'Offline DualSense',connection:'Bluetooth',present:true,connected:false,classification:'Controller'},
+              {id:'usb-d',name:'Living Room Steam',originalName:'Wireless Steam Controller',connection:'Wireless',present:true,classification:'Controller'},
+              {id:'usb-e',name:'Bedroom Steam',originalName:'Steam Controller',connection:'USB',present:true,classification:'Controller'},
+            ],
+            controllerBatteries:[
+              {name:'Steam Controller',model:'',deviceId:'wireless-receiver',deviceName:'Steam Controller Wireless Receiver',
+               originalName:'Steam Controller Wireless Receiver',capacity:90,status:'Discharging'},
+              {name:'Generic keyboard',model:'',deviceId:'generic-pad',deviceName:'Generic keyboard',
+               originalName:'Generic keyboard',capacity:65,status:'Discharging'},
+              {name:'Offline DualSense',model:'',deviceId:'bt-off',deviceName:'Offline DualSense',
+               originalName:'Offline DualSense',capacity:12,status:'Discharging'},
+              {name:'Wireless Steam Controller',model:'',deviceId:'usb-d',deviceName:'Living Room Steam',
+               originalName:'Wireless Steam Controller',capacity:74,status:'Charging'},
+              {name:'Steam Controller',model:'',deviceId:'usb-e',deviceName:'Bedroom Steam',
+               originalName:'Steam Controller',capacity:55,status:'Discharging'}]
+          });return true;""")
+        wait_for(lambda: run("""const card=document.querySelector('#controller-battery-card');
+          return card?.textContent.includes('Living Room Steam') && card.textContent.includes('Bedroom Steam') &&
+            card.textContent.includes('74%') && card.textContent.includes('Charging') &&
+            card.textContent.includes('55%') && card.textContent.includes('Discharging') &&
+            !card.textContent.includes('Steam Controller Wireless Receiver') &&
+            !card.textContent.includes('Generic keyboard') && !card.textContent.includes('Offline DualSense');""") == 'true')
+        assert run("""const card=document.querySelector('#controller-battery-card');
+          const rows=[...card.querySelectorAll('.controller-battery-row')];
+          return rows.length===2 && rows[0].dataset.batteryDevice==='usb-d' && rows[1].dataset.batteryDevice==='usb-e' &&
+            !card.textContent.includes('Unassociated');""") == 'true'
+        run("""window.publishControllers({
+            controllerDevices:[
+              {id:'usb-d',name:'Renamed Living Room Steam',originalName:'Wireless Steam Controller',connection:'Wireless',present:true,classification:'Controller'},
+            ],
+            controllerBatteries:[
+              {name:'Wireless Steam Controller',model:'',deviceId:'usb-d',deviceName:'Renamed Living Room Steam',
+               originalName:'Wireless Steam Controller',capacity:73,status:'Charging'}]
+          });return true;""")
+        wait_for(lambda: run("""const card=document.querySelector('#controller-battery-card');
+          const rows=[...card.querySelectorAll('.controller-battery-row')];
+          return rows.length===1 && rows[0].textContent.includes('Renamed Living Room Steam') &&
+            rows[0].textContent.includes('73%') && rows[0].textContent.includes('Charging') &&
+            !card.textContent.includes('Bedroom Steam');""") == 'true')
+        # Losing the controller removes the row immediately; reconnect never shows stale data.
+        run("""window.publishControllers({
+            controllerDevices:[],
+            controllerBatteries:[]
+          });return true;""")
+        wait_for(lambda: run("return !document.querySelector('#controller-battery-card')") == 'true')
+        run("""window.publishControllers({
+            controllerDevices:[
+              {id:'usb-d',name:'Renamed Living Room Steam',originalName:'Wireless Steam Controller',connection:'Wireless',present:true,classification:'Controller'}],
+            controllerBatteries:[
+              {name:'Wireless Steam Controller',model:'',deviceId:'usb-d',deviceName:'Renamed Living Room Steam',
+               originalName:'Wireless Steam Controller',capacity:72,status:'Charging'}]
+          });return true;""")
+        wait_for(lambda: run("""const card=document.querySelector('#controller-battery-card');
+          return card?.textContent.includes('Renamed Living Room Steam') && card.textContent.includes('72%');""") == 'true')
+        run("window.dispatchEvent(new Event('offline'));return true;")
+        wait_for(lambda: run("return !document.querySelector('#controller-battery-card')") == 'true')
+        run("window.dispatchEvent(new Event('online'));return true;")
+        wait_for(lambda: run("return document.querySelector('#controller-battery-card')?.textContent.includes('Renamed Living Room Steam')") == 'true')
+        run("""window.controllerFixture={
+            controllerDevices:[
+              {id:'usb-e',name:'Reconnected Bedroom Steam',originalName:'Steam Controller',connection:'USB',present:true,classification:'Controller'}],
+            controllerBatteries:[
+              {name:'Steam Controller',model:'',deviceId:'usb-e',deviceName:'Reconnected Bedroom Steam',
+               originalName:'Steam Controller',capacity:54,status:'Discharging'}]
+          };
+          window.restartRemoteFixture();return true;""")
+        wait_for(lambda: run("""const card=document.querySelector('#controller-battery-card');
+          return card?.textContent.includes('Reconnected Bedroom Steam') && card.textContent.includes('54%') &&
+            !card.textContent.includes('Renamed Living Room Steam') && !card.textContent.includes('72%');""") == 'true', seconds=8)
         page.set_default_size(390,760)
         wait_for(lambda: run('return innerWidth===390')=='true')
         assert run("""const card=document.querySelector('#controller-battery-card');

@@ -5,8 +5,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-
-import bcm_paths
 import pwd
 import re
 import shutil
@@ -15,6 +13,15 @@ import sys
 import tempfile
 import zipfile
 
+# Isolated Python (-I) omits the script directory from sys.path.
+try:
+    _SCRIPT_DIRECTORY = str(Path(__file__).resolve().parent)
+except (NameError, OSError, ValueError):
+    _SCRIPT_DIRECTORY = ''
+if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIRECTORY)
+
+import bcm_paths
 import wake_on_controller
 import controller_bt_audio
 import wake_on_lan
@@ -34,6 +41,76 @@ SYSTEM_UNITS = (
     bcm_paths.YDOTOOL_UNIT,
 )
 APP_ID = release_manager.APP_ID
+RECOVERY_MODES = ('reset', 'uninstall', 'complete')
+
+
+def recovery_path(home):
+    return home/'.local/state/bazzite-companion-manager/cleanup-recovery.json'
+
+
+def read_recovery(home):
+    path = recovery_path(home)
+    if path.is_symlink() or path.parent.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError('Unsafe cleanup recovery record.')
+    if not path.exists():
+        return None
+    if path.stat().st_mode & 0o077:
+        raise ValueError('Cleanup recovery record must be private.')
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as error:
+        raise ValueError('Invalid cleanup recovery record.') from error
+    if (not isinstance(data, dict) or data.get('mode') not in RECOVERY_MODES
+            or type(data.get('removeDependencies')) is not bool
+            or not isinstance(data.get('failed'), list)
+            or not all(isinstance(item, str) for item in data['failed'])
+            or not isinstance(data.get('retained'), list)
+            or not all(isinstance(item, str) for item in data['retained'])):
+        raise ValueError('Invalid cleanup recovery record.')
+    data['incomplete'] = True
+    return data
+
+
+def write_recovery(home, *, mode, failed, retained, remove_dependencies):
+    path = recovery_path(home)
+    if path.parent.is_symlink() or path.is_symlink():
+        raise ValueError('Unsafe cleanup recovery record.')
+    if path.is_relative_to(home) and not safe_user_parent(home, path):
+        raise ValueError('Unsafe cleanup recovery record.')
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    data = {
+        'incomplete': True,
+        'mode': mode,
+        'removeDependencies': bool(remove_dependencies),
+        'failed': [str(item).strip() for item in failed if str(item).strip()],
+        'retained': sorted(str(path) for path in retained
+                           if path.exists() or path.is_symlink()),
+    }
+    fd, temp = tempfile.mkstemp(prefix='.cleanup-recovery-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(json.dumps(data, indent=2, sort_keys=True)+'\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, path)
+    finally:
+        Path(temp).unlink(missing_ok=True)
+    return data
+
+
+def clear_recovery(home):
+    path = recovery_path(home)
+    if path.exists() or path.is_symlink():
+        if not safe_user_parent(home, path):
+            return
+        path.unlink()
+    parent = path.parent
+    try:
+        if parent.is_dir() and not parent.is_symlink() and not any(parent.iterdir()):
+            parent.rmdir()
+    except OSError:
+        pass
 
 
 def managed_bundles(home):
@@ -359,8 +436,21 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
     menu_paths = system_launchers(home) if uninstall else []
     admin_paths.extend(menu_paths)
     failed, retained = [], set()
+    clean_recovery = clear_recovery
     config = bcm_paths.config_dir(home)
     data = bcm_paths.data_dir(home)
+    keep_packages = set()
+    remove_dependencies = dependencies is not None
+
+    def record_incomplete(exit_code):
+        try:
+            write_recovery(home, mode=mode, failed=failed, retained=retained,
+                           remove_dependencies=remove_dependencies)
+        except (OSError, ValueError) as error:
+            print('WARNING: The cleanup recovery record could not be saved: '+str(error),
+                  file=sys.stderr, flush=True)
+        return exit_code
+
     def attempt(label, step):
         try:
             if step() is not False:
@@ -373,23 +463,30 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
     authorized = not admin_paths or execute('sudo','-v')
     if not authorized:
         if not uninstall:
+            failed.append('Administrator authentication failed; nothing was removed.')
             print('Administrator authentication failed; nothing was removed.',file=sys.stderr)
-            return 2
+            return record_incomplete(2)
         failed.append('Administrator authentication failed. Managed system files were kept for retry.')
-    attempt('Stop Bluetooth controller audio output',lambda:
-            controller_bt_audio.cleanup(home))
+    def cleanup_audio():
+        controller_bt_audio.cleanup(home)
+        return True
+    bt_audio_ok = attempt('Stop Bluetooth controller audio output', cleanup_audio)
+    if not bt_audio_ok:
+        retained.add(controller_bt_audio.state_file(home))
+        retained.add(wake_on_controller.wake_monitor_path(home))
     wake_ok = attempt('Restore controller wake settings',lambda:
-                      wake_on_controller.cleanup(home,continue_on_error=uninstall))
+                      wake_on_controller.cleanup(home,continue_on_error=uninstall,
+                                                 include_audio=False))
     if not wake_ok:
         retained.add(wake_on_controller.state_file(home))
         if not uninstall:
             print(failed[-1],file=sys.stderr)
-            return 1
+            return record_incomplete(1)
     if not attempt('Restore Ethernet wake settings',lambda: wake_on_lan.cleanup(home)):
         retained.add(wake_on_lan.state_file(home))
         if not uninstall:
             print(failed[-1],file=sys.stderr)
-            return 1
+            return record_incomplete(1)
     blocked_units = set()
     for unit in USER_UNITS:
         units = home/'.config/systemd/user'
@@ -410,7 +507,7 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
             retained.add(config/'hotkeys.json')
     if failed and not uninstall:
         print('Removal stopped before deleting files: '+', '.join(failed),file=sys.stderr)
-        return 1
+        return record_incomplete(1)
 
     def remove_serve():
         import remote_access
@@ -448,7 +545,7 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
         attempt('Remove Sunshine capture permissions',lambda: remote_streaming.remove_capture_permissions(home))
     if failed and not uninstall:
         print('Removal stopped before deleting files: '+', '.join(failed),file=sys.stderr)
-        return 1
+        return record_incomplete(1)
 
     if not preserve and bcm_paths.REMOTE_UNIT not in blocked_units and (config/'file-transfers').is_dir():
         import file_transfer
@@ -469,9 +566,11 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
 
     ledger_ok = True
     if dependencies is not None:
-        keep_packages = set()
         if not wake_ok:
             keep_packages.add('bluez')
+        if not bt_audio_ok:
+            keep_packages.update(host_dependencies.packages_for_dependency_ids(
+                ('pactl', 'parec', 'libopus')))
         if not serve_ok:
             keep_packages.add('tailscale')
         if blocked_units or not authorized or not streaming_ok:
@@ -488,7 +587,16 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
             attempt('Remove '+str(path.parent),path.parent.rmdir)
     if mode == 'complete' and dependencies is not None and ledger_ok and not keep_packages:
         ledger = host_dependencies.ledger_path(home)
-        if safe_user_parent(home,ledger):
+        remaining_ownership = False
+        try:
+            remaining = host_dependencies.read(home)
+            remaining_ownership = bool(remaining.get('packages')
+                                       or remaining.get('firewall')
+                                       or any(remaining.get('ssh', {}).values())
+                                       or any(remaining.get('services', {}).values()))
+        except (OSError, ValueError):
+            remaining_ownership = True
+        if safe_user_parent(home,ledger) and not remaining_ownership:
             attempt('Remove dependency records',lambda: remove_path(ledger))
             if ledger.parent.is_dir() and not any(ledger.parent.iterdir()):
                 attempt('Remove dependency state directory',ledger.parent.rmdir)
@@ -521,13 +629,23 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
         failed.extend('Manager launcher resource still present: '+str(path) for path in remaining)
         cache = release_manager.refresh_kde_menu()
         print(cache['message'],flush=True)
+    if mode == 'complete':
+        boot_marker = home/'.local/state/bazzite-companion-manager/last-boot-id'
+        if safe_user_parent(home, boot_marker) and (boot_marker.exists() or boot_marker.is_symlink()):
+            if not attempt('Remove boot verification record', boot_marker.unlink):
+                retained.add(boot_marker)
+        elif safe_user_parent(home, boot_marker):
+            state_dir = boot_marker.parent
+            if state_dir.is_dir() and not state_dir.is_symlink() and not any(state_dir.iterdir()):
+                attempt('Remove empty state directory', state_dir.rmdir)
     if failed:
-        print('INCOMPLETE: The following items need manual attention:',file=sys.stderr)
+        print('INCOMPLETE: The following items need attention in the Manager:',file=sys.stderr)
         for item in failed:print('  - '+item,file=sys.stderr)
         for path in sorted(retained):
             if path.exists() or path.is_symlink():
                 print('  Kept for retry:',path,file=sys.stderr)
-        return 1
+        return record_incomplete(1)
+    clean_recovery(home)
     if preserve:
         print('UNINSTALL COMPLETE. Saved settings, certificates, and copied custom actions are available for reinstallation.')
     elif uninstall:

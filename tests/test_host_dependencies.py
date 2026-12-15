@@ -93,7 +93,7 @@ class HostDependencyTests(unittest.TestCase):
         self.assertEqual(result['staged'],['lego'])
         self.assertTrue(result['rebootRequired'])
         self.assertEqual(dependencies.ledger_path(self.home).stat().st_mode & 0o777,0o600)
-        run.assert_called_once_with(['sudo','rpm-ostree','install','lego'])
+        run.assert_called_once_with(['sudo','rpm-ostree','install','--idempotent','lego'])
 
     def test_fresh_install_stages_missing_packages_and_records_ownership(self):
         run = Mock()
@@ -103,7 +103,7 @@ class HostDependencyTests(unittest.TestCase):
               patch.object(dependencies,'rpm_present',return_value=False)):
             result = dependencies.stage(self.home,['lego','playerctl'],run)
         self.assertEqual(dependencies.read(self.home)['packages'],['lego','playerctl'])
-        run.assert_called_once_with(['sudo','rpm-ostree','install','lego','playerctl'])
+        run.assert_called_once_with(['sudo','rpm-ostree','install','--idempotent','lego','playerctl'])
         self.assertEqual(result['pendingInstall'],[])
         self.assertTrue(result['rebootRequired'])
 
@@ -121,7 +121,7 @@ class HostDependencyTests(unittest.TestCase):
             dependencies.stage(self.home,['Sunshine','xclip'],run)
             dependencies.stage(self.home,['Sunshine'],run)
         rpm.assert_called_once()
-        run.assert_called_once_with(['sudo','rpm-ostree','install','xclip','/verified/Sunshine.rpm'])
+        run.assert_called_once_with(['sudo','rpm-ostree','install','--idempotent','xclip','/verified/Sunshine.rpm'])
         self.assertEqual(dependencies.read(self.home)['packages'],['Sunshine','xclip'])
 
     def test_complete_cleanup_followed_by_reboot_reports_missing_dependencies(self):
@@ -178,8 +178,8 @@ class HostDependencyTests(unittest.TestCase):
         rpm.assert_called_once()
         calls = [call.args[0] for call in run.call_args_list]
         self.assertIn(['sudo','rpm-ostree','override','reset','bluez'], calls)
-        self.assertIn(['sudo','rpm-ostree','install','--idempotent','playerctl'], calls)
-        self.assertIn(['sudo','rpm-ostree','install','--idempotent','/verified/Sunshine.rpm'], calls)
+        self.assertIn(['sudo','rpm-ostree','install','--idempotent','playerctl',
+                       '/verified/Sunshine.rpm'], calls)
         self.assertFalse(any('unrelated-staged-package' in ' '.join(map(str, command))
                              for command in calls))
         self.assertFalse(any('cleanup' in command or
@@ -550,3 +550,138 @@ class HostDependencyTests(unittest.TestCase):
             dependencies.remove(self.home,dependencies.plan(self.home),runner=run)
         run.assert_not_called()
         self.assertIn('tailscale',dependencies.read(self.home)['packages'])
+
+    def test_component_package_resolution_includes_optional_and_fallback_capabilities(self):
+        import remote_streaming
+        with patch.object(remote_streaming,'provider',return_value=(None,'',[])), \
+             patch.object(dependencies,'sunshine_rpm',return_value=('Sunshine-1.fc45.x86_64','sha')):
+            clipboard = dependencies.packages_for_modules(['clipboard'])
+            self.assertTrue({'xclip','wl-clipboard','ydotool','xprop'}.issubset(clipboard))
+            self.assertTrue({'xclip','wl-clipboard','playerctl'}.issubset(
+                dependencies.packages_for_modules(['clipboard','audio','displays','session',
+                                                   'steam','power','system','display-manager'])))
+            remote = dependencies.packages_for_modules(['bcm-remote','remote-streaming','remote-input'])
+            self.assertTrue({'lego','Sunshine','tailscale','ethtool','qrencode-libs',
+                             'openssl','iproute','flatpak'}.issubset(remote))
+            controllers = dependencies.packages_for_modules(['controller-runtime'])
+            self.assertTrue({'bluez','opus','pulseaudio-utils'}.issubset(controllers))
+
+    def test_fresh_install_staged_dependencies_never_report_missing(self):
+        packages = ['xclip','wl-clipboard','playerctl','lego','lego','qrencode-libs','bluez']
+        state = snapshot(booted=[], next_layers=sorted(set(packages)),
+                         next_local=['Sunshine'], staged=True)
+        probes = {name: False for name in (
+            'xclip','wl-copy','wl-paste','playerctl','lego','qrencode','bluez',
+            'pactl','openssl','ip','xprop','pgrep','systemctl','systemd-run','loginctl',
+            'sunshine','streaming-bridge')}
+        entries = dependencies.evaluate_dependencies(
+            {'clipboard':True,'audio':True,'bcm-remote':True,'remote-streaming':True,
+             'remote-input':True,'controller-input':True},
+            {'clipboard':True,'system-audio':True,'bcm-remote':True,
+             'remote-streaming':True,'remote-input':True,'controller-input':True},
+            probes=probes, deployment=state)
+        by_id = {entry['id']: entry for entry in entries}
+        for identifier in ('xclip','wl-copy','playerctl','lego','sunshine','qrencode'):
+            with self.subTest(identifier=identifier):
+                self.assertEqual(by_id[identifier]['status'],'pending-install')
+                self.assertEqual(by_id[identifier]['state'],'pending-install')
+                self.assertEqual(by_id[identifier]['stateLabel'],
+                                 'Pending installation — reboot required')
+
+    def test_batched_reconciliation_repairs_layers_and_base_removals_in_two_transactions(self):
+        run = Mock()
+        before = snapshot(
+            booted=['xclip','playerctl','lego'],
+            booted_local=['Sunshine-2026.914.233613-1.fc45.x86_64'],
+            next_layers=['unrelated-staged-package'],
+            next_local=[], next_removals=['bluez','tailscale'], staged=True)
+        after = snapshot(
+            booted=['xclip','playerctl','lego'],
+            booted_local=['Sunshine-2026.914.233613-1.fc45.x86_64'],
+            next_layers=['unrelated-staged-package','lego','playerctl','xclip','qrencode-libs'],
+            next_local=['Sunshine-2026.914.233613-1.fc45.x86_64'],
+            next_removals=[], staged=True)
+        with (patch.object(dependencies,'rpm_ostree_state',side_effect=[before,after]),
+              patch.object(dependencies,'rpm_present',
+                           side_effect=lambda name:name in ('bluez','tailscale')),
+              patch.object(dependencies,'verified_sunshine',
+                           return_value=nullcontext('/verified/Sunshine.rpm'))):
+            result = dependencies.stage(
+                self.home,['bluez','tailscale','xclip','playerctl','lego',
+                           'Sunshine','qrencode-libs'],
+                run, components=('bcm-remote',))
+        calls = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(len(calls),2)
+        self.assertIn(['sudo','rpm-ostree','install','--idempotent',
+                       'lego','playerctl','qrencode-libs','xclip','/verified/Sunshine.rpm'],calls)
+        self.assertIn(['sudo','rpm-ostree','override','reset','bluez','tailscale'],calls)
+        self.assertTrue(all('unrelated-staged-package' not in ' '.join(call) for call in calls))
+        saved = dependencies.read_reboot_state(self.home)
+        self.assertEqual(saved['components'],['bcm-remote'])
+        self.assertIn('qrencode-libs',saved['pendingInstall'])
+        self.assertFalse(any(item == 'bluez' for item in saved['pendingInstall']))
+
+    def test_remove_batches_owned_layers_and_keeps_ledger_when_uninstall_fails(self):
+        dependencies.write(self.home,{'packages':['lego','xclip','playerctl'],
+                                      'preexisting':['bluez']})
+        with (patch.object(dependencies,'requested_layers',return_value={'lego','xclip','playerctl','bluez','external'}),
+              patch.object(dependencies,'rpm_present',side_effect=lambda name:name in ('bluez','openssh-server'))):
+            shown = dependencies.plan(self.home)
+            self.assertEqual(shown['known'],['lego','playerctl','xclip'])
+            failing = Mock(side_effect=subprocess.CalledProcessError(1,'rpm-ostree'))
+            with self.assertRaises(ValueError):
+                dependencies.remove(self.home,shown,runner=failing)
+        self.assertEqual(dependencies.read(self.home)['packages'],
+                         ['lego','xclip','playerctl'])
+        run = Mock()
+        with (patch.object(dependencies,'requested_layers',return_value={'lego','xclip','playerctl','bluez','external'}),
+              patch.object(dependencies,'rpm_present',side_effect=lambda name:name in ('bluez','openssh-server'))):
+            shown = dependencies.plan(self.home)
+            dependencies.remove(self.home,shown,runner=run)
+        run.assert_called_once_with(['sudo','rpm-ostree','uninstall',
+                                     'lego','playerctl','xclip'],check=True)
+        self.assertEqual(dependencies.read(self.home)['packages'],[])
+        self.assertTrue(dependencies.live_reboot_status(
+            self.home, snapshot=snapshot(booted=['lego'], next_layers=[], next_removals=[],
+                                         staged=True))['required'])
+
+    def test_live_reboot_status_detects_pending_and_clears_obsolete_saved_state(self):
+        pending = snapshot(booted=['xclip'], next_layers=['lego'],
+                           next_removals=['bluez'], staged=True)
+        dependencies.write_reboot_state(self.home, {
+            'bootId':'old','pendingInstall':['lego'],'pendingRemoval':['bluez'],
+            'components':['bcm-remote']})
+        status = dependencies.live_reboot_status(self.home, snapshot=pending)
+        self.assertTrue(status['required'])
+        self.assertEqual(status['pendingInstall'],['lego'])
+        self.assertIn('bluez',status['pendingRemoval'])
+        self.assertFalse(status['obsoleteState'])
+        clean = snapshot(booted=['xclip','lego'], next_layers=['xclip','lego'],
+                         next_removals=[], staged=False)
+        status = dependencies.live_reboot_status(self.home, snapshot=clean)
+        self.assertFalse(status['required'])
+        self.assertTrue(status['obsoleteState'])
+
+    def test_all_seven_dependency_states_have_exact_user_visible_labels(self):
+        probes = {
+            'python3':{'available':True,'state':'installed'},
+            'bash':{'available':False,'state':'pending-install'},
+            'systemctl':{'available':False,'state':'pending-removal'},
+            'systemd-run':{'available':False,'state':'configuration-required'},
+            'loginctl':{'available':False,'state':'disabled'},
+            'sudo':{'available':False,'state':'missing'},
+            'visudo':{'available':False,'state':'failed'},
+        }
+        entries = dependencies.evaluate_dependencies(
+            {}, {}, probes=probes, deployment=snapshot(available=False))
+        labels = {entry['stateLabel'] for entry in entries
+                  if entry['id'] in probes}
+        self.assertTrue({
+            'Installed and operational',
+            'Pending installation — reboot required',
+            'Pending removal — reboot required',
+            'Configuration required',
+            'Disabled',
+            'Missing',
+            'Failed',
+        } <= labels)

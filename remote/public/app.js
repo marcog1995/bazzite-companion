@@ -366,16 +366,19 @@ function learnHost(pc, data, recoveryGeneration) {
   if (Array.isArray(data.controllerDevices)) {
     runtime.controllerDevices = data.controllerDevices
       .filter(row => row && typeof row === 'object' && typeof row.id === 'string' &&
-        typeof row.name === 'string' && row.classification === 'Controller')
+        typeof row.name === 'string' && row.classification === 'Controller' &&
+        !/receiver/i.test(typeof row.connection === 'string' ? row.connection : ''))
       .slice(0,32)
       .map(row => ({
         id:row.id,
         name:row.name,
         originalName:typeof row.originalName === 'string' ? row.originalName : row.name,
         connection:typeof row.connection === 'string' ? row.connection : '',
-        present:row.present !== false,
+        present:row.present !== false && row.connected !== false,
         classification:'Controller',
       }));
+  } else if (Array.isArray(data.scopes)) {
+    runtime.controllerDevices = [];
   }
   if (Array.isArray(data.controllerBatteries)) {
     runtime.controllerBatteries = data.controllerBatteries
@@ -391,6 +394,8 @@ function learnHost(pc, data, recoveryGeneration) {
         capacity:Number.isInteger(row.capacity) && row.capacity >= 0 && row.capacity <= 100 ? row.capacity : null,
         status:['Charging','Discharging','Full','Unknown'].includes(row.status) ? row.status : 'Unknown',
       }));
+  } else if (Array.isArray(data.scopes)) {
+    runtime.controllerBatteries = [];
   }
   if (data.sleepTimer !== undefined) {
     runtime.sleepTimer = typeof data.sleepTimer === 'number' && Number.isFinite(data.sleepTimer) ? data.sleepTimer : null;
@@ -1592,11 +1597,17 @@ async function synchronize(id, choices, expectedRevision, automatic = false) {
     runtime.syncError = true;
     if (error.status === 401) {
       runtime.connection = 'Authentication required';
+      runtime.controllerDevices = [];
+      runtime.controllerBatteries = [];
       const saved = paired.find(item => item.id === id);
       if (saved?.device === device) await updateScopes(saved,[]).catch(() => {});
     }
     else if (!connected || error instanceof TypeError || error.name === 'AbortError' ||
-        [403,426,503].includes(error.status)) runtime.connection = 'Unreachable';
+        [403,426,503].includes(error.status)) {
+      runtime.connection = 'Unreachable';
+      runtime.controllerDevices = [];
+      runtime.controllerBatteries = [];
+    }
     throw error;
   } finally {
     inFlight.delete(id);

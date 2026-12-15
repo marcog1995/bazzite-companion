@@ -8,14 +8,21 @@ import argparse
 import json
 import os
 from pathlib import Path
-
-import bcm_paths
-from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, PACKAGE_REQUIREMENTS, SCRIPTS, required_modules
 import subprocess
 import sys
 import tempfile
 import zipfile
 
+# Isolated Python (-I) omits the script directory from sys.path.
+try:
+    _SCRIPT_DIRECTORY = str(Path(__file__).resolve().parent)
+except (NameError, OSError, ValueError):
+    _SCRIPT_DIRECTORY = ''
+if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIRECTORY)
+
+import bcm_paths
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, PACKAGE_REQUIREMENTS, SCRIPTS, required_modules
 import release_manager as release
 from install_selected import component_transaction, stop_controller_audio
 
