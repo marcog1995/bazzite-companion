@@ -251,12 +251,19 @@ def component_transaction(parts, *, changes_firewall=False, extra_paths=()):
 
 def install(steps, preferred):
     import manager
+    import host_dependencies
 
     spec = importlib.util.spec_from_file_location('bcm_core_installer', manager.CORE_INSTALLER)
     core = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(core)
     expanded, _, packages = core.plan(set(steps))
     parts = set(expanded)
+    if 'bcm-remote' in parts and host_dependencies.automatic_https_configured():
+        lego_available = shutil.which('lego') is not None
+        lego_state = host_dependencies.package_deployment_state(
+            'lego', available=lego_available)
+        if lego_state in ('missing', 'pending-removal') or (lego_state is None and not lego_available):
+            packages = sorted(set(packages) | {'lego'})
     if 'controller-runtime' in parts:
         stop_controller_audio()
     # Preflight all installers before touching files or services.
@@ -270,7 +277,6 @@ def install(steps, preferred):
         if any(remote_streaming.active(unit) for unit in (remote_streaming.BRIDGE_UNIT,bcm_paths.LEGACY_STREAM_UNIT)):
             raise ValueError('Stop Remote Streaming before repairing or updating Remote.')
 
-    import host_dependencies
     with component_transaction(parts, changes_firewall=True, extra_paths=(host_dependencies.ledger_path(HOME),)) as attempted:
         run([sys.executable, manager.CORE_INSTALLER, '--components',
              ','.join(expanded), '--defer-packages'])
@@ -293,8 +299,15 @@ def install(steps, preferred):
         # Package layering is the final step. No later installer can fail
         # after rpm-ostree has staged a deployment.
         if packages:
-            host_dependencies.stage(HOME,packages,run)
-            print('System packages staged. Reboot may be required.', flush=True)
+            result = host_dependencies.stage(HOME,packages,run)
+            if result.get('pendingInstall'):
+                print('System packages are already staged for the next boot: '
+                      + ', '.join(result['pendingInstall']) + '. Reboot required.', flush=True)
+            elif result.get('rebootRequired'):
+                print('System packages staged. Reboot required to activate them and keep them in the next deployment.', flush=True)
+            if result.get('repaired'):
+                print('Restored required packages scheduled for removal: '
+                      + ', '.join(result['repaired']) + '. Reboot required.', flush=True)
 
 
 def main():

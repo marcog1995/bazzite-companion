@@ -79,10 +79,23 @@ def _lego_in_next_deployment():
         return False
 
 
+def _lego_pending_removal():
+    try:
+        import host_dependencies
+        if not host_dependencies.automatic_https_configured():
+            return False
+        return host_dependencies.package_deployment_state('lego', available=True) == 'pending-removal'
+    except (ImportError, OSError, ValueError, TypeError):
+        return False
+
+
 def status():
     executable = shutil.which('lego')
     if executable and _lego_supported(executable):
-        state, message = 'ready', 'Certificate support is ready.'
+        if _lego_pending_removal():
+            state, message = 'missing', 'Certificate support is scheduled for removal. Repair it to keep automatic renewal.'
+        else:
+            state, message = 'ready', 'Certificate support is ready.'
     elif _lego_in_next_deployment():
         state, message = 'restart', 'Restart Bazzite to activate certificate support.'
     elif executable:

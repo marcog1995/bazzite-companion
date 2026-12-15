@@ -104,6 +104,8 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .dependency-status{flex:none;font-size:.77rem;font-weight:650;color:var(--muted);text-align:right}
 .dependency-status.installed{color:var(--good)}
 .dependency-status.missing{color:var(--bad)}
+.dependency-status.pending-install,.dependency-status.pending-removal{color:var(--warn)}
+.dependency-status.optional-available{color:var(--good)}
 .dependency-panel .service-subheading{font-size:.88rem;margin:.85rem 0 .3rem;color:var(--muted)}
 .dependency-panel .service-list li{padding:5px 0;font-size:.87rem}
 .btn:disabled{cursor:default;opacity:.55}
@@ -539,26 +541,40 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 
 /* Phase 3 Manager UI/UX revision. */
 .classification-note{margin:.15rem 0 .75rem}
-.device-list{display:grid;gap:.5rem}
-.device-row{display:grid;gap:.5rem;padding:.65rem .75rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2);min-width:0}
-.device-row-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(12rem,15.5rem);gap:.65rem 1rem;align-items:start;min-width:0}
-.device-row-head{display:flex;flex-wrap:wrap;gap:.35rem .55rem;align-items:center;min-width:0}
-.device-row-head strong{overflow-wrap:anywhere}
-.device-row-meta{display:flex;flex-wrap:wrap;gap:.3rem .45rem;align-items:center;margin-top:.35rem;min-width:0}
+.device-list{display:grid;gap:.5rem;min-width:0}
+.device-row,.wake-device.device-row{display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem;padding:.65rem .75rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2);min-width:0;align-items:start}
+.device-row-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(10rem,14rem) auto;gap:.5rem .75rem;align-items:start;min-width:0}
+.device-row-info{display:grid;gap:.22rem;min-width:0}
+.device-row-head{display:flex;flex-wrap:nowrap;gap:.35rem .4rem;align-items:center;min-width:0}
+.device-row-name{display:flex;align-items:center;gap:.35rem;min-width:0;flex:1 1 auto}
+.device-row-name strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:1rem}
+.rename-icon-button{display:inline-flex;align-items:center;justify-content:center;flex:none;width:2rem;min-width:2rem;min-height:2rem;padding:0}
+.rename-icon-button svg{width:1rem;height:1rem}
+.device-row-meta{display:flex;flex-wrap:wrap;gap:.3rem .45rem;align-items:center;margin-top:.15rem;min-width:0}
 .device-row-meta .badge,.device-row-meta .chip{padding:.15rem .5rem;font-size:.76rem;white-space:normal}
-.device-identity-line{margin:.3rem 0 0;overflow-wrap:anywhere}
+.device-row-meta .badge[data-device-battery]{white-space:nowrap}
+.device-identity-line{margin:.15rem 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.device-row-controls{display:grid;gap:.35rem;min-width:0;align-content:start}
 .device-row-classify{display:grid;gap:.28rem;min-width:0;align-self:start}
 .device-row-classify select{width:100%;min-width:0}
 .device-row-classify .classification-static{display:flex;align-items:center;min-height:2.5rem;padding:.45rem .6rem;border:1px solid var(--border);border-radius:10px;background:var(--panel)}
-.device-detail{min-width:0;border:1px solid var(--border);border-radius:9px;background:var(--panel);overflow:hidden}
-.device-detail>summary{cursor:pointer;padding:.45rem .6rem;font-size:.84rem;font-weight:650;list-style:none}
-.device-detail>summary::-webkit-details-marker{display:none}
-.device-detail>summary::before{content:'▸';color:var(--accent);margin-right:.3rem}
-.device-detail[open]>summary::before{content:'▾'}
-.device-detail-body{padding:0 .7rem .7rem;display:grid;gap:.6rem;min-width:0}
-.device-detail-section{display:grid;gap:.35rem;min-width:0;padding-top:.55rem;border-top:1px solid var(--border)}
-.device-detail-section:first-child{border-top:0;padding-top:.1rem}
-.device-detail-section>h5{margin:0;font-size:.84rem;color:var(--muted);letter-spacing:.02em}
+.device-details-toggle{justify-self:end;white-space:nowrap}
+.device-detail{min-width:0;width:100%;border:1px solid var(--border);border-radius:9px;background:var(--panel);overflow:hidden}
+.device-detail>summary.device-detail-visually-hidden{display:none}
+.device-detail-body{padding:.55rem .7rem .7rem;display:grid;gap:.5rem;min-width:0}
+.device-detail-section{display:grid;gap:.35rem;min-width:0;min-width:0}
+.device-detail-section.device-audio-details{border:1px solid var(--border);border-radius:8px;background:var(--panel2);padding:.45rem .6rem}
+.device-audio-details>summary{cursor:pointer;font-size:.86rem;font-weight:700;color:var(--fg);list-style:none}
+.device-audio-details>summary::-webkit-details-marker{display:none}
+.device-audio-details>summary::before{content:'▾';color:var(--accent);margin-right:.3rem}
+.device-audio-details:not([open])>summary::before{content:'▸'}
+.device-audio-body{display:grid;gap:.4rem;padding-top:.4rem;min-width:0}
+.device-secondary-details{border-top:1px solid var(--border);padding-top:.35rem}
+.device-secondary-details>summary{cursor:pointer;font-size:.82rem;font-weight:650;color:var(--muted);list-style:none}
+.device-secondary-details>summary::-webkit-details-marker{display:none}
+.device-secondary-details>summary::before{content:'▸';color:var(--accent);margin-right:.3rem}
+.device-secondary-details[open]>summary::before{content:'▾'}
+.device-secondary-details>div{padding-top:.35rem;min-width:0}
 .device-detail-body .controls{margin:.15rem 0 0}
 .device-detail-body p{margin:0}
 .device-info-list{display:grid;grid-template-columns:minmax(0,1fr);gap:.22rem;margin:0;font-size:.84rem}
@@ -566,19 +582,21 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .device-info-list dt{color:var(--muted);font-weight:600;overflow-wrap:anywhere}
 .device-info-list dd{margin:0;overflow-wrap:anywhere}
 .wake-table{display:grid;gap:.4rem;min-width:0}
-.wake-table-head,.wake-row{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr) minmax(0,.85fr) minmax(0,1fr);gap:.55rem;align-items:start;min-width:0}
+.wake-table-head,.wake-row{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr) minmax(0,.85fr) minmax(0,1fr);gap:.5rem .55rem;align-items:start;min-width:0}
 .wake-table-head{padding:0 .55rem;color:var(--muted);font-size:.75rem;font-weight:750;letter-spacing:.05em;text-transform:uppercase}
-.wake-row{padding:.55rem .6rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2)}
-.wake-row-name{display:grid;gap:.15rem;min-width:0}
-.wake-row-name strong{overflow-wrap:anywhere}
-.wake-row-status{display:grid;gap:.2rem;justify-items:start;min-width:0}
+.wake-row{padding:.45rem .55rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2)}
+.wake-row-name{display:grid;gap:.12rem;min-width:0}
+.wake-row-name strong{overflow-wrap:anywhere;line-height:1.3}
+.wake-row-name .mini-note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wake-row-status{display:flex;flex-wrap:wrap;gap:.22rem .3rem;align-items:center;min-width:0}
+.wake-row-status .chip,.wake-row-status .badge{padding:.12rem .45rem;font-size:.75rem}
 .wake-row-toggle,.wake-row-gamemode{min-width:0}
 .wake-row-toggle label,.wake-row-gamemode label{align-items:flex-start;gap:.4rem;font-size:.86rem}
-.wake-row-details{grid-column:1/-1;min-width:0;border-top:1px solid var(--border);padding-top:.35rem}
-.wake-row-details>summary{cursor:pointer;font-size:.84rem;font-weight:650;color:var(--accent)}
-.wake-row-details-body{display:grid;gap:.38rem;padding-top:.4rem;min-width:0}
+.wake-row-details{grid-column:1/-1;min-width:0;border-top:1px solid var(--border);padding-top:.3rem}
+.wake-row-details>summary{cursor:pointer;font-size:.82rem;font-weight:650;color:var(--accent)}
+.wake-row-details-body{display:grid;gap:.32rem;padding-top:.35rem;min-width:0}
 .wake-row-details-body p{margin:0}
-.wake-row-details-body .controls{margin:0}
+.wake-row-details-body .controls{margin:0;gap:.4rem .5rem}
 .wake-tab-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:.6rem 1rem}
 .wake-global-setting{display:grid;gap:.3rem;padding:.7rem .85rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2);margin:.65rem 0}
 .wake-global-setting label{font-weight:700}
@@ -595,8 +613,9 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
   #controllerMappings{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
   .controller-reference-panel{position:sticky;top:.75rem;align-self:start;max-height:calc(100vh - 1.5rem);overflow:auto}
 }
-@container (max-width:780px){
+@container (max-width:640px){
   .device-row-main{grid-template-columns:minmax(0,1fr)}
+  .device-details-toggle{justify-self:start}
   .wake-table-head{display:none}
   .wake-row{grid-template-columns:minmax(0,1fr)}
   .alias-main{grid-template-columns:minmax(0,1fr)}
@@ -619,18 +638,22 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .custom-action-head strong{overflow-wrap:anywhere}
 .custom-action-meta{display:flex;flex-wrap:wrap;gap:.3rem .45rem;align-items:center;min-width:0}
 .custom-action-meta code{overflow-wrap:anywhere}
-.alias-row{display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem;padding:.65rem .7rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2);margin:.45rem 0;min-width:0}
+.alias-row{display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem;padding:.55rem .65rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2);margin:.4rem 0;min-width:0}
 .alias-row.has-alias{border-inline-start:4px solid var(--accent)}
-.alias-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(11rem,16rem) auto;gap:.55rem;align-items:end;min-width:0}
-.alias-identity{display:grid;gap:.2rem;min-width:0}
-.alias-identity strong{overflow-wrap:anywhere}
-.alias-copy-controls{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;min-width:0}
-.alias-command{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.35rem;align-items:flex-start;min-width:0}
-.alias-command .ssh-command{margin:0}
-.alias-full-command{min-width:0;flex:1 1 16rem}
-.alias-full-command>summary{cursor:pointer;font-size:.82rem;color:var(--muted)}
-.alias-full-command code{display:block;margin-top:.3rem}
+.alias-row.has-pending{border-color:var(--accent)}
+.alias-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(10rem,14rem) auto;gap:.5rem .65rem;align-items:center;min-width:0}
+.alias-identity{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .45rem;min-width:0}
+.alias-identity strong{overflow-wrap:anywhere;min-width:0}
+.alias-identity .mini-note{flex-basis:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+.alias-field{display:grid;gap:.2rem;min-width:0}
+.alias-field-meta{font-size:.76rem;color:var(--warn);min-width:0;overflow-wrap:anywhere}
+.alias-copy-controls{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;min-width:0;justify-content:flex-end}
+.alias-technical{min-width:0;border:0;background:transparent;padding:0}
+.alias-technical>summary{cursor:pointer;font-size:.8rem;color:var(--muted);padding:.05rem 0;width:max-content;max-width:100%}
+.alias-technical-body{display:grid;gap:.28rem;padding-top:.3rem;min-width:0}
+.alias-technical-body .ssh-command{margin:0}
 .alias-search-bar{max-width:32rem;margin:.45rem 0}
+.alias-save-bar{position:sticky;top:.35rem;z-index:2;padding:.45rem .55rem;margin:.55rem 0 .7rem;border:1px solid var(--border);border-radius:11px;background:var(--panel);box-shadow:var(--shadow)}
 .ssh-groups{display:grid;gap:.5rem}
 .ssh-groups .command-section{margin:0}
 .shortcut-list{display:grid;gap:.5rem;min-width:0}
@@ -940,13 +963,14 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </section>
 <section class="streaming-section" id="remoteStreamingServices">
  <div class="streaming-section-head"><h3>Sunshine Service Management</h3><span class="mini-note">Configuration, pairing and service checks</span></div>
- <p class="mini-note" id="remoteStreamingServiceNote">Recheck services after changing Sunshine or capture. Stopping ends active streaming and restores the display layout; saved settings are kept.</p>
+ <p class="mini-note" id="remoteStreamingServiceNote">Managed Sunshine pairing is automatic and needs no PIN screen. Sunshine service pairing is separate from pairing a phone or tablet under Paired Devices. Recheck services after changing Sunshine or capture; stopping ends active streaming and restores the display layout while keeping saved settings.</p>
+ <p class="mini-note" id="remoteStreamingServiceStatus" role="status"></p>
  <div class="grid2" id="remoteStreamingExisting">
   <label class="field">Existing Sunshine username<input id="remoteStreamingUser" maxlength="128" autocomplete="off"></label>
   <label class="field">Existing Sunshine password<input id="remoteStreamingPassword" type="password" maxlength="256" autocomplete="off"></label>
   <label class="field">Sunshine HTTP port<input id="remoteStreamingPort" type="number" min="1025" max="65534" value="47989"></label>
  </div>
- <div class="controls"><button class="btn primary" id="remoteStreamingSetup">Configure and pair</button><button class="btn" id="remoteStreamingRestart">Recheck services</button><button class="btn warning" id="remoteStreamingStop">Stop streaming services</button></div>
+ <div class="controls"><button class="btn primary" id="remoteStreamingSetup">Configure &amp; Pair Sunshine</button><button class="btn" id="remoteStreamingRestart">Recheck services</button><button class="btn warning" id="remoteStreamingStop">Stop streaming services</button></div>
 </section>
 </section>
 </div>
@@ -991,7 +1015,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  <div class="wake-tab-toolbar">
   <div>
    <div class="topline"><h3>Detected Controllers</h3><span id="detectedCount" class="chip" role="status">Checking devices…</span></div>
-   <p class="mini-note classification-note" id="detectedSummary">Devices Linux reports on this PC. Choose which detected devices are controllers. Changing a classification does not enable wake. Only devices classified as Controller appear under Wake on Controller and Controller batteries.</p>
+   <p class="mini-note classification-note" id="detectedSummary">Devices Linux reports on this PC. Choose which detected devices are controllers. Changing a classification does not enable wake. Only devices classified as Controller appear under Wake on Controller and show controller batteries.</p>
   </div>
   <button class="btn tiny" type="button" id="detectedRefresh">Refresh Devices</button>
  </div>
@@ -1003,7 +1027,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   </details>
  </div>
 </section>
-<div class="panel" id="controllerBatteryPanel" hidden><div class="topline"><h3>Controller Batteries</h3></div><div id="controllerBatteries" class="controls" role="status" aria-live="polite"></div></div>
+<div class="panel" id="controllerBatteryPanel" hidden><div class="topline"><h3>Unassociated Battery Readings</h3></div><p class="mini-note">These controller battery readings could not be reliably associated with a single detected controller. They are kept separate instead of being assigned to the wrong device.</p><div id="controllerBatteries" class="controls" role="status" aria-live="polite"></div></div>
 </div>
 <div class="tab-panel" id="controller-wake" role="tabpanel" data-section="controller-wake" aria-labelledby="tab-controller-wake">
 <section class="panel" id="controllerWake">
@@ -1163,8 +1187,8 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <p class="mini-note">Use unique names with letters and numbers. Clear a name to disable its alias.</p>
 <label class="field search-field alias-search-bar" for="aliasSearch"><span class="field-label">Search actions</span><input id="aliasSearch" type="search" placeholder="Search by action name, category or alias" autocomplete="off"></label>
 <p class="mini-note" id="aliasSearchStatus" role="status"></p>
-<div id="aliasActionRows"></div>
-<div class="controls"><button class="btn" id="aliasAddDefaults" type="button">Add suggested aliases</button><button class="btn primary" id="aliasSave" type="button">Save aliases</button><button class="btn warning" id="aliasRestoreDefaults" type="button">Restore default aliases</button></div></div>
+<div class="controls alias-save-bar" role="group" aria-label="Alias saving controls"><button class="btn" id="aliasAddDefaults" type="button">Add suggested aliases</button><button class="btn primary" id="aliasSave" type="button">Save aliases</button><button class="btn warning" id="aliasRestoreDefaults" type="button">Restore default aliases</button></div>
+<div id="aliasActionRows"></div></div>
 <div class="panel"><h3>Run actions over SSH</h3>
 <p>Connect to this PC as your desktop user from a terminal or an SSH app. Paste the copied command into the remote command field. A saved alias works by name when Bazzite Companion’s bin directory is on the remote shell’s PATH. You can also copy a full command for actions without an alias.</p>
 <p id="sshStatus" class="mini-note"></p><button class="btn" id="sshPdf" type="button">Download SSH PDF</button>
@@ -1414,6 +1438,7 @@ let screens=null,screenBaseline=null,curScreen='',detectedDisplays=[],detectedAu
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Expandable sections keep their state by stable key across navigation and refreshes.
 const detailsState=new Map();
+let aliasSearchActive=false;
 function detailsKeyFor(el){
  if(!el||el.tagName!=='DETAILS')return '';
  if(el.dataset.detailsKey)return el.dataset.detailsKey;
@@ -1433,7 +1458,10 @@ function applyDetailsState(root=document){
   el.dataset.detailsKey=key;
   if(el.dataset.detailsTracked!=='1'){
    el.dataset.detailsTracked='1';
-   el.addEventListener('toggle',()=>{detailsState.set(key,el.open);});
+   el.addEventListener('toggle',()=>{
+    if(aliasSearchActive&&key.startsWith('alias-group:'))return;
+    detailsState.set(key,el.open);
+   });
   }
   if(detailsState.has(key)){const open=detailsState.get(key);if(el.open!==open)el.open=open;}
  }
@@ -1887,21 +1915,47 @@ function updatePreferredControllerUI(s){
  }
 }
 let lastBatteries=[],lastWakePayload=null;
-function renderControllerBatteries(rows){
+function batteryStatusText(row){
+ return row&&typeof row.status==='string'&&row.status&&row.status!=='Unknown'?row.status:'';
+}
+function batteryLevelText(row){
+ return row&&Number.isInteger(row.capacity)?row.capacity+'%':'Battery level unavailable';
+}
+function isLowBattery(row){
+ return Boolean(row&&Number.isInteger(row.capacity)&&row.capacity<=15&&
+  !['Charging','Full'].includes(row.status));
+}
+function unassociatedBatteryRows(devices){
+ const list=Array.isArray(devices)?devices:[];
+ return lastBatteries.filter(row=>{
+  if(Object.prototype.hasOwnProperty.call(row,'deviceId'))return !row.deviceId;
+  const names=[row.name,row.model].filter(Boolean).map(item=>String(item).toLowerCase());
+  if(!names.length)return false;
+  return list.filter(device=>device.classification==='Controller'&&
+   deviceNamesForMatch(device).some(name=>names.includes(name))).length!==1;
+ });
+}
+function renderUnassociatedBatteries(devices){
  const panel=$('controllerBatteryPanel'),list=$('controllerBatteries');
- lastBatteries=Array.isArray(rows)?rows.filter(row=>row&&(typeof row.name==='string'||typeof row.model==='string')):[];
- if(lastWakePayload)renderDetectedDevices(lastWakePayload);
  if(!panel||!list)return;
- panel.hidden=!lastBatteries.length;
- if(!lastBatteries.length){list.replaceChildren();return;}
- list.replaceChildren(...lastBatteries.map(row=>{
+ const unassociated=unassociatedBatteryRows(devices);
+ panel.hidden=!unassociated.length;
+ if(!unassociated.length){list.replaceChildren();return;}
+ list.replaceChildren(...unassociated.map(row=>{
   const chip=document.createElement('span');
-  chip.className='chip'+(row.status==='Charging'||row.status==='Full'?' success':'');
-  const name=row.model||row.name||'Controller';
-  const level=Number.isInteger(row.capacity)?row.capacity+'%':'Level unavailable';
-  chip.textContent=name+' · '+level+(row.status&&row.status!=='Unknown'?' · '+row.status:'');
+  const low=isLowBattery(row);
+  chip.className='chip'+(row.status==='Charging'||row.status==='Full'?' success':low?' warn':'');
+  chip.dataset.unassociatedBattery='1';
+  const name=row.deviceName||row.model||row.name||'Controller';
+  const status=batteryStatusText(row);
+  chip.textContent=name+' · '+batteryLevelText(row)+(status?' · '+status:'')+(low?' · Low battery':'');
   return chip;
  }));
+}
+function renderControllerBatteries(rows){
+ lastBatteries=Array.isArray(rows)?rows.filter(row=>row&&(typeof row.name==='string'||typeof row.model==='string')):[];
+ if(lastWakePayload)renderDetectedDevices(lastWakePayload);
+ else renderUnassociatedBatteries([]);
 }
 let sleepTimer={active:false,deadline:null,minutes:null};
 function sleepTimerLabel(status){
@@ -1965,13 +2019,19 @@ function renderDashboardSummary(s){
  const summary=s.systemDependencies?.summary;
  const entries=Array.isArray(s.systemDependencies?.entries)?s.systemDependencies.entries:[];
  const missingRequired=entries.filter(entry=>entry.requirement==='required'&&entry.status==='missing');
+ const pendingRemoval=entries.filter(entry=>entry.requirement==='required'&&entry.status==='pending-removal');
+ const pendingInstall=entries.filter(entry=>entry.requirement==='required'&&entry.status==='pending-install');
+ const needsRepair=missingRequired.length||pendingRemoval.length;
  if(summary){
-  setBadge($('dashboardDependencyBadge'),missingRequired.length?'Missing required':'Required ready',missingRequired.length?'danger':'success');
+  setBadge($('dashboardDependencyBadge'),needsRepair?'Needs repair':pendingInstall.length?'Reboot required':'Required ready',needsRepair?'danger':pendingInstall.length?'warning':'success');
   $('dashboardDependencyValue').textContent=`${summary.installedRequired||0} of ${summary.required||0} required installed`;
-  const parts=[`Optional ${summary.optionalInstalled||0}/${summary.optional||0} installed`,`${summary.notNeeded||0} not needed`];
+  const parts=[`Optional ${summary.optionalAvailable??summary.optionalInstalled??0}/${summary.optional||0} available`,`${summary.notRequired??summary.notNeeded??0} not required`];
   if(missingRequired.length)parts.unshift('Missing: '+missingRequired.map(entry=>entry.name).join(', '));
+  if(pendingRemoval.length)parts.unshift('Scheduled for removal: '+pendingRemoval.map(entry=>entry.name).join(', '));
+  if(pendingInstall.length)parts.unshift('Reboot required: '+pendingInstall.map(entry=>entry.name).join(', '));
   $('dashboardDependencySummary').textContent=parts.join(' · ');
-  setBadge($('dashboardDependencyDetailsBadge'),missingRequired.length?missingRequired.length+' missing':`${summary.installed||0} installed`,missingRequired.length?'danger':'neutral');
+  const badgeText=needsRepair?`${missingRequired.length+pendingRemoval.length} need repair`:pendingInstall.length?`${pendingInstall.length} pending reboot`:`${summary.installed||0} installed`;
+  setBadge($('dashboardDependencyDetailsBadge'),badgeText,needsRepair?'danger':pendingInstall.length?'warning':'neutral');
  }else{
   setBadge($('dashboardDependencyBadge'),'Unavailable','neutral');
   $('dashboardDependencyValue').textContent='Dependency information unavailable';
@@ -2001,7 +2061,7 @@ function renderDashboardStreaming(live){
   if(recoveryPending){setBadge(badge,'Recovery needed','warning');status.textContent='Display recovery pending';meta.textContent='Open Remote to check or restore the saved display layout.';return;}
   if(bridgeActive||sunshineActive){setBadge(badge,'Active','success');status.textContent='Streaming active';meta.textContent='Sunshine and the streaming bridge are running.';return;}
   if(streaming.configured){setBadge(badge,streaming.available?'Ready':'Configured',streaming.available?'success':'primary');status.textContent=streaming.available?'Ready to stream':'Configured';meta.textContent=(streaming.managed?'Managed Sunshine':'External Sunshine')+(streaming.encoder?' · Encoder '+streamingEncoderLabel(streaming.encoder):'');return;}
-  setBadge(badge,'Needs setup','warning');status.textContent='Not configured';meta.textContent='Configure and pair Sunshine in Remote.';return;
+  setBadge(badge,'Needs setup','warning');status.textContent='Not configured';meta.textContent='Configure Sunshine in Remote.';return;
  }
  if(recoveryPending){setBadge(badge,'Recovery needed','warning');status.textContent='Display recovery pending';meta.textContent='Open Remote to check the saved display layout.';return;}
  if(bridgeActive||sunshineActive){setBadge(badge,'Active','success');status.textContent='Streaming active';meta.textContent='Streaming services are running.';return;}
@@ -2038,6 +2098,12 @@ function renderDashboardAlerts(){
  if(s&&!s.application?.installed&&!s.installed?.core&&hasComponents)add('warning','Not installed','The KDE application is not installed yet. Install it from System Management.','Install app',()=>tab('install'));
  for(const entry of entries.filter(row=>row.requirement==='required'&&row.status==='missing')){
   add('danger','Missing dependency',`${entry.name} is required${entry.detail?' — '+entry.detail:''}`,'Install & Updates',()=>tab('install'));
+ }
+ for(const entry of entries.filter(row=>row.requirement==='required'&&row.status==='pending-removal')){
+  add('danger','Scheduled for removal',`${entry.name} is available now but is scheduled for removal in the next deployment. Repair it before restarting Bazzite.`,'Install & Updates',()=>tab('install'));
+ }
+ for(const entry of entries.filter(row=>row.requirement==='required'&&row.status==='pending-install')){
+  add('warning','Reboot required',`${entry.name} is staged for the next deployment. Restart Bazzite to activate it.`,'View diagnostics',()=>tab('diagnostics'));
  }
  if(s.needsSelfUpdate)add('warning','Update available',`Installed version ${s.application?.version||s.installedCoreVersion||'older'} can be updated to ${s.version}.`,'Update Manager',()=>tab('install'));
  for(const [group,labelPrefix] of [['managed','Manager service'],['dependencies','Dependency service']]){
@@ -2147,7 +2213,11 @@ function renderServiceStatus(state,scope=''){
 
 function dependencyRow(entry){
  const statusLabel=entry.status==='installed'?'Installed':
-  entry.status==='missing'?(entry.requirement==='required'?'Missing':'Missing (optional)'):'Not needed';
+  entry.status==='optional-available'?'Optional · available':
+  entry.status==='pending-install'?'Pending install · reboot required':
+  entry.status==='pending-removal'?'Pending removal · repair required':
+  entry.status==='missing'?(entry.requirement==='required'?'Missing':'Missing (optional)'):
+  'Not required';
  const parts=[entry.note,entry.detail].filter(Boolean);
  const assoc=Array.isArray(entry.features)&&entry.features.length?'Features: '+entry.features.join(', '):'';
  const details=[parts.join(' '),assoc].filter(Boolean).join(' · ');
@@ -2163,10 +2233,15 @@ function renderDependencyInventory(report){
  const entries=Array.isArray(report?.entries)?report.entries:[];
  if(!entries.length){root.innerHTML='<p class="dim">Dependency information is unavailable.</p>';return;}
  const missingRequired=entries.filter(entry=>entry.requirement==='required'&&entry.status==='missing');
+ const pendingRemoval=entries.filter(entry=>entry.status==='pending-removal');
+ const pendingInstall=entries.filter(entry=>entry.status==='pending-install');
  const installedRequired=entries.filter(entry=>entry.requirement==='required'&&entry.status==='installed');
  const optional=entries.filter(entry=>entry.requirement!=='required');
- root.innerHTML=`<div class="dependency-summary" role="status"><span class="chip ${missingRequired.length?'bad':'ok'}">Missing required · ${missingRequired.length}</span><span class="chip">Installed required · ${installedRequired.length}</span><span class="chip">Optional · ${optional.length}</span></div>`+
+ const needsAttention=missingRequired.length+pendingRemoval.length;
+ root.innerHTML=`<div class="dependency-summary" role="status"><span class="chip ${missingRequired.length?'bad':'ok'}">Missing required · ${missingRequired.length}</span><span class="chip ${pendingRemoval.length?'bad':'ok'}">Pending removal · ${pendingRemoval.length}</span><span class="chip ${pendingInstall.length?'bad':'ok'}">Pending install · ${pendingInstall.length}</span><span class="chip">Installed required · ${installedRequired.length}</span><span class="chip">Optional · ${optional.length}</span></div>`+
   dependencyGroup('missing','Missing (required)',missingRequired,missingRequired.length>0,'All required dependencies are installed.')+
+  dependencyGroup('pending-removal','Pending removal — repair before reboot',pendingRemoval,pendingRemoval.length>0,'No dependencies are scheduled for removal.')+
+  dependencyGroup('pending-install','Pending installation — reboot required',pendingInstall,pendingInstall.length>0,'No dependencies are waiting for a reboot.')+
   dependencyGroup('installed','Installed',installedRequired,false,'No required dependencies are installed yet.')+
   dependencyGroup('optional','Optional',optional,false,'No optional dependencies are listed.');
  applyDetailsState(root);
@@ -2247,9 +2322,10 @@ function renderFeatureRows(containerId,rows,s){
   const info=s.componentState?.[key];
   const desired=Boolean(info?.installed&&(info.desired??info.enabled));
   const missing=info?.health==='missing-dependencies';
+  const pending=info?.health==='pending-reboot';
   const unavailable=desired&&!info?.enabled;
   const runtime=key==='bcm-remote'?s.interfaces?.[key]:'';
-  const state=!info?.installed?'Not installed':missing?'Needs attention':unavailable?'Unavailable':
+  const state=!info?.installed?'Not installed':missing?'Needs attention':pending?'Reboot required':unavailable?'Unavailable':
    key==='decky'?'Installed':!desired?'Disabled':runtime==='Running'?'Running':
    runtime==='Stopped'?'Enabled · stopped':'Enabled';
   const row=document.createElement('div');row.className='feature-row';
@@ -2258,6 +2334,7 @@ function renderFeatureRows(containerId,rows,s){
   status.dataset.state=missing||unavailable?'attention':info?.enabled?'enabled':'idle';
   status.textContent=pendingFeatures.has(key)?'Applying…':state;
   if(missing)status.title='Missing host tools: '+(info.missing||[]).join(', ');
+  else if(pending)status.title='Reboot required to activate: '+(info.pending||[]).join(', ');
   else if(unavailable)status.title='Enable the required feature to use this option.';
   else if(desired&&runtime&&runtime!=='Running')status.title=runtime;
   row.append(title,status);
@@ -2800,7 +2877,7 @@ function renderStreamingHardware(streaming,hardware){
   ' · AV1 '+streamingCodecLabel(codecs.av1));
  const availability=!streaming.installed?'Sunshine not detected':
   !streaming.configured?'Sunshine installed · not paired':
-  streaming.available?'Sunshine paired · available':'Sunshine paired · unavailable';
+  streaming.available?'Configured and paired · available':'Configured and paired · unavailable';
  add('Sunshine',availability+' · '+(streaming.managed?'managed profile':'external installation'));
  const hdr=hardware.hdr||{};
  $('remoteStreamingRecommended').textContent=
@@ -2882,6 +2959,15 @@ function renderStreamingEncoderTuning(streaming,hardware,settings){
   note.textContent='Showing '+streamingEncoderLabel(active)+' settings for the selected encoder.';
  }
 }
+function streamingServiceState(streaming){
+ if(!streaming)return 'unavailable';
+ const explicit=streaming.serviceState;
+ if(['unconfigured','unpaired','paired','unavailable','error'].includes(explicit))return explicit;
+ if(!streaming.installed)return 'unavailable';
+ if(streaming.paired||streaming.configured)return 'paired';
+ if(streaming.hostConfigured)return 'unpaired';
+ return 'unconfigured';
+}
 function renderRemoteStreaming(){
  const {streaming}=remoteConnection;
  if(!streaming.recoveryPending){
@@ -2895,8 +2981,17 @@ function renderRemoteStreaming(){
  const managed=Boolean(streaming.managed);
  const settings={...streamingDefaultSettings,...(streaming.settings||{})};
  const hardware=streaming.hardware||{};
+ const serviceState=remoteStreamingError?'error':streamingServiceState(streaming);
+ const setupLabels={
+  unconfigured:'Configure & Pair Sunshine',
+  unpaired:'Pair Sunshine Automatically',
+  paired:'Verify Sunshine Setup',
+  unavailable:'Sunshine Unavailable',
+  error:'Retry Sunshine Setup'
+ };
  $('remoteStreamingConfig').hidden=!streaming.installed;
- $('remoteStreamingSetup').disabled=busy||!streaming.installed;
+ $('remoteStreamingSetup').disabled=busy||!streaming.installed||serviceState==='unavailable';
+ $('remoteStreamingSetup').classList.toggle('primary',serviceState==='unconfigured'||serviceState==='unpaired'||serviceState==='error');
  $('remoteStreamingRestart').disabled=busy||!streaming.configured;
  $('remoteStreamingStop').disabled=busy||(!streaming.canStop&&!streaming.recoveryPending);
  $('remoteStreamingManagedSettings').hidden=!managed;
@@ -2905,7 +3000,8 @@ function renderRemoteStreaming(){
  $('remoteStreamingDefaults').disabled=busy||!managed;
  $('remoteStreamingEncoderHint').hidden=!streaming.encoderHint;
  $('remoteStreamingEncoderHint').textContent=streaming.encoderHint||'';
- $('remoteStreamingSetup').textContent=remoteStreamingOperation==='streaming-configure'?'Configuring…':'Configure and pair';
+ $('remoteStreamingSetup').textContent=remoteStreamingOperation==='streaming-configure'?
+  (serviceState==='paired'?'Verifying…':'Configuring…'):(setupLabels[serviceState]||'Configure & Pair Sunshine');
  const status=$('remoteStreamingStatus');
  status.classList.toggle('error',!!remoteStreamingError||streaming.recoveryPending===true);
  if(streaming.recoveryPending&&!$('operationResult').hidden&&$('operationSummary').textContent.startsWith('Display recovery')){
@@ -2925,11 +3021,32 @@ function renderRemoteStreaming(){
   remoteStreamingOperation==='streaming-settings'?'Saving Sunshine settings…':
   remoteStreamingOperation==='streaming-defaults'?'Restoring recommended Sunshine settings…':
   remoteStreamingOperation==='streaming-encoder'?'Saving video encoder…':
-  'Checking Sunshine and its pairing. Approve screen capture on this PC if prompted.';
- status.textContent=remoteStreamingError||(busy
-  ? busyText
-  : !streaming.configured?'Configure Sunshine and pair it with Remote.'
-  : 'Sunshine is paired. '+(streaming.available?next[remoteStreamingPermission()]:'Enable Remote to connect from a browser.'));
+  serviceState==='paired'?'Verifying Sunshine setup…':
+  'Configuring Sunshine and its automatic pairing. Approve screen capture on this PC if prompted.';
+ const unavailableText=streaming.serviceMessage||'Sunshine is unavailable. Install Remote Streaming or restart Bazzite after a pending package installation.';
+ const stateText={
+  unavailable:unavailableText,
+  error:streaming.serviceMessage||'Sunshine configuration failed. Review the error and retry.',
+  unconfigured:'Sunshine is not configured or paired yet. Configure & Pair Sunshine sets up the local Sunshine service and pairs it automatically—no PIN screen is needed. This is separate from pairing a phone or tablet under Paired Devices.',
+  unpaired:'Sunshine is configured but not paired yet. Pair Sunshine Automatically completes the local Sunshine service pairing without a PIN screen. This is separate from pairing a phone or tablet under Paired Devices.',
+  paired:'Configured and paired. Managed Sunshine pairing is automatic and needs no PIN screen. Sunshine service pairing is separate from pairing a phone or tablet under Paired Devices. '
+ }[serviceState]||'';
+ const permissionNext=next[remoteStreamingPermission()];
+ const detailText=serviceState==='paired'
+  ? stateText+(streaming.available?permissionNext:'Enable Remote to connect from a browser.')
+  : stateText;
+ status.textContent=remoteStreamingError||(busy?busyText:detailText);
+ const serviceStatus=$('remoteStreamingServiceStatus');
+ if(serviceStatus){
+  serviceStatus.classList.toggle('error',!!remoteStreamingError||serviceState==='error');
+  serviceStatus.textContent=remoteStreamingError||(busy?busyText:({
+   unavailable:unavailableText,
+   error:streaming.serviceMessage||'Sunshine configuration or pairing failed. Review the error and retry.',
+   unconfigured:'Not configured or paired.',
+   unpaired:'Configured but not paired yet.',
+   paired:'Configured and paired. Pairing is automatic; no PIN screen is needed.'
+  }[serviceState]||''));
+ }
  renderStreamingHardware(streaming,hardware);
  if(managed){
   renderStreamingOptions(streaming,hardware,settings,busy,managed);
@@ -3048,6 +3165,7 @@ for(const [id,operation] of [['remoteStreamingSetup','streaming-configure'],['re
  $(id).onclick=()=>run(async()=>{
   if(remoteStreamingOperation)return;
   const password=$('remoteStreamingPassword');
+  const previousState=streamingServiceState(remoteConnection.streaming||{});
   remoteStreamingOperation=operation;
   remoteStreamingError='';
   renderRemoteStreaming();
@@ -3063,7 +3181,9 @@ for(const [id,operation] of [['remoteStreamingSetup','streaming-configure'],['re
   if(!onRemotePage())return;
   renderRemoteStreaming();
   if(remoteStreamingError){notify(remoteStreamingError,true);return;}
-  notify(operation==='streaming-stop'?'Streaming services stopped.':'Sunshine pairing verified.');
+  notify(operation==='streaming-stop'?'Streaming services stopped.':
+   operation==='streaming-restart'?'Sunshine services verified.':
+   previousState==='paired'?'Sunshine setup verified.':'Sunshine configured and paired.');
   if(operation==='streaming-configure'&&remoteConnection.streaming.available&&remoteStreamingPermission()!=='ready'){
    tab('remote-paired');
    const pairing=$('remotePairDevice');
@@ -3833,34 +3953,49 @@ function captureAliasEdits(){if(!aliasRegistry)return;for(const input of documen
  if(target.startsWith('hdr:')){for(const [key,value] of Object.entries(aliasRegistry.preferences.extra))if(value===target)delete aliasRegistry.preferences.extra[key];if(name)aliasRegistry.preferences.extra[name]=target;}
  else aliasRegistry.preferences.overrides[target]=name;
 }}
+function aliasPendingMessage(saved,value){
+ const pending=value!==saved;
+ if(!pending)return '';
+ if(!saved)return 'Unsaved new alias: '+value;
+ if(!value)return 'Saved alias "'+saved+'" will be removed when saved.';
+ return 'Saved: '+saved+' · Pending edit: '+value;
+}
+function updateAliasPending(input){
+ const row=input.closest('[data-alias-row]');if(!row)return;
+ const saved=row.dataset.savedAlias||'';
+ const message=aliasPendingMessage(saved,input.value.trim());
+ row.classList.toggle('has-pending',Boolean(message));
+ const meta=row.querySelector('[data-alias-pending]');
+ if(meta){meta.hidden=!message;meta.textContent=message;}
+}
 function renderAliases(){
  const order=['audio','clipboard','displays','power','session','steam','system','custom'];
  const targets=[...aliasTargets()].sort((a,b)=>{const i=order.indexOf(a.category),j=order.indexOf(b.category);return (i<0?100:i)-(j<0?100:j)||a.label.localeCompare(b.label)});
  const prefs=aliasRegistry.preferences||{overrides:{},extra:{}};
  const groups=new Map();for(const t of targets){const group=t.category||'other';if(!groups.has(group))groups.set(group,[]);groups.get(group).push(t)}
  $('aliasActionRows').innerHTML=[...groups].map(([category,rows])=>{
-  const groupOpen=detailsState.has('alias-group:'+category)?detailsState.get('alias-group:'+category):true;
-  return `<details class="command-section" data-alias-group="${esc(category)}" data-details-key="alias-group:${esc(category)}" ${groupOpen?'open':''}><summary>${esc(category[0].toUpperCase()+category.slice(1))} <span class="mini-note" data-alias-count>(${rows.length})</span></summary><div class="command-body">${rows.map(t=>{
+  const groupOpen=detailsState.get('alias-group:'+category)===true;
+  return `<details class="command-section" data-alias-group="${esc(category)}" data-details-key="alias-group:${esc(category)}"${groupOpen?' open':''}><summary>${esc(category[0].toUpperCase()+category.slice(1))} <span class="mini-note" data-alias-count>(${rows.length})</span></summary><div class="command-body">${rows.map(t=>{
  const defaultName=t.defaultAlias||'';
  const value=t.target.startsWith('hdr:')?(Object.entries(prefs.extra).find(([n,v])=>v===t.target)?.[0]||''):(Object.prototype.hasOwnProperty.call(prefs.overrides,t.target)?prefs.overrides[t.target]:defaultName);
  const saved=t.aliases?.[0]||'';
  const command=t.command||'';
  const search=[t.label,t.category||'',t.target,value,saved,defaultName].join(' ');
+ const pending=value!==saved;
+ const pendingMessage=aliasPendingMessage(saved,value);
  const statusBadge=saved?'<span class="badge success" data-alias-state="configured">Configured</span>':'<span class="badge neutral" data-alias-state="unconfigured">Not configured</span>';
  const copyButtons=[
-  saved?`<button class="btn tiny primary" type="button" data-copy-alias="${esc(saved)}">Copy alias</button>`:'',
-  command?`<button class="btn tiny" type="button" data-copy-ssh="${esc(command)}">Copy command</button>`:''
+  saved?`<button class="btn tiny primary" type="button" data-copy-alias="${esc(saved)}">Copy Alias</button>`:'',
+  command?`<button class="btn tiny" type="button" data-copy-ssh="${esc(command)}">Copy Command</button>`:''
  ].filter(Boolean).join('');
- const commandBlock=saved?
-  `<span class="mini-note">Saved alias</span><code class="ssh-command">${esc(saved)}</code>${command?`<details class="alias-full-command" data-details-key="alias-full:${esc(t.target)}"><summary>Full command</summary><code class="ssh-command">${esc(command)}</code></details>`:''}`:
-  (command?`<code class="ssh-command">${esc(command)}</code>`:'<span class="mini-note">No registered command is available for this action.</span>');
- return `<div class="alias-row ${saved?'has-alias':''}" data-alias-row data-alias-search="${esc(search)}">
+ const technical=`<details class="alias-technical alias-full-command" data-details-key="alias-full:${esc(t.target)}"><summary>Technical details</summary><div class="alias-technical-body"><dl class="device-info-list"><div><dt>Action ID</dt><dd>${esc(t.target)}</dd></div><div><dt>Full command</dt><dd>${command?`<code class="ssh-command">${esc(command)}</code>`:'No registered command is available for this action.'}</dd></div></dl></div></details>`;
+ return `<div class="alias-row ${saved?'has-alias':''}${pending?' has-pending':''}" data-alias-row data-alias-search="${esc(search)}" data-saved-alias="${esc(saved)}">
   <div class="alias-main">
-   <div class="alias-identity"><strong>${esc(t.label)}</strong><span class="mini-note">${esc((t.category||'other')[0].toUpperCase()+(t.category||'other').slice(1))} · ${esc(t.target)}</span><span>${statusBadge}</span></div>
-   <label class="field"><span class="field-label">Alias</span><input data-alias-primary="${esc(t.target)}" aria-label="Alias for ${esc(t.label)}" placeholder="No alias" maxlength="71" value="${esc(value)}"></label>
+   <div class="alias-identity"><strong>${esc(t.label)}</strong>${statusBadge}<span class="mini-note">${esc((t.category||'other')[0].toUpperCase()+(t.category||'other').slice(1))} · ${esc(t.target)}</span></div>
+   <label class="field alias-field"><span class="field-label">Alias</span><input data-alias-primary="${esc(t.target)}" aria-label="Alias for ${esc(t.label)}" placeholder="No alias" maxlength="71" value="${esc(value)}"><span class="alias-field-meta" data-alias-pending${pendingMessage?'':' hidden'}>${esc(pendingMessage)}</span></label>
    <div class="alias-copy-controls">${copyButtons}</div>
   </div>
-  <div class="alias-command">${commandBlock}</div>
+  ${technical}
  </div>`;
  }).join('')}</div></details>`;}).join('');
  applyDetailsState($('aliasActionRows'));
@@ -3877,6 +4012,9 @@ function renderAliases(){
 }
 function filterAliasRows(){
  const query=($('aliasSearch')?.value||'').trim().toLowerCase();
+ const searching=Boolean(query);
+ const wasSearching=aliasSearchActive;
+ aliasSearchActive=searching;
  let matches=0,total=0;
  document.querySelectorAll('#aliasActionRows details[data-alias-group]').forEach(group=>{
   let visible=0;
@@ -3891,9 +4029,20 @@ function filterAliasRows(){
   group.hidden=!visible;
   const count=group.querySelector('[data-alias-count]');
   if(count)count.textContent='('+visible+')';
-  if(query&&visible)group.open=true;
-  if(!visible)group.open=false;
+  if(searching){
+   const reveal=visible>0;
+   if(group.open!==reveal)group.open=reveal;
+  }else{
+   const saved=detailsState.get('alias-group:'+group.dataset.aliasGroup)===true;
+   if(group.open!==saved)group.open=saved;
+  }
  });
+ if(wasSearching&&!searching){
+  document.querySelectorAll('#aliasActionRows details[data-alias-group]').forEach(group=>{
+   const saved=detailsState.get('alias-group:'+group.dataset.aliasGroup)===true;
+   if(group.open!==saved)group.open=saved;
+  });
+ }
  const status=$('aliasSearchStatus');
  if(status)status.textContent=query?(matches?matches+' matching '+(matches===1?'action':'actions'):'No actions match this search.'):'';
 }
@@ -3902,6 +4051,7 @@ function sshCommandHTML(command){
 }
 async function loadAliases(live=false){const result=await api('/api/aliases?commands=1');if(live&&!editorIdle('aliases')){deferredEditors.add('aliases');return;}aliasRegistry=result;renderAliases()}
 $('aliasSearch').oninput=filterAliasRows;
+document.addEventListener('input',event=>{if(event.target.matches?.('[data-alias-primary]'))updateAliasPending(event.target)});
 $('aliasRefresh').onclick=()=>run(async()=>{await loadAliases();notify('Available actions refreshed')});
 $('aliasAddDefaults').onclick=()=>run(async()=>{
  captureAliasEdits();
@@ -4070,6 +4220,10 @@ function deviceNamesForMatch(device){
 }
 function batteryForDevice(device,allDevices){
  if(device.classification!=='Controller'||!Array.isArray(lastBatteries)||!lastBatteries.length)return null;
+ const hasId=row=>Object.prototype.hasOwnProperty.call(row,'deviceId');
+ const direct=lastBatteries.filter(row=>hasId(row)&&row.deviceId===device.id);
+ if(direct.length)return direct.length===1?direct[0]:null;
+ if(lastBatteries.some(hasId))return null;
  const names=deviceNamesForMatch(device);if(!names.length)return null;
  const matches=lastBatteries.filter(battery=>{
   const batteryNames=[battery.name,battery.model].filter(Boolean).map(item=>String(item).toLowerCase());
@@ -4084,10 +4238,12 @@ function batteryForDevice(device,allDevices){
 }
 function deviceBatteryHTML(device,allDevices){
  const battery=batteryForDevice(device,allDevices);if(!battery)return '';
- const level=Number.isInteger(battery.capacity)?battery.capacity+'%':'Level unavailable';
- const status=battery.status&&battery.status!=='Unknown'?' · '+battery.status:'';
+ const level=batteryLevelText(battery);
+ const status=batteryStatusText(battery);
+ const low=isLowBattery(battery);
  const charging=battery.status==='Charging'||battery.status==='Full';
- return '<span class="badge '+(charging?'success':'neutral')+'" data-device-battery>Battery: '+esc(level+status)+'</span>';
+ const label='Battery: '+level+(status?' · '+status:'')+(low?' · Low battery':'');
+ return '<span class="badge '+(charging?'success':low?'warning':'neutral')+'" data-device-battery'+(low?' data-battery-low="1"':'')+'>'+esc(label)+'</span>';
 }
 function deviceRoleBadge(device){
  const connection=String(device.connection||'');
@@ -4139,24 +4295,18 @@ function renderDetectedDevices(payload){
    const toggle=device.classification==='Controller'&&audio.supported&&audio.available?
     '<label><input type="checkbox" role="switch" aria-label="Enable Audio Output for '+esc(device.name)+
     '" data-controller-audio="'+esc(device.id)+'"'+(audio.enabled?' checked':'')+'> Enable Audio Output</label>':'';
-   audioHTML='<section class="device-detail-section" data-device-detail-section="audio" data-device-details="audio"><h5>Audio Configuration</h5>'+
-    notes.map(note=>'<p class="mini-note">'+esc(note)+'</p>').join('')+(toggle?'<div class="controls">'+toggle+'</div>':'')+'</section>';
+   audioHTML='<details class="device-detail-section device-audio-details" data-device-detail-section="audio" data-device-details="audio" data-details-key="device-audio:'+esc(device.id)+'" open><summary>Audio Configuration</summary>'+
+    '<div class="device-audio-body">'+notes.map(note=>'<p class="mini-note">'+esc(note)+'</p>').join('')+
+    (toggle?'<div class="controls">'+toggle+'</div>':'')+'</div></details>';
   }
   const technical=infoList([
-   ['Connection',device.connection||'Unknown'],
-   ['Presence',connected?'Connected':'Disconnected'],
-   ['Device state',device.state||''],
-   ['Automatic classification',device.automaticClassification||'Controller'],
-   ['Manual classification',device.manualClassification?'Yes':'No'],
+   ['Hardware name',device.originalName||device.name],
    ['Stable device ID',device.id||''],
-   ['Location',device.location||''],
-   ['Detected name',device.originalName&&device.originalName!==device.name?device.originalName:''],
    ['USB model',Array.isArray(device.usbModel)&&device.usbModel.length?device.usbModel.join(':'):''],
    ['Detected inputs',Array.isArray(device.names)&&device.names.length?device.names.join(', '):''],
    ['Diagnostic',device.diagnostic||'']
   ]);
   const adapterRows=[
-   ['Connection',device.connection||'Unknown'],
    ['Location',device.location||'Not reported']
   ];
   if(device.hubWake)adapterRows.push(['USB hub',[device.hubWake.name,device.hubWake.location].filter(Boolean).join(' · ')]);
@@ -4173,19 +4323,25 @@ function renderDetectedDevices(payload){
   if(Array.isArray(device.usbModel)&&device.usbModel.length)identityParts.push('USB '+device.usbModel.join(':'));
   const detailKey='device:'+device.id;
   const detailOpen=detailsState.get(detailKey)===true;
+  const detailsId='device-details-'+device.id;
+  const rename=device.present!==false?'<button class="btn tiny ghost rename-icon-button" type="button" data-wake-rename="'+esc(device.id)+
+   '" data-name="'+esc(device.alias||device.name)+'" aria-label="Rename '+esc(device.name)+'" title="Rename controller"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10.5-10.5-4-4L4 16v4z"/><path d="M13.5 5.5l4 4"/></svg></button>':'';
   return '<article class="wake-device device-row" data-device-id="'+esc(device.id)+'" data-classification="'+esc(device.classification)+'">'+
-   '<div class="device-row-main"><div class="device-row-info"><div class="device-row-head"><strong>'+esc(device.name)+
-   '</strong><span class="badge '+(device.classification==='Controller'?'primary':'neutral')+'" data-device-classification>Effective: '+esc(effective)+'</span></div>'+
+   '<div class="device-row-main"><div class="device-row-info"><div class="device-row-head"><div class="device-row-name"><strong title="'+esc(device.name)+'">'+esc(device.name)+
+   '</strong>'+rename+'</div></div>'+
    '<div class="device-row-meta"><span class="chip neutral" data-device-connection>'+esc(device.connection||'Unknown')+'</span>'+
    '<span class="badge '+(connected?'success':'neutral')+'" data-device-state>'+esc(connected?'Connected':'Disconnected')+'</span>'+
+   '<span class="badge '+(device.classification==='Controller'?'primary':'neutral')+'" data-device-classification>Effective: '+esc(effective)+'</span>'+
    deviceRoleBadge(device)+deviceBatteryHTML(device,payload.devices)+'</div>'+
-   '<p class="mini-note device-identity-line">'+esc(identityParts.join(' · '))+'</p></div>'+
-   classificationControl(device)+'</div>'+
-   '<details class="device-detail" data-device-details="device" data-detail-key="'+esc(device.id)+'" data-details-key="'+esc(detailKey)+'"'+(detailOpen?' open':'')+'><summary>Device details</summary><div class="device-detail-body">'+
+   '<p class="mini-note device-identity-line" title="'+esc(identityParts.join(' · '))+'">'+esc(identityParts.join(' · '))+'</p></div>'+
+   '<div class="device-row-controls">'+classificationControl(device)+
+   '<button class="btn tiny device-details-toggle" type="button" data-device-details-toggle="'+esc(device.id)+
+   '" aria-controls="'+esc(detailsId)+'" aria-expanded="'+(detailOpen?'true':'false')+'">Device details</button></div></div>'+
+   '<details class="device-detail" id="'+esc(detailsId)+'" data-device-details="device" data-detail-key="'+esc(device.id)+'" data-details-key="'+esc(detailKey)+'"'+(detailOpen?' open':'')+'><summary class="device-detail-visually-hidden">Device details</summary><div class="device-detail-body">'+
    audioHTML+
-   '<section class="device-detail-section" data-device-detail-section="technical" data-device-details="technical"><h5>Technical Device Info</h5>'+technical+'</section>'+
-   '<section class="device-detail-section" data-device-detail-section="adapter" data-device-details="adapter"><h5>Adapter Info</h5>'+infoList(adapterRows)+'</section>'+
-   '<section class="device-detail-section" data-device-detail-section="classification" data-device-details="classification"><h5>Classification Details</h5>'+classification+'</section>'+
+   '<details class="device-detail-section device-secondary-details" data-device-detail-section="technical" data-device-details="technical" data-details-key="device-technical:'+esc(device.id)+'"><summary>Technical Device Info</summary><div>'+technical+'</div></details>'+
+   '<details class="device-detail-section device-secondary-details" data-device-detail-section="adapter" data-device-details="adapter" data-details-key="device-adapter:'+esc(device.id)+'"><summary>Adapter Info</summary><div>'+infoList(adapterRows)+'</div></details>'+
+   '<details class="device-detail-section device-secondary-details" data-device-detail-section="classification" data-device-details="classification" data-details-key="device-classification:'+esc(device.id)+'"><summary>Classification Details</summary><div>'+classification+'</div></details>'+
    '</div></details></article>';
  };
  $('detectedControllerRows').innerHTML=controllers.length?controllers.map(renderDevice).join(''):
@@ -4193,7 +4349,12 @@ function renderDetectedDevices(payload){
  $('detectedOtherRows').innerHTML=others.map(renderDevice).join('');
  $('detectedOtherDevices').hidden=!others.length;
  $('detectedOtherCount').textContent=others.length?'('+others.length+')':'';
+ renderUnassociatedBatteries(payload.devices);
  applyDetailsState($('detectedDevices'));
+ $('detectedDevices').querySelectorAll('details.device-detail').forEach(details=>{
+  const toggle=details.closest('.device-row')?.querySelector('[data-device-details-toggle]');
+  if(toggle)toggle.setAttribute('aria-expanded',details.open?'true':'false');
+ });
 }
 function renderWakeDevices(payload){
  lastWakePayload=payload;
@@ -4258,8 +4419,6 @@ function renderWakeDevices(payload){
    '"'+(device.testStatus==='pending'?' disabled':'')+'>Verify Wake</button>':'';
   const gameMode=device.classification==='Controller'&&setting?.available?'<label><input type="checkbox" role="switch" aria-label="Game Mode after wake from '+
    esc(device.name)+'" data-wake-session="'+esc(device.id)+'"'+(device.gameModeEnabled?' checked':'')+'> Game Mode</label>':'<span class="mini-note">Unavailable</span>';
-  const rename=device.present?'<button class="btn tiny" type="button" data-wake-rename="'+esc(device.id)+
-   '" data-name="'+esc(device.alias||device.name)+'">Rename</button>':'';
   const lastReconnect=device.lastReconnection?'<p class="mini-note">Last activity after resume · '+
    esc(new Date(device.lastReconnection.observed*1000).toLocaleString())+' · '+
    esc(gameModeLabel(device.lastReconnection.gameMode))+'</p>':'';
@@ -4285,7 +4444,7 @@ function renderWakeDevices(payload){
    '<details class="wake-row-details" data-options="'+esc(device.id)+'" data-details-key="wake-row:'+esc(device.id)+'"><summary>Details &amp; verification</summary><div class="wake-row-details-body">'+
    hubLabel+saved+observed+lastReconnect+test+'<p class="mini-note">'+esc(device.diagnostic)+'</p>'+
    (device.alias?'<p class="mini-note">Detected as '+esc(device.originalName)+'</p>':'')+names+
-   '<div class="controls">'+verify+rename+retry+restore+remove+'</div>'+
+   '<div class="controls">'+verify+retry+restore+remove+'</div>'+
    '</div></details></article>';
  };
  $('wakeControllerRows').innerHTML=controllers.length?controllers.map(renderDevice).join(''):
@@ -4343,6 +4502,22 @@ $('controllerDetected').onchange=event=>{
  if(!wakeClassify)return;
  run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeClassify,action:'classify',name:event.target.value}));
 };
+$('controllerDetected').onclick=event=>{
+ const toggle=event.target.closest('[data-device-details-toggle]');
+ if(toggle){
+  const details=toggle.closest('.device-row')?.querySelector('details.device-detail');
+  if(!details)return;
+  details.open=!details.open;
+  toggle.setAttribute('aria-expanded',details.open?'true':'false');
+  const key=details.dataset.detailsKey;
+  if(key)detailsState.set(key,details.open);
+  return;
+ }
+ const button=event.target.closest('[data-wake-rename]');
+ if(!button)return;
+ const label=prompt('Controller name in Bazzite Companion. Leave empty to restore the detected name.',button.dataset.name||'');
+ if(label!==null)run(()=>runWakeOperation('/api/controller/wake/device',{id:button.dataset.wakeRename,action:'rename',name:label}));
+};
 $('wakeDevices').onchange=event=>{
  const {wakeSession}=event.target.dataset;
  if(wakeSession){
@@ -4360,17 +4535,13 @@ $('wakeDevices').onchange=event=>{
  run(()=>runWakeOperation('/api/controller/wake',{id,action,confirmed:shared}));
 };
 $('wakeDevices').onclick=event=>{
- const {wakeRestore,wakeTest,wakeRename,wakeRetry,wakeRemove,wakeConfirmShared,name}=event.target.dataset;
+ const {wakeRestore,wakeTest,wakeRetry,wakeRemove,wakeConfirmShared}=event.target.dataset;
  if(wakeRetry){
   if(wakeConfirmShared&&!confirm('Enable wake on this shared USB path? Other devices on it may also be able to wake the PC.'))return;
   run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRetry,action:'retry',confirmed:Boolean(wakeConfirmShared)}));
  }
  if(wakeRemove&&confirm('Remove this device and its saved Wake on Controller settings from Bazzite Companion?')){
   run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRemove,action:'remove',confirmed:true}));
- }
- if(wakeRename){
-  const label=prompt('Controller name in Bazzite Companion. Leave empty to restore the detected name.',name);
-  if(label!==null)run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRename,action:'rename',name:label}));
  }
  if(wakeRestore)run(()=>runWakeOperation('/api/controller/wake',{id:wakeRestore,action:'restore'}));
  if(wakeTest)run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeTest,action:'test'}));
@@ -5203,6 +5374,7 @@ function diagFeature(state,feature,label,description){
  const info=state?.componentState?.[feature];
  if(info){
   if(info.health==='missing-dependencies')return {id:'feature:'+feature,label,status:'failed',detail:'Missing host tools: '+(info.missing||[]).join(', ')+'.'};
+  if(info.health==='pending-reboot')return {id:'feature:'+feature,label,status:'warning',detail:'Reboot required to activate: '+(info.pending||[]).join(', ')+'.'};
   if(!info.installed)return {id:'feature:'+feature,label,status:'unavailable',detail:'Not installed. '+description};
   const desired=Boolean(info.desired??info.enabled);
   if(!desired||info.enabled===false)return {id:'feature:'+feature,label,status:'disabled',detail:'Installed but disabled in Settings. '+description};
@@ -5222,10 +5394,18 @@ function diagDependencyItems(entries,labelCategory){
  if(!Array.isArray(entries)||!entries.length)return [{id:'dependency-inventory',label:'Dependency inventory',status:'unavailable',detail:'Dependency information is unavailable.'}];
  return entries.map(entry=>{
   let status='not-needed';
-  if(entry.status==='installed')status='passed';
+  if(entry.status==='installed'||entry.status==='optional-available')status='passed';
   else if(entry.status==='missing')status=entry.requirement==='required'?'failed':'warning';
+  else if(entry.status==='pending-removal')status=entry.requirement==='required'?'failed':'warning';
+  else if(entry.status==='pending-install')status='warning';
   const label=`${entry.name} (${entry.requirement==='required'?'required':'optional'})`;
-  const detail=[entry.status==='installed'?'Installed.':entry.status==='missing'?(entry.requirement==='required'?'Missing required dependency.':'Missing optional dependency.'):'Not needed by installed features.',entry.detail,entry.package?'Package: '+entry.package:'',entry.note].filter(Boolean).join(' · ');
+  const statusDetail=entry.status==='installed'?'Installed.':
+   entry.status==='optional-available'?'Optional dependency available.':
+   entry.status==='pending-install'?'Staged for the next deployment. Reboot required.':
+   entry.status==='pending-removal'?'Available now but scheduled for removal in the next deployment. Repair before reboot.':
+   entry.status==='missing'?(entry.requirement==='required'?'Missing required dependency.':'Missing optional dependency.'):
+   'Not required by installed features.';
+  const detail=[statusDetail,entry.detail,entry.package?'Package: '+entry.package:'',entry.note].filter(Boolean).join(' · ');
   return {id:'dependency:'+entry.id,label,status,detail};
  });
 }

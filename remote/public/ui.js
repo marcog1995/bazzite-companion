@@ -261,17 +261,100 @@ export function streamingPage(h) {
 
 function batteryRows(value) {
   return Array.isArray(value) ? value.filter(row => row && typeof row === 'object' &&
-    (typeof row.name === 'string' || typeof row.model === 'string')) : [];
+    (typeof row.name === 'string' || typeof row.model === 'string' || typeof row.deviceName === 'string')) : [];
+}
+function controllerDevices(value) {
+  return Array.isArray(value) ? value.filter(row => row && typeof row === 'object' &&
+    typeof row.id === 'string' && typeof row.name === 'string' &&
+    (row.classification === undefined || row.classification === 'Controller')).slice(0, 32) : [];
 }
 function batteryName(row) {
   return (typeof row.model === 'string' && row.model) || (typeof row.name === 'string' && row.name) || 'Controller';
 }
+function batteryCapacityText(row) {
+  return Number.isInteger(row.capacity) && row.capacity >= 0 && row.capacity <= 100 ?
+    row.capacity + '%' : 'Battery level unavailable';
+}
+function batteryStatus(row) {
+  return typeof row.status === 'string' && row.status && row.status !== 'Unknown' ? row.status : '';
+}
 function batteryLevel(row) {
-  const level = Number.isInteger(row.capacity) ? row.capacity + '%' : 'Battery level unavailable';
-  return typeof row.status === 'string' && row.status && row.status !== 'Unknown' ? level + ' · ' + row.status : level;
+  const level = batteryCapacityText(row);
+  const status = batteryStatus(row);
+  return status ? level + ' · ' + status : level;
 }
 function batteryText(row) {
   return batteryName(row) + ' · ' + batteryLevel(row);
+}
+function isLowBattery(row) {
+  return Boolean(row && Number.isInteger(row.capacity) && row.capacity >= 0 && row.capacity <= 15 &&
+    !['Charging','Full'].includes(batteryStatus(row)));
+}
+function controllerBatteryEntries(state) {
+  const devices = controllerDevices(state?.controllerDevices);
+  const batteries = batteryRows(state?.controllerBatteries);
+  const byId = new Map(devices.map(device => [device.id, device]));
+  const used = new Set();
+  const entries = [];
+  if (devices.length) {
+    for (const device of devices) {
+      if (device.present === false) continue;
+      const battery = batteries.find(row => row.deviceId === device.id) || null;
+      if (battery) used.add(battery);
+      entries.push({
+        id: device.id,
+        name: device.name || battery?.deviceName || battery?.name || device.originalName || 'Controller',
+        battery,
+        unassociated: false,
+      });
+    }
+    for (const battery of batteries) {
+      if (used.has(battery)) continue;
+      if (battery.deviceId) continue;
+      entries.push({
+        id: '',
+        name: battery.deviceName || battery.name || battery.model || 'Controller',
+        battery,
+        unassociated: true,
+      });
+    }
+  } else {
+    for (const battery of batteries) {
+      entries.push({
+        id: battery.deviceId || '',
+        name: battery.deviceName || batteryName(battery),
+        battery,
+        unassociated: false,
+      });
+    }
+  }
+  return entries;
+}
+export function controllerBatterySection(state) {
+  if (!state || state.connection !== 'Online') return null;
+  const entries = controllerBatteryEntries(state);
+  if (!entries.length) return null;
+  return node('section',{class:'card stack controller-battery-card',id:'controller-battery-card','aria-label':'Controller batteries'},
+    node('h2',{},'Controller batteries'),
+    node('div',{class:'controller-battery-list'}, entries.map(entry => {
+      const row = entry.battery;
+      const statusText = row ? batteryStatus(row) : '';
+      const low = isLowBattery(row);
+      const level = row ? batteryCapacityText(row) : 'Battery level unavailable';
+      const content = node('div',{class:'controller-battery-copy'},
+        node('strong',{class:'controller-battery-name'}, entry.name),
+        node('span',{class:'controller-battery-separator','aria-hidden':'true'},' — '),
+        node('span',{class:'controller-battery-level'}, level));
+      const badges = node('div',{class:'controller-battery-badges'},
+        entry.unassociated && status('Unassociated reading','warn'),
+        statusText && status(statusText, statusText === 'Charging' || statusText === 'Full' ? 'online' : ''),
+        low && status('Low battery','warn'));
+      return node('div',{class:'controller-battery-row'+(entry.unassociated ? ' unassociated' : ''),
+        'data-controller-battery':entry.id || 'unassociated',
+        'data-battery-device':entry.id || '',
+        'data-battery-low':low ? '1' : null},
+        content, badges);
+    })));
 }
 
 export function sleepTimerLabel(deadline, now = Date.now()) {
@@ -556,11 +639,7 @@ export function mappings(pc, state, h, kind) {
   const page = title(keyboard ? 'Keyboard shortcuts' : 'Controllers',
     'Edits are saved on this device. Sync to validate and apply them on the PC.');
   if (!keyboard && padAllowed(pc,state)) page.append(padButtons(h));
-  const batteries = !keyboard && state.connection === 'Online' ? batteryRows(state.controllerBatteries) : [];
-  const batteryCard = batteries.length ? node('section',{class:'card stack',id:'controller-battery-card','aria-label':'Controller batteries'},
-    node('h2',{},'Controller batteries'),
-    node('div',{class:'toolbar'},batteries.map(row => status(batteryText(row),
-      row.status === 'Charging' || row.status === 'Full' ? 'online' : '')))) : null;
+  const batteryCard = !keyboard ? controllerBatterySection(state) : null;
   if (!pc?.draft) return node('div', {}, page, batteryCard, card(notice('Pair a PC and complete the first sync.')));
   const config = pc.draft;
   const makeId = () => localId().replaceAll('-', '');
@@ -1585,7 +1664,15 @@ function showHostStatus(info) {
     ])) : null;
   };
   const wake = (info.controllerWake?.devices || []).filter(device => device.classification === 'Controller');
-  const batteries = batteryRows(info.controllerBatteries);
+  const hostDevices = controllerDevices(info.controllerDevices);
+  const wakeDevices = wake.filter(device => typeof device.id === 'string').map(device => ({
+    id: device.id, name: device.name, originalName: device.originalName || device.name,
+    connection: device.connection, present: device.present !== false, classification: device.classification,
+  }));
+  const batteries = controllerBatteryEntries({
+    controllerDevices: hostDevices.length ? hostDevices : wakeDevices,
+    controllerBatteries: info.controllerBatteries,
+  });
   const cert = info.httpsCertificate;
   const certRows = cert ? [
     ['Mode', cert.automatic ? 'Automatic renewal' : 'Provided certificate'],
@@ -1603,7 +1690,12 @@ function showHostStatus(info) {
       ])),
       services('managed','Bazzite Companion services'),
       services('dependencies','System services'),
-      batteries.length ? section('Controller batteries',batteries.map(item => [batteryName(item),batteryLevel(item)])) : null,
+      batteries.length ? section('Controller batteries',batteries.map(item => [
+        item.name,
+        (item.battery ? batteryLevel(item.battery) : 'Battery level unavailable') +
+          (item.unassociated ? ' · Unassociated reading' : '') +
+          (isLowBattery(item.battery) ? ' · Low battery' : ''),
+      ])) : null,
       certRows.length ? section('Local HTTPS certificate',certRows) : null,
       wake.length ? section('Wake on Controller',wake.map(item => [item.name,item.state])) : null));
   showDialog(dialog);

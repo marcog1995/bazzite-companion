@@ -89,6 +89,20 @@ p {color:var(--muted)}
 .pill::before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 .pc-summary .pill {background:#221944c0;color:#f0e9ff;white-space:nowrap}
 .pc-summary .pill.online {color:#a7f1cf}
+.controller-battery-list {display:grid;gap:8px}
+.controller-battery-row {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;
+  padding:9px 11px;border:1px solid var(--line);border-radius:11px;background:var(--subtle);min-width:0}
+.controller-battery-row.unassociated {border-style:dashed}
+.controller-battery-copy {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px;min-width:0;overflow-wrap:anywhere}
+.controller-battery-name {font-size:.94rem;min-width:0}
+.controller-battery-separator {color:var(--muted)}
+.controller-battery-level {color:var(--muted);font-size:.88rem;font-variant-numeric:tabular-nums}
+.controller-battery-badges {display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0}
+.controller-battery-badges .pill {min-height:24px;padding:2px 8px;font-size:.74rem}
+@media (max-width:480px) {
+  .controller-battery-row {align-items:flex-start}
+  .controller-battery-copy {flex-basis:100%}
+}
 
 .item {padding:13px 0;border-top:1px solid var(--line);display:grid;gap:8px}
 .item:first-of-type {border-top:0}

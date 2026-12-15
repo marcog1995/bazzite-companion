@@ -477,6 +477,11 @@ def main():
             window.fixtureCapabilities = capabilities;
             publish();
           };
+          window.controllerFixture = null;
+          window.publishControllers = data => {
+            window.controllerFixture = data;
+            publish();
+          };
           window.restartRemoteFixture = () => {
             for (const resolve of waiters) resolve(Response.json({error:'Restarting'},{status:503}));
             publish();
@@ -569,7 +574,8 @@ def main():
               }
             }
             const info = route === 'status' ? {} : {...pc.snapshot,configuration:cfg,catalog};
-            return Promise.resolve(new Response(JSON.stringify({...info,components,...window.fixtureCapabilities,
+            const controllerData = route === 'status' && window.controllerFixture ? window.controllerFixture : {};
+            return Promise.resolve(new Response(JSON.stringify({...info,...controllerData,components,...window.fixtureCapabilities,
               ...(route === 'catalog' ? catalog : {}),protocol:1,revision:rev,catalogStamp:'catalog',
               mode:'https',session:'wayland',cursor:String(cursor)})));
           };
@@ -678,6 +684,84 @@ def main():
           close.click();
           return preserved && editor.hidden && !editor.firstChild && !document.querySelector('#host-status-report');
         """) == 'true'
+        run("""
+          window.publishControllers({
+            controllerDevices:[{id:'usb-a',name:'DualSense Wireless Controller',originalName:'DualSense Wireless Controller',connection:'USB',present:true,classification:'Controller'}],
+            controllerBatteries:[{name:'DualSense Wireless Controller',model:'Sony DualSense',deviceId:'usb-a',
+              deviceName:'DualSense Wireless Controller',originalName:'DualSense Wireless Controller',capacity:85,status:'Charging'}]
+          });
+          location.hash='#controllers';return true;
+        """)
+        wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Controllers')
+        wait_for(lambda: run("""return document.querySelector('#controller-battery-card')?.textContent.includes('85%') &&
+          document.querySelector('#controller-battery-card')?.textContent.includes('Charging')""") == 'true')
+        assert run("""const card=document.querySelector('#controller-battery-card');
+          const rows=[...card.querySelectorAll('.controller-battery-row')];
+          return rows.length===1 && rows[0].dataset.batteryDevice==='usb-a' &&
+            rows[0].textContent.includes('DualSense Wireless Controller') && !rows[0].textContent.includes('Low battery') &&
+            !rows[0].textContent.includes('Unassociated') &&
+            !card.textContent.includes('Wireless receiver');""") == 'true'
+        run("""
+          window.publishControllers({
+            controllerDevices:[
+              {id:'usb-a',name:'Bedroom Controller',originalName:'DualSense Wireless Controller',connection:'USB',present:true,classification:'Controller'},
+              {id:'usb-b',name:'Living Room Controller',originalName:'DualSense Wireless Controller',connection:'USB',present:true,classification:'Controller'},
+              {id:'usb-c',name:'Xbox Wireless Controller',originalName:'Xbox Wireless Controller',connection:'Bluetooth',present:true,classification:'Controller'}],
+            controllerBatteries:[
+              {name:'DualSense Wireless Controller',model:'Sony DualSense',deviceId:'usb-a',deviceName:'Bedroom Controller',
+               originalName:'DualSense Wireless Controller',capacity:42,status:'Discharging'},
+              {name:'DualSense Wireless Controller',model:'Sony DualSense',deviceId:'usb-b',deviceName:'Living Room Controller',
+               originalName:'DualSense Wireless Controller',capacity:15,status:'Discharging'},
+              {name:'Wireless receiver',model:'',deviceId:'receiver-1',deviceName:'Wireless receiver',
+               originalName:'Wireless receiver',capacity:90,status:'Discharging'}]
+          });
+          return true;
+        """)
+        wait_for(lambda: run("""const rows=[...document.querySelectorAll('#controller-battery-card .controller-battery-row')];
+          return rows.length===3 && rows[0].textContent.includes('Bedroom Controller') && rows[1].textContent.includes('Low battery');""") == 'true')
+        assert run("""const card=document.querySelector('#controller-battery-card');
+          const rows=[...card.querySelectorAll('.controller-battery-row')];
+          return rows[0].textContent.includes('42%') && rows[0].textContent.includes('Discharging') &&
+            rows[1].textContent.includes('Living Room Controller') && rows[1].textContent.includes('15%') &&
+            rows[1].dataset.batteryLow === '1' &&
+            rows[2].textContent.includes('Xbox Wireless Controller') && rows[2].textContent.includes('Battery level unavailable') &&
+            !card.textContent.includes('Wireless receiver') && !card.textContent.includes('Unassociated');""") == 'true'
+        run("""window.publishControllers({
+            controllerDevices:[
+              {id:'usb-a',name:'Bedroom Controller 2',originalName:'DualSense Wireless Controller',connection:'USB',present:true,classification:'Controller'},
+              {id:'usb-b',name:'Living Room Controller',originalName:'DualSense Wireless Controller',connection:'USB',present:false,classification:'Controller'},
+              {id:'usb-c',name:'Xbox Wireless Controller',originalName:'Xbox Wireless Controller',connection:'Bluetooth',present:true,classification:'Controller'}],
+            controllerBatteries:[
+              {name:'DualSense Wireless Controller',model:'Sony DualSense',deviceId:'usb-a',deviceName:'Bedroom Controller 2',
+               originalName:'DualSense Wireless Controller',capacity:40,status:'Charging'},
+              {name:'DualSense Wireless Controller',model:'Sony DualSense',deviceId:'usb-b',deviceName:'Living Room Controller',
+               originalName:'DualSense Wireless Controller',capacity:15,status:'Discharging'},
+              {name:'Orphan Controller',model:'',deviceId:null,deviceName:'',originalName:'',capacity:33,status:'Discharging'}]
+          });return true;""")
+        wait_for(lambda: run("""const card=document.querySelector('#controller-battery-card');
+          return card?.textContent.includes('Bedroom Controller 2') && !card.textContent.includes('Living Room Controller');""") == 'true')
+        assert run("""const card=document.querySelector('#controller-battery-card');
+          const rows=[...card.querySelectorAll('.controller-battery-row')];
+          const orphan=rows.find(row=>row.textContent.includes('Orphan Controller'));
+          const bedroom=rows.find(row=>row.textContent.includes('Bedroom Controller 2'));
+          return rows.length===3 && bedroom.textContent.includes('40%') && bedroom.textContent.includes('Charging') &&
+            !bedroom.textContent.includes('Low battery') && !card.textContent.includes('Living Room Controller') &&
+            orphan && orphan.classList.contains('unassociated') && orphan.textContent.includes('Unassociated reading') &&
+            orphan.textContent.includes('33%');""") == 'true'
+        page.set_default_size(390,760)
+        wait_for(lambda: run('return innerWidth===390')=='true')
+        assert run("""const card=document.querySelector('#controller-battery-card');
+          return document.documentElement.scrollWidth <= innerWidth &&
+            [...card.querySelectorAll('.controller-battery-row')].every(row=>row.scrollWidth <= row.clientWidth + 1) &&
+            card.getBoundingClientRect().right <= innerWidth;""") == 'true'
+        page.set_default_size(740,360)
+        wait_for(lambda: run('return innerWidth===740 && innerHeight===360')=='true')
+        assert run("""const card=document.querySelector('#controller-battery-card');
+          return document.documentElement.scrollWidth <= innerWidth &&
+            [...card.querySelectorAll('.controller-battery-row')].every(row=>row.scrollWidth <= row.clientWidth + 1);""") == 'true'
+        page.set_default_size(390,760)
+        wait_for(lambda: run('return innerWidth===390')=='true')
+        run("window.controllerFixture=null;window.publishControllers=null;return true;")
         run("location.hash='#audio'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Actions')
         assert run("""const sections = [...document.querySelectorAll('details[data-action-category]')];

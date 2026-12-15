@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import json
+import os
 from pathlib import Path
 import platform
 import re
@@ -234,8 +235,9 @@ DEPENDENCIES = (
          required_by=('clipboard', 'remote-clipboard'), note='Copies text to the Wayland clipboard.'),
     _dep('wl-paste', 'wl-paste', package='wl-clipboard', group='clipboard', modules=('clipboard',),
          required_by=('clipboard', 'remote-clipboard'), note='Reads text from the Wayland clipboard.'),
-    _dep('xclip', 'xclip', package='xclip', group='clipboard', modules=('clipboard',),
-         required_by=('clipboard', 'remote-clipboard'), note='X11 clipboard fallback.'),
+    _dep('xclip', 'xclip', package='xclip', group='clipboard',
+         optional_by=('clipboard', 'remote-clipboard'),
+         note='Optional X11 clipboard fallback; Wayland Clipboard uses wl-copy and wl-paste.'),
     _dep('xprop', 'xprop', package='xprop', group='clipboard', modules=('clipboard', 'remote-streaming', 'steam'),
          required_by=('clipboard', 'remote-clipboard', 'remote-streaming', 'steam-controls'),
          note='Reads active windows and sets Gamescope composition for streaming.'),
@@ -360,7 +362,7 @@ STREAMING_REQUIRED_COMMANDS = tuple(
     spec['name'] for spec in DEPENDENCIES if 'streaming' in spec['checks'])
 
 
-PACKAGES = frozenset({'Sunshine','bluez','qrencode-libs','lego','tailscale'} |
+PACKAGES = frozenset({'Sunshine','bluez','qrencode-libs','lego','tailscale','xclip'} |
                      {package for group in COMMANDS.values() for package in group.values()})
 EXTERNAL_SERVICES = {'tailscaled.service':'tailscale'}
 SHARED_HOST_PACKAGES = frozenset({'bluez','NetworkManager','ydotool'})
@@ -420,6 +422,241 @@ def _feature_active(feature, installed, enabled):
     return True
 
 
+def _package_item_name(value):
+    if not isinstance(value, str):
+        return ''
+    item = value.strip()
+    if not item:
+        return ''
+    if ':' in item:
+        prefix, rest = item.split(':', 1)
+        if prefix.lower() in ('digest', 'sha256', 'sha512') or '/' in rest:
+            item = rest
+    item = item.rsplit('/', 1)[-1]
+    if item.lower().endswith('.rpm'):
+        item = item[:-4]
+    return item
+
+
+def _local_rpm_name(value):
+    item = _package_item_name(value)
+    if not item:
+        return ''
+    if '.' in item:
+        stem, _arch = item.rsplit('.', 1)
+        if '-' in stem:
+            rest, _release = stem.rsplit('-', 1)
+            if '-' in rest:
+                name, _version = rest.rsplit('-', 1)
+                if name:
+                    return name
+    return item
+
+
+def _package_names(values):
+    names = set()
+    if isinstance(values, (list, tuple, set)):
+        for value in values:
+            if isinstance(value, str):
+                name = _local_rpm_name(value)
+                if name:
+                    names.add(name)
+    return names
+
+
+def _replacement_data(values):
+    removed, present = set(), set()
+    if not isinstance(values, (list, tuple)):
+        return {'removed': removed, 'present': present}
+    for item in values:
+        if isinstance(item, str):
+            name = _local_rpm_name(item)
+            if name:
+                present.add(name)
+            continue
+        if not isinstance(item, dict):
+            continue
+        from_name = next((item[key] for key in ('from', 'replaced', 'original', 'base')
+                          if isinstance(item.get(key), str)), '')
+        to_name = next((item[key] for key in ('to', 'replacement', 'local', 'new')
+                        if isinstance(item.get(key), str)), '')
+        if from_name and to_name and _local_rpm_name(from_name) != _local_rpm_name(to_name):
+            removed.add(_local_rpm_name(from_name))
+            present.add(_local_rpm_name(to_name))
+        elif from_name or to_name:
+            name = _local_rpm_name(from_name or to_name)
+            if name:
+                present.add(name)
+        else:
+            for key in ('name', 'package'):
+                if isinstance(item.get(key), str):
+                    name = _local_rpm_name(item[key])
+                    if name:
+                        present.add(name)
+    return {'removed': removed, 'present': present}
+
+
+def _deployment_info(deployment):
+    if not isinstance(deployment, dict):
+        deployment = {}
+    requested = _package_names(deployment.get('requested-packages', []))
+    packages = _package_names(deployment.get('packages', []))
+    local = {_local_rpm_name(value) for value in deployment.get('requested-local-packages', [])
+             if isinstance(value, str)}
+    local.discard('')
+    replacements = _replacement_data(deployment.get('base-local-replacements', []))
+    requested_replacements = _replacement_data(deployment.get('requested-base-local-replacements', []))
+    replacements['removed'].update(requested_replacements['removed'])
+    replacements['present'].update(requested_replacements['present'])
+    removals = _package_names(deployment.get('requested-base-removals', []))
+    removals.update(_package_names(deployment.get('base-removals', [])))
+    return {
+        'requested': requested,
+        'packages': packages,
+        'local': local,
+        'layers': requested | packages | local,
+        'repoLayers': requested | packages,
+        'removals': removals,
+        'replacements': replacements,
+    }
+
+
+def _empty_deployment_info():
+    return {'requested': set(), 'packages': set(), 'local': set(), 'layers': set(),
+            'repoLayers': set(), 'removals': set(),
+            'replacements': {'removed': set(), 'present': set()}}
+
+
+def rpm_ostree_state():
+    """Return booted and next deployment package inventories from rpm-ostree status."""
+    try:
+        result = subprocess.run(['rpm-ostree', 'status', '--json'],
+                                capture_output=True, check=True, timeout=5)
+        data = json.loads(result.stdout)
+        deployments = data.get('deployments') if isinstance(data, dict) else None
+        if not isinstance(deployments, list) or not deployments:
+            raise ValueError('No rpm-ostree deployments')
+        booted = next((entry for entry in deployments
+                       if isinstance(entry, dict) and entry.get('booted') is True), None)
+        if booted is None:
+            raise ValueError('No booted deployment')
+        first = deployments[0] if isinstance(deployments[0], dict) else {}
+        staged = first if first.get('booted') is not True else None
+        next_deployment = staged if staged is not None else booted
+        return {
+            'available': True,
+            'staged': staged is not None,
+            'booted': _deployment_info(booted),
+            'next': _deployment_info(next_deployment),
+        }
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return {'available': False, 'staged': False,
+                'booted': _empty_deployment_info(), 'next': _empty_deployment_info()}
+
+
+def deployment_snapshot(*, cache=None):
+    if isinstance(cache, dict) and '__rpm_ostree_state__' in cache:
+        return cache['__rpm_ostree_state__']
+    state = rpm_ostree_state()
+    if isinstance(cache, dict):
+        cache['__rpm_ostree_state__'] = state
+    return state
+
+
+def _deployment_presence(package, snapshot, available):
+    booted, following = snapshot['booted'], snapshot['next']
+    in_booted_layers = package in booted['layers']
+    in_next_layers = package in following['layers']
+    next_replacement_present = package in following['replacements']['present']
+    next_removed = package in following['removals'] or package in following['replacements']['removed']
+    next_staged = in_next_layers or next_replacement_present
+    if next_staged:
+        next_present = True
+    elif next_removed:
+        next_present = False
+    elif in_booted_layers and not in_next_layers:
+        next_present = False
+    else:
+        next_present = bool(available)
+    if available:
+        return 'installed' if next_present else 'pending-removal'
+    staged_new = next_staged and not in_booted_layers and package not in booted['replacements']['present']
+    return 'pending-install' if staged_new else 'missing'
+
+
+def package_deployment_state(package, *, available=None, snapshot=None):
+    """Classify one package against the booted and next deployments."""
+    if not package:
+        return None
+    snapshot = snapshot if snapshot is not None else deployment_snapshot()
+    if not snapshot.get('available'):
+        return None
+    if available is None:
+        try:
+            installed_now = rpm_present(package)
+        except (OSError, ValueError):
+            installed_now = None
+        if installed_now is None:
+            booted = snapshot['booted']
+            available = (package in booted['layers'] or package in booted['replacements']['present']
+                         or (package not in booted['removals']
+                             and package not in booted['replacements']['removed']))
+        else:
+            available = bool(installed_now)
+    return _deployment_presence(package, snapshot, bool(available))
+
+
+def package_repair_action(package, snapshot=None):
+    """Choose a safe rpm-ostree action for a missing or pending-removal package."""
+    snapshot = snapshot if snapshot is not None else deployment_snapshot()
+    if not snapshot.get('available'):
+        return None
+    booted, following = snapshot['booted'], snapshot['next']
+    if package in booted['local'] or package in following['local']:
+        return 'local'
+    if (package in following['removals']
+            or package in following['replacements']['removed']):
+        return 'override-reset'
+    return 'install'
+
+
+def package_states(packages, *, available=None, snapshot=None):
+    """Return package deployment states for a collection of package names."""
+    snapshot = snapshot if snapshot is not None else deployment_snapshot()
+    available = available or {}
+    return {package: package_deployment_state(
+        package, available=available.get(package) if isinstance(available, dict) else None,
+        snapshot=snapshot) for package in packages}
+
+
+def wayland_clipboard_ready(*, probes=None, cache=None):
+    for identifier in ('wl-copy', 'wl-paste'):
+        spec = next((item for item in DEPENDENCIES if item['id'] == identifier), None)
+        if spec is None or not _run_probe(spec, probes, cache)[0]:
+            return False
+    return True
+
+
+def xclip_required(*, probes=None, cache=None):
+    if not wayland_clipboard_ready(probes=probes, cache=cache):
+        return True
+    return os.environ.get('XDG_SESSION_TYPE', '').lower() == 'x11'
+
+
+def automatic_https_configured():
+    """True when a saved Local HTTPS connection relies on automatic ACME renewal."""
+    try:
+        import remote_access
+        config = remote_access.connection('https')
+    except (ImportError, OSError, ValueError, TypeError):
+        return False
+    return bool(isinstance(config, dict) and config.get('acmeProvider'))
+
+
+def lego_required():
+    return automatic_https_configured()
+
+
 def _run_probe(spec, probes, cache):
     key = spec['id']
     if cache is not None and key in cache:
@@ -468,7 +705,8 @@ def _associated_components(spec, features):
     return sorted(components)
 
 
-def evaluate_dependencies(installed=None, enabled=None, *, probes=None, cache=None):
+def evaluate_dependencies(installed=None, enabled=None, *, probes=None, cache=None,
+                          deployment=None):
     """Classify host dependencies for installed and enabled features.
 
     ``installed`` maps component/module identifiers to booleans or is an
@@ -476,36 +714,75 @@ def evaluate_dependencies(installed=None, enabled=None, *, probes=None, cache=No
     booleans or to component-health mappings containing ``enabled`` and
     ``installed``. Only dependencies required by installed and enabled
     features can become missing requirements; disabled or absent features
-    leave their dependencies optional or not needed.
+    leave their dependencies optional or not required. Package-backed
+    dependencies are also compared across the booted and next rpm-ostree
+    deployments so pending installations and pending removals are distinct.
     """
     installed_map = _normalize_installed(installed)
     enabled_map = enabled if isinstance(enabled, dict) else {}
     feature_cache = {}
+    snapshot = (deployment if deployment is not None
+                else deployment_snapshot(cache=cache))
 
     def active(feature):
         if feature not in feature_cache:
             feature_cache[feature] = _feature_active(feature, installed_map, enabled_map)
         return feature_cache[feature]
 
+    def probe_identifier(identifier):
+        spec = next((item for item in DEPENDENCIES if item['id'] == identifier), None)
+        if spec is None:
+            return False, ''
+        return _run_probe(spec, probes, cache)
+
     entries = []
     for spec in DEPENDENCIES:
         required_active = spec['always_required'] or any(active(item) for item in spec['required_by'])
         optional_active = any(active(item) for item in spec['optional_by'])
         available, detail = _run_probe(spec, probes, cache)
+        if spec['id'] == 'xclip':
+            clipboard_active = any(active(item) for item in ('clipboard', 'remote-clipboard'))
+            optional_active = clipboard_active
+            required_active = clipboard_active and xclip_required(probes=probes, cache=cache)
+        if spec['id'] == 'lego' and lego_required():
+            required_active = True
         requirement = 'required' if required_active else 'optional'
         dependency_active = required_active or optional_active
-        if available:
-            status = 'installed'
-        elif dependency_active:
-            status = 'missing'
+        deployment_status = None
+        package = spec['package']
+        alternative_available = (
+            spec['id'] == 'sunshine' and isinstance(detail, str)
+            and (detail.startswith('Managed Sunshine AppImage') or detail.startswith('Flatpak Sunshine')))
+        if (package and spec['kind'] not in ('device', 'directory', 'alternative')
+                and snapshot.get('available') and not alternative_available):
+            deployment_status = package_deployment_state(
+                package, available=available, snapshot=snapshot)
+        if required_active:
+            if deployment_status == 'pending-install' and not available:
+                status = 'pending-install'
+            elif deployment_status == 'pending-removal' and available:
+                status = 'pending-removal'
+            elif available:
+                status = 'installed'
+            else:
+                status = 'missing'
+        elif optional_active:
+            if deployment_status == 'pending-install' and not available:
+                status = 'pending-install'
+            elif deployment_status == 'pending-removal' and available:
+                status = 'pending-removal'
+            elif available:
+                status = 'optional-available'
+            else:
+                status = 'missing'
         else:
-            status = 'not-needed'
+            status = 'not-required'
         features = sorted(set(spec['required_by']) | set(spec['optional_by']))
         entries.append({
             'id': spec['id'],
             'name': spec['name'],
             'kind': spec['kind'],
-            'package': spec['package'],
+            'package': package,
             'group': spec['group'],
             'groupLabel': GROUP_LABELS.get(spec['group'], spec['group']),
             'status': status,
@@ -513,6 +790,9 @@ def evaluate_dependencies(installed=None, enabled=None, *, probes=None, cache=No
             'required': requirement == 'required',
             'active': dependency_active,
             'available': bool(available),
+            'deployment': deployment_status or ('installed' if available else 'missing'),
+            'pending': status in ('pending-install', 'pending-removal'),
+            'rebootRequired': status in ('pending-install', 'pending-removal'),
             'features': features,
             'components': _associated_components(spec, features),
             'note': spec['note'],
@@ -521,23 +801,71 @@ def evaluate_dependencies(installed=None, enabled=None, *, probes=None, cache=No
     return entries
 
 
-def missing_by_feature(features, *, probes=None, cache=None):
+def _spec_deployment_state(spec, available, probes, cache, snapshot):
+    if (spec['package'] and spec['kind'] not in ('device', 'directory', 'alternative')
+            and snapshot.get('available')):
+        return package_deployment_state(spec['package'], available=available, snapshot=snapshot)
+    return None
+
+
+def missing_by_feature(features, *, probes=None, cache=None, deployment=None):
     """Return unavailable required dependency names for each feature."""
     result = {str(feature): [] for feature in features}
+    snapshot = deployment if deployment is not None else deployment_snapshot(cache=cache)
     for spec in DEPENDENCIES:
         targets = [feature for feature in spec['required_by'] if feature in result]
+        if spec['id'] == 'lego' and lego_required() and 'bcm-remote' in result:
+            targets.append('bcm-remote')
+        xclip_fallback = (spec['id'] == 'xclip'
+                          and xclip_required(probes=probes, cache=cache))
+        if xclip_fallback:
+            targets.extend(feature for feature in spec['optional_by'] if feature in result)
         if not targets:
             continue
-        available, _detail = _run_probe(spec, probes, cache)
-        if not available:
+        available, detail = _run_probe(spec, probes, cache)
+        alternative = (spec['id'] == 'sunshine' and isinstance(detail, str)
+                       and (detail.startswith('Managed Sunshine AppImage')
+                            or detail.startswith('Flatpak Sunshine')))
+        state = None if alternative else _spec_deployment_state(spec, available, probes, cache, snapshot)
+        if spec['id'] == 'xclip':
+            unavailable = ((not available or state == 'pending-removal')
+                           and xclip_fallback)
+        else:
+            unavailable = (state == 'pending-removal' if available
+                           else (not available and state != 'pending-install'))
+        if unavailable:
             for feature in targets:
                 result[feature].append(spec['name'])
     return {feature: sorted(set(names)) for feature, names in result.items()}
 
 
-def dependency_report(installed=None, enabled=None, *, probes=None, cache=None):
+def pending_by_feature(features, *, probes=None, cache=None, deployment=None):
+    """Return required dependencies staged for a reboot, grouped by feature."""
+    result = {str(feature): [] for feature in features}
+    snapshot = deployment if deployment is not None else deployment_snapshot(cache=cache)
+    for spec in DEPENDENCIES:
+        targets = [feature for feature in spec['required_by'] if feature in result]
+        if spec['id'] == 'lego' and lego_required() and 'bcm-remote' in result:
+            targets.append('bcm-remote')
+        if spec['id'] == 'xclip' and xclip_required(probes=probes, cache=cache):
+            targets.extend(feature for feature in spec['optional_by'] if feature in result)
+        if not targets:
+            continue
+        available, _detail = _run_probe(spec, probes, cache)
+        if available:
+            continue
+        state = _spec_deployment_state(spec, available, probes, cache, snapshot)
+        if state != 'pending-install':
+            continue
+        for feature in targets:
+            result[feature].append(spec['name'])
+    return {feature: sorted(set(names)) for feature, names in result.items()}
+
+
+def dependency_report(installed=None, enabled=None, *, probes=None, cache=None, deployment=None):
     """Return the central dependency inventory and summary for UI surfaces."""
-    entries = evaluate_dependencies(installed, enabled, probes=probes, cache=cache)
+    entries = evaluate_dependencies(installed, enabled, probes=probes, cache=cache,
+                                    deployment=deployment)
     groups = []
     for group_key in GROUP_ORDER:
         rows = [entry for entry in entries if entry['group'] == group_key]
@@ -551,27 +879,49 @@ def dependency_report(installed=None, enabled=None, *, probes=None, cache=None):
                           if entry['status'] == 'installed' and entry['requirement'] == 'required'],
             'missing': [entry for entry in rows
                         if entry['status'] == 'missing' and entry['requirement'] == 'required'],
+            'pendingInstall': [entry for entry in rows if entry['status'] == 'pending-install'],
+            'pendingRemoval': [entry for entry in rows if entry['status'] == 'pending-removal'],
             'optional': [entry for entry in rows if entry['requirement'] == 'optional'],
         })
     missing_required = [entry for entry in entries
                         if entry['status'] == 'missing' and entry['requirement'] == 'required']
+    pending_install_required = [entry for entry in entries
+                                if entry['status'] == 'pending-install' and entry['requirement'] == 'required']
+    pending_removal_required = [entry for entry in entries
+                                if entry['status'] == 'pending-removal' and entry['requirement'] == 'required']
+    blocking_required = [entry for entry in entries
+                         if entry['requirement'] == 'required'
+                         and entry['status'] in ('missing', 'pending-removal')]
     summary = {
         'total': len(entries),
         'required': sum(entry['requirement'] == 'required' for entry in entries),
         'installedRequired': sum(entry['requirement'] == 'required' and entry['status'] == 'installed'
                                  for entry in entries),
         'missingRequired': len(missing_required),
+        'pendingInstallRequired': len(pending_install_required),
+        'pendingRemovalRequired': len(pending_removal_required),
+        'pendingInstall': sum(entry['status'] == 'pending-install' for entry in entries),
+        'pendingRemoval': sum(entry['status'] == 'pending-removal' for entry in entries),
+        'blockingRequired': len(blocking_required),
+        'rebootRequired': any(entry['status'] in ('pending-install', 'pending-removal')
+                              for entry in entries),
+        'repairRequired': bool(blocking_required),
         'optional': sum(entry['requirement'] == 'optional' for entry in entries),
-        'optionalInstalled': sum(entry['requirement'] == 'optional' and entry['status'] == 'installed'
-                                 for entry in entries),
-        'optionalMissing': sum(entry['requirement'] == 'optional' and entry['status'] == 'missing'
+        'optionalInstalled': sum(entry['requirement'] == 'optional'
+                                 and entry['status'] == 'optional-available' for entry in entries),
+        'optionalAvailable': sum(entry['status'] == 'optional-available' for entry in entries),
+        'optionalMissing': sum(entry['status'] == 'missing' and entry['requirement'] == 'optional'
                                for entry in entries),
-        'notNeeded': sum(entry['status'] == 'not-needed' for entry in entries),
+        'notNeeded': sum(entry['status'] == 'not-required' for entry in entries),
+        'notRequired': sum(entry['status'] == 'not-required' for entry in entries),
         'installed': sum(entry['status'] == 'installed' for entry in entries),
         'missing': sum(entry['status'] == 'missing' for entry in entries),
     }
     return {'entries': entries, 'groups': groups, 'summary': summary,
-            'missingRequired': missing_required}
+            'missingRequired': missing_required,
+            'pendingInstallRequired': pending_install_required,
+            'pendingRemovalRequired': pending_removal_required,
+            'blockingRequired': blocking_required}
 
 
 evaluate = evaluate_dependencies
@@ -629,29 +979,39 @@ def write(home, data):
 def requested_layers():
     """Only explicit RPM requests in the next deployment can be unlayered."""
     try:
-        result = subprocess.run(['rpm-ostree','status','--json'],capture_output=True,check=True,timeout=5)
+        result = subprocess.run(['rpm-ostree', 'status', '--json'], capture_output=True, check=True, timeout=5)
         deployments = json.loads(result.stdout)['deployments']
         default = deployments[0]
         booted = next(deployment for deployment in deployments if deployment.get('booted'))
-        layers = default['requested-packages']
-        if default.get('osname') != booted.get('osname') or not isinstance(layers,list):
+        if default.get('booted') is False and default.get('osname') != booted.get('osname'):
             return None
-        result = {package for package in layers if isinstance(package,str)} & (PACKAGES-{'Sunshine'})
-        local = default.get('requested-local-packages',[])
+        layers = _package_names(default.get('requested-packages', []))
+        result = layers & (PACKAGES - {'Sunshine'})
+        local = default.get('requested-local-packages', [])
         package = sunshine_rpm()
-        if package and any(isinstance(item,str) and item.split(':')[-1] == package[0] for item in local):
-            result.add('Sunshine')
+        if package and isinstance(local, list):
+            expected = package[0].removesuffix('.rpm')
+            if any(isinstance(item, str) and _package_item_name(item) == expected for item in local):
+                result.add('Sunshine')
         return result
-    except (OSError,ValueError,TypeError,KeyError,IndexError,StopIteration,subprocess.SubprocessError):
+    except (OSError, ValueError, TypeError, KeyError, IndexError, StopIteration, subprocess.SubprocessError):
         return None
 
 
 def rpm_present(package):
     try:
-        result = subprocess.run(['rpm','-q','--quiet',package],capture_output=True,timeout=4)
-        return {0:True,1:False}.get(result.returncode) if not result.stderr else None
-    except (OSError,subprocess.SubprocessError):
+        result = subprocess.run(['rpm', '-q', '--quiet', package], capture_output=True, timeout=4)
+        return {0: True, 1: False}.get(result.returncode) if not result.stderr else None
+    except (OSError, subprocess.SubprocessError):
         return None
+
+
+def _layers_from_deployment(info):
+    layers = set(info.get('layers', ())) & PACKAGES
+    layers.discard('Sunshine')
+    if 'Sunshine' in info.get('local', ()):
+        layers.add('Sunshine')
+    return layers
 
 
 def stage(home, packages, runner, *, idempotent=False):
@@ -659,29 +1019,105 @@ def stage(home, packages, runner, *, idempotent=False):
     if not selected or not selected <= PACKAGES:
         raise ValueError('Unknown Manager package selection.')
     data = read(home)
-    before = requested_layers()
-    installed = {package:rpm_present(package) for package in selected}
-    preexisting = {package for package,present in installed.items() if present is True}
-    new = {package for package,present in installed.items() if present is False}
-    pending = selected - (before or set()) - preexisting
-    args = ['sudo','rpm-ostree','install']
-    if pending:
+    snapshot = deployment_snapshot()
+    snapshot_available = bool(snapshot.get('available'))
+    before = (_layers_from_deployment(snapshot['next']) if snapshot_available
+              else requested_layers())
+    installed = {}
+    states = {}
+    for package in selected:
+        if snapshot_available:
+            booted = snapshot['booted']
+            present = (package in booted['layers']
+                       or package in booted['replacements']['present'])
+            if not present:
+                queried = rpm_present(package)
+                if queried is True:
+                    present = True
+                elif queried is False:
+                    present = False
+                else:
+                    present = package in booted['layers']
+            installed[package] = present
+            state = package_deployment_state(package, available=present, snapshot=snapshot)
+            if state == 'installed' and not present:
+                state = None
+            states[package] = state
+        else:
+            installed[package] = rpm_present(package)
+            states[package] = None
+
+    fresh_missing = {package for package in selected
+                     if states.get(package) == 'missing'
+                     or (states.get(package) is None and installed.get(package) is False)}
+    if not snapshot_available:
+        for package in selected:
+            if installed.get(package) is None and package not in (before or set()):
+                fresh_missing.add(package)
+    pending_install = {package for package in selected if states.get(package) == 'pending-install'}
+    repairs = [(package, package_repair_action(package, snapshot))
+               for package in sorted(selected) if states.get(package) == 'pending-removal']
+    preexisting = {package for package in selected
+                   if installed.get(package) is True and states.get(package) != 'pending-removal'
+                   and package not in (before or set())}
+
+    new_owned = set()
+    if fresh_missing:
+        args = ['sudo', 'rpm-ostree', 'install']
         if idempotent:
             args.append('--idempotent')
-        if 'Sunshine' in pending:
-            if before is None or installed['Sunshine'] is not False:
+        if 'Sunshine' in fresh_missing:
+            if before is None or installed.get('Sunshine') is not False:
                 raise ValueError('Cannot verify the current Sunshine deployment.')
             with verified_sunshine() as rpm:
-                runner([*args,*sorted(pending-{'Sunshine'}),rpm])
+                other = sorted(fresh_missing - {'Sunshine'})
+                if other:
+                    runner([*args, *other, rpm])
+                else:
+                    runner([*args, rpm])
+            new_owned.update(fresh_missing)
         else:
-            runner([*args,*sorted(pending)])
-    after = requested_layers() if pending else before
+            runner([*args, *sorted(fresh_missing)])
+            new_owned.update(fresh_missing)
+    for package, action in repairs:
+        if action == 'local':
+            if package != 'Sunshine' or before is None:
+                raise ValueError('Cannot verify the current local package deployment.')
+            with verified_sunshine() as rpm:
+                runner(['sudo', 'rpm-ostree', 'install', '--idempotent', rpm])
+        elif action == 'override-reset':
+            runner(['sudo', 'rpm-ostree', 'override', 'reset', package])
+            continue
+        else:
+            runner(['sudo', 'rpm-ostree', 'install', '--idempotent', package])
+        new_owned.add(package)
+
+    processed = bool(fresh_missing or repairs)
+    if snapshot_available:
+        after_state = rpm_ostree_state() if processed else snapshot
+        after = (_layers_from_deployment(after_state['next'])
+                 if after_state.get('available') else None)
+    else:
+        after = requested_layers() if processed else before
     if before is not None and after is not None:
-        owned = set(data.get('packages',[])) & PACKAGES
-        data['packages'] = sorted((owned & after) | (pending & new & (after-before)))
-    data['preexisting'] = sorted(((set(data.get('preexisting',[])) | preexisting) &
-                                  PACKAGES) - set(data.get('packages',[])))
-    write(home,data)
+        # Keep explicit Manager requests that remain in the next deployment,
+        # and record packages this transaction staged or restored.
+        owned = ((set(data.get('packages', [])) & PACKAGES) & after) | new_owned
+        data['packages'] = sorted(owned)
+    elif new_owned:
+        owned = set(data.get('packages', [])) & PACKAGES
+        data['packages'] = sorted(owned | new_owned)
+    data['preexisting'] = sorted(((set(data.get('preexisting', [])) | preexisting) &
+                                  PACKAGES) - set(data.get('packages', [])))
+    write(home, data)
+    return {
+        'requested': sorted(selected),
+        'staged': sorted(new_owned),
+        'repaired': sorted(package for package, _action in repairs),
+        'pendingInstall': sorted(pending_install),
+        'preexisting': sorted(preexisting),
+        'rebootRequired': bool(fresh_missing or repairs or pending_install),
+    }
 
 
 def remember_ssh(home, *, enabled=False, started=False, zone=None, permanent=False):
@@ -753,6 +1189,8 @@ def description(plan):
         lines.append('Remove the Manager SSH firewall allowance for zone '+entry['zone']+
                      (' (permanent).' if entry['permanent'] else ' (runtime).'))
     lines.append('The shared Manager service owns certificate renewal and stops with the uninstall.')
+    if plan['known']:
+        lines.append('Removing Manager-installed RPM layers requires restarting Bazzite (reboot required).')
     return '\n'.join(lines)
 
 

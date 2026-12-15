@@ -72,20 +72,49 @@ def script_validation(files):
             p=subprocess.run(['bash','-n',str(path)],capture_output=True,text=True)
             if p.returncode:raise ValueError('Invalid shell script '+name+': '+p.stderr)
 
-def plan(selected):
+def plan_details(selected):
     expanded=expand(selected)
     scripts=sorted({name for component in expanded for name in SCRIPTS.get(component,[])} | {'bcm-action','bcm_action_registry.py'})
-    pkgs={pkg for component in expanded for cmd,pkg in SYSTEM_COMMANDS.get(component,{}).items() if not command_available(cmd)}
+    snapshot=host_dependencies.deployment_snapshot()
+    actions=set(); pending_install=set(); pending_removal=set()
+    def consider(command, package, available=None):
+        if available is None:
+            available = command_available(command)
+        state=host_dependencies.package_deployment_state(package, available=available, snapshot=snapshot)
+        if state=='pending-install':
+            pending_install.add(package); return
+        if state=='pending-removal':
+            actions.add(package); pending_removal.add(package); return
+        if state=='missing' or (state is None and not available):
+            if not available:
+                actions.add(package)
+    for component in expanded:
+        for cmd,pkg in SYSTEM_COMMANDS.get(component,{}).items():
+            consider(cmd,pkg)
+    if 'clipboard' in expanded:
+        wayland_ready = command_available('wl-copy') and command_available('wl-paste')
+        x11_session = os.environ.get('XDG_SESSION_TYPE','').lower() == 'x11'
+        if not wayland_ready or x11_session:
+            consider('xclip','xclip')
     if 'bcm-remote' in expanded:
         import remote_access
-        if remote_access.qr_library() is None:
-            pkgs.add('qrencode-libs')
+        consider('qrencode-libs','qrencode-libs', available=remote_access.qr_library() is not None)
+        if host_dependencies.automatic_https_configured():
+            consider('lego','lego')
     if 'remote-streaming' in expanded:
         import remote_streaming
         kind,_,_ = remote_streaming.preflight()
         if remote_streaming.needs_native_package(kind):
-            pkgs.add('Sunshine')
-    return expanded,scripts,sorted(pkgs)
+            consider('Sunshine','Sunshine', available=False)
+        elif kind=='native':
+            consider('Sunshine','Sunshine', available=True)
+        elif kind is None:
+            consider('Sunshine','Sunshine', available=False)
+    return expanded,scripts,sorted(actions),sorted(pending_install),sorted(pending_removal)
+
+def plan(selected):
+    expanded,scripts,pkgs,_,_ = plan_details(selected)
+    return expanded,scripts,pkgs
 
 def file_sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -483,13 +512,24 @@ def main():
     install_mode.add_argument('--defer-packages',action='store_true',help=argparse.SUPPRESS)
     a=ap.parse_args()
     if a.certificate_support:
-        if command_available('lego'):
+        lego_available = command_available('lego')
+        snapshot = host_dependencies.deployment_snapshot()
+        lego_state = host_dependencies.package_deployment_state(
+            'lego', available=lego_available, snapshot=snapshot)
+        if lego_state == 'pending-install':
+            print('Certificate support is staged. Restart Bazzite to activate it.')
+        elif lego_available and lego_state != 'pending-removal':
             print('Certificate support is installed.')
         elif a.dry_run or a.check:
-            print('Certificate support requires the Lego system package.')
+            if lego_state == 'pending-removal':
+                print('Certificate support is scheduled for removal and must be repaired.')
+            else:
+                print('Certificate support requires the Lego system package.')
         elif os.geteuid() != 0:
             with release_manager.installation_lock():
-                if not command_available('lego'):
+                current_state = host_dependencies.package_deployment_state(
+                    'lego', available=command_available('lego'))
+                if current_state in ('missing','pending-removal',None) and not command_available('lego') or current_state == 'pending-removal':
                     stage_packages(['lego'],idempotent=True)
         else:
             raise ValueError('Run the Manager as the desktop user.')
@@ -501,6 +541,15 @@ def main():
         except (OSError, ValueError, subprocess.TimeoutExpired):
             bluez_available = False
         packages = wake_on_controller.missing_packages(bluez_available=bluez_available)
+        snapshot = host_dependencies.deployment_snapshot()
+        bluez_available = bluez_available or command_available('bluetoothctl')
+        bluez_state = host_dependencies.package_deployment_state(
+            'bluez', available=bluez_available, snapshot=snapshot)
+        if bluez_state == 'pending-install':
+            print('Wake-on-Controller support is staged. Restart Bazzite to activate it.')
+            return 0
+        if bluez_state in ('missing', 'pending-removal'):
+            packages = ['bluez']
         if not packages:
             print('No additional Wake-on-Controller packages are needed.')
         elif a.dry_run or a.check:
@@ -509,21 +558,28 @@ def main():
             with release_manager.installation_lock():
                 # Another installation may have satisfied the dependency.
                 packages = wake_on_controller.missing_packages(bluez_available=bluez_available)
+                current = host_dependencies.package_deployment_state('bluez', available=bluez_available)
+                if current in ('missing', 'pending-removal'):
+                    packages = ['bluez']
                 if packages:
                     stage_packages(packages, idempotent=True)
         else:
             raise ValueError('Request Wake-on-Controller dependencies from the desktop Manager.')
         return 0
     if a.upgrade and a.components=='':
-        expanded,scripts,pkgs=[],['bcm-action','bcm_action_registry.py'],[]
+        expanded,scripts,pkgs,pending_packages,pending_removals=[],['bcm-action','bcm_action_registry.py'],[],[],[]
     else:
-        expanded,scripts,pkgs=plan(set(a.components.split(',')))
+        expanded,scripts,pkgs,pending_packages,pending_removals=plan_details(set(a.components.split(',')))
     script_validation(scripts)
     short_commands=validate_short_ssh_alias_install()
     print('Short SSH command names validated:',len(short_commands))
     print('Selected and required components:', ', '.join(expanded))
     print('Shared scripts:', ', '.join(scripts) if scripts else '(none)')
     print('Missing system packages:', ', '.join(pkgs) if pkgs else '(none)')
+    if pending_removals:
+        print('System packages scheduled for removal and to be restored:', ', '.join(pending_removals))
+    if pending_packages:
+        print('System packages already staged (reboot required, not reinstalling):', ', '.join(pending_packages))
     if 'Sunshine' in pkgs:
         print('Game Mode uses the official Sunshine RPM for privileged screen capture. It activates at the next boot.')
     essentials=['python3','systemctl','systemd-run','loginctl','sudo','visudo','konsole']
@@ -545,11 +601,20 @@ def main():
         raise ValueError('Missing host prerequisite: '+', '.join(unavailable))
     metadata=json.loads((SRC.parent.parent/'release.json').read_text(encoding='utf-8'))
     release_manager.check_update_version(metadata)
-    # Only the managed capture provider is migrated during a Remote upgrade.
-    if pkgs and not (a.upgrade or a.defer_packages):
+    # Only the managed capture provider and pending-removal repairs are staged
+    # during an upgrade. The deferred installer stages missing packages.
+    snapshot = host_dependencies.deployment_snapshot()
+    def package_state(package):
+        return host_dependencies.package_deployment_state(package, snapshot=snapshot)
+    if not (a.upgrade or a.defer_packages) and pkgs:
         stage_packages(pkgs)
-    elif a.upgrade and set(pkgs)-{'Sunshine'}:
-        print('NOTE: optional host packages not present ('+', '.join(sorted(set(pkgs)-{'Sunshine'}))+'); skipping rpm-ostree layering during Manager update.')
+    elif a.upgrade:
+        repairs = [pkg for pkg in pkgs if package_state(pkg) == 'pending-removal']
+        if repairs:
+            stage_packages(repairs, idempotent=True)
+        missing = [pkg for pkg in pkgs if package_state(pkg) not in ('pending-removal','pending-install')]
+        if set(missing)-{'Sunshine'}:
+            print('NOTE: optional host packages not present ('+', '.join(sorted(set(missing)-{'Sunshine'}))+'); skipping rpm-ostree layering during Manager update.')
     installed=store_scripts(scripts)
     setup_shared_backend()
     for c in expanded:write_config(c)
@@ -562,11 +627,16 @@ def main():
     ensure_alias_path_for_bash()
     CONF.mkdir(parents=True,exist_ok=True)
     release_manager._atomic_bytes(CONF/'version',(metadata['version']+'\n').encode(),0o600)
-    if pkgs:
+    if pkgs or pending_packages or pending_removals:
         pending=[cmd for component in expanded for cmd in SYSTEM_COMMANDS.get(component,{}) if not command_available(cmd)]
-        if pending:
-            print('REBOOT REQUIRED: verify activated packages and services after restarting Bazzite.')
-            print('Pending commands:',', '.join(sorted(set(pending))))
+        if pending or pending_packages or pending_removals:
+            print('REBOOT REQUIRED: restart Bazzite to activate staged packages and verify services.')
+            if pending_packages:
+                print('Already staged, reboot required:', ', '.join(pending_packages))
+            if pending_removals:
+                print('Restored scheduled packages:', ', '.join(pending_removals))
+            if pending:
+                print('Pending commands:',', '.join(sorted(set(pending))))
     if 'session' in expanded and not (command_available('steamos-session-select') or command_available('steamosctl')):
         print('WARNING: Bazzite Game Mode session switch command not found; desktop switching unavailable until host provides it.')
     if 'steam' in expanded and not command_available('steam'):
@@ -604,7 +674,11 @@ def main():
         active=subprocess.run(['systemctl','is-active','--quiet',unit],capture_output=True).returncode==0
         if not active:print('SERVICE CHECK: '+unit+' not active (verify after reboot if dependencies were layered)')
     if a.upgrade and 'Sunshine' in pkgs:
-        stage_packages(['Sunshine'],idempotent=True)
+        current = host_dependencies.package_deployment_state('Sunshine')
+        if current in ('missing','pending-removal'):
+            stage_packages(['Sunshine'],idempotent=True)
+        elif current == 'pending-install':
+            print('Sunshine is already staged for the next boot. Restart Bazzite to activate it.')
     print('DONE. Components staged:',', '.join(expanded))
     return 0
 

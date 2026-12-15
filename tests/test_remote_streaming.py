@@ -1,9 +1,11 @@
 """Regression tests for the local streaming lease and the optional component."""
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, redirect_stderr
 from email.message import Message
 from importlib import import_module
 import io
 from pathlib import Path
+import json
+
 import sys
 import tempfile
 import time
@@ -115,10 +117,13 @@ class RemoteStreamingTests(unittest.TestCase):
         self.enterContext(patch.object(streaming.release,'installation_lock',side_effect=nullcontext))
         self.start_capture_host = streaming.start_host
         self.enterContext(patch.object(streaming,'start_host'))
+        self.verify_host_original = streaming.verify_host
         self.enterContext(patch.object(streaming,'verify_host'))
+        self.capture_log_original = streaming.capture_log
         self.enterContext(patch.object(streaming,'capture_log',return_value=''))
         self.enterContext(patch.object(streaming,'desktop_entry'))
         self.enterContext(patch.object(streaming,'start_bridge'))
+        self.bridge_json_original = streaming.bridge_json
         self.enterContext(patch.object(streaming,'bridge_json',return_value={
             'host':{'paired':'Paired','current_game':0}}))
         self.stop = self.enterContext(patch.object(streaming,'stop',return_value=None))
@@ -430,7 +435,7 @@ class RemoteStreamingTests(unittest.TestCase):
                     self.start_capture_host(config,session)
                     self.assertEqual(start.call_args.args,
                         (streaming.HOST_UNIT,[native,streaming.sunshine_config(),
-                                              'capture='+method,'encoder=vaapi']))
+                                              'capture='+method]))
                     variables = streaming.portable_environment()
                     if session == 'game':
                         variables += ('WAYLAND_DISPLAY=gamescope-3','XDG_RUNTIME_DIR='+work,'XDG_SESSION_TYPE=wayland')
@@ -460,7 +465,7 @@ class RemoteStreamingTests(unittest.TestCase):
                   patch.object(streaming,'start_unit') as start):
                 for session,method in [('wayland','kwin'),('game','kms')]:
                     for encoder,expected in [
-                        ('auto',[native,streaming.sunshine_config(),'capture='+method,'encoder=vaapi']),
+                        ('auto',[native,streaming.sunshine_config(),'capture='+method]),
                         ('software',[native,streaming.sunshine_config(),'capture='+method,'encoder=software']),
                         ('vaapi',[native,streaming.sunshine_config(),'capture='+method,'encoder=vaapi']),
                     ]:
@@ -472,7 +477,7 @@ class RemoteStreamingTests(unittest.TestCase):
                     self.start_capture_host(config,'wayland')
                     self.assertEqual(start.call_args.args,
                         (streaming.HOST_UNIT,[native,streaming.sunshine_config(),
-                                              'capture=kwin','encoder=software']))
+                                              'capture=kwin']))
                 with patch.object(streaming,'detect_hardware',return_value=unknown_hardware):
                     self.start_capture_host(config,'wayland')
                     self.assertEqual(start.call_args.args,
@@ -689,8 +694,12 @@ class RemoteStreamingTests(unittest.TestCase):
                 self.assertTrue(hardware['encoders']['software'])
                 options = streaming.managed_options(
                     {'managed':True,'sunshine':streaming.default_preferences()},'wayland')
-                self.assertIn('encoder=software',options)
+                self.assertNotIn('encoder=software',options)
                 self.assertIn('capture=kwin',options)
+                explicit = streaming.managed_options(
+                    {'managed':True,'sunshine':{**streaming.default_preferences(),
+                                                'encoder':'software'}},'wayland')
+                self.assertIn('encoder=software',explicit)
 
     def test_preference_validation_migration_defaults_and_warnings(self):
         root = streaming.ROOT / 'settings-case'
@@ -821,13 +830,16 @@ class RemoteStreamingTests(unittest.TestCase):
         hardware = hardware_fixture()
         defaults = {'managed':True,'sunshine':streaming.default_preferences()}
         self.assertEqual(streaming.managed_options(defaults,'wayland','DP-1',hardware),
-                         ['capture=kwin','output_name=DP-1','encoder=vaapi'])
+                         ['capture=kwin','output_name=DP-1'])
         self.assertEqual(streaming.managed_options(defaults,'game','',hardware),
-                         ['capture=kms','encoder=vaapi'])
+                         ['capture=kms'])
         self.assertEqual(streaming.managed_options(defaults,'x11','',hardware),
-                         ['capture=x11','encoder=vaapi'])
+                         ['capture=x11'])
         software = hardware_fixture(recommended='software')
         self.assertEqual(streaming.managed_options(defaults,'wayland','',software),
+                         ['capture=kwin'])
+        explicit = {'managed':True,'sunshine':{**streaming.default_preferences(),'encoder':'software'}}
+        self.assertEqual(streaming.managed_options(explicit,'wayland','',hardware),
                          ['capture=kwin','encoder=software'])
         unknown = hardware_fixture(recommended='auto')
         self.assertEqual(streaming.managed_options(defaults,'wayland','',unknown),
@@ -869,12 +881,12 @@ class RemoteStreamingTests(unittest.TestCase):
                 self.start_capture_host(config,'game','')
                 self.assertEqual(start.call_args.args,
                     (streaming.HOST_UNIT,[native,streaming.sunshine_config(),
-                                          'capture=kms','encoder=vaapi']))
+                                          'capture=kms']))
                 compose.assert_called_once_with(Path(work)/'gamescope-3')
                 self.start_capture_host(config,'wayland','DP-1')
                 self.assertEqual(start.call_args.args,
                     (streaming.HOST_UNIT,[native,streaming.sunshine_config(),
-                                          'capture=kwin','output_name=DP-1','encoder=vaapi']))
+                                          'capture=kwin','output_name=DP-1']))
 
     def test_stale_gamescope_socket_is_not_ready(self):
         with tempfile.TemporaryDirectory() as work:
@@ -1233,3 +1245,115 @@ class RemoteStreamingTests(unittest.TestCase):
             self.assertFalse(package.parent.exists())
             self.assertEqual(preferences.read_text(),'existing installation')
             clear.assert_called_once()
+
+    def test_verify_host_requires_fresh_log_and_https_readiness(self):
+        self.enterContext(patch.object(streaming,'capture_log',self.capture_log_original))
+        config = {**self.config, 'managed': True, 'kind': 'portable'}
+        root = streaming.sunshine_config().parent
+        root.mkdir(parents=True, exist_ok=True)
+        log = root/'sunshine.log'
+        log.write_text('old run\nFound H.264 encoder: libx264 [software]\n')
+        key = streaming._log_key(config)
+        try:
+            # A stale log from an earlier run cannot satisfy the new startup.
+            streaming._START_MARKERS[key] = streaming._log_marker(config)
+            with patch.object(streaming,'tcp_open',return_value=True), \
+                 patch.object(streaming,'time') as clock:
+                clock.monotonic.side_effect = [0, 100]
+                clock.sleep.return_value = None
+                with self.assertRaisesRegex(ValueError,'initialize screen capture or an encoder'):
+                    self.verify_host_original(config,seconds=1)
+            # A rotated fresh log with an encoder and the HTTPS port reaches ready.
+            log.unlink()
+            log.write_text('current run\nFound H.264 encoder: libx264 [software]\n')
+            streaming._START_MARKERS[key] = (0, 0)
+            with patch.object(streaming,'tcp_open',return_value=True):
+                self.verify_host_original(config,seconds=1)
+            # Missing GameStream HTTPS readiness is reported separately.
+            streaming._START_MARKERS[key] = (0, 0)
+            with patch.object(streaming,'tcp_open',side_effect=lambda port: port == 47989), \
+                 patch.object(streaming,'time') as clock:
+                clock.monotonic.side_effect = [0, 100]
+                clock.sleep.return_value = None
+                with self.assertRaisesRegex(ValueError,'GameStream HTTPS'):
+                    self.verify_host_original(config,seconds=1)
+        finally:
+            streaming._START_MARKERS.pop(key, None)
+
+    def test_bridge_500_reports_actionable_error_and_logs_sanitized_detail(self):
+        class Response:
+            status = 500
+            reason = 'Internal Server Error'
+            def read(self, limit=-1):
+                return b'Moonlight error: token=super-secret-value pairing failed'
+        @contextmanager
+        def broken_bridge(_config, method, route, *, body=None, **_kwargs):
+            yield Response()
+        config = {**self.config, 'bridgeHeader': 'X-bcm-Bridge-secretfixturevalue'}
+        output = io.StringIO()
+        with patch.object(streaming,'bridge',side_effect=broken_bridge), \
+             redirect_stderr(output):
+            with self.assertRaises(ValueError) as caught:
+                self.bridge_json_original(config,'GET','api/host?host_id=8')
+        message = str(caught.exception)
+        self.assertIn('(500)',message)
+        self.assertIn('GET api/host',message)
+        self.assertIn('pairing failed',message)
+        self.assertIn('Sunshine Service Management',message)
+        self.assertNotIn('super-secret-value',message)
+        log = output.getvalue()
+        self.assertIn('HTTP 500',log)
+        self.assertIn('pairing failed',log)
+        self.assertNotIn('super-secret-value',log)
+
+    def test_game_mode_start_failure_stops_services_and_records_error(self):
+        self.config['managed'] = True
+        self.sessions.layout = Mock()
+        self.sessions.inventory = Mock(side_effect=AssertionError('Game Mode does not inspect layout'))
+        output = io.StringIO()
+        with patch.object(streaming,'session_kind',return_value='game'), \
+             patch.object(streaming,'bridge_json',side_effect=ValueError('Sunshine pairing is invalid.')), \
+             redirect_stderr(output):
+            with self.assertRaisesRegex(ValueError,'pairing is invalid'):
+                self.sessions.begin('device','192.168.10.3',{**self.preset,'configuration':'adaptive'})
+        self.stop.assert_called_once()
+        self.assertFalse(self.sessions.layout.mock_calls)
+        self.assertIn('could not start game capture',output.getvalue())
+
+    def test_sunshine_service_management_five_states(self):
+        settings = {'managed': True, 'kind': 'portable'}
+        with patch.object(streaming,'installed',return_value=False), \
+             patch.object(streaming,'settings',return_value=settings), \
+             patch.object(streaming,'selected',return_value=True), \
+             patch.object(streaming,'streaming_enabled',return_value=True):
+            result = streaming.status(remote={})
+        self.assertEqual(result['serviceState'],'unavailable')
+        self.assertTrue(result['serviceMessage'])
+        with patch.object(streaming,'installed',return_value=True), \
+             patch.object(streaming,'settings',return_value=settings), \
+             patch.object(streaming,'streaming_enabled',return_value=True), \
+             patch.object(streaming,'bridge_pairing_status',return_value=None):
+            result = streaming.status(remote={})
+        self.assertEqual(result['serviceState'],'unconfigured')
+        unpaired_settings = {**settings, 'hostId': 7}
+        with patch.object(streaming,'installed',return_value=True), \
+             patch.object(streaming,'settings',return_value=unpaired_settings), \
+             patch.object(streaming,'streaming_enabled',return_value=True), \
+             patch.object(streaming,'bridge_pairing_status',return_value=False):
+            result = streaming.status(remote={})
+        self.assertEqual(result['serviceState'],'unpaired')
+        self.assertTrue(result['hostConfigured'])
+        self.assertFalse(result['paired'])
+        paired_settings = {**settings, 'hostId': 7, 'appId': 30}
+        with patch.object(streaming,'installed',return_value=True), \
+             patch.object(streaming,'settings',return_value=paired_settings), \
+             patch.object(streaming,'streaming_enabled',return_value=True), \
+             patch.object(streaming,'bridge_pairing_status',return_value=True):
+            result = streaming.status(remote={})
+        self.assertEqual(result['serviceState'],'paired')
+        self.assertTrue(result['configured'])
+        self.assertTrue(result['paired'])
+        with patch.object(streaming,'settings',side_effect=ValueError('broken settings')):
+            result = streaming.status(remote={})
+        self.assertEqual(result['serviceState'],'error')
+        self.assertIn('could not be read',result['serviceMessage'])

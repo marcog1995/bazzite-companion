@@ -13,10 +13,16 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'sources'))
 from build_release import build_pyz, current_version
+import host_dependencies
 import release_manager
 import reset_tool
 import selective_uninstall
 import wake_on_controller as wake
+
+
+def unavailable_deployment():
+    empty = host_dependencies._empty_deployment_info()
+    return {'available': False, 'staged': False, 'booted': empty, 'next': empty}
 
 
 class FakeHost(wake.Host):
@@ -136,6 +142,8 @@ class WakeTests(unittest.TestCase):
         self.enterContext(patch.object(wake, 'native_dependencies', return_value={
             'systemd': True, 'D-Bus': True, 'udev': True, 'BlueZ': True, 'bluetoothctl': True, 'sysfs': True,
         }))
+        self.enterContext(patch.object(host_dependencies, 'deployment_snapshot',
+                                       return_value=unavailable_deployment()))
 
     def rows(self):
         return wake.inventory(self.host, self.home, uid=self.uid)['devices']
@@ -1680,6 +1688,8 @@ class ControllerBatteryTests(unittest.TestCase):
         self.enterContext(patch.object(wake, 'native_dependencies', return_value={
             'systemd': True, 'D-Bus': True, 'udev': True, 'BlueZ': True, 'bluetoothctl': True, 'sysfs': True,
         }))
+        self.enterContext(patch.object(host_dependencies, 'deployment_snapshot',
+                                       return_value=unavailable_deployment()))
 
     @staticmethod
     def write(path, values):
@@ -1760,11 +1770,16 @@ class ControllerBatteryTests(unittest.TestCase):
         self.supply('BAT0', scope='System', type='Battery', name='BAT0', capacity=91, status='Discharging')
         self.supply('AC', scope='System', type='Mains', name='AC Adapter', online=1)
         rows = self.records()
-        self.assertEqual(rows, [
+        self.assertEqual([{key: row[key] for key in ('name','capacity','status','model')} for row in rows], [
             {'name':'DualSense Wireless Controller', 'capacity':73, 'status':'Charging', 'model':'Sony DualSense'},
             {'name':'Generic Gamepad', 'capacity':100, 'status':'Full', 'model':'Generic Pad'},
             {'name':'Xbox Wireless Controller', 'capacity':55, 'status':'Discharging', 'model':''},
         ])
+        known = {row['id']: row for row in self.rows()}
+        for row in rows:
+            device = known[row['deviceId']]
+            self.assertEqual(row['deviceName'], device['name'])
+            self.assertEqual(row['originalName'], device['originalName'])
         self.assertNotIn('02:00:00:00:01:01', repr(rows))
         self.assertNotIn(str(self.sysfs), repr(rows))
 
@@ -1902,15 +1917,64 @@ class ControllerBatteryTests(unittest.TestCase):
         (controller/'power_supply'/'linked'/'capacity').symlink_to(secret)
         rows = {row['name']: row for row in self.records()}
         self.assertEqual(set(rows), {'Controller 2', 'Controller 3', 'DualSense'})
-        self.assertEqual(rows['Controller 2'], {'name':'Controller 2', 'capacity':None,
-                                                'status':'Full', 'model':''})
+        controller_id = self.row_named('Controller Target')['id']
+        self.assertEqual({key: rows['Controller 2'][key] for key in ('name','capacity','status','model')},
+                         {'name':'Controller 2', 'capacity':None, 'status':'Full', 'model':''})
         self.assertEqual(rows['Controller 3']['capacity'], None)
         self.assertEqual(rows['Controller 3']['status'], 'Charging')
-        self.assertEqual(rows['DualSense'], {'name':'DualSense', 'capacity':42,
-                                             'status':'Charging', 'model':''})
+        self.assertEqual({key: rows['DualSense'][key] for key in ('name','capacity','status','model')},
+                         {'name':'DualSense', 'capacity':42, 'status':'Charging', 'model':''})
+        for row in rows.values():
+            self.assertEqual(row['deviceId'], controller_id)
+            self.assertEqual(row['deviceName'], 'Controller Target')
+            self.assertEqual(row['originalName'], 'Controller Target')
         self.assertNotIn('02:1A', repr(self.records()))
         self.assertNotIn(str(self.sysfs), repr(self.records()))
         self.assertEqual([row['name'] for row in self.records()], sorted(rows, key=str.casefold))
+
+    def test_custom_name_is_shared_without_changing_hardware_identity(self):
+        controller = self.usb_controller(3, 'DualSense Wireless Controller')
+        self.usb_battery(controller, 'sony_controller_battery_0', scope='Device', type='Battery',
+                         name='DualSense Wireless Controller', model_name='Sony DualSense',
+                         capacity=42, status='Discharging')
+        row = self.row_named('DualSense Wireless Controller')
+        with wake.edit_wake_monitor(self.home) as state:
+            state.setdefault('aliases', {})[row['id']] = 'Bedroom Controller'
+        records = self.records()
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]['deviceId'], row['id'])
+        self.assertEqual(records[0]['deviceName'], 'Bedroom Controller')
+        self.assertEqual(records[0]['originalName'], 'DualSense Wireless Controller')
+        status = wake.controller_status(host=self.host, home=self.home)
+        self.assertEqual(status['devices'], [{
+            'id': row['id'], 'name': 'Bedroom Controller',
+            'originalName': 'DualSense Wireless Controller', 'connection': 'USB',
+            'present': True, 'classification': wake.CONTROLLER,
+        }])
+        self.assertEqual(status['batteries'], records)
+
+    def test_ambiguous_identical_controller_names_keep_an_unassociated_fallback(self):
+        first = self.usb_controller(3, 'Twin Controller')
+        second = self.usb_controller(4, 'Twin Controller')
+        self.supply('twin_battery', scope='Device', type='Battery', name='Twin Controller',
+                    capacity=37, status='Discharging')
+        records = self.records()
+        self.assertEqual(len(records), 1)
+        self.assertIsNone(records[0]['deviceId'])
+        self.assertEqual(records[0]['deviceName'], '')
+        self.assertEqual(records[0]['originalName'], '')
+        self.assertEqual(self.rows()[0]['name'], 'Twin Controller')
+        self.assertEqual(len([row for row in self.rows() if row['present']]), 2)
+
+    def test_disconnected_controller_drops_stale_battery_reading(self):
+        controller = self.usb_controller(3, 'DualSense Wireless Controller')
+        self.usb_battery(controller, 'sony_controller_battery_0', scope='Device', type='Battery',
+                         name='DualSense Wireless Controller', capacity=81, status='Charging')
+        self.assertEqual(len(self.records()), 1)
+        self.host.inputs.clear()
+        (self.host.sysfs/'bus/usb/devices'/controller.name).unlink()
+        self.assertEqual(self.records(), [])
+        self.assertEqual(wake.controller_status(host=self.host, home=self.home)['batteries'], [])
 
     def test_missing_root_returns_empty_list(self):
         self.assertEqual(wake.controller_batteries(self.base/'missing'), [])
@@ -1926,6 +1990,8 @@ class ControllerAudioTests(unittest.TestCase):
         self.enterContext(patch.object(wake, 'native_dependencies', return_value={
             'systemd': True, 'D-Bus': True, 'udev': True, 'BlueZ': True, 'bluetoothctl': True, 'sysfs': True,
         }))
+        self.enterContext(patch.object(host_dependencies, 'deployment_snapshot',
+                                       return_value=unavailable_deployment()))
         self.cards = []
         self.default_sink = self.DEFAULT_SINK
         self.sink_names = [self.DEFAULT_SINK]

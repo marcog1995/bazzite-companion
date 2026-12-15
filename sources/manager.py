@@ -741,6 +741,7 @@ def component_health(states=None, *, cache=None):
     entries = {}
     disabled = set(component_state.read(HOME)['disabled'])
     missing_map = host_dependencies.missing_by_feature(FEATURES.keys(), cache=cache)
+    pending_map = host_dependencies.pending_by_feature(FEATURES.keys(), cache=cache)
     for key, providers in FEATURES.items():
         installed = all((installed_universal() if provider == CONTROLLER_RUNTIME else states.get(provider, False))
                         for provider in providers)
@@ -749,9 +750,12 @@ def component_health(states=None, *, cache=None):
         enabled = installed and component_enabled(key,states,disabled)
         desired = key not in disabled and (key != 'bcm-remote' or not remote_paused(HOME))
         missing = missing_map.get(key, [])
+        pending = pending_map.get(key, [])
         entries[key] = {'installed': installed, 'enabled': enabled, 'desired': desired,
-                        'health': 'missing-dependencies' if installed and missing else 'healthy' if installed else 'not-installed',
-                        'missing': missing}
+                        'health': ('missing-dependencies' if installed and missing else
+                                   'pending-reboot' if installed and pending else
+                                   'healthy' if installed else 'not-installed'),
+                        'missing': missing, 'pending': pending}
     return entries
 
 
@@ -878,12 +882,20 @@ def response_state():
     dependency_references = host_dependencies.references(
         [key for key, present in components.items() if present])
     missing_dependencies = {}
+    pending_dependencies = {}
     for entry in report['entries']:
-        if entry['status'] == 'missing' and entry['requirement'] == 'required':
+        if entry['requirement'] != 'required':
+            continue
+        if entry['status'] in ('missing', 'pending-removal'):
             for component in entry['components']:
                 missing_dependencies.setdefault(component, []).append(entry['name'])
+        elif entry['status'] == 'pending-install':
+            for component in entry['components']:
+                pending_dependencies.setdefault(component, []).append(entry['name'])
     missing_dependencies = {component: sorted(set(names))
                             for component, names in missing_dependencies.items()}
+    pending_dependencies = {component: sorted(set(names))
+                            for component, names in pending_dependencies.items()}
     try:
         custom = bool(available_custom_commands())
     except (OSError,ValueError):
@@ -922,6 +934,7 @@ def response_state():
             'dependencies':available,
             'dependencyReferences':dependency_references,
             'missingDependencies':missing_dependencies,
+            'pendingDependencies':pending_dependencies,
             'systemDependencies':report,
             'hotkeysReady':hotkey_ready,
             'session': script_check([str(BIN/'session-switch'),'status'],4)['output'].strip()
@@ -2885,12 +2898,22 @@ def diagnose():
         for entry in report['entries']:
             if entry['status']=='installed':
                 state='AVAILABLE'
+            elif entry['status']=='optional-available':
+                state='AVAILABLE OPTIONAL'
+            elif entry['status']=='pending-install':
+                state='PENDING INSTALL (reboot required)'
+            elif entry['status']=='pending-removal':
+                state='PENDING REMOVAL (repair required before reboot)'
             elif entry['status']=='missing':
                 label='MISSING OPTIONAL' if entry['requirement']=='optional' else 'MISSING'
                 state=label+(f' ({entry["package"]})' if entry['package'] else '')
             else:
-                state='NOT NEEDED'
+                state='NOT REQUIRED'
             checks.append(f'{entry["requirement"]}: {entry["name"]} -> {state}')
+        if report['summary'].get('pendingInstall'):
+            checks.append('REBOOT REQUIRED: some required dependencies are staged for the next deployment.')
+        if report['summary'].get('pendingRemoval'):
+            checks.append('REPAIR REQUIRED: some dependencies are scheduled for removal in the next deployment.')
         for group, services in visible_services().items():
             checks.extend(f'{group}: {row["unit"]} ({row["scope"]}) → {row["state"]}' for row in services)
         summary='\n'.join(checks) if checks else 'No host dependencies to check'

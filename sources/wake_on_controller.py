@@ -309,8 +309,8 @@ def _battery_matches(evidence, entry):
             if _descriptor_match(values['descriptors'], entry['descriptors'])}
 
 
-def controller_batteries(root=None, *, host=None, home=None):
-    """Return read-only battery records for detected devices classified as controllers."""
+def _battery_context(root=None, *, host=None, home=None):
+    """Resolve the guarded power-supply tree and detected controller context."""
     base = Path((host.sysfs if host is not None else SYSFS) / 'class' / 'power_supply'
                 if root is None else root)
     nested = base / 'class' / 'power_supply'
@@ -324,7 +324,7 @@ def controller_batteries(root=None, *, host=None, home=None):
         guard = guard.resolve(strict=True)
         entries = sorted(base.iterdir(), key=lambda path: path.name.casefold())[:64]
     except (OSError, ValueError):
-        return []
+        return None
     if host is None:
         candidate = Path(root) if root is not None else SYSFS
         if candidate.name == 'power_supply' and candidate.parent.name == 'class':
@@ -334,11 +334,23 @@ def controller_batteries(root=None, *, host=None, home=None):
     try:
         _, context = _detect(host, home, audio=False)
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return []
-    evidence = _device_match_evidence(host, context['devices'], context['classes'],
-                                      context['monitor'], context['objects'], context['inputs'], guard)
+        return None
+    return {
+        'base': base, 'guard': guard, 'entries': entries, 'host': host,
+        'home': home, 'context': context,
+    }
+
+
+def _controller_battery_records(prepared):
+    guard, host = prepared['guard'], prepared['host']
+    context = prepared['context']
+    devices = context['devices']
+    monitor = context['monitor']
+    aliases = monitor.get('aliases', {}) if isinstance(monitor, dict) else {}
+    evidence = _device_match_evidence(host, devices, context['classes'],
+                                      monitor, context['objects'], context['inputs'], guard)
     result = []
-    for entry in entries:
+    for entry in prepared['entries']:
         folder = _safe_dir(entry, guard)
         if folder is None:
             continue
@@ -377,13 +389,65 @@ def controller_batteries(root=None, *, host=None, home=None):
         matches = _battery_matches(evidence, battery_evidence)
         if not matches or any(not evidence[key]['controller'] for key in matches):
             continue
+        present = [key for key in sorted(matches)
+                   if devices.get(key) is not None and getattr(devices[key], 'present', True)]
+        if not present:
+            continue
+        device_id = present[0] if len(present) == 1 else None
+        device_name = ''
+        original_name = ''
+        if device_id is not None:
+            target = devices[device_id]
+            alias = aliases.get(device_id) if isinstance(aliases, dict) else None
+            original_name = target.name
+            device_name = alias or target.name
         result.append({
             'name': name,
             'capacity': capacity,
             'status': status,
             'model': model,
+            'deviceId': device_id,
+            'deviceName': device_name,
+            'originalName': original_name,
         })
     return sorted(result, key=lambda item: (item['name'].casefold(), item['model'].casefold()))
+
+
+def controller_batteries(root=None, *, host=None, home=None):
+    """Return read-only battery records for detected devices classified as controllers."""
+    prepared = _battery_context(root, host=host, home=home)
+    if prepared is None:
+        return []
+    return _controller_battery_records(prepared)
+
+
+def controller_status(home=None, *, host=None):
+    """Return the shared controller identity and battery view used by Remote."""
+    prepared = _battery_context(host=host, home=home)
+    if prepared is None:
+        return {'devices': [], 'batteries': []}
+    context = prepared['context']
+    monitor = context['monitor']
+    aliases = monitor.get('aliases', {}) if isinstance(monitor, dict) else {}
+    devices = []
+    for key, target in context['devices'].items():
+        selected = context['classes'].get(key)
+        if selected != CONTROLLER:
+            continue
+        alias = aliases.get(key) if isinstance(aliases, dict) else None
+        devices.append({
+            'id': key,
+            'name': alias or target.name,
+            'originalName': target.name,
+            'connection': target.connection,
+            'present': bool(getattr(target, 'present', True)),
+            'classification': selected,
+        })
+    devices.sort(key=lambda item: (not item['present'], item['name'].casefold(), item['id']))
+    return {
+        'devices': devices,
+        'batteries': _controller_battery_records(prepared),
+    }
 
 @dataclass(frozen=True)
 class ResumeInput:
@@ -2137,7 +2201,7 @@ def native_dependencies():
     }
 
 
-def missing_packages(*, bluez_available=False, sysfs=Path('/sys')):
+def missing_packages(*, bluez_available=False, sysfs=Path('/sys'), deployment=None):
     """Only BlueZ may be layered. Core Bazzite components are host prerequisites."""
     deps = native_dependencies()
     if bluez_available or deps['BlueZ'] or not all(deps[key] for key in ('systemd', 'D-Bus', 'sysfs')):
@@ -2151,7 +2215,20 @@ def missing_packages(*, bluez_available=False, sysfs=Path('/sys')):
         query = subprocess.run([rpm, '-q', '--quiet', 'bluez'], capture_output=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         return []
-    return ['bluez'] if query.returncode == 1 and not query.stderr else []
+    present = query.returncode == 0
+    missing = query.returncode == 1 and not query.stderr
+    if not present and not missing:
+        return []
+    if deployment is not None:
+        import host_dependencies
+        state = host_dependencies.package_deployment_state(
+            'bluez', available=present, snapshot=deployment)
+        if state == 'pending-install':
+            return []
+        if state in ('missing', 'pending-removal'):
+            return ['bluez']
+        return []
+    return ['bluez'] if missing else []
 
 
 @dataclass
@@ -2994,7 +3071,12 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
     missing = [key for key, available in deps.items() if not available and key != 'bluetoothctl']
     if missing:
         diagnostics.append('Requires Configuration. Host components not found: ' + ', '.join(missing) + '.')
-    packages = missing_packages(bluez_available=bluez_available, sysfs=host.sysfs)
+    try:
+        import host_dependencies
+        deployment = host_dependencies.deployment_snapshot()
+    except (ImportError, OSError, ValueError):
+        deployment = None
+    packages = missing_packages(bluez_available=bluez_available, sysfs=host.sysfs, deployment=deployment)
     scans = scan_records(host)
     managed = {key for scan in scans.values() if scan['owner'] == uid for key in scan['members']}
     adapter_rows = []

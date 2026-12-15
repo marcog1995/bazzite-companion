@@ -598,20 +598,29 @@ class RemoteTests(unittest.TestCase):
     def test_controller_batteries_in_status_and_host_info_require_scope(self):
         port = self.start_https()
         batteries = [{'name':'DualSense Wireless Controller', 'capacity':73,
-                      'status':'Charging', 'model':'Sony DualSense'}]
+                      'status':'Charging', 'model':'Sony DualSense',
+                      'deviceId':'usb-' + '1' * 32, 'deviceName':'Bedroom Controller',
+                      'originalName':'DualSense Wireless Controller'}]
+        devices = [{'id':'usb-' + '1' * 32, 'name':'Bedroom Controller',
+                    'originalName':'DualSense Wireless Controller', 'connection':'USB',
+                    'present':True, 'classification':'Controller'}]
+        status_value = {'devices':devices, 'batteries':batteries}
         authorized, _ = self.pair(port, configuration=True)
         control, _ = self.pair(port, control=True, configuration=False)
         other, _ = self.pair(port, configuration=False)
-        with patch.object(self.backend.wake_on_controller, 'controller_batteries', return_value=batteries):
+        with patch.object(self.backend.wake_on_controller, 'controller_status', return_value=status_value):
             code, status, _ = self.send(port, 'status', auth=authorized)
             self.assertEqual((code, status.get('controllerBatteries')), (200, batteries))
+            self.assertEqual(status.get('controllerDevices'), devices)
             code, status, _ = self.send(port, 'status', auth=control)
             self.assertEqual((code, status.get('controllerBatteries')), (200, batteries))
             code, status, _ = self.send(port, 'status', auth=other)
             self.assertEqual(code, 200)
             self.assertNotIn('controllerBatteries', status)
+            self.assertNotIn('controllerDevices', status)
             code, info, _ = self.send(port, 'host-info', auth=authorized)
             self.assertEqual((code, info.get('controllerBatteries')), (200, batteries))
+            self.assertEqual(info.get('controllerDevices'), devices)
             self.assertEqual(self.send(port, 'host-info', auth=control)[0], 403)
             self.assertEqual(self.send(port, 'host-info', auth=other)[0], 403)
 
@@ -638,6 +647,27 @@ class RemoteTests(unittest.TestCase):
             code, latest, _ = self.send(port, 'status', auth=auth)
             self.assertEqual(code, 200)
             self.assertIn('controllerBatteries', latest)
+            self.assertIn('controllerDevices', latest)
+
+    def test_controller_rename_notifies_remote_clients(self):
+        port = self.start_https()
+        auth, _ = self.pair(port, control=True, configuration=False)
+        wake_file = self.backend.wake_on_controller.wake_monitor_path(self.manager.HOME)
+        wake_file.parent.mkdir(parents=True, exist_ok=True)
+        key = 'usb-' + '2' * 32
+        with ExitStack() as cleanup:
+            updates = self.sync.ConfigurationChanges()
+            cleanup.callback(updates.close)
+            self.server.changes = updates
+            _, status, _ = self.send(port, 'status', auth=auth)
+            wake_file.write_text(json.dumps({'aliases': {key: 'Bedroom Controller'}}), encoding='utf-8')
+            deadline = time.monotonic() + 2
+            while updates.cursor == status['cursor'] and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertNotEqual(updates.cursor, status['cursor'])
+            code, change, _ = self.send(port, 'changes?since=' + status['cursor'], auth=auth)
+            self.assertEqual(code, 200)
+            self.assertNotEqual(change['cursor'], status['cursor'])
 
     def test_manager_state_reports_controller_batteries(self):
         batteries = [{'name':'Xbox Wireless Controller', 'capacity':55,

@@ -3,7 +3,8 @@ import {KINDS, destinations, destinationId, quickAccess, equal, merge, request, 
 import {pcs, putPC, removePC, getSetting, putSetting} from './storage.js';
 import {node, chrome, dashboard, mappings, actionPage, fileTransferPage, displaysPage, connectedDisplays, canApplyDisplay,
   settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, wakeInfo, permittedSection,
-  clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel} from './ui.js';
+  clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel,
+  controllerBatterySection} from './ui.js';
 import {referencePDF} from './pdf.js';
 import {playbackState,connectionQuality,videoEnded, attachStreamingViewer, streamingPan, exitStreamingFullscreen, toggleStreamingFullscreen,
   trackStreamingControls, trackStreamingViewport} from './streaming-viewer.js';
@@ -362,14 +363,31 @@ function learnHost(pc, data, recoveryGeneration) {
   }
   if (typeof data.remoteInputReady === 'boolean') runtime.remoteInputReady = data.remoteInputReady;
   if (typeof data.incomingCount === 'number') runtime.incomingCount = data.incomingCount;
+  if (Array.isArray(data.controllerDevices)) {
+    runtime.controllerDevices = data.controllerDevices
+      .filter(row => row && typeof row === 'object' && typeof row.id === 'string' &&
+        typeof row.name === 'string' && row.classification === 'Controller')
+      .slice(0,32)
+      .map(row => ({
+        id:row.id,
+        name:row.name,
+        originalName:typeof row.originalName === 'string' ? row.originalName : row.name,
+        connection:typeof row.connection === 'string' ? row.connection : '',
+        present:row.present !== false,
+        classification:'Controller',
+      }));
+  }
   if (Array.isArray(data.controllerBatteries)) {
     runtime.controllerBatteries = data.controllerBatteries
       .filter(row => row && typeof row === 'object' &&
-        (typeof row.name === 'string' || typeof row.model === 'string'))
+        (typeof row.name === 'string' || typeof row.model === 'string' || typeof row.deviceName === 'string'))
       .slice(0,16)
       .map(row => ({
         name:typeof row.name === 'string' ? row.name : '',
         model:typeof row.model === 'string' ? row.model : '',
+        deviceId:typeof row.deviceId === 'string' && row.deviceId ? row.deviceId : null,
+        deviceName:typeof row.deviceName === 'string' ? row.deviceName : '',
+        originalName:typeof row.originalName === 'string' ? row.originalName : '',
         capacity:Number.isInteger(row.capacity) && row.capacity >= 0 && row.capacity <= 100 ? row.capacity : null,
         status:['Charging','Discharging','Full','Unknown'].includes(row.status) ? row.status : 'Unknown',
       }));
@@ -1193,6 +1211,15 @@ function draw(force = false) {
     if (route === 'remote-input') updateRemoteInputUI(remoteInputSession?.state || 'Disconnected',
       remoteInputSession?.message || (status.remoteInputReady || status.connection !== 'Online' ? '' : 'PC input service unavailable.'));
     if (route === 'settings') refreshSettingsHost(pc,local,handlers);
+    if (route === 'controllers') {
+      const stack = view.querySelector('.stack');
+      const existing = stack?.querySelector('#controller-battery-card');
+      const replacement = controllerBatterySection(local);
+      if (replacement) {
+        if (existing) existing.replaceWith(replacement);
+        else if (stack) stack.insertBefore(replacement, stack.children[1] || null);
+      } else existing?.remove();
+    }
     if (route === 'displays') {
       updateConnectedPanel();
       updateDisplayControls();

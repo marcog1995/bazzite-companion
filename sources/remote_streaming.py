@@ -21,6 +21,7 @@ import socket
 import ssl
 import struct
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -741,6 +742,8 @@ def start_host(config, mode, output=''):
         binary = managed_executable(config)
         if mode == 'game':
             prepare_composition(display)
+        starting = not active(HOST_UNIT)
+        _START_MARKERS[_log_key(config)] = _log_marker(config) if starting else None
         start_unit(HOST_UNIT, [binary, sunshine_config(), *options],
                    cwd=ROOT if binary == NATIVE else PORTABLE, variables=portable_environment()+variables)
     elif mode == 'game' and not units:
@@ -815,12 +818,108 @@ def bridge(config, method, route, *, body=None, mime=None, etag=None):
         connection.close()
 
 
+def _sanitize_detail(text, config=None, limit=320):
+    if not isinstance(text, str):
+        text = str(text or '')
+    if config and isinstance(config.get('bridgeHeader'), str):
+        text = text.replace(config['bridgeHeader'], '[redacted]')
+    text = re.sub(r'(?i)(bearer\s+|token\s*[:=]\s*|password\s*[:=]\s*|secret\s*[:=]\s*)\S+',
+                  r'\1[redacted]', text)
+    text = re.sub(r'#pair=[^\s]+', '#pair=[redacted]', text)
+    text = re.sub(r'-----BEGIN [^-]+-----.*?-----END [^-]+-----', '[redacted PEM]', text, flags=re.S)
+    text = ''.join(character if character.isprintable() or character in '\n\t' else ' ' for character in text)
+    text = ' '.join(text.split())
+    return text[:limit] + ('…' if len(text) > limit else '')
+
+
+def _sunshine_log_summary(config, limit=180):
+    try:
+        tail = capture_log(config)
+    except (OSError, ValueError):
+        return ''
+    lines = [line.strip() for line in tail.splitlines()
+             if re.search(r'(?i)\b(error|fatal|failed|couldn.t|unable to)\b', line)]
+    return _sanitize_detail(' | '.join(lines[-2:]), config, limit)
+
+
+def _record_bridge_failure(config, method, route, status, reason, detail):
+    path = urlsplit(route).path
+    sunshine = _sunshine_log_summary(config)
+    record = (f'Remote Streaming: Moonlight Web Stream {method} {path} returned HTTP {status}'
+              + (f' ({_sanitize_detail(reason, config, 80)})' if reason else '')
+              + f'; response: {detail or "(empty)"}'
+              + (f'; Sunshine: {sunshine}' if sunshine else ''))
+    print(record, file=sys.stderr, flush=True)
+    return path, sunshine
+
+
+def _bridge_failure_message(config, method, route, status, reason, detail):
+    path, sunshine = _record_bridge_failure(config, method, route, status, reason, detail)
+    if status == 404:
+        hint = 'Open Sunshine Service Management and pair Sunshine again.'
+    elif status in (401, 403):
+        hint = ('Sunshine did not accept the saved pairing. Open Sunshine Service Management '
+                'and repair the Sunshine pairing.')
+    elif status >= 500:
+        hint = ('Sunshine may not be ready or its saved pairing may be invalid. Check the local '
+                'Sunshine service, then verify or repair it in Sunshine Service Management.')
+    else:
+        hint = 'Check the local Sunshine service and Remote Streaming settings.'
+    pieces = [f'Moonlight Web Stream could not complete its local request ({status}) for {method} {path}']
+    if detail:
+        pieces.append(detail)
+    if sunshine and not detail:
+        pieces.append('Sunshine reported: ' + sunshine)
+    return '; '.join(pieces) + '. ' + hint
+
+
+def _read_bridge_body(response, limit=8192):
+    try:
+        return response.read(limit)
+    except (OSError, HTTPException, ValueError):
+        return b''
+
+
 def bridge_json(config, method, route, data=None):
     body = json.dumps(data).encode() if data is not None else None
     with bridge(config, method, route, body=body, mime='application/json' if body else None) as response:
         if response.status != 200:
-            raise ValueError(f'Moonlight Web Stream could not complete its local request ({response.status}).')
-        return json.loads(response.readline(128_000))
+            raw = _read_bridge_body(response)
+            detail = _sanitize_detail(raw.decode(errors='replace'), config)
+            reason = getattr(response, 'reason', '') or ''
+            raise ValueError(_bridge_failure_message(
+                config, method, route, response.status, reason, detail))
+        raw = response.readline(128_000)
+    try:
+        return json.loads(raw)
+    except (ValueError, TypeError):
+        detail = _sanitize_detail(raw.decode(errors='replace') if isinstance(raw, bytes) else str(raw), config)
+        print(f'Remote Streaming: Moonlight Web Stream {method} {urlsplit(route).path} returned invalid JSON: '
+              f'{detail or "(empty)"}', file=sys.stderr, flush=True)
+        raise ValueError(f'Moonlight Web Stream returned an invalid local response for {method} '
+                         f'{urlsplit(route).path}: {detail or "empty response"}.')
+
+
+def bridge_pairing_status(config):
+    """Return True/False when bridge data records pairing, or None if unavailable."""
+    path = ROOT/'bridge-data.json'
+    if not path.is_file():
+        return None
+    try:
+        data = access.read(path, {})
+    except (OSError, ValueError, json.JSONDecodeError):
+        return None
+    hosts = data.get('hosts') if isinstance(data, dict) else None
+    if not isinstance(hosts, dict):
+        return False
+    host_id = config.get('hostId')
+    if host_id is None:
+        return False
+    host = hosts.get(str(host_id))
+    if not isinstance(host, dict):
+        return False
+    pair = host.get('pair_info')
+    return isinstance(pair, dict) and bool(pair)
 
 
 def sunshine_paths(config):
@@ -1005,11 +1104,51 @@ def capture_log(config):
         return ''
 
 
-def capture_info(config):
-    tail = capture_log(config)
+def _capture_info_from_text(tail):
     codecs = dict(re.findall(r'Found (H\.264|HEVC|H\.265|AV1) encoder: ([A-Za-z0-9_ .\[\]-]+)', tail))
     capture = re.findall(r'Screencasting with ([A-Za-z0-9 /()-]+)', tail)
     return codecs, capture[-1].strip() if capture else ''
+
+
+def capture_info(config):
+    return _capture_info_from_text(capture_log(config))
+
+
+def _log_marker(config):
+    path = sunshine_paths(config)/'sunshine.log'
+    try:
+        stat = path.stat()
+        return (stat.st_ino, stat.st_size)
+    except OSError:
+        return None
+
+
+def _fresh_log_since(config, marker):
+    if marker is None:
+        return capture_log(config)
+    path = sunshine_paths(config)/'sunshine.log'
+    try:
+        stat = path.stat()
+    except OSError:
+        return ''
+    inode, size = marker
+    if stat.st_ino != inode or stat.st_size < size:
+        return capture_log(config)
+    if stat.st_size == size:
+        return ''
+    try:
+        with path.open('rb') as source:
+            source.seek(size)
+            return source.read(128_000).decode(errors='replace')
+    except OSError:
+        return ''
+
+
+_START_MARKERS = {}
+
+
+def _log_key(config):
+    return str(sunshine_paths(config)/'sunshine.log')
 
 
 def encoder_failure_hint(config):
@@ -1548,25 +1687,62 @@ def _sunshine_preference_args(prefs):
 
 def managed_options(config, mode, output='', capabilities=None):
     prefs = stored_preferences(config)
-    capabilities = capabilities if capabilities is not None else detect_hardware(config, session=mode)
+    if capabilities is None and prefs['encoder'] != 'auto':
+        capabilities = detect_hardware(config, session=mode)
+    capabilities = capabilities or {}
     default_capture = {'game': 'kms', 'wayland': 'kwin', 'x11': 'x11'}.get(mode, 'kwin')
     capture = prefs['capture'] if prefs['capture'] != 'auto' else default_capture
     options = ['capture=' + capture]
     if output:
         options.append('output_name=' + output)
-    effective = _effective_encoder(prefs, capabilities)
-    if effective in ('nvenc', 'vaapi', 'vulkan', 'software'):
-        options.append('encoder=' + effective)
+    # Automatic leaves encoder selection to Sunshine; only an explicit
+    # preference overrides Sunshine's own startup probing. Forcing a probed
+    # hardware encoder here previously broke Game Mode KMS capture.
+    if prefs['encoder'] != 'auto':
+        effective = _effective_encoder(prefs, capabilities)
+        if effective in ('nvenc', 'vaapi', 'vulkan', 'software'):
+            options.append('encoder=' + effective)
     options.extend(_sunshine_preference_args(prefs))
     return options
 
 
+def _https_port(config):
+    port = config.get('sunshinePort', SUNSHINE_PORT)
+    return port - 5 if isinstance(port, int) and port > 1029 else port
+
+
 def verify_host(config, *, seconds):
-    wait_port(config.get('sunshinePort', SUNSHINE_PORT), HOST_UNIT if config['managed'] else None, seconds=seconds)
-    if config['managed'] and not capture_info(config)[0]:
+    port = config.get('sunshinePort', SUNSHINE_PORT)
+    unit = HOST_UNIT if config['managed'] else None
+    marker = _START_MARKERS.pop(_log_key(config), None)
+    deadline = time.monotonic() + seconds
+    port_open = False
+    while True:
+        port_open = tcp_open(port) and (unit is None or active(unit))
+        if port_open:
+            if not config['managed']:
+                return
+            https_ready = tcp_open(_https_port(config))
+            tail = _fresh_log_since(config, marker)
+            codecs, _capture = _capture_info_from_text(tail)
+            if https_ready and codecs:
+                return
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(.25)
+    if not tcp_open(port) or (unit is not None and not active(unit)):
+        raise ValueError('The local streaming service did not start. Check capture approval and the local Sunshine service.')
+    if config['managed']:
         log = capture_log(config)
+        fresh = _fresh_log_since(config, marker) if marker is not None else log
         if 'Failed to gain CAP_SYS_ADMIN' in log or "Couldn't get handle for DRM Framebuffer" in log:
             raise ValueError('Sunshine could not read the DRM framebuffer. Check native package activation and device access.')
+        if ("Couldn't find any working encoder" in fresh
+                or 'Video failed to find working encoder' in fresh
+                or 'Unable to find display or encoder during startup' in fresh):
+            raise ValueError('Sunshine could not initialize screen capture or an encoder. Check the Sunshine log for the failing capture or encoder.')
+        if not tcp_open(_https_port(config)):
+            raise ValueError('Sunshine started but its local GameStream HTTPS service is not ready. Check the Sunshine log and retry.')
         raise ValueError('Sunshine could not initialize screen capture or an encoder. Check the approval on the PC.')
 
 
@@ -1579,16 +1755,64 @@ def service_status():
 
 
 
+def _unavailable_reason(config):
+    if not selected():
+        return 'Remote Streaming is not selected in the Manager.'
+    if not (ARTIFACT/'web-server').is_file():
+        return 'The Moonlight Web Stream bridge is missing. Install or repair Remote Streaming.'
+    if config.get('managed') and not managed_executable(config).is_file():
+        return ('Sunshine is not available. Install the verified Sunshine package or restart '
+                'Bazzite to finish a pending package installation.')
+    try:
+        if not streaming_enabled():
+            return 'Remote Streaming is disabled in Manager Settings.'
+    except (OSError, ValueError):
+        pass
+    return 'Sunshine is unavailable.'
+
+
+def _service_state(present, configured, host_configured, paired, config, config_error, reason):
+    if config_error:
+        return 'error', config_error
+    if not present:
+        return 'unavailable', reason or _unavailable_reason(config)
+    if not streaming_enabled():
+        return 'unavailable', 'Remote Streaming is disabled in Manager Settings.'
+    if paired:
+        return 'paired', 'Configured and paired.'
+    if host_configured:
+        return 'unpaired', 'Sunshine is configured but not paired yet.'
+    return 'unconfigured', 'Sunshine is not configured or paired yet.'
+
+
 def status(remote=None, *, diagnostics=False):
     if remote is None:
         remote = next((entry for entry in access.connections().values() if local_app(entry)),{})
-    config = settings()
-    present = installed()
+    config_error = ''
+    try:
+        config = settings()
+    except (OSError, ValueError) as error:
+        config = {}
+        config_error = 'The saved Remote Streaming settings could not be read. Check the configuration and retry.'
+    present = installed() if not config_error else False
     configured = bool(present and config.get('appId'))
     managed = bool(config.get('managed'))
+    host_configured = bool(present and config.get('hostId'))
+    pairing = bridge_pairing_status(config) if present else False
+    paired = bool(configured and pairing is not False)
+    try:
+        encoder = stored_preferences(config)['encoder'] if managed else 'auto'
+    except ValueError:
+        encoder = 'auto'
+        if present:
+            config_error = 'The saved Sunshine settings are invalid. Restore recommended defaults.'
+    service_state, service_message = _service_state(
+        present, configured, host_configured, paired, config, config_error, '')
     result = {'installed': present, 'configured': configured, 'managed': managed,
+              'paired': paired, 'hostConfigured': host_configured,
+              'serviceState': service_state, 'serviceMessage': service_message,
               'available': configured and local_app(remote),
-              'encoder': stored_preferences(config)['encoder'] if managed else 'auto'}
+              'encoder': encoder}
     if diagnostics:
         mode = session_kind() if present else 'unavailable'
         if (present and not configured and not config.get('managed') and config.get('kind') == 'native'
@@ -2046,7 +2270,9 @@ class Sessions:
                         raise ValueError('Approve the Sunshine pairing again in the Manager.')
                     if host['current_game'] not in (0,config['appId']):
                         raise ValueError('Sunshine is streaming a different application. Close that session first.')
-                except (*remote_layout.LIFECYCLE_ERRORS,HTTPException,KeyError):
+                except (*remote_layout.LIFECYCLE_ERRORS,HTTPException,KeyError,ValueError,PermissionError) as error:
+                    print(f'Remote Streaming could not start {mode} capture: {_sanitize_detail(str(error))}',
+                          file=sys.stderr, flush=True)
                     try:
                         stop()
                     finally:

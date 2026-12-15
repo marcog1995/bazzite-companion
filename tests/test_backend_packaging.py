@@ -39,6 +39,25 @@ class BackendPackagingTests(unittest.TestCase):
         self.assertEqual(planner['expand'](['display-manager']),['display-manager','system'])
         self.assertEqual(planner['expand'](['decky']),['controller-runtime','decky'])
 
+    def test_xclip_plan_is_optional_when_wayland_clipboard_tools_exist(self):
+        planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
+        with patch.dict(planner['plan'].__globals__,{'command_available':
+                lambda name: name in ('wl-copy','wl-paste')}):
+            _, _, packages = planner['plan'](['clipboard'])
+            self.assertNotIn('xclip', packages)
+        with patch.dict(planner['plan'].__globals__,{'command_available':lambda _: False}):
+            _, _, packages = planner['plan'](['clipboard'])
+            self.assertIn('xclip', packages)
+
+    def test_existing_local_https_configuration_keeps_lego_required(self):
+        planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
+        with patch.dict(planner['plan'].__globals__,{
+                'command_available':lambda name: name != 'lego'}), \
+             patch.object(planner['host_dependencies'],'automatic_https_configured',
+                          return_value=True):
+            _, _, packages = planner['plan'](['bcm-remote'])
+            self.assertIn('lego', packages)
+
     def test_remote_input_staged_package_enables_socket_for_next_boot(self):
         installer=runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
         setup=installer['setup_ydotool']
