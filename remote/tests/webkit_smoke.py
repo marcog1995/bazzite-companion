@@ -246,7 +246,9 @@ def main():
           document.documentElement.dataset.theme = 'light';
           const light = getComputedStyle(dialog).backgroundColor;
           const works = fits && dialog.open && dark !== light && dialog.scrollWidth === dialog.clientWidth &&
-            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 10;
+            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 14 &&
+            ['https-and-compatibility','notifications','android-launcher-shortcuts','external-integrations']
+              .every(id=>[...picker.options].some(option=>option.value===id));
           dialog.close();
           document.documentElement.dataset.theme = 'auto';
           return works;

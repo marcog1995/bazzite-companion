@@ -28,6 +28,8 @@ from components import has_scripts
 import remote_access as access
 import remote_acme
 import remote_media
+import remote_integrations as integrations
+import remote_push
 import remote_tailscale
 import remote_streaming as capture
 import remote_layout
@@ -49,7 +51,7 @@ RENEWAL_RETRY_SECONDS = 30 * 60
 ROUTES = {
     'GET': {'status', 'snapshot', 'audio', 'audio-outputs', 'displays', 'connected-displays', 'changes',
             'streaming-displays', 'aliases', 'host-info', 'wake-on-lan', 'files', 'catalog', 'sleep-timer'},
-    'POST': {'pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-display',
+    'POST': {'notifications','integrations','pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-display',
              'streaming-start', 'streaming-refresh', 'streaming-stop', 'streaming-recover', 'streaming-keep-layout', 'streaming-text', 'aliases-update', 'profile-exchange',
              'file-upload', 'file-ticket', 'file-decline', 'diagnostics', 'action-preview', 'display-preview', 'display-audio-test','keyboard-defaults','sleep-timer','media'},
 }
@@ -127,7 +129,7 @@ def scoped_groups(scopes, groups):
 class RemoteApplication:
     def __init__(self):
         self.streaming = capture.Sessions({},bcm.connected_displays,remote_layout.Layout(bcm.SCREENS,capture.session_kind))
-        self.attempts = {'pair':{},'auth':{}}
+        self.attempts = {'pair':{},'auth':{},'automation':{},'management':{},'push':{}}
         self.slots = threading.BoundedSemaphore(12)
         self.action_gate = threading.BoundedSemaphore(1)
         self.session_lock = threading.Lock()
@@ -728,7 +730,47 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return self.send(503, {'error':'Remote Streaming signaling unavailable'})
         return self.send(code,result,mime,headers,embedded=True)
 
+    def external(self):
+        config = self.server.config
+        origin = self.headers.get_all('Origin') or []
+        if (access.mode(config) not in ('https','tailscale') or not config['endpoint'].startswith('https://')
+                or not self.host_allowed() or origin and origin!=[config['endpoint']]
+                or self.headers.get('Sec-Fetch-Site','none') not in ('none','same-origin')
+                or len(self.headers.get_all('Authorization') or [])!=1):
+            return self.send(403,{'error':'Trusted HTTPS and a dedicated credential are required.'})
+        operation = self.path.removeprefix(integrations.PATH)
+        if operation not in ('test','actions','execute'):
+            return self.send(404,{'error':'Unknown integration operation.'})
+        if not self.server.rate('automation',60,60,self.rate_peer()):
+            return self.send(429,{'error':'Wait before retrying.'})
+        try:
+            data = self.content()
+            if not access.active_config(config) or not bcm.component_enabled('bcm-remote',{'bcm-remote':access.addon_installed()}):
+                return self.send(409,{'error':'Remote is disabled.'})
+            if not self.server.action_gate.acquire(blocking=False):
+                return self.send(409,{'error':'Another action is running.'})
+            try:
+                allowed,scopes = integrations.authorize(self.headers['Authorization'],operation,data)
+                result = {'ok':True}
+                if operation=='actions':
+                    result['actions'] = [{'id':k,'name':v['name']} for k,v in allowed.items()]
+                if operation=='execute':
+                    action = data['action']
+                    # Disruptive commands require explicit approval at grant time.
+                    run_action(dict(action=action,confirmation='EXECUTE' if allowed[action]['risk'] else ''),scopes)
+            finally:
+                self.server.action_gate.release()
+        except PermissionError:
+            return self.send(403,{'error':'Invalid credential or action not authorized.'})
+        except (ValueError,TypeError,RecursionError):
+            return self.send(422,{'error':'Check JSON fields and action availability.'})
+        except (LookupError,OSError,RuntimeError,subprocess.SubprocessError):
+            return self.send(409,{'error':'Action unavailable or request already used.'})
+        return self.send(200,result)
+
     def dispatch(self):
+        if self.command=='POST' and self.path.startswith(integrations.PATH):
+            return self.external()
         if not self.host_allowed() or not self.request_origin_allowed() or self.headers.get('X-BCM-Remote') != '1':
             return self.send(403, {'error': 'Request denied'})
         route = urlsplit(self.path).path.removeprefix(PREFIX)
@@ -776,6 +818,27 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 return self.send(409, {'error':'This feature is disabled in Manager Settings.'})
             if route in {'files', 'file-upload', 'file-ticket', 'file-decline'}:
                 return self.file_request(route, device)
+            if route in ('notifications','integrations'):
+                if (access.mode(config)=='http' or config['origin']!=config['endpoint']
+                        or self.headers.get_all('Origin')!=[config['endpoint']]):
+                    raise PermissionError
+                data = self.content()
+                if not self.server.rate('management',24,60,device):
+                    return self.send(429,{'error':'Wait before retrying.'})
+                if route=='integrations':
+                    if not integrations.ADMIN.issubset(scopes):
+                        raise PermissionError
+                    result = integrations.manage(data,device,config['endpoint'])
+                else:
+                    if data.get('op') in ('save','test') and not remote_push.available():
+                        return self.send(409,{'error':'Web Push requires python3-cryptography on the PC.'})
+                    if data.get('op')=='test' and not self.server.rate('push',3,60,device):
+                        return self.send(429,{'error':'Wait before sending another test.'})
+                    try:
+                        result = remote_push.manage(device,data,config['endpoint'])
+                    except (ValueError,HTTPException,OSError):
+                        return self.send(422,{'error':'Check the browser subscription, push provider and internet connection.'})
+                return self.send(200,result)
             if route == 'media':
                 return self.send(200, self.server.application.media.command(self.content()))
             if route == 'streaming-displays':
@@ -1008,6 +1071,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 'incomingCount':self.server.application.transfers.count(device) if files else 0, 'mode':access.mode(self.server.config),'session':session,
                 'streaming':streaming and capture.status(self.server.config)['available'],
                 'displayRecovery':controller.recovery_status(session) if streaming and controller else 'clear'}
+        state['secureTools'] = access.mode(self.server.config)!='http' and self.server.config['origin']==self.server.config['endpoint']
         state['nowPlaying'] = bool('control' in scopes and enabled.get('system-audio') and getattr(self.server, 'changes', None))
         if {'control', 'configuration'}.intersection(scopes):
             controller_status = wake_on_controller.controller_status(home=bcm.HOME)
@@ -1266,6 +1330,7 @@ def refresh_address(config):
 class Listeners:
     def __init__(self):
         self.application = RemoteApplication()
+        self.notifications = remote_push.Notifications()
         self.listeners = {}
         self.errors = {}
         self.dns_refresh_due = 0
@@ -1370,6 +1435,7 @@ class Listeners:
         return entries
 
     def close(self):
+        self.notifications.closed.set()
         self.close_route_events()
         try:
             for kind in tuple(self.listeners):
@@ -1401,6 +1467,10 @@ def main():
                     runtime.application.transfers.cleanup()
             except (OSError,ValueError,TypeError,KeyError):
                 # A pending configuration write or network change can recover.
+                pass
+            try:
+                runtime.notifications.tick(runtime)
+            except (OSError,ValueError,TypeError,KeyError):
                 pass
             try:
                 with session.lock:

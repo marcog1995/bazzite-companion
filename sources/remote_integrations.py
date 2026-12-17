@@ -1,0 +1,179 @@
+"""Scoped HTTPS automation grants. Execution stays in the Remote action gate."""
+import hmac
+import re
+import secrets
+import time
+import uuid
+
+import remote_access as access
+
+FILE = 'remote-integrations.json'
+PATH = '/bcm/v1/integrations/'
+ADMIN = {'configuration', 'control', 'integrations'}
+
+
+def forget_owner(owner):
+    path = access.ROOT / FILE
+    state = access.read(path,{})
+    items = state.get('items',{})
+    remaining = {key:r for key,r in items.items() if r['owner']!=owner}
+    if len(remaining)!=len(items):
+        state['items'] = remaining
+        access.write(path,state)
+
+
+def registry(scopes):
+    import remote_sync
+    import manager
+    catalog = remote_sync.catalog()
+    aliases = {a['name']:a['target'] for a in catalog['aliases']}
+    result = {}
+    installed = manager.installed_components()
+    for group in catalog['groups']:
+        for item in group['entries']:
+            if (not item['runnable'] or item['component']=='clipboard' or not item.get('installed', True)
+                    or item['custom'] and 'custom' not in scopes or not manager.component_enabled(item['component'],installed)):
+                continue
+            target = aliases.get(item['name']) if group['id']=='aliases' else None
+            if group['id']=='aliases' and not target:
+                continue
+            # An alias may be reassigned without changing its public ID.
+            binding = access.digest(ascii((target, item['component'], item['command'], item['confirm'])))
+            result[item['id']] = dict(id=item['id'], name=item['name'], group=group['title'],
+                                      risk=bool(item['confirm']), binding=binding)
+    return result
+
+
+def authority(owner):
+    if not owner:
+        return ['control','custom']
+    device = access.devices().get(owner, {})
+    scopes = device.get('scopes', [])
+    if device.get('realm','https')!='https' or not ADMIN.issubset(scopes):
+        raise PermissionError
+    return scopes
+
+
+def manage(data, owner=None, origin=None):
+    operation = data.get('op','list')
+    endpoints = [entry['endpoint'] for kind,entry in access.connections().items()
+                 if kind in ('https','tailscale') and entry.get('enabled') and entry.get('app')
+                 and entry.get('endpoint','').startswith('https://')]
+    if origin:
+        endpoints = [url for url in endpoints if url==origin]
+    if operation=='probe' and not owner:
+        from http.client import HTTPSConnection, HTTPException
+        from urllib.parse import urlsplit
+        if data.get('endpoint') not in endpoints or not isinstance(data.get('credential'),str) or not re.fullmatch(
+                r'bcm_[a-f0-9]{32}\.[A-Za-z0-9_-]{43}',data['credential']):
+            raise ValueError('Select a configured HTTPS connection.')
+        url = urlsplit(data['endpoint'])
+        connection = HTTPSConnection(url.hostname,url.port or 443,timeout=6)
+        try:
+            connection.request('POST',PATH+'test',b'{}',{'Content-Type':'application/json',
+                               'Authorization':'Bearer '+data['credential']})
+            response = connection.getresponse()
+            if response.status!=200 or response.read(64)!=b'{"ok": true}':
+                raise ValueError('Check whether this integration is enabled.')
+        except (OSError,HTTPException):
+            raise ValueError('Check HTTPS reachability and certificate trust.') from None
+        finally:
+            connection.close()
+        return {'ok':True}
+    scopes = authority(owner)
+    choices = registry(scopes) if operation in ('create','edit','list') else None
+    secret = None
+    with access.pairing_lock():
+        authority(owner)
+        path = access.ROOT / FILE
+        state = access.read(path, {'enabled':False,'items':{}})
+        items = state['items']
+        key = data.get('id')
+        if operation=='global' and type(data.get('enabled')) is bool:
+            if data['enabled'] and not endpoints:
+                raise ValueError('Enable HTTPS first.')
+            state['enabled'] = data['enabled']
+        elif operation not in ('list','global'):
+            if operation=='create':
+                if len(items)>=32:
+                    raise ValueError('Revoke an integration first.')
+                key = uuid.uuid4().hex
+                items[key] = dict(owner=owner,created=int(time.time()),enabled=True)
+            if not isinstance(key,str) or key not in items or owner and items[key]['owner']!=owner:
+                raise PermissionError
+            row = items[key]
+            if operation in ('create','edit'):
+                actions = data.get('actions')
+                platform = data.get('platform')
+                name = data.get('name')
+                if (not isinstance(name,str) or not name.strip() or len(name)>64 or not name.isprintable()
+                        or platform not in ('Apple Shortcuts','Tasker','Generic HTTP')
+                        or not isinstance(actions,list) or not 1<=len(actions)<=256
+                        or any(not isinstance(a,str) or a not in choices for a in actions)):
+                    raise ValueError('Choose a name and available actions.')
+                if any(choices[a]['risk'] for a in actions) and data.get('confirm') is not True:
+                    raise ValueError('Confirm disruptive actions.')
+                row.update(name=name.strip(),platform=platform,actions={a:choices[a]['binding'] for a in actions})
+            if operation in ('create','rotate'):
+                if not state['enabled'] or not endpoints:
+                    raise ValueError('Enable HTTPS and integrations first.')
+                secret = 'bcm_'+key+'.'+secrets.token_urlsafe(32)
+                row['digest'] = access.digest(secret)
+            elif operation=='revoke':
+                del items[key]
+            elif operation=='toggle' and type(data.get('enabled')) is bool:
+                row['enabled'] = data['enabled']
+            elif operation!='edit':
+                raise ValueError('Invalid integration operation.')
+        elif operation!='list':
+            raise ValueError('Invalid integration operation.')
+        if operation!='list':
+            access.write(path,state)
+        public = [dict(id=k,actions=list(r['actions']), **{f:r.get(f) for f in
+                  ('name','platform','created','used','enabled')}) for k,r in items.items()
+                  if not owner or r['owner']==owner]
+    if choices is None:
+        choices = registry(scopes)
+    return dict(enabled=state['enabled'], items=public, endpoints=endpoints, key=key, secret=secret,
+                choices=[{k:v for k,v in c.items() if k!='binding'} for c in choices.values()])
+
+
+def authorize(header, operation, data):
+    match = re.fullmatch(r'Bearer (bcm_([a-f0-9]{32})\.[A-Za-z0-9_-]{43})',header)
+    if not match:
+        raise PermissionError
+    path = access.ROOT / FILE
+    def validate():
+        state = access.read(path,{})
+        row = state.get('items',{}).get(match[2])
+        if not state.get('enabled') or not row or not row['enabled'] or not hmac.compare_digest(
+                row['digest'],access.digest(match[1])):
+            raise PermissionError
+        return state,row,authority(row['owner'])
+    _,_,scopes = validate()
+    choices = registry(scopes) if operation!='test' else {}
+    with access.pairing_lock():
+        state,row,scopes = validate()
+        allowed = {key:choices[key] for key,binding in row['actions'].items()
+                   if key in choices and choices[key]['binding']==binding}
+        if operation=='execute':
+            if set(data)-{'action','requestId'} or not isinstance(data.get('action'),str):
+                raise ValueError
+            if data['action'] not in row['actions']:
+                raise PermissionError
+            if data['action'] not in allowed:
+                raise LookupError
+            if 'requestId' in data:
+                request = data['requestId']
+                if not isinstance(request,str) or not re.fullmatch('[a-zA-Z0-9_-]{8,64}',request):
+                    raise ValueError
+                recent = row.setdefault('recent',[])
+                fingerprint = access.digest(request)
+                if fingerprint in recent:
+                    raise LookupError
+                row['recent'] = recent[-63:]+[fingerprint]
+        elif data or operation not in ('test','actions'):
+            raise ValueError
+        row['used'] = int(time.time())
+        access.write(path,state)
+    return allowed,scopes

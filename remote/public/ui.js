@@ -1,5 +1,6 @@
 import {KINDS, LABELS, KEYS, MODIFIERS, equal, mergeDisplayEdit, localId, destinations, quickChoices, quickAccess, searchActions, favoriteEntries} from './model.js';
 import './display-layout.js';
+import {secureSettings} from './notifications.js';
 import {filePanels} from './file-transfer.js';
 import {textEdit} from './streaming-keyboard.js';
 
@@ -774,7 +775,7 @@ function showDialog(dialog) {
 
 const guideTopics = /* guide topics */ [];
 
-export function openGuide() {
+export function openGuide(topicId) {
   if (document.getElementById('bcm-guide')) return;
   const topicIcons = {dashboard:'dashboard',actions:'actions','controllers-and-shortcuts':'controllers',
     displays:'displays',clipboard:'clipboard','file-transfer':'file-transfer','remote-input':'remote-input',
@@ -792,7 +793,7 @@ export function openGuide() {
     control.dataset.topic = topic.id;
     index.append(control);
   }
-  reveal(guideTopics[0]?.id);
+  reveal(guideTopics.some(t=>t.id===topicId)?topicId:guideTopics[0]?.id);
   showDialog(dialog);
 
   function reveal(id) {
@@ -1812,6 +1813,7 @@ export function settingsPage(pc, state, h, pcs) {
       notice('Remote __REMOTE_VERSION__'), state.offlineReady && notice('Offline interface ready on this device.'),
       state.install && button('Install Remote',h.install)),
     pc && node('h2',{class:'settings-scope'},'Selected PC'),
+    pc && node('div',{id:'secure-settings',class:'stack'}),
     pc && pcSettings(pc),
     node('div',{id:'settings-host',class:'stack'}));
 
@@ -1868,6 +1870,8 @@ export function wakeInfo(pc,state,h) {
 }
 
 export function refreshSettingsHost(pc,state,h) {
+  const tools=document.getElementById('secure-settings');
+  if (pc && tools) secureSettings(tools,pc,state,h,()=>openGuide('https-and-compatibility'));
   const menu=document.getElementById('navigation-settings');
   if (pc && menu) {
     const next=navigationSettings(pc,state,h,menu);

@@ -38,6 +38,46 @@ If the Manager reports DNS rebinding protection, your local resolver may be bloc
 2. Open that address from a device connected to your tailnet. Pair it with Remote as usual. Serve manages the certificate, renewal and HTTPS proxy. No router port forwarding is required. New setups use port 8443.
 3. Use **Disable** to close the Bazzite Companion access path while retaining your tailnet account. Use **Reconfigure Tailscale** to remove the Manager-owned Serve route, sign this PC out and sign in again. Confirm the warning before continuing. Signing out affects the whole PC and can interrupt other applications on the original tailnet. The Manager edits only its own Serve route and keeps both local Remote access methods available. Services on the original tailnet depend on that account being connected. After signing in, use the new Tailscale address in **Connection Status** and pair again if the browser origin changed. If you cancel sign-in after logout, repeat setup to restore Remote on the tailnet. [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve)
 
+## Notifications and installed shortcuts
+
+Use the [compatibility table](remote_app.md#https-and-compatibility) to choose a connection. Local HTTPS can use an existing certificate or automatic DNS validation. The name must resolve to an address the device can reach and the certificate must be trusted by that device. A normal LAN IP over HTTP is outside the secure context required by browsers. No public server, router forwarding or new account is needed for outgoing push.
+
+Use [Notifications](remote_app.md#notifications) in the app on each paired device. The Manager shows subscriptions in **Paired Devices**. Removing a pairing removes its subscription. The existing Remote service sends encrypted messages through supported browser providers. Check [iPhone and iPad Home Screen support](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) and the [Android installation steps](remote_app.md#android-launcher-shortcuts). The browser and launcher control [manifest shortcut availability](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/shortcuts).
+
+## External Integrations
+
+Under **Remote → External Integrations**, enable access explicitly and grant individual actions to a named integration. Use the [phone setup guide](remote_app.md#external-integrations) for [Apple Shortcuts](https://support.apple.com/guide/shortcuts/request-your-first-api-apd58d46713f/ios), [Tasker](https://tasker.joaoapps.com/userguide/en/help/ah_http_request.html), permissions and credential rotation. A device with integration management can create credentials that work while the device is offline. Revoking its pairing or removing integration management permanently deletes the integrations it created. Ordinary uninstall keeps private settings. Complete Cleanup removes credentials, pairings and push keys.
+
+### Generic HTTPS API v1
+
+Use the exact HTTPS address from setup. Supply the dedicated credential from private client storage as a Bearer value. Do not reuse pairing tokens. Send JSON objects by POST. The test and discovery requests never run actions.
+
+| Path | Body | Result |
+| --- | --- | --- |
+| `/bcm/v1/integrations/test` | `{}` | `{"ok":true}` for an enabled, authorized integration |
+| `/bcm/v1/integrations/actions` | `{}` | Available authorized IDs and names in `actions` |
+| `/bcm/v1/integrations/execute` | `{"action":"ACTION_ID"}` | `{"ok":true}` when accepted. A launched process can still fail later. |
+
+Example for Bash with curl. Replace the example origin and select an ID from discovery before executing. Enter the credential without the Bearer prefix.
+
+```bash
+base=https://remote.example.org/bcm/v1/integrations
+read -rsp 'Credential ' credential
+remote_post() {
+  printf 'Authorization: Bearer %s\n' "$credential" |
+    curl --fail-with-body --header @- --json "$2" "$base/$1"
+}
+remote_post test '{}'
+remote_post actions '{}'
+# After reviewing the chosen action, replace ACTION_ID and uncomment the next line.
+# remote_post execute '{"action":"ACTION_ID","requestId":"unique_request_001"}'
+unset credential
+```
+
+Only registered, fixed actions and aliases are available. Choose an existing variant for fixed arguments. The interactive clipboard and arbitrary arguments are excluded. The optional **requestId** accepts 8–64 letters, digits, underscores or hyphens. Reuse it for retries of one request. The last 64 IDs per grant are rejected on reuse. A stolen bearer can issue new requests, so rotate immediately if exposed. Never retry a disruptive command blindly.
+
+Check the JSON **error** message. HTTP 403 indicates an invalid credential, origin or permission. HTTP 409 can indicate a busy, changed, disabled or repeated action. HTTP 422 indicates a rejected request. HTTP 429 means wait before retrying. Requests are limited to 60 per minute per peer with a shared cap.
+
 ## Now Playing
 
 Enable **System Audio** in Manager Settings and give the paired device **Control** permission. Start a compatible media player in the same Linux user session. Remote uses the MPRIS interface shared with the existing media shortcuts. Check that the player exposes media controls if it does not appear. Game Mode works only when the player is reachable on the session bus.

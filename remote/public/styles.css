@@ -699,3 +699,10 @@ dialog.stick-calibration {max-width:36rem;padding:1rem;border:1px solid var(--li
 .media-info strong,.media-info .small {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .media-progress span {white-space:nowrap;font-variant-numeric:tabular-nums}
 .media-progress progress {accent-color:var(--accent);height:.5rem}
+.integration-stack {display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;overflow-wrap:anywhere}
+.integration-row {display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;min-height:44px}
+.integration-row>label {flex:1 1 11rem;min-width:0}
+.integration-stack :is(select,input:not([type=checkbox])) {max-width:100%;width:100%;min-width:0}
+.integration-stack summary {min-height:42px;padding:.55rem 0;cursor:pointer;font-weight:600}
+.integration-stack input[type=checkbox] {width:1.15rem;flex:none}
+.integration-stack p {margin:0}

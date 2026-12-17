@@ -4103,6 +4103,7 @@ def render_web_page(name):
         layout=next(path for path in (root/'display-layout.js',root/'BCM-Remote/display-layout.js',
                     root.parent/'remote/public/display-layout.js') if path.is_file())
         template=template.replace('__DISPLAY_LAYOUT__',layout.read_text(encoding='utf-8'))
+        template=template.replace('__INTEGRATIONS__',layout.with_name('integrations.js').read_text(encoding='utf-8'))
     glyphs=json.dumps(controller_glyphs(),separators=(',',':')).replace('<',r'\u003c')
     return template.replace('__CONTROLLER_GLYPHS__',glyphs)
 
@@ -4556,7 +4557,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/lan/remote':
                 import remote_access
                 operation=data.get('operation')
-                if operation=='enable':
+                if operation=='integrations':
+                    import remote_integrations
+                    out=remote_integrations.manage(data)
+                elif operation=='integrations-permission':
+                    remote_access.set_device_permission(data.get('id'),data.get('enabled'),'integrations')
+                    out={}
+                elif operation=='enable':
                     with release_manager.installation_lock():
                         change_remote_https(data, enabled=True)
                     out=remote_access.public_settings()

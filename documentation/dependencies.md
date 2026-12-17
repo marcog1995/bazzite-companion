@@ -10,6 +10,7 @@ The desktop Manager requires Bazzite with KDE Plasma, Python 3.11 or later and K
 | Displays | `kscreen-doctor` |
 | Steam | `xprop` |
 | System controls | `bluetoothctl`, `nmcli` |
+| Web Push | The optional Fedora package `python3-cryptography` provides encryption and signing. Repair Remote installs it only when requested or needed by a subscription. No separate daemon or pip installation is required. |
 | Automatic Local HTTPS | The Manager installs `lego` 5 when you request automatic certificates and checks it for renewal. Imported certificates do not require it. |
 | Tailscale HTTPS | Setup checks for Tailscale and installs it if needed. The Manager checks it during maintenance when the connection is enabled. |
 | Remote | OpenSSL, `qrencode-libs` (pairing QR codes), `ip` and `ethtool` |

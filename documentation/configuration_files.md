@@ -27,3 +27,7 @@ The file queue keeps its retention policy and the activity cutoff with its setti
 The private `controller-steam-runtime.json` stores passive Steam Controller reader connection and battery state with private permissions and no device paths or credentials. Bazzite Companion reads it only while the controller is connected and falls back to Linux power supply data when available.
 
 The streaming directory keeps Bazzite Companion's private paired Sunshine profile and its managed Sunshine preferences under the `sunshine` object in its settings file. These preferences cover verified Linux Sunshine options for encoder, detected render-node adapter, capture method, codecs, quality and encoder tuning. Legacy `encoder` values migrate automatically. Restoring recommended defaults rewrites only this managed preference object; external Sunshine installations and their configuration files are never modified.
+
+## Private Remote access
+
+The private pairing file `remote-devices.json` holds notification subscriptions, category choices and deduplication state. `remote-push-key.json` stores the installation signing key. `remote-integrations.json` holds action grants and credential hashes. Keep these files private. Ordinary maintenance retains them. Complete Cleanup removes them. Use Manager to revoke individual devices and integrations.

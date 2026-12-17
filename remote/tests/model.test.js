@@ -225,6 +225,15 @@ test('validates each shell before activation and only promotes when all app clie
     events[event]({...properties,waitUntil:value => {promise = value;}});
     return promise;
   }
+  let shown, opened;
+  self.registration.showNotification = async (_,notice) => {shown=notice;};
+  self.clients.openWindow = async url => {opened=url;};
+  await wait('push',{data:{json:()=>({page:'file-transfer',body:'File ready',tag:'file'})}});
+  assert.equal(shown.data,'file-transfer');
+  await wait('notificationclick',{notification:{...shown,close(){}}});
+  assert.equal(opened,scope+'#file-transfer');
+  await wait('notificationclick',{notification:{data:'https://other.example/',close(){}}});
+  assert.equal(opened,scope+'#file-transfer');
   fail = true;
   await assert.rejects(() => wait('install'), {message:'Asset integrity mismatch'});
   assert.equal(removed.pop(),name);

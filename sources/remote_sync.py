@@ -51,7 +51,7 @@ class ConfigurationChanges:
                       'custom-actions.json','action-aliases.json','ssh-aliases.json','action-favorites.json',
                       'remote-controller-preference.json','components.json','version',
                       'wake-on-lan.json','wake-on-lan-observed.json','component-state.json',
-                      'file-transfer-changes.json','remote-stream-layout.json',access.DEVICES.name,
+                      'sleep-timer.json','file-transfer-changes.json','remote-stream-layout.json',access.DEVICES.name,
                       'wake-bluetooth.json','controller-wake-devices.json'},
             bcm.UNIVERSAL_CONF: {'steam.json','generic.json'},
             bcm.BIN.parent: {bcm.BIN.name,bcm.CUSTOM_BIN.name},

@@ -23,7 +23,7 @@ const inFlight = new Set();
 const formRoutes = new Set(['clipboard','remote-input','file-transfer','controllers','keyboard','displays','settings','conflict']);
 let paired = [];
 let selected = '';
-let route = 'dashboard', actionCategory;
+let route = 'dashboard', actionCategory, launch;
 let currentController = 'steam';
 let theme = 'auto';
 let invitation = null;
@@ -338,6 +338,7 @@ function learnHost(pc, data, recoveryGeneration) {
   if (data.componentEnabled && typeof data.componentEnabled === 'object') runtime.componentEnabled = data.componentEnabled;
   if (runtime.componentEnabled?.['remote-input'] === false && remoteInputSession?.pc?.id === pc.id)
     stopRemoteInput();
+  if (typeof data.secureTools==='boolean') runtime.secureTools=data.secureTools;
   if (typeof data.nowPlaying==='boolean') runtime.nowPlaying=data.nowPlaying;
   if (typeof data.clipboard === 'boolean') runtime.clipboard = data.clipboard;
   if (Array.isArray(data.catalog?.groups)) {
@@ -1061,6 +1062,9 @@ function readRoute() {
   closeMobileMenu();
   let hash = destinationId(location.hash.slice(1));
   if (hash && location.hash !== '#'+hash) history.replaceState(null,'','#'+hash);
+  const pendingLaunch=launch;
+  launch=/^launch\/(streaming|remote-input|virtual-pad|clipboard|actions)$/.exec(hash)?.[1];
+  if (launch) hash=launch==='virtual-pad'?'dashboard':launch;
   actionCategory=undefined;
   if (hash.startsWith('actions/')) {
     try { actionCategory=decodeURIComponent(hash.slice(8)); } catch { /* Invalid link opens Actions. */ }
@@ -1071,13 +1075,17 @@ function readRoute() {
   editingForm = false;
   if (hash === 'tools' || hash.startsWith('pair=')) {
     if (hash.startsWith('pair=')) {
-      try { invitation = decodeInvite(location.href); }
+      try {
+        invitation = decodeInvite(location.href);
+        launch=pendingLaunch;
+      }
       catch (error) { show(error.message, true); }
     }
-    history.replaceState(null, '', '#settings');
+    history.replaceState(null, '', launch?'#launch/'+launch:'#settings');
     route = 'settings';
   } else route = (Object.hasOwn(destinations,hash) && !destinations[hash].dialog) || hash === 'conflict' ? hash : 'dashboard';
   if (previous!==route) inputStopped = false;
+  if (launch==='remote-input') inputStopped=true;
   if (previous==='remote-input'&&route!=='remote-input') stopRemoteInput();
   if (route !== 'settings') {
     scanner?.abort();
@@ -1137,6 +1145,24 @@ function draw(force = false) {
   updates.changed();
   const pc = current();
   const status = state();
+  if (launch) {
+    if (invitation || !pc || status.connection==='Authentication required') {
+      route='settings';
+    } else if (status.connection==='Online' && permittedSection(launch,pc,status,hasStreaming(pc))) {
+      const target=launch;
+      launch=undefined;
+      route=target==='virtual-pad'?'dashboard':target;
+      history.replaceState(null,'','#'+route);
+      viewChanged=true;
+      show('');
+      if (target==='virtual-pad') queueMicrotask(openPad);
+    } else {
+      route='dashboard';
+      show(status.connection==='Online' ?
+        destinations[launch].name+' is unavailable. Check installation, activation and device permissions in Manager.' :
+        'Waiting for the PC to open '+destinations[launch].name+'.',true);
+    }
+  }
   reconcileMedia(pc);
   if (mediaMode(pc) && !viewChanged && (status.volumePending || view.querySelector('[data-adjusting]') ||
       (!force && view.querySelector('.now-playing select:focus')))) return;
@@ -1464,7 +1490,7 @@ async function pair(fields) {
     invitation = null;
     selected = saved.id;
     await putSetting('selected', saved.id);
-    go('dashboard');
+    if (!launch) go('dashboard');
     draw(true);
     if (saved.scopes.includes('configuration')) await synchronize(saved.id);
     else await foreground();
@@ -1901,6 +1927,11 @@ const handlers = {
   pair: safe(pair),
   sync: safe(() => synchronize(selected)),
   edit: safe(edit),
+  tools: (pc,route,data)=>{
+    if (pc.id!==selected || pc.device!==current()?.device || state().connection!=='Online' ||
+        pc.endpoint!==location.origin || !state().secureTools) throw Error('Reconnect to this PC over HTTPS.');
+    return request(current(),route,data);
+  },
   hostInfo: safe(() => online('host-info')),
   sleepTimer: safe(async payload => {
     const pc = current();

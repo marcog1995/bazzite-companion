@@ -1,5 +1,15 @@
 # Bazzite Companion Experimental
 
+## 2026-12-17 · 1.3.2 Secure Remote tools
+
+- [x] Deliver encrypted browser notifications from the existing listener loop. Bind preferences to a pairing and signing keys to the installation.
+- [x] Use five in-scope Android launcher destinations with existing navigation and permission checks.
+- [x] Share HTTPS grants and guided setup across Manager and Remote. Reuse action authorization and keep automation disabled by default.
+- [x] Pass 419 Python tests and 25 JavaScriptCore tests. Verify TLS parsing with in-memory connections, grant lifecycle and action denial with a simulated executor, VAPID signatures and payload decryption with PyCA 50.0.0, simulated delivery responses and safe worker clicks.
+- [x] Run Manager, Remote and 1.3.1 → 1.3.2 upgrade suites under WebKitGTK 2.54.3 on Xvfb. Check mobile layouts, offline help, pairing retention, five routes and simulated permission prompts. Verify local document targets and 40 external links.
+- [x] Validate 87 source mappings, 39 Remote files, integrated guides and 22 ZIP members for the local experimental build. Keep publication separate.
+- [ ] Verify closed-app delivery, Android launcher menus, Apple Shortcuts and Tasker on physical devices with trusted HTTPS.
+
 ## 2026-12-17 · 1.3.1 Remote controls
 
 - [x] Keep the native source menu attached and blur it on selection. Confirm one change and popup dismissal for a player and Automatic with X11 pointer and keyboard input in WebKitGTK during simulated synchronization.

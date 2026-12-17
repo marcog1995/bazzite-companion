@@ -198,3 +198,20 @@ self.addEventListener('fetch', event => {
       (file.startsWith('icons/') && /^\?v=[a-f0-9]{16}$/.test(url.search))))
     event.respondWith(serveAsset(url,file));
 });
+
+const notificationPages = new Set(['dashboard','controllers','actions/power','file-transfer','settings']);
+self.addEventListener('push',event=>{
+  let notice;
+  try {notice=event.data.json();} catch {return;}
+  if (!notificationPages.has(notice?.page) || typeof notice.body!=='string') return;
+  event.waitUntil(self.registration.showNotification('Bazzite Companion',{
+    body:notice.body.slice(0,200),icon:assetURL('icons/icon-192.png').href,
+    data:notice.page,tag:'bcm-'+String(notice.tag).slice(0,24)
+  }));
+});
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  const page=event.notification.data;
+  if (!notificationPages.has(page)) return;
+  event.waitUntil(self.clients.openWindow(scope.href+'#'+page));
+});

@@ -576,6 +576,9 @@ window.fetch = async (path, opts = {}) => {
     return Response.json({message:'Display profiles saved.',doc:JSON.parse(JSON.stringify(liveScreenDoc))});
   }
   if (path === '/api/screens/preview') return Response.json({command:'kscreen-doctor fixture preview'});
+  if (path === '/api/lan/remote' && operation==='integrations') return Response.json({
+    enabled:true,endpoints:['https://pc.example.test'],items:[],
+    choices:[{id:'audio-fixture',name:'Volume up',risk:false,group:'Audio'}]});
   if (path === '/api/lan/remote') return Response.json({
     connections:{http:{interface:'fixture'}},status:remoteStates,backend:'active',fileTransfer:true,
     httpsConfig:{endpoint:'https://fixture.duckdns.org:8766',app:'https://fixture.duckdns.org:8766/'},
@@ -788,6 +791,7 @@ def verify_visual_layout(run, view, window):
         {label:'dashboard',page:'overview',tab:'overview'},
         {label:'remote-connections',page:'bcm-remote',tab:'remote-connections'},
         {label:'remote-paired',page:'bcm-remote',tab:'remote-paired'},
+        {label:'remote-integrations',page:'bcm-remote',tab:'remote-integrations'},
         {label:'remote-wake',page:'bcm-remote',tab:'remote-wake'},
         {label:'remote-streaming',page:'bcm-remote',tab:'remote-streaming'},
         {label:'displays',page:'screens',tab:'screens',kind:'screens'},
@@ -919,7 +923,7 @@ def verify_visual_layout(run, view, window):
     # Every page and internal tab exposes the right contextual guide button and opens the linked guide.
     guide_result = run(r"""
         const routes=[['overview','overview'],['bcm-remote','remote-connections'],['bcm-remote','remote-paired'],
-          ['bcm-remote','remote-wake'],['bcm-remote','remote-streaming'],['screens','screens'],
+          ['bcm-remote','remote-integrations'],['bcm-remote','remote-wake'],['bcm-remote','remote-streaming'],['screens','screens'],
           ['controllers','controller-devices'],['controllers','controller-wake'],['shortcuts','controller-mappings'],
           ['clipboard','clipboard'],['actions','steam'],['actions','custom'],['actions','aliases'],
           ['shortcuts','keyboard'],['shortcuts','reference'],['system','install'],['system','manager-settings'],
@@ -1023,7 +1027,7 @@ def exercise(html, origin, width):
       document.querySelector('#mainNav .bottom').id === 'quit';''') == 'true'
     assert run('''const bars = Object.fromEntries([...document.querySelectorAll('.subtabs')].map(bar=>[bar.dataset.subtabBar,
       [...bar.querySelectorAll('[role=tab]')].map(tab=>tab.textContent)]));
-      return bars['bcm-remote'].join('|') === 'Connections|Paired Devices|Wake-on-LAN|Streaming' &&
+      return bars['bcm-remote'].join('|') === 'Connections|Paired Devices|Wake-on-LAN|External Integrations|Streaming' &&
         bars.controllers.join('|') === 'Devices|Wake on Controller' &&
         bars.actions.join('|') === 'Run Actions|Custom Actions|Aliases & SSH' &&
         bars.shortcuts.join('|') === 'Controller Mappings|Keyboard|Reference & PDF' &&
@@ -2655,6 +2659,7 @@ if __name__ == '__main__':
     root = Path(__file__).resolve().parents[1]
     html = (root/'sources/ui.html').read_text(encoding='utf-8').replace('__DISPLAY_LAYOUT__',
         (root/'remote/public/display-layout.js').read_text(encoding='utf-8'))
+    html = html.replace('__INTEGRATIONS__',(root/'remote/public/integrations.js').read_text())
     sys.path.insert(0,str(root))
     from build_release import build_pyz, current_version
 

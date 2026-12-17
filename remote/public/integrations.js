@@ -1,0 +1,174 @@
+// Same wizard in Manager's authenticated loopback page and Remote Settings.
+globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
+  function element(tag,text='',className='') {
+    const el=document.createElement(tag);
+    el.textContent=text;
+    el.className=className;
+    return el;
+  }
+  function line(...items) {
+    const el=element('div','','integration-row');
+    el.append(...items);
+    return el;
+  }
+  function button(label,fn,primary=false) {
+    const el=element('button',label,'btn'+(primary?' primary':''));
+    el.type='button';
+    el.onclick=async()=>{
+      el.disabled=true;
+      status.textContent='';
+      try {await fn();}
+      catch (error) {status.textContent=error.message || 'Check HTTPS and permissions.';}
+      finally {el.disabled=false;}
+    };
+    return el;
+  }
+  function select(options,value) {
+    const el=element('select');
+    for (const [id,label] of options) el.add(new Option(label,id,false,id===value));
+    return el;
+  }
+  function field(text,input) {
+    const label=element('label',text+' ');
+    label.append(input);
+    return label;
+  }
+  const status=element('p','Loading…');
+  status.setAttribute('role','status');
+  const body=element('div','','integration-stack');
+  root.replaceChildren(body,status);
+  const platforms={
+    'Apple Shortcuts':'In Shortcuts add Get Contents of URL. Paste the test URL, select POST, add the Authorization header and choose JSON with no fields. Run it, then use the action URL and add a text field named action with the selected ID. Run from Siri, a widget, the Home Screen, an automation or a supported Action Button.',
+    Tasker:'Create a task with Net → HTTP Request. Set POST, paste the test URL, headers and {} as the body. Run it, then substitute the action URL and JSON body. Use the task in a profile, widget, shortcut or supported Quick Settings tile.',
+    'Generic HTTP':'Send a POST with both headers and {} to the test URL. Expect {"ok":true}. Then use the action URL and JSON body. Keep certificate verification enabled.'
+  };
+  let current;
+  async function load(data={op:'list'}) {
+    const result=await request(data);
+    if (!root.isConnected) return;
+    current=result;
+    status.textContent='';
+    if (result.secret) return instructions(result.items.find(item=>item.id===result.key));
+    overview();
+  }
+  function overview() {
+    const {enabled,items,endpoints}=current;
+    body.replaceChildren(element('p','Allow selected actions without opening Remote. Use a separate credential for each automation.'),
+      element('p',endpoints.length?'HTTPS configured · '+endpoints.join(' · '):'Enable Local HTTPS or Tailscale HTTPS first.'));
+    if (!endpoints.length) body.append(button('HTTPS setup',setup));
+    const toggle=button(enabled?'Disable all integrations':'Enable External Integrations',()=>{
+      if (!enabled && items.length && !confirm('Reactivate previously enabled integrations?')) return;
+      return load({op:'global',enabled:!enabled});
+    });
+    toggle.disabled=!enabled && !endpoints.length;
+    body.append(line(toggle,button('Refresh',()=>load())));
+    const ready=enabled && endpoints.length;
+    if (ready) body.append(line(button('Add integration',()=>edit(),true)));
+    for (const [name,text] of Object.entries(platforms)) {
+      const guide=element('details');
+      guide.append(element('summary',name+' setup'),element('p',text));
+      body.append(guide);
+    }
+    body.append(element('h3','Authorized integrations'));
+    if (!items.length) body.append(element('p','No integrations here yet.'));
+    for (const item of items) {
+      const {id,enabled:active}=item;
+      const date=t=>new Date(t*1000).toLocaleDateString();
+      const controls=line(button('Edit',()=>edit(item)),
+        button(active?'Disable':'Enable',()=>load({op:'toggle',id,enabled:!active})),
+        button('Revoke',()=>confirm('Permanently revoke '+item.name+'?') && load({op:'revoke',id})));
+      if (ready && active) controls.append(button('Rotate credential',()=>
+        confirm('Replace this credential immediately? Update every task that uses it.') && load({op:'rotate',id})));
+      body.append(element('strong',item.name+' · '+(active && enabled?'Enabled':'Disabled')),
+        element('small',item.platform+' · Created '+date(item.created)+' · Last used '+(item.used?date(item.used):'Never')),controls);
+    }
+  }
+  function edit(item) {
+    const platform=select(Object.keys(platforms).map(p=>[p,p]),item?.platform);
+    const name=element('input');
+    name.maxLength=64;
+    name.value=item?.name || '';
+    const checks=new Map();
+    const groups=new Map();
+    body.replaceChildren(field('Platform',platform),field('Name',name),element('strong','Allowed actions'),
+      element('p','Only checked actions may run. Disruptive actions can interrupt your session without another prompt.'));
+    for (const action of current.choices) {
+      if (!groups.has(action.group)) {
+        const group=element('details');
+        group.append(element('summary',action.group));
+        groups.set(action.group,group);
+        body.append(group);
+      }
+      const check=element('input');
+      check.type='checkbox';
+      check.checked=item?.actions.includes(action.id) || false;
+      checks.set(action.id,check);
+      const label=element('label','','integration-row');
+      label.append(check,action.name+(action.risk?' · Requires confirmation':''));
+      groups.get(action.group).append(label);
+    }
+    if (item?.actions.some(id=>!checks.has(id))) body.append(element('p','Saving removes unavailable actions.'));
+    body.append(line(button(item?'Save permissions':'Generate credential',()=>{
+      const actions=[...checks.keys()].filter(id=>checks.get(id).checked);
+      if (!name.value.trim() || !actions.length) throw Error('Enter a name and choose at least one action.');
+      const risks=current.choices.filter(a=>actions.includes(a.id) && a.risk);
+      if (risks.length && !confirm('Allow execution without another prompt? '+risks.map(a=>a.name).join(', '))) return;
+      return load({op:item?'edit':'create',id:item?.id,actions,platform:platform.value,name:name.value.trim(),confirm:!!risks.length});
+    },true),button('Cancel',overview)));
+  }
+  function instructions(item) {
+    const host=select(current.endpoints.map(e=>[e,e]));
+    const actions=select(current.choices.filter(a=>item.actions.includes(a.id)).map(a=>[a.id,a.name]));
+    const values=element('div','','integration-stack');
+    function copy(label,text,secret=false) {
+      const box=element('input');
+      box.readOnly=true;
+      box.type=secret?'password':'text';
+      box.autocomplete='off';
+      box.value=text;
+      const row=line(field(label,box),button('Copy',async()=>{
+        try {await navigator.clipboard.writeText(text);}
+        catch {
+          const field=element('textarea');
+          field.value=text;
+          field.readOnly=true;
+          row.append(field);
+          field.select();
+          try {
+            if (!document.execCommand('copy')) throw Error('Copy the selected value manually.');
+          } catch (error) {
+            field.onblur=()=>field.remove();
+            throw error;
+          }
+          field.remove();
+        }
+        status.textContent=label+' copied.';
+      }));
+      values.append(row);
+    }
+    const base=()=>host.value+'/bcm/v1/integrations/';
+    const render=()=>{
+      values.replaceChildren();
+      copy('Method','POST');
+      copy('Test URL',base()+'test');
+      copy('Test body','{}');
+      copy('Authorization','Bearer '+current.secret,true);
+      copy('Headers','Authorization: Bearer '+current.secret+'\nContent-Type: application/json',true);
+      copy('Action URL',base()+'execute');
+      if (actions.value) {
+        copy('Action ID',actions.value);
+        copy('JSON body',JSON.stringify({action:actions.value}));
+      }
+    };
+    actions.onchange=host.onchange=render;
+    body.replaceChildren(element('strong',item.platform+' · '+item.name),element('p',platforms[item.platform]),
+      element('p','Save the credential securely now. It cannot be displayed again. Clear clipboard history after setup.'),
+      field('HTTPS address',host),field('Action',actions),values,
+      line(button('Test connection',async()=>{
+        await test(host.value,current.secret);
+        status.textContent='Authentication succeeded. Test from the automation app too.';
+      }),button('Done',()=>{current.secret=null;overview();},true)));
+    render();
+  }
+  load().catch(error=>{status.textContent=error.message;});
+};

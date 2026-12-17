@@ -187,6 +187,55 @@ class Fixture:
                 server.shutdown()
 
 
+def exercise_secure_tools(web):
+    # Simulate the OS permission and delivery provider. WebKit renders the actual settings.
+    web.page('#settings','Settings')
+    assert web.js("""
+      const build=document.querySelector('meta[name=bcm-remote-build]').content;
+      const {secureSettings}=await import('./notifications.js?b='+build);
+      const box=document.querySelector('#secure-settings');
+      window.requests132=[];
+      window.requestPermissionCount=0;
+      const notify={permission:'default',requestPermission:async()=>{
+        requestPermissionCount++;return notify.permission='granted';
+      }};
+      Object.defineProperty(window,'Notification',{value:notify,configurable:true});
+      window.PushManager ||= class {};
+      ServiceWorkerRegistration.prototype.showNotification ||= ()=>{};
+      let sub=null;
+      navigator.serviceWorker.getRegistration=async()=>({active:true,pushManager:{
+        getSubscription:async()=>sub,subscribe:async()=>sub={toJSON:()=>({}),unsubscribe:async()=>{sub=null;return true;}}
+      }});
+      const tools=async(pc,route,data)=>{
+        requests132.push(data.op);
+        if (route==='notifications') return {publicKey:'A'.repeat(87),allowed:['battery','startup'],
+          categories:['startup'],threshold:15,subscribed:!!sub && data.op!=='remove'};
+        return {enabled:true,items:[],endpoints:[location.origin],choices:[
+          {name:'Volume up',id:'volume',group:'Audio',risk:false}]};
+      };
+      secureSettings(box,{id:'fixture',endpoint:location.origin,scopes:['configuration','control','integrations']},
+        {connection:'Online',secureTools:true},{tools},()=>{});
+      box.querySelector('details').open=true;
+      window.toolButton=text=>[...box.querySelectorAll('button')].find(el=>el.textContent===text);
+      return requestPermissionCount===0;
+    """)=='true'
+    wait_for(lambda:web.js("return !!toolButton('Enable notifications')")=='true')
+    assert web.js("toolButton('Enable notifications').click();return requestPermissionCount===1")=='true'
+    wait_for(lambda:web.js("return !!toolButton('Send test')")=='true')
+    web.js("toolButton('Send test').click();return true")
+    wait_for(lambda:web.js("return requests132.includes('test')")=='true')
+    web.js("toolButton('Disable and unsubscribe').click();return true")
+    wait_for(lambda:web.js("return requests132.includes('remove') && !!toolButton('Enable notifications')")=='true')
+    web.js("document.querySelector('[data-tool=\"External Integrations\"]').open=true;return true")
+    wait_for(lambda:web.js("return !!toolButton('Add integration')")=='true')
+    assert web.js("""
+        toolButton('Add integration').click();
+        const panel=document.querySelector('[data-tool="External Integrations"]');
+        return !panel.querySelector('input[type=checkbox]').checked && panel.scrollWidth<=panel.clientWidth+1;
+    """)=='true'
+    web.page('#dashboard','Dashboard')
+
+
 class Browser:
     def __init__(self, session, url):
         self.view = WebKit.WebView(network_session=session)
@@ -278,6 +327,9 @@ def exercise_pads(web,fixture):
         };
         return true;
     """)
+    web.page('#launch/remote-input','Remote Input')
+    assert web.js('return padConnections===0 && location.hash==="#remote-input"')=='true'
+    web.page('#dashboard','Dashboard')
     for route,title,width,height in [('remote-input','Remote Input',390,760),('controllers','Controllers',844,390)]:
         web.window.set_default_size(width,height)
         wait_for(lambda:int(web.js('return innerWidth'))==width)
@@ -502,6 +554,10 @@ def exercise_pads(web,fixture):
         return true;
     """)=='true'
     wait_for(lambda:web.js("return !!document.querySelector('.dash-panels[data-split=wide]>[data-panel=quick]:first-child')")=='true')
+    web.js("location.hash='#launch/virtual-pad';return true")
+    wait_for(lambda:web.js("return padConnections===5 && !!document.querySelector('.pad-screen')")=='true')
+    web.js('history.back();return true')
+    wait_for(lambda:web.js("return !document.querySelector('.pad-screen')")=='true')
     web.page('#settings','Settings')
     assert web.js("""
         const build=document.querySelector('meta[name="bcm-remote-build"]').content;
@@ -734,7 +790,9 @@ def run(legacy=None):
             assert any(cache.startswith(f'bcm-remote:/:{VERSION}-') for cache in state['caches'])
             assert fixture.counts['bcm/v1/pair'] == 0
             assert fixture.counts['sw.js'] < 14, fixture.counts
-            web.page('#streaming','Remote Streaming')
+            starts=fixture.counts['bcm/v1/streaming-start']
+            web.page('#launch/streaming','Remote Streaming')
+            assert fixture.counts['bcm/v1/streaming-start']==starts
             fixture.recovery = 'pending'
             web.js("for (const event of ['focus','pageshow','online']) window.dispatchEvent(new Event(event)); return true;")
             wait_for(lambda: web.js('return !document.getElementById("streaming-recovery").hidden') == 'true')
@@ -864,6 +922,16 @@ def run(legacy=None):
             wait_for(lambda:web.js("return document.querySelector('.quick .system-volume button')?.textContent")=='Unmute')
             assert web.version() == VERSION
             assert web.js('return document.getElementById("view").innerText.includes("Concurrent PC name")') == 'true'
+            web.page('#launch/actions','Actions')
+            web.page('#dashboard','Dashboard')
+            web.view.load_uri('about:blank')
+            wait_for(lambda:not web.view.is_loading() and web.view.get_uri()=='about:blank')
+            before=web.loads
+            web.view.load_uri(url+'#launch/clipboard')
+            wait_for(lambda:web.loads>before and not web.view.is_loading())
+            wait_for(lambda:web.js("return location.hash==='#clipboard' && !!document.querySelector('#clipboard-text')")=='true')
+            web.page('#dashboard','Dashboard')
+            exercise_secure_tools(web)
             # A serving PC reverting to an old package cannot roll the
             # browser registration back to the legacy worker.
             fixture.bundle = {key:value for key,value in first.items() if key != 'remote-worker.js'}

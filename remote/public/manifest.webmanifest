@@ -14,8 +14,10 @@
     {"src":"icons/maskable-512.png?v=__ICON_VERSION__","sizes":"512x512","type":"image/png","purpose":"maskable"}
   ],
   "shortcuts": [
-    {"name":"Remote Input","url":"./#remote-input"},
-    {"name":"Favorites","url":"./#dashboard"},
-    {"name":"Controllers","url":"./#controllers"}
+    {"name": "Remote Streaming", "url": "./#launch/streaming", "icons": [{"src": "icons/streaming.png?v=__ICON_VERSION__", "sizes": "96x96", "type": "image/png"}]},
+    {"name": "Remote Input", "url": "./#launch/remote-input", "icons": [{"src": "icons/remote-input.png?v=__ICON_VERSION__", "sizes": "96x96", "type": "image/png"}]},
+    {"name": "Virtual Pad", "url": "./#launch/virtual-pad", "icons": [{"src": "icons/virtual-pad.png?v=__ICON_VERSION__", "sizes": "96x96", "type": "image/png"}]},
+    {"name": "Clipboard", "url": "./#launch/clipboard", "icons": [{"src": "icons/clipboard.png?v=__ICON_VERSION__", "sizes": "96x96", "type": "image/png"}]},
+    {"name": "Actions", "url": "./#launch/actions", "icons": [{"src": "icons/actions.png?v=__ICON_VERSION__", "sizes": "96x96", "type": "image/png"}]}
   ]
 }

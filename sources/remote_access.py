@@ -524,7 +524,7 @@ def configure(data):
 
 
 def public_devices():
-    return [{'id':key,'name':entry['name'],'scopes':entry['scopes'],'realm':entry.get('realm','https')}
+    return [{'id':key,'name':entry['name'],'scopes':entry['scopes'],'realm':entry.get('realm','https'),'notifications':bool(entry.get('push'))}
             for key,entry in devices().items()]
 
 
@@ -647,11 +647,19 @@ def authorize(header, *, mode='https'):
     return key, device['scopes']
 
 
+def _forget_integrations(key):
+    # Caller holds the pairing lock. Never reactivate old credentials on a new grant.
+    if (ROOT / 'remote-integrations.json').exists():
+        import remote_integrations
+        remote_integrations.forget_owner(key)
+
+
 def revoke(key):
     with pairing_lock():
         registered = devices()
         if not isinstance(key, str) or key not in registered:
             raise ValueError('Choose a paired device')
+        _forget_integrations(key)
         del registered[key]
         write(DEVICES, registered)
 
@@ -661,16 +669,21 @@ def streaming_permission(key, enabled):
 
 
 def set_device_permission(key, enabled, permission):
-    if permission not in ('streaming', 'file-transfer', 'remote-input'):
+    if permission not in ('streaming', 'file-transfer', 'remote-input','integrations'):
         raise ValueError('Choose an available device permission.')
     with pairing_lock():
         registered = devices()
         if not isinstance(key, str) or key not in registered or type(enabled) is not bool:
             raise ValueError('Choose a paired device and its permission.')
         entry = registered[key]
+        if permission=='integrations' and enabled and (entry.get('realm','https')!='https' or
+                not {'control','configuration'}.issubset(entry['scopes'])):
+            raise PermissionError
         scopes = [scope for scope in entry['scopes'] if scope != permission]
         if enabled:
             scopes.append(permission)
+        if permission=='integrations' and not enabled:
+            _forget_integrations(key)
         entry['scopes'] = scopes
         write(DEVICES, registered)
 

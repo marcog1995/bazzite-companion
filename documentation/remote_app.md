@@ -119,6 +119,68 @@ Choose a paired PC at the top. **This device** groups appearance and navigation 
 - **Backup & reference** exports configuration and creates keyboard or controller reference sheets. **Individual profiles** imports or exports one configuration section.
 - **Host status** offers an on-demand component, service, Local HTTPS certificate and connected controller battery check. **Wake-on-LAN (Ethernet)** shows the saved MAC address and a copyable `wakeonlan` command for waking the PC from another device.
 
+## HTTPS and compatibility
+
+Open **Remote → Connections** in the desktop Manager. Enable Local HTTPS with an imported trusted certificate or use automatic certificate setup. A DNS name points to the PC, a trusted certificate confirms its identity and a working network route lets your device reach it. HTTPS alone provides no route from outside your home. Use Tailscale HTTPS on your private tailnet for access away from home. Neither local certificates nor Web Push require opening a public port.
+
+| Feature | LAN HTTP | Trusted HTTPS | Device and network requirements |
+| --- | --- | --- | --- |
+| Basic Remote | Yes | Yes | Paired browser with a route to the PC. No internet required on the LAN. |
+| Camera scanner and browser clipboard | No | Supported browsers | Browser permission and a reachable PC for sync. Manual pairing and text entry remain available on HTTP. |
+| Offline app | No | Supported browsers | Load once online. The cached guide and saved information work offline. |
+| Notifications | No | Supported browsers | Internet on PC and device for push. Reach the PC for setup and opening details. Use the installed app on iPhone and iPad. |
+| Launcher shortcuts | No | Supported Android launchers | Install the PWA. Live controls need a route to the paired PC. The launcher may need internet to update. |
+| Apple Shortcuts | No | Yes | Shortcuts on iPhone or iPad with access to the PC. Siri and some triggers need internet. |
+| Tasker | No | Yes | Optional Android app with a route to the PC. Local requests work without internet. |
+| Generic HTTP clients | No | Yes | A client that supports verified HTTPS, JSON and custom headers. Local requests work without internet. |
+
+Ordinary HTTP on a LAN address is unencrypted. Browser exceptions for localhost do not extend to an ordinary LAN IP. Browsers restrict camera, clipboard, push and service workers to secure contexts. Bazzite Companion also requires HTTPS for automation credentials. Use the PC-hosted HTTPS app for management. Keep using the same address, browser profile and installed icon to retain pairing.
+
+## Notifications
+
+1. On Android, open Remote in a compatible browser or install the web app. On iPhone or iPad with Web Push support, use Safari → Share → Add to Home Screen. Open the installed icon and pair there if needed.
+2. Open **Settings → Notifications**. Choose categories and a low battery threshold from 1 to 50%. Tap **Enable notifications** and allow the browser prompt. Use **Save preferences** after making changes.
+3. Tap **Send test**. Acceptance by the push provider does not guarantee delivery. Each installation has its own choices. Use **Disable and unsubscribe** to remove them. Revoking the device in Manager also removes its subscription.
+
+- Low battery alerts use connected controllers with a known level and identity. Charging or going above the threshold resets the alert.
+- File Transfer alerts cover files ready to save, completed uploads and recorded failures for this device. File names stay private.
+- Sleep Timer alerts report a scheduled timer, early cancellation and an approaching deadline when observed in time. They cannot confirm that a powered-off PC completed an action.
+- A startup alert follows a new PC boot once Remote is reachable. Session alerts require a confirmed change between Desktop Mode and Game Mode. Connection warnings flag a Remote listener that could not start.
+- Device permissions and enabled features limit available events. Alerts can show controller names on the lock screen. Tapping opens Remote without executing a command.
+
+If the PC needs encryption support, select **Request notification support**. In Manager, select Remote under **Install & Updates** and repair it. Restart if prompted and reopen Notifications.
+
+The PC must be awake and running Remote. Both devices need internet to reach the browser's push service, even on a LAN. No incoming public connection is required. Check browser and system permissions, Focus or Do Not Disturb, battery restrictions, certificate trust and the selected categories. If permission was denied, allow it in system or site settings and reopen Remote. If a subscription expired, enable it again. Supported providers include Google, Apple and Mozilla. Delivery and timing vary by platform.
+
+## Android launcher shortcuts
+
+Use **Install app** in a compatible Android browser at the trusted HTTPS address. Long-press the installed Remote icon for **Remote Streaming**, **Remote Input**, **Virtual Pad**, **Clipboard** and **Actions**. Drag an entry onto the Home Screen if your launcher permits it. Remote Streaming opens setup. Remote Input waits for Connect. Virtual Pad uses its normal direct input session.
+
+The browser and launcher decide which entries appear and how many fit. A bookmark may lack shortcuts. If missing, open the installed app online, finish pending edits or streaming, allow the update and reopen it. Allow time for the launcher to refresh the manifest. Check browser updates and launcher support before clearing anything. Keep site data to preserve pairing. iOS does not provide equivalent Android launcher menus.
+
+## External integrations
+
+Open **Remote → External Integrations** in Manager. To set up on a phone, use **Remote → Paired Devices → Permissions** in Manager and grant **Manage external integrations** to a trusted HTTPS device with **Shared settings** and **PC actions**. Then open **Settings → External Integrations** on the phone. This permission allows global enable and disable. Each phone manages the integrations it created. Manager can manage all of them. Removing this permission or revoking the pairing deletes the integrations created on that device.
+
+Enable integrations, choose **Add integration**, choose the platform, enter a name and check only the actions needed. Confirm any disruptive actions. An authorized task can run immediately without a confirmation on the PC. Generate the credential. Copy it now into a private task and use **Test connection**. Test from the automation app too. Choose the address reachable from the device and keep certificate verification on.
+
+### Apple Shortcuts
+
+1. In Shortcuts create a shortcut and add **Get Contents of URL**. Paste the test URL. Expand the options and select **POST**.
+2. Add a header named **Authorization**. Paste the entire value including Bearer. Choose a JSON request body with no fields. Run the shortcut and check for a successful response.
+3. Replace the URL with the action URL. Add a text field named **action** containing the copied action ID. Try a low-risk action such as Volume +5%. Name and save the shortcut.
+4. Run it in Shortcuts or by name with Siri. Add it to the Home Screen, a Shortcuts widget, a supported Action Button or a personal automation. Apple may require permission, unlocking or confirmation. These steps are manual.
+
+### Tasker and Android
+
+1. Create a task and add **Net → HTTP Request**. Choose POST. Paste the test URL and the copied headers on separate lines. Enter `{}` as the body. Leave certificate verification enabled.
+2. Run the task and check for HTTP 200. Substitute the action URL and the copied JSON body, for example for Play/Pause. Save and run the task.
+3. Attach it to a profile trigger, shortcut, widget or supported Quick Settings tile. Other HTTP automation apps can send the same requests. Remote itself does not require Tasker.
+
+### Credential safety
+
+Use separate credentials for different tasks. Keep secrets out of shared shortcuts, exports, URLs, screenshots, logs and clipboard history. **Edit** adjusts permissions. **Rotate credential** invalidates the previous value immediately. Update the header in each affected task. **Disable** pauses one integration. **Revoke** permanently removes it. Disable all integrations to pause automation globally. Check feature activation and permissions if an action stops working. Review and reauthorize changed aliases.
+
 ## Sync, permissions and offline use
 
 Bazzite Companion checks for PC changes when you open the app, return to it or reconnect. **Last sync** shows when it last verified the configuration. The automatic sending preference controls when your saved edits are sent to the PC.

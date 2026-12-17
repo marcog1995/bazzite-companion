@@ -726,6 +726,13 @@ meter{width:5rem;max-width:100%;margin-inline-start:.35rem}
 .transfer-row progress{display:block;width:100%;margin-top:.25rem}
 #screenOutputs select{max-width:100%;min-width:0}
 #dashboardSummary .summary-value{font-size:1.04rem}
+.integration-stack {display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;overflow-wrap:anywhere}
+.integration-row {display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;min-height:44px}
+.integration-row>label {flex:1 1 11rem;min-width:0}
+.integration-stack :is(select,input:not([type=checkbox])) {max-width:100%;width:100%;min-width:0}
+.integration-stack summary {min-height:42px;padding:.55rem 0;cursor:pointer;font-weight:600}
+.integration-stack input[type=checkbox] {width:1.15rem;flex:none}
+.integration-stack p {margin:0}
 </style>
 <script>
 document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
@@ -824,7 +831,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  <article class="remote-connection remote-connection-https" data-remote-connection="https">
   <div class="topline"><h4>Local HTTPS</h4><span class="chip" data-connection-state>Checking</span></div>
   <code class="filename" data-connection-address hidden></code><p class="mini-note" data-connection-detail hidden></p>
-  <p class="mini-note">Encrypted access on your local network with a trusted certificate. Certificate details, DNS setup and manual configuration are managed here.</p>
+  <p class="mini-note">Use trusted HTTPS for notifications and external integrations. Local HTTPS keeps access on your network.</p>
   <div class="controls"><button class="btn tiny" id="remoteConfigureHttps" type="button">Configure</button><button class="btn tiny primary" data-connection-action="connection-https">Enable Local HTTPS</button><button class="btn tiny" data-connection-action="disable-https">Disable</button></div>
   <details id="remoteAutomatic" class="remote-section remote-inline-details">
   <summary>Certificate &amp; DNS setup</summary>
@@ -915,6 +922,9 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div>
 </div>
 
+<div class="tab-panel" id="remote-integrations" role="tabpanel" data-section="remote-integrations" aria-labelledby="tab-remote-integrations">
+<section class="panel"><div id="integrationWizard"></div></section>
+</div>
 <div class="tab-panel" id="remote-streaming" role="tabpanel" data-section="remote-streaming" aria-labelledby="tab-remote-streaming">
 <section id="remoteStreamingConfig" class="panel remote-streaming-panel" hidden>
  <p id="remoteStreamingStatus" role="status"></p>
@@ -1459,6 +1469,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </main></div><div class="toast" id="toast"></div>
 <script>
 __DISPLAY_LAYOUT__
+__INTEGRATIONS__
 // Shared 32x32 controller glyphs: the same vectors are used in KDE, Remote,
 // printable PDF; avoid font-dependent View/Menu symbols.
 const BCM_GLYPHS = __CONTROLLER_GLYPHS__;
@@ -1611,6 +1622,7 @@ const NAV_REGISTRY={
    {id:'remote-connections',title:'Connections',gate:'bcm-remote',guide:['docs-remote']},
    {id:'remote-paired',title:'Paired Devices',gate:'bcm-remote',guide:['docs-remote']},
    {id:'remote-wake',title:'Wake-on-LAN',gate:'bcm-remote',guide:['docs-displays_and_audio']},
+   {id:'remote-integrations',title:'External Integrations',gate:'bcm-remote',guide:['docs-remote']},
    {id:'remote-streaming',title:'Streaming',gate:'bcm-remote',guide:['docs-remote']},
   ]},
  screens:{title:'Displays',gate:'displays',guide:['docs-displays_and_audio'],
@@ -1980,6 +1992,13 @@ function tab(which,guide,anchor){
  if(oldPage)resetDetailsForRoute(oldPage,oldTab,pageChanged||oldTab!==tabId);
  stopShortcutRecording('');
  currentTab=tabId;
+ $('integrationWizard').replaceChildren();
+ if(tabId==='remote-integrations'){
+  const root=document.createElement('div');
+  $('integrationWizard').append(root);
+  const manage=data=>api('/api/lan/remote',{operation:'integrations',...data});
+  bcmIntegrations(root,manage,(endpoint,credential)=>manage({op:'probe',endpoint,credential}),()=>tab('remote-connections'));
+ }
  applyNavigationState(pageId,tabId);
  window.scrollTo(0,0);
  syncHash(tabId);
@@ -2960,7 +2979,7 @@ async function refreshRemote(){
  if(streaming.configured)$('remoteStreamingPort').value=streaming.sunshinePort;
  renderPairedDevices(devices,streaming);
 }
-const scopeLabels={configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
+const scopeLabels={integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
  custom:'Custom actions',streaming:'Remote Streaming','file-transfer':'File Transfer','remote-input':'Remote Input'};
 function devicePermissionLabel(device,permission,label,operation,confirmEnable=''){
  const wrapper=document.createElement('label');
@@ -2971,6 +2990,9 @@ function devicePermissionLabel(device,permission,label,operation,confirmEnable='
  check.onchange=()=>run(async()=>{
   const enabled=check.checked;
   if(enabled&&confirmEnable&&!confirm(confirmEnable.replace('{name}',device.name))){check.checked=false;return;}
+  if(!enabled&&permission==='integrations'&&!confirm('Delete all integrations created by '+device.name+' and remove its management permission?')){
+   check.checked=true;return;
+  }
   check.disabled=true;
   try{await api('/api/lan/remote',{operation,id:device.id,enabled});}
   finally{await refreshRemote();}
@@ -2995,7 +3017,8 @@ function renderPairedDevices(devices,streaming){
   button.textContent='Revoke';
   button.setAttribute('aria-label','Revoke access for '+device.name);
   button.onclick=()=>run(async()=>{
-   if(!confirm('Revoke access for '+device.name+'?'))return;
+   const effect=device.scopes.includes('integrations')?' This also deletes integrations created by this device.':'';
+   if(!confirm('Revoke access for '+device.name+'?'+effect))return;
    await api('/api/lan/remote',{operation:'revoke',id:device.id});
    await refreshRemote();
   });
@@ -3038,6 +3061,7 @@ function deviceCard(device,revoke,streaming){
  authorized.textContent=scopes.length?'Authorized: '+scopes.length+(scopes.length===1?' permission':' permissions'):'No feature permissions';
  authorized.title=scopes.join(', ');
  meta.append(realm,authorized);
+ if(device.notifications)meta.append('Notifications enabled');
  identity.append(title,meta);
  head.append(identity,revoke);
  item.append(head);
@@ -3056,6 +3080,11 @@ function deviceCard(device,revoke,streaming){
  }
  if(installedModules['remote-input']||device.scopes.includes('remote-input')){
   list.append(devicePermissionLabel(device,'remote-input','Remote Input','remote-input-permission'));
+  added++;
+ }
+ if(device.realm!=='http'&&device.scopes.includes('control')&&device.scopes.includes('configuration')){
+  list.append(devicePermissionLabel(device,'integrations','Manage external integrations','integrations-permission',
+   'Allow {name} to issue automation credentials for permitted actions and switch integrations on or off globally?'));
   added++;
  }
  if(streaming){list.append(streaming);added++;}

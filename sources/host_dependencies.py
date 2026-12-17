@@ -186,6 +186,15 @@ def _probe_bridge():
     return False, 'The bridge is downloaded during Remote Streaming installation.'
 
 
+def _probe_push():
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.hazmat.primitives.asymmetric import ec
+        return True, 'Web Push encryption is available.'
+    except (ImportError,OSError):
+        return False, 'Repair Remote to prepare requested notification support.'
+
+
 def _probe_bluez():
     paths = (
         Path('/usr/lib/systemd/system/bluetooth.service'),
@@ -294,6 +303,8 @@ DEPENDENCIES = (
          note='Verifies HTTPS and ACME certificates.'),
     _dep('qrencode', 'libqrencode', kind='library', package='qrencode-libs', group='remote',
          required_by=('bcm-remote',), note='Generates pairing QR codes.', probe=_probe_qrencode),
+    _dep('python3-cryptography', 'python3-cryptography', kind='package', package='python3-cryptography',
+         group='remote', optional_by=('bcm-remote',), probe=_probe_push, note='Encrypts Web Push notifications and signs delivery requests.'),
     _dep('lego', 'lego', package='lego', group='remote', optional_by=('bcm-remote',),
          note='Automatic Local HTTPS certificate setup and renewal.'),
     _dep('tailscale', 'tailscale', package='tailscale', group='remote', optional_by=('bcm-remote',),
@@ -886,12 +897,19 @@ def lego_required():
 
 
 def remote_requires(identifier, cache=None):
-    if identifier not in ('lego', 'tailscale'):
+    if identifier not in ('lego', 'tailscale', 'python3-cryptography'):
         return False
     key = ('remote_requires', identifier)
     if cache is not None and key in cache:
         return cache[key]
-    required = lego_required() if identifier == 'lego' else tailscale_configured()
+    if identifier=='python3-cryptography':
+        try:
+            import remote_access
+            required = any(d.get('push') or d.get('pushRequested') for d in remote_access.devices().values())
+        except (ImportError,OSError,ValueError):
+            required = False
+    else:
+        required = lego_required() if identifier == 'lego' else tailscale_configured()
     if cache is not None:
         cache[key] = required
     return required
@@ -976,7 +994,7 @@ def evaluate_dependencies(installed=None, enabled=None, *, probes=None, cache=No
         available, detail = _run_probe(spec, probes, cache)
         if active('bcm-remote') and remote_requires(spec['id'], cache):
             required_active = True
-        if spec['id'] == 'lego':
+        if spec['id'] in ('lego','python3-cryptography'):
             optional_active = False
         requirement = 'required' if required_active else 'optional'
         dependency_active = required_active or optional_active

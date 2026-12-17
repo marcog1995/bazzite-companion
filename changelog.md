@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.3.2
+
+- Choose encrypted notifications per HTTPS device for controller batteries, transfers, Sleep Timer, PC startup, session changes and Remote connection failures.
+- Open Remote Streaming, Remote Input, Virtual Pad, Clipboard and Actions from supported Android launchers.
+- Authorize selected actions for Apple Shortcuts, Tasker and other HTTPS clients. Test, rotate and revoke independent credentials in Manager or on a delegated device.
+
 ## 1.3.1
 
 - Keep the player selector closed after selecting a source or Automatic.

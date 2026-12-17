@@ -128,7 +128,7 @@ class RemoteTests(unittest.TestCase):
             (app/name).touch()
         self.backend_metadata.with_name('file_transfer.py').touch()
         # Exercise TLS and HTTP parsing without opening a listening socket.
-        self.server = SimpleNamespace(config=self.config, attempts={'pair':deque(),'auth':deque()},
+        self.server = SimpleNamespace(config=self.config, attempts={'pair':deque(),'auth':deque(),'automation':{},'management':{},'push':{}},
                                       session_lock=threading.RLock(), action_gate=threading.BoundedSemaphore(1))
         self.server.rate = lambda *args: self.backend.RemoteServer.rate(self.server, *args)
         self.server.application = SimpleNamespace(transfers=self.backend.transfers.Transfers(),
@@ -158,6 +158,12 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual([manifest[k] for k in ('id','start_url','scope','display')],
                          ['./bcm-remote','./','./','standalone'])
         self.assertEqual(get('/remote-worker.js')[0],get('/sw.js')[0])
+        self.assertEqual([s['name'] for s in manifest['shortcuts']],
+                         ['Remote Streaming','Remote Input','Virtual Pad','Clipboard','Actions'])
+        for shortcut,target in zip(manifest['shortcuts'],['streaming','remote-input','virtual-pad','clipboard','actions']):
+            self.assertEqual(shortcut['url'],'./#launch/'+target)
+            data,mime = get('/'+shortcut['icons'][0]['src'])
+            self.assertEqual((mime,struct.unpack('>II',data[16:24])),('image/png',(96,96)))
         sizes = set()
         for icon in manifest['icons']:
             png,mime = get('/'+icon['src'])
@@ -449,9 +455,182 @@ class RemoteTests(unittest.TestCase):
 
     def pair(self, port, **scopes):
         code = self.access.invite(scopes)
-        response, device, _ = self.send(port,'pair',{'code':code['code'],'deviceName':'Test Phone'})
+        response, device, _ = self.send(port,'pair',{'code':code['code'],'deviceName':'Test Phone'},origin=self.config['origin'])
         self.assertEqual(response, 200, device)
         return 'Bearer ' + device['device'] + '.' + device['token'], code
+
+    def test_integration_lifecycle_and_https_boundary(self):
+        port = self.start_https()
+        origin = self.config['endpoint']
+        self.config.update(origin=origin,app=origin+'/')
+        self.access.save_connections({'https':self.config})
+        auth,_ = self.pair(port,control=True,configuration=True)
+        device = auth.split('.')[0].split()[1]
+        def manage(op, **fields):
+            return self.send(port,'integrations',dict(op=op,**fields),auth=auth,origin=origin)
+        self.assertEqual(manage('list')[0],403)
+        self.access.set_device_permission(device,True,'integrations')
+        (self.manager.BIN/'audio-control').touch(mode=0o700)
+        self.enterContext(patch.object(self.manager,'component_enabled',return_value=True))
+        execute = self.enterContext(patch.object(self.manager,'run_test_action',return_value={'message':'private'}))
+        status,data,_ = manage('list')
+        self.assertEqual(status,200,data)
+        self.assertFalse(data['enabled'])
+        action = next(c['id'] for c in data['choices'] if c['name']=='Volume +5%')
+        self.assertEqual(manage('global',enabled=True)[0],200)
+        fields = dict(name='My automation',platform='Apple Shortcuts',actions=[action])
+        self.assertEqual(manage('create',**dict(fields,actions=[]))[0],422)
+        status,grant,_ = manage('create',**fields)
+        self.assertEqual(status,200,grant)
+        token = 'Bearer '+grant['secret']
+        key = grant['key']
+        self.assertNotIn(grant['secret'],(self.access.ROOT/'remote-integrations.json').read_text())
+        self.assertNotIn(grant['secret'],str(manage('list')))
+        def post(op,body,credential=token,origin=None):
+            return self.send(port,'integrations/'+op,body,auth=credential,origin=origin)
+        self.assertEqual(post('test',{},auth)[0],403)
+        self.assertEqual(post('test',{},origin='https://untrusted.example')[0],403)
+        self.assertEqual(post('test',{})[1],{'ok':True})
+        self.assertEqual(post('actions',{})[1]['actions'],[dict(id=action,name='Volume +5%')])
+        self.assertEqual(post('execute',{'action':action,'command':'ignored'})[0],422)
+        self.assertEqual(post('execute',{'action':'unknown'})[0],403)
+        execute.assert_not_called()
+        with patch.object(self.manager,'component_enabled',side_effect=lambda name,*a:name!='audio'):
+            self.assertEqual(post('execute',{'action':action})[0],409)
+        execute.assert_not_called()
+        payload = dict(action=action,requestId='sample_00001')
+        self.assertEqual(post('execute',payload)[1],{'ok':True})
+        self.assertEqual(post('execute',payload)[0],409)
+        execute.assert_called_once_with(action,'',True,'')
+        self.assertEqual(manage('toggle',id=key,enabled=False)[0],200)
+        self.assertEqual(post('test',{})[0],403)
+        manage('toggle',id=key,enabled=True)
+        replacement = next(c['id'] for c in data['choices'] if c['name']=='Volume -5%')
+        self.assertEqual(manage('edit',id=key,**dict(fields,actions=[replacement],platform='Tasker'))[0],200)
+        self.assertEqual(post('execute',payload)[0],403)
+        rotated = 'Bearer '+manage('rotate',id=key)[1]['secret']
+        self.assertEqual(post('test',{})[0],403)
+        self.assertEqual(post('test',{},rotated)[0],200)
+        manage('global',enabled=False)
+        self.assertEqual(post('test',{},rotated)[0],403)
+        manage('global',enabled=True)
+        manage('revoke',id=key)
+        self.assertEqual(post('test',{},rotated)[0],403)
+        grant = manage('create',**fields)[1]
+        self.access.set_device_permission(device,False,'integrations')
+        self.access.set_device_permission(device,True,'integrations')
+        self.assertEqual(post('test',{},'Bearer '+grant['secret'])[0],403)
+        self.assertFalse(manage('list')[1]['items'])
+        self.server.rate = lambda *_:False
+        self.assertEqual(post('test',{})[0],429)
+        self.config['mode']='http'
+        self.assertEqual(post('test',{})[0],403)
+
+    def test_push_dependency_requested(self):
+        import host_dependencies
+        push = self.backend.remote_push
+        self.access.write(self.access.DEVICES,{'a':{'realm':'https','scopes':[]}})
+        with patch.object(push,'available',return_value=False):
+            def manage(op):
+                return push.manage('a',{'op':op},'https://example.test')
+            self.assertFalse(manage('status')['requested'])
+            self.assertFalse(host_dependencies.remote_requires('python3-cryptography'))
+            self.assertTrue(manage('prepare')['requested'])
+            self.assertTrue(host_dependencies.remote_requires('python3-cryptography'))
+            manage('remove')
+            self.assertFalse(host_dependencies.remote_requires('python3-cryptography'))
+
+    def test_private_push_lifecycle_and_encrypted_record(self):
+        push = self.backend.remote_push
+        if not push.available():
+            self.skipTest('PyCA unavailable')
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec,utils
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+        port = self.start_https()
+        origin = self.config['endpoint']
+        self.config.update(origin=origin,app=origin+'/')
+        self.access.save_connections({'https':self.config})
+        auth,_ = self.pair(port,control=True,configuration=False)
+        device = auth.split('.')[0].split()[1]
+        other,_ = self.pair(port,control=False,configuration=True)
+        def manage(op,token=auth,**fields):
+            return self.send(port,'notifications',dict(op=op,**fields),auth=token,origin=origin)
+        key = manage('status')[1]['publicKey']
+        self.assertEqual(key,manage('status',other)[1]['publicKey'])
+        client = ec.generate_private_key(ec.SECP256R1())
+        public = push.public(client)
+        salt = os.urandom(16)
+        sub = dict(endpoint='https://fcm.googleapis.com/fcm/send/'+'a'*60,
+                   keys=dict(auth=push.encode(salt),p256dh=push.encode(public)))
+        for invalid in ('http://fcm.googleapis.com/fcm/send/','https://localhost/', 'https://web.push.apple.com@localhost/',
+                        'https://fcm.googleapis.com/other/', 'https://127.0.0.1/'):
+            with self.assertRaises(ValueError):
+                push.validate(dict(sub,endpoint=invalid+'a'*50))
+        settings = dict(subscription=sub,threshold=20,categories=['timer'])
+        self.assertEqual(manage('save',other,**settings)[0],422)
+        self.assertEqual(manage('save',**settings)[0],200)
+        self.assertEqual(manage('save',other,**dict(settings,categories=['startup']))[0],422)
+        self.assertFalse(manage('status',other)[1]['subscribed'])
+        self.assertNotIn(sub['endpoint'],str(self.access.public_devices()))
+        message = {'body':'encrypted'}
+        record,authorization = push.payload(sub,message,origin)
+        self.assertNotIn(b'encrypted',record)
+        jwt = authorization.split('t=',1)[1].split(',')[0]
+        data,signature = jwt.rsplit('.',1)
+        raw = push.decode(signature,64)
+        def point(encoded):
+            return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(),encoded)
+        point(push.decode(key,65)).verify(utils.encode_dss_signature(
+            int.from_bytes(raw[:32],'big'),int.from_bytes(raw[32:],'big')),data.encode(),ec.ECDSA(hashes.SHA256()))
+        sender = record[21:86]
+        shared = client.exchange(ec.ECDH(),point(sender))
+        ikm = HKDF(hashes.SHA256(),32,salt,b'WebPush: info\0'+public+sender).derive(shared)
+        def derive(label,length):
+            return HKDF(hashes.SHA256(),length,record[:16],b'Content-Encoding: '+label+b'\0').derive(ikm)
+        clear = AESGCM(derive(b'aes128gcm',16)).decrypt(derive(b'nonce',12),record[86:],None)
+        self.assertEqual(json.loads(clear[:-1]),message)
+        self.assertEqual(clear[-1],2)
+        with patch.object(push,'deliver',return_value=410):
+            self.assertEqual(manage('test')[0],422)
+        self.assertFalse(manage('status')[1]['subscribed'])
+        manage('save',**settings)
+        self.assertEqual(manage('remove')[0],200)
+        self.assertFalse(manage('status')[1]['subscribed'])
+        manage('save',**settings)
+        with patch.object(push,'deliver',return_value=429) as delivery:
+            self.assertEqual(manage('test')[0],422)
+            self.assertEqual(manage('test')[0],422)
+            delivery.assert_called_once()
+        previous = self.access.devices()[device]['push']
+        self.access.revoke(device)
+        with patch.object(push,'deliver') as send:
+            push.send(device,previous,('test','body','settings','test'))
+            send.assert_not_called()
+
+    def test_push_events_are_scoped_and_deduplicated(self):
+        push = self.backend.remote_push
+        settings = dict(state={'boot':'old'},since=1,threshold=15)
+        facts = dict(boot='new',session='Desktop Mode',deadline=160,warning=True,
+                     batteries=[dict(deviceId='id',deviceName='Gamepad',capacity=12,status='Discharging')],
+                     files=[dict(id='1',name='private',device='one',updated=99,state='ready',direction='sent'),
+                            dict(id='2',device='other',updated=99,state='failed')])
+        def collect():
+            return list(push.events('one',settings,set(push.CATEGORIES),100,facts))
+        for flags in ({'stale':True},{'connected':False},{'receiver':True}):
+            facts['batteries'].append(dict(facts['batteries'][0],deviceId=str(flags),**flags))
+        notices = collect()
+        self.assertEqual([e[0] for e in notices],['startup','battery','timer','warnings','files'])
+        self.assertNotIn('private',str(notices))
+        self.assertIn('Gamepad',notices[1][1])
+        self.assertEqual(collect(),[])
+        facts.update(session='Game Mode',deadline=None,batteries=[])
+        self.assertEqual([e[0] for e in collect()],['session','timer'])
+        self.assertEqual(list(push.events('one',settings,set(),100,facts)),[])
+        runtime = push.Notifications()
+        runtime.tick(None)
+        self.assertIsNone(runtime.worker)
 
     def test_file_upload_download_and_scope_are_enforced_on_same_origin_https(self):
         port = self.start_https()

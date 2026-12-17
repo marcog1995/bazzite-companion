@@ -1,5 +1,7 @@
 # iPhone and iPad — Apple Shortcuts
 
+For selected actions over HTTPS without SSH, use [External Integrations](remote.md#external-integrations).
+
 Install the **SSH Commands** input method in Manager, then set up the PC address, user name, and authentication in **Run Script over SSH**.
 
 ## Run a Manager command
