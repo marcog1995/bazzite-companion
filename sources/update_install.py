@@ -22,9 +22,9 @@ if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
     sys.path.insert(0, _SCRIPT_DIRECTORY)
 
 import bcm_paths
-from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, PACKAGE_REQUIREMENTS, SYSTEM_FEATURES, SCRIPTS, required_modules
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, PACKAGE_CHOICES, SYSTEM_FEATURES, SCRIPTS, required_modules
 import release_manager as release
-from install_selected import component_transaction, stop_controller_audio
+from install_selected import check_remote_maintenance, component_transaction, stop_controller_audio
 
 HOME=Path.home()
 CONF=bcm_paths.config_dir(HOME)
@@ -44,8 +44,6 @@ def installed_components():
     # modules manually. Never reactivate LAN, Decky or hotkey readers solely
     # because their old manifest entries remain.
     observed_optional = {
-        'bcm-remote': (APP/'remote-app/index.html').is_file(),
-        'remote-streaming': any((bcm_paths.streaming_dir(APP)).glob('*/web-server')),
         'keyboard': any((Path('/etc/systemd/system')/unit).is_file()
                         for unit in release.KEYBOARD_UNITS),
         'decky': False,
@@ -53,16 +51,19 @@ def installed_components():
         'display-manager': (CONF/'display-manager-installed.json').is_file(),
     }
     selection={c for c in selection if c not in observed_optional or observed_optional[c]}
+    # A leftover input command or streaming bridge cannot establish that Remote is installed.
+    remote = PACKAGE_CHOICES['bcm-remote']
+    selection.difference_update(remote)
+    if (APP/'remote-app/index.html').is_file() or release.lan_web_installed(HOME):
+        selection.add('bcm-remote')
     for component, names in SCRIPTS.items():
-        if component == CONTROLLER_RUNTIME:
+        if component == CONTROLLER_RUNTIME or component in remote:
             continue
         command = APP/'bin'/names[0]
         if command.is_file() and not command.is_symlink():
             selection.add(component)
         else:
             selection.discard(component)
-    if observed_optional['bcm-remote'] or release.lan_web_installed(HOME):selection.add('bcm-remote')
-    if observed_optional['remote-streaming']:selection.add('remote-streaming')
     if observed_optional['keyboard']:selection.add('keyboard')
     controller=(APP/'bin/steam_hid.py').is_file() and (APP/'bin/bcm-controller-gamepads.py').is_file()
     controller|=(HOME/'.config/systemd/user/bcm-controller-steam.service').is_file()
@@ -94,9 +95,11 @@ def preview(path,mode):
     if mode!='manager':raise ValueError('Only full Manager updates are supported')
     info=inspect_package(path)
     current=release.check_update_version(info)
-    parts=sorted(set(installed_components()).union(SYSTEM_FEATURES))
+    parts=set(installed_components()).union(SYSTEM_FEATURES)
+    if 'bcm-remote' in parts:
+        parts.update(PACKAGE_CHOICES['bcm-remote'])
     return {'version':info['version'],'currentVersion':current,'scope':'manager',
-            'fullUpdate':True,'components':parts,'kind':info.get('kind','zip'),'sha256':info['sha256'],
+            'fullUpdate':True,'components':sorted(required_modules(parts)),'kind':info.get('kind','zip'),'sha256':info['sha256'],
             'description':'Update the permanent KDE app, required System Features and installed options.'}
 
 
@@ -108,14 +111,8 @@ def apply(package,mode):
 
 def apply_locked(package,mode):
     plan=preview(package,mode)
-    if 'bcm-remote' in plan['components']:
-        try:
-            active = subprocess.run(['systemctl','--user','is-active','--quiet',bcm_paths.REMOTE_STREAMING_UNIT,bcm_paths.LEGACY_STREAM_UNIT],
-                                    capture_output=True, timeout=5)
-        except subprocess.TimeoutExpired as exc:
-            raise ValueError('Could not check the Remote Streaming service. Retry the Manager update.') from exc
-        if active.returncode == 0:
-            raise ValueError('Remote Streaming is active. Stop streaming before updating the Manager.')
+    parts=set(plan['components'])
+    check_remote_maintenance(parts)
     print('Manager update',flush=True)
     print('Current version:',plan['currentVersion'],'New version:',plan['version'])
     print('Mode:',plan['description'])
@@ -134,26 +131,22 @@ def apply_locked(package,mode):
             raise ValueError('Selected release changed during the update. Select it again.')
         source=directory/'source'
         release.extract_payload(candidate,source)
-        parts=required_modules(plan['components'])
-        if 'bcm-remote' in parts:
-            parts.update(PACKAGE_REQUIREMENTS['bcm-remote'])
         with zipfile.ZipFile(candidate) as archive:
             _,icon_path=release.icon_identity(archive.read('assets/bcm-icon.png'))
         launcher_paths=(release.APP_FILE,release.DESKTOP_FILE,icon_path)
         with component_transaction(parts,extra_paths=launcher_paths) as attempted:
             if CONTROLLER_RUNTIME in parts:
                 stop_controller_audio()
-            if parts or (CONF/'version').is_file() or (APP/'backend/manager.py').is_file():
-                core=source/'BCM-Components/BCM-Toolkit/install-components.py'
-                print('\n=== Update installed action modules and dependencies ===',flush=True)
-                subprocess.run([sys.executable,str(core),'--components',','.join(sorted(parts)),'--upgrade'],check=True)
-                if 'controller-runtime' in parts:
-                    print('\n=== Update existing controller readers ===',flush=True)
-                    subprocess.run(['bash',str(source/'BCM-Components/BCM-Controller-Shortcuts/install.sh'),'--upgrade'],check=True)
-                if 'decky' in parts:
-                    attempted.add('decky')
-                    print('\n=== Update installed Decky plugin ===',flush=True)
-                    subprocess.run([sys.executable,str(source/'decky_installer.py'),'--upgrade','--strict'],check=True)
+            core=source/'BCM-Components/BCM-Toolkit/install-components.py'
+            print('\n=== Update installed action modules and dependencies ===',flush=True)
+            subprocess.run([sys.executable,str(core),'--components',','.join(sorted(parts)),'--upgrade'],check=True)
+            if CONTROLLER_RUNTIME in parts:
+                print('\n=== Update existing controller readers ===',flush=True)
+                subprocess.run(['bash',str(source/'BCM-Components/BCM-Controller-Shortcuts/install.sh'),'--upgrade'],check=True)
+            if 'decky' in parts:
+                attempted.add('decky')
+                print('\n=== Update installed Decky plugin ===',flush=True)
+                subprocess.run([sys.executable,str(source/'decky_installer.py'),'--upgrade','--strict'],check=True)
             print('\n=== Install/update permanent KDE application ===',flush=True)
             installed=release.install_launcher(candidate)
             print(installed['path'],flush=True)

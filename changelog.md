@@ -2,6 +2,9 @@
 
 ## 1.3.0
 
+- Check for active streaming before partial Remote repairs and updates. Pause maintenance if the service status cannot be verified.
+- Keep Remote out of updates when only its input or streaming tools remain. Show the full set of required modules in the update preview.
+- Preserve Bluetooth controller audio when removing Remote. Correct the power command authorization instructions.
 - Include System Features automatically in new installations and updates. Choose only optional interfaces and input methods. Repair missing resources without reinstalling healthy modules.
 - Keep unselected components, paused services and independently installed packages intact. Check Tailscale and automatic certificate tools when their connections need them.
 - Correct restart notices after package removal, restoration and reboot. Distinguish pending changes from active capabilities.

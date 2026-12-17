@@ -110,7 +110,7 @@ check_permissions() {
     echo 'Power commands ready (passwordless authorization available).'
     return 0
   fi
-  echo 'WARNING: One or more power commands lack passwordless authorization. Open Install -> Power Commands in Konsole.' >&2
+  echo 'WARNING: One or more power commands lack passwordless authorization. Run the Manager update in Konsole from System Management → Install & Updates.' >&2
   return 1
 }
 
@@ -148,6 +148,6 @@ if [[ "${BCM_POWER_RELAYED:-0}" != 1 ]] && command -v systemd-run >/dev/null 2>&
     "$SELF" "$verb"
 fi
 
-printf 'ERROR: Power action "%s" failed (%s). Open Manager -> Install -> Power Commands to install passwordless sudoers authorization.\n' \
+printf 'ERROR: Power action "%s" failed (%s). Run the Manager update in Konsole from System Management → Install & Updates to check power permissions.\n' \
   "$verb" "${err_msg:-authorization denied}" >&2
 exit 1

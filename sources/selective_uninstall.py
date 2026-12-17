@@ -216,8 +216,6 @@ def preview(plan):
     if 'controllers' in plan['selected']:
         lines.append('Restore previous Wake-on-Controller settings and remove Manager USB wake rules.')
         lines.append('Stop Bluetooth controller audio output and remove its managed PipeWire sinks.')
-    elif 'bcm-remote' in plan['selected']:
-        lines.append('Stop Bluetooth controller audio output and remove its managed PipeWire sinks.')
     lines += ['PRESERVED: controller mappings, keyboard settings, aliases, custom actions, LAN credentials, shared dependencies and KDE application.',
               'PRESERVED: system packages, SSH server, firewall, Decky Loader, Steam and unrelated files.',
               'This is a preview; no changes have been made.']
@@ -285,7 +283,6 @@ def remove_locked(plan):
             wake_on_controller.cleanup(HOME, include_audio=False)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             raise ValueError(f'Wake-on-Controller cleanup failed. Removal stopped before deleting components: {exc}') from exc
-    if plan['selected'] and set(plan['selected']).intersection({'controllers', 'bcm-remote'}):
         try:
             controller_bt_audio.cleanup(HOME)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:

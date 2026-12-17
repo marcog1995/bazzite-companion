@@ -1691,6 +1691,20 @@ class WakeTests(unittest.TestCase):
                 selective_uninstall.remove(plan)
             remove_file.assert_not_called()
 
+    def test_removing_remote_keeps_controller_audio(self):
+        plan = dict(selected=['bcm-remote'], remaining=['controllers'], admin_paths=[], system_services=[],
+                    user_services=[], user_paths=[], files=[], decky=False)
+        self.assertNotIn('Stop Bluetooth controller audio', selective_uninstall.preview(plan))
+        with (patch.object(selective_uninstall, 'removal_plan', return_value=plan),
+              patch.multiple(selective_uninstall, HOME=self.home, CONF=self.home/'conf'),
+              patch.object(selective_uninstall.os, 'geteuid', return_value=1000),
+              patch.object(selective_uninstall.controller_bt_audio, 'cleanup') as audio_cleanup,
+              patch('remote_streaming.stop_and_restore') as stop_stream,
+              patch('wake_on_lan.cleanup'), patch('remote_tailscale.remove'), patch('remote_access.connection')):
+            selective_uninstall.remove_locked(plan)
+            stop_stream.assert_called_once()
+            audio_cleanup.assert_not_called()
+
     def test_selective_uninstall_stops_bluetooth_audio_for_controllers(self):
         plan = dict(selected=['controllers'], admin_paths=[], system_services=[],
                     user_services=[], user_paths=[], files=[], decky=False)

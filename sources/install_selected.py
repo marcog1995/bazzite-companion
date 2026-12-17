@@ -22,6 +22,7 @@ if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
     sys.path.insert(0, _SCRIPT_DIRECTORY)
 
 import bcm_paths
+from components import PACKAGE_CHOICES
 from release_manager import KEYBOARD_UNITS, installation_lock
 
 HOME = Path.home()
@@ -34,6 +35,24 @@ CONTROLLER_UNITS = (bcm_paths.STEAM_UNIT, bcm_paths.GAMEPAD_UNIT)
 CONTROLLER_AUDIO_UNIT = 'bcm-controller-bt-audio.service'
 YDO_UNIT = bcm_paths.YDOTOOL_UNIT
 TAR_METADATA = ['--acls', '--xattrs']
+
+
+def check_remote_maintenance(parts):
+    """Check both streaming units under the installation lock, including partial repairs."""
+    if set(parts).isdisjoint(PACKAGE_CHOICES['bcm-remote']):
+        return
+    error = 'Could not check the Remote Streaming service. Retry from your desktop session.'
+    try:
+        status = subprocess.run(
+            ['systemctl', '--user', 'is-active', '--quiet',
+             bcm_paths.REMOTE_STREAMING_UNIT, bcm_paths.LEGACY_STREAM_UNIT],
+            capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError(error) from exc
+    if status.returncode == 0:
+        raise ValueError('Remote Streaming is active. Stop streaming before repairing or updating Remote.')
+    if status.returncode not in (3, 4):  # Inactive or no transient unit loaded.
+        raise ValueError(error)
 
 
 def stop_controller_audio():
@@ -270,10 +289,7 @@ def install(steps, preferred):
     print(manager.preview_steps(expanded, choice)['output'], flush=True)
     if packages and not shutil.which('rpm-ostree'):
         raise ValueError('rpm-ostree required for missing system packages')
-    if 'bcm-remote' in parts:
-        import remote_streaming
-        if any(remote_streaming.active(unit) for unit in (remote_streaming.BRIDGE_UNIT,bcm_paths.LEGACY_STREAM_UNIT)):
-            raise ValueError('Stop Remote Streaming before repairing or updating Remote.')
+    check_remote_maintenance(parts)
 
     with component_transaction(parts, changes_firewall=True, extra_paths=(host_dependencies.ledger_path(HOME),)) as attempted:
         if choice == 'universal':

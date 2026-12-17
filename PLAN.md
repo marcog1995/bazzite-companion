@@ -1,5 +1,13 @@
 # Bazzite Companion Experimental
 
+## 2026-12-17 · 1.3.0 maintenance audit
+
+- [x] Share the streaming check across updates and partial Remote repairs. Block maintenance on active streaming or a failed service query. Resolve the update preview and applied modules together. Ignore orphaned Remote tools when the app and service are gone.
+- [x] Keep Bluetooth controller audio running during Remote removal and correct outdated power authorization instructions. Update both maintenance guides and add three regression tests.
+- [x] Check syntax across Python, shell, JavaScript and JSON, validate four systemd units and check 61 local documentation links. Pass 407 Python tests, 25 JavaScriptCore tests, the HID self-test and three WebKitGTK suites on Xvfb. Browser tests use isolated services and simulated input.
+- [x] Keep version 1.3.0. Match the PYZ against 84 mapped resources, generated guides and 32 Remote assets. Verify all 22 ZIP members and preview all 32 fresh installation selections with the packaged toolkit.
+- [ ] Next, verify a live streaming session blocks repair and that Bluetooth playback survives Remote removal on a disposable Bazzite installation. Package deployment and hardware behavior still need live verification.
+
 ## 2026-12-16 · Experimental 1.3.0
 
 - [x] Include System Features on installation and update. Plan repairs against installed providers, check the selection again under the lock and keep core resources out of selective removal. Retain the five optional choices and existing activation preferences.

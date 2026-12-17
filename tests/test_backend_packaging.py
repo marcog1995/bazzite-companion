@@ -491,6 +491,45 @@ with (patch.dict(g,{'setup_power':Mock(),'setup_display_manager':Mock(),'setup_s
             str(backend),
         ], check=True)
 
+    def test_remote_maintenance_protects_partial_repairs_and_unknown_service_state(self):
+        import install_selected as installer
+        with patch.object(subprocess, 'run') as check:
+            installer.check_remote_maintenance({'power', 'clipboard'})
+            check.assert_not_called()
+            check.return_value.returncode = 0
+            for part in ('remote-streaming', 'remote-input', 'bcm-remote'):
+                with self.subTest(part=part), self.assertRaisesRegex(ValueError, 'Streaming is active'):
+                    installer.check_remote_maintenance({part})
+            for code in (3, 4):
+                check.return_value.returncode = code
+                installer.check_remote_maintenance({'bcm-remote'})
+            check.return_value.returncode = 1
+            for failure in (None, OSError(), subprocess.TimeoutExpired('systemctl', 5)):
+                check.side_effect = failure
+                with self.assertRaisesRegex(ValueError, 'Could not check'):
+                    installer.check_remote_maintenance({'remote-streaming'})
+
+    def test_update_does_not_restore_remote_from_orphaned_tools(self):
+        import update_install as updater
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        app, conf = home/'app', home/'conf'
+        conf.mkdir()
+        (conf/'components.json').write_text('{"components":["bcm-remote","remote-input","remote-streaming"]}')
+        for tool in (app/'bin/remote-input', updater.bcm_paths.streaming_dir(app)/'fixture/web-server'):
+            tool.parent.mkdir(parents=True)
+            tool.touch()
+        remote = {'bcm-remote', 'remote-input', 'remote-streaming'}
+        with (patch.multiple(updater, HOME=home, APP=app, CONF=conf),
+              patch.object(updater.release, 'managed_ssh_installed', return_value=False),
+              patch.object(updater, 'inspect_package', return_value={'version':'1.3.0', 'sha256':'fixture'}),
+              patch.object(updater.release, 'check_update_version', return_value='1.3.0')):
+            self.assertTrue(remote.isdisjoint(updater.preview(None, 'manager')['components']))
+            for marker in (app/'remote-app/index.html', home/'.config/systemd/user'/updater.bcm_paths.REMOTE_UNIT):
+                marker.parent.mkdir(parents=True)
+                marker.touch()
+                self.assertTrue(remote.issubset(updater.preview(None, 'manager')['components']))
+                marker.unlink()
+
     def test_staged_manager_update_preserves_pairing_and_active_streams(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         archive = build_pyz(current_version(), directory)
