@@ -27,6 +27,7 @@ import manager as bcm
 from components import has_scripts
 import remote_access as access
 import remote_acme
+import remote_media
 import remote_tailscale
 import remote_streaming as capture
 import remote_layout
@@ -50,10 +51,10 @@ ROUTES = {
             'streaming-displays', 'aliases', 'host-info', 'wake-on-lan', 'files', 'catalog', 'sleep-timer'},
     'POST': {'pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-display',
              'streaming-start', 'streaming-refresh', 'streaming-stop', 'streaming-recover', 'streaming-keep-layout', 'streaming-text', 'aliases-update', 'profile-exchange',
-             'file-upload', 'file-ticket', 'file-decline', 'diagnostics', 'action-preview', 'display-preview', 'display-audio-test','keyboard-defaults','sleep-timer'},
+             'file-upload', 'file-ticket', 'file-decline', 'diagnostics', 'action-preview', 'display-preview', 'display-audio-test','keyboard-defaults','sleep-timer','media'},
 }
 ROUTE_PROVIDERS = {
-    'audio': ('audio',), 'audio-outputs': ('audio','displays'),
+    'media': ('audio',), 'audio': ('audio',), 'audio-outputs': ('audio','displays'),
     'select-audio-output': ('audio','displays'),
     'displays': ('displays',), 'connected-displays': ('displays',),
     'select-display': ('displays',), 'apply-display': ('displays',),
@@ -67,7 +68,7 @@ ROUTE_FEATURES = {
     'streaming-displays':'remote-streaming','streaming-start':'remote-streaming',
     'streaming-refresh':'remote-streaming','streaming-stop':'remote-streaming',
     'streaming-recover':'remote-streaming','streaming-keep-layout':'remote-streaming','streaming-text':'remote-streaming',
-    'audio':'system-audio','select-audio-output':'system-audio',
+    'media':'system-audio','audio':'system-audio','select-audio-output':'system-audio',
     'displays':'display-hdr','connected-displays':'display-hdr','select-display':'display-hdr',
     'apply-display':'display-hdr','display-preview':'display-hdr','display-audio-test':'display-hdr',
 }
@@ -86,6 +87,10 @@ def action_entry(action, scopes):
     if not bcm.component_enabled(component):
         raise PermissionError
     return entry
+
+
+def media_enabled():
+    return bcm.component_enabled('system-audio', {'audio':has_scripts(bcm.BIN,'audio')})
 
 
 def component_enablement(components):
@@ -134,9 +139,11 @@ class RemoteApplication:
             self.changes = sync.ConfigurationChanges()
         except OSError:
             self.changes = None
+        self.media = remote_media.Media(self.changes, media_audio)
 
     def close(self):
         try:
+            self.media.close()
             self.streaming.close()
         finally:
             if self.changes is not None:
@@ -244,16 +251,40 @@ class RemoteServer(ThreadingHTTPServer):
             return True
 
 
-def audio():
-    def read(*args):
-        result = bcm.script_check(args, 3)
-        return result['output'].strip() if result['code'] == 0 else None
+def audio_read(*args):
+    result = bcm.script_check(args, 3)
+    return result['output'].strip() if result['code'] == 0 else None
 
-    return {'output': read('pactl', 'get-default-sink'), 'volume': read('pactl', 'get-sink-volume', '@DEFAULT_SINK@'),
-            'mute': read('pactl', 'get-sink-mute', '@DEFAULT_SINK@'),
-            'inventory': bcm.screen_audio_outputs(), 'microphone': read('pactl', 'get-default-source'),
-            'micMute': read('pactl', 'get-source-mute', '@DEFAULT_SOURCE@'),
-            'media': read('playerctl', 'status')}
+
+def output_levels():
+    return {'volume': audio_read('pactl', 'get-sink-volume', '@DEFAULT_SINK@'),
+            'mute': audio_read('pactl', 'get-sink-mute', '@DEFAULT_SINK@')}
+
+
+def media_audio(action=None, value=None):
+    if action:
+        if action == 'SystemVolume' and remote_media.number(value) and value <= 1:
+            args = ['volume-set', str(round(value * 100))]
+        elif action == 'SystemMute':
+            args = ['volume-mute']
+        else:
+            raise ValueError('Invalid audio control')
+        result = bcm.script_check([str(bcm.BIN/'audio-control'), *args], 5)
+        if result['code']:
+            raise ValueError('System audio control failed')
+        return
+    output = output_levels()
+    levels = re.findall(r'(\d+)%', output['volume'] or '')
+    if levels and output['mute'] in ('Mute: yes','Mute: no'):
+        return {'volume':max(map(int,levels))/100, 'muted':output['mute'] == 'Mute: yes'}
+    return None
+
+
+def audio():
+    return {'output': audio_read('pactl', 'get-default-sink'), **output_levels(),
+            'inventory': bcm.screen_audio_outputs(), 'microphone': audio_read('pactl', 'get-default-source'),
+            'micMute': audio_read('pactl', 'get-source-mute', '@DEFAULT_SOURCE@'),
+            'media': audio_read('playerctl', 'status')}
 
 
 class ClipboardError(ValueError):
@@ -729,7 +760,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 return self.send(401, {'error': 'Pair this device again in the Manager'})
             if route in {'snapshot','sync','displays','audio-outputs','connected-displays'} and 'configuration' not in scopes:
                 raise PermissionError
-            if route in {'audio','select-audio-output','select-display','apply-display','display-preview',
+            if route in {'media','audio','select-audio-output','select-display','apply-display','display-preview',
                          'display-audio-test'} and 'control' not in scopes:
                 raise PermissionError
             if route == 'clipboard' and 'clipboard' not in scopes:
@@ -745,6 +776,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 return self.send(409, {'error':'This feature is disabled in Manager Settings.'})
             if route in {'files', 'file-upload', 'file-ticket', 'file-decline'}:
                 return self.file_request(route, device)
+            if route == 'media':
+                return self.send(200, self.server.application.media.command(self.content()))
             if route == 'streaming-displays':
                 streaming = capture.status(self.server.config,diagnostics=False)
                 if 'streaming' not in scopes or not streaming['available']:
@@ -975,6 +1008,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 'incomingCount':self.server.application.transfers.count(device) if files else 0, 'mode':access.mode(self.server.config),'session':session,
                 'streaming':streaming and capture.status(self.server.config)['available'],
                 'displayRecovery':controller.recovery_status(session) if streaming and controller else 'clear'}
+        state['nowPlaying'] = bool('control' in scopes and enabled.get('system-audio') and getattr(self.server, 'changes', None))
         if {'control', 'configuration'}.intersection(scopes):
             controller_status = wake_on_controller.controller_status(home=bcm.HOME)
             state['controllerDevices'] = controller_status['devices']
@@ -988,17 +1022,30 @@ class RemoteHandler(BaseHTTPRequestHandler):
             change_scopes = {'configuration','control','clipboard','streaming',remote_input.SCOPE,transfers.SCOPE}
             if not change_scopes.intersection(scopes):
                 raise PermissionError
-            since = parse_qs(urlsplit(self.path).query, max_num_fields=1).get('since', [''])[0]
+            query = parse_qs(urlsplit(self.path).query, max_num_fields=3)
+            since = query.get('since', [''])[0]
+            revision = query.get('media', [''])[0]
             if not changes or not re.fullmatch(r'[0-9]{1,24}', since):
                 raise ValueError('Change notifications are unavailable.')
-            cursor = changes.wait(since)
+            media = None
+            if (revision and re.fullmatch(r'[0-9]{1,24}', revision) and 'control' in scopes
+                    and media_enabled()):
+                media = self.server.application.media
+                mode = query.get('volume', [''])[0]
+                options = dict(volume=mode in ('only', 'both'), players=mode != 'only')
+                media.start(**options)
+            cursor = changes.wait(since, media, revision, self.request)
             if cursor is None:
                 raise ValueError('Change notifications are busy.')
+            snapshot = media.snapshot(**options) if media else None
             config = self.server.config
             _, current_scopes = access.authorize(self.headers['Authorization'],mode=access.mode(config))
             if not access.active_config(config) or not change_scopes.intersection(current_scopes):
                 raise PermissionError
-            return {'protocol':1, 'cursor':cursor}
+            result = {'protocol':1, 'cursor':cursor}
+            if media and 'control' in current_scopes and media_enabled():
+                result['media'] = snapshot
+            return result
         if route == 'status':
             result = {'protocol': 1, 'manager': bcm.APP_VERSION, 'scopes': scopes,
                       **self.host_state(scopes, device),

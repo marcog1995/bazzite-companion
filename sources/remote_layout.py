@@ -17,7 +17,7 @@ import remote_access as access
 
 ROTATION = {1:'none',2:'left',4:'inverted',8:'right',16:'flipped',32:'flipped90',64:'flipped180',128:'flipped270'}
 FIELDS = ('enabled','mode','modeId','position','scale','rotation','priority','mirror','hdr','wcg','vrr',
-          'overscan','rgb','sdr')
+          'overscan','rgb','sdr','maxBpc','iccHash')
 OPTIONAL_FIELDS = {'hdr','wcg','vrr','overscan','rgb','sdr'}
 NAME = re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,60}')
 LIFECYCLE_ERRORS = (OSError,ValueError,RuntimeError,subprocess.SubprocessError)
@@ -82,6 +82,9 @@ def screen_state(document):
             'overscan':row.get('overscan'),
             'rgb':row.get('rgbRange'),
             'sdr':row.get('sdr-brightness'),
+            # Observe configured colour policy without requesting a bit depth or disclosing paths.
+            'maxBpc':row.get('maxBpc'),
+            'iccHash':signature(row['iccProfilePath']) if 'iccProfilePath' in row else None,
             'identity':[row.get(key) for key in ('vendor','model','sizeMM')],
             'edid':row.get('edidHash') or row.get('serialNumber'),
         }
@@ -215,8 +218,8 @@ def changes(before, target, modes):
         prefix = f'output.{name}.'
         if row['enabled'] and not old['enabled']:
             argv.append(prefix+'enable')
-        if row['mirror'] != old['mirror']:
-            argv.append(prefix+'mirror.'+(row['mirror'] or 'none'))
+        if old['mirror'] and not row['mirror']:
+            argv.append(prefix+'mirror.none')
         activating = row['enabled'] and not old['enabled']
         if not matches('mode',row['mode'],old['mode']) or row.get('modeId') != old.get('modeId') or activating:
             if key := mode_id(modes[name],row['mode'],preferred=row.get('modeId')):
@@ -224,7 +227,7 @@ def changes(before, target, modes):
             elif row['mode'] is not None:
                 raise ValueError('The requested display mode is no longer available.')
         for field,value in (('position',','.join(map(str,row['position']))),('scale',row['scale']),('rotation',row['rotation'])):
-            if not matches(field,row[field],old[field]) or activating:
+            if not matches(field,row[field],old[field]):
                 argv.append(prefix+field+'.'+str(value))
         for field in ('hdr','wcg'):
             if row[field] is not None and row[field] != old[field]:
@@ -238,6 +241,9 @@ def changes(before, target, modes):
                 argv.append(prefix+setting+'.'+str(row[field]))
         if old['enabled'] and not row['enabled']:
             argv.append(prefix+'disable')
+    # A single KScreen invocation configures source and follower timings before linking them.
+    argv.extend(f"output.{name}.mirror.{target[name]['mirror']}" for name in order
+                if target[name]['mirror'] and target[name]['mirror'] != before[name]['mirror'])
     if priorities:
         argv.extend(f"output.{name}.priority.{target[name]['priority']}" for name in order if target[name]['enabled'])
     return argv
@@ -310,7 +316,7 @@ def recovery_target(current, modes, original, fields):
             if row['mode'] is None:
                 row['enabled'] = current[name]['enabled']
         if 'modeId' in row:
-            row['modeId'] = mode_id(modes[name],row['mode'],preferred=row['modeId'])
+            row['modeId'] = mode_id(modes[name],row['mode'],preferred=current[name].get('modeId'))
     if not any(row['enabled'] for row in target.values()):
         raise ValueError('KDE cannot restore the layout with an active output yet.')
     for name,row in target.items():
@@ -442,7 +448,7 @@ class Layout:
                 previous,stable = None,0
                 continue
             observed = snapshot[1]
-            if target is not None and not verified_layout(observed,target,restoring=restoring):
+            if target is not None and not verified_layout(observed,target,restoring=restoring,equivalent_modes=True):
                 previous,stable = None,0
                 continue
             stable = stable + 1 if previous is not None and verified_layout(
@@ -647,15 +653,17 @@ class Layout:
             ] for name,row in current.items()})
             attempted = record.setdefault('attempts',{})
             actions = attempted.setdefault(topology,[])
-            correction = signature(argv)
-            if correction in actions or len(actions) >= 2 or len(attempted) > 4:
+            # A new enumeration must not reset the correction budget for the same timings.
+            correction = signature([arg if '.mode.' not in arg else
+                                    [arg.split('.')[1], target[arg.split('.')[1]]['mode']] for arg in argv])
+            if correction in actions or signature(argv) in actions or len(actions) >= 2 or len(attempted) > 4:
                 raise RecoveryBudgetExhausted('Display recovery stopped after repeated or unstable changes. The original layout is saved.')
             actions.append(correction)
             write_journal(path,record)
             display_log(session,'applying display recovery delta',argv)
             self.invoke(env,argv,lock_fd)
         _,observed,_ = self.settled(env,target,restoring=True)
-        if not verified_layout(observed,target,restoring=True):
+        if not verified_layout(observed,target,restoring=True,equivalent_modes=True):
             raise ValueError('KDE did not confirm the requested display properties.')
         if pending:
             remaining = {}
@@ -679,5 +687,5 @@ class Layout:
                for name,restore in fields.items() for field,value in restore.items()):
             raise ValueError('Newly available display settings need another verification pass.')
         self._retire('saved display properties verified')
-        display_log(session,'display configuration verified stable',observed)
+        display_log(session,'KDE configuration verified (physical signal not tested)',observed)
         return True

@@ -6,7 +6,7 @@ The desktop Manager requires Bazzite with KDE Plasma, Python 3.11 or later and K
 | --- | --- |
 | SSH | OpenSSH server (`sshd`) |
 | Clipboard | `ydotool`, `ydotoold`, `wl-copy`, `wl-paste`, `xclip` (required for Game Mode and X11 clipboard reads) |
-| Audio | `pactl`, `playerctl`; Bluetooth DualSense/Edge controller headphones also check `parec` and `libopus.so.0` |
+| Audio | `pactl`, `playerctl` (media shortcuts and MPRIS discovery). Now Playing uses the session bus through the desktop’s Python Gio bindings. Bluetooth DualSense/Edge controller headphones also check `parec` and `libopus.so.0` |
 | Displays | `kscreen-doctor` |
 | Steam | `xprop` |
 | System controls | `bluetoothctl`, `nmcli` |

@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.3.1
+
+- Keep the player selector closed after selecting a source or Automatic.
+- Share live System Volume across Now Playing, Actions → Audio and an optional full row in Quick Access. Preview the order before saving.
+- Add Now Playing to the Remote Dashboard. Choose a player, control playback, seek and adjust application volume when supported.
+- Correct Haruna volume scaling and show labeled system volume when application volume is unavailable. Preserve slider edits during synchronization.
+- Reorder and hide Dashboard panels together in Edit layout. Now Playing appears only for live, controllable sessions.
+- Check capture processes and current display timings during streaming recovery. Reduce redundant layout changes and distinguish KDE verification from physical signal stability.
+
 ## 1.3.0
 
 - Check for active streaming before partial Remote repairs and updates. Pause maintenance if the service status cannot be verified.

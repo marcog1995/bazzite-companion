@@ -4,6 +4,10 @@ import {filePanels} from './file-transfer.js';
 import {textEdit} from './streaming-keyboard.js';
 
 const paths = {
+  Play:'M6 4v16l13-8z',
+  Pause:'M7 4h3v16H7z M14 4h3v16h-3z',
+  Previous:'M5 5v14 M19 5 8 12l11 7z',
+  Next:'M19 5v14 M5 5l11 7-11 7z',
   warning:'M12 3 2 21h20L12 3zm0 6v5m0 3v.2',
   guide:'M12 6Q7 2 2 5v15q5-3 10 1 5-4 10-1V5q-5-3-10 1v15',
   dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -168,6 +172,11 @@ function navigationChoices(pc,state,streaming) {
   return pages;
 }
 
+function quickPages(pages,pc,state) {
+  if (!pc || !state.nowPlaying || !audioControlsAvailable(pc,state)) return pages;
+  return {...pages,'system-volume':{name:'System Volume',icon:'audio',span:'full',inline:true}};
+}
+
 function menuPages(pages) {
   return Object.keys(pages).filter(id=>!pages[id].dialog && !pages[id].category);
 }
@@ -178,7 +187,7 @@ export function chrome(route, streaming, pc, state) {
   const editor = document.getElementById('quick-editor');
   if (editor) {
     if (route!=='dashboard' || !pc || editor.dataset.pc!==pc.id) editor.close();
-    else editor.refreshChoices(eligible);
+    else editor.refreshChoices(quickPages(eligible,pc,state));
   }
   const sections=menuPages(eligible).filter(id=>eligible[id].essential || !pc?.hiddenSections?.includes(id));
   const key=JSON.stringify([route,sections]);
@@ -381,52 +390,302 @@ export function dashboard(pc, state, h) {
       state.conflict && button('Review sync conflict',h.review,{kind:'primary'}),
       offlineWake && button('Copy WoL MAC',() => h.copy(offlineWake.mac),{symbol:'power'}),
       button('Sync now',h.sync,{disabled:syncing,symbol:'sync'})));
-  const pages = navigationChoices(pc,state,h.streaming);
+  const pages = quickPages(navigationChoices(pc,state,h.streaming),pc,state);
   const pinned = visibleFavorites(pc,state);
   const selected = quickAccess(pc?.quickAccess);
   const quick = card(node('div',{class:'toolbar spread'},node('h2',{},'Quick Access'),
     pc && button('Edit',() => editQuickAccess(pc.id,selected,pages,h),{symbol:'edit'})),
     node('div',{class:'quick'},selected.filter(key => Object.hasOwn(pages,key)).map(key => {
       const entry=pages[key];
+      if (entry.inline) {
+        const control=systemVolume(state,h);
+        control.dataset.span=entry.span;
+        return control;
+      }
       const target=entry.dialog ? {type:'button',onclick:key==='virtual-pad'?h.openPad:openGuide} :
         {href:'#'+(entry.category?'actions/'+encodeURIComponent(entry.category):key)};
       return node(entry.dialog?'button':'a',{class:'quick-link',...target},
         icon(entry.icon || key),node('span',{},entry.name));
     })));
-  const panels=node('div',{class:'dash-panels'},
-    pinned.length > 0 && card(node('h2', {}, 'Favorites'), favorites(pc, state, h, pinned)),
-    pc && quick);
-  const layout=pc?.dashboardLayout || {};
+  const layout=dashboardLayout(pc);
+  const panels=node('div',{class:'dash-panels'});
+  if (pinned.length && !layout.hidden.includes('favorites')) {
+    const panel=card(node('h2', {}, 'Favorites'),favorites(pc,state,h,pinned));
+    panel.dataset.panel='favorites';
+    panels.append(panel);
+  }
+  quick.dataset.panel='quick';
+  if (pc && !layout.hidden.includes('quick')) panels.append(quick);
   applyLayout(panels,layout);
+  updateMedia(panels,pc,state,h);
   const heading=title('Dashboard');
-  if (pc) heading.append(button('Edit layout',()=>editDashboard(pc,layout,h),{symbol:'edit'}));
+  if (pc) heading.append(button('Edit layout',()=>editDashboard(pc,h),{symbol:'edit'}));
   return node('div', {class:'stack dashboard'},heading,hero,panels);
 }
 
-function applyLayout(container,layout) {
-  container.dataset.first=layout.quickFirst?'quick':'favorites';
-  container.dataset.split=['equal','wide','narrow'].includes(layout.split)?layout.split:'stack';
-  if (container.children.length===2) {
-    const quick=[...container.children].find(el=>el.querySelector('.quick') || el.dataset.panel==='quick');
-    if (layout.quickFirst) container.prepend(quick);
-    else container.append(quick);
+function mediaTime(seconds) {
+  const total=Math.floor(seconds);
+  return Math.floor(total/60)+':'+String(total%60).padStart(2,'0');
+}
+
+async function thumbnail(source, image) {
+  let blob;
+  if (source.startsWith('data:')) {
+    const [header,data]=source.split(',');
+    blob=new Blob([Uint8Array.from(atob(data),c=>c.charCodeAt(0))],{type:header.slice(5,-7)});
+  } else {
+    // The host accepts only identifier-only artwork paths. Do not follow redirects or send credentials.
+    const response=await fetch(source,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
+      signal:AbortSignal.timeout(5000)});
+    const size=Number(response.headers.get('Content-Length'));
+    if (!response.ok || !(size>0 && size<=512000) || !/^image\/(png|jpeg|webp)$/.test(response.headers.get('Content-Type'))) {
+      await response.body?.cancel();
+      return;
+    }
+    blob=await response.blob();
+  }
+  if (!image.isConnected || blob.size>512000) return;
+  const url=URL.createObjectURL(blob);
+  image.onload=()=>{URL.revokeObjectURL(url);image.hidden=false;};
+  image.onerror=()=>URL.revokeObjectURL(url);
+  image.src=url;
+}
+
+function paintVolume(control,output,preview=false) {
+  if (!preview) control.output=output;
+  if (!output) delete control.dataset.adjusting;
+  control.hidden=!Number.isFinite(output?.volume);
+  if (control.hidden) return;
+  const percent=Math.round(output.volume*100);
+  const slider=control.querySelector('input');
+  if (!preview) slider.max=Math.max(100,percent);
+  if (+slider.value!==percent) slider.value=percent;
+  control.firstChild.textContent='System volume · '+percent+'%'+(output.muted?' · Muted':'');
+  control.querySelector('button').textContent=output.muted?'Unmute':'Mute';
+}
+
+export function refreshVolume(root,output) {
+  const editing=output && root.querySelector('.system-volume[data-adjusting]');
+  for (const control of root.querySelectorAll('.system-volume')) {
+    if (editing) control.output=output;
+    else paintVolume(control,output);
   }
 }
 
-function editDashboard(pc,layout,h) {
-  const draft={...layout};
-  const preview=node('div',{class:'dash-panels layout-preview'},
-    node('strong',{},'Favorites'),node('strong',{'data-panel':'quick'},'Quick Access'));
+function systemVolume(state,h,player) {
+  const slider=input('',{type:'range',min:0,max:100,'aria-label':'System volume'});
+  const send=(action,value)=>h.media({...player,action,value});
+  const control=node(player?'details':'div',{class:'system-volume','data-group':player?'app-volume':null},
+    node(player?'summary':'strong'),row(slider,button('',()=>send('SystemMute'))));
+  const root=()=>control.closest('main') || control.parentElement;
+  slider.onpointerdown=()=>{control.dataset.adjusting='';};
+  slider.oninput=()=>{
+    control.dataset.adjusting='';
+    const output={...control.output,volume:+slider.value/100};
+    for (const el of root().querySelectorAll('.system-volume')) paintVolume(el,output,true);
+  };
+  slider.onchange=()=>{
+    delete control.dataset.adjusting;
+    send('SystemVolume',+slider.value/100);
+  };
+  slider.onpointerup=()=>requestAnimationFrame(()=>{
+    if (control.isConnected && control.hasAttribute('data-adjusting') && !slider.matches(':active'))
+      slider.onpointercancel();
+  });
+  slider.onpointercancel=slider.onblur=()=>{
+    if (control.hasAttribute('data-adjusting')) {
+      delete control.dataset.adjusting;
+      refreshVolume(root(),control.output);
+    }
+  };
+  paintVolume(control,state.connection==='Online' && state.media?.systemVolume);
+  return control;
+}
+
+export function updateMedia(panels,pc,state,h) {
+  if (!panels) return;
+  const previous=panels.querySelector('.now-playing');
+  const layout=dashboardLayout(pc);
+  const players=state.connection==='Online' && pc?.scopes.includes('control') &&
+    !layout.hidden.includes('media') && state.nowPlaying && state.media?.players || [];
+  const selected=players.find(p=>p.id===state.mediaChoice);
+  const player=selected || players[0];
+  if (!player) {previous?.remove();return;}
+  const {id,token,app,title,artist,status,art,actions,duration,position,rate,volume}=player;
+  if (previous?.dataset.adjusting===id || panels.querySelector('.system-volume[data-adjusting]')) return;
+  const picker=previous?.querySelector('select');
+  // Leave the native popup and its options alone until the user finishes choosing.
+  if (picker && document.activeElement===picker) return;
+  const received=state.media.received;
+  const send=(action,value)=>h.media({id,token,action,value});
+  const focus=previous?.contains(document.activeElement) && document.activeElement;
+  const open=!!previous?.querySelector('details[open]');
+  const existing=art && previous?.artSource===art && previous.querySelector('img');
+  const panel=previous || card();
+  panel.artSource=art;
+  panel.classList.add('now-playing');
+  panel.dataset.panel='media';
+  const heading=node('div',{class:'toolbar spread'},node('h2',{},'Now Playing'),node('span',{class:'small'},status));
+  if (picker && players.length>1) {
+    panel.firstElementChild.replaceWith(heading);
+    while (picker.nextSibling) picker.nextSibling.remove();
+  } else panel.replaceChildren(heading);
+  if (players.length>1) {
+    const choices=[['','Automatic'],...players.map(p=>[p.id,[p.app,p.title].filter(Boolean).join(' · ')])];
+    const menu=picker || select([], '',{'aria-label':'Media player'});
+    if (!equal(menu.choices,choices)) {
+      menu.choices=choices;
+      menu.replaceChildren(...choices.map(([value,label])=>node('option',{value},label)));
+    }
+    menu.value=selected?.id || '';
+    menu.onchange=()=>{
+      const value=menu.value;
+      menu.blur();
+      h.choosePlayer(value);
+    };
+    if (!picker) panel.append(menu);
+  }
+  const info=node('div',{class:'media-info'},node('div',{},node('strong',{},title || app),
+    node('div',{class:'small muted'},[artist,title && app].filter(Boolean).join(' · '))));
+  if (art) {
+    const img=existing || node('img',{hidden:'',alt:'',width:52,height:52});
+    info.prepend(img);
+    if (!existing) queueMicrotask(()=>thumbnail(art,img).catch(()=>{}));
+  }
+  panel.append(info);
+  const controls=row();
+  for (const action of ['Previous','Play','Pause','Next']) {
+    if (!actions.includes(action)) continue;
+    const main=['Play','Pause'].includes(action);
+    const control=button('',()=>send(action),{kind:main?'primary':'',symbol:action,title:action});
+    control.setAttribute('aria-label',action);
+    controls.append(control);
+  }
+  if (controls.childElementCount) panel.append(controls);
+  if (duration) {
+    const time=node('span',{class:'small'});
+    const seek=actions.includes('Seek');
+    const bar=seek?input(position,{type:'range',min:0,max:duration,step:'any','aria-label':'Playback position'}):
+      node('progress',{max:duration,'aria-label':'Playback progress'});
+    let dragging=false;
+    const show=t=>{time.textContent=mediaTime(t)+' / '+mediaTime(duration);};
+    bar.oninput=()=>{dragging=true;show(+bar.value);};
+    bar.onchange=()=>{dragging=false;send('Seek',+bar.value);};
+    bar.onpointercancel=()=>{dragging=false;};
+    const tick=()=>{
+      const seconds=(performance.now()-received)/1000;
+      const t=Math.min(duration,position+(status==='Playing'?seconds*rate:0));
+      if (!dragging) {bar.value=t;show(t);}
+      if (status==='Playing' && t<duration) setTimeout(()=>{if(bar.isConnected && !document.hidden) tick();},1000);
+    };
+    tick();
+    panel.append(node('div',{class:'media-progress'},bar,time));
+  }
+  if (!actions.includes('Volume')) {
+    const control=systemVolume(state,h,{id,token});
+    control.open=open;
+    panel.append(control);
+  } else if (Number.isFinite(volume)) {
+    const output=player;
+    const name='Application volume';
+    const percent=Math.round(output.volume*100);
+    const muted=volume===0;
+    const slider=input(percent,{type:'range',min:0,max:Math.max(100,Math.round((output.volumeMax || output.volume)*100)),
+      'aria-label':name});
+    slider.value=percent;
+    const label=node('summary',{},name+' · '+percent+'%'+(muted?' · Muted':''));
+    slider.onpointerdown=()=>{panel.dataset.adjusting=id;};
+    slider.oninput=()=>{panel.dataset.adjusting=id;label.textContent=name+' · '+slider.value+'%';};
+    const release=()=>{delete panel.dataset.adjusting;};
+    slider.onpointercancel=slider.onpointerup=slider.onblur=release;
+    slider.onchange=()=>{release();send('Volume',+slider.value/100);};
+    const mute=button(muted?'Unmute':'Mute',()=>send('Volume',muted?state.restoreVolume?.get(id) || .5:0));
+    panel.append(node('details',{'data-group':'app-volume',open},
+      label,row(slider,mute)));
+  }
+  if (!previous) panels.append(panel);
+  applyLayout(panels,layout);
+  if (focus) {
+    const key=focus.getAttribute('aria-label');
+    const target=key ? [...panel.querySelectorAll('[aria-label]')].find(el=>el.getAttribute('aria-label')===key) :
+      panel.querySelector(focus.matches('summary')?'summary':'details button');
+    (target || panel.querySelector('.primary'))?.focus({preventScroll:true});
+  }
+}
+
+const panelNames={media:'Now Playing',favorites:'Favorites',quick:'Quick Access'};
+
+export function dashboardLayout(pc) {
+  const saved=pc?.dashboardLayout || {};
+  const keys=Object.keys(panelNames);
+  const valid=key=>keys.includes(key);
+  let order,hidden;
+  if (Array.isArray(saved.order)) {
+    order=[...new Set([...saved.order.filter(valid),...keys])];
+    hidden=Array.isArray(saved.hidden)?saved.hidden.filter(valid):[];
+  } else {
+    order=saved.quickFirst?['quick','favorites']:['favorites','quick'];
+    order.splice(saved.mediaPosition ?? 0,0,'media');
+    hidden=saved.nowPlaying===false?['media']:[];
+  }
+  return {order,hidden,split:['equal','wide','narrow'].includes(saved.split)?saved.split:'stack'};
+}
+
+function applyLayout(container,layout) {
+  container.dataset.split=layout.split;
+  const children=[...container.children];
+  let index=0;
+  for (const key of layout.order) {
+    const element=children.find(el=>el.dataset.panel===key);
+    if (!element) continue;
+    if (element!==container.children[index]) container.insertBefore(element,container.children[index]);
+    index++;
+  }
+}
+
+function editDashboard(pc,h) {
+  let draft=dashboardLayout(pc);
+  const list=node('div',{class:'panel-order'});
+  const preview=node('div',{class:'dash-panels layout-preview','aria-label':'Layout preview'});
   const split=select([['stack','Stacked'],['equal','Equal widths'],['wide','Wider first panel'],
-    ['narrow','Wider second panel']],draft.split || 'stack');
-  const render=()=>{split.value=draft.split || 'stack';applyLayout(preview,draft);};
-  split.onchange=()=>{draft.split=split.value;render();};
+    ['narrow','Wider second panel']],draft.split);
+  const available=key=>key!=='media'||pc.scopes.includes('control');
+  const refresh=()=>{
+    split.value=draft.split;
+    const visible=draft.order.filter(key=>available(key)&&!draft.hidden.includes(key));
+    preview.replaceChildren(...visible.map(key=>node('strong',{'data-panel':key},panelNames[key])));
+    applyLayout(preview,draft);
+  };
+  const render=focus=>{
+    const keys=draft.order.filter(available);
+    list.replaceChildren(...keys.map((key,index)=>{
+      const name=panelNames[key];
+      const [label,toggle]=check(name,!draft.hidden.includes(key));
+      toggle.onchange=()=>{
+        draft.hidden=toggle.checked?draft.hidden.filter(item=>item!==key):[...draft.hidden,key];
+        refresh();
+      };
+      const move=direction=>{
+        const other=keys[index+direction];
+        const control=button(direction<0?'↑':'↓',()=>{
+          const a=draft.order.indexOf(key),b=draft.order.indexOf(other);
+          [draft.order[a],draft.order[b]]=[other,key];
+          render(key);
+        },{disabled:!other});
+        control.setAttribute('aria-label','Move '+name+(direction<0?' up':' down'));
+        return control;
+      };
+      return node('div',{'data-layout':key},label,move(-1),move(1));
+    }));
+    refresh();
+    if (focus) list.querySelector('[data-layout="'+focus+'"] input').focus();
+  };
+  split.onchange=()=>{draft.split=split.value;refresh();};
   const editor=node('dialog',{class:'card preferences','aria-label':'Dashboard layout'},
-    node('h2',{},'Dashboard layout'),preview,
-    row(button('Swap panels',()=>{draft.quickFirst=!draft.quickFirst;render();}),field('Arrangement',split)),
-    notice('Panels stack on narrow screens.'),
+    node('h2',{},'Dashboard layout'),list,field('Arrangement',split),preview,
+    notice('Panels stack on narrow screens. Empty panels stay hidden.'),
     row(button('Save',async()=>{if(await h.appearance(pc.id,{dashboardLayout:draft}))editor.close();},{kind:'primary'}),
-      button('Cancel',()=>editor.close()),button('Reset to default',()=>{draft.quickFirst=false;draft.split='stack';render();})));
+      button('Cancel',()=>editor.close()),button('Reset to default',()=>{draft=dashboardLayout();render();})));
   render();
   showDialog(editor);
 }
@@ -461,9 +720,15 @@ function editQuickAccess(pcId, selected, pages, h) {
   let available=Object.keys(pages);
   const order = [...selected];
   const list = node('div',{class:'quick-grid'});
+  const preview=node('div',{class:'quick','aria-label':'Quick Access preview'});
   const render = focusKey => {
     const enabled = order.filter(key => available.includes(key));
     const choices = [...enabled,...available.filter(key => !order.includes(key))];
+    preview.replaceChildren(...enabled.map(key=>{
+      const entry=pages[key];
+      return node('div',{class:'quick-link','data-span':entry.span},icon(entry.icon || key),node('span',{},entry.name),
+        entry.inline && node('input',{type:'range',disabled:true,'aria-label':entry.name}));
+    }));
     list.replaceChildren(...choices.map((key,index) => {
       const [label, toggle] = check(pages[key].name,order.includes(key));
       toggle.onchange = () => {
@@ -487,7 +752,8 @@ function editQuickAccess(pcId, selected, pages, h) {
     if (focusKey) list.querySelector('[data-quick-choice="'+CSS.escape(focusKey)+'"] input')?.focus();
   };
   const editor = node('dialog',{id:'quick-editor','data-pc':pcId,class:'card','aria-label':'Edit Quick Access'},
-    node('h2',{},'Edit Quick Access'),list,row(button('Save',async () => {
+    node('h2',{},'Edit Quick Access'),node('div',{class:'quick-scroll'},
+      node('details',{},node('summary',{},'Preview'),preview),list),row(button('Save',async () => {
       if (await h.quick([...order])) editor.close();
     },{kind:'primary'}),button('Cancel',() => editor.close())));
   editor.refreshChoices = next => {
@@ -764,7 +1030,7 @@ export function actionPage(pc,state,h,expanded,category) {
   const outputChoice = select(liveOutputs.map(output => [output.id,output.label]),state.audio?.inventory?.current?.id);
   const audioLabels = {output:'Output',volume:'Volume',mute:'Output mute',microphone:'Microphone',
     micMute:'Microphone mute',media:'Playback'};
-  const audioState = audio && card(row(node('h3',{},'Live audio state'),button('Scan audio outputs',h.audio,{
+  const audioState = audio && card(row(node('h3',{},state.audio?'Last audio scan':'Audio outputs'),button('Scan audio outputs',h.audio,{
     disabled:!online,symbol:'sync'})),liveOutputs.length ? row(field('Playback output',outputChoice),
     button('Switch output',() => h.selectAudio(outputChoice.value),{disabled:!online})) :
     notice(online ? state.audio?.inventory?.message || 'Scan to see the audio outputs currently available on the PC.' :
@@ -775,7 +1041,8 @@ export function actionPage(pc,state,h,expanded,category) {
     const {id,title:label} = group;
     return node('details',{class:'action-category',open:expanded.has(id),'data-action-category':id},
       node('summary',{},icon(Object.hasOwn(paths,id) ? id : actionIcon(group.entries[0])),node('span',{},label)),
-      node('div',{class:'stack'},id === 'audio' && audioState,
+      node('div',{class:'stack'},id==='audio' && audio && online && state.nowPlaying && systemVolume(state,h),
+        id === 'audio' && audioState,
         id === 'power' && power && sleepTimerCard(state,h),
         card(group.entries.filter(action => !action.openTimer).map(action => renderAction(group,action)))));
   });

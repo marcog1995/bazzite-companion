@@ -203,7 +203,7 @@ export function quickChoices(permitted) {
 
 export function quickAccess(values) {
   const valid = Array.isArray(values) ? values.map(destinationId).filter(key =>
-    typeof key === 'string' && (Object.hasOwn(destinations,key) || /^category:.{1,256}$/.test(key))) :
+    typeof key === 'string' && (Object.hasOwn(destinations,key) || key==='system-volume' || /^category:.{1,256}$/.test(key))) :
     quickChoices(key => destinations[key].pin).sort((a,b) => destinations[a].pin-destinations[b].pin);
   return [...new Set(valid)];
 }

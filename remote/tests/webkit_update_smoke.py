@@ -47,6 +47,7 @@ class Fixture:
         self.replacing = threading.Event()
         self.replaced = threading.Event()
         self.offline = False
+        self.media = None
         self.input_enabled = True
         self.recovery = 'clear'
         self.session = 'wayland'
@@ -99,12 +100,40 @@ class Fixture:
                     authorize(self.headers.get('Authorization',''))
                 except PermissionError:
                     return self.reply({'error':'Denied'}, code=401)
+                if path == 'bcm/v1/changes' and fixture.media is not None:
+                    if 'media=0' not in self.path:
+                        fixture.media_event.wait(3)
+                        fixture.media_event.clear()
+                    try:
+                        return self.reply({'protocol':1,'cursor':'55','media':fixture.media})
+                    except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
+                        return  # Navigation cancelled the previous long poll.
+                if path == 'bcm/v1/media':
+                    if body['action'] in ('SystemVolume','SystemMute'):
+                        assert 'id' not in body
+                        output = fixture.media['systemVolume']
+                        if body['action']=='SystemMute':
+                            output['muted'] = not output['muted']
+                        else:
+                            output['volume'] = body['value']
+                        fixture.media['revision']=str(int(fixture.media['revision'])+1)
+                        fixture.media_event.set()
+                        return self.reply({'ok':True,'revision':fixture.media['revision']})
+                    assert body['action']=='Pause' and body['id']=='test'
+                    fixture.media['players'][0].update(status='Paused',actions=['Play'])
+                    fixture.media['revision']='2'
+                    fixture.media_event.set()
+                    return self.reply({'ok':True})
                 if path == 'bcm/v1/status':
                     return self.reply({'protocol':1,'manager':fixture.manager,'streaming':'streaming' in fixture.scopes,
-                                       'components':{'remote-input':True,'clipboard':True},'revision':'pad',
+                                       'components':{'remote-input':True,'clipboard':True,'audio':True},'revision':'pad',
                                        'componentEnabled':{'remote-input':fixture.input_enabled},
                                        'gamepadReady':fixture.input_enabled,'remoteInputReady':fixture.input_enabled,
                                        'scopes':fixture.scopes,'session':fixture.session,'mode':'https',
+                                       'catalog':{'groups':[{'id':'audio','title':'Audio','entries':[
+                                           {'id':'vol','name':'Volume up','component':'audio'}]}]} if fixture.media else None,
+                                       'nowPlaying':fixture.media is not None,
+                                       'cursor':'55' if fixture.media is not None else None,
                                        'displayRecovery':fixture.recovery})
                 if path == 'bcm/v1/streaming-displays':
                     layouts = {'adaptive':True,'profiles':['Fixture']} if fixture.session == 'wayland' else {
@@ -468,11 +497,11 @@ def exercise_pads(web,fixture):
         const editor=document.querySelector('dialog.preferences');
         const split=editor.querySelector('select');
         split.value='wide';split.dispatchEvent(new Event('change'));
-        editor.querySelector('button').click();
+        editor.querySelector('[aria-label="Move Quick Access up"]').click();
         editor.querySelector('.primary').click();
         return true;
     """)=='true'
-    wait_for(lambda:web.js("return !!document.querySelector('.dash-panels[data-first=quick][data-split=wide]')")=='true')
+    wait_for(lambda:web.js("return !!document.querySelector('.dash-panels[data-split=wide]>[data-panel=quick]:first-child')")=='true')
     web.page('#settings','Settings')
     assert web.js("""
         const build=document.querySelector('meta[name="bcm-remote-build"]').content;
@@ -501,7 +530,7 @@ def exercise_pads(web,fixture):
     web.reload()
     wait_for(lambda:web.js("return !!document.querySelector('.quick button')")=='true')
     assert web.js("""return !document.querySelector('#navigation a[href="#remote-input"]') &&
-        !!document.querySelector('.dash-panels[data-first=quick][data-split=wide] .quick button')""")=='true'
+        !!document.querySelector('.dash-panels[data-split=wide]>[data-panel=quick]:first-child .quick button')""")=='true'
     assert fixture.counts['bcm/v1/streaming-start']==count
     print('All three Virtual Pad routes verified with a simulated input socket, multitouch and no streaming lease.')
 
@@ -763,9 +792,47 @@ def run(legacy=None):
 
             exercise_pads(web,fixture)
             fixture.scopes = ['control','streaming','clipboard']
+            fixture.media_event = threading.Event()
+            fixture.media = {'revision':'1','systemVolume':{'volume':.36,'muted':False},'players':[dict(id='test',app='Test player',title='Live track',
+                                                            token='fixture',actions=['Pause'],status='Playing')]}
+            web = reopen()
+            wait_for(lambda:web.js("return !!document.querySelector('.now-playing [aria-label=Pause]')")=='true')
+            assert web.js("""
+                document.querySelector('.quick').closest('.card').querySelector('button').click();
+                const dialog=document.querySelector('#quick-editor');
+                const entry=()=>dialog.querySelector('[data-quick-choice="system-volume"]');
+                if (entry().querySelector('input').checked) throw Error('New pin added automatically');
+                for (let i=0;i<3;i++) entry().querySelector('input').click();
+                entry().querySelector('button').click();
+                dialog.querySelector('summary').click();
+                const preview=dialog.querySelector('.quick');
+                if (preview.children[preview.children.length-2].dataset.span!=='full' ||
+                    preview.querySelector('[data-span]').clientWidth<preview.clientWidth-3)
+                  throw Error('Full row preview');
+                dialog.querySelector('.primary').click();
+                return true;
+            """)=='true'
+            wait_for(lambda:web.js("return document.querySelector('.quick .system-volume input')?.value")=='36')
+            def toggle_media():
+                web.js("""document.querySelector('.page-title button').click();
+                    const dialog=document.querySelector('dialog.preferences');
+                    dialog.querySelector('[data-layout=media] input').click();
+                    dialog.querySelector('.primary').click();return true""")
+                wait_for(lambda:web.js("return !document.querySelector('dialog.preferences')")=='true')
+            toggle_media()
+            assert web.js("return !document.querySelector('.now-playing') && !!document.querySelector('.quick')")=='true'
+            toggle_media()
+            wait_for(lambda:web.js("return !!document.querySelector('.now-playing [aria-label=Pause]')")=='true')
+            web.js("document.querySelector('.now-playing [aria-label=Pause]').click();return true")
+            wait_for(lambda:web.js("return !!document.querySelector('.now-playing [aria-label=Play]')")=='true')
+            fixture.media = {'revision':'3','players':[],'systemVolume':{'volume':.52,'muted':True}}
+            fixture.media_event.set()
+            wait_for(lambda:web.js("return !document.querySelector('.now-playing')")=='true')
+            wait_for(lambda:web.js("return document.querySelector('.quick .system-volume input')?.value")=='52')
             fixture.offline = True
             web = reopen()
             wait_for(lambda: 'unreachable' in web.js('return document.getElementById("connection-note").textContent').lower())
+            assert web.js("return !document.querySelector('.now-playing')")=='true'
             assert web.js("""const build = document.querySelector('meta[name="bcm-remote-build"]').content;
                 const name = (await caches.keys()).find(key => key.endsWith(build));
                 const cache = await caches.open(name);
@@ -774,7 +841,27 @@ def run(legacy=None):
             wait_for(lambda: 'installed app files are unavailable' in web.js('return document.body?.textContent || ""'))
             assert web.version() not in (previous_version,VERSION)
             fixture.offline = False
+            fixture.media = {'revision':'4','systemVolume':{'volume':.27,'muted':False},'players':[dict(id='new',app='Test player',title='After reconnect',
+                                                            token='fixture',actions=['Play'],status='Paused')]}
             web = reopen()
+            wait_for(lambda:'After reconnect' in web.js("return document.querySelector('.now-playing')?.textContent || ''"))
+            wait_for(lambda:web.js("return document.querySelector('.quick .system-volume input')?.value")=='27')
+            before=fixture.counts['bcm/v1/media']
+            assert web.js("""
+                const input=document.querySelector('.quick .system-volume input');
+                input.value=44;
+                input.dispatchEvent(new Event('input'));
+                input.dispatchEvent(new Event('change'));
+                return document.querySelector('.now-playing .system-volume input').value;
+            """)=='44'
+            wait_for(lambda:fixture.media['systemVolume']['volume']==.44)
+            web.js("location.hash='#actions/audio';return true")
+            wait_for(lambda:web.js("return document.querySelector('[data-action-category=audio] .system-volume input')?.value")=='44')
+            web.js("document.querySelector('.system-volume button').click();return true")
+            wait_for(lambda:web.js("return document.querySelector('.system-volume button')?.textContent")=='Unmute')
+            assert fixture.counts['bcm/v1/media']==before+2
+            web.js("location.hash='#dashboard';return true")
+            wait_for(lambda:web.js("return document.querySelector('.quick .system-volume button')?.textContent")=='Unmute')
             assert web.version() == VERSION
             assert web.js('return document.getElementById("view").innerText.includes("Concurrent PC name")') == 'true'
             # A serving PC reverting to an old package cannot roll the

@@ -1,5 +1,33 @@
 # Bazzite Companion Experimental
 
+## 2026-12-17 · 1.3.1 Remote controls
+
+- [x] Keep the native source menu attached and blur it on selection. Confirm one change and popup dismissal for a player and Automatic with X11 pointer and keyboard input in WebKitGTK during simulated synchronization.
+- [x] Share one authorized volume control through the existing change feed. Skip player scans for volume-only views. Keep the optional full row out of default pins and preserve its order across offline use, upgrades and reconnects.
+- [x] Test 36% → 53%, mute and unmute, an external change to 48% and a default output switch to 25% and back on isolated PipeWire sinks. Confirm one subscription and cleanup.
+- [x] Pass 415 Python and 25 JavaScriptCore tests. Check Remote layouts in both themes and orientations and update the previous local 1.3.1 PWA in one WebKitGTK profile using simulated HTTPS responses. Verify 85 source mappings, 32 Remote assets, guides and all 22 ZIP members.
+- [ ] Repeat native popup dismissal on iOS and Android devices.
+
+## 2026-12-17 · 1.3.1 local corrections
+
+- [x] Review the affected AMDGPU/KDE Wayland session. The DCN warning occurred at 14:55:06, before the 14:58:50 restore. XWayland reported an unavailable 0x0 mode at 14:58:50 and 14:58:53. KDE properties matched at 14:58:51 and the first observed KWin swapchain allocation failure was at 15:03:27. These timestamps do not isolate the cause. The live primary was already at 119.989 Hz during inspection.
+- [x] Recheck managed capture processes and cgroups before recovery. Resolve live mode IDs, compare equivalent timings and bound retries independently of numbering. Use one KScreen request, avoid redundant geometry writes and establish mirroring after timings. Verify the configured colour policy and ICC identity without forcing either.
+- [x] Model the logged 143.999 Hz layout against the current mode inventory with renumbered IDs. Compare mirrored and independent outputs and automatic and 10-bit policy separately in memory. All four models restored the expected timings. No physical display settings changed. The 20 streaming cycles and interrupted recovery cases use fixtures.
+- [x] Verify installed Flatpaks Haruna 1.9.1 and Brave 1.100.62 with silent test media on Xvfb, a private D-Bus session and a private PipeWire null sink. Haruna accepts fractional writes but returns percentages. Confirm 17%, zero and 42%. Brave lacks writable MPRIS volume. Check default sink changes from 36% to 53%, mute, unmute, external change to 48% and subscription cleanup. Preserve the desktop output at 32% unmuted.
+- [x] Migrate panel order and visibility in memory and save the unified layout on explicit Save. Verify slider interaction, panel positioning, appearance and both themes across portrait and landscape WebKitGTK fixtures. Upgrade the previous local 1.3.1 ZIP on one origin without losing pairing.
+- [x] Pass 414 Python tests, 25 JavaScriptCore tests and three WebKitGTK suites. Check 74 Python files, 12 shell scripts, 12 JSON resources and 62 local links. Verify 85 source mappings, guides, 32 Remote assets and all 22 ZIP members. Keep 1.3.1 local.
+- [ ] Verify sustained physical output at the original 144 Hz across repeated real sessions on an attended test setup. Compare Current Configuration with temporary layouts. Neither the 120 Hz observation nor a verified software snapshot proves signal recovery. Link depth, bandwidth, colour processing, mirroring and the source of the corruption remain unconfirmed. Verify physical mobile clients, Game Mode and extended resource use.
+
+
+## 2026-12-17 · Local experimental 1.3.1
+
+- [x] Add Now Playing to the per-PC Dashboard layout. Preserve panel order and split settings. Keep live player state out of offline snapshots. Gate the shared MPRIS monitor and commands on Control and System Audio. Use playerctl library discovery with Gio session bus fallback, bounded reads, unique owners and track checks.
+- [x] On Bazzite 45 with WebKitGTK 2.54.3, Xvfb and a private D-Bus session, play a local silent WAV through a real browser media element. Verify metadata, pause, resume, track change and disappearance on close. WebKit rejected SetPosition despite advertising seeking. Recheck the track and use relative Seek on explicit rejection. Verify playback advanced in the browser. The browser did not expose application volume.
+- [x] Exercise volume, mute, isolation of two players, stale commands and capability filtering with simulated MPRIS players. Verify twelve subscriptions share one packaged worker, negligible CPU in a two-second idle sample and teardown after simulated expiry.
+- [x] Pass 410 Python tests, 25 JavaScriptCore tests, three WebKitGTK suites and the HID self-test. Check Dashboard layouts in both themes and orientations. Upgrade the packaged 1.3.0 PWA to 1.3.1 in the same profile with simulated HTTPS host responses. Check pairing, player visibility, controls, layout preferences and reconnect.
+- [x] Check four systemd units, 62 documentation links and all 32 packaged install previews. Verify 85 source mappings, 32 Remote assets, generated guides and all 22 ZIP members. Keep both archives local.
+- [ ] Next, check artwork delivery and volume in native KDE and Game Mode sessions, physical phones, live Decky and sustained resource use. Deployment changes still need an isolated installation.
+
 ## 2026-12-17 · 1.3.0 maintenance audit
 
 - [x] Share the streaming check across updates and partial Remote repairs. Block maintenance on active streaming or a failed service query. Resolve the update preview and applied modules together. Ignore orphaned Remote tools when the app and service are gone.

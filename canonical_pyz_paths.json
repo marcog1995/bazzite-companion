@@ -74,6 +74,7 @@
   "remote_layout.py": "remote_layout.py",
   "remote_server.py": "remote_server.py",
   "remote_input.py": "remote_input.py",
+  "remote_media.py": "remote_media.py",
   "remote_sync.py": "remote_sync.py",
   "remote_tailscale.py": "remote_tailscale.py",
   "reset_tool.py": "reset_tool.py",

@@ -1088,6 +1088,93 @@ def main():
                 for (const split of ['stack','wide','narrow','equal']) for (const quickFirst of [true,false]) {
                   pc.dashboardLayout={split,quickFirst};
                   fixture.replaceChildren(ui.dashboard(pc,{connection:'Offline'},{action:()=>{},sync:()=>{}}));
+                  const panels=fixture.querySelector('.dash-panels');
+                  if (panels.querySelector('.now-playing')) throw Error('Offline player');
+                  const player={app:'Browser',title:'LongTrack'.repeat(30),status:'Playing',id:'1',artist:'Artist',
+                    actions:['Pause','Next','Volume','Seek'],duration:600,position:30,rate:1,volume:.7};
+                  const live={connection:'Online',nowPlaying:true,media:{players:[player,{...player,id:'2'}],received:performance.now()}};
+                  const calls=[];
+                  const hooks={media:cmd=>calls.push(cmd)};
+                  pc.scopes=['control'];
+                  for (const pos of [0,1,2]) {
+                    pc.dashboardLayout.mediaPosition=pos;
+                    ui.updateMedia(panels,pc,live,hooks);
+                    const panel=panels.children[pos];
+                    if (!panel.matches('.now-playing') || !panel.querySelector('select') || panel.querySelector('img') ||
+                        panel.querySelector('[aria-label=Previous]')) throw Error('Media capabilities or placement');
+                    panel.querySelector('details').open=true;
+                    for (const theme of ['light','dark']) {
+                      document.documentElement.dataset.theme=theme;
+                      if (panel.scrollWidth>panel.clientWidth+1) throw Error('Media overflow '+innerWidth+' '+split);
+                    }
+                  }
+                  document.documentElement.dataset.theme='auto';
+                  const picker=panels.querySelector('select');
+                  const chosen=[];
+                  hooks.choosePlayer=value=>{
+                    chosen.push(value);
+                    live.mediaChoice=value;
+                    ui.updateMedia(panels,pc,live,hooks);
+                  };
+                  for (const id of ['2','','2']) {
+                    picker.focus();
+                    ui.updateMedia(panels,pc,live,hooks);
+                    picker.value=id;
+                    picker.dispatchEvent(new Event('change',{bubbles:true}));
+                    ui.updateMedia(panels,pc,live,hooks);
+                    if (!picker.isConnected || picker.value!==id || document.activeElement===picker)
+                      throw Error('Selector replaced, refocused or reset');
+                  }
+                  if (chosen.join(',')!=='2,,2') throw Error('Duplicate selection');
+                  ui.updateMedia(panels,pc,live,hooks);
+                  panels.querySelector('[aria-label=Pause]').click();
+                  const volume=panels.querySelector('[aria-label="Application volume"]');
+                  volume.value=42;volume.dispatchEvent(new Event('input'));
+                  ui.updateMedia(panels,pc,live,hooks);
+                  if (!volume.isConnected || volume.value!=='42') throw Error('Slider overwritten');
+                  volume.dispatchEvent(new Event('change'));
+                  panels.querySelector('.now-playing details button').click();
+                  if (calls[0].id!=='2' || calls[1].value!==.42 || calls[2].value!==0) throw Error('Incorrect player target');
+                  live.media.players[1].actions=['Pause'];
+                  live.media.systemVolume={volume:.32,muted:false};
+                  ui.updateMedia(panels,pc,live,hooks);
+                  if (panels.querySelector('[aria-label="System volume"]').value!=='32') throw Error('System volume');
+                  panels.querySelector('.now-playing details button').click();
+                  if (calls.at(-1).action!=='SystemMute') throw Error('Wrong mute target');
+                  const testPC={...pc,quickAccess:['actions','system-volume','system-volume','settings']};
+                  live.components={audio:true};
+                  live.actionGroups=[{id:'audio',title:'Audio',entries:[{id:'vol',name:'Volume up',component:'audio'}]}];
+                  const demo=ui.dashboard(testPC,live,hooks);
+                  fixture.append(demo);
+                  const quick=demo.querySelector('.quick');
+                  const source=quick.querySelector('input');
+                  const audio=ui.actionPage(testPC,live,hooks,new Set(['audio']));
+                  demo.append(audio);
+                  const first=audio.querySelector('[data-action-category=audio] .stack').firstElementChild;
+                  if (!first.matches('.system-volume') || !audio.querySelector('.action-entry') ||
+                      quick.querySelectorAll('.system-volume').length!==1 ||
+                      quick.querySelector('.system-volume').clientWidth<quick.clientWidth-1) throw Error('Volume row');
+                  source.value=63;
+                  source.dispatchEvent(new Event('input'));
+                  ui.refreshVolume(demo,{volume:.12,muted:true});
+                  const sliders=()=>[...demo.querySelectorAll('.system-volume input')];
+                  if (sliders().length!==3 || sliders().some(el=>el.value!=='63')) throw Error('Stale volume');
+                  source.dispatchEvent(new Event('change'));
+                  if (calls.at(-1).value!==.63 || calls.at(-1).id) throw Error('Incorrect output target');
+                  ui.refreshVolume(demo,{volume:.21,muted:true});
+                  if (sliders().some(el=>el.value!=='21') || first.querySelector('button').textContent!=='Unmute')
+                    throw Error('External volume');
+                  for (const theme of ['light','dark']) {
+                    document.documentElement.dataset.theme=theme;
+                    if ([...demo.querySelectorAll('.system-volume')].some(el=>el.scrollWidth>el.clientWidth+1))
+                      throw Error('Volume overflow');
+                  }
+                  ui.refreshVolume(demo,null);
+                  if (demo.querySelector('.system-volume:not([hidden])')) throw Error('Offline volume');
+                  demo.remove();
+                  pc.dashboardLayout.nowPlaying=false;
+                  ui.updateMedia(panels,pc,live,hooks);
+                  if (panels.children.length!==2) throw Error('Disabled player left a gap');
                   const entry=fixture.querySelector('.favorite-entry');
                   if (!entry) throw Error('Missing fixture favorite');
                   for (let i=0;i<8;i++) entry.parentNode.append(entry.cloneNode(true));

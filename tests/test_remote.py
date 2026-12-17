@@ -756,6 +756,51 @@ class RemoteTests(unittest.TestCase):
                 manager.start_sleep_timer(15)
             self.assertEqual(calls, [])
 
+    def test_media_system_volume_reuses_the_audio_backend(self):
+        with patch.object(self.manager,'script_check') as run:
+            run.side_effect = [{'code':0,'output':'Volume: front-left: 20972 /  32% / -29.69 dB'},
+                               {'code':0,'output':'Mute: yes'}]
+            self.assertEqual(self.backend.media_audio(),{'volume':.32,'muted':True})
+            run.side_effect = None
+            run.return_value = {'code':0}
+            self.backend.media_audio('SystemVolume',.42)
+            run.assert_called_with([str(self.manager.BIN/'audio-control'),'volume-set','42'],5)
+            self.backend.media_audio('SystemMute')
+            run.assert_called_with([str(self.manager.BIN/'audio-control'),'volume-mute'],5)
+            for value in (True, -1, 1.01, '42%'):
+                with self.assertRaises(ValueError):
+                    self.backend.media_audio('SystemVolume',value)
+
+    def test_now_playing_requires_control_and_enabled_audio(self):
+        import component_state
+        port = self.start_https()
+        (self.manager.BIN/'audio-control').touch()
+        control, _ = self.pair(port, control=True, configuration=False)
+        config, _ = self.pair(port, configuration=True)
+        self.server.changes = self.sync.ConfigurationChanges()
+        self.addCleanup(self.server.changes.close)
+        media = self.server.application.media = Mock(revision=7)
+        media.snapshot.return_value = {'revision':'7','players':[{'title':'Live only'}]}
+        media.command.return_value = {'ok':True}
+        path = 'changes?since=0&media=0'
+        self.assertNotIn('media',self.send(port,path,auth=config)[1])
+        self.assertEqual(self.send(port,'media',{'action':'Play'},auth=config)[0],403)
+        self.assertNotIn('media',self.send(port,path+'&volume=only',auth=config)[1])
+        self.assertEqual(self.send(port,'media',{'action':'SystemMute'},auth=config)[0],403)
+        media.start.assert_not_called()
+        for mode in ('only','both'):
+            self.assertEqual(self.send(port,path+'&volume='+mode,auth=control)[0],200)
+            media.snapshot.assert_called_with(volume=True,players=mode=='both')
+        self.assertEqual(self.send(port,path,auth=control)[1]['media'],media.snapshot.return_value)
+        self.assertEqual(self.send(port,'media',{'action':'Play'},auth=control)[0],200)
+        _, status, _ = self.send(port,'status',auth=control)
+        self.assertTrue(status['nowPlaying'])
+        self.assertNotIn('Live only',str(status))
+        component_state.set_enabled('system-audio',False,self.manager.HOME)
+        self.assertNotIn('media',self.send(port,path,auth=control)[1])
+        self.assertEqual(self.send(port,'media',{'action':'Play'},auth=control)[0],409)
+        media.command.assert_called_once()
+
     def test_sleep_timer_remote_scope_feature_and_action_gate(self):
         import component_state
 

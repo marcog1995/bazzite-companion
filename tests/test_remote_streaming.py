@@ -985,7 +985,17 @@ class RemoteStreamingTests(unittest.TestCase):
         finally:
             self.sessions.current['resource'] = None
 
+    def test_failed_capture_with_remaining_processes_blocks_recovery(self):
+        status = Mock(returncode=0,stdout='LoadState=loaded\nActiveState=failed\nControlGroup=/fake')
+        with patch.object(streaming,'command',return_value=status), patch.object(Path,'read_text') as read:
+            read.return_value='populated 1\n'
+            with self.assertRaisesRegex(ValueError,'capture group'):
+                streaming.require_capture_idle()
+            read.return_value='populated 0\n'
+            streaming.require_capture_idle()
+
     def test_quality_reconnect_preserves_the_layout_lease(self):
+        self.enterContext(patch.object(streaming,'unit_state',return_value='inactive'))
         self.config['managed'] = True
         self.sessions.inventory = lambda: {'connected':[
             {'enabled':True,'output':'DP-1','primary':True,'mode':'1920x1080@60'}]}
@@ -1062,6 +1072,7 @@ class RemoteStreamingTests(unittest.TestCase):
                 self.assertFalse(self.sessions.recovery_budget_blocked)
 
     def test_twenty_stream_cycles_recover_layout_across_connection_modes(self):
+        self.enterContext(patch.object(streaming,'unit_state',return_value='inactive'))
         self.config['managed'] = True
         self.sessions.inventory = lambda: {'connected':[
             {'enabled':True,'output':'DP-1','primary':True,'mode':'1920x1080@60'}]}

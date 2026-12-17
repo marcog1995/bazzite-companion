@@ -581,7 +581,7 @@ dialog.pad-screen {
 .dashboard .page-title {display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
 .dash-panels {display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;align-items:start}
 .dash-panels>* {min-width:0}
-.dash-panels>:only-child {grid-column:1/-1}
+.dash-panels>:last-child:nth-child(odd) {grid-column:1/-1}
 .dashboard,.preferences:has(.layout-preview) {container-type:inline-size}
 @container (min-width:37rem) {
   .dash-panels[data-split=equal] {grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -608,11 +608,19 @@ dialog.pad-screen {
 dialog.preferences,#quick-editor {width:min(54rem,95vw);max-height:90dvh;margin:auto;color:var(--ink);background:var(--bg);overflow:auto}
 dialog.preferences[open],#quick-editor[open] {display:grid;gap:.9rem}
 dialog.preferences::backdrop,#quick-editor::backdrop {background:#080916aa}
-.layout-preview strong {padding:1.3rem .6rem;border-radius:.75rem;text-align:center;background:var(--panel);overflow-wrap:anywhere}
+.layout-preview strong {padding:.6rem;border-radius:.75rem;text-align:center;background:var(--panel);overflow-wrap:anywhere}
 #navigation-settings summary {cursor:pointer;font-weight:650}
 .navigation-options {margin-block:1rem}
 #quick-editor[open] {grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
-.quick-grid {overflow:auto;overscroll-behavior:contain;padding:4px;grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))}
+.quick-scroll {overflow:auto;overscroll-behavior:contain;padding:4px}
+.quick-scroll summary {min-height:44px;padding:.6rem 0;cursor:pointer}
+.quick-scroll .quick {margin-bottom:.75rem}
+.quick>[data-span=full] {flex:1 0 100%;min-width:0}
+.quick-link input[type=range] {flex:1;min-width:0}
+.system-volume {min-width:0}
+.system-volume input[type=range] {flex:1 1 7rem;min-width:0;min-height:44px;accent-color:var(--accent)}
+.system-volume .btn {min-width:5rem;min-height:44px}
+.quick-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))}
 .quick-grid .item {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.45rem;padding:.45rem;border:1px solid var(--line);border-radius:.7rem}
 .quick-grid .item:has(:checked) {border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel))}
 .quick-grid .check {min-height:44px;cursor:pointer;overflow-wrap:anywhere}
@@ -674,3 +682,20 @@ dialog.stick-calibration {max-width:36rem;padding:1rem;border:1px solid var(--li
  #file-transfer-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
  #file-transfer-panel>:not(.card){grid-column:1/-1}
 }
+
+.dash-panels:empty {display:none}
+.panel-order>div {display:grid;align-items:center;gap:.45rem;grid-template-columns:minmax(0,1fr) 44px 44px;padding:.2rem 0}
+.panel-order .check {overflow-wrap:anywhere;min-width:0}
+.now-playing {gap:.3rem}
+.now-playing select,.now-playing input,.now-playing progress {width:100%;min-width:0;max-width:100%}
+.now-playing .toolbar {gap:.4rem;justify-content:center}
+.now-playing .toolbar.spread {justify-content:space-between}
+.now-playing .btn {padding-inline:.65rem;min-width:44px}
+.now-playing summary {cursor:pointer;min-height:44px;padding:.65rem 0}
+.now-playing input[type=range] {flex:1 1 7rem;min-height:44px;accent-color:var(--accent)}
+.media-info,.media-progress {display:flex;align-items:center;gap:.65rem;min-width:0}
+.media-info img {object-fit:cover;border-radius:.5rem}
+.media-info>div {min-width:0}
+.media-info strong,.media-info .small {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.media-progress span {white-space:nowrap;font-variant-numeric:tabular-nums}
+.media-progress progress {accent-color:var(--accent);height:.5rem}

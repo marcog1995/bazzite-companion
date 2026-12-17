@@ -346,7 +346,10 @@ test('navigation additions become choices without rewriting pins or bypassing el
   const saved = ['desktop','controllers','streaming','clipboard','steam','audio'];
   const selected = quickAccess(saved);
   assert.deepEqual(selected,['streaming','controllers','clipboard','actions']);
+  assert.deepEqual(quickAccess(['system-volume','clipboard','system-volume']),['system-volume','clipboard']);
+  assert.deepEqual(backupPreferences({quickAccess:['system-volume']}),{quickAccess:['system-volume']});
   const initial = quickAccess();
+  assert.equal(initial.includes('system-volume'),false);
   destinations.example = {name:'Example'};
   try {
     assert.ok(quickChoices(id=>id!=='streaming').includes('example'));

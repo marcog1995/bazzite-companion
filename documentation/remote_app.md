@@ -4,12 +4,28 @@
 
 Check the connection and session at the top. Expand **Sync details** for the last synchronization time. Pending changes and conflicts appear directly in the summary. Select **Sync now** to check immediately or send saved edits.
 
-- Under **Quick Access**, select **Edit**, choose pages, **Virtual Pad** or action categories and select **Save**. Enabled shortcuts appear first. Use the arrows to reorder them. Turning one off moves it below the active shortcuts. Turning it back on adds it to the end of the active group. Your choices stay with this PC on this device. A hidden shortcut returns when access is restored.
+- Under **Quick Access**, select **Edit**, choose pages, **Virtual Pad**, **System Volume** or action categories and select **Save**. Enabled shortcuts appear first. Use the arrows to reorder them. Turning one off moves it below the active shortcuts. Turning it back on adds it to the end of the active group. Your choices stay with this PC on this device. A hidden shortcut returns when access is restored.
 - A category shortcut opens its commands. Select **Run** to execute one. **Virtual Pad** connects directly without video. Close it to return to the Dashboard.
-- Use **Edit layout** to swap the panels and choose an arrangement. Choose **Save**, **Cancel** or **Reset to default**. Panels stack when space is tight. Rotating back restores the saved proportions. Each panel fits its shortcuts to its own width.
+- Open **Edit layout**. Check the panels you want, use the arrows to reorder them and choose an arrangement. Review the preview and select **Save**. **Reset to default** restores the original arrangement when saved. Panels stack when space is tight. Rotating back restores the saved proportions. Each panel fits its shortcuts to its own width.
 - **Favorites** holds individual actions. Add or remove an action using the star in Actions or Search Actions. Favorites synchronize with the PC.
 - Select a waiting file to open **File Transfer**.
 - When the PC is unreachable and a saved Wake-on-LAN adapter exists, **Copy WoL MAC** copies its MAC address for a wake app or another device.
+
+### System Volume
+
+Open **Actions → Audio** or add **System Volume** in **Quick Access → Edit**. Use **Preview** to check the full row before saving. The slider follows the PC’s default output even when no player is open. Drag to set the level or tap **Mute** or **Unmute**. Changing outputs or adjusting volume on the PC updates the controls together.
+
+Live volume requires an online PC, **System Audio** and **Control** permission. Your Quick Access choice stays saved while the control is unavailable.
+
+### Now Playing
+
+Start music or a video on the PC. A compatible player appears on the Dashboard while playing or paused. With several players, **Automatic** favors playing media and recent activity. Choose a player to keep controlling it until it closes.
+
+Use the available playback buttons or drag the progress slider to seek. Controls and artwork depend on the player.
+
+Check the label before adjusting volume. **Application volume** affects only the selected player. Unmute restores its last known level or 50% if unknown. When the player has no writable volume, **System volume** controls the PC’s default audio output, including other applications. Muting the output preserves its level.
+
+The panel needs an online connection, Control permission and System Audio on the PC. It disappears when playback ends. Track details are never saved for offline use.
 
 ## Actions
 

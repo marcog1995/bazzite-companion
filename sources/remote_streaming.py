@@ -1845,12 +1845,24 @@ def status(remote=None, *, diagnostics=False):
 
 
 def unit_state(unit):
-    result = command('systemctl','--user','show','--property=LoadState,ActiveState',unit,timeout=4)
+    result = command('systemctl','--user','show','--property=LoadState,ActiveState,MainPID,ControlPID,ControlGroup',unit,timeout=4)
     values = dict(line.split('=',1) for line in result.stdout.splitlines() if '=' in line)
     if values.get('LoadState') == 'not-found':
         return 'inactive'
     if result.returncode or 'ActiveState' not in values:
         raise ValueError('Could not inspect the Manager streaming service.')
+    if values['ActiveState'] in ('inactive','failed'):
+        if any(values.get(key,'0') != '0' for key in ('MainPID','ControlPID')):
+            raise ValueError('Streaming processes have not exited.')
+        group = values.get('ControlGroup')
+        if group:
+            try:
+                events = (Path('/sys/fs/cgroup')/group.lstrip('/')/'cgroup.events').read_text()
+            except FileNotFoundError:
+                pass  # The transient cgroup was already collected.
+            else:
+                if 'populated 0' not in events.splitlines():
+                    raise ValueError('Streaming processes still own the capture group.')
     return values['ActiveState']
 
 
@@ -1869,6 +1881,8 @@ def stop_unit(unit):
 def stop():
     stop_unit(BRIDGE_UNIT)
     stop_unit(HOST_UNIT)
+    if unit_state(bcm_paths.LEGACY_STREAM_UNIT) not in ('inactive','failed'):
+        raise ValueError('A previous capture is still running.')
     try:
         restore_composition()
     finally:
@@ -2157,7 +2171,7 @@ class Sessions:
         if not previously_blocked:
             self.recovery_phase = 'restoring'
         try:
-            release_capture = (lambda: None) if capture_stopped else require_capture_idle if previously_blocked else stop
+            release_capture = require_capture_idle if capture_stopped or previously_blocked else stop
             if reset_attempts:
                 complete = self.layout.retry_restore(release_capture)
             else:

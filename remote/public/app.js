@@ -1,7 +1,7 @@
 import {KINDS, destinations, destinationId, quickAccess, equal, merge, request, connectionAddress, localId, validateConfig, backup, backupPreferences,
   importBackup, favoriteEntries, favoriteMap} from './model.js';
 import {pcs, putPC, removePC, getSetting, putSetting} from './storage.js';
-import {node, chrome, dashboard, mappings, actionPage, fileTransferPage, displaysPage, connectedDisplays, canApplyDisplay,
+import {node, chrome, dashboard, dashboardLayout, updateMedia, refreshVolume, mappings, actionPage, fileTransferPage, displaysPage, connectedDisplays, canApplyDisplay,
   settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, wakeInfo, permittedSection,
   clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel,
   controllerBatterySection} from './ui.js';
@@ -338,6 +338,7 @@ function learnHost(pc, data, recoveryGeneration) {
   if (data.componentEnabled && typeof data.componentEnabled === 'object') runtime.componentEnabled = data.componentEnabled;
   if (runtime.componentEnabled?.['remote-input'] === false && remoteInputSession?.pc?.id === pc.id)
     stopRemoteInput();
+  if (typeof data.nowPlaying==='boolean') runtime.nowPlaying=data.nowPlaying;
   if (typeof data.clipboard === 'boolean') runtime.clipboard = data.clipboard;
   if (Array.isArray(data.catalog?.groups)) {
     runtime.actionGroups = data.catalog.groups;
@@ -1136,6 +1137,9 @@ function draw(force = false) {
   updates.changed();
   const pc = current();
   const status = state();
+  reconcileMedia(pc);
+  if (mediaMode(pc) && !viewChanged && (status.volumePending || view.querySelector('[data-adjusting]') ||
+      (!force && view.querySelector('.now-playing select:focus')))) return;
   const offline = pc && !['Online','Connecting','Synchronizing'].includes(status.connection);
   const connectionNote = document.getElementById('connection-note');
   connectionNote.hidden = !offline;
@@ -1232,7 +1236,7 @@ function draw(force = false) {
     return;
   }
   const actionsKey = route === 'actions' && JSON.stringify([selected,pc?.scopes,pc?.draft?.favorites,pc?.favorites,
-    status.connection,status.components || pc?.snapshot?.components,
+    status.connection,status.nowPlaying,status.components || pc?.snapshot?.components,
     status.componentEnabled || pc?.snapshot?.componentEnabled,status.audio,status.sleepTimer,
     status.actionGroups || pc?.snapshot?.catalog?.groups]);
   if (actionsKey && !force && !viewChanged && renderedActionsKey === actionsKey) return;
@@ -1642,8 +1646,45 @@ async function synchronize(id, choices, expectedRevision, automatic = false) {
 }
 
 function stopChangeMonitor() {
+  state().media=null;
+  delete state().volumeRevision;
+  view.querySelector('.now-playing')?.remove();
+  refreshVolume(view,null);
   changeMonitor?.abort();
   changeMonitor = null;
+}
+
+function mediaMode(pc) {
+  if (!pc || document.hidden || !navigator.onLine || !pc.scopes.includes('control') ||
+      state(pc.id).connection!=='Online' || !state(pc.id).nowPlaying) return '';
+  if (route==='actions') return !viewChanged && view.querySelector('[data-action-category=audio][open] .system-volume')?'only':'';
+  if (route!=='dashboard') return '';
+  const {hidden}=dashboardLayout(pc);
+  const volume=!hidden.includes('quick') && quickAccess(pc.quickAccess).includes('system-volume');
+  if (hidden.includes('media')) return volume?'only':'';
+  return volume?'both':'players';
+}
+
+function reconcileMedia(pc) {
+  const mode=mediaMode(pc);
+  const runtime=state();
+  if (!mode) {
+    runtime.media=null;
+    if (runtime.connection!=='Online') runtime.restoreVolume?.clear();
+  }
+  if (mode===(changeMonitor?.media || '')) return;
+  stopChangeMonitor();
+  if (pc && runtime.connection==='Online') watchChanges(pc.id,runtime.cursor);
+}
+
+view.addEventListener('toggle',event=>{
+  if (route==='actions' && event.target.matches('[data-action-category=audio]') && view.contains(event.target))
+    reconcileMedia(current());
+},true);
+
+function renderMedia(runtime) {
+  refreshVolume(view,runtime.media?.systemVolume);
+  updateMedia(view.querySelector('.dash-panels'),current(),runtime,handlers);
 }
 
 function watchChanges(id, cursor) {
@@ -1654,18 +1695,45 @@ function watchChanges(id, cursor) {
   const controller = new AbortController();
   const opened = performance.now();
   changeMonitor = controller;
-  request(pc,'changes?since='+encodeURIComponent(cursor),undefined,fetch,controller.signal).then(reply => {
+  const runtime=state(id);
+  controller.media=mediaMode(pc);
+  const extra=controller.media?'&media='+(runtime.media?.revision || '0')+
+    (controller.media==='players'?'':'&volume='+controller.media):'';
+  request(pc,'changes?since='+encodeURIComponent(cursor)+extra,undefined,fetch,controller.signal).then(reply => {
     if (changeMonitor !== controller) return;
     changeMonitor = null;
+    if (controller.media && controller.media===mediaMode(current()) && selected===id && pc.device===current().device) {
+      if (runtime.volumeRevision && reply.media && BigInt(reply.media.revision)<BigInt(runtime.volumeRevision)) {
+        // Only one watch can predate the command. A restarted backend has a fresh revision seed.
+        delete runtime.volumeRevision;
+        watchChanges(id,cursor);
+        return;
+      }
+      delete runtime.volumeRevision;
+      const players=reply.media?.players || [];
+      if (controller.media!=='only') {
+        if (!players.some(p=>p.id===runtime.mediaChoice)) runtime.mediaChoice='';
+        const previous=runtime.restoreVolume;
+        runtime.restoreVolume=new Map(players.map(p=>[p.id,p.volume || previous?.get(p.id) || .5]));
+      }
+      const changed=runtime.media?.revision!==reply.media?.revision ||
+        !equal(runtime.media?.systemVolume,reply.media?.systemVolume);
+      runtime.media=reply.media && {...reply.media,received:performance.now()};
+      if (!runtime.volumePending && (changed || players.length)) renderMedia(runtime);
+    }
     if (reply.cursor !== cursor && route === 'settings') state(id).wakeAttempt = 0;
     // An unchanged cursor is the long poll's heartbeat. Check reachability
     // and revisions before opening the next notification request.
     if (reply.cursor !== cursor) scheduleRefresh(id,180);
-    else if (performance.now()-opened >= 1000) watchChanges(id,cursor);
+    else if (reply.media || performance.now()-opened >= 1000) watchChanges(id,cursor);
     else scheduleRefresh(id,45_000);
   }).catch(error => {
     if (changeMonitor !== controller) return;
     changeMonitor = null;
+    if (controller.media && id===selected) {
+      runtime.media=null;
+      renderMedia(runtime);
+    }
     // Older servers and busy watcher slots still support lightweight status checks.
     scheduleRefresh(id,error.status && error.status < 500 && error.status !== 401 ? 45_000 : 3_000);
   });
@@ -1809,6 +1877,25 @@ function showResult(title, text) {
 }
 
 const handlers = {
+  choosePlayer: id=>{
+    state().mediaChoice=id;
+    updateMedia(view.querySelector('.dash-panels'),current(),state(),handlers);
+  },
+  media: safe(async command=>{
+    if (!mediaMode(current())) return;
+    const runtime=state();
+    if (!['Volume','SystemVolume','SystemMute'].includes(command.action)) return online('media',command);
+    runtime.volumePending=(runtime.volumePending || 0)+1;
+    try {
+      const result=await online('media',command);
+      runtime.volumeRevision=result.revision;
+    } finally {
+      runtime.volumePending--;
+      if (runtime===state() && !runtime.volumePending && mediaMode(current()) &&
+          (!runtime.volumeRevision || BigInt(runtime.media?.revision || 0)>=BigInt(runtime.volumeRevision)))
+        renderMedia(runtime);
+    }
+  }),
   error: text => show(text,true),
   copy: safe(copy),
   pair: safe(pair),

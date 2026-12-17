@@ -12,6 +12,7 @@ import select
 import socket
 import struct
 import threading
+import time
 from pathlib import Path
 
 import manager as bcm
@@ -185,12 +186,21 @@ class ConfigurationChanges:
                         self.hotplug_cursor = self.cursor
                     self.lock.notify_all()
 
-    def wait(self, cursor):
+    def wait(self, cursor, media=None, revision=None, connection=None):
         if not self.slots.acquire(blocking=False):
             return None
         try:
+            # A browser can replace a pending watch when Dashboard visibility changes.
+            poll = select.poll() if connection is not None else None
+            if poll:
+                poll.register(connection, select.POLLRDHUP)
+            deadline = time.monotonic() + (25 if media else 55)
             with self.lock:
-                self.lock.wait_for(lambda: self.closed or self.cursor != cursor, timeout=55)
+                while not self.closed and self.cursor == cursor and (not media or str(media.revision) == revision):
+                    left = deadline - time.monotonic()
+                    if left <= 0 or (poll and poll.poll(0)):
+                        break
+                    self.lock.wait(min(left, 3) if poll else left)
                 return None if self.closed else self.cursor
         finally:
             self.slots.release()

@@ -268,6 +268,32 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(layout.changes(changed,state,modes),['output.DP-1.mode.8'])
         self.assertFalse(layout.verified_layout(changed,state,restoring=True))
 
+    def test_mixed_mirror_recovery_uses_live_ids_and_checks_colour_policy(self):
+        original = deepcopy(self.current)
+        original['DP-1'].update(mode=[2560,1440,144],modeId='old',maxBpc=0)
+        original['HDMI-A-1'].update(mode=[3840,2160,120],modeId='tv')
+        original['DP-2']['rotation']='left'
+        modes = {'DP-1':{'old':[1920,1080,60],'new':[2560,1440,144]},
+                 'HDMI-A-1':{'newtv':[3840,2160,120]},'DP-2':self.modes['DP-2']}
+        active = deepcopy(original)
+        active['DP-1'].update(mode=[1920,1080,60])
+        active['HDMI-A-1'].update(enabled=False,mode=None,mirror='',priority=0)
+        active['DP-2'].update(enabled=False,priority=0)
+        fields = layout.restore_fields(active,original,active)
+        target,pending = layout.recovery_target(active,modes,original,fields)
+        self.assertFalse(pending)
+        delta = layout.changes(active,target,modes)
+        self.assertIn('output.DP-1.mode.new',delta)
+        self.assertLess(delta.index('output.HDMI-A-1.mode.newtv'),delta.index('output.HDMI-A-1.mirror.DP-1'))
+        self.assertFalse(any('.rotation.' in arg or '.scale.' in arg for arg in delta))
+        observed = deepcopy(target)
+        observed['DP-1']['modeId']='renumbered'
+        self.assertTrue(layout.original_is_active(observed,original))
+        observed['DP-1']['maxBpc']=10
+        self.assertFalse(layout.original_is_active(observed,original))
+        observed['DP-1'].update(maxBpc=0,mode=[2560,1440,120])
+        self.assertFalse(layout.original_is_active(observed,original))
+
     def test_current_configuration_never_creates_a_display_transaction(self):
         controller = layout.Layout(None,lambda: 'wayland')
         with (patch.object(controller,'snapshot') as snapshot, patch.object(controller,'invoke') as invoke,

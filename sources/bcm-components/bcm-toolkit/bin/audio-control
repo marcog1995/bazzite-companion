@@ -12,8 +12,12 @@ export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
 export PULSE_SERVER="unix:${XDG_RUNTIME_DIR}/pulse/native"
 action="${1:-}"
 case "$action" in
+  volume-set)
+    [[ $# == 2 && $2 =~ ^([0-9]|[1-9][0-9]|100)$ ]] || exit 2
+    exec pactl set-sink-volume @DEFAULT_SINK@ "$2%"
+    ;;
   cycle-output|volume-up|volume-down|volume-mute|microphone-cycle|microphone-mute|media-play-pause|media-next|media-previous) ;;
-  *) echo 'Usage: audio-control {cycle-output|volume-up|volume-down|volume-mute|microphone-cycle|microphone-mute|media-play-pause|media-next|media-previous}' >&2;exit 2 ;;
+  *) echo 'Usage: audio-control volume-set PERCENT or audio-control {cycle-output|volume-up|volume-down|volume-mute|microphone-cycle|microphone-mute|media-play-pause|media-next|media-previous}' >&2;exit 2 ;;
 esac
 # Mute actions must run in the caller's audio session and report failures to
 # the controller reader. Launching a new scope can return before mute happens.
