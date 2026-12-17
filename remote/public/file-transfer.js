@@ -40,6 +40,7 @@ export function filePanels(pc, state, h, node) {
   incoming.id = 'incoming-files';
   incoming.tabIndex = -1;
   const output = node('output',{'aria-live':'polite',class:'small'});
+  const progress = node('progress',{hidden:true,'aria-label':'Sending file'});
   const send = box('Send Files');
   const selected = node('div',{class:'stack'});
   const chooser = node('input',{type:'file',multiple:'',id:'transfer-files'});
@@ -254,7 +255,11 @@ export function filePanels(pc, state, h, node) {
       for (const item of [...items]) {
         if (cancelled) break;
         output.textContent = 'Sending ' + item.file.name + '…';
+        progress.hidden = !item.file.size;
+        progress.max = item.file.size || 1;
+        progress.value = 0;
         const reply = await upload(pc,item,loaded => {
+          progress.value = loaded;
           output.textContent = item.file.name + ' · ' + size(loaded) + ' / ' + size(item.file.size) +
             (item.file.size ? ' · ' + Math.floor(100*loaded/item.file.size) + '%' : '');
         },request => { xhr = request; });
@@ -266,6 +271,7 @@ export function filePanels(pc, state, h, node) {
       output.textContent = error.message;
     } finally {
       xhr = undefined;
+      progress.hidden = true;
       running = false;
       renderSelection();
       h.editorChanged?.();
@@ -284,8 +290,8 @@ export function filePanels(pc, state, h, node) {
   const panel = node('div',{class:'stack',id:'file-transfer-panel',onfilechange:event => refresh(event.detail)},
     pc.mode === 'http' || pc.endpoint.startsWith('http:') ?
       note('Local HTTP sends files without encryption. Use Local HTTPS or Tailscale HTTPS for sensitive files.') : null,
-    send,incoming,output,note('The PC sets the expiry when it sends a file. Downloads go to the browser’s Downloads folder or the location you choose.'),
-    note('Each file can be up to 8 GiB. If a transfer is interrupted, start it again.'));
+    incoming,send,progress,output,node('details',{},node('summary',{},'Transfer limits and downloads'),note('The PC sets the expiry when it sends a file. Downloads go to the browser’s Downloads folder or the location you choose.'),
+    note('Each file can be up to 8 GiB. If a transfer is interrupted, start it again.')));
   Object.defineProperty(panel,'hasSelectedFiles',{get:() => items.length > 0});
   refresh(state);
   return panel;

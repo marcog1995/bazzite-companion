@@ -20,6 +20,7 @@ import release_manager
 
 class BackendPackagingTests(unittest.TestCase):
     def test_partial_install_plans_share_only_real_dependencies(self):
+        self.enterContext(patch('host_dependencies.deployment_snapshot', return_value={'available':False}))
         planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
         with patch.dict(planner['plan'].__globals__,{'command_available':lambda _: False}):
             selected, scripts, packages = planner['plan'](['bcm-remote'])
@@ -40,6 +41,7 @@ class BackendPackagingTests(unittest.TestCase):
         self.assertEqual(planner['expand'](['decky']),['controller-runtime','decky'])
 
     def test_xclip_plan_includes_fallback_even_when_wayland_tools_exist(self):
+        self.enterContext(patch('host_dependencies.deployment_snapshot', return_value={'available':False}))
         planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
         with patch.dict(planner['plan'].__globals__,{'command_available':
                 lambda name: name in ('wl-copy','wl-paste')}):
@@ -50,6 +52,7 @@ class BackendPackagingTests(unittest.TestCase):
             self.assertIn('xclip', packages)
 
     def test_existing_local_https_configuration_keeps_lego_required(self):
+        self.enterContext(patch('host_dependencies.deployment_snapshot', return_value={'available':False}))
         planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
         with patch.dict(planner['plan'].__globals__,{
                 'command_available':lambda name: name != 'lego'}), \
@@ -60,6 +63,7 @@ class BackendPackagingTests(unittest.TestCase):
 
     def test_component_plans_install_all_associated_optional_dependencies_automatically(self):
         import remote_streaming
+        self.enterContext(patch('host_dependencies.deployment_snapshot', return_value={'available':False}))
         planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
         system_modules = ['clipboard','audio','displays','session','steam','power','system','display-manager']
         remote_modules = ['bcm-remote','remote-streaming','remote-input']
@@ -75,14 +79,15 @@ class BackendPackagingTests(unittest.TestCase):
             _, _, system_packages, _, _ = planner['plan_details'](system_modules)
             self.assertTrue({'xclip','wl-clipboard','playerctl'}.issubset(system_packages))
             _, _, remote_packages, _, _ = planner['plan_details'](remote_modules)
-            self.assertTrue({'lego','Sunshine','tailscale','qrencode-libs',
+            self.assertNotIn('lego',remote_packages)
+            self.assertTrue({'Sunshine','qrencode-libs',
                              'wl-clipboard','xclip'}.issubset(remote_packages))
             expanded, _, input_packages, _, _ = planner['plan_details'](['controller-runtime'])
             self.assertIn('controller-runtime',expanded)
             self.assertTrue({'bluez','opus','pulseaudio-utils'}.issubset(input_packages))
             _, _, all_packages, _, _ = planner['plan_details'](
                 system_modules + remote_modules + ['controller-runtime','keyboard','ssh'])
-            self.assertTrue({'xclip','wl-clipboard','playerctl','lego','Sunshine'}.issubset(all_packages))
+            self.assertTrue({'xclip','wl-clipboard','playerctl','Sunshine'}.issubset(all_packages))
 
     def test_upgrade_installer_reconciles_missing_and_pending_removal_dependencies(self):
         planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
@@ -401,6 +406,61 @@ with patch.dict(os.environ, {'HOME': home}), patch.object(runpy, 'run_path', exe
 ''', str(archive), str(home),
         ], check=True)
 
+    def test_core_install_and_targeted_repair_in_private_home(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        payload = directory / 'payload'
+        release_manager.extract_payload(build_pyz(current_version(), directory),payload)
+        home = directory / 'home'
+        home.mkdir()
+        # Real packaged file operations, with system changes and hardware probes isolated.
+        subprocess.run([sys.executable,'-I','-B','-c',r'''
+from pathlib import Path
+import json, os, runpy, sys
+from unittest.mock import patch, Mock
+sys.path.insert(0,sys.argv[1])
+home = Path(sys.argv[2])
+os.environ.update(HOME=str(home),PATH='/usr/bin:/usr/sbin')
+for key in list(os.environ):
+    if key.startswith('XDG_'):
+        del os.environ[key]
+from components import SYSTEM_FEATURES,repair_inventory,installation_changes
+installer = Path(sys.argv[1])/'BCM-Components/BCM-Toolkit/install-components.py'
+main = runpy.run_path(str(installer))['main']
+g = main.__globals__
+assert g['HOME'] == home
+rc = home/'.bashrc'
+rc.write_text('# Keep this line')
+def install(*args):
+    with patch.object(sys,'argv',[str(installer),'--defer-packages',*args]):
+        assert main() == 0
+
+with (patch.dict(g,{'setup_power':Mock(),'setup_display_manager':Mock(),'setup_ssh':Mock(),
+                    'setup_ydotool':Mock(),'sudo':Mock(side_effect=AssertionError),
+                    'command_available':lambda _:True}),
+      patch.object(g['host_dependencies'],'deployment_snapshot',return_value={'available':False}),
+      patch.object(g['subprocess'],'run',return_value=g['subprocess'].CompletedProcess([],0)),
+      patch.object(os,'geteuid',return_value=1000)):
+    install('--components','')
+    assert rc.read_text()=='# Keep this line'
+    manifest = g['CONF']/'components.json'
+    assert set(json.loads(manifest.read_text())['components'])==set(SYSTEM_FEATURES)
+    assert not g['setup_ssh'].called
+    directory = g['BIN']
+    healthy = dict.fromkeys(SYSTEM_FEATURES,True)
+    def changes():
+        return installation_changes([],repair_inventory(directory,healthy),{})
+    assert changes()==[]
+    install('--resolved','--components','ssh')
+    g['setup_ssh'].assert_called_once()
+    (directory/'audio-control').chmod(0o600)
+    (directory.parent/'backend/remote_sync.py').unlink()
+    assert changes()==['audio','system']
+    install('--resolved','--components',','.join(changes()))
+    assert changes()==[]
+    assert 'ssh' in json.loads(manifest.read_text())['components']
+    assert g['setup_power'].call_count==1 and g['setup_ssh'].call_count==1
+''',str(payload),str(home)],check=True,stdout=subprocess.DEVNULL)
+
     def test_remote_backend_imports_after_staging_from_release(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         archive = build_pyz(current_version(), directory)
@@ -487,7 +547,7 @@ with patch.object(Path,'home',return_value=home):
             applied.append(name)
             if name == 'install-components.py':
                 parts = set(argv[argv.index('--components')+1].split(','))
-                assert {'remote-input','remote-streaming','clipboard','bcm-remote'} <= parts
+                assert set(update_install.SYSTEM_FEATURES) | {'remote-input','remote-streaming','bcm-remote'} <= parts
             if name == 'install-components.py' and fail:
                 # An independent backend write during maintenance must survive rollback.
                 access.revoke('2'*32)
@@ -497,8 +557,14 @@ with patch.object(Path,'home',return_value=home):
             return subprocess.CompletedProcess(argv,0)
         return run(argv,**kwargs)
 
+    snapshot_paths = install_selected.snapshot_paths
+    def isolated_snapshot(parts,*args,**kwargs):
+        return snapshot_paths(set(parts)-{'power','display-manager','clipboard','remote-input'},*args,**kwargs)
+
     parts = ['bcm-remote','decky','remote-streaming']
     with (patch.object(update_install,'installed_components',return_value=parts),
+          patch.object(install_selected,'snapshot_paths',side_effect=isolated_snapshot),
+          patch.object(update_install,'stop_controller_audio'),
           patch.object(install_selected,'snapshot_services',return_value=[]),
           patch.object(subprocess,'run',side_effect=run_update),
           patch.object(update_install.release,'install_launcher',return_value={'path':str(home/'application')}) as install):

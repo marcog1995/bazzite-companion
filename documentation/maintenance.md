@@ -2,14 +2,16 @@
 
 ## Diagnostics
 
+If a restart is pending, check the affected capabilities on Dashboard. Wait for the next deployment before retrying installation. After restart, use **Run Checks** to distinguish missing packages from stopped services or incomplete setup. The Manager preserves disabled features and paused Remote connections.
+
 - Use **Dashboard → Refresh status** to recheck installed components and service states.
-- Use **Dashboard → Manager services → Restart managed services** to restart active or enabled Manager services and recover from systemd start-limit errors.
+- Use **System Management → Diagnostics → Manager services → Restart managed services** to restart active or enabled Manager services and recover from systemd start-limit errors.
 - **System Management → Diagnostics** lists compact expandable categories in one full-width column. **Run Checks** inspects host commands, **Refresh Services** rereads live service state and **Export Support Bundle** saves the sanitized report. Failed and warning categories open automatically; successful categories and raw output stay collapsed. Host checks that have not been run are shown as **Not checked** rather than **No issues**.
 - Use **System Management → Diagnostics → Export Support Bundle** to save a sanitized diagnostics report (components, services, connection health and recent user service logs with credentials, keys and pairing links removed).
 - Use **System Management → Diagnostics → Report a Bug** to preview and copy a Markdown report or open a prefilled GitHub issue form with the selected area, a short summary, steps and expected behavior. Include the optional sanitized system summary only when useful, delete any private details, and attach an exported Support Bundle if more context is needed.
 - Use **System Management → Settings → Configuration Backup** to export, preview and restore display profiles, controller mappings, keyboard shortcuts, aliases, favorites, custom action metadata and feature states without touching paired devices, TLS certificates or DNS tokens.
 - Use **Restore default controller mappings**, **Restore default keyboard shortcuts** or **Restore default aliases** to restore that category after confirmation.
-- Use **System Management → Install & Updates → Remove selected packages** to remove individual modules.
+- Use **System Management → Install & Updates → Remove selected packages** to remove optional components. For missing core resources, clear the selection and choose **Check and repair System Features** or **Install System Features**.
 - Use **System Management → Install & Updates → Cleanup & Restore** to reset managed components or uninstall the Manager.
 
 Review installation, removal and reset results in the global **Operation Log**. For a full release update, check the result in Konsole.

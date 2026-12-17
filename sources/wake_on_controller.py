@@ -86,8 +86,8 @@ AUDIO_BLUETOOTH_OFFLINE_NOTE = 'Connect the controller over USB or Bluetooth to 
 AUDIO_OFFLINE_NOTE = 'Connect over USB to use controller audio output.'
 AUDIO_UNAVAILABLE_USB_NOTE = 'No Linux audio output was detected for this USB controller.'
 STEAM_VENDOR = '28de'
-STEAM_WIRED_PRODUCTS = frozenset({'1102', '1302', '1303', '1304', '1305'})
-STEAM_RECEIVER_PRODUCTS = frozenset({'1142'})
+STEAM_WIRED_PRODUCTS = frozenset({'1102', '1302', '1303', '1305'})
+STEAM_RECEIVER_PRODUCTS = frozenset({'1142', '1304'})
 STEAM_POWER_SUPPLY_PREFIXES = ('steam-controller', 'steam_controller')
 
 
@@ -379,7 +379,8 @@ def _steam_runtime_battery_records(prepared, result):
         if usb is None:
             continue
         matches = [key for key, target in devices.items()
-                   if target.path == usb and context['classes'].get(key) == CONTROLLER
+                   if target.path == usb and target.runtime_node in (None, node)
+                   and context['classes'].get(key) == CONTROLLER
                    and getattr(target, 'steam_role', None) != 'receiver'
                    and getattr(target, 'present', True)
                    and getattr(target, 'connected', None) is not False
@@ -575,7 +576,33 @@ def steam_runtime_state(home):
         data = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) and data.get('version') == 1 else {}
+    if not isinstance(data, dict):
+        return {}
+    if data.get('version') == 2:
+        pid = data.get('pid')
+        if isinstance(pid, int) and pid > 0 and Path(f'/proc/{pid}').is_dir():
+            return data
+        return {}
+    return data if data.get('version') == 1 else {}
+
+
+def triton_slots(host, home, receiver):
+    runtime = steam_runtime_state(home)
+    readers = runtime.get('readers')
+    if runtime.get('version') != 2 or not isinstance(readers, dict):
+        return {}
+    slots = {}
+    for node, entry in list(readers.items())[:32]:
+        if not (re.fullmatch(r'/dev/hidraw[0-9]+', node) and isinstance(entry, dict)
+                and entry.get('connected') is True):
+            continue
+        try:
+            device = (host.sysfs/'class/hidraw'/Path(node).name/'device').resolve(strict=True)
+        except (OSError, ValueError):
+            continue
+        if host.usb_parent(device) == receiver:
+            slots[device.parent.name.split(':')[-1]] = node
+    return slots
 
 
 def wake_monitor_settings(home):
@@ -2352,6 +2379,7 @@ class Target:
     ambiguous: bool = False
     index: str | None = None
     steam_role: str | None = None
+    runtime_node: str | None = None
 
     def summary(self):
         return {'name': self.name, 'connection': self.connection, 'names': self.names}
@@ -2893,6 +2921,8 @@ class Host:
                     receiver_target.status = 'Unknown'
                     receiver_target.note = 'Linux reported multiple USB devices with the same wake identity.'
                 devices[key] = receiver_target
+                if model[1] == '1304':
+                    continue  # Puck input interfaces persist even with the controller off.
                 controller_nodes = self.steam_receiver_inputs(path, grouped, inputs)
                 attached = bool(controller_nodes) or any(
                     usb == path or folder == path or path in folder.parents
@@ -3180,6 +3210,22 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
         diagnostics.append('Bluetooth adapters: Unknown. The kernel wake policy could not be read. ' + str(exc))
     try:
         usb_devices = host.usb_targets(inputs,known,discover=True)
+        receiver_ids = Counter(item.serial_key or item.fingerprint or item.key
+                               for item in usb_devices.values() if item.connection == RECEIVER)
+        for receiver in list(usb_devices.values()):
+            if receiver.steam_role != 'receiver' or read_text(receiver.path/'idProduct') != '1304':
+                continue
+            for slot, node in triton_slots(host, home, receiver.path).items():
+                identity = receiver.serial_key or receiver.fingerprint or receiver.key
+                if receiver_ids[identity] > 1:
+                    # Identical descriptors cannot identify a controller across ports.
+                    identity = usb_device_instance(receiver) or receiver.key
+                key = device_key('usb', 'triton', identity, slot)
+                controller = Target(key, 'Steam Controller', 'Wireless', None, 'Unsupported',
+                                    'Configure wake on the wireless receiver.', present=True,
+                                    connected=True, path=receiver.path, automatic=CONTROLLER,
+                                    steam_role='controller', runtime_node=node)
+                usb_devices[key] = controller
         with edit_wake_monitor(home) as monitor:
             if rescan:
                 monitor.pop('removedDevices',None)
@@ -3208,7 +3254,26 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
             for key in removed_pairs:
                 monitor.get('removedDevices',{}).pop(key,None)
             monitor.setdefault('pairedDevices',{}).update(paired)
+    # Associate only interfaces on the same live USB parent. Retain the
+    # association in the observation cache only for this plug-in instance.
+    receivers = {}
+    for target in devices.values():
+        if target.connection == RECEIVER and target.present and target.path is not None:
+            receivers[target.path] = target if target.path not in receivers else None
     remember(devices | adapters)
+    links = {}
+    with OBSERVED_LOCK:
+        for target in devices.values():
+            receiver = receivers.get(target.path)
+            if receiver and target.connection == 'Wireless' and target.connected:
+                links[target.key] = receiver.key
+                if target.key in OBSERVED:
+                    OBSERVED[target.key]['receiverInstance'] = usb_device_instance(receiver)
+        instances = {usb_device_instance(r): r.key for r in receivers.values() if r}
+        for key in known.keys() - devices.keys():
+            instance = OBSERVED.get(key, {}).get('receiverInstance')
+            if instance and instance in instances:
+                links[key] = instances[instance]
     # A standby receiver may re-enumerate without gamepad interfaces. Retain its
     # row once known, using only the verified USB port, vendor and optional serial.
     # This display association never enters the resume evidence classifier.
@@ -3313,6 +3378,10 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
     device_rows = []
     for target in sorted(devices.values(), key=lambda item: (not item.present, item.name.casefold(), item.key)):
         row = target.public(records.get(target.hardware_key or target.key), uid)
+        if target.key in links:
+            row['receiverId'] = links[target.key]
+        if target.steam_role == 'receiver':
+            row['steamReceiver'] = True
         selected = classes[target.key]
         if selected != CONTROLLER:
             row.update(state='Disabled', enabled=False, canToggle=False)

@@ -1,4 +1,5 @@
 """Shared component identifiers, script ownership and install dependencies."""
+import os
 from pathlib import Path
 
 def component_id(key):
@@ -43,6 +44,14 @@ FEATURE_FOR_COMPONENT = {
     'remote-input': 'remote-input', 'remote-streaming': 'remote-streaming', 'keyboard': 'keyboard-shortcuts',
     'ssh': 'ssh-commands', CONTROLLER_RUNTIME: 'controller-input',
 }
+SHARED_BACKEND = (
+    'manager.py', 'manager_preferences.py', 'bcm_paths.py', 'components.py', 'component_state.py',
+    'config_backup.py', 'display_discovery.py', 'release_manager.py', 'release.json', 'update_install.py',
+    'install_selected.py', 'file_transfer.py', 'remote_access.py', 'remote_acme.py', 'remote_sync.py',
+    'remote_server.py', 'remote_input.py', 'remote_streaming.py', 'remote_layout.py', 'remote_tailscale.py',
+    'remote_dns.py', 'service_maintenance.py', 'host_dependencies.py', 'button_glyphs.json',
+    'wake_on_controller.py', 'controller_bt_audio.py', 'wake_on_lan.py',
+)
 SCRIPTS = {
     'clipboard': ('clipboard-ssh', 'clipboard_bridge.py', 'gamescope_keyboard.py'),
     'remote-input': ('remote-input',),
@@ -80,6 +89,36 @@ PACKAGE_REQUIREMENTS = {package: tuple(sorted(required_modules(modules)))
                         for package, modules in PACKAGE_CHOICES.items()}
 
 
+def installation_changes(requested, installed, health):
+    """Select only missing resources or broken providers in the requested graph."""
+    needed = required_modules(set(SYSTEM_FEATURES).union(requested))
+    changes = []
+    for module in sorted(needed):
+        info = health.get(FEATURE_FOR_COMPONENT[module], {})
+        if (not installed.get(module) or info.get('missing') or info.get('pendingRemoval')
+                or info.get('state') in ('failed', 'missing', 'pending-removal')):
+            changes.append(module)
+    return changes
+
+
 def has_scripts(directory: Path, component: str) -> bool:
     return all((directory / name).is_file() and not (directory / name).is_symlink()
                for name in SCRIPTS[component])
+
+
+def repair_inventory(directory, installed):
+    """Check executable permissions and shared resources once per installation plan."""
+    current = dict(installed)
+    for module, scripts in SCRIPTS.items():
+        if current.get(module) and any(not os.access(directory / name, os.X_OK)
+                                       for name in scripts if not name.endswith('.py')):
+            current[module] = False
+    if current.get('system'):
+        backend = directory.parent / 'backend'
+        shared = [backend / name for name in SHARED_BACKEND]
+        shared.extend([directory / 'bcm-action', directory / 'bcm_action_registry.py'])
+        if (not os.access(directory / 'bcm-action', os.X_OK)
+                or any(not item.is_file() or item.is_symlink() for item in shared)):
+            # One core module refreshes the common dispatcher and backend.
+            current['system'] = False
+    return current

@@ -5,14 +5,16 @@ The desktop Manager requires Bazzite with KDE Plasma, Python 3.11 or later and K
 | Component | Tools checked by the installer |
 | --- | --- |
 | SSH | OpenSSH server (`sshd`) |
-| Clipboard | `ydotool`, `ydotoold`, `wl-copy`, `wl-paste`, `xclip` |
+| Clipboard | `ydotool`, `ydotoold`, `wl-copy`, `wl-paste`, `xclip` (required for Game Mode and X11 clipboard reads) |
 | Audio | `pactl`, `playerctl`; Bluetooth DualSense/Edge controller headphones also check `parec` and `libopus.so.0` |
 | Displays | `kscreen-doctor` |
 | Steam | `xprop` |
 | System controls | `bluetoothctl`, `nmcli` |
-| Remote | `lego` 5 (automatic HTTPS certificate setup), OpenSSL, `qrencode-libs` (pairing QR codes) |
+| Automatic Local HTTPS | The Manager installs `lego` 5 when you request automatic certificates and checks it for renewal. Imported certificates do not require it. |
+| Tailscale HTTPS | Setup checks for Tailscale and installs it if needed. The Manager checks it during maintenance when the connection is enabled. |
+| Remote | OpenSSL, `qrencode-libs` (pairing QR codes), `ip` and `ethtool` |
 
-Only the portable Manager is needed to open **Dashboard**, **System Management** and the offline **Guides**. The features and control methods below are optional. **System Management → Settings** shows installed features and their activation state. **System Management → Diagnostics** shows the services and host tools. A missing host tool can affect a particular operation even when its component is installed.
+Only the portable Manager is needed to open **Dashboard**, **System Management** and the offline **Guides**. Every installation includes System Features. Remote, Decky Plugin and the input methods are optional. **System Management → Settings** shows installed features and their activation state. **System Management → Diagnostics** shows the services and host tools. A missing host tool can affect a particular operation even when its component is installed.
 
 | Component | Provides | Bazzite Companion requirements and access |
 | --- | --- | --- |
@@ -23,8 +25,8 @@ Only the portable Manager is needed to open **Dashboard**, **System Management**
 | Remote Streaming | Sunshine and the Moonlight viewer, with temporary display and audio recovery. | Included with Remote. The viewing lease requires Remote Streaming permission. Native text injection uses the installed Clipboard tools. |
 | Audio, Displays, Steam, Session, Power, System | Installed together with System Features and enabled individually. | Remote actions require Action control. Editing keyboard shortcuts, mappings or profiles requires Configuration. |
 | Keyboard shortcuts and controllers | Local input listeners with saved action mappings. | Each mapped action needs its corresponding component. Pausing a listener keeps the bindings. Bluetooth DualSense and DualSense Edge headphone output also needs `parec`, `libopus.so.0`, `pactl`, `systemd-run` and a writable hidraw device; missing optional tools appear in Diagnostics and in Audio Configuration. |
-| Display Manager restart | An explicit privileged restart action. | Includes System controls and requires its own narrowly scoped authorization setup. |
-| SSH | OpenSSH access and command aliases in compatible remote shells. | Install the action components to run their commands. |
+| Display Manager restart | An explicit privileged restart action. | System Features setup authorizes this command separately from power controls. Restarting ends the graphical session. |
+| SSH | OpenSSH access and command aliases in compatible remote shells. | Enable the features used by your commands. |
 | Decky Plugin | Manage controller shortcuts in Game Mode. | Includes the controller runtime. Decky Loader is shared and installed independently. |
 
 Use **System Management → Install & Updates → Preview install** to see needed packages. The installer stages missing supported packages and tells you if a Bazzite reboot is needed. Install Decky Loader separately to use the optional plugin.

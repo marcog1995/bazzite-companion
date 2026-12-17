@@ -19,10 +19,19 @@ jobs:
         run: |
           dnf install -y --setopt=install_weak_deps=False \
             git python3 python3-gobject ImageMagick openssl qrencode-libs \
-            xorg-x11-server-Xvfb xdotool gtk4 webkitgtk6.0 mesa-dri-drivers
+            xorg-x11-server-Xvfb xorg-x11-xauth xdotool gtk4 webkitgtk6.0 mesa-dri-drivers \
+            systemd shadow-utils util-linux dbus-daemon dejavu-sans-fonts \
+            gobject-introspection glib-networking gstreamer1-plugins-good gstreamer1-plugins-bad-free
+          # Both HTTPS fixtures bind the IPv4 loopback interface.
+          printf '\n127.0.0.1 localhost.localdomain\n' >> /etc/hosts
+          useradd --create-home --user-group bcmtest
+          install -d -m 0700 -o bcmtest -g bcmtest "/run/user/$(id -u bcmtest)"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u bcmtest)" >> "$GITHUB_ENV"
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Build Remote PWA bundle
         run: python3 -B remote/build.py
@@ -31,16 +40,20 @@ jobs:
         run: python3 -B remote/tests/jsc_model.py
 
       - name: Run Python unit and integration tests
-        run: python3 -B -m unittest discover -s tests -v
+        run: runuser -u bcmtest -- python3 -B -m unittest discover -s tests -v
 
       - name: Run headless WebKitGTK smoke suites
         run: |
-          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 4096x2304x24" python3 -B remote/tests/webkit_smoke.py
-          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 4096x2304x24" python3 -B remote/tests/webkit_update_smoke.py
-          env -u WAYLAND_DISPLAY GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 4096x2304x24" python3 -B tests/webkit_manager_smoke.py
+          # The job container blocks nested user namespaces. Keep these loopback
+          # fixtures isolated as bcmtest inside the disposable container.
+          for suite in remote/tests/webkit_smoke.py remote/tests/webkit_update_smoke.py tests/webkit_manager_smoke.py; do
+            runuser -u bcmtest -- env -u WAYLAND_DISPLAY GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 \
+              WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 GTK_A11Y=none \
+              xvfb-run -a -s "-screen 0 4480x2560x24" dbus-run-session -- python3 -B "$suite"
+          done
 
       - name: Verify release PYZ and ZIP build integrity
         run: |
           mkdir -p /tmp/bcm-ci-zip
           python3 -B build_release.py --experimental --zip-dir /tmp/bcm-ci-zip
-          git status --short
+          git -c safe.directory="$PWD" status --short

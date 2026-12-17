@@ -22,7 +22,7 @@ SRC = Path(__file__).resolve().parent
 if str(SRC.parent.parent) not in sys.path:
     sys.path.insert(0,str(SRC.parent.parent))
 import bcm_paths
-from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, SCRIPTS, required_modules
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, SCRIPTS, SHARED_BACKEND, SYSTEM_FEATURES, required_modules
 import release_manager
 import host_dependencies
 import wake_on_controller
@@ -73,8 +73,12 @@ def script_validation(files):
             p=subprocess.run(['bash','-n',str(path)],capture_output=True,text=True)
             if p.returncode:raise ValueError('Invalid shell script '+name+': '+p.stderr)
 
-def plan_details(selected):
-    expanded=expand(selected)
+def plan_details(selected, *, resolved=False):
+    # The Manager resolves the complete graph against installed resources.
+    # Expanding it again would restart healthy services on a partial repair.
+    if resolved and (not selected or not set(selected) <= ALL):
+        raise ValueError('Invalid installation plan')
+    expanded=sorted(selected) if resolved else expand(selected)
     scripts=sorted({name for component in expanded for name in SCRIPTS.get(component,[])} | {'bcm-action','bcm_action_registry.py'})
     snapshot=host_dependencies.deployment_snapshot()
     packages=host_dependencies.packages_for_modules(expanded)
@@ -147,10 +151,7 @@ def setup_shared_backend():
     dest=APP/'backend'
     if dest.is_symlink():raise ValueError('Backend destination is a symlink')
     dest.mkdir(parents=True,exist_ok=True)
-    for filename in ('manager.py','manager_preferences.py','bcm_paths.py','components.py','component_state.py','config_backup.py','display_discovery.py',
-                     'release_manager.py','release.json','update_install.py','install_selected.py',
-                     'file_transfer.py','remote_access.py','remote_acme.py','remote_sync.py','remote_server.py','remote_input.py','remote_streaming.py','remote_layout.py','remote_tailscale.py','remote_dns.py',
-                     'service_maintenance.py','host_dependencies.py','button_glyphs.json','wake_on_controller.py','controller_bt_audio.py','wake_on_lan.py'):
+    for filename in SHARED_BACKEND:
         origin=source/filename
         if not origin.is_file():raise ValueError('Missing backend resource '+filename)
         target=dest/filename
@@ -397,7 +398,7 @@ def setup_power(upgrade=False):
         if not sys.stdin.isatty():
             print('NOTE: Power sudoers rule is not installed (skipped interactive sudo during non-interactive update). '
                   'Power commands still work in active Desktop/Game Mode sessions via systemd-logind; '
-                  'run Install -> Power Commands in Konsole if you also want headless SSH sudoers.')
+                  'run the Manager update interactively to set up power commands for SSH.')
             return
     if release_manager.owned_sudoers_rule(Path(target),username) is False:
         raise ValueError('An unverified Bazzite Companion power sudoers file already exists.')
@@ -409,15 +410,24 @@ def setup_power(upgrade=False):
         sudo('install','-m','0440',tmp,target)
     finally:os.unlink(tmp)
 
+def record_display_manager(marker):
+    CONF.mkdir(parents=True,exist_ok=True)
+    data = {'installed': True, 'component': 'display-manager-restart'}
+    release_manager._atomic_bytes(marker,(json.dumps(data)+'\n').encode(),0o600)
+
+
 def setup_display_manager(upgrade=False):
-    """Grant exactly one noninteractive command. Only selected explicitly by user."""
+    """Grant exactly one noninteractive command. Included with required System Features."""
     username=pwd.getpwuid(os.getuid()).pw_name
     if not re.fullmatch(r'[A-Za-z_][\w.-]*',username):raise ValueError('Unsupported user name')
+    marker=CONF/'display-manager-installed.json'
     if upgrade:
         if has_sudo_nopasswd('/usr/bin/systemctl restart display-manager.service'):
+            if not marker.is_file():
+                record_display_manager(marker)
             print('Display Manager sudoers rule already active; preserved on update.')
             return
-        if not sys.stdin.isatty():
+        if marker.is_file() and not sys.stdin.isatty():
             print('NOTE: Display Manager sudoers rule is missing; skipped interactive sudo during non-interactive update.')
             return
     target='/etc/sudoers.d/bcm-display-manager-'+username
@@ -429,10 +439,7 @@ def setup_display_manager(upgrade=False):
     try:
         sudo('visudo','-cf',tmp)
         sudo('install','-m','0440',tmp,target)
-        # Write a local completion marker only after installing the sudoers rule.
-        CONF.mkdir(parents=True,exist_ok=True)
-        (CONF/'display-manager-installed.json').write_text(json.dumps({'installed':True, 'component':'display-manager-restart'})+'\n')
-        (CONF/'display-manager-installed.json').chmod(0o600)
+        record_display_manager(marker)
     finally:os.unlink(tmp)
 
 
@@ -489,6 +496,7 @@ def main():
     selection.add_argument('--certificate-support',action='store_true',help=argparse.SUPPRESS)
     ap.add_argument('--dry-run',action='store_true')
     ap.add_argument('--check',action='store_true')
+    ap.add_argument('--resolved',action='store_true',help=argparse.SUPPRESS)
     install_mode=ap.add_mutually_exclusive_group()
     install_mode.add_argument('--upgrade',action='store_true',help='Refresh installed components while preserving optional service state')
     install_mode.add_argument('--defer-packages',action='store_true',help=argparse.SUPPRESS)
@@ -511,7 +519,7 @@ def main():
             with release_manager.installation_lock():
                 current_state = host_dependencies.package_deployment_state(
                     'lego', available=command_available('lego'))
-                if current_state in ('missing','pending-removal',None) and not command_available('lego') or current_state == 'pending-removal':
+                if current_state in ('missing', 'pending-removal') or (current_state is None and not command_available('lego')):
                     stage_packages(['lego'],idempotent=True)
         else:
             raise ValueError('Run the Manager as the desktop user.')
@@ -548,10 +556,10 @@ def main():
         else:
             raise ValueError('Request Wake-on-Controller dependencies from the desktop Manager.')
         return 0
-    if a.upgrade and a.components=='':
-        expanded,scripts,pkgs,pending_packages,pending_removals=[],['bcm-action','bcm_action_registry.py'],[],[],[]
-    else:
-        expanded,scripts,pkgs,pending_packages,pending_removals=plan_details(set(a.components.split(',')))
+    selected = set(a.components.split(',')) if a.components else set()
+    if not a.resolved:
+        selected.update(SYSTEM_FEATURES)
+    expanded,scripts,pkgs,pending_packages,pending_removals=plan_details(selected, resolved=a.resolved)
     script_validation(scripts)
     short_commands=validate_short_ssh_alias_install()
     print('Short SSH command names validated:',len(short_commands))
@@ -562,6 +570,8 @@ def main():
         print('System packages scheduled for removal and to be restored:', ', '.join(pending_removals))
     if pending_packages:
         print('System packages already staged (reboot required, not reinstalling):', ', '.join(pending_packages))
+    if pkgs:
+        print('Restart Bazzite after rpm-ostree stages new system packages.')
     if 'Sunshine' in pkgs:
         print('Game Mode uses the official Sunshine RPM for privileged screen capture. It activates at the next boot.')
     essentials=['python3','systemctl','systemd-run','loginctl','sudo','visudo','konsole']
@@ -598,10 +608,11 @@ def main():
     spec=importlib.util.spec_from_file_location('bazzite_aliases',str(BIN/'bcm_action_registry.py'))
     aliases=importlib.util.module_from_spec(spec);spec.loader.exec_module(aliases)
     print('SSH ACTION ALIASES:', aliases.sync_aliases()['message'])
-    ensure_alias_path_for_bash()
+    if 'ssh' in expanded:
+        ensure_alias_path_for_bash()
     CONF.mkdir(parents=True,exist_ok=True)
     release_manager._atomic_bytes(CONF/'version',(metadata['version']+'\n').encode(),0o600)
-    if pkgs or pending_packages or pending_removals:
+    if not a.defer_packages and (pkgs or pending_packages or pending_removals):
         pending=[cmd for component in expanded for cmd in SYSTEM_COMMANDS.get(component,{}) if not command_available(cmd)]
         if pending or pending_packages or pending_removals:
             print('REBOOT REQUIRED: restart Bazzite to activate staged packages and verify services.')
@@ -615,8 +626,12 @@ def main():
         print('WARNING: Bazzite Game Mode session switch command not found; desktop switching unavailable until host provides it.')
     if 'steam' in expanded and not command_available('steam'):
         print('WARNING: Steam executable unavailable; Steam actions cannot run until provided by the host.')
-    if {'clipboard','remote-input'} & set(expanded) and not a.upgrade and not a.defer_packages:
-        setup_ydotool()
+    input_modules = {'clipboard','remote-input'} & set(expanded)
+    if input_modules and not a.defer_packages:
+        import component_state
+        existing = (SYSTEM_UNITS/bcm_paths.YDOTOOL_UNIT).exists()
+        if (not a.upgrade or not existing) and any(component_state.enabled(key,HOME) for key in input_modules):
+            setup_ydotool()
     if 'ssh' in expanded:setup_ssh(upgrade=a.upgrade)
     if 'bcm-remote' in expanded:
         import remote_access

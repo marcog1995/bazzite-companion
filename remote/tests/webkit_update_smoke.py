@@ -6,7 +6,6 @@ import io
 import json
 from pathlib import Path
 import re
-import socket
 import ssl
 import subprocess
 import sys
@@ -140,13 +139,11 @@ class Fixture:
 
     @contextmanager
     def server(self, directory):
-        class LocalTLS(ThreadingHTTPServer):
-            address_family = socket.AF_INET6
         cert, key = directory/'fixture.crt', directory/'fixture.key'
         subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1',
                         '-subj','/CN=localhost.localdomain','-addext','subjectAltName=DNS:localhost.localdomain',
                         '-out',str(cert),'-keyout',str(key)],check=True,capture_output=True)
-        with LocalTLS(('::1',0), self.handler()) as server:
+        with ThreadingHTTPServer(('127.0.0.1',0), self.handler()) as server:
             tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             tls.load_cert_chain(cert,key)
             server.socket = tls.wrap_socket(server.socket,server_side=True)
@@ -477,14 +474,29 @@ def exercise_pads(web,fixture):
     """)=='true'
     wait_for(lambda:web.js("return !!document.querySelector('.dash-panels[data-first=quick][data-split=wide]')")=='true')
     web.page('#settings','Settings')
-    web.js("""
+    assert web.js("""
+        const build=document.querySelector('meta[name="bcm-remote-build"]').content;
+        const storage=await import('./storage.js?b='+build);
+        const [pc]=await storage.pcs();
+        // Simulate a different window updating an unrelated field before Save.
+        await storage.putPC({...pc,name:'Concurrent PC name'});
         const panel=document.querySelector('#navigation-settings');
         panel.open=true;
-        panel.querySelector('[data-section="remote-input"]').click();
+        const toggle=panel.querySelector('[data-section="remote-input"]');
+        if(!toggle.checked) throw Error('Remote Input should initially be visible');
+        toggle.click();
         panel.querySelector('button').click();
-        return true;
-    """)
-    wait_for(lambda:web.js("""return !document.querySelector('#navigation a[href="#remote-input"]')""")=='true')
+        return !toggle.checked;
+    """)=='true'
+    wait_for(lambda:web.js("""return !document.querySelector('#navigation a[href="#remote-input"]') ||
+        document.querySelector('#banner')?.textContent.includes('another window')""")=='true')
+    assert web.js("""
+        const build=document.querySelector('meta[name="bcm-remote-build"]').content;
+        const storage=await import('./storage.js?b='+build);
+        const [pc]=await storage.pcs();
+        return pc.name==='Concurrent PC name' && pc.hiddenSections?.includes('remote-input') &&
+          !document.querySelector('#navigation a[href="#remote-input"]');
+    """)=='true', 'The navigation save lost a concurrent preference change'
     web.page('#dashboard','Dashboard')
     web.reload()
     wait_for(lambda:web.js("return !!document.querySelector('.quick button')")=='true')
@@ -764,7 +776,7 @@ def run(legacy=None):
             fixture.offline = False
             web = reopen()
             assert web.version() == VERSION
-            assert web.js('return document.getElementById("view").innerText.includes("Paired fixture")') == 'true'
+            assert web.js('return document.getElementById("view").innerText.includes("Concurrent PC name")') == 'true'
             # A serving PC reverting to an old package cannot roll the
             # browser registration back to the legacy worker.
             fixture.bundle = {key:value for key,value in first.items() if key != 'remote-worker.js'}

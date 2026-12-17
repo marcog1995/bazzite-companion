@@ -1,3 +1,3 @@
 Controller shortcuts
 
-Install the controller input method from the KDE Manager. Open Controller shortcuts to edit mappings or test input. For help, see documentation/controllers.md in the release ZIP.
+Install Controller Input in System Management → Install & Updates. Open Shortcuts → Controller Mappings to edit mappings or test input. See documentation/controllers.md in the release ZIP.

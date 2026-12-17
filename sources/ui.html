@@ -118,6 +118,7 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .controller-card summary::before{content:'▸';color:var(--accent);font-size:1.13rem}
 .controller-card[open]>summary::before{content:'▾'}
 .controller-summary{min-width:0;display:grid;gap:4px}
+.mapping-symbols{display:inline-flex;align-items:center;gap:.22rem;vertical-align:middle;flex-wrap:wrap}
 .controller-summary small{overflow-wrap:anywhere;font-size:0.8rem}
 .controller-card-body{padding:16px;border-top:1px solid var(--border);display:grid;gap:14px}
 .wake-dependencies{justify-self:start}
@@ -350,7 +351,7 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .chip.danger,.chip.error {background:var(--bad-bg);color:var(--bad)}
 .chip.neutral {background:var(--panel2);color:var(--muted)}
 .badge-row {display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;min-width:0}
-.summary-grid {grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15.5rem),1fr));gap:var(--gap);align-items:stretch}
+.summary-grid {grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:var(--gap);align-items:stretch}
 .summary-card {display:flex;flex-direction:column;gap:.4rem;min-width:0;min-height:9.5rem}
 .summary-top {display:flex;justify-content:space-between;align-items:flex-start;gap:.5rem;flex-wrap:wrap}
 .summary-top h3 {font-size:.82rem;margin:0;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
@@ -412,8 +413,8 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .guide-topic-button small {display:block;color:var(--muted);font-size:.78rem;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
 .guide-topic-button mark {background:var(--warn-bg);color:var(--fg);border-radius:3px;padding:0 .1rem}
 .guide-search-status {margin:.45rem 0 0;min-height:1.1em}
-.guide-body {min-width:0;max-width:100%;overflow-wrap:break-word}
-.guide-body :is(p,ul,ol,blockquote,h2,h3,h4,h5,h6) {max-width:74ch}
+.guide-body {min-width:0;width:100%;max-width:100%;overflow-wrap:break-word}
+.guide-body :is(p,ul,ol,blockquote,h2,h3,h4,h5,h6) {max-width:none}
 .guide-body h2 {font-size:clamp(1.55rem,2.5vw,2rem);margin-bottom:.85rem;line-height:1.2}
 .guide-body h3 {margin:1.6rem 0 .55rem;font-size:1.2rem;letter-spacing:-.015em}
 .guide-body h4 {margin:1.3rem 0 .45rem;font-size:1.04rem}
@@ -442,8 +443,8 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 #install > :is(.package-grid,.package-actions,#managerInstallCard,#resetPanel) {grid-column:1/-1}
 #managerInstallCard {min-width:0}
 @container (min-width:760px) {
-  .guide-layout {grid-template-columns:clamp(14rem,23cqw,18rem) minmax(0,1fr)}
-  .guide-index {position:sticky;top:.75rem}
+  .guide-layout {grid-template-columns:clamp(13rem,20cqw,16rem) minmax(0,1fr)}
+  .guide-index {position:sticky;top:.75rem;max-height:calc(100vh - 1.5rem);overflow:auto;padding:.8rem}
   .guide-topics {max-height:calc(100vh - 13rem)}
   .details-stack {grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -544,7 +545,9 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 @media (max-width:560px){.compat-row{grid-template-columns:minmax(0,1fr)}.compat-label{font-size:.78rem}}
 @container (min-width:760px){
   .remote-paired-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
-  .display-editor{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);grid-template-areas:'tools tools' 'description description' 'preview preview' 'outputs audio' 'actions actions' 'log log'}
+}
+@container (min-width:960px){
+  .display-editor{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);grid-template-areas:'tools tools' 'description description' 'preview outputs' 'audio audio' 'actions actions' 'log log';align-items:start}
 }
 
 /* Phase 3 Manager UI/UX revision. */
@@ -626,7 +629,6 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
   .device-details-toggle{justify-self:start}
   .wake-table-head{display:none}
   .wake-row{grid-template-columns:minmax(0,1fr)}
-  .alias-main{grid-template-columns:minmax(0,1fr)}
 }
 .sleep-timer-card{padding:.8rem 1rem}
 .sleep-timer-card h3{font-size:1rem;margin:0}
@@ -652,7 +654,7 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .alias-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(10rem,14rem) auto;gap:.5rem .65rem;align-items:center;min-width:0}
 .alias-identity{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .45rem;min-width:0}
 .alias-identity strong{overflow-wrap:anywhere;min-width:0}
-.alias-identity .mini-note{flex-basis:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+@container (max-width:640px){.alias-main{grid-template-columns:minmax(0,1fr)}.alias-main .alias-copy-controls{justify-content:start}}
 .alias-field{display:grid;gap:.2rem;min-width:0}
 .alias-field-meta{font-size:.76rem;color:var(--warn);min-width:0;overflow-wrap:anywhere}
 .alias-copy-controls{display:flex;flex-wrap:wrap;gap:.3rem;align-items:center;min-width:0;justify-content:flex-end}
@@ -687,6 +689,43 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .ref-ssh-row .controls{margin:.35rem 0 0}
 .ref-ssh-row .ssh-command{margin:.3rem 0}
 .keycap-plus{margin:0 .12rem;color:var(--muted)}
+/* Keep edits and status visible as the content pane changes width. */
+@container (min-width:1200px){#dashboardSummary{grid-template-columns:repeat(3,minmax(0,1fr))}}
+#install>.core-package,#install>h3,#install>.package-removal,#dashboardDetails{grid-column:1/-1}
+#install>h3{margin:.5rem 0 0}
+.remote-connection{border-inline-start:4px solid var(--border)}
+.remote-connection[data-configured=no] [data-connection-state]:not(.success){color:var(--warn);background:var(--warn-bg)}
+.remote-connection>.controls{grid-row:2;margin:0}
+.remote-connection>.mini-note{margin:0}
+.remote-connection>details{min-width:0}
+#installDependencyPanel{grid-column:1/-1}
+#guideContent [aria-current=location],#guideContent .current-topic{color:var(--accent);font-weight:750}
+.remote-connection:has([data-connection-state].success){border-inline-start-color:var(--good)}
+details.streaming-section>summary,.receiver-settings>summary{font-weight:650;cursor:pointer;padding:.55rem;overflow-wrap:anywhere}
+.controller-family{min-width:0;background:var(--panel2);padding:.5rem;border-radius:12px}
+.controller-family p{margin:.4rem}
+meter{width:5rem;max-width:100%;margin-inline-start:.35rem}
+.mapping-filter input{flex:1 1 13rem;min-width:0}
+.mapping-filter select{width:auto;max-width:100%}
+.mapping-filter output{color:var(--muted)}
+.save-bar,.profile-toolbar{position:sticky;z-index:3;background:var(--panel);padding-block:.6rem}
+.save-bar{bottom:0;border-top:1px solid var(--border)}
+.profile-toolbar{top:0;border-bottom:1px solid var(--border)}
+.draft-note{display:none;color:var(--warn)}
+.has-draft .draft-note{display:inline}
+@media(max-height:600px){.profile-toolbar{position:static}}
+#screenOutputs .grid2{grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}
+.transfer-row>span{flex:1 1 12rem}
+.transfer-row progress,progress{max-width:100%;accent-color:var(--accent)}
+.guide-layout:has(#guideIndexPanel[hidden]){grid-template-columns:minmax(0,1fr)}
+#guideContent :is(h2,h3,h4){line-height:1.3;margin-block:1.4em .5em;scroll-margin-top:1rem}
+#guideContent th{background:var(--accent-soft)}
+#guideContent :is(td,th){min-width:9rem;vertical-align:top;overflow-wrap:break-word}
+#guideContent pre{margin-top:.35rem;line-height:1.55}
+#guideContent pre:focus-visible{outline:2px solid var(--focus)}
+.transfer-row progress{display:block;width:100%;margin-top:.25rem}
+#screenOutputs select{max-width:100%;min-width:0}
+#dashboardSummary .summary-value{font-size:1.04rem}
 </style>
 <script>
 document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
@@ -733,32 +772,21 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  <article class="panel summary-card" data-summary="components">
   <div class="summary-top"><h3>Installed components</h3><span class="badge primary" id="overviewComponentsBadge">Checking</span></div>
   <p class="summary-value" id="dashboardComponentCount">Checking…</p>
-  <p class="summary-meta" id="dashboardComponents"></p>
   <div class="summary-actions"><button class="btn tiny" type="button" data-goto="install">Install &amp; Updates</button></div>
  </article>
  <article class="panel summary-card" data-module-panel="bcm-remote" data-summary="remote" hidden>
   <div class="summary-top"><h3>Remote connection</h3><span class="badge neutral" id="overviewRemoteBadge">Checking</span></div>
   <p class="summary-value" id="overviewRemoteStatus">Checking…</p>
   <div id="overviewRemoteConnections" class="badge-row" role="status"></div>
-  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="bcm-remote">Open Remote</button></div>
+<details><summary>Paired devices <span id="dashboardDeviceBadge"></span></summary>  <div class="compact-list" id="dashboardDevices" aria-live="polite"></div>
+</details>  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="bcm-remote">Open Remote</button></div>
  </article>
- <article class="panel summary-card" data-module-panel="bcm-remote" data-summary="devices" hidden>
-  <div class="summary-top"><h3>Paired devices</h3><span class="badge neutral" id="dashboardDeviceBadge">Checking</span></div>
-  <p class="summary-value" id="dashboardDeviceCount">Checking…</p>
-  <div class="compact-list" id="dashboardDevices" aria-live="polite"></div>
-  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="bcm-remote">Manage connections</button></div>
- </article>
- <article class="panel summary-card" data-summary="dependencies">
-  <div class="summary-top"><h3>System dependencies</h3><span class="badge neutral" id="dashboardDependencyBadge">Checking</span></div>
+ <article class="panel summary-card" data-summary="health">
+  <div class="summary-top"><h3>System health</h3><span class="badge neutral" id="dashboardDependencyBadge">Checking</span></div>
   <p class="summary-value" id="dashboardDependencyValue">Checking…</p>
-  <p class="summary-meta" id="dashboardDependencySummary"></p>
-  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="diagnostics">Open Diagnostics</button></div>
- </article>
- <article class="panel summary-card" data-summary="services">
   <div class="summary-top"><h3>Managed services</h3><span class="badge neutral" id="dashboardServicesBadge">Checking</span></div>
   <p class="summary-value" id="dashboardManagedServices">Checking…</p>
-  <p class="summary-meta" id="dashboardServicesSummary"></p>
-  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="diagnostics">View services</button></div>
+  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="diagnostics">Open Diagnostics</button></div>
  </article>
  <article class="panel summary-card" data-module-panel="bcm-remote" data-summary="streaming" hidden>
   <div class="summary-top"><h3>Remote Streaming</h3><span class="badge neutral" id="dashboardStreamingBadge">Checking</span></div>
@@ -774,23 +802,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <div class="summary-actions"><button class="btn tiny" type="button" data-goto="clipboard">Open File Transfer</button><button class="btn tiny ghost" type="button" data-clear-activity>Clear Activity</button></div>
  </article>
 </div>
-<div class="details-stack" id="dashboardDetails">
- <details class="details-card" id="dashboardManagerServices">
-  <summary>Manager services <span class="badge neutral" id="dashboardManagedServicesBadge">Checking</span></summary>
-  <div class="details-body">
-   <div id="managedServices">Checking systemd…</div>
-   <div class="controls"><button class="btn tiny warning" id="restartManagedServices" type="button" disabled>Restart managed services</button></div>
-  </div>
- </details>
- <details class="details-card dependency-panel" id="dashboardSystemDependencies">
-  <summary>System dependencies <span class="badge neutral" id="dashboardDependencyDetailsBadge">Checking</span></summary>
-  <div class="details-body">
-   <div id="dependencyInventory">Checking dependencies…</div>
-   <h5 class="service-subheading">Dependency services</h5>
-   <div id="dependencyServices">Checking systemd…</div>
-  </div>
- </details>
-</div></section>
+</section>
 <section class="view" id="bcm-remote">
 <header class="page-heading"><div class="page-title"><h2>Remote</h2><p class="lead">Pair another device to use your PC’s actions, send files or stream its screen. You can enable multiple connection methods at once.</p></div><div class="page-actions"></div></header>
 <div class="subtabs" role="tablist" aria-label="Remote sections" data-subtab-bar="bcm-remote"></div>
@@ -805,7 +817,8 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <div class="topline"><h4>Local HTTP</h4><span class="chip" data-connection-state>Checking</span></div>
   <code class="filename" data-connection-address hidden></code><p class="mini-note" data-connection-detail hidden></p>
   <p class="mini-note">Connect over trusted Wi-Fi without certificate setup. Traffic is unencrypted and some browser features require HTTPS.</p>
-  <label class="field">Local network<select id="remoteNetwork"></select></label>
+<details><summary>Network settings</summary>  <label class="field">Local network<select id="remoteNetwork"></select></label>
+</details>
   <div class="controls"><button class="btn tiny primary" data-connection-action="connection-http">Enable</button><button class="btn tiny" data-connection-action="disable-http">Disable</button></div>
  </article>
  <article class="remote-connection remote-connection-https" data-remote-connection="https">
@@ -904,26 +917,15 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 
 <div class="tab-panel" id="remote-streaming" role="tabpanel" data-section="remote-streaming" aria-labelledby="tab-remote-streaming">
 <section id="remoteStreamingConfig" class="panel remote-streaming-panel" hidden>
-<section class="streaming-section" id="remoteStreamingCompatibility">
- <div class="streaming-section-head"><h3>System Compatibility</h3><span class="mini-note">Detected hardware, recommended configuration and runtime behavior</span></div>
  <p id="remoteStreamingStatus" role="status"></p>
- <div class="streaming-compat-grid">
-  <div class="streaming-compat-card"><span class="field-label">Detected &amp; runtime status</span><div class="streaming-compat-list" id="remoteStreamingHardware" role="status"></div></div>
-  <div class="streaming-compat-card"><span class="field-label">Recommended configuration</span><p class="mini-note" id="remoteStreamingRecommended"></p><p class="mini-note" id="remoteStreamingManaged">Keep the local KDE session open while the Manager checks screen capture and available video encoders.</p></div>
- </div>
- <details class="streaming-group" id="remoteStreamingDiagnosticsDetails"><summary>Hardware detection &amp; diagnostics</summary><div class="streaming-group-body">
-  <div class="mini-note" id="remoteStreamingDiagnostics"></div>
-  <div class="mini-note" id="remoteStreamingRenderNodes"></div>
- </div></details>
-</section>
 <section class="streaming-section" id="remoteStreamingConfiguration">
  <div class="streaming-section-head"><h3>Streaming Configuration</h3><span class="mini-note">Changes apply when a new streaming session starts</span></div>
  <p class="mini-note" id="remoteStreamingExternalNote" hidden>These controls apply only to Bazzite Companion's managed Sunshine profile. Existing Sunshine installations keep their own configuration.</p>
  <div id="remoteStreamingManagedSettings" hidden>
   <div class="grid2 streaming-core-grid">
    <label class="field">Video encoder<select id="remoteStreamingEncoder"><option value="auto">Automatic (recommended)</option><option value="nvenc">NVIDIA NVENC</option><option value="vaapi">VAAPI</option><option value="vulkan">Vulkan</option><option value="software">Software (CPU — compatibility fallback)</option></select></label>
-   <label class="field">Graphics adapter<select id="remoteStreamingAdapter"><option value="auto">Automatic</option></select></label>
-   <label class="field">Capture method<select id="remoteStreamingCapture"><option value="auto">Automatic</option><option value="kms">KMS (DRM)</option><option value="kwin">KWin ScreenCast</option><option value="x11">X11</option><option value="wlr">wlroots</option><option value="portal">XDG Portal</option><option value="nvfbc">NvFBC</option></select></label>
+   <label class="field">Graphics adapter<select id="remoteStreamingAdapter"><option value="auto">Automatic (recommended)</option></select></label>
+   <label class="field">Capture method<select id="remoteStreamingCapture"><option value="auto">Automatic (recommended)</option><option value="kms">KMS (DRM)</option><option value="kwin">KWin ScreenCast</option><option value="x11">X11</option><option value="wlr">wlroots</option><option value="portal">XDG Portal</option><option value="nvfbc">NvFBC</option></select></label>
   </div>
   <p class="mini-note" id="remoteStreamingEncoderHint" hidden></p>
   <div class="notice streaming-warnings" id="remoteStreamingWarnings" role="status" hidden></div>
@@ -981,8 +983,19 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <p class="mini-note" id="remoteStreamingSessionNote">Saved changes apply when you start a new streaming session. An active stream keeps its current encoder and capture settings.</p>
  </div>
 </section>
-<section class="streaming-section" id="remoteStreamingServices">
- <div class="streaming-section-head"><h3>Sunshine Service Management</h3><span class="mini-note">Configuration, pairing and service checks</span></div>
+<details class="streaming-section" id="remoteStreamingCompatibility">
+ <summary>Hardware & compatibility</summary>
+ <div class="streaming-compat-grid">
+  <div class="streaming-compat-card"><span class="field-label">Detected &amp; runtime status</span><div class="streaming-compat-list" id="remoteStreamingHardware" role="status"></div></div>
+  <div class="streaming-compat-card"><span class="field-label">Recommended configuration</span><p class="mini-note" id="remoteStreamingRecommended"></p><p class="mini-note" id="remoteStreamingManaged">Keep the local KDE session open while the Manager checks screen capture and available video encoders.</p></div>
+ </div>
+ <details class="streaming-group" id="remoteStreamingDiagnosticsDetails"><summary>Hardware detection &amp; diagnostics</summary><div class="streaming-group-body">
+  <div class="mini-note" id="remoteStreamingDiagnostics"></div>
+  <div class="mini-note" id="remoteStreamingRenderNodes"></div>
+ </div></details>
+</details>
+<details class="streaming-section" id="remoteStreamingServices">
+ <summary>Sunshine Service Management</summary>
  <p class="mini-note" id="remoteStreamingServiceNote">Managed Sunshine pairing is automatic and needs no PIN screen. Sunshine service pairing is separate from pairing a phone or tablet under Paired Devices. Recheck services after changing Sunshine or capture; stopping ends active streaming and restores the display layout while keeping saved settings.</p>
  <p class="mini-note" id="remoteStreamingServiceStatus" role="status"></p>
  <div class="grid2" id="remoteStreamingExisting">
@@ -991,7 +1004,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <label class="field">Sunshine HTTP port<input id="remoteStreamingPort" type="number" min="1025" max="65534" value="47989"></label>
  </div>
  <div class="controls"><button class="btn primary" id="remoteStreamingSetup">Configure &amp; Pair Sunshine</button><button class="btn" id="remoteStreamingRestart">Recheck services</button><button class="btn warning" id="remoteStreamingStop">Stop streaming services</button></div>
-</section>
+</details>
 </section>
 </div>
 </section>
@@ -1000,7 +1013,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div class="panel display-editor">
 <div class="toolbar profile-toolbar">
  <label for="screenSelect">Display profile <select id="screenSelect"></select></label>
- <div class="controls profile-primary-actions"><button class="btn" id="screenNew">New Profile</button><button class="btn" id="screenCapture">Capture current layout</button><button class="btn primary" id="screenSave">Save profiles</button><button class="btn warning" id="screenApply">Apply this layout</button><button class="btn warning" id="screenRemove">Delete profile</button></div>
+ <div class="controls profile-primary-actions"><button class="btn" id="screenNew">New Profile</button><button class="btn" id="screenCapture">Capture current layout</button><button class="btn primary" id="screenSave">Save profiles</button><button class="btn warning" id="screenApply">Apply this layout</button><strong class="draft-note">Unsaved changes</strong></div>
 </div>
 <div class="field compact"><label>Profile description</label><input id="screenDescription" placeholder="Describe this layout"><small id="screenAlias" class="mini-note">Profile aliases can be reviewed and edited under Aliases &amp; SSH.</small></div>
 <div class="layout-preview display-preview-hero">
@@ -1022,13 +1035,13 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  <div class="mini-note" id="screenAudioSummary">Automatic mode uses resilient hardware &amp; EDID matching when Linux renumbers sinks or card profiles. Also available via SSH: <code>display-profiles capture &lt;name&gt;</code>.</div>
  </div>
 </details>
-<div class="controls display-page-actions"><label class="field">Available display <select id="screenOutputChoice" class="select-inline"><option value="">Detect displays first</option></select></label><button class="btn" id="screenAddOutput">Add selected display</button><button class="btn" id="screenArrangeH">Arrange side by side</button><button class="btn" id="screenArrangeV">Stack vertically</button><button class="btn" id="screenExport">Export all profiles</button><button class="btn" id="screenImport">Import profiles</button><button class="btn" id="screenPreview">Preview commands</button></div>
+<div class="controls display-page-actions"><label class="field">Available display <select id="screenOutputChoice" class="select-inline"><option value="">Detect displays first</option></select></label><button class="btn" id="screenAddOutput">Add selected display</button><button class="btn" id="screenArrangeH">Arrange side by side</button><button class="btn" id="screenArrangeV">Stack vertically</button><details><summary>Profile tools</summary><div class="controls"><button class="btn" id="screenExport">Export all profiles</button><button class="btn" id="screenImport">Import profiles</button><button class="btn" id="screenPreview">Preview commands</button><button class="btn warning" id="screenRemove">Delete profile</button></div></details></div>
 <pre id="screenLog" hidden></pre>
 </div>
 <div class="panel"><h3>Connected displays</h3><div id="displayDiscovery" class="mini-note">Detection runs automatically in KDE Plasma.</div><div class="controls"><button class="btn" id="screenStatus">Refresh detected displays</button></div><p class="mini-note">Connected displays and supported resolution/refresh-rate options are read from KDE Plasma automatically. Start this manager from KDE Plasma to configure outputs.</p><pre id="screenStatusLog" hidden></pre></div></section>
 
 <section class="view" id="controllers">
-<header class="page-heading"><div class="page-title"><h2>Controllers</h2><p class="lead">Detect controllers, configure Wake on Controller and edit controller mappings.</p></div><div class="page-actions"></div></header>
+<header class="page-heading"><div class="page-title"><h2>Controllers</h2><p class="lead">Identify devices and configure wake settings.</p></div><div class="page-actions"></div></header>
 <div class="subtabs" role="tablist" aria-label="Controllers sections" data-subtab-bar="controllers"></div>
 <div class="tab-panel" id="controller-devices" role="tabpanel" data-section="controller-devices" aria-labelledby="tab-controller-devices">
 <section class="panel" id="controllerDetected">
@@ -1080,6 +1093,11 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  </details>
 </section>
 </div>
+</section>
+
+<section class="view" id="shortcuts">
+<header class="page-heading"><div class="page-title"><h2>Shortcuts</h2><p class="lead">Edit controller mappings and keyboard shortcuts and build printable reference sheets.</p></div><div class="page-actions"></div></header>
+<div class="subtabs" role="tablist" aria-label="Shortcuts sections" data-subtab-bar="shortcuts"></div>
 <div class="tab-panel" id="controller-mappings" role="tabpanel" data-section="controller-mappings" aria-labelledby="tab-controller-mappings">
 <p class="notice" id="controllerMappingHelp">Install Controllers under Install &amp; Updates to configure shortcut mappings.</p>
 <div id="controllerMappings" hidden>
@@ -1091,9 +1109,9 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  </div>
  <p class="mini-note">The Controller selector chooses which mappings are shown and edited below. Preferred Controller only sets the default controller used in Decky and quick selection.</p>
  <p class="mini-note">Open a mapping to edit its buttons, hold time and cooldown. Use Synchronize to copy equivalent mappings to the other controller types.</p>
- <div id="controllerRows" class="controller-mappings"></div>
+ <div class="mapping-filter controls"><input type="search" id="controllerSearch" placeholder="Search mappings" aria-label="Search controller mappings"><select id="controllerFilter" aria-label="Filter controller mappings"><option value="">All mappings</option><option value="on">Enabled</option><option value="off">Disabled</option></select><output id="controllerMatches"></output></div><div id="controllerRows" class="controller-mappings"></div>
  <div id="controllerOverlapNote" role="status" hidden></div>
- <div class="controls"><button class="btn" id="controllerAdd" type="button">Add mapping</button><button class="btn primary" id="controllerSave" type="button">Save controller mappings</button><button class="btn" id="controllerExport" type="button">Export all controllers</button><button class="btn" id="controllerImport" type="button">Import controllers</button><button class="btn warning" id="controllerRestoreDefaults" type="button">Restore default controller mappings</button><label class="mini-note"><input type="checkbox" id="controllerSync" checked> Synchronize mappings across controllers</label></div>
+ <div class="controls save-bar"><strong class="draft-note">Unsaved changes</strong><button class="btn" id="controllerAdd" type="button">Add mapping</button><button class="btn primary" id="controllerSave" type="button">Save controller mappings</button><button class="btn" id="controllerExport" type="button">Export all controllers</button><button class="btn" id="controllerImport" type="button">Import controllers</button><button class="btn warning" id="controllerRestoreDefaults" type="button">Restore default controller mappings</button><label class="mini-note"><input type="checkbox" id="controllerSync" checked> Synchronize mappings across controllers</label></div>
  <p class="mini-note">Assign aliases from <strong>Aliases &amp; SSH</strong>. Import scripts under <strong>Custom Actions</strong>.</p>
  <details class="details-card compact-details" id="controllerTestDetails">
   <summary>Safe controller input test</summary>
@@ -1106,13 +1124,8 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div class="panel controller-reference-panel"><div class="topline"><h3 id="controllerPreviewTitle">Saved controller mappings</h3><button class="btn" id="controllerPdfPreview" type="button">Download PDF</button></div><p class="mini-note">Preview of saved, enabled mappings only. Save changes to update this preview and its PDF.</p><div id="controllerSinglePreview" class="reference-view" aria-live="polite"><p class="mini-note">Loading saved mappings…</p></div></div>
 </div>
 </div>
-</section>
-
-<section class="view" id="shortcuts">
-<header class="page-heading"><div class="page-title"><h2>Shortcuts</h2><p class="lead">Configure keyboard shortcuts and build printable reference sheets.</p></div><div class="page-actions"></div></header>
-<div class="subtabs" role="tablist" aria-label="Shortcuts sections" data-subtab-bar="shortcuts"></div>
 <div class="tab-panel" id="keyboard" role="tabpanel" data-section="keyboard" aria-labelledby="tab-keyboard">
-<div class="panel"><div id="keyboardRows" class="shortcut-list"></div><div class="controls"><button class="btn" id="keyboardAdd" type="button">Add shortcut</button><button class="btn primary" id="keyboardSave" type="button">Save keyboard shortcuts</button><button class="btn" id="keyboardPdf" type="button">Download keyboard PDF</button><button class="btn" id="keyboardExport" type="button">Export keyboard</button><button class="btn" id="keyboardImport" type="button">Import keyboard</button><button class="btn warning" id="keyboardRestoreDefaults" type="button">Restore default keyboard shortcuts</button></div><div class="notice">For safety, each shortcut requires at least two modifiers (Ctrl, Alt or Shift). Conflicts with your personal KDE shortcuts are checked when their configuration file is accessible.</div><div id="keyboardConflict"></div></div>
+<div class="panel"><div class="mapping-filter controls"><input type="search" id="keyboardSearch" placeholder="Search mappings" aria-label="Search keyboard mappings"><select id="keyboardFilter" aria-label="Filter keyboard mappings"><option value="">All mappings</option><option value="on">Enabled</option><option value="off">Disabled</option></select><output id="keyboardMatches"></output></div><div id="keyboardRows" class="shortcut-list"></div><div class="controls save-bar"><strong class="draft-note">Unsaved changes</strong><button class="btn" id="keyboardAdd" type="button">Add shortcut</button><button class="btn primary" id="keyboardSave" type="button">Save keyboard shortcuts</button><button class="btn" id="keyboardPdf" type="button">Download keyboard PDF</button><button class="btn" id="keyboardExport" type="button">Export keyboard</button><button class="btn" id="keyboardImport" type="button">Import keyboard</button><button class="btn warning" id="keyboardRestoreDefaults" type="button">Restore default keyboard shortcuts</button></div><div class="notice">For safety, each shortcut requires at least two modifiers (Ctrl, Alt or Shift). Conflicts with your personal KDE shortcuts are checked when their configuration file is accessible.</div><div id="keyboardConflict"></div></div>
 </div>
 <div class="tab-panel" id="reference" role="tabpanel" data-section="reference" aria-labelledby="tab-reference">
 <div class="panel">
@@ -1137,6 +1150,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div class="tab-panel" id="steam" role="tabpanel" data-section="steam" aria-labelledby="tab-steam">
 <div class="panel action-run-panel" id="actionRunPanel">
  <h3>Run an Action</h3>
+<input type="search" id="actionSearch" placeholder="Search actions or commands" aria-label="Search actions or commands">
  <div class="grid2"><div class="field"><label for="actionTestCategory">Category</label><select id="actionTestCategory"></select></div><div class="field"><label for="actionTestOperation">Action</label><select id="actionTestOperation"></select></div></div>
  <div id="actionTestDescription" class="notice">Loading available actions…</div>
  <div class="controls"><button class="btn primary" id="actionTestExecute" type="button">Run Action</button><button class="btn" id="actionTestPreview" type="button">Preview</button><button class="btn" id="actionTestFavorite" type="button" aria-pressed="false" disabled>Add favorite</button><button class="btn" id="actionTestRefresh" type="button">Refresh Actions</button></div>
@@ -1265,41 +1279,6 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <header class="page-heading"><div class="page-title"><h2>System Management</h2><p class="lead">Install and maintain components, configure features and review diagnostics.</p></div><div class="page-actions"></div></header>
 <div class="subtabs" role="tablist" aria-label="System Management sections" data-subtab-bar="system"></div>
 <div class="tab-panel" id="install" role="tabpanel" data-section="install" aria-labelledby="tab-install">
-<div class="package-grid"><div class="panel" data-install-group="system"><div class="topline"><h3>System Features</h3><div class="controls"><button class="btn tiny" type="button" data-select-group="system">Select</button><button class="btn tiny ghost" type="button" data-clear-group="system">Clear</button></div></div><div class="component-grid">
-<label class="component-choice"><input type="checkbox" data-package="system-features"><span><strong>Complete System Features</strong><small>Clipboard, audio, displays and HDR, power, session, Steam and system controls.</small></span><em data-installed="system-features">Not installed</em></label>
-</div></div>
-<div class="panel" data-install-group="interfaces"><div class="topline"><h3>Additional Interfaces</h3><div class="controls"><button class="btn tiny" type="button" data-select-group="interfaces">Select All</button><button class="btn tiny ghost" type="button" data-clear-group="interfaces">Clear</button></div></div>
-<div class="component-grid">
-<label class="component-choice"><input type="checkbox" data-package="bcm-remote"><span><strong>Remote</strong><small>Use Remote Streaming, Remote Input, Clipboard and File Transfer from another device.</small></span><em data-installed="bcm-remote">Not installed</em></label>
-<label class="component-choice"><input type="checkbox" data-package="decky"><span><strong>Decky Plugin</strong><small>Manage controller shortcuts from Steam Game Mode. Requires an existing Decky Loader.</small></span><em data-installed="decky">Not installed</em></label>
-</div></div>
-<div class="panel" data-install-group="inputs"><div class="topline"><h3>Input Methods</h3><div class="controls"><button class="btn tiny" type="button" data-select-group="inputs">Select All</button><button class="btn tiny ghost" type="button" data-clear-group="inputs">Clear</button></div></div><div class="component-grid">
-<label class="component-choice"><input type="checkbox" data-package="input-controller"><span><strong>Controller Input</strong><small>Use supported controllers to trigger configured Bazzite Companion actions.</small></span><em data-installed="input-controller">Not installed</em></label>
-<label class="component-choice"><input type="checkbox" data-package="input-keyboard"><span><strong>Keyboard Shortcuts</strong><small>Run configured Bazzite Companion actions with keyboard shortcuts.</small></span><em data-installed="input-keyboard">Not installed</em></label>
-<label class="component-choice"><input type="checkbox" data-package="input-ssh"><span><strong>SSH Commands</strong><small>Run registered Bazzite Companion commands from an SSH client.</small></span><em data-installed="input-ssh">Not installed</em></label>
-</div></div>
-</div>
-<div class="panel package-actions">
-  <div class="topline"><p id="componentSelectionNote" class="mini-note" role="status">No packages selected.</p>
-    <div class="controls"><button class="btn tiny" id="selectAllPackages" type="button">Select All</button><button class="btn tiny ghost" id="clearPackages" type="button">Clear</button></div></div>
-  <div class="controls"><button class="btn primary" id="installNow" disabled>Install or repair selection</button><button class="btn" id="installPreview" disabled>Preview install</button><button class="btn" id="installAll">Install All</button></div>
-  <pre id="installLog" hidden></pre>
-  <details class="package-removal"><summary>Remove selected packages</summary><p class="mini-note">Saved settings, mappings and pairing are kept.</p>
-    <div class="controls"><button class="btn" id="selectedUninstallPreview" disabled>Preview removal</button><button class="btn warning" id="selectedUninstallNow" disabled>Remove selection</button></div>
-    <pre id="selectedUninstallLog" hidden></pre>
-  </details>
-</div>
-<section class="panel" id="installDependencyPanel" aria-labelledby="installDependenciesTitle">
- <div class="topline"><h3 id="installDependenciesTitle">System dependencies</h3><span class="badge neutral" id="installDependencyBadge">Checking</span></div>
- <div id="installDependencyInventory">Checking dependencies…</div>
-</section>
-<section class="panel cleanup-recovery" id="cleanupRecoveryPanel" hidden>
- <h3>Cleanup incomplete</h3>
- <p id="cleanupRecoveryText"></p>
- <ul id="cleanupRecoveryItems"></ul>
- <p class="mini-note" id="cleanupRecoveryRetained"></p>
- <div class="controls"><button class="btn warning" id="retryCleanup" type="button">Retry Cleanup</button></div>
-</section>
 <section class="panel" id="managerInstallCard" aria-labelledby="managerInstallTitle">
  <div class="panel-heading-inline"><h3 id="managerInstallTitle">Manager Installation &amp; Updates</h3><p class="mini-note">Keep the permanent desktop application, KDE menu entry and installed components up to date without losing settings.</p></div>
  <div class="install-summary-grid">
@@ -1326,6 +1305,46 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <pre id="managerUpdatePreview" hidden></pre>
   <p class="mini-note">Follow any prompts in Konsole. Progress and the result appear in the Operation log.</p>
  </div>
+</section>
+<h3>Components</h3>
+<section class="panel core-package">
+ <div class="topline"><h3>System Features · Required</h3><span class="badge neutral" data-installed="system-features">Checking</span></div>
+ <p class="mini-note">Included automatically. Covers Clipboard, audio, displays, Steam, session and system controls. Setup authorizes power commands and display manager recovery.</p>
+</section>
+<div class="package-grid">
+<div class="panel" data-install-group="interfaces"><h3>Additional Interfaces · Optional</h3>
+<div class="component-grid">
+<label class="component-choice"><input type="checkbox" data-package="bcm-remote"><span><strong>Remote</strong><small>Use Remote Streaming, Remote Input, Clipboard and File Transfer from another device.</small></span><em data-installed="bcm-remote">Not installed</em></label>
+<label class="component-choice"><input type="checkbox" data-package="decky"><span><strong>Decky Plugin</strong><small>Manage controller shortcuts from Steam Game Mode. Requires an existing Decky Loader.</small></span><em data-installed="decky">Not installed</em></label>
+</div></div>
+<div class="panel" data-install-group="inputs"><h3>Input Methods · Optional</h3>
+<div class="component-grid">
+<label class="component-choice"><input type="checkbox" data-package="input-controller"><span><strong>Controller Input</strong><small>Use supported controllers to trigger configured Bazzite Companion actions.</small></span><em data-installed="input-controller">Not installed</em></label>
+<label class="component-choice"><input type="checkbox" data-package="input-keyboard"><span><strong>Keyboard Shortcuts</strong><small>Run configured Bazzite Companion actions with keyboard shortcuts.</small></span><em data-installed="input-keyboard">Not installed</em></label>
+<label class="component-choice"><input type="checkbox" data-package="input-ssh"><span><strong>SSH Commands</strong><small>Run registered Bazzite Companion commands from an SSH client.</small></span><em data-installed="input-ssh">Not installed</em></label>
+</div></div>
+</div>
+<div class="panel package-actions">
+  <div class="topline"><p id="componentSelectionNote" class="mini-note" role="status">System Features only.</p>
+    <div class="controls"><button class="btn tiny ghost" id="clearPackages" type="button">Clear selection</button></div></div>
+  <div class="controls"><button class="btn primary" id="installNow" disabled>Install or repair selection</button><button class="btn" id="installPreview" disabled>Preview install</button><button class="btn" id="installAll">Install All</button></div>
+  <pre id="installLog" hidden></pre>
+</div>
+<details class="panel details-card" id="installDependencyPanel" aria-labelledby="installDependenciesTitle">
+ <summary><span id="installDependenciesTitle">System dependencies</span><span class="badge neutral" id="installDependencyBadge">Checking</span></summary>
+ <div id="installDependencyInventory">Checking dependencies…</div>
+</details>
+<h3>Maintenance &amp; Cleanup</h3>
+  <details class="package-removal details-card"><summary>Remove selected packages</summary><p class="mini-note">Saved settings, mappings and pairing are kept.</p>
+    <div class="controls"><button class="btn" id="selectedUninstallPreview" disabled>Preview removal</button><button class="btn warning" id="selectedUninstallNow" disabled>Remove selection</button></div>
+    <pre id="selectedUninstallLog" hidden></pre>
+  </details>
+<section class="panel cleanup-recovery" id="cleanupRecoveryPanel" hidden>
+ <h3>Cleanup incomplete</h3>
+ <p id="cleanupRecoveryText"></p>
+ <ul id="cleanupRecoveryItems"></ul>
+ <p class="mini-note" id="cleanupRecoveryRetained"></p>
+ <div class="controls"><button class="btn warning" id="retryCleanup" type="button">Retry Cleanup</button></div>
 </section>
 <details class="details-card danger-details" id="resetPanel">
  <summary>Cleanup &amp; Restore <span class="badge danger">Destructive</span></summary>
@@ -1359,7 +1378,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <div class="controls"><label><input id="startMaximized" type="checkbox" checked> Start maximized</label></div>
   <button class="btn" id="resetAppearance">Reset Appearance</button>
  </div>
- <div class="panel"><h3>Configuration Backup</h3>
+ <details class="panel details-card"><summary>Configuration Backup</summary>
   <p class="mini-note">Export or restore display profiles, controller mappings, keyboard shortcuts, aliases, favorites, custom action metadata and feature states. Paired devices, TLS certificates, DNS tokens and custom script files are excluded.</p>
   <input type="file" id="configBackupFile" accept=".json,application/json" hidden>
   <div class="controls">
@@ -1368,7 +1387,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
    <button class="btn warning" type="button" id="restoreConfigBackup" disabled>Restore Configuration</button>
   </div>
   <pre id="configBackupPreview" hidden></pre>
- </div>
+ </details>
  </div>
  <template id="lanWakeFallback"></template>
 </div>
@@ -1382,6 +1401,23 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div>
 <div id="diagnosticAlerts" class="dashboard-warnings" role="status" hidden></div>
 <div id="diagnosticCategories" class="diagnostic-categories"></div>
+<div class="details-stack" id="dashboardDetails">
+ <details class="details-card" id="dashboardManagerServices">
+  <summary>Manager services <span class="badge neutral" id="dashboardManagedServicesBadge">Checking</span></summary>
+  <div class="details-body">
+   <div id="managedServices">Checking systemd…</div>
+   <div class="controls"><button class="btn tiny warning" id="restartManagedServices" type="button" disabled>Restart managed services</button></div>
+  </div>
+ </details>
+ <details class="details-card dependency-panel" id="dashboardSystemDependencies">
+  <summary>System dependencies <span class="badge neutral" id="dashboardDependencyDetailsBadge">Checking</span></summary>
+  <div class="details-body">
+   <div id="dependencyInventory">Checking dependencies…</div>
+   <h5 class="service-subheading">Dependency services</h5>
+   <div id="dependencyServices">Checking systemd…</div>
+  </div>
+ </details>
+</div>
 <details class="details-card" id="diagnosticRawDetails">
  <summary>Raw check output</summary>
  <div class="details-body"><pre id="diagnosticLog" hidden></pre><p class="mini-note" id="diagnosticLogEmpty">Select Run Checks to load the detailed host output.</p></div>
@@ -1411,8 +1447,8 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 
 <section class="view" id="guides">
 <header class="page-heading"><div class="page-title"><h2>Guides</h2><p class="lead">Read the built-in manual for setup, features, permissions and troubleshooting.</p></div><div class="page-actions"></div></header>
-<div class="guide-layout">
- <aside class="panel guide-index" aria-label="Guide index">
+<button class="btn" id="guideToggle" aria-expanded="true" aria-controls="guideIndexPanel">Guide index</button><div class="guide-layout">
+ <aside id="guideIndexPanel" class="panel guide-index" aria-label="Guide index">
   <label class="field search-field" for="guideSearch">Search guides<input id="guideSearch" type="search" placeholder="Search guides…"></label>
   <p class="mini-note guide-search-status" id="guideSearchStatus" role="status"></p>
   <ul id="guideTopics" class="guide-topics"></ul>
@@ -1584,7 +1620,6 @@ const NAV_REGISTRY={
   tabs:[
    {id:'controller-devices',title:'Devices',gate:'controllers',guide:['docs-controllers']},
    {id:'controller-wake',title:'Wake on Controller',gate:'controllers',guide:['docs-controllers']},
-   {id:'controller-mappings',title:'Mappings',gate:'controllers',guide:['docs-controllers']},
   ]},
  clipboard:{title:'File Transfer',gate:'fileTransfer',guide:['docs-desktop','file-transfer'],
   icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v18m-4-4 4 4 4-4M16 21V3m-4 4 4-4 4 4"/></svg>'},
@@ -1595,9 +1630,10 @@ const NAV_REGISTRY={
    {id:'custom',title:'Custom Actions',gate:null,guide:['docs-custom_actions']},
    {id:'aliases',title:'Aliases & SSH',gate:'actions',guide:['docs-action_aliases']},
   ]},
- shortcuts:{title:'Shortcuts',gate:null,defaultTab:'keyboard',guide:['docs-desktop','keyboard-shortcuts'],
+ shortcuts:{title:'Shortcuts',gate:null,defaultTab:'controller-mappings',guide:['docs-desktop','keyboard-shortcuts'],
   icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 8h.01M9 8h.01M13 8h.01M17 8h.01M5 11h.01M9 11h.01M13 11h.01M17 11h.01M6 15h12"/></svg>',
   tabs:[
+   {id:'controller-mappings',title:'Controller Mappings',gate:'controllers',guide:['docs-controllers']},
    {id:'keyboard',title:'Keyboard',gate:'keyboard',guide:['docs-desktop','keyboard-shortcuts']},
    {id:'reference',title:'Reference & PDF',gate:'reference',guide:['docs-desktop','shortcut-reference']},
   ]},
@@ -1613,26 +1649,30 @@ const NAV_REGISTRY={
 };
 const ROUTE_ALIASES={
  overview:{page:'overview',tab:'overview'},dashboard:{page:'overview',tab:'overview'},
- 'bcm-remote':{page:'bcm-remote',tab:'remote-connections'},remote:{page:'bcm-remote',tab:'remote-connections'},
+ remote:{page:'bcm-remote',tab:'remote-connections'},
  connections:{page:'bcm-remote',tab:'remote-connections'},'paired-devices':{page:'bcm-remote',tab:'remote-paired'},
  wakeonlan:{page:'bcm-remote',tab:'remote-wake'},'remote-streaming':{page:'bcm-remote',tab:'remote-streaming'},
  screens:{page:'screens',tab:'screens'},displays:{page:'screens',tab:'screens'},
- controllers:{page:'controllers',tab:'controller-devices'},
  'controller-devices':{page:'controllers',tab:'controller-devices'},
  'controller-wake':{page:'controllers',tab:'controller-wake'},
- 'controller-mappings':{page:'controllers',tab:'controller-mappings'},
+ 'controller-mappings':{page:'shortcuts',tab:'controller-mappings'},
  wakeoncontroller:{page:'controllers',tab:'controller-wake'},
  clipboard:{page:'clipboard',tab:'clipboard'},
- actions:{page:'actions',tab:'steam'},steam:{page:'actions',tab:'steam'},
+ steam:{page:'actions',tab:'steam'},
  custom:{page:'actions',tab:'custom'},aliases:{page:'actions',tab:'aliases'},
- shortcuts:{page:'shortcuts',tab:'keyboard'},keyboard:{page:'shortcuts',tab:'keyboard'},
+ keyboard:{page:'shortcuts',tab:'keyboard'},
  reference:{page:'shortcuts',tab:'reference'},
- system:{page:'system',tab:'install'},install:{page:'system',tab:'install'},
+ install:{page:'system',tab:'install'},
  settings:{page:'system',tab:'manager-settings'},'manager-settings':{page:'system',tab:'manager-settings'},
  tools:{page:'system',tab:'manager-settings'},diagnostics:{page:'system',tab:'diagnostics'},
  guides:{page:'guides',tab:'guides'},
 };
-const rememberedTabs={};
+function defaultPageTab(pageId){
+ const page=NAV_REGISTRY[pageId];
+ if(!page.tabs)return pageId;
+ return tabAvailable(page.defaultTab)?page.defaultTab:
+  page.tabs.find(item=>tabAvailable(item.id))?.id||page.defaultTab;
+}
 function tabDefinition(tabId){
  for(const [pageId,page] of Object.entries(NAV_REGISTRY)){
   if(page.tabs){
@@ -1677,9 +1717,8 @@ function routeForToken(token){
   const [pageId,tabId]=key.split('/',2);
   if(NAV_REGISTRY[pageId]?.tabs?.some(item=>item.id===tabId))return {page:pageId,tab:tabId};
  }
- if(ROUTE_ALIASES[key])return {...ROUTE_ALIASES[key]};
- const page=NAV_REGISTRY[key];
- if(page)return {page:key,tab:page.tabs?(rememberedTabs[key]||page.defaultTab||page.tabs[0].id):key};
+ if(Object.hasOwn(NAV_REGISTRY,key))return {page:key,tab:defaultPageTab(key)};
+ if(Object.hasOwn(ROUTE_ALIASES,key))return {...ROUTE_ALIASES[key]};
  const def=tabDefinition(key);
  if(def)return {page:def.pageId,tab:def.tab?key:def.pageId};
  return null;
@@ -1750,8 +1789,7 @@ function renderNavigationShell(){
 }
 function navigatePage(pageId){
  const page=NAV_REGISTRY[pageId];if(!page)return false;
- const tabId=page.tabs?(rememberedTabs[pageId]||page.defaultTab||page.tabs[0].id):pageId;
- return tab(tabId);
+ return tab(defaultPageTab(pageId));
 }
 function applyNavigationState(pageId,tabId){
  document.querySelectorAll('.view').forEach(panel=>{
@@ -1824,8 +1862,7 @@ function updateNavigation(state){
  if(unavailable){
   let fallback='overview';
   if(currentPage&&pageAvailable(currentPage)){
-   const availableTab=NAV_REGISTRY[currentPage]?.tabs?.find(item=>routeAvailable(currentPage,item.id));
-   if(availableTab)fallback=availableTab.id;
+   fallback=defaultPageTab(currentPage);
   }
   if(!tab(fallback)){
    const target=$(currentPage)||$(currentTab);if(target)target.inert=true;
@@ -1863,8 +1900,13 @@ function resetInstallDraft(){
   $('cleanupWordLabel').textContent='Confirmation phrase';
   $('cleanupDescription').textContent='';
 }
-const changedSections=new Set();
-const draftControls='#controllerRows input,#controllerRows select,#controllerSync,#keyboardRows input,#keyboardRows select,#aliasActionRows input,#screenDescription,#screenOutputs input,#screenOutputs select,#displayAudioPanel input,#displayAudioPanel select,#custom input:not([type=hidden]),#remoteAdvanced input,#remoteDnsName,#remoteDnsToken';
+class DraftSections extends Set {
+ add(id){$(id)?.classList.add('has-draft');return super.add(id)}
+ delete(id){$(id)?.classList.remove('has-draft');return super.delete(id)}
+ clear(){for(const id of this)this.delete(id)}
+}
+const changedSections=new DraftSections();
+const draftControls='#controllerRows input,#controllerRows select,#controllerSync,#keyboardRows input,#keyboardRows select,#aliasActionRows input,#screenDescription,#screenOutputs input,#screenOutputs select,#screenAudioPanel input,#screenAudioPanel select,#custom input:not([type=hidden]),#remoteAdvanced input,#remoteDnsName,#remoteDnsToken';
 function trackDraft(event){
  if(!event.target.matches?.(draftControls))return;
  const container=event.target.closest?.('[data-section], .view');
@@ -1890,7 +1932,9 @@ function resetSection(which){
  if(which==='reference')refSelected.clear();
  if(which==='screens'){curScreen='';selectedOutputId='';$('screenSnap').checked=true;$('displayLayoutSvg').replaceChildren();$('displayLayoutDetails').textContent='';$('displayMonitorBar')?.replaceChildren();}
  if(which==='steam'){
-  for(const id of ['actionTestCategory','actionTestOperation','actionTestCommand'])$(id).value='';
+  $('actionTestCommand').value='';
+  $('actionSearch').value='';
+  filterActions('','');
  }
  if(which==='custom'){
   section.querySelectorAll('input:not([type=hidden])').forEach(el=>{el.value='';});
@@ -1920,7 +1964,6 @@ function tab(which,guide,anchor){
  }
  const oldPage=pageOfTab(currentTab);
  if(currentTab===tabId&&oldPage===pageId){
-  rememberedTabs[pageId]=tabId;
   if(guide&&pageId==='guides')run(()=>loadGuides(guide,anchor));
   updateContextGuide(pageId,tabId);
   return true;
@@ -1937,12 +1980,11 @@ function tab(which,guide,anchor){
  if(oldPage)resetDetailsForRoute(oldPage,oldTab,pageChanged||oldTab!==tabId);
  stopShortcutRecording('');
  currentTab=tabId;
- rememberedTabs[pageId]=tabId;
  applyNavigationState(pageId,tabId);
  window.scrollTo(0,0);
  syncHash(tabId);
- if(pageId==='controllers'&&installedModules.controllers){
-  if(tabId==='controller-mappings'){
+ if(installedModules.controllers){
+  if(tabId==='controller-mappings'&&!changedSections.has(tabId)){
    $('controllerSelect').value=preferredController;
    run(loadController);
   }else if(tabId==='controller-devices'||tabId==='controller-wake'){
@@ -2063,7 +2105,7 @@ let lastPairedDevices=[];
 let diagnosticHostChecks=null;
 let rebootCollapsed=false;
 const DEPENDENCY_STATE_LABELS={
- installed:'Installed and operational',
+ installed:'Installed',
  'pending-install':'Pending installation — reboot required',
  'pending-removal':'Pending removal — reboot required',
  'configuration-required':'Configuration required',
@@ -2091,12 +2133,12 @@ function renderRebootBanner(s){
  banner.hidden=false;
  banner.dataset.required='true';
  const parts=[r.summary||'Restart Bazzite to finish pending changes.'];
- if(Array.isArray(r.pendingInstall)&&r.pendingInstall.length)parts.push('Pending installation — reboot required: '+r.pendingInstall.join(', ')+'.');
- if(Array.isArray(r.pendingRemoval)&&r.pendingRemoval.length)parts.push('Pending removal — reboot required: '+r.pendingRemoval.join(', ')+'.');
- if(Array.isArray(r.affectedComponents)&&r.affectedComponents.length)parts.push('Affected components: '+r.affectedComponents.join(', ')+'.');
+ if(Array.isArray(r.pendingInstall)&&r.pendingInstall.length)parts.push('Installing: '+r.pendingInstall.join(', ')+'.');
+ if(Array.isArray(r.pendingRemoval)&&r.pendingRemoval.length)parts.push('Removing: '+r.pendingRemoval.join(', ')+'.');
+ if(Array.isArray(r.affectedComponents)&&r.affectedComponents.length)parts.push('Affected: '+r.affectedComponents.join(', ')+'.');
  $('rebootBannerText').textContent=parts.join(' ');
  const available=Array.isArray(r.availableNow)?r.availableNow:[];
- $('rebootBannerAvailable').textContent=available.length?'Can already be used now: '+available.join(', ')+'.':'Finish the restart to make the pending changes available.';
+ $('rebootBannerAvailable').textContent=available.length?'Active now: '+available.join(', ')+'.':'';
  const body=banner.querySelector('.reboot-banner-body');
  const reminder=$('rebootReminder');
  if(body)body.hidden=rebootCollapsed;
@@ -2143,15 +2185,14 @@ function setBadge(el,text,kind='neutral'){
 function renderManagerInstallState(s){
  const appInstalled=Boolean(s.application?.installed);
  const status=$('overviewAppStatus');
- status.textContent=appInstalled?'Installed':'Not installed';
  status.classList.toggle('success',appInstalled);
  setBadge($('overviewManagerBadge'),appInstalled?'Installed':'Not installed',appInstalled?'success':'warning');
  const running=s.versionLabel||s.version||'Unknown';
- const installed=s.application?.version||(s.installedCoreVersion?s.installedCoreVersion+' (core only)':'Not installed');
- $('overviewManagerVersion').textContent='Running '+running+' · Installed '+installed;
+ const installed=s.application?.version||(appInstalled?'Version unknown':s.installedCoreVersion?s.installedCoreVersion+' (core only)':'Not installed');
+ status.textContent='Running '+running;
+ $('overviewManagerVersion').textContent=appInstalled?'Installed '+installed:'KDE application not installed';
  const componentCount=Object.values(s.components||{}).filter(Boolean).length+Number(Boolean(s.installed?.controllers));
  $('dashboardComponentCount').textContent=componentCount===1?'1 component':componentCount+' components';
- $('dashboardComponents').textContent=componentCount===1?'1 component installed':componentCount+' components installed';
  setBadge($('overviewComponentsBadge'),componentCount?'Installed':'None',componentCount?'primary':'neutral');
  if($('runningVersion'))$('runningVersion').textContent=running;
  if($('installedAppVersion'))$('installedAppVersion').textContent=installed;
@@ -2161,11 +2202,12 @@ function renderManagerInstallState(s){
  }
  if($('selfUpdateBanner')){
   $('selfUpdateBanner').hidden=!s.needsSelfUpdate;
-  if(s.needsSelfUpdate)$('selfUpdateBannerText').textContent=`Installed version (${s.application?.version||s.installedCoreVersion||'older'}) can be updated to v${s.version} in 1 click, preserving all settings.`;
+  if(s.needsSelfUpdate)$('selfUpdateBannerText').textContent=`Installed version (${s.application?.version||s.installedCoreVersion||'older'}) can be updated to v${s.version}. Your settings will be kept.`;
  }
  if($('selfUpdateNow')){
   $('selfUpdateNow').hidden=!s.canSelfUpdate;
-  $('selfUpdateNow').textContent=s.needsSelfUpdate?`Update Installed Manager to v${s.version} (1-Click)`:`Refresh Installed Manager (v${s.version})`;
+  $('installKdeLauncher').classList.toggle('primary',!s.canSelfUpdate);
+  $('selfUpdateNow').textContent=s.needsSelfUpdate?`Update Installed Manager to v${s.version}`:`Refresh Installed Manager (v${s.version})`;
  }
 }
 function renderDashboardSummary(s){
@@ -2177,27 +2219,22 @@ function renderDashboardSummary(s){
  const needsRepair=missingRequired.length||pendingRemoval.length;
  if(summary){
   setBadge($('dashboardDependencyBadge'),needsRepair?'Needs repair':pendingInstall.length?'Reboot required':'Required ready',needsRepair?'danger':pendingInstall.length?'warning':'success');
-  $('dashboardDependencyValue').textContent=`${summary.installedRequired||0} of ${summary.required||0} required installed`;
-  const parts=[`Installed and operational ${summary.installedRequired||0} of ${summary.required||0} required`,`Optional ${summary.optionalAvailable??summary.optionalInstalled??0}/${summary.optional||0} available`,`${summary.notRequired??summary.notNeeded??0} not required`];
-  if(missingRequired.length)parts.unshift('Missing: '+missingRequired.map(entry=>entry.name).join(', '));
-  if(pendingRemoval.length)parts.unshift('Pending removal — reboot required: '+pendingRemoval.map(entry=>entry.name).join(', '));
-  if(pendingInstall.length)parts.unshift('Pending installation — reboot required: '+pendingInstall.map(entry=>entry.name).join(', '));
-  $('dashboardDependencySummary').textContent=parts.join(' · ');
+  const required=entries.filter(e=>e.requirement==='required');
+  const ready=required.filter(e=>e.status==='installed').length;
+  $('dashboardDependencyValue').textContent=required.length?`${ready} of ${required.length} dependencies ready`:'No required dependencies';
   const badgeText=needsRepair?`${missingRequired.length+pendingRemoval.length} need repair`:pendingInstall.length?`${pendingInstall.length} pending reboot`:`${summary.installed||0} ready`;
   setBadge($('dashboardDependencyDetailsBadge'),badgeText,needsRepair?'danger':pendingInstall.length?'warning':'neutral');
  }else{
   setBadge($('dashboardDependencyBadge'),'Unavailable','neutral');
   $('dashboardDependencyValue').textContent='Dependency information unavailable';
-  $('dashboardDependencySummary').textContent='Open Diagnostics for details.';
   setBadge($('dashboardDependencyDetailsBadge'),'Unavailable','neutral');
  }
  const managed=Array.isArray(s.services?.managed)?s.services.managed:[];
  const running=managed.filter(item=>RUNNING_SERVICE_STATES.includes(item.state)).length;
  const failed=managed.filter(item=>item.state==='failed').length;
  const stopped=managed.filter(item=>item.state==='inactive').length;
- $('dashboardManagedServices').textContent=managed.length?`${running} running`:'No managed services';
- $('dashboardServicesSummary').textContent=managed.length?`${failed} failed · ${stopped} stopped · ${managed.length} total`:'Manager services appear after installation.';
- setBadge($('dashboardServicesBadge'),failed?`${failed} failed`:managed.length?'Healthy':'None',failed?'danger':managed.length?'success':'neutral');
+ $('dashboardManagedServices').textContent=managed.length?`${running} of ${managed.length} running`:'No managed services';
+ setBadge($('dashboardServicesBadge'),failed?`${failed} failed`:stopped?`${stopped} stopped`:running===managed.length&&running?'Running':'Idle',failed?'danger':running===managed.length&&running?'success':'neutral');
  setBadge($('dashboardManagedServicesBadge'),managed.length?`${running}/${managed.length} running`:'None',failed?'danger':managed.length?'success':'neutral');
 }
 function renderDashboardStreaming(live){
@@ -2212,7 +2249,7 @@ function renderDashboardStreaming(live){
  if(streaming){
   if(!streaming.installed){setBadge(badge,'Not installed','neutral');status.textContent='Sunshine not installed';meta.textContent='Configure Remote Streaming in Remote.';return;}
   if(recoveryPending){setBadge(badge,'Recovery needed','warning');status.textContent='Display recovery pending';meta.textContent='Open Remote to check or restore the saved display layout.';return;}
-  if(bridgeActive||sunshineActive){setBadge(badge,'Active','success');status.textContent='Streaming active';meta.textContent='Sunshine and the streaming bridge are running.';return;}
+  if(bridgeActive||sunshineActive){setBadge(badge,'Active','success');status.textContent='Streaming active';meta.textContent=bridgeActive&&sunshineActive?'Sunshine and bridge running':bridgeActive?'Streaming bridge running':'Sunshine running';return;}
   if(streaming.configured){setBadge(badge,streaming.available?'Ready':'Configured',streaming.available?'success':'primary');status.textContent=streaming.available?'Ready to stream':'Configured';meta.textContent=(streaming.managed?'Managed Sunshine':'External Sunshine')+(streaming.encoder?' · Encoder '+streamingEncoderLabel(streaming.encoder):'');return;}
   setBadge(badge,'Needs setup','warning');status.textContent='Not configured';meta.textContent='Configure Sunshine in Remote.';return;
  }
@@ -2318,9 +2355,9 @@ async function loadState(){
   const pkgState=info?.state||info?.status;
   const fallback=info?.stateLabel||(pkgState&&DEPENDENCY_STATE_LABELS[pkgState])||
    (installed?(missing.length?'Installed · Needs attention':
-   info.enabled===false?'Disabled':'Installed and operational'):
+   info.enabled===false?'Disabled':'Installed'):
    info?.partial?'Partially installed · Repair available':'Missing');
-  el.textContent=fallback;
+  el.textContent=info?.partial?'Partially installed · Repair available':!installed?'Not installed':fallback;
   el.title=[info?.stateLabel,missing.join(', ')].filter(Boolean).join(' · ');
  });
  installedPackages=packages;
@@ -2380,7 +2417,8 @@ function dependencyRow(entry){
  const stateKey=dependencyStateKey(entry);
  const statusLabel=dependencyStateLabel(entry);
  const parts=[entry.note,entry.detail].filter(Boolean);
- const assoc=Array.isArray(entry.features)&&entry.features.length?'Features: '+entry.features.join(', '):'';
+ const features=entry.featureLabels||entry.features||[];
+ const assoc=entry.capability||(features.length?'Features: '+features.join(', '):'');
  const details=[parts.join(' '),assoc].filter(Boolean).join(' · ');
  return `<li data-dependency="${esc(entry.id)}" data-status="${esc(entry.status)}" data-state="${esc(stateKey)}" data-requirement="${esc(entry.requirement)}"><span><strong>${esc(entry.name)}</strong>${entry.package?` <small>${esc(entry.package)}</small>`:''}${details?`<small class="dependency-note">${esc(details)}</small>`:''}</span><span class="dependency-status ${esc(entry.status)}" data-state-label="${esc(stateKey)}">${esc(statusLabel)}</span></li>`;
 }
@@ -2401,7 +2439,7 @@ function renderDependencyInventory(report,rootId='dependencyInventory'){
  const failed=entries.filter(entry=>dependencyStateKey(entry)==='failed');
  const disabled=entries.filter(entry=>dependencyStateKey(entry)==='disabled');
  const installedRequired=entries.filter(entry=>entry.requirement==='required'&&entry.status==='installed');
- const optional=entries.filter(entry=>entry.requirement!=='required'&&!['configuration-required','failed','disabled'].includes(dependencyStateKey(entry)));
+ const optional=entries.filter(entry=>entry.requirement!=='required'&&!['pending-install','pending-removal','configuration-required','failed','disabled'].includes(dependencyStateKey(entry)));
  const prefix=rootId==='dependencyInventory'?'':'install';
  const badge=$('installDependencyBadge');
  if(badge){
@@ -2465,7 +2503,7 @@ function renderServices({dependencies=[],managed=[]}={}){
 const SYSTEM_FEATURE_ROWS=[
  ['clipboard','Clipboard','Read, write and send text using Bazzite Companion controls.'],
  ['system-audio','System Audio','Switch audio devices and control volume and media.'],
- ['display-hdr','Display & HDR','Save and apply display layouts and HDR settings.'],
+ ['display-hdr','Displays & HDR','Save and apply display layouts and HDR settings.'],
  ['system-power','System & Power','Use power, lock and related system actions.'],
  ['system-session','System & Session Control','Switch between Desktop Mode and Game Mode.'],
  ['system-controls','System Controls','Control Bluetooth, Wi-Fi and supported system settings.'],
@@ -2508,8 +2546,8 @@ function renderFeatureRows(containerId,rows,s){
   const runtime=key==='bcm-remote'?s.interfaces?.[key]:'';
   const fallbackState=!info?.installed?'Missing':missing?'Needs attention':pending?'Pending installation — reboot required':pendingRemoval?'Pending removal — reboot required':
    configuration?'Configuration required':failed?'Failed':unavailable?'Unavailable':
-   key==='decky'?'Installed and operational':!desired||declaredState==='disabled'?'Disabled':runtime==='Running'?'Running':
-   runtime==='Stopped'?'Enabled · stopped':'Installed and operational';
+   key==='decky'?'Installed':!desired||declaredState==='disabled'?'Disabled':runtime==='Running'?'Running':
+   runtime==='Stopped'?'Enabled · stopped':'Installed';
   const state=(info?.stateLabel||DEPENDENCY_STATE_LABELS[declaredState]||fallbackState)&&!unavailable?(info?.stateLabel||DEPENDENCY_STATE_LABELS[declaredState]||fallbackState):'Unavailable';
   const row=document.createElement('div');row.className='feature-row';
   const title=document.createElement('strong');title.textContent=name;title.title=description;
@@ -2664,6 +2702,7 @@ function renderConnections(){
   const status=item.querySelector('[data-connection-state]');
   status.textContent=enabling||setup?'Starting':disabling?'Stopping':(data.state||'Checking');
   status.classList.toggle('success',status.textContent==='Active');
+  item.dataset.configured=data.configured?'yes':'no';
   const address=item.querySelector('[data-connection-address]');
   address.textContent=data.address||'';
   address.hidden=!data.address;
@@ -2889,9 +2928,18 @@ async function refreshRemote(){
   if(!remoteEdited.has(key))remoteField(key).value=httpsConfig[key]??defaults[key]??'';
  }
  lastRemoteEndpoint=remoteField('endpoint').value;
- if(initialSetup||!remoteDnsEdited)showSuffixes(true);
+ const draft=automaticSetup?.draft;
+ const resume=Boolean(initialSetup&&draft?.hostname&&automaticSetup.providers?.[draft.provider]);
+ if(resume){
+  providers.value=draft.provider;
+  showSuffixes();
+  $('remoteDnsName').value=draft.hostname;
+  $('remoteManageDns').checked=draft.manageDns;
+  $('remoteHttpsNetwork').value=draft.interface;
+  remoteDnsEdited=true;
+ }else if(initialSetup||!remoteDnsEdited)showSuffixes(true);
  if(!remoteDnsEdited)setAutomaticHostname();
- refreshHostnamePreview();
+ refreshHostnamePreview(resume);
  const hints=$('remoteSetupHints');
  hints.replaceChildren(...setupHints.map(message=>{
   const item=document.createElement('li');
@@ -2987,7 +3035,8 @@ function deviceCard(device,revoke,streaming){
  const authorized=document.createElement('span');
  authorized.className='mini-note';
  const scopes=(device.scopes||[]).map(scope=>scopeLabels[scope]).filter(Boolean);
- authorized.textContent=scopes.length?'Authorized: '+scopes.join(', '):'No feature permissions';
+ authorized.textContent=scopes.length?'Authorized: '+scopes.length+(scopes.length===1?' permission':' permissions'):'No feature permissions';
+ authorized.title=scopes.join(', ');
  meta.append(realm,authorized);
  identity.append(title,meta);
  head.append(identity,revoke);
@@ -3076,7 +3125,7 @@ function renderStreamingHardware(streaming,hardware){
 function renderStreamingOptions(streaming,hardware,settings,busy,managed){
  const adapterSelect=$('remoteStreamingAdapter');
  const adapter=streamingSettingsDirty?adapterSelect.value:(settings.adapter_name||'auto');
- const adapterOptions=[['auto','Automatic']];
+ const adapterOptions=[['auto','Automatic (recommended)']];
  for(const gpu of hardware.gpus||[])adapterOptions.push([gpu.path,(gpu.name||gpu.vendor||'GPU')+' · '+gpu.path]);
  if(adapter!=='auto'&&!adapterOptions.some(([value])=>value===adapter))adapterOptions.push([adapter,adapter+' (not detected)']);
  adapterSelect.replaceChildren(...adapterOptions.map(([value,label])=>{
@@ -3429,12 +3478,12 @@ async function watchRemoteSetup(){
   notify(result.message,!result.success);
  }
 }
-async function installRemoteCertificateSupport(){
+async function installRemoteCertificateSupport(setup){
  remoteCertificateInstalling=true;
  remoteCertificateError='';
  renderRemoteCertificateSupport();
  try{
-  const result=await api('/api/lan/remote',{operation:'certificate-support'});
+  const result=await api('/api/lan/remote',{...setup,operation:'certificate-support'});
   const completed=await watchComponentOperation(result,'Certificate support installation',{announce:false});
   if(!completed?.success)remoteCertificateError=completed?
    'Certificate support installation failed. See the operation log above.':
@@ -3457,12 +3506,13 @@ $('remoteProvision').onclick=()=>run(async()=>{
   $('remoteDnsName').focus();
   throw Error('Enter your DNS name.');
  }
- if(remoteCertificateSupport?.state==='missing'&&!await installRemoteCertificateSupport())return;
+ const setup={operation:'provision',provider:$('remoteProvider').value,
+      hostname:automaticHostname(),suffix:$('remoteSuffix').value,token:token.value,confirmed:$('remoteAgreement').checked,
+      interface:$('remoteHttpsNetwork').value,manageDns:$('remoteManageDns').checked};
+ if(remoteCertificateSupport?.state==='missing'&&!await installRemoteCertificateSupport(setup))return;
  $('remoteProvision').disabled=true;
  try{
-  const result=await api('/api/lan/remote',{operation:'provision',provider:$('remoteProvider').value,
-      hostname:automaticHostname(),suffix:$('remoteSuffix').value,token:token.value,confirmed:$('remoteAgreement').checked,
-      interface:$('remoteHttpsNetwork').value,manageDns:$('remoteManageDns').checked});
+  const result=await api('/api/lan/remote',setup);
   token.value='';
   $('remoteAgreement').checked=false;
   changedSections.delete('bcm-remote');
@@ -3687,10 +3737,13 @@ function selectedPackageLabels(){
 function selectionState(){
  const selected=selectedComponents();
  const canRemove=selected.some(id=>installedPackages[id]?.installed||installedPackages[id]?.partial);
- $('installNow').disabled=$('installPreview').disabled=!selected.length;
+ const core=installedPackages['system-features'];
+ $('installNow').disabled=$('installPreview').disabled=false;
+ $('installNow').textContent=selected.length?'Install or repair selection':core?.installed?'Check and repair System Features':'Install System Features';
+ $('clearPackages').disabled=!selected.length;
  $('selectedUninstallPreview').disabled=$('selectedUninstallNow').disabled=!canRemove;
  $('componentSelectionNote').textContent=selected.length?
-  selected.length+(selected.length===1?' package selected':' packages selected'):'No packages selected.';
+  selected.length+(selected.length===1?' optional component selected':' optional components selected'):'System Features only.';
 }
 function clearRemovalPreview(){
  installDraftEpoch++;
@@ -3700,16 +3753,11 @@ function clearRemovalPreview(){
  $('installLog').hidden=true;
  selectionState();
 }
-function markPackages(root,selected){
- root.querySelectorAll('[data-package]').forEach(input=>{input.checked=selected;});
- clearRemovalPreview();
-}
 document.querySelectorAll('[data-package]').forEach(el=>el.addEventListener('change',clearRemovalPreview));
-for(const action of ['select','clear'])document.querySelectorAll('[data-'+action+'-group]').forEach(button=>{
- button.onclick=()=>markPackages(button.closest('[data-install-group]'),action==='select');
-});
-$('selectAllPackages').onclick=()=>markPackages($('install'),true);
-$('clearPackages').onclick=()=>markPackages($('install'),false);
+$('clearPackages').onclick=()=>{
+ document.querySelectorAll('[data-package]').forEach(input=>{input.checked=false});
+ clearRemovalPreview();
+};
 selectionState();
 $('installPreview').onclick=()=>run(async()=>{
  const epoch=installDraftEpoch;
@@ -3717,15 +3765,16 @@ $('installPreview').onclick=()=>run(async()=>{
  if(epoch===installDraftEpoch&&currentTab==='install')output('installLog',result.output);
 });
 $('installNow').onclick=()=>run(async()=>{const pref=preferredController;const epoch=installDraftEpoch;const preview=await api('/api/install/preview',{components:selectedComponents(),choice:controllerChoice()});if(epoch!==installDraftEpoch||currentTab!=='install')return;output('installLog',preview.output);
- const labels=selectedPackageLabels();
- if(!confirm(`Install or repair these packages?\n\n${labels.join(', ')}\n\nKonsole may request administrator permissions. Decky Loader itself is not installed by Bazzite Companion.`))return;
- const r=await api('/api/install/start',{components:selectedComponents(),choice:controllerChoice(),preferredController:pref,confirmed:true});notify(r.message);watchOperation(r,'Installation')});
+ if(!preview.components?.length){notify(preview.output);return;}
+ const labels=['System Features',...selectedPackageLabels()];
+ if(!confirm(`Install or repair these components?\n\n${labels.join(', ')}\n\nSystem Features include power and display manager recovery permissions. Konsole may request administrator access.`))return;
+ const r=await api('/api/install/start',{components:selectedComponents(),choice:controllerChoice(),preferredController:pref,confirmed:true});notify(r.message);if(r.jobToken)watchOperation(r,'Installation')});
 $('installAll').onclick=()=>run(async()=>{
  const plan=await api('/api/install/all',{});
  if(currentTab!=='install')return;
  output('installLog',plan.output);
  if(!plan.components.length)return;
- if(!confirm('Install all compatible missing components? Konsole may request administrator permissions.'))return;
+ if(!confirm('Install or repair all compatible components? System Features include power and display manager recovery permissions. Konsole may request administrator access.'))return;
  const result=await api('/api/install/all',{confirmed:true});
  if(result.jobToken)watchOperation(result,'Install All');
  else output('installLog',result.output);
@@ -3752,7 +3801,13 @@ $('selectedUninstallNow').onclick=()=>run(async()=>{
  notify(result.message);watchOperation(result,'Removal');
 });
 $('installKdeLauncher').onclick=()=>run(async()=>{
- if(!confirm('Install the application in a permanent local folder and create/update its KDE launcher?'))return;
+ const plan=await api('/api/install/preview',{components:[],choice:'none'});
+ const core=plan.components.length?'Install required System Features, including power and display manager recovery permissions, then ': 'Proceed to ';
+ if(!confirm(core+'install the KDE application and menu entry?'))return;
+ if(plan.components.length){
+  const job=await api('/api/install/start',{components:[],choice:'none',confirmed:true});
+  if(job.jobToken&&!(await watchComponentOperation(job,'System Features'))?.success)return;
+ }
  const r=await api('/api/launcher/install',{});
  output('kdeInstallDetails',r.message);notify(r.menu_refreshed?'KDE application installed and menu refreshed.':'Application installed; review the menu refresh status.');await loadState();
 });
@@ -3815,12 +3870,13 @@ async function selectManagerRelease(){
  const result=await response.json();if(epoch!==installDraftEpoch||currentTab!=='install')return;
  if(!response.ok)throw Error(result.error||'Package validation failed');
  pendingManagerRelease=result;$('applyManagerUpdate').disabled=false;
- output('managerUpdatePreview',`Selected: ${chosen.name}\nCurrent: ${result.currentVersion}\nRelease: ${result.version}\n\n${result.description}\n\nInstalled components to refresh: ${result.components.join(', ')||'(application only)'}\n\nNo changes have been made yet.`);
+ output('managerUpdatePreview',`Selected: ${chosen.name}\nCurrent: ${result.currentVersion}\nRelease: ${result.version}\n\n${result.description}\n\nRequired and installed components: ${(result.componentLabels||result.components).join(', ')||'(application only)'}\n\nNo changes have been made yet.`);
  input.value='';
 }
+const updateScope='The update adds any missing System Features, including power and display manager recovery permissions. Existing settings are kept.';
 async function triggerSelfUpdate(){
  const currentVer=$('runningVersion')?.textContent||'this release';
- if(!confirm(`Update the installed Manager and all installed components to v${currentVer}?\n\nExisting settings and service paths will be preserved.`))return;
+ if(!confirm(`Update the installed Manager and all installed components to v${currentVer}?\n\n${updateScope}`))return;
  const result=await api('/api/update/self',{confirmed:true});
  showManagerUpdate({running:true,operation:result.jobToken,output:result.message});
  void watchManagerUpdate({reload:true});
@@ -3831,7 +3887,7 @@ $('chooseManagerUpdate').onclick=()=>$('managerUpdateZip').click();
 $('managerUpdateZip').onchange=()=>run(selectManagerRelease);
 $('applyManagerUpdate').onclick=()=>run(async()=>{
  const prepared=pendingManagerRelease;if(!prepared)throw Error('Select and validate a ZIP or PYZ first');
- if(!confirm(`Install release ${prepared.version} and update the Manager and all installed components?\n\nExisting settings and service paths will be preserved. Follow any prompts in Konsole. The Manager will show the operation log.`))return;
+ if(!confirm(`Install release ${prepared.version} and update the Manager and all installed components?\n\n${updateScope} Follow any prompts in Konsole. The Manager will show the operation log.`))return;
  const result=await api('/api/update/start',{token:prepared.token,confirmed:true});
  $('applyManagerUpdate').disabled=true;pendingManagerRelease=null;
  showManagerUpdate({running:true,operation:result.jobToken,output:result.message});
@@ -4175,7 +4231,7 @@ function renderAliases(){
  const technical=`<details class="alias-technical alias-full-command" data-details-key="alias-full:${esc(t.target)}" data-default-open="0"><summary>Technical details</summary><div class="alias-technical-body"><dl class="device-info-list"><div><dt>Action ID</dt><dd>${esc(t.target)}</dd></div><div><dt>Full command</dt><dd>${command?`<code class="ssh-command">${esc(command)}</code>`:'No registered command is available for this action.'}</dd></div></dl></div></details>`;
  return `<div class="alias-row ${saved?'has-alias':''}${pending?' has-pending':''}" data-alias-row data-alias-search="${esc(search)}" data-saved-alias="${esc(saved)}">
   <div class="alias-main">
-   <div class="alias-identity"><strong>${esc(t.label)}</strong>${statusBadge}<span class="mini-note">${esc((t.category||'other')[0].toUpperCase()+(t.category||'other').slice(1))} · ${esc(t.target)}</span></div>
+   <div class="alias-identity"><strong>${esc(t.label)}</strong>${statusBadge}</div>
    <label class="field alias-field"><span class="field-label">Alias</span><input data-alias-primary="${esc(t.target)}" aria-label="Alias for ${esc(t.label)}" placeholder="No alias" maxlength="71" value="${esc(value)}"><span class="alias-field-meta" data-alias-pending${pendingMessage?'':' hidden'}>${esc(pendingMessage)}</span></label>
    <div class="alias-copy-controls">${copyButtons}</div>
   </div>
@@ -4337,10 +4393,29 @@ function updateControllerOverlap(){
  dest.textContent=overlaps.length?`Overlapping shortcuts: ${overlaps.join('; ')}. The three-button combination takes priority when completed before the two-button hold expires; shared pairs have a minimum 650 ms decision window.`:'';
 }
 function minHoldForAction(id){return aliasTargets().find(target=>'target:'+target.target===id)?.minHoldMs??100}
+function filterMappings(kind,reset=false){
+ const search=$(kind+'Search'),filter=$(kind+'Filter'),rows=$(kind+'Rows').children;
+ if(reset){search.value='';filter.value=''}
+ const query=search.value.trim().toLowerCase();
+ let count=0;
+ for(const row of rows){
+  const enabled=row.querySelector('[data-f="enabled"]').checked;
+  const text=[row.querySelector('summary').textContent,row.querySelector('.mapping-symbols')?.title,...Array.from(row.querySelectorAll('input,option:checked'),el=>el.textContent||el.value)].join(' ');
+  row.hidden=Boolean(filter.value&&enabled!==(filter.value==='on'))||!text.toLowerCase().includes(query);
+  if(!row.hidden)count++;
+ }
+ $(kind+'Matches').textContent=count+' of '+rows.length;
+}
+for(const kind of ['controller','keyboard']){
+ $(kind+'Search').oninput=$(kind+'Filter').onchange=()=>filterMappings(kind);
+ $(kind+'Rows').addEventListener('change',event=>{
+  if(event.target.matches('[data-f="enabled"]')&&$(kind+'Filter').value)filterMappings(kind);
+ });
+}
 function renderController(openIndex=-1){
  $('controllerInstallStatus').textContent=controller.installed?'Configuration installed':'Editing package defaults';
  const opts=controllerActions(),buttons=controller.buttons||buttonsFor(controllerKind);
- $('controllerRows').innerHTML=controller.bindings.map((b,i)=>`<details class="controller-card" data-crow="${i}" data-details-key="controller-row:${esc(controllerKind)}:${esc(b.sync_id||b.name||i)}" data-default-open="0" ${i===openIndex?'open':''}><summary><span class="controller-summary"><strong>${esc(b.name||b.action)}</strong><small>${esc(displayButtons(b.buttons))} · <span data-shortcut-action>${esc(actionLabel(b.action))}</span>${b.enabled===false?' · Disabled':''}</small></span></summary><div class="controller-card-body"><div class="controller-edit-grid"><div class="field"><label>Shortcut name</label><input data-f="name" maxlength="70" value="${esc(b.name??b.action)}"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,opts)}${opts.map(id=>`<option value="${esc(id)}" ${id===b.action?'selected':''}>${esc(actionLabel(id))}</option>`).join('')}</select></div></div><div class="field"><label>Button combination</label><div class="controller-button-slots">${[0,1,2].map(slot=>`<label><small>Button ${slot+1}${slot===2?' (optional)':''}</small><select data-button-slot="${slot}">${controllerButtonOptions(buttons,b.buttons[slot]||'',slot===2)}</select></label>`).join('')}</div></div><div class="controller-edit-grid"><div class="field"><label>Hold time (ms)</label><input data-f="hold_ms" type="number" min="100" max="15000" value="${b.hold_ms}"></div><div class="field"><label>Cooldown (ms)</label><input data-f="cooldown_ms" type="number" min="0" max="60000" value="${b.cooldown_ms??0}"></div></div><div class="controls"><label><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" data-cdel="${i}">Delete shortcut</button></div></div></details>`).join('');
+ $('controllerRows').innerHTML=controller.bindings.map((b,i)=>`<details class="controller-card" data-crow="${i}" data-details-key="controller-row:${esc(controllerKind)}:${esc(b.sync_id||b.name||i)}" data-default-open="0" ${i===openIndex?'open':''}><summary><span class="controller-summary"><strong>${esc(b.name||b.action)}</strong><small><span class="mapping-symbols" aria-label="${esc(displayButtons(b.buttons))}" title="${esc(displayButtons(b.buttons))}">${b.buttons.map(key=>buttonGlyph(key,controllerKind)).join(' + ')}</span> · <span data-shortcut-action>${esc(actionLabel(b.action))}</span>${b.enabled===false?' · Disabled':''}</small></span></summary><div class="controller-card-body"><div class="controller-edit-grid"><div class="field"><label>Shortcut name</label><input data-f="name" maxlength="70" value="${esc(b.name??b.action)}"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,opts)}${opts.map(id=>`<option value="${esc(id)}" ${id===b.action?'selected':''}>${esc(actionLabel(id))}</option>`).join('')}</select></div></div><div class="field"><label>Button combination</label><div class="controller-button-slots">${[0,1,2].map(slot=>`<label><small>Button ${slot+1}${slot===2?' (optional)':''}</small><select data-button-slot="${slot}">${controllerButtonOptions(buttons,b.buttons[slot]||'',slot===2)}</select></label>`).join('')}</div></div><div class="controller-edit-grid"><div class="field"><label>Hold time (ms)</label><input data-f="hold_ms" type="number" min="100" max="15000" value="${b.hold_ms}"></div><div class="field"><label>Cooldown (ms)</label><input data-f="cooldown_ms" type="number" min="0" max="60000" value="${b.cooldown_ms??0}"></div></div><div class="controls"><label><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" data-cdel="${i}">Delete shortcut</button></div></div></details>`).join('');
  document.querySelectorAll('[data-crow]').forEach((row,i)=>wireShortcutName(row,controller.bindings[i]));
  document.querySelectorAll('[data-cdel]').forEach(el=>el.onclick=()=>{
    readController();const idx=Number(el.dataset.cdel);controller.bindings.splice(idx,1);changedSections.add('controller-mappings');
@@ -4360,6 +4435,7 @@ function renderController(openIndex=-1){
  });
  updateControllerOverlap();
  applyDetailsState($('controllerRows'));
+ filterMappings('controller',openIndex>=0);
 }
 document.addEventListener('input',e=>{if(e.target.closest?.('#controllerRows'))updateControllerOverlap()});
 document.addEventListener('change',e=>{if(e.target.closest?.('#controllerRows'))updateControllerOverlap()});
@@ -4427,16 +4503,8 @@ function deviceBatteryHTML(device,allDevices){
  const low=isLowBattery(battery);
  const charging=battery.status==='Charging'||battery.status==='Full';
  const label='Battery: '+level+(status?' · '+status:'')+(low?' · Low battery':'');
- return '<span class="badge '+(charging?'success':low?'warning':'neutral')+'" data-device-battery'+(low?' data-battery-low="1"':'')+'>'+esc(label)+'</span>';
-}
-function deviceRoleBadge(device){
- const connection=String(device.connection||'');
- if(/receiver/i.test(connection))return '<span class="badge neutral" data-device-role>Wireless receiver</span>';
- if(device.classification==='Controller'){
-  if(connection==='Bluetooth')return '<span class="badge neutral" data-device-role>Bluetooth controller</span>';
-  if(connection==='USB')return '<span class="badge neutral" data-device-role>USB controller</span>';
- }
- return '';
+ return '<span class="badge '+(charging?'success':low?'warning':'neutral')+'" data-device-battery'+(low?' data-battery-low="1"':'')+'>'+esc(label)+(Number.isInteger(battery.capacity)?
+  '<meter min="0" max="100" low="16" optimum="100" aria-label="Battery level" value="'+battery.capacity+'"></meter>':'')+'</span>';
 }
 function classificationControl(device){
  if(!device.canClassify)return '<div class="device-row-classify"><span class="field-label">Classification</span><span class="mini-note classification-static">Automatic</span></div>';
@@ -4446,12 +4514,22 @@ function classificationControl(device){
    '<option value="'+esc(value)+'"'+(selected===value?' selected':'')+'>'+esc(label)+'</option>').join('')+
   '</select></label>';
 }
+function controllerGroups(devices){
+ const groups=new Map(devices.map(device=>[device.id,{device,children:[]}]));
+ for(const device of devices){
+  const receiver=groups.get(device.receiverId);
+  if(device.connection!=='Wireless'||receiver?.device.connection!=='Wireless receiver')continue;
+  receiver.children.push(device);
+  groups.delete(device.id);
+ }
+ return [...groups.values()];
+}
 function renderDetectedDevices(payload){
  lastWakePayload=payload;
  const controllers=payload.devices.filter(device=>device.classification==='Controller');
+ const physical=controllers.filter(d=>d.connection!=='Wireless receiver');
  const others=payload.devices.filter(device=>device.classification!=='Controller');
- $('detectedCount').textContent=controllers.length+' of '+payload.devices.length+
-  (payload.devices.length===1?' device':' devices');
+ $('detectedCount').textContent=physical.length+(physical.length===1?' controller':' controllers');
  const infoList=rows=>'<dl class="device-info-list">'+rows.filter(([,value])=>value!==undefined&&value!==null&&String(value)!=='')
   .map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>';
  const renderDevice=device=>{
@@ -4513,22 +4591,30 @@ function renderDetectedDevices(payload){
   return '<article class="wake-device device-row" data-device-id="'+esc(device.id)+'" data-classification="'+esc(device.classification)+'">'+
    '<div class="device-row-main"><div class="device-row-info"><div class="device-row-head"><div class="device-row-name"><strong title="'+esc(device.name)+'">'+esc(device.name)+
    '</strong>'+rename+'</div></div>'+
-   '<div class="device-row-meta"><span class="chip neutral" data-device-connection>'+esc(device.connection||'Unknown')+'</span>'+
+   '<div class="device-row-meta"><span class="chip neutral" data-device-connection data-device-role>'+esc(device.connection||'Unknown')+'</span>'+
    '<span class="badge '+(connected?'success':'neutral')+'" data-device-state>'+esc(connected?'Connected':'Disconnected')+'</span>'+
-   '<span class="badge '+(device.classification==='Controller'?'primary':'neutral')+'" data-device-classification>Effective: '+esc(effective)+'</span>'+
-   deviceRoleBadge(device)+deviceBatteryHTML(device,payload.devices)+'</div>'+
-   '<p class="mini-note device-identity-line" title="'+esc(identityParts.join(' · '))+'">'+esc(identityParts.join(' · '))+'</p></div>'+
+   deviceBatteryHTML(device,payload.devices)+'</div>'+
+   '</div>'+
    '<div class="device-row-controls">'+classificationControl(device)+
    '<button class="btn tiny device-details-toggle" type="button" data-device-details-toggle="'+esc(device.id)+
    '" aria-controls="'+esc(detailsId)+'" aria-expanded="'+(detailOpen?'true':'false')+'">Device details</button></div></div>'+
    '<details class="device-detail" id="'+esc(detailsId)+'" data-device-details="device" data-detail-key="'+esc(device.id)+'" data-details-key="'+esc(detailKey)+'" data-default-open="0"'+(detailOpen?' open':'')+'><summary class="device-detail-visually-hidden">Device details</summary><div class="device-detail-body">'+
    audioHTML+
-   '<details class="device-detail-section device-secondary-details" data-device-detail-section="technical" data-device-details="technical" data-details-key="device-technical:'+esc(device.id)+'" data-default-open="0"><summary>Technical Device Info</summary><div>'+technical+'</div></details>'+
+   '<details class="device-detail-section device-secondary-details" data-device-detail-section="technical" data-device-details="technical" data-details-key="device-technical:'+esc(device.id)+'" data-default-open="0"><summary>Technical Device Info</summary><p class="mini-note device-identity-line" title="'+esc(identityParts.join(' · '))+'">'+esc(identityParts.join(' · '))+'</p><div>'+technical+'</div></details>'+
    '<details class="device-detail-section device-secondary-details" data-device-detail-section="adapter" data-device-details="adapter" data-details-key="device-adapter:'+esc(device.id)+'" data-default-open="0"><summary>Adapter Info</summary><div>'+infoList(adapterRows)+'</div></details>'+
-   '<details class="device-detail-section device-secondary-details" data-device-detail-section="classification" data-device-details="classification" data-details-key="device-classification:'+esc(device.id)+'" data-default-open="0"><summary>Classification Details</summary><div>'+classification+'</div></details>'+
+   '<details class="device-detail-section device-secondary-details" data-device-detail-section="classification" data-device-details="classification" data-details-key="device-classification:'+esc(device.id)+'" data-default-open="0"><summary>Classification Details</summary><span class="badge '+(device.classification==='Controller'?'primary':'neutral')+'" data-device-classification>Effective: '+esc(effective)+'</span><div>'+classification+'</div></details>'+
    '</div></details></article>';
  };
- $('detectedControllerRows').innerHTML=controllers.length?controllers.map(renderDevice).join(''):
+ const cards=controllerGroups(controllers).map(({device,children})=>{
+  if(device.connection!=='Wireless receiver')return renderDevice(device);
+  const state=device.present===false?'Disconnected':'Connected';
+  const heading=children.length?children.map(renderDevice).join(''):
+   device.steamReceiver?'<p>Steam Controller · No active connection</p>':'';
+  return '<section class="controller-family">'+heading+
+   '<details class="receiver-settings" data-details-key="receiver:'+esc(device.id)+'" data-default-open="0">'+
+   '<summary>Receiver · '+esc(device.name)+' · '+state+'</summary>'+renderDevice(device)+'</details></section>';
+ });
+ $('detectedControllerRows').innerHTML=controllers.length?cards.join(''):
   '<p class="mini-note">No devices are currently classified as controllers. Classify a detected device or connect a controller, then refresh.</p>';
  $('detectedOtherRows').innerHTML=others.map(renderDevice).join('');
  $('detectedOtherDevices').hidden=!others.length;
@@ -4546,11 +4632,12 @@ function renderWakeDevices(payload){
  const drafts=new Map(Array.from($('wakeAdapterRows').querySelectorAll('input[data-dirty]'),el=>[el.dataset.interval,el.value]));
  renderDetectedDevices(payload);
  const controllers=payload.devices.filter(d=>d.classification==='Controller');
- const enabled=controllers.filter(d=>d.enabled&&d.canTest).length;
- const count=controllers.length;
+ const groups=controllerGroups(controllers);
+ const enabled=groups.filter(({device})=>device.enabled&&device.canTest).length;
+ const count=groups.length;
  $('wakeCount').classList.toggle('active',enabled>0);
  $('wakeCount').textContent=!count?'No controllers detected':payload.sleep.supported===false?
-  'Suspend unavailable':(enabled?'Enabled':'Disabled')+' · '+enabled+' of '+count+(count===1?' controller':' controllers');
+  'Suspend unavailable':(enabled?'Enabled':'Disabled')+' · '+enabled+' of '+count+(count===1?' wake source':' wake sources');
  const setting=payload.sessionSwitch;
  $('wakeModeSummary').textContent='Game Mode after wake · '+(setting?.enabled?'On':setting?.available?'Off':'Unavailable');
  $('wakeGameMode').checked=Boolean(setting?.enabled);
@@ -4631,7 +4718,12 @@ function renderWakeDevices(payload){
    '<div class="controls">'+verify+retry+restore+remove+'</div>'+
    '</div></details></article>';
  };
- $('wakeControllerRows').innerHTML=controllers.length?controllers.map(renderDevice).join(''):
+ $('wakeControllerRows').innerHTML=groups.length?groups.map(({device,children})=>{
+  if(!children.length)return renderDevice(device);
+  return '<section class="controller-family">'+renderDevice(device)+
+   '<details data-details-key="wake-controllers:'+esc(device.id)+'"><summary>Controllers · '+
+   children.map(child=>esc(child.name)).join(', ')+'</summary>'+children.map(renderDevice).join('')+'</details></section>';
+ }).join(''):
   '<p class="mini-note">No controllers detected. Pair a Bluetooth controller or connect a USB device, then refresh.</p>';
  $('controllerWake').querySelectorAll('details[data-options]').forEach(el=>el.open=options.has(el.dataset.options));
  applyDetailsState($('controllerWake'));
@@ -4907,6 +4999,7 @@ function renderKeyboard(openRows){
   row.querySelector('[data-krecord]')?.addEventListener('click',()=>startShortcutRecording(Number(row.dataset.krow)));
  });
  applyDetailsState($('keyboardRows'));
+ filterMappings('keyboard');
 }
 function readKeyboard(){if(!keyboard)return;keyboard.bindings=[...document.querySelectorAll('#keyboardRows [data-krow]')].map((row,i)=>Object.assign(keyboard.bindings[i],rowShortcutValues(row)))}
 async function loadKeyboard(live=false){await loadAliasData();screens=(await api('/api/screens')).doc;customRegistry=await api('/api/actions');const r=await api('/api/hotkeys');if(live&&(shortcutRecorder||!editorIdle('keyboard'))){deferredEditors.add('keyboard');return;}if(shortcutRecorder)stopShortcutRecording('');keyboard=r.hotkeys;renderKeyboard();renderConflicts(r.conflicts||[])}
@@ -4922,6 +5015,7 @@ $('keyboardAdd').onclick=()=>run(async()=>{
  const open=new Set([...document.querySelectorAll('#keyboardRows [data-krow][open]')].map(item=>Number(item.dataset.krow)));
  open.add(keyboard.bindings.length-1);
  renderKeyboard(open);
+ filterMappings('keyboard',true);
 });
 $('keyboardSave').onclick=()=>run(async()=>{
  readKeyboard();
@@ -5236,6 +5330,15 @@ function renderTransfers(id,files,names,action=false){
    if(button)button.hidden=file.state==='publishing';
    previous.delete(file.id);
   }
+  const bytes=file.state==='downloading'?file.downloadBytes:file.state==='transferring'?file.bytes:null;
+  let progress=row.querySelector('progress');
+  if(bytes!=null&&file.size>0){
+   if(!progress){
+    progress=document.createElement('progress');progress.setAttribute('aria-label','Transfer progress');
+    row.querySelector('small').after(progress);
+   }
+   progress.max=file.size;progress.value=bytes;
+  }else progress?.remove();
   if(row!==position){
    const focused=row.contains(document.activeElement)?document.activeElement:null;
    list.insertBefore(row,position);
@@ -5406,7 +5509,8 @@ $('keyboardPdf').onclick=()=>run(()=>downloadShortcutPdf(['keyboard']));
 $('sshPdf').onclick=()=>run(()=>downloadShortcutPdf(['ssh']));
 
 let actionTestGroups=[],actionFavorites={},actionFavoriteBusy=false,actionFavoriteRevision=0;
-function testCategory(){return actionTestGroups.find(g=>g.id===$('actionTestCategory').value)}
+let visibleActionGroups=[];
+function testCategory(){return visibleActionGroups.find(g=>g.id===$('actionTestCategory').value)}
 function testEntry(){return testCategory()?.entries.find(e=>e.id===$('actionTestOperation').value)}
 function renderActionFavorite(){
  const e=testEntry(),control=$('actionTestFavorite'),favorite=e&&Object.hasOwn(actionFavorites,e.id);
@@ -5424,20 +5528,28 @@ async function refreshActionFavorites(){
 }
 function renderTestAction(){const e=testEntry();renderActionFavorite();
  const run=$('actionTestExecute');
+ run.disabled=$('actionTestPreview').disabled=!e;
  if(run){run.classList.toggle('warning',Boolean(e?.highRisk));run.classList.toggle('primary',!e?.highRisk);run.textContent='Run Action';}
  if(!e){$('actionTestDescription').textContent='No actions are available for this category.';return;}
  $('actionTestDescription').innerHTML=`<strong>${esc(e.name)}</strong><p class="mini-note">${esc(e.description)}</p><code class="ssh-command">${esc(e.command)}</code><p class="mini-note">Required module: ${esc(e.component)}${e.risk?' · WARNING: '+esc(e.risk):''}</p>`;
 }
 function renderTestCategory(){const group=testCategory();$('actionTestOperation').innerHTML=(group?.entries||[]).map(e=>`<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');renderTestAction()}
-async function loadActionsTest(live=false){const previousGroup=$('actionTestCategory').value,previousAction=$('actionTestOperation').value;
+async function loadActionsTest(live=false){
  const revision=++actionFavoriteRevision;
  const r=await api('/api/actions-test');
  if(live&&!editorIdle('steam')){deferredEditors.add('steam');return;}
  actionTestGroups=(r.groups||[]).map(group=>({...group,entries:group.entries.filter(action=>action.component!=='clipboard')}))
   .filter(group=>group.entries.length);
  if(revision===actionFavoriteRevision&&!actionFavoriteBusy)actionFavorites=r.favorites||{};
- $('actionTestCategory').innerHTML=actionTestGroups.map(g=>`<option value="${esc(g.id)}">${esc(g.title)}</option>`).join('');
- if(actionTestGroups.some(g=>g.id===previousGroup))$('actionTestCategory').value=previousGroup;
+ filterActions($('actionTestCategory').value,$('actionTestOperation').value);
+}
+$('actionSearch').oninput=()=>filterActions($('actionTestCategory').value,$('actionTestOperation').value);
+function filterActions(previousGroup,previousAction){
+ const q=$('actionSearch').value.trim().toLowerCase();
+ visibleActionGroups=actionTestGroups.map(g=>({...g,entries:g.entries.filter(e=>
+  [g.title,e.name,e.description,e.command,e.id].join(' ').toLowerCase().includes(q))})).filter(g=>g.entries.length);
+ $('actionTestCategory').innerHTML=visibleActionGroups.map(g=>`<option value="${esc(g.id)}">${esc(g.title)}</option>`).join('');
+ if(visibleActionGroups.some(g=>g.id===previousGroup))$('actionTestCategory').value=previousGroup;
  renderTestCategory();if(testCategory()?.entries.some(e=>e.id===previousAction)){$('actionTestOperation').value=previousAction;renderTestAction()}
 }
 $('actionTestCategory').onchange=renderTestCategory;$('actionTestOperation').onchange=renderTestAction;
@@ -5552,8 +5664,8 @@ const DIAGNOSTIC_HOST_PLACEHOLDERS=[
  {id:'desktop-session',category:'displays-session',label:'Desktop session'},
  {id:'ydotool-socket',category:'controllers-input',label:'ydotool socket'},
  {id:'keyboard-shortcuts-service',category:'controllers-input',label:'Keyboard shortcuts service'},
- {id:'power-authorization',category:'dependencies',label:'Power commands authorization'},
- {id:'controller-configuration',category:'controllers-input',label:'Controller configuration validation'},
+ {id:'power-authorization',category:'dependencies',label:'Power commands authorization',feature:'system-power'},
+ {id:'controller-configuration',category:'controllers-input',label:'Controller configuration validation',feature:'controller-input'},
 ];
 function diagFeature(state,feature,label,description){
  const info=state?.componentState?.[feature];
@@ -5563,7 +5675,9 @@ function diagFeature(state,feature,label,description){
    !info.installed?'missing':info.health==='failed'?'failed':info.health==='configuration-required'?'configuration-required':
    info.enabled===false?'disabled':'installed');
   const stateLabel=info.stateLabel||DEPENDENCY_STATE_LABELS[stateKey]||stateKey;
-  if(stateKey==='missing')return {id:'feature:'+feature,label,status:'failed',detail:stateLabel+': '+(info.missing||[]).join(', ')+'.'};
+  if(!info.installed&&stateKey==='missing')return {id:'feature:'+feature,label,status:'unavailable',detail:'Not installed. '+description};
+  if(stateKey==='missing')return {id:'feature:'+feature,label,status:'failed',detail:info.missing?.length?
+   'Missing: '+info.missing.join(', ')+'. Repair the component in Install & Updates.':'Installation incomplete. Repair the component in Install & Updates.'};
   if(stateKey==='pending-install')return {id:'feature:'+feature,label,status:'warning',detail:stateLabel+': '+(info.pending||[]).join(', ')+'.'};
   if(stateKey==='pending-removal')return {id:'feature:'+feature,label,status:'warning',detail:stateLabel+': '+(info.pendingRemoval||[]).join(', ')+'.'};
   if(stateKey==='configuration-required')return {id:'feature:'+feature,label,status:'warning',detail:stateLabel+'. '+description};
@@ -5688,7 +5802,9 @@ function diagnosticCategoryData(state,live){
   const category=categories[placeholder.category];if(!category)continue;
   const host=hostById.get(placeholder.id);
   if(host)category.items.push({id:host.id,label:host.label||placeholder.label,status:host.status||'unavailable',detail:host.detail||'',category:category.id});
-  else category.items.push({id:placeholder.id,label:placeholder.label,status:'not-checked',detail:'Select Run Checks to verify this host check.',category:category.id});
+  else if(placeholder.feature&&state?.componentState?.[placeholder.feature]?.installed===false)
+   category.items.push({...placeholder,status:'not-needed',detail:'Component not installed.'});
+  else category.items.push({...placeholder,status:'not-checked',detail:diagnosticHostChecks?'No result returned. Run Checks again.':''});
   hostById.delete(placeholder.id);
  }
  for(const host of hostById.values()){
@@ -6015,6 +6131,14 @@ function enhanceGuideArticle(id,article){
  const title=article.querySelector('h2');
  if(title)title.after(toc);else article.prepend(toc);
 }
+function markGuideTopic(article,anchor){
+ for(const link of article.querySelectorAll('[data-toc-anchor]')){
+  if(link.dataset.tocAnchor===anchor)link.setAttribute('aria-current','location');
+  else link.removeAttribute('aria-current');
+ }
+ article.querySelector('.current-topic')?.classList.remove('current-topic');
+ if(anchor)document.getElementById('guide-'+anchor)?.classList.add('current-topic');
+}
 function showGuide(id,anchor='',reveal=false){
  if(!manuals?.[id])return;
  selectedGuide=id;
@@ -6023,8 +6147,15 @@ function showGuide(id,anchor='',reveal=false){
   article.dataset.guide=id;
   article.innerHTML=manuals[id].html;
   enhanceGuideArticle(id,article);
+  for(const block of article.querySelectorAll('pre')){
+   block.tabIndex=0;
+   const copy=document.createElement('button');copy.className='btn tiny';copy.textContent='Copy code';
+   copy.onclick=()=>run(async()=>{await copyTextToClipboard(block.textContent);notify('Code copied.')});
+   block.before(copy);
+  }
   applyDetailsState(article);
  }
+ markGuideTopic(article,anchor);
  renderGuideIndex();
  if(reveal){
   article.focus({preventScroll:true});
@@ -6075,6 +6206,7 @@ $('guideContent').onclick=event=>{
  const tocLink=event.target.closest('a[data-toc-anchor]');
  if(tocLink){
   event.preventDefault();
+  markGuideTopic($('guideContent'),tocLink.dataset.tocAnchor);
   const target=document.getElementById('guide-'+tocLink.dataset.tocAnchor);
   if(target){target.scrollIntoView({behavior:'smooth',block:'start'});target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}
   return;
@@ -6083,6 +6215,7 @@ $('guideContent').onclick=event=>{
  if(!link)return;
  event.preventDefault();
  if(link.dataset.guide===selectedGuide){
+  markGuideTopic($('guideContent'),link.dataset.anchor);
   const target=link.dataset.anchor&&document.getElementById('guide-'+link.dataset.anchor);
   if(target){target.scrollIntoView({behavior:'smooth',block:'start'});target.setAttribute('tabindex','-1');target.focus({preventScroll:true});}
   return;
@@ -6105,8 +6238,7 @@ async function refreshPairedDevices(){
  const result=await api('/api/manager/devices');
  if(!Array.isArray(result.devices))return;
  lastPairedDevices=result.devices;
- $('dashboardDeviceCount').textContent=result.devices.length===1?'1 device':result.devices.length+' devices';
- setBadge($('dashboardDeviceBadge'),result.devices.length?result.devices.length+' paired':'None',result.devices.length?'primary':'neutral');
+ setBadge($('dashboardDeviceBadge'),result.devices.length?String(result.devices.length):'None',result.devices.length?'primary':'neutral');
  const view=$('dashboardDevices'),key=JSON.stringify(result.devices);
  if(view.dataset.key!==key){
   view.dataset.key=key;
@@ -6148,7 +6280,8 @@ async function flushLive(){
  const connections=has('remote-settings.json','remote-stream-layout.json','hardware','services')||heartbeat;
  const transfers=has('file-transfer-changes.json','file-transfer-progress.json','components.json','component-state.json','remote-devices.json')||heartbeat;
  if(has('components.json','component-state.json','version','actions','custom-actions.json')||
-    (['overview','install','diagnostics','manager-settings'].includes(page)&&services))tasks.push(loadState());
+    (services&&(['overview','install','diagnostics','manager-settings'].includes(page)||lastState?.reboot?.required))||
+    has('remote-settings.json','remote-paused.json'))tasks.push(loadState());
  const remotePage=onRemotePage()||((page==='overview'||page==='diagnostics')&&installedModules['bcm-remote']);
  if(remotePage&&connections)tasks.push(refreshConnectionStatus());
  if((onRemotePage()||page==='overview'&&installedModules['bcm-remote'])&&(has('remote-devices.json','components.json')||heartbeat))
@@ -6173,9 +6306,9 @@ async function flushLive(){
    tasks.push(loadWakeDevices());
   if(has('controller-hardware','wake-bluetooth.json','controller-wake-devices.json')||heartbeat)
    tasks.push(loadState());
-  if(page==='controller-mappings'&&installedModules.controllers&&(catalog||has('steam.json','generic.json','preferences.json')||deferredEditors.has(page)))
-   tasks.push(loadLiveEditor(page,loadController));
  }
+ if(page==='controller-mappings'&&installedModules.controllers&&(catalog||has('steam.json','generic.json','preferences.json')||deferredEditors.has(page)))
+  tasks.push(loadLiveEditor(page,loadController));
  if(page==='keyboard'&&(catalog||has('hotkeys.json','displays.json')||deferredEditors.has(page)))
   tasks.push(loadLiveEditor(page,loadKeyboard));
  if(page==='aliases'&&(catalog||deferredEditors.has(page)))tasks.push(loadLiveEditor(page,loadAliases));
@@ -6239,6 +6372,10 @@ setInterval(()=>{
  if(currentTab!=='steam'||document.hidden||!sleepTimerAvailable)return;
  run(refreshSleepTimer);
 },30000);
+$('guideToggle').onclick=()=>{
+ const panel=$('guideIndexPanel');panel.hidden=!panel.hidden;
+ $('guideToggle').setAttribute('aria-expanded',String(!panel.hidden));
+};
 applyDetailsState(document);
 renderNavigationShell();
 applyNavigationState('overview','overview');

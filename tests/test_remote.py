@@ -1697,10 +1697,13 @@ class RemoteTests(unittest.TestCase):
 
     def test_install_all_selects_only_missing_compatible_modules(self):
         manager = self.manager
+        streaming = importlib.import_module('remote_streaming')
         decky = importlib.import_module('decky_installer')
         with (patch.object(manager,'installed_components',return_value={
                 part:part in ('ssh','displays','bcm-remote','remote-streaming') for part in manager.COMPONENTS}),
               patch.object(manager,'installed_universal',return_value=True),
+              patch.object(manager,'component_health',return_value={}),
+              patch.object(streaming,'preflight',return_value=(None,'',[])),
               patch.object(decky,'installed_loader',return_value=False),
               patch.object(manager,'install_start',return_value={'jobToken':'test'}) as install):
             self.assertEqual(manager.install_all(True),{'jobToken':'test'})
@@ -1736,6 +1739,7 @@ class RemoteTests(unittest.TestCase):
         for binary, code in {
             'wl-copy':'cat > "$BCM_FIXTURE_SELECTION"',
             'wl-paste':'cat "$BCM_FIXTURE_SELECTION"',
+            'xclip':'test "$*" = "-selection clipboard -out -target UTF8_STRING" && printf "X11 text"',
             'ydotool':'''
                 test "${BCM_FIXTURE_FAIL:-0}" != 1 || exit 1
                 test "$1" = key
@@ -1779,6 +1783,8 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(injected.read_bytes(),literal.encode())
             keys.write_text('')
             env['BCM_FIXTURE_MODE'] = 'game'
+            code, reply, _ = self.send(port,'clipboard',{'operation':'read'},auth=auth)
+            self.assertEqual((code,reply['text']), (200,'X11 text'))
             status, result, _ = self.send(port,'clipboard',{'operation':'insert','text':'?-'},auth=auth)
             self.assertEqual((status,result['message']),(200,'Text sent to the focused field.'))
             self.assertEqual(forwarded[-1],b'?-')
@@ -2072,7 +2078,7 @@ class RemoteTests(unittest.TestCase):
         core = runpy.run_path(str(self.manager.CORE_INSTALLER))
         steps, choice = self.manager.plan_install(['bcm-remote'],'none')
         self.assertEqual(choice, 'none')
-        self.assertEqual(core['expand'](steps), ['bcm-remote','clipboard','remote-input','remote-streaming'])
+        self.assertEqual(set(core['expand'](steps)), set(self.manager.SYSTEM_FEATURES) | {'bcm-remote','remote-input','remote-streaming'})
         with patch.object(access, 'LETS_ENCRYPT_LIVE', live):
             self.assertTrue(access.install_addon(bundled))
         self.assertTrue(access.addon_installed())
@@ -2302,6 +2308,16 @@ class RemoteTests(unittest.TestCase):
                 reply = connection.getresponse()
                 return reply.status,json.load(reply)
 
+        with patch.object(manager, 'terminal_action', return_value={'success':True}) as install:
+            status, result = call('POST','/api/lan/remote',{'operation':'certificate-support',
+                'provider':'duckdns','hostname':'example','suffix':'duckdns.org',
+                'token':'fixture-api-token-123','confirmed':True, 'manageDns':False})
+            self.assertEqual(status, 200, result)
+            self.assertNotIn('fixture-api-token', str(install.call_args))
+            draft = access.read(access.ROOT/'https-setup-draft.json', {})
+            self.assertEqual(draft, {'provider':'duckdns','hostname':'example.duckdns.org',
+                                     'interface':'','manageDns':False})
+
         with closing(self.acme.socket.socket()) as probe:
             probe.bind(('127.0.0.1',0))
             test_port = probe.getsockname()[1]
@@ -2383,8 +2399,8 @@ class RemoteTests(unittest.TestCase):
             run.return_value = subprocess.CompletedProcess(['lego','--version'],0,stdout='lego version v5.5.1')
             active = acme.status()
             self.assertEqual((active['state'],active['available']),('ready',True))
-            self.assertEqual(run.call_args.args[0],['/usr/bin/lego','--version'])
-            self.assertEqual(run.call_count,1)
+            self.assertEqual(run.call_args_list[0].args[0],['/usr/bin/lego','--version'])
+            self.assertEqual(run.call_args.args[0],['rpm-ostree','status','--json'])
 
             run.side_effect = [subprocess.CompletedProcess([],0,stdout='lego version v4.35.2'),commands([booted])]
             unsupported = acme.status()

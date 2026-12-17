@@ -1,8 +1,8 @@
 # Backup, import and PDF
 
-Use **Export all profiles** in **Displays**, **Export all controllers** in **Controllers → Mappings** or **Export keyboard** in **Shortcuts → Keyboard** to save a JSON backup. In the desktop app, choose the folder and filename in **Save File**. If you opened the Manager in a browser, the browser controls download prompts. The matching **Import** control replaces the saved configuration for the selected section.
+Use **Export all profiles** in **Displays**, **Export all controllers** in **Shortcuts → Controller Mappings** or **Export keyboard** in **Shortcuts → Keyboard** to save a JSON backup. In the desktop app, choose the folder and filename in **Save File**. If you opened the Manager in a browser, the browser controls download prompts. The matching **Import** control replaces the saved configuration for the selected section.
 
-For a printable summary, use **Download PDF** on **Controllers → Mappings**, **Download keyboard PDF** on **Shortcuts → Keyboard** or **Download SSH PDF** on **Actions → Aliases & SSH**, or choose export sections under **Shortcuts → Reference & PDF** and download one PDF. The Reference & PDF preview is independent from the export checkbox selection. PDF contains saved shortcuts only; save edits first.
+For a printable summary, use **Download PDF** on **Shortcuts → Controller Mappings**, **Download keyboard PDF** on **Shortcuts → Keyboard** or **Download SSH PDF** on **Actions → Aliases & SSH**, or choose export sections under **Shortcuts → Reference & PDF** and download one PDF. The Reference & PDF preview is independent from the export checkbox selection. PDF contains saved shortcuts only; save edits first.
 
 JSON exports contain saved profiles or mappings. Use **Apply this layout** to activate an imported display profile.
 

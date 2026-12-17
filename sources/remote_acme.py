@@ -66,42 +66,22 @@ def _lego_supported(executable):
     return bool(re.search(r'\bversion\s+v?5\.',version.stdout,re.I))
 
 
-def _lego_in_next_deployment():
-    ostree = shutil.which('rpm-ostree')
-    if not ostree:
-        return False
-    try:
-        report = subprocess.run([ostree,'status','--json'],capture_output=True,text=True,
-                                timeout=5,check=True)
-        default, *_ = json.loads(report.stdout)['deployments']
-        return default.get('booted') is False and 'lego' in default.get('requested-packages',[])
-    except (OSError,ValueError,TypeError,AttributeError,KeyError,subprocess.SubprocessError):
-        return False
-
-
-def _lego_pending_removal():
-    try:
-        import host_dependencies
-        if not host_dependencies.automatic_https_configured():
-            return False
-        return host_dependencies.package_deployment_state('lego', available=True) == 'pending-removal'
-    except (ImportError, OSError, ValueError, TypeError):
-        return False
-
-
 def status():
+    import host_dependencies
     executable = shutil.which('lego')
-    if executable and _lego_supported(executable):
-        if _lego_pending_removal():
+    supported = executable and _lego_supported(executable)
+    deployment = host_dependencies.package_deployment_state('lego', available=bool(supported))
+    if supported:
+        if deployment == 'pending-removal':
             state, message = 'missing', 'Certificate support is scheduled for removal. Repair it to keep automatic renewal.'
         else:
             state, message = 'ready', 'Certificate support is ready.'
-    elif _lego_in_next_deployment():
+    elif deployment == 'pending-install':
         state, message = 'restart', 'Restart Bazzite to activate certificate support.'
     elif executable:
         state, message = 'update', 'Update the system to Lego 5 to use automatic HTTPS setup.'
     else:
-        state, message = 'missing', 'Set up HTTPS installs the missing certificate support.'
+        state, message = 'missing', 'Automatic setup installs certificate support if needed.'
     return {'available': state == 'ready', 'state': state, 'message': message,'port':access.https_port(),
             'providers': {provider: name for provider, (name, _, _, _) in PROVIDERS.items()},
             'domains': {provider: {'suffixes': suffixes, 'custom': custom}

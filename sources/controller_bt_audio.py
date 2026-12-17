@@ -19,7 +19,6 @@ if _script_directory and _script_directory not in _bootstrap_sys.path:
     _bootstrap_sys.path.insert(0, _script_directory)
 
 import argparse
-from contextlib import contextmanager
 import ctypes
 import errno
 import json

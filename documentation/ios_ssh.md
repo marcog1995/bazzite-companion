@@ -1,6 +1,6 @@
 # iPhone and iPad — Apple Shortcuts
 
-Install the **SSH** input method in Manager, then set up the PC address, user name, and authentication in **Run Script over SSH**.
+Install the **SSH Commands** input method in Manager, then set up the PC address, user name, and authentication in **Run Script over SSH**.
 
 ## Run a Manager command
 

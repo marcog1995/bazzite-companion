@@ -11,7 +11,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import pwd
 import shutil
 import subprocess
 import sys
@@ -25,8 +24,7 @@ if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
     sys.path.insert(0, _SCRIPT_DIRECTORY)
 
 import bcm_paths
-from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, REQUIRES, SCRIPTS as SHARED_SCRIPTS
-import release_manager
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, REQUIRES, SYSTEM_FEATURES, SCRIPTS as SHARED_SCRIPTS
 import wake_on_controller
 import controller_bt_audio
 import decky_installer
@@ -126,10 +124,10 @@ def checked_selection(csv):
 
 
 def removal_plan(selection):
+    if set(selection).intersection(SYSTEM_FEATURES):
+        raise ValueError('System Features are required. Use Settings to disable individual features.')
     current=installed()
-    # The managed sudoers file can survive an interrupted installation without
-    # a user-visible marker. Allow explicit cleanup of that exact path.
-    absent=selection-current-{'display-manager'}
+    absent=selection-current
     if absent:
         raise ValueError('Components not installed: '+', '.join(sorted(absent)))
     remains=current-selection
@@ -194,21 +192,10 @@ def removal_plan(selection):
                 raise ValueError('Symbolic link not accepted: '+str(path))
             if path.exists():
                 user_paths.append(path)
-    user=pwd.getpwuid(os.getuid()).pw_name
-    sudoers_paths=[]
-    for c,suffix in (('power','power'),('display-manager','display-manager')):
-        if c in selection:
-            p=Path('/etc/sudoers.d')/('bcm-'+suffix+'-'+user)
-            # These are the exact managed sudoers names for this user only.
-            sudoers_paths.append(p)
-    if 'display-manager' in selection:
-        marker=CONF/'display-manager-installed.json'
-        if marker.exists() or marker.is_symlink():
-            user_paths.append(marker)
     return {'selected':sorted(selection),'remaining':sorted(remains),
             'files':sorted(set(files)),'user_services':user_services,
             'system_services':sys_services,'user_paths':user_paths,
-            'admin_paths':admin_paths,'sudoers_paths':sudoers_paths,'decky':'decky' in selection}
+            'admin_paths':admin_paths,'decky':'decky' in selection}
 
 
 def preview(plan):
@@ -216,7 +203,7 @@ def preview(plan):
            'Selected: '+', '.join(plan['selected']),
            'Other installed components kept: '+(', '.join(plan['remaining']) or '(none)'),
            'Files to remove (only files installed by this Manager):']
-    paths=[*plan['files'],*plan['user_paths'],*plan['admin_paths'],*plan['sudoers_paths']]
+    paths=[*plan['files'],*plan['user_paths'],*plan['admin_paths']]
     if plan['decky']:paths.extend(decky_installer.plugin_removals(HOME))
     lines.extend('  '+str(p) for p in paths) if paths else lines.append('  (no individual files)')
     installed_units = {path.name for path in (*plan['user_paths'], *plan['admin_paths'])}
@@ -290,17 +277,9 @@ def remove_locked(plan):
     # Recompute plan immediately before any change; do not trust an old preview.
     plan=removal_plan(set(plan['selected']))
     if os.geteuid()==0:raise ValueError('Run as the desktop user, not root')
-    admin=bool(plan['admin_paths'] or plan['system_services'] or plan['sudoers_paths'])
+    admin=bool(plan['admin_paths'] or plan['system_services'])
     if admin and not execute('sudo','-v'):
         raise ValueError('Administrator authorization failed; nothing removed')
-    username = pwd.getpwuid(os.getuid()).pw_name
-    owned_rules = []
-    for path in plan['sudoers_paths']:
-        owned = release_manager.owned_sudoers_rule(path,username)
-        if owned is False:
-            raise ValueError('Unverified sudoers file was left in place: '+str(path))
-        if owned:
-            owned_rules.append(path)
     if 'controllers' in plan['selected']:
         try:
             wake_on_controller.cleanup(HOME, include_audio=False)
@@ -330,9 +309,6 @@ def remove_locked(plan):
         if path.is_file() and not path.is_symlink():
             if not execute('sudo','systemctl','disable','--now',unit):
                 raise ValueError('Unable to stop '+unit+'; not removing its files')
-    for path in owned_rules:
-        if not execute('sudo','rm','-f','--',str(path)):
-            raise ValueError('Unable to remove '+str(path))
     if 'remote-streaming' in plan['selected']:
         import remote_streaming
         remote_streaming.remove(preserve_settings=True)

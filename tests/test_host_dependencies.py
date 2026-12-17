@@ -139,10 +139,12 @@ class HostDependencyTests(unittest.TestCase):
         self.assertEqual((by_id['pactl']['status'], by_id['pactl']['requirement']),
                          ('missing', 'required'))
         self.assertEqual((by_id['lego']['status'], by_id['lego']['requirement']),
-                         ('missing', 'optional'))
-        self.assertEqual(by_id['xclip']['requirement'], 'optional')
+                         ('not-required', 'optional'))
+        self.assertEqual(by_id['xclip']['requirement'], 'required')
 
     def test_complete_cleanup_immediate_reinstall_repairs_next_deployment_safely(self):
+        dependencies.record_reboot_state(self.home, pending_removal=['Sunshine','playerctl'],
+                                         reason='Dependency removal')
         run = Mock()
         before = snapshot(
             booted=['xclip', 'playerctl'],
@@ -202,14 +204,15 @@ class HostDependencyTests(unittest.TestCase):
         self.assertEqual(result['pendingInstall'],['Sunshine','lego','playerctl'])
         self.assertTrue(result['rebootRequired'])
         self.assertEqual(dependencies.read(self.home)['packages'],[])
-        entries = dependencies.evaluate_dependencies(
-            {'audio': True, 'bcm-remote': True, 'remote-streaming': True},
-            {'system-audio': True, 'bcm-remote': True, 'remote-streaming': True},
-            probes={'playerctl': False, 'xprop': True, 'pgrep': True, 'ip': True,
-                    'systemctl': True, 'systemd-run': True, 'loginctl': True,
-                    'streaming-bridge': True, 'sunshine': False,
-                    'openssl': True, 'qrencode': True},
-            deployment=before)
+        with patch.object(dependencies, 'lego_required', return_value=True):
+            entries = dependencies.evaluate_dependencies(
+                {'audio': True, 'bcm-remote': True, 'remote-streaming': True},
+                {'system-audio': True, 'bcm-remote': True, 'remote-streaming': True},
+                probes={'lego': False, 'playerctl': False, 'xprop': True, 'pgrep': True, 'ip': True,
+                        'systemctl': True, 'systemd-run': True, 'loginctl': True,
+                        'streaming-bridge': True, 'sunshine': False,
+                        'openssl': True, 'qrencode': True},
+                deployment=before)
         by_id = {entry['id']: entry for entry in entries}
         self.assertEqual(by_id['playerctl']['status'], 'pending-install')
         self.assertEqual(by_id['lego']['status'], 'pending-install')
@@ -259,7 +262,7 @@ class HostDependencyTests(unittest.TestCase):
             lego = next(entry for entry in entries if entry['id']=='lego')
             self.assertEqual((lego['status'],lego['requirement']),('pending-install','required'))
 
-    def test_xclip_is_optional_with_wayland_clipboard_and_fallback_otherwise(self):
+    def test_xclip_required_for_game_mode_even_with_wayland_clipboard(self):
         base_probes = {'ydotool':True,'ydotoold':True,'wl-copy':True,'wl-paste':True,
                        'xclip':True,'sg':True}
         entries = dependencies.evaluate_dependencies(
@@ -267,13 +270,13 @@ class HostDependencyTests(unittest.TestCase):
             deployment=snapshot(available=False))
         xclip = next(entry for entry in entries if entry['id']=='xclip')
         self.assertEqual((xclip['status'],xclip['requirement'],xclip['required']),
-                         ('optional-available','optional',False))
+                         ('installed','required',True))
         absent = dependencies.evaluate_dependencies(
             {'clipboard':True}, {'clipboard':True},
             probes={**base_probes,'xclip':False}, deployment=snapshot(available=False))
         xclip = next(entry for entry in absent if entry['id']=='xclip')
         self.assertEqual((xclip['status'],xclip['requirement']),
-                         ('missing','optional'))
+                         ('missing','required'))
         no_wayland = dependencies.evaluate_dependencies(
             {'clipboard':True}, {'clipboard':True},
             probes={**base_probes,'wl-copy':False,'xclip':False},
@@ -350,7 +353,7 @@ class HostDependencyTests(unittest.TestCase):
         self.assertIn('battery', specs['power-supply-sysfs']['note'])
         self.assertIn('configuration backup', specs['python3']['note'])
         self.assertIn('Wayland', specs['xclip']['note'])
-        self.assertIn('clipboard', specs['xclip']['optional_by'])
+        self.assertIn('clipboard', specs['xclip']['required_by'])
         self.assertEqual(dependencies.COMMANDS['clipboard']['ydotool'], 'ydotool')
         self.assertEqual(dependencies.COMMANDS['remote-streaming'], {'xprop':'xprop'})
 
@@ -409,28 +412,32 @@ class HostDependencyTests(unittest.TestCase):
 
     def test_optional_dependency_can_be_missing_without_becoming_required(self):
         state = snapshot(available=False)
+        probes = {spec['id']: True for spec in dependencies.DEPENDENCIES if spec['always_required']}
+        probes.update({'openssl': True, 'qrencode': True, 'ip': True, 'ethtool': False,
+                       'lego': False, 'tailscale': True})
+        self.enterContext(patch.object(dependencies,'lego_required',return_value=False))
+        self.enterContext(patch.object(dependencies,'tailscale_configured',return_value=False))
         entries = dependencies.evaluate_dependencies(
             {'bcm-remote': True},
             {'bcm-remote': True},
-            probes={'openssl': True, 'qrencode': True, 'ip': True, 'ethtool': False,
-                    'lego': False, 'tailscale': True},
+            probes=probes,
             deployment=state)
         by_id = {entry['id']: entry for entry in entries}
         self.assertEqual((by_id['ethtool']['status'], by_id['ethtool']['requirement']),
                          ('missing', 'optional'))
         self.assertEqual((by_id['lego']['status'], by_id['lego']['requirement']),
-                         ('missing', 'optional'))
+                         ('not-required', 'optional'))
         self.assertEqual((by_id['tailscale']['status'], by_id['tailscale']['requirement']),
                          ('optional-available', 'optional'))
         report = dependencies.dependency_report(
             {'bcm-remote': True}, {'bcm-remote': True},
-            probes={'openssl': True, 'qrencode': True, 'ip': True, 'ethtool': False,
-                    'lego': False, 'tailscale': True},
+            probes=probes,
             deployment=state)
         self.assertEqual(report['missingRequired'], [])
         optional_missing = {entry['id'] for entry in report['entries']
                             if entry['status'] == 'missing' and entry['requirement'] == 'optional'}
-        self.assertTrue({'ethtool', 'lego'} <= optional_missing)
+        self.assertIn('ethtool', optional_missing)
+        self.assertNotIn('lego', optional_missing)
 
     def test_sunshine_probe_uses_shared_remote_streaming_detection(self):
         import remote_streaming
@@ -551,6 +558,15 @@ class HostDependencyTests(unittest.TestCase):
         run.assert_not_called()
         self.assertIn('tailscale',dependencies.read(self.home)['packages'])
 
+    def test_tailscale_required_only_for_configured_listener(self):
+        for configured in (True, False):
+            with patch.object(dependencies,'tailscale_configured',return_value=configured):
+                self.assertEqual('tailscale' in dependencies.packages_for_modules(['bcm-remote']),configured)
+                missing = dependencies.missing_by_feature(['bcm-remote'],probes={'tailscale':False},
+                                                          deployment={'available':False})
+                self.assertEqual('tailscale' in missing['bcm-remote'],configured)
+                self.assertEqual('tailscale' in dependencies.references(['bcm-remote']),configured)
+
     def test_component_package_resolution_includes_optional_and_fallback_capabilities(self):
         import remote_streaming
         with patch.object(remote_streaming,'provider',return_value=(None,'',[])), \
@@ -561,8 +577,9 @@ class HostDependencyTests(unittest.TestCase):
                 dependencies.packages_for_modules(['clipboard','audio','displays','session',
                                                    'steam','power','system','display-manager'])))
             remote = dependencies.packages_for_modules(['bcm-remote','remote-streaming','remote-input'])
-            self.assertTrue({'lego','Sunshine','tailscale','ethtool','qrencode-libs',
-                             'openssl','iproute','flatpak'}.issubset(remote))
+            self.assertFalse({'lego','tailscale','flatpak'} & remote)
+            self.assertTrue({'Sunshine','ethtool','qrencode-libs',
+                             'openssl','iproute'}.issubset(remote))
             controllers = dependencies.packages_for_modules(['controller-runtime'])
             self.assertTrue({'bluez','opus','pulseaudio-utils'}.issubset(controllers))
 
@@ -645,6 +662,36 @@ class HostDependencyTests(unittest.TestCase):
             self.home, snapshot=snapshot(booted=['lego'], next_layers=[], next_removals=[],
                                          staged=True))['required'])
 
+    def test_repair_does_not_claim_an_external_layer(self):
+        before = snapshot(booted=['playerctl'], next_layers=[], staged=True)
+        after = snapshot(booted=['playerctl'])
+        with patch.object(dependencies,'rpm_ostree_state',side_effect=[before,after]):
+            result = dependencies.stage(self.home,['playerctl'],Mock())
+        self.assertFalse(result['rebootRequired'])
+        self.assertEqual(dependencies.read(self.home)['packages'],[])
+        self.assertEqual(dependencies.read(self.home)['preexisting'],['playerctl'])
+
+    def test_restore_already_removed_base_package_is_pending_once(self):
+        before = snapshot(booted_removals=['playerctl'],next_removals=['playerctl'])
+        after = snapshot(booted_removals=['playerctl'],next_removals=[],staged=True)
+        run = Mock()
+        with (patch.object(dependencies,'rpm_ostree_state',side_effect=[before,after,after]),
+              patch.object(dependencies,'rpm_present',return_value=False)):
+            self.assertTrue(dependencies.stage(self.home,['playerctl'],run)['rebootRequired'])
+            self.assertEqual(dependencies.stage(self.home,['playerctl'],run)['pendingInstall'],['playerctl'])
+        run.assert_called_once_with(['sudo','rpm-ostree','override','reset','playerctl'])
+        self.assertEqual(dependencies.read(self.home)['packages'],[])
+        self.assertEqual(dependencies.pending_package_changes(after)['pendingInstall'],['playerctl'])
+
+    def test_applied_removal_is_not_a_permanent_restart_request(self):
+        state = snapshot(next_removals=['playerctl'])
+        state['booted']['removals'] = {'playerctl'}
+        self.assertFalse(dependencies.live_reboot_status(self.home, snapshot=state)['required'])
+        self.assertEqual(dependencies.package_deployment_state(
+            'playerctl', available=False, snapshot=state), 'missing')
+        dependencies.write_reboot_state(self.home, {'bootId':'previous','pendingInstall':['xclip']})
+        self.assertFalse(dependencies.live_reboot_status(self.home, snapshot={'available':False})['required'])
+
     def test_live_reboot_status_detects_pending_and_clears_obsolete_saved_state(self):
         pending = snapshot(booted=['xclip'], next_layers=['lego'],
                            next_removals=['bluez'], staged=True)
@@ -677,7 +724,7 @@ class HostDependencyTests(unittest.TestCase):
         labels = {entry['stateLabel'] for entry in entries
                   if entry['id'] in probes}
         self.assertTrue({
-            'Installed and operational',
+            'Installed',
             'Pending installation — reboot required',
             'Pending removal — reboot required',
             'Configuration required',

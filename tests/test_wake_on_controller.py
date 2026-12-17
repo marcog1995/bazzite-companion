@@ -1685,24 +1685,29 @@ class WakeTests(unittest.TestCase):
         self.assertFalse(settings.exists())
 
     def test_selective_uninstall_stops_before_removal_if_wake_restore_fails(self):
-        plan = dict(selected=['controllers'], admin_paths=[], system_services=[], sudoers_paths=[])
+        plan = dict(selected=['controllers'], admin_paths=[], system_services=[])
         with patch.object(selective_uninstall, 'removal_plan', return_value=plan),                 patch.object(selective_uninstall, 'remove_owned') as remove_file,                 patch.object(selective_uninstall.os, 'geteuid', return_value=1000),                 patch.object(wake, 'cleanup', side_effect=ValueError('Reconnect Bluetooth adapter')):
             with self.assertRaisesRegex(ValueError, 'cleanup failed'):
                 selective_uninstall.remove(plan)
             remove_file.assert_not_called()
 
     def test_selective_uninstall_stops_bluetooth_audio_for_controllers(self):
-        plan = dict(selected=['controllers'], admin_paths=[], system_services=[], sudoers_paths=[],
+        plan = dict(selected=['controllers'], admin_paths=[], system_services=[],
                     user_services=[], user_paths=[], files=[], decky=False)
+        conf = self.home / '.config' / 'bazzite-companion-manager'
+        conf.mkdir(parents=True, exist_ok=True)
+        manifest = conf / 'components.json'
+        manifest.write_text(json.dumps({'components': ['ssh', 'controller-runtime'], 'files': {}}))
         with patch.object(selective_uninstall, 'removal_plan', return_value=plan), \
+                patch.object(selective_uninstall, 'CONF', conf), \
                 patch.object(selective_uninstall, 'HOME', self.home), \
                 patch.object(selective_uninstall, 'remove_owned') as remove_file, \
                 patch.object(selective_uninstall.os, 'geteuid', return_value=1000), \
                 patch.object(selective_uninstall, 'execute', return_value=True), \
-                patch.object(selective_uninstall, 'manifest', return_value={'components': []}), \
                 patch.object(selective_uninstall.controller_bt_audio, 'cleanup') as audio_cleanup, \
                 patch.object(wake, 'cleanup'):
             selective_uninstall.remove_locked(plan)
+            self.assertEqual(json.loads(manifest.read_text())['components'], ['ssh'])
             audio_cleanup.assert_called_once_with(self.home)
             remove_file.assert_not_called()
 
@@ -2150,6 +2155,66 @@ class ControllerBatteryTests(unittest.TestCase):
             b'ACTION=add\0SUBSYSTEM=power_supply\0', (0, 1)))
         self.assertFalse(wake.controller_battery_uevent(b'ACTION=bind\0SUBSYSTEM=power_supply\0', (0, 1)))
         self.assertFalse(wake.controller_battery_uevent(b'ACTION=change\0SUBSYSTEM=power_supply\0', (10, 1)))
+
+    def test_triton_puck_needs_live_reports_and_never_supplies_a_controller_name(self):
+        reader_path = Path(wake.__file__).parent/'bcm-components/bcm-controller-shortcuts/src/steam_hid.py'
+        spec = importlib.util.spec_from_file_location('steam_hid', reader_path)
+        reader = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(reader)
+        self.assertIsNone(reader.decode_battery(bytes([0x43, 1, 91])))
+        self.assertIsNone(reader.decode_battery(bytes([0x43, 1, 255]) + bytes(12)))
+        self.assertTrue(reader.decode_wireless_event(bytes([0x46, 2])))
+        receiver = self.host.usb(3, name='Steam Controller Puck', vendor='28de', product='1304')
+        self.host.input(receiver, 1, 'Steam Controller Puck')
+        self.host.link(self.sysfs/'class/hidraw/hidraw9/device', receiver)
+        path = wake.steam_runtime_path(self.home)
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        def observed(info, version=2):
+            path.write_text(json.dumps({'version': version, 'pid': os.getpid(),
+                                        'readers': {'/dev/hidraw9': info}}))
+            return wake.controller_status(host=self.host, home=self.home)
+
+        self.assertFalse(observed({'connected': True}, 1)['devices'])
+        battery = reader.decode_battery(bytes([0x43, 1, 91]) + bytes(12))
+        result = observed(battery)
+        self.assertEqual([row['name'] for row in result['devices']], ['Steam Controller'])
+        self.assertEqual(result['batteries'][0]['capacity'], 91)
+        self.assertEqual(result['batteries'][0]['status'], 'Discharging')
+        other = self.host.usb(4, name='Steam Controller Puck', vendor='28de', product='1304')
+        self.host.input(other, 2, 'Steam Controller Puck')
+        data, context = wake._detect(self.host, self.home, audio=False)
+        paired = [row for row in data['devices'] if row.get('receiverId')]
+        self.assertEqual(len(paired), 1)
+        self.assertEqual(context['devices'][paired[0]['receiverId']].path, receiver)
+        self.assertEqual(sum(bool(row.get('steamReceiver')) for row in data['devices']), 2)
+        battery['connected'] = reader.decode_wireless_event(bytes([0x79, 1]))
+        self.assertEqual(observed(battery), {'devices': [], 'batteries': []})
+        data, _ = wake._detect(self.host, self.home, audio=False)
+        offline = [row for row in data['devices'] if row.get('receiverId')]
+        self.assertEqual(len(offline), 1)
+        self.assertFalse(offline[0]['present'])
+        self.assertEqual(offline[0]['receiverId'], paired[0]['receiverId'])
+        self.host.put(receiver/'devnum', '76')
+        data, _ = wake._detect(self.host, self.home, audio=False)
+        self.assertFalse(any(row.get('receiverId') for row in data['devices']))
+
+    def test_identical_pucks_use_the_live_parent_for_each_slot(self):
+        readers = {}
+        for port in (3, 4):
+            receiver = self.host.usb(port, name='Steam Controller Puck', vendor='28de', product='1304')
+            self.host.input(receiver, port, 'Steam Controller Puck')
+            self.host.link(self.sysfs/f'class/hidraw/hidraw{port}/device', receiver)
+            readers[f'/dev/hidraw{port}'] = {'connected': True, 'capacity': 20 * port}
+        path = wake.steam_runtime_path(self.home)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({'version': 2, 'pid': os.getpid(), 'readers': readers}))
+        data, context = wake._detect(self.host, self.home, audio=False)
+        paired = [row for row in data['devices'] if row.get('receiverId')]
+        self.assertEqual(len(paired), 2)
+        self.assertEqual(len({row['receiverId'] for row in paired}), 2)
+        for row in paired:
+            self.assertEqual(context['devices'][row['receiverId']].path, context['devices'][row['id']].path)
 
     def test_steam_controller_reads_fresh_private_runtime_battery_fallback(self):
         receiver = self.host.usb(3, value='enabled', name='Steam Controller Wireless Receiver',

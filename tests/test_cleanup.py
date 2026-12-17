@@ -350,11 +350,19 @@ assert not state.exists()
             notice = manager._reboot_notice(report, snapshot, features)
         self.assertTrue(notice['required'])
         self.assertEqual(notice['pendingInstall'],['Sunshine','lego'])
-        self.assertIn('Remote',notice['affectedComponents'])
-        self.assertIn('Remote Streaming',notice['affectedComponents'])
-        self.assertIn('Clipboard',notice['availableNow'])
+        self.assertEqual(notice['affectedComponents'], ['Automatic Local HTTPS certificates', 'Native Sunshine capture'])
+        self.assertNotIn('Clipboard',notice['availableNow'])
         self.assertNotIn('Remote',notice['availableNow'])
         self.assertIn('Restart Bazzite',notice['summary'])
+        with patch.object(host_dependencies, 'live_reboot_status', return_value={
+                'required':True, 'packages':['xclip'], 'pendingInstall':['xclip'],
+                'snapshotAvailable':True, 'components':['audio','displays','power']}):
+            features['keyboard-shortcuts'] = {'installed':True, 'enabled':True, 'desired':True,
+                                              'state':'configuration-required','health':'configuration-required'}
+            notice = manager._reboot_notice({'entries':[{
+                'id':'xclip', 'package':'xclip', 'status':'pending-install'}]}, snapshot, features)
+            self.assertEqual(notice['affectedComponents'], ['Game Mode and X11 clipboard reading'])
+            self.assertFalse(notice['availableNow'])
 
     def test_post_reboot_reconciliation_activates_enabled_owned_services_only(self):
         manager = self.manager_module()
@@ -425,6 +433,54 @@ assert not state.exists()
         self.assertTrue(outcome['pending'])
         check.assert_not_called()
         self.assertTrue(host_dependencies.read_reboot_state(self.home))
+
+    def test_terminal_rechecks_the_plan_under_the_installation_lock(self):
+        from contextlib import nullcontext
+        import install_selected
+        manager = self.manager_module()
+        with (patch.dict(sys.modules, {'manager':manager}),
+              patch.object(sys, 'argv', ['install_selected.py','--components','audio,steam']),
+              patch.object(install_selected,'installation_lock',return_value=nullcontext()),
+              patch.object(install_selected.os,'geteuid',return_value=1000),
+              patch.object(install_selected,'install') as apply,
+              patch.object(manager,'plan_install',return_value=(['audio'],'none')) as plan):
+            install_selected.main()
+            apply.assert_called_once_with(['audio'],None)
+            plan.return_value = (['audio','power'],'none')
+            with self.assertRaisesRegex(ValueError,'requirements changed'):
+                install_selected.main()
+            self.assertEqual(apply.call_count,1)
+
+    def test_required_core_and_all_optional_combinations(self):
+        from components import (PACKAGE_CHOICES, SYSTEM_FEATURES, CONTROLLER_RUNTIME,
+                                installation_changes)
+        import selective_uninstall
+        manager = self.manager_module()
+        choices = [key for key in PACKAGE_CHOICES if key != 'system-features']
+        self.assertEqual(len(choices), 5)
+        for mask in range(32):
+            requested = [key for index,key in enumerate(choices) if mask & (1 << index)]
+            expected = set(SYSTEM_FEATURES)
+            for key in requested:
+                expected.update(PACKAGE_CHOICES[key])
+            if 'decky' in requested:
+                expected.add(CONTROLLER_RUNTIME)
+            with (self.subTest(choices=requested),
+                  patch.object(manager, 'installed_components', return_value={}),
+                  patch.object(manager, 'installed_universal', return_value=False),
+                  patch.object(manager, 'component_health', return_value={})):
+                steps, reader = manager.plan_install(requested, 'none')
+                self.assertEqual(set(steps), expected)
+                self.assertEqual(reader == 'universal', CONTROLLER_RUNTIME in expected)
+                healthy = dict.fromkeys(expected, True)
+                self.assertEqual(installation_changes(expected, healthy, {}), [])
+                self.assertEqual(installation_changes(expected, healthy,
+                    {'system-audio': {'pendingRemoval': ['playerctl']}}), ['audio'])
+                del healthy['power']
+                self.assertEqual(installation_changes(expected, healthy, {}), ['power'])
+        for module in SYSTEM_FEATURES:
+            with self.assertRaisesRegex(ValueError, 'required'):
+                selective_uninstall.removal_plan({module})
 
     def test_install_all_includes_missing_and_repairable_components(self):
         manager = self.manager_module()

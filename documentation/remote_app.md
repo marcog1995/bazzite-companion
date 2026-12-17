@@ -2,9 +2,9 @@
 
 ## Dashboard
 
-Check whether the PC is reachable, how you are connected, and when its configuration was last synchronized. Select **Sync now** to check immediately or send saved edits.
+Check the connection and session at the top. Expand **Sync details** for the last synchronization time. Pending changes and conflicts appear directly in the summary. Select **Sync now** to check immediately or send saved edits.
 
-- Under **Quick Access**, select **Edit**, choose pages, **Virtual Pad** or action categories, arrange them with the arrows and select **Save**. Your choices stay with this PC on this device. A hidden shortcut returns when access is restored.
+- Under **Quick Access**, select **Edit**, choose pages, **Virtual Pad** or action categories and select **Save**. Enabled shortcuts appear first. Use the arrows to reorder them. Turning one off moves it below the active shortcuts. Turning it back on adds it to the end of the active group. Your choices stay with this PC on this device. A hidden shortcut returns when access is restored.
 - A category shortcut opens its commands. Select **Run** to execute one. **Virtual Pad** connects directly without video. Close it to return to the Dashboard.
 - Use **Edit layout** to swap the panels and choose an arrangement. Choose **Save**, **Cancel** or **Reset to default**. Panels stack when space is tight. Rotating back restores the saved proportions. Each panel fits its shortcuts to its own width.
 - **Favorites** holds individual actions. Add or remove an action using the star in Actions or Search Actions. Favorites synchronize with the PC.
@@ -13,12 +13,12 @@ Check whether the PC is reachable, how you are connected, and when its configura
 
 ## Actions
 
-Open a category to see its commands. Select **Run** to perform an action on the PC. **Preview** shows what an action would run, and **Copy** copies the displayed command.
+Open a category to see its commands. Select **Run** to perform an action on the PC. Open **Details** for the description, **Preview** and **Copy** where available.
 
 - Use **Search Actions** in the top bar to find a command by name, category, description or alias.
 - In **Audio actions**, select **Scan audio outputs**, choose a playback device and select **Switch output**. Enabled USB controller outputs and supported Bluetooth DualSense and DualSense Edge headphone outputs appear as standard playback devices.
 - **System**, **Power**, **Sessions** and **Steam** contain controls such as locking the PC, restarting Steam and switching sessions. Read the confirmation before running actions that can interrupt applications.
-- Open **Power management** to use **Sleep timer** when Control permission is granted and the power component is installed and enabled. Choose 15, 30, 60, 90 or 120 minutes to suspend the PC after a delay, or select **Cancel** to stop a pending timer. The remaining time updates while the Actions page is open. Starting a new timer replaces the current one.
+- Open **Power management** to use **Sleep timer** when Control permission is granted and the power component is installed and enabled. Search for **Sleep Timer** or use its star to add or remove it from Favorites. Opening it shows the controls. Choose 15, 30, 60, 90 or 120 minutes to suspend the PC after a delay, or select **Cancel** to stop a pending timer. The remaining time updates while the Actions page is open. Starting a new timer replaces the current one.
 - Use the **Clipboard** category to find text actions. **Open Clipboard** lets you review the text before sending it.
 
 ## Controllers and shortcuts
@@ -92,14 +92,14 @@ Managed Sunshine encoding and capture preferences are configured on the PC in th
 
 ## Settings
 
-Choose a paired PC at the top. Expand a heading to edit its settings, then select it again to collapse the section. Open the PC name to change automatic synchronization. Save edits before leaving Settings.
+Choose a paired PC at the top. **This device** groups appearance and navigation preferences. **Selected PC** groups connection preferences, backups, aliases, host information and profiles, subject to your permissions. Expand a heading to edit its settings, then select it again to collapse the section. Open the PC name to change automatic synchronization. Save edits before leaving Settings.
 
 - Expand **Navigation menu**, select the pages to show and choose **Save menu**. Restore pages here at any time. Hidden pages can still open from Quick Access when authorized.
 
 - **Paired PCs** selects the PC and sets its local name and sync preference. **Remove PC from this device** removes the saved pairing and local edits for that PC.
 - **Appearance** selects **System**, **Light** or **Dark**.
 - **Install Remote** appears when your browser offers installation. Use a trusted HTTPS address. On Android, choose **Install** in Chrome. A shortcut can open a browser tab. On iPhone and iPad, use Safari’s **Share → Add to Home Screen**.
-- **Check aliases** opens the command alias editor. Select **Save aliases** to write changes to the PC, or **Close** to exit. Search Actions can find commands by alias.
+- **Check aliases** opens the command alias editor. Select **Save aliases** to write changes to the PC, or **Close** to exit. Search Actions can find commands by alias. Offline, select a saved alias to copy it. Remote refreshes the saved list when the PC reconnects.
 - **Backup & reference** exports configuration and creates keyboard or controller reference sheets. **Individual profiles** imports or exports one configuration section.
 - **Host status** offers an on-demand component, service, Local HTTPS certificate and connected controller battery check. **Wake-on-LAN (Ethernet)** shows the saved MAC address and a copyable `wakeonlan` command for waking the PC from another device.
 

@@ -795,7 +795,7 @@ def verify_visual_layout(run, view, window):
         {label:'displays-disabled',page:'screens',tab:'screens',kind:'screens',monitor:'DP-2'},
         {label:'controller-devices',page:'controllers',tab:'controller-devices'},
         {label:'controller-wake',page:'controllers',tab:'controller-wake'},
-        {label:'controller-mappings',page:'controllers',tab:'controller-mappings'},
+        {label:'controller-mappings',page:'shortcuts',tab:'controller-mappings'},
         {label:'file-transfer',page:'clipboard',tab:'clipboard',kind:'clipboard'},
         {label:'file-transfer-empty',page:'clipboard',tab:'clipboard',kind:'clipboard',empty:true},
         {label:'run-actions',page:'actions',tab:'steam',kind:'steam'},
@@ -920,7 +920,7 @@ def verify_visual_layout(run, view, window):
     guide_result = run(r"""
         const routes=[['overview','overview'],['bcm-remote','remote-connections'],['bcm-remote','remote-paired'],
           ['bcm-remote','remote-wake'],['bcm-remote','remote-streaming'],['screens','screens'],
-          ['controllers','controller-devices'],['controllers','controller-wake'],['controllers','controller-mappings'],
+          ['controllers','controller-devices'],['controllers','controller-wake'],['shortcuts','controller-mappings'],
           ['clipboard','clipboard'],['actions','steam'],['actions','custom'],['actions','aliases'],
           ['shortcuts','keyboard'],['shortcuts','reference'],['system','install'],['system','manager-settings'],
           ['system','diagnostics'],['guides','guides']];
@@ -967,8 +967,26 @@ def verify_visual_layout(run, view, window):
         for width, height, zoom in ((900,680,1),(1280,800,1),(1920,1080,1),(1280,800,1.5)):
             view.set_zoom_level(zoom)
             window.set_default_size(width,height)
-            wait_for(lambda: int(run("return innerWidth")) == width)
+            # GTK allocates logical pixels. WebKit reports CSS pixels after zoom.
+            # Wait for both axes so the previous allocation cannot pass transiently.
+            wait_for(lambda: view.get_width()==width and view.get_height()==height and
+                     run(f"""return Math.abs(innerWidth-{width/zoom})<=1 &&
+                               Math.abs(innerHeight-{height/zoom})<=1;""") == 'true')
             run("await new Promise(resolve=>requestAnimationFrame(resolve));return true;")
+            run("tab('guides');return true;")
+            wait_for(lambda: run("return Boolean(manuals?.readme)") == "true")
+            guide_issues = run("""
+              const previous=selectedGuide,issues=[];
+              for(const id of Object.keys(manuals)){
+                showGuide(id);
+                const article=$('guideContent');
+                if(!article.clientWidth || article.scrollWidth>article.clientWidth+1 ||
+                  [...article.querySelectorAll(':scope>p,:scope>ul,:scope>ol')].some(element=>
+                    getComputedStyle(element).maxWidth!=='none'))issues.push(id);
+              }
+              showGuide(previous);tab('overview');return issues.join(',');
+            """)
+            assert not guide_issues, f'{theme} {width} {zoom}: {guide_issues}'
             issues = run("return window.__runVisualAudit();")
             run("await new Promise(resolve=>setTimeout(resolve,0));return true;")
             assert not issues, f'{theme} {width}x{height} zoom {zoom}: {issues}'
@@ -1006,14 +1024,20 @@ def exercise(html, origin, width):
     assert run('''const bars = Object.fromEntries([...document.querySelectorAll('.subtabs')].map(bar=>[bar.dataset.subtabBar,
       [...bar.querySelectorAll('[role=tab]')].map(tab=>tab.textContent)]));
       return bars['bcm-remote'].join('|') === 'Connections|Paired Devices|Wake-on-LAN|Streaming' &&
-        bars.controllers.join('|') === 'Devices|Wake on Controller|Mappings' &&
+        bars.controllers.join('|') === 'Devices|Wake on Controller' &&
         bars.actions.join('|') === 'Run Actions|Custom Actions|Aliases & SSH' &&
-        bars.shortcuts.join('|') === 'Keyboard|Reference & PDF' &&
+        bars.shortcuts.join('|') === 'Controller Mappings|Keyboard|Reference & PDF' &&
         bars.system.join('|') === 'Install & Updates|Settings|Diagnostics' &&
         [...document.querySelectorAll('.subtabs')].every(bar=>bar.getAttribute('role') === 'tablist') &&
         [...document.querySelectorAll('.tab-panel')].every(panel=>panel.getAttribute('role') === 'tabpanel');''') == 'true'
+    assert run('''const ssh=diagFeature({componentState:{'ssh-commands':{installed:false,state:'missing',missing:[]}}},'ssh-commands','SSH Commands','Run actions.');
+      const incomplete=diagFeature({componentState:{'ssh-commands':{installed:true,state:'missing',missing:[]}}},'ssh-commands','SSH Commands','Run actions.');
+      return ssh.status==='unavailable' && !ssh.detail.includes('Missing: .') &&
+        incomplete.status==='failed' && incomplete.detail.includes('Repair') &&
+        !!document.querySelector('#diagnostics #dashboardDetails') &&
+        !!document.querySelector('[data-summary=remote] #dashboardDevices');''') == 'true'
     assert run('''const cards=[...document.querySelectorAll('#dashboardSummary .summary-card')];
-      return cards.length === 8 && cards.filter(card=>!card.hidden).length === 8 &&
+      return cards.length === 6 && cards.filter(card=>!card.hidden).length === 6 &&
         cards.every(card=>card.getBoundingClientRect().height >= 120) &&
         !document.querySelector('#overviewReset') &&
         document.querySelector('#dashboardWarnings').textContent.includes('Sunshine') &&
@@ -1044,14 +1068,13 @@ def exercise(html, origin, width):
     leave = "document.querySelector('[data-tab=overview]').click();return true;"
     run("document.querySelector('[data-tab=install]').click();return true;")
     assert run("return !document.querySelector('#install [data-package]:checked')") == 'true'
-    run("document.querySelector('[data-select-group=system]').click();return true;")
-    assert run("return [...document.querySelectorAll('#install [data-package]:checked')].map(box=>box.dataset.package).join()") == 'system-features'
-    assert run("return document.querySelectorAll('#install [data-package]').length") == '6'
-    assert run("return document.querySelector('#installPreview').disabled===false") == 'true'
-    run("document.querySelector('#selectAllPackages').click();return true;")
-    assert run("return document.querySelectorAll('#install [data-package]:checked').length") == '6'
-    run("document.querySelector('#clearPackages').click();return true;")
-    assert run("return document.querySelector('#installPreview').disabled") == 'true'
+    assert run('''return !!document.querySelector('[data-installed="system-features"]') &&
+        !document.querySelector('[data-package="system-features"]') &&
+        document.querySelectorAll('#install [data-package]').length===5 &&
+        !document.querySelector('#installNow').disabled && selectedComponents().length===0 &&
+        document.querySelector('#selectedUninstallNow').disabled;''') == 'true'
+    run("document.querySelector('[data-package=decky]').click();document.querySelector('#clearPackages').click();return true;")
+    assert run("return !document.querySelector('#installPreview').disabled && selectedComponents().length===0") == 'true'
     assert run('''const routes={overview:['overview','overview'],dashboard:['overview','overview'],
       'bcm-remote':['bcm-remote','remote-connections'],remote:['bcm-remote','remote-connections'],
       connections:['bcm-remote','remote-connections'],'paired-devices':['bcm-remote','remote-paired'],
@@ -1059,10 +1082,10 @@ def exercise(html, origin, width):
       screens:['screens','screens'],
       controllers:['controllers','controller-devices'],wakeoncontroller:['controllers','controller-wake'],
       'controller-devices':['controllers','controller-devices'],'controller-wake':['controllers','controller-wake'],
-      'controller-mappings':['controllers','controller-mappings'],
+      'controller-mappings':['shortcuts','controller-mappings'],
       clipboard:['clipboard','clipboard'],steam:['actions','steam'],
       actions:['actions','steam'],custom:['actions','custom'],aliases:['actions','aliases'],
-      keyboard:['shortcuts','keyboard'],shortcuts:['shortcuts','keyboard'],reference:['shortcuts','reference'],
+      keyboard:['shortcuts','keyboard'],shortcuts:['shortcuts','controller-mappings'],reference:['shortcuts','reference'],
       install:['system','install'],system:['system','install'],'manager-settings':['system','manager-settings'],
       settings:['system','manager-settings'],tools:['system','manager-settings'],diagnostics:['system','diagnostics'],
       guides:['guides','guides']};
@@ -1100,6 +1123,12 @@ def exercise(html, origin, width):
       window.confirm=()=>true;
       document.querySelector('#mainNav [data-tab=overview]').click();
       return currentTab === 'overview' && document.querySelector('#customActionName').value === '';''') == 'true'
+    assert run("""const before=installedModules.controllers;
+      try {
+        installedModules.controllers=false;
+        return routeForToken('shortcuts').tab==='keyboard' &&
+          routeForToken('shortcuts/reference').tab==='reference';
+      } finally { installedModules.controllers=before; }""") == 'true'
     run("location.hash='#tools';return true;")
     wait_for(lambda: run("return currentTab") == 'manager-settings')
     assert run('''return document.querySelector('#system').classList.contains('visible') &&
@@ -1108,7 +1137,7 @@ def exercise(html, origin, width):
     assert run('''document.querySelector('[data-tab=diagnostics]').click();
       document.querySelector('#mainNav [data-tab=guides]').click();
       document.querySelector('#mainNav [data-tab=system]').click();
-      return currentTab === 'diagnostics' && document.querySelector('#diagnostics').classList.contains('visible');''') == 'true'
+      return currentTab === 'install' && document.querySelector('#install').classList.contains('visible');''') == 'true'
     run("location.hash='#install';return true;")
     wait_for(lambda: run("return currentTab") == 'install')
     run("location.hash='#remote';return true;")
@@ -1127,8 +1156,8 @@ def exercise(html, origin, width):
     assert run("return document.querySelector('#remote-streaming').classList.contains('visible') && document.querySelector('#tab-remote-streaming').getAttribute('aria-selected') === 'true'") == 'true'
     run("document.querySelector('#mainNav [data-tab=overview]').click();return true;")
     run("document.querySelector('#mainNav [data-tab=bcm-remote]').click();return true;")
-    wait_for(lambda: run("return currentTab") == 'remote-streaming')
-    assert run("return rememberedTabs['bcm-remote'] === 'remote-streaming' && document.querySelector('#remote-streaming').classList.contains('visible')") == 'true'
+    wait_for(lambda: run("return currentTab") == 'remote-connections')
+    assert run("return document.querySelector('#remote-connections').classList.contains('visible')") == 'true'
     run("document.querySelector('[data-tab=remote-connections]').click();return true;")
     run(leave)
     wait_for(lambda: run("return currentTab") == 'overview')
@@ -1208,11 +1237,11 @@ def exercise(html, origin, width):
     assert run("return !document.querySelector('#remoteStreamingManagedSettings').hidden && document.querySelector('#remoteStreamingEncoder').value === 'auto'") == 'true'
     assert run('''const sections=[...document.querySelectorAll('#remoteStreamingConfig > .streaming-section')];
       return sections.map(section=>section.id).join() ===
-          'remoteStreamingCompatibility,remoteStreamingConfiguration,remoteStreamingServices' &&
-        sections[0].textContent.includes('System Compatibility') &&
-        sections[1].textContent.includes('Streaming Configuration') &&
+          'remoteStreamingConfiguration,remoteStreamingCompatibility,remoteStreamingServices' &&
+        sections[1].textContent.includes('Hardware & compatibility') &&
+        sections[0].textContent.includes('Streaming Configuration') &&
         sections[2].textContent.includes('Sunshine Service Management') &&
-        !!document.querySelector('#remoteStreamingCompatibility #remoteStreamingStatus') &&
+        !!document.querySelector('#remoteStreamingConfig #remoteStreamingStatus') &&
         !!document.querySelector('#remoteStreamingCompatibility #remoteStreamingDiagnosticsDetails') &&
         document.querySelector('#remoteStreamingDiagnosticsDetails').tagName === 'DETAILS' &&
         !document.querySelector('#remoteStreamingDiagnosticsDetails').open &&
@@ -1495,6 +1524,19 @@ def exercise(html, origin, width):
         document.querySelector('[data-device-id=usb-fixture-copy] [data-device-role]').textContent === 'Wireless receiver' &&
         document.querySelector('[data-device-id=usb-fixture] [data-device-battery]').textContent.includes('72%') &&
         !document.querySelector('[data-device-id=usb-fixture-copy] [data-device-battery]');""") == 'true'
+    assert run('''const saved=lastWakePayload;
+      const receiver={...extraWakeDevices[0],name:'Puck',steamReceiver:true};
+      const linked={...saved.devices.find(row=>row.id==='usb-fixture'),connection:'Wireless',receiverId:receiver.id};
+      renderDetectedDevices({...saved,devices:[linked,receiver]});
+      const family=document.querySelector('#detectedControllerRows .controller-family');
+      const grouped=family?.querySelector('[data-device-id=usb-fixture] meter')?.value===72 &&
+        family.querySelector('.receiver-settings [data-device-id=usb-fixture-copy]') &&
+        document.querySelector('#detectedCount').textContent==='1 controller';
+      renderDetectedDevices({...saved,devices:[receiver]});
+      const standby=document.querySelector('#detectedCount').textContent==='0 controllers' &&
+        document.querySelector('.receiver-settings summary').textContent.includes('Connected');
+      renderDetectedDevices(saved);
+      return grouped&&standby;''') == 'true'
     run("""extraWakeDevices=[];document.querySelector('#detectedRefresh').click();return true;""")
     wait_for(lambda: run("return document.querySelectorAll('#detectedControllerRows .device-row').length === 2 && !!document.querySelector('[data-device-id=usb-fixture] [data-device-battery]')") == 'true')
     run("document.querySelector('#detectedOtherDevices summary').click();return true;")
@@ -1503,11 +1545,11 @@ def exercise(html, origin, width):
         document.querySelector('#detectedOtherDevices').open &&
         [...document.querySelectorAll('#controller-devices select option')].some(option=>option.textContent.includes('Not a Controller')) &&
         document.querySelectorAll('#detectedOtherDevices [data-wake-toggle],#detectedOtherDevices [data-wake-session]').length === 0;""") == 'true'
-    assert run("return document.querySelector('#wakeCount').textContent === 'Enabled · 1 of 2 controllers' && document.querySelector('#wakeModeSummary').textContent === 'Game Mode after wake · On'") == 'true'
+    assert run("return document.querySelector('#wakeCount').textContent === 'Enabled · 1 of 2 wake sources' && document.querySelector('#wakeModeSummary').textContent === 'Game Mode after wake · On'") == 'true'
     run("document.querySelector('[data-tab=controller-wake]').click();return true;")
     assert run("""return currentTab === 'controller-wake' && document.querySelector('#controller-wake').classList.contains('visible') &&
       document.querySelector('#tab-controller-wake').getAttribute('aria-selected') === 'true' &&
-      rememberedTabs.controllers === 'controller-wake' && window.scrollY === 0;""") == 'true'
+      window.scrollY === 0;""") == 'true'
     assert run("""const toggle=document.querySelector('#wakeGameMode');
       return !toggle.closest('details') && toggle.closest('.wake-global-setting') !== null &&
         toggle.closest('label').textContent.includes('Switch to Game Mode after Wake') &&
@@ -1538,7 +1580,7 @@ def exercise(html, origin, width):
     assert run("return wakeRequests[0].id === 'usb-fixture' && wakeRequests[0].enabled === false && document.querySelector('#wakeAdapters').hidden && !document.querySelector('[data-adapter-enable]')") == 'true'
     run("document.querySelector('[data-wake-toggle=usb-fixture]').click();return true;")
     wait_for(lambda: 'Disabled for this controller' in run("return document.querySelector('#wakeControllerRows').textContent"))
-    assert run("return wakeRequests[1].id === 'usb-fixture' && wakeRequests[1].action === 'disable' && document.querySelector('#wakeCount').textContent === 'Disabled · 0 of 2 controllers'") == 'true'
+    assert run("return wakeRequests[1].id === 'usb-fixture' && wakeRequests[1].action === 'disable' && document.querySelector('#wakeCount').textContent === 'Disabled · 0 of 2 wake sources'") == 'true'
     assert 'hub may still wake the PC' in run("return document.querySelector('#wakeControllerRows').textContent")
     run("document.querySelector('[data-wake-toggle=usb-fixture]').click();return true;")
     wait_for(lambda: run("return document.querySelector('[data-wake-toggle=usb-fixture]').checked") == 'true')
@@ -1638,6 +1680,13 @@ def exercise(html, origin, width):
         getComputedStyle(preview).position !== 'sticky';""") == 'true'
     window.set_default_size(1180,900)
     wait_for(lambda: int(run("return innerWidth")) == 1180)
+    assert run('''const search=document.querySelector('#controllerSearch');
+      const list=document.querySelector('#controllerRows');
+      const count=list.children.length;
+      search.value='unmatched-xyz';search.dispatchEvent(new Event('input'));
+      const filtered=[...list.children].every(row=>row.hidden);
+      search.value='';search.dispatchEvent(new Event('input'));
+      return filtered && count===list.children.length && [...list.children].every(row=>!row.hidden);''') == 'true'
     run("document.querySelector('#controllerRows details[data-crow] summary').click();return true;")
     assert run("return document.querySelector('#controllerRows details[data-crow]').open") == 'true'
     run("""const name=document.querySelector('#controllerRows [data-f=name]');
@@ -1646,8 +1695,8 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return fixtureControllerSaves.length === 1 && fixtureControllerSaves[0].which === 'steam' && fixtureControllerSaves[0].bindings[0].name === 'Volume up edited'") == 'true')
     wait_for(lambda: run("return document.querySelector('#toast').textContent.includes('Controller mappings saved')") == 'true')
     run("document.querySelector('#mainNav [data-tab=overview]').click();return true;")
-    run("document.querySelector('#mainNav [data-tab=controllers]').click();return true;")
-    wait_for(lambda: run("return currentTab === 'controller-mappings' && rememberedTabs.controllers === 'controller-mappings'") == 'true')
+    run("document.querySelector('#mainNav [data-tab=shortcuts]').click();return true;")
+    wait_for(lambda: run("return currentTab === 'controller-mappings'") == 'true')
     run("document.querySelector('[data-tab=controller-devices]').click();return true;")
     run('''
       document.querySelector('[data-tab=install]').click();
@@ -1747,7 +1796,8 @@ def exercise(html, origin, width):
       return !!preview && outputAbove(toolbar,preview) && outputAbove(preview,outputs) &&
         (preview.compareDocumentPosition(outputs)&Node.DOCUMENT_POSITION_FOLLOWING)!==0 &&
         save.parentElement.contains(apply) && !save.disabled && !apply.disabled &&
-        preview.getBoundingClientRect().width > outputs.getBoundingClientRect().width &&
+        (preview.getBoundingClientRect().right <= outputs.getBoundingClientRect().left ||
+         preview.getBoundingClientRect().bottom <= outputs.getBoundingClientRect().top) &&
         document.querySelectorAll('#screenOutputs [data-output]').length === 1 &&
         document.querySelector('#screenOutputs [data-output]').dataset.output === 'DP-1' &&
         audio.tagName === 'DETAILS' && audio.open &&
@@ -2578,6 +2628,12 @@ def exercise_fresh_aliases(html, origin):
     for _ in range(2):
         run("document.querySelector('[data-tab=steam]').click();return true;")
         wait_for(lambda: run("return currentTab==='steam' && document.querySelector('#actionTestOperation').options.length>0") == 'true')
+        assert run('''const input=document.querySelector('#actionSearch');
+          input.value='__no_matching_action__';input.dispatchEvent(new Event('input'));
+          const empty=document.querySelector('#actionTestExecute').disabled &&
+            document.querySelector('#actionTestOperation').options.length===0;
+          input.value='';input.dispatchEvent(new Event('input'));
+          return empty && !document.querySelector('#actionTestExecute').disabled;''') == 'true'
         run("document.querySelector('[data-tab=custom]').click();return true;")
         wait_for(lambda: run("return currentTab==='custom' && document.querySelectorAll('#customActionsList [data-custom-action]').length===2") == 'true')
         run("document.querySelector('[data-tab=aliases]').click();return true;")

@@ -46,7 +46,7 @@ class ConfigurationChanges:
         self.add = libc.inotify_add_watch
         self.add.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
         self.interests = {
-            bcm.CONF: {'controllers','displays.json','hotkeys.json','preferences.json',
+            bcm.CONF: {'controller-steam-runtime.json','controllers','displays.json','hotkeys.json','preferences.json',
                       'custom-actions.json','action-aliases.json','ssh-aliases.json','action-favorites.json',
                       'remote-controller-preference.json','components.json','version',
                       'wake-on-lan.json','wake-on-lan-observed.json','component-state.json',
@@ -162,6 +162,8 @@ class ConfigurationChanges:
                         elif ((path == bcm.CONF.parent and name == bcm.CONF.name) or
                               (path == bcm.HOME and name == '.config')):
                             affected.add('*')
+                        elif name == 'controller-steam-runtime.json':
+                            affected.add('controller-hardware')
                         elif path in (bcm.CONF,bcm.UNIVERSAL_CONF):
                             affected.add(name if names and name in names else '*')
                         elif path == self.wake_dir:

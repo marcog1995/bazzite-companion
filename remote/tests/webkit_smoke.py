@@ -83,9 +83,7 @@ def main():
         subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','1',
                         '-subj','/CN=localhost.localdomain','-addext','subjectAltName=DNS:localhost.localdomain',
                         '-out',str(cert),'-keyout',str(key)],check=True,capture_output=True)
-        class LocalTLS(ThreadingHTTPServer):
-            address_family = __import__('socket').AF_INET6
-        https = LocalTLS(('::1',0),partial(StaticHandler,directory=directory))
+        https = ThreadingHTTPServer(('127.0.0.1',0),partial(StaticHandler,directory=directory))
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.load_cert_chain(cert,key)
         https.socket = tls.wrap_socket(https.socket,server_side=True)
@@ -210,7 +208,7 @@ def main():
               controllers:Object.fromEntries(model.KINDS.map(kind => [kind,{}])), keyboard:{}, displays:{}};
           const snap = {manager:'fixture', glyphs:{}, defaults:cfg.controllers,
             catalog:{selectable:['target:builtin:AudioCycle','target:builtin:VolumeUp'],
-              targets:[{target:'builtin:AudioCycle',label:'Cycle audio output'},
+              targets:[{target:'builtin:AudioCycle',label:'Cycle audio output',aliases:['Cycle']},
                 {target:'builtin:VolumeUp',label:'Volume up'}],groups:[]},
             controllers:Object.fromEntries(model.KINDS.map(kind => [kind,{buttons:['VIEW','A']}]))};
           await store.putPC({id:'alpha',name:'Alpha',endpoint:'https://alpha.example.test:8766',
@@ -253,6 +251,20 @@ def main():
           document.documentElement.dataset.theme = 'auto';
           return works;
         """) == 'true'
+        run("location.hash='#settings';return true;")
+        wait_for(lambda: run("return document.querySelector('#saved-aliases input')?.value") == 'Cycle')
+        assert run("""const alias=document.querySelector('#saved-aliases .alias-fields input');
+          alias.closest('details').open=true;
+          for(const theme of ['light','dark']){
+            document.documentElement.dataset.theme=theme;
+            alias.click();
+            if(!alias.readOnly || alias.disabled || alias.selectionEnd!==5 ||
+               alias.getBoundingClientRect().right>innerWidth || !alias.clientWidth) return false;
+          }
+          document.documentElement.dataset.theme='auto';
+          location.hash='#dashboard';
+          return true;""") == 'true'
+        wait_for(lambda: run("return !!document.querySelector('.pc-summary')") == 'true')
         page.set_default_size(390,760)
         wait_for(lambda: run("return innerWidth") == '390')
         assert run("return document.querySelector('.pc-summary h2')?.textContent") == 'Alpha'
@@ -262,7 +274,14 @@ def main():
           const quick = document.querySelector('dialog[aria-label="Edit Quick Access"]');
           quick.querySelector('button[aria-label="Move Keyboard shortcuts up"]').click();
           const clipboard = quick.querySelector('[data-quick-choice="clipboard"] input');
-          clipboard?.click();
+          clipboard.click();
+          const keys=()=>[...quick.querySelectorAll('[data-quick-choice]')];
+          const active=()=>keys().filter(row=>row.querySelector('input').checked);
+          if(keys().slice(0,active().length).some(row=>!row.querySelector('input').checked))
+            throw Error('Disabled items must follow active shortcuts');
+          quick.querySelector('[data-quick-choice="clipboard"] input').click();
+          if(active().at(-1).dataset.quickChoice!=='clipboard') throw Error('Re-enabled shortcut was not appended');
+          quick.querySelector('[data-quick-choice="clipboard"] input').click();
           [...quick.querySelectorAll('button')].find(button=>button.textContent==='Save').click();
           return true;
         """)
@@ -721,7 +740,7 @@ def main():
           return rows.length===3 && rows[0].textContent.includes('Bedroom Controller') && rows[1].textContent.includes('Low battery');""") == 'true')
         assert run("""const card=document.querySelector('#controller-battery-card');
           const rows=[...card.querySelectorAll('.controller-battery-row')];
-          return rows[0].textContent.includes('42%') && rows[0].textContent.includes('Discharging') &&
+          return rows[0].querySelector('meter')?.value===42 && rows[0].textContent.includes('42%') && rows[0].textContent.includes('Discharging') &&
             rows[1].textContent.includes('Living Room Controller') && rows[1].textContent.includes('15%') &&
             rows[1].dataset.batteryLow === '1' &&
             rows[2].textContent.includes('Xbox Wireless Controller') && rows[2].textContent.includes('Battery level unavailable') &&
@@ -844,6 +863,8 @@ def main():
               sections.find(section=>section.dataset.actionCategory==='system').textContent.includes('Screen Lock') &&
               sections.find(section=>section.dataset.actionCategory==='displays').querySelector('summary').textContent === 'Display profiles and HDR' &&
               sections.every(section=>!section.open) &&
+              !!document.querySelector('.action-entry .action-primary [data-favorite]') &&
+              [...document.querySelectorAll('.action-entry>details')].every(details=>!details.open) &&
               new Set(sections.map(section=>section.querySelector('summary svg path').getAttribute('d'))).size === sections.length &&
               !document.querySelector('#navigation a[href="#audio"],#navigation a[href="#system"],#navigation a[href="#steam"]');
         """) == 'true'
@@ -869,6 +890,24 @@ def main():
         assert run("return document.querySelector('[data-action-category=audio]').open") == 'true'
         run("publishCapabilities({componentEnabled:{steam:true}}); return true;")
         wait_for(lambda: run("return !!document.querySelector('[data-action-category=steam]:not([open])')") == 'true')
+        run("""document.querySelector('#search-actions').click();
+          const search=document.querySelector('#action-search-dialog input');
+          search.value='sleep timer';
+          search.dispatchEvent(new Event('input'));
+          document.querySelector('#action-search-dialog [data-favorite]').click();
+          return true;""")
+        wait_for(lambda: run("return document.querySelector('#action-search-dialog [data-favorite]')?.getAttribute('aria-pressed')") == 'true')
+        run("document.querySelector('#action-search-dialog .search-run').click();return true;")
+        wait_for(lambda: run("return !!document.querySelector('details[open] #sleep-timer-card')") == 'true')
+        run("location.hash='#dashboard';return true;")
+        wait_for(lambda: run("return !!document.querySelector('.favorite-entry [aria-label*=\"Sleep Timer\"]')") == 'true')
+        run("""const entry=document.querySelector('.favorite-entry [aria-label*="Sleep Timer"]').closest('.favorite-entry');
+          entry.querySelector('button').click();return true;""")
+        wait_for(lambda: run("return !!document.querySelector('details[open] #sleep-timer-card')") == 'true')
+        run("location.hash='#dashboard';return true;")
+        wait_for(lambda: run("return !!document.querySelector('.favorite-entry')") == 'true')
+        run("""document.querySelector('.favorite-entry [aria-label*="Sleep Timer"]').click();return true;""")
+        wait_for(lambda: run("return !document.querySelector('.favorite-entry [aria-label*=\"Sleep Timer\"]')") == 'true')
         run("location.hash='#displays'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Displays')
         assert run("""return [...document.querySelectorAll('#view h2')].slice(0,2).map(heading=>heading.textContent)
@@ -1022,6 +1061,21 @@ def main():
             page.set_default_size(width,height)
             wait_for(lambda:run(f"return innerWidth==={width} && innerHeight==={height}")=='true')
             assert run("""
+              document.querySelector('.quick').closest('.card').querySelector('button').click();
+              const editor=document.querySelector('#quick-editor');
+              try {
+                for (const theme of ['light','dark']) {
+                  document.documentElement.dataset.theme=theme;
+                  if (editor.scrollWidth>editor.clientWidth+1 || editor.getBoundingClientRect().right>innerWidth+1 ||
+                      editor.getBoundingClientRect().bottom>innerHeight+1) throw Error('Quick Access editor overflow '+innerWidth);
+                  const entries=[...editor.querySelectorAll('[data-quick-choice]')];
+                  if (!entries.length || entries.some(row=>row.scrollWidth>row.clientWidth+1))
+                    throw Error('Quick Access row overflow '+innerWidth);
+                }
+              } finally {
+                document.documentElement.dataset.theme='auto';
+                editor.close();
+              }
               const version=document.querySelector('[name=bcm-remote-build]').content;
               const ui=await import('./ui.js?b='+version);
               const store=await import('./storage.js?b='+version);
@@ -1507,17 +1561,24 @@ def main():
         """) == '2.25')
         for width,height,theme in [(390,760,'light'),(760,390,'dark'),(960,720,'light')]:
             page.set_default_size(width,height)
-            wait_for(lambda: run(f"return innerWidth==={width} && innerHeight==={height}") == 'true')
-            assert run(f"""
+            # WebKit can expose the new window dimensions one frame before the
+            # visualViewport resize event updates the input surface.
+            wait_for(lambda: run(f"""
+              return innerWidth==={width} && innerHeight==={height} &&
+                document.querySelector('.remote-input-page').style.getPropertyValue('--input-height')==='{height}px';
+            """) == 'true')
+            bounds = json.loads(run(f"""
               document.documentElement.dataset.theme={json.dumps(theme)};
               document.querySelector('.remote-pointer-settings').open=true;
+              await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
               const slider=document.querySelector('#remote-input-sensitivity');
-              return slider.value==='2.25' && slider.offsetWidth>150 &&
-                document.documentElement.scrollWidth <= innerWidth &&
-                document.querySelector('#remote-touchpad').getBoundingClientRect().bottom <= innerHeight &&
-                document.querySelector('#remote-input-keyboard-toggle').getBoundingClientRect().bottom <= innerHeight &&
-                document.querySelector('#remote-input-device-toggle').getBoundingClientRect().bottom <= innerHeight;
-            """) == 'true'
+              const controls=['remote-touchpad','remote-input-keyboard-toggle','remote-input-device-toggle'];
+              return JSON.stringify({{width:innerWidth,height:innerHeight,value:slider.value,
+                sliderWidth:slider.offsetWidth,scrollWidth:document.documentElement.scrollWidth,
+                bottom:controls.map(id=>document.getElementById(id).getBoundingClientRect().bottom)}});
+            """))
+            assert bounds['value']=='2.25' and bounds['sliderWidth']>150, bounds
+            assert bounds['scrollWidth']<=width and max(bounds['bottom'])<=height, bounds
         if os.name == 'posix' and os.environ.get('GDK_BACKEND') == 'x11' and shutil.which('xdotool'):
             wait_for(lambda: run('return innerWidth >= 940 && innerHeight >= 690') == 'true')
             gi.require_version('GdkX11','4.0')

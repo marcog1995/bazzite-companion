@@ -125,7 +125,7 @@ printf '<input>'
         for marker in (
             "{id:'controller-devices',title:'Devices'",
             "{id:'controller-wake',title:'Wake on Controller'",
-            "{id:'controller-mappings',title:'Mappings'",
+            "{id:'controller-mappings',title:'Controller Mappings'",
             'id="wakeAdvanced"',
             'id="controllerMappings"',
             'class="controller-mapping-tools"',

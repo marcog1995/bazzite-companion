@@ -107,7 +107,7 @@ def snapshot_paths(parts, directory, system_backups, extra_paths=(), *, installi
         user.append(CONF/'hotkeys.json')
         privileged.append(Path('/usr/local/libexec/bazzite-companion-manager/keyboard_hotkeys.py'))
         privileged.extend(SYSTEM_UNITS/unit for unit in KEYBOARD_UNITS)
-    if installing and {'clipboard','remote-input'} & set(parts):
+    if {'clipboard','remote-input'} & set(parts) and (installing or not (SYSTEM_UNITS/YDO_UNIT).exists()):
         privileged.append(SYSTEM_UNITS/YDO_UNIT)
     if 'power' in parts:
         privileged.append(Path('/etc/sudoers.d')/('bcm-power-'+username))
@@ -157,7 +157,7 @@ def snapshot_services(parts, *, installing):
         user.extend(CONTROLLER_UNITS)
     if installing and 'ssh' in parts:
         system.append('sshd.service')
-    if installing and {'clipboard','remote-input'} & set(parts):
+    if {'clipboard','remote-input'} & set(parts) and (installing or not (SYSTEM_UNITS/YDO_UNIT).exists()):
         system.extend(['ydotool.service', YDO_UNIT])
     if 'keyboard' in parts:
         system.extend(KEYBOARD_UNITS)
@@ -263,14 +263,11 @@ def install(steps, preferred):
     spec = importlib.util.spec_from_file_location('bcm_core_installer', manager.CORE_INSTALLER)
     core = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(core)
-    expanded, _, packages = core.plan(set(steps))
+    expanded, _, packages, _, _ = core.plan_details(set(steps), resolved=True)
     parts = set(expanded)
-    if 'controller-runtime' in parts:
-        stop_controller_audio()
     # Preflight all installers before touching files or services.
     choice = 'universal' if 'controller-runtime' in parts else 'none'
-    selected = [part for part in steps if part != 'controller-runtime']
-    print(manager.install_preview(selected, choice)['output'], flush=True)
+    print(manager.preview_steps(expanded, choice)['output'], flush=True)
     if packages and not shutil.which('rpm-ostree'):
         raise ValueError('rpm-ostree required for missing system packages')
     if 'bcm-remote' in parts:
@@ -279,8 +276,10 @@ def install(steps, preferred):
             raise ValueError('Stop Remote Streaming before repairing or updating Remote.')
 
     with component_transaction(parts, changes_firewall=True, extra_paths=(host_dependencies.ledger_path(HOME),)) as attempted:
+        if choice == 'universal':
+            stop_controller_audio()
         run([sys.executable, manager.CORE_INSTALLER, '--components',
-             ','.join(expanded), '--defer-packages'])
+             ','.join(expanded), '--resolved', '--defer-packages'])
         if choice == 'universal':
             import component_state
             preserve = any((USER_UNITS/unit).is_file() for unit in CONTROLLER_UNITS)
@@ -308,7 +307,7 @@ def install(steps, preferred):
                 print('System packages staged. Reboot required to activate them and keep them in the next deployment.', flush=True)
             if result.get('repaired'):
                 print('Restored required packages scheduled for removal: '
-                      + ', '.join(result['repaired']) + '. Reboot required.', flush=True)
+                      + ', '.join(result['repaired']) + '.', flush=True)
             if result.get('runtime'):
                 print('Verified runtime components installed: '
                       + ', '.join(result['runtime']) + '.', flush=True)
@@ -325,7 +324,17 @@ def main():
         raise ValueError('Launch installation as your desktop user, not root')
     steps = args.components.split(',')
     with installation_lock():
-        install(steps, args.preferred_controller)
+        # The terminal can open after another install or removal has finished.
+        # Only apply work covered by the original confirmation.
+        requested = [key for key in steps if key != manager.CONTROLLER_RUNTIME]
+        choice = 'universal' if manager.CONTROLLER_RUNTIME in steps else 'none'
+        current, reader = manager.plan_install(requested, choice)
+        if not set(current).issubset(steps):
+            raise ValueError('Installation requirements changed. Preview the selection again.')
+        if current:
+            install(current, args.preferred_controller if reader == 'universal' else None)
+        else:
+            print(manager.unchanged_install()['message'], flush=True)
 
 
 if __name__ == '__main__':

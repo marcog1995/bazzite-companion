@@ -1,5 +1,25 @@
 # Release notes
 
+## 1.3.0
+
+- Include System Features automatically in new installations and updates. Choose only optional interfaces and input methods. Repair missing resources without reinstalling healthy modules.
+- Keep unselected components, paused services and independently installed packages intact. Check Tailscale and automatic certificate tools when their connections need them.
+- Correct restart notices after package removal, restoration and reboot. Distinguish pending changes from active capabilities.
+- Open each Manager page on its default available tab and give guide text the full article width.
+- Group enabled Quick Access shortcuts first and fill the available Dashboard space. Preserve unrelated edits when another window changes the PC record during a navigation or layout save.
+
+## 1.2.14
+
+- Move Controller Mappings to Shortcuts. Search mappings and actions, keep save controls in reach and edit displays alongside the preview on wide screens.
+- Consolidate Dashboard health and Remote status, move inventories to Diagnostics and distinguish absent features from failed dependencies.
+- Group wireless controllers with their verified receivers and retain independent wake settings.
+- Compact Remote actions, battery readings and sync details. Improve touch controls, file progress and Settings organization.
+
+- Use the responsive alias editor layout for selectable offline aliases. Open Sleep Timer from Remote search and Favorites.
+- Detect wireless Steam Controllers through live Puck reports and show their reported charge and connection state.
+- Require xclip for Game Mode and X11 clipboard reads. Show pending capabilities and verified active services in the restart notice.
+- Install Lego on demand for automatic Local HTTPS and retain non-secret setup fields across restarts.
+
 ## 1.2.13
 
 - Fix Complete Cleanup and privileged helper execution under isolated Python (`python3 -I`) by staging sibling modules (`controller_bt_audio.py`) everywhere cleanup and suspend-scan helpers run, bootstrapping helper script paths, retaining recovery records on partial failures and exposing direct retry from the Manager UI.

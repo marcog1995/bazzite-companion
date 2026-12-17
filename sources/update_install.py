@@ -22,7 +22,7 @@ if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
     sys.path.insert(0, _SCRIPT_DIRECTORY)
 
 import bcm_paths
-from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, PACKAGE_REQUIREMENTS, SCRIPTS, required_modules
+from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, PACKAGE_REQUIREMENTS, SYSTEM_FEATURES, SCRIPTS, required_modules
 import release_manager as release
 from install_selected import component_transaction, stop_controller_audio
 
@@ -94,10 +94,10 @@ def preview(path,mode):
     if mode!='manager':raise ValueError('Only full Manager updates are supported')
     info=inspect_package(path)
     current=release.check_update_version(info)
-    parts=installed_components()
+    parts=sorted(set(installed_components()).union(SYSTEM_FEATURES))
     return {'version':info['version'],'currentVersion':current,'scope':'manager',
             'fullUpdate':True,'components':parts,'kind':info.get('kind','zip'),'sha256':info['sha256'],
-            'description':'Complete Manager update: update the permanent KDE app, Remote and the installed components.'}
+            'description':'Update the permanent KDE app, required System Features and installed options.'}
 
 
 def apply(package,mode):
@@ -116,12 +116,10 @@ def apply_locked(package,mode):
             raise ValueError('Could not check the Remote Streaming service. Retry the Manager update.') from exc
         if active.returncode == 0:
             raise ValueError('Remote Streaming is active. Stop streaming before updating the Manager.')
-    if 'controller-runtime' in plan['components']:
-        stop_controller_audio()
     print('Manager update',flush=True)
     print('Current version:',plan['currentVersion'],'New version:',plan['version'])
     print('Mode:',plan['description'])
-    print('Previously installed modules:',', '.join(plan['components']) or '(none)')
+    print('Required and installed modules:',', '.join(plan['components']) or '(none)')
     print('Saved configuration, actions and custom scripts are preserved.')
     with tempfile.TemporaryDirectory(prefix='bcm-release-') as workspace:
         directory=Path(workspace)
@@ -143,6 +141,8 @@ def apply_locked(package,mode):
             _,icon_path=release.icon_identity(archive.read('assets/bcm-icon.png'))
         launcher_paths=(release.APP_FILE,release.DESKTOP_FILE,icon_path)
         with component_transaction(parts,extra_paths=launcher_paths) as attempted:
+            if CONTROLLER_RUNTIME in parts:
+                stop_controller_audio()
             if parts or (CONF/'version').is_file() or (APP/'backend/manager.py').is_file():
                 core=source/'BCM-Components/BCM-Toolkit/install-components.py'
                 print('\n=== Update installed action modules and dependencies ===',flush=True)

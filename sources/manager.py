@@ -19,7 +19,7 @@ from pathlib import Path
 
 import bcm_paths
 from components import (COMPONENTS, CONTROLLER_RUNTIME, SCRIPTS, FEATURES, FEATURE_FOR_COMPONENT,
-                        PACKAGE_CHOICES, PACKAGE_REQUIREMENTS, SYSTEM_FEATURES, has_scripts, required_modules)
+                        PACKAGE_CHOICES, PACKAGE_REQUIREMENTS, SYSTEM_FEATURES, has_scripts, installation_changes, repair_inventory)
 import re
 import secrets
 import shlex
@@ -75,7 +75,7 @@ SYSTEM_UNITS = frozenset((*HOST_SYSTEM_UNITS, *MANAGED_SYSTEM_UNITS))
 SYSTEM_UNIT_DIR = Path('/etc/systemd/system')
 BASE = Path(__file__).resolve().parent / 'BCM-Components'
 COMPONENT_LABELS = {
-    'system-features': 'Complete System Features',
+    'system-features': 'System Features',
     'bcm-remote': 'Remote',
     'decky': 'Decky Plugin',
     'input-controller': 'Controller Input',
@@ -95,7 +95,7 @@ COMPONENT_LABELS = {
     'remote-input': 'Remote Input',
     'remote-streaming': 'Remote Streaming',
     'system-audio': 'System Audio',
-    'display-hdr': 'Display & HDR',
+    'display-hdr': 'Displays & HDR',
     'system-power': 'System & Power',
     'system-session': 'System & Session Control',
     'system-controls': 'System Controls',
@@ -682,6 +682,7 @@ def start_remote_setup(data):
                 pem=remote_acme.provision(provider,hostname,token,progress=progress)
                 progress('Enabling HTTPS and checking the connection…')
                 enable_remote_certificate(provider,hostname,bind,pem,network)
+                (remote_access.ROOT/'https-setup-draft.json').unlink(missing_ok=True)
             message = 'Local HTTPS is ready. Open the access address in a browser and create a pairing code.'
             result={'success':True,'message':message}
         except ValueError as exc:
@@ -715,7 +716,7 @@ def installed_components():
     import remote_streaming
     return {
       **{component:has_scripts(BIN,component) for component in SCRIPTS if component != CONTROLLER_RUNTIME},
-      # A valid owned shell block repairs a stale manifest after earlier upgrades.
+      # Legacy installations without a component list can use the owned shell block.
       'ssh': release_manager.managed_ssh_installed(),
       'keyboard': any(status(unit) not in ('unknown','not-installed') for unit in KEYBOARD_UNITS),
       'display-manager': display_manager_installed(),
@@ -1075,13 +1076,13 @@ def _reconcile_after_reboot_snapshot(snapshot):
             saved = {}
         config_present = bcm_paths.config_dir(HOME).is_dir()
         if pending:
-            if config_present:
+            if config_present and previous_boot_id != boot_id:
                 _write_boot_marker(boot_id)
             _LAST_RECONCILIATION = {}
             return {'performed':False,'pending':True,'services':[]}
         should_reconcile = bool(saved) or bool(
             previous_boot_id and boot_id and previous_boot_id != boot_id)
-        if config_present:
+        if config_present and previous_boot_id != boot_id:
             _write_boot_marker(boot_id)
         if not should_reconcile:
             return {'performed':False,'pending':False,'services':[]}
@@ -1124,24 +1125,49 @@ def reconcile_after_reboot(snapshot=None):
 
 
 def _component_label(value):
+    value = FEATURE_FOR_COMPONENT.get(value, value)
     return COMPONENT_LABELS.get(value, str(value).replace('-', ' ').title())
 
 
 def _reboot_notice(report, snapshot, feature_states):
     runtime = host_dependencies.live_reboot_status(HOME, snapshot=snapshot, report=report)
     packages = set(runtime.get('packages', []))
-    affected_ids = set(runtime.get('components', []))
+    affected_ids = set()
+    capabilities = {host_dependencies.PACKAGE_CAPABILITIES[package] for package in packages
+                    if package in host_dependencies.PACKAGE_CAPABILITIES}
     for entry in report.get('entries', []):
-        if (entry.get('package') in packages
-                and entry.get('status') in ('pending-install', 'pending-removal')):
-            affected_ids.update(entry.get('components', []))
-    affected = sorted({_component_label(item) for item in affected_ids})
+        if entry.get('package') not in packages or entry.get('package') in host_dependencies.PACKAGE_CAPABILITIES:
+            continue
+        if entry.get('status') not in ('pending-install', 'pending-removal'):
+            continue
+        for item in entry.get('features', entry.get('components', [])):
+            key = FEATURE_FOR_COMPONENT.get(item, item)
+            info = feature_states.get(key, {})
+            if not (info.get('installed') and info.get('enabled', True) and info.get('desired', True)):
+                continue
+            if entry.get('requirement') == 'optional':
+                capabilities.add(entry['name'] + ' support')
+            elif entry['name'] in info.get('pending', []) or entry['name'] in info.get('pendingRemoval', []):
+                affected_ids.add(key)
+    affected = sorted(capabilities | {_component_label(item) for item in affected_ids})
     available = []
-    for key, info in feature_states.items():
-        if info.get('installed') and info.get('state') in ('installed', 'configuration-required'):
-            label = _component_label(key)
-            if label not in available and label not in affected:
-                available.append(label)
+    if packages and runtime.get('snapshotAvailable'):
+        # Advertise only capabilities with a positive live check.
+        for key, units in (('controller-input', (bcm_paths.STEAM_UNIT, bcm_paths.GAMEPAD_UNIT)),
+                           ('keyboard-shortcuts', KEYBOARD_UNITS)):
+            info = feature_states.get(key, {})
+            if (info.get('health') == 'healthy' and info.get('enabled') and info.get('desired')
+                    and key not in affected_ids and units and all(status(unit) == 'active' for unit in units)):
+                available.append(_component_label(key))
+        remote = feature_states.get('bcm-remote', {})
+        if remote.get('health') == 'healthy' and remote.get('enabled') and remote.get('desired'):
+            try:
+                for kind, route in connection_statuses()['status'].items():
+                    if route['state'] == 'Active':
+                        available.append({'http':'Local HTTP', 'https':'Local HTTPS',
+                                          'tailscale':'Tailscale'}[kind] + ' connection')
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                pass
     pending_install = list(runtime.get('pendingInstall', []))
     pending_removal = list(runtime.get('pendingRemoval', []))
     if pending_install and pending_removal:
@@ -1196,6 +1222,8 @@ def response_state():
         reconciliation = {}
     feature_states = component_health(components, cache=probe_cache)
     report = host_dependencies.dependency_report(components, feature_states, cache=probe_cache)
+    for entry in report['entries']:
+        entry['featureLabels'] = sorted({_component_label(key) for key in entry['features']})
     reboot = _reboot_notice(report, snapshot, feature_states)
     available = {entry['name']: bool(entry['available']) for entry in report['entries']
                  if entry['kind'] in ('command', 'alternative')}
@@ -1227,7 +1255,7 @@ def response_state():
                     if (controller_installed if module == CONTROLLER_RUNTIME else components.get(module,False))]
         present = len(detected) == len(requirements)
         module_states = [feature_states.get(FEATURE_FOR_COMPONENT.get(module, ''), {})
-                         for module in requirements if module != CONTROLLER_RUNTIME]
+                         for module in requirements]
         missing = sorted({name for info in module_states for name in info.get('missing', [])})
         pending_install = sorted({name for info in module_states for name in info.get('pending', [])})
         pending_removal = sorted({name for info in module_states
@@ -2548,6 +2576,12 @@ def module_for_action(action):
     return None
 
 
+def installation_inventory():
+    current = installed_components()
+    current[CONTROLLER_RUNTIME] = installed_universal()
+    return repair_inventory(BIN, current) if installed_core() else current
+
+
 def plan_install(components,choice):
     if choice not in ('none','universal'):
         raise ValueError('Invalid controller selection')
@@ -2559,16 +2593,17 @@ def plan_install(components,choice):
     selected=set()
     for component in components:
         selected.update(PACKAGE_CHOICES.get(component,(component,)))
-    if CONTROLLER_RUNTIME in selected:
-        choice='universal'
-    if 'decky' in selected:
-        choice='universal'  # Decky requires the current backend and both controller readers.
-    if choice!='none':selected.add('controller-runtime')
-    if not selected:raise ValueError('Select at least one component')
-    # A mapped action does not imply that its feature must remain installed.
-    # Users can install and remove features independently; dormant bindings
-    # remain stored for when the feature is installed again.
-    return sorted(selected),choice
+    if choice!='none':
+        selected.add(CONTROLLER_RUNTIME)
+    current = installation_inventory()
+    steps = installation_changes(selected, current, component_health(current, cache={}))
+    return steps, 'universal' if CONTROLLER_RUNTIME in steps else 'none'
+
+
+def unchanged_install():
+    return {'components': [], 'controller': 'none',
+            'output': 'No installation or repair needed. Check Diagnostics for pending restarts or setup.',
+            'message': 'No installation or repair needed.'}
 
 
 _COMPONENT_JOBS = {}
@@ -2684,8 +2719,14 @@ exit "${PIPESTATUS[0]}"
 
 def install_preview(components,choice):
     steps,controller=plan_install(components,choice)
+    return preview_steps(steps, controller)
+
+
+def preview_steps(steps, controller):
+    if not steps:
+        return unchanged_install()
     report=[]
-    args=[sys.executable,str(CORE_INSTALLER),'--components',','.join(steps),'--dry-run']
+    args=[sys.executable,str(CORE_INSTALLER),'--components',','.join(steps),'--resolved','--dry-run']
     out=script_check(args,22)
     if out['code']:
         raise ValueError('Installation preview failed: '+out['output'])
@@ -2701,13 +2742,15 @@ def install_preview(components,choice):
         if test['code']:
             raise ValueError('Decky plugin preflight failed: '+test['output'])
         report.append('=== DECKY PLUGIN ===\n'+test['output'])
-    report.append('Unselected modules are not installed or removed. Existing services and settings are preserved.')
+    report.append('System Features are included. Unselected optional components and saved settings are kept.')
     return {'components':steps,'controller':controller,'output':'\n\n'.join(report)}
 
 
 def install_start(components,choice,confirm,preferred=None):
     if confirm is not True:raise ValueError('Confirm installation before continuing')
     steps,controller=plan_install(components,choice)
+    if not steps:
+        return unchanged_install()
     if preferred is not None and preferred not in CONTROLLER_KINDS:
         raise ValueError('Choose a supported preferred controller')
     # Preference is configured under Controller shortcuts, not Install.
@@ -2725,22 +2768,18 @@ def install_start(components,choice,confirm,preferred=None):
 def install_all(confirmed=False):
     import decky_installer
     import remote_streaming
-    current = installed_components()
-    controller_installed=installed_universal()
-    health = component_health(current)
+    current = installation_inventory()
+    health = component_health(current, cache={})
+    changes = set(installation_changes(COMPONENTS, current, health))
     components=[]
+    loader = decky_installer.installed_loader()
     for choice,modules in PACKAGE_CHOICES.items():
-        if choice=='decky' and not decky_installer.installed_loader():
+        if choice=='decky' and not loader:
             continue
-        required=PACKAGE_REQUIREMENTS.get(choice,modules)
-        missing=any(not (controller_installed if module==CONTROLLER_RUNTIME else current.get(module,False))
-                    for module in required)
-        needs_repair=any(
-            health.get(FEATURE_FOR_COMPONENT.get(module,''),{}).get('state') in ('missing','pending-removal')
-            for module in required if module != CONTROLLER_RUNTIME)
-        if missing or needs_repair: components.append(choice)
+        if changes.intersection(modules):
+            components.append(choice)
     skipped = []
-    if 'decky' not in components and not decky_installer.installed_loader() and not current.get('decky'):
+    if not loader and not current.get('decky'):
         skipped.append('Decky Plugin requires an existing Decky Loader installation.')
     if 'bcm-remote' in components:
         try:
@@ -2766,6 +2805,9 @@ def install_kde_launcher():
     if meta['version']!=APP_VERSION:
         raise ValueError('The running package version does not match the Manager interface')
     with release_manager.installation_lock():
+        current = installation_inventory()
+        if not all(current.get(module) for module in SYSTEM_FEATURES):
+            raise ValueError('Install required System Features before adding the KDE launcher.')
         return release_manager.install_launcher(source)
 
 
@@ -2887,9 +2929,8 @@ def selective_remove_preview(components,choice):
             if installed_universal(): selected.add('controllers')
         elif current.get(item): selected.add(item)
     if choice=='universal' and installed_universal(): selected.add('controllers')
-    if 'system-features' in components:
-        remaining = {module for module, present in current.items() if present and module not in selected}
-        selected.difference_update(required_modules(remaining) & set(SYSTEM_FEATURES))
+    if 'system-features' in components or selected.intersection(SYSTEM_FEATURES):
+        raise ValueError('System Features are required. Disable individual features in Settings or uninstall the Manager.')
     ids=sorted(selected)
     if not ids:raise ValueError('Select at least one installed package')
     result=script_check([sys.executable,str(SELECTIVE_UNINSTALLER),'--preview',
@@ -3314,9 +3355,9 @@ def diagnose():
             state_label = entry.get('stateLabel') or host_dependencies.STATE_LABELS.get(
                 entry.get('state'), entry.get('status', 'Missing'))
             if entry['status'] == 'installed':
-                state = 'INSTALLED AND OPERATIONAL'
+                state = 'INSTALLED'
             elif entry['status'] == 'optional-available':
-                state = 'INSTALLED AND OPERATIONAL (OPTIONAL)'
+                state = 'INSTALLED (OPTIONAL)'
             elif entry['status'] == 'pending-install':
                 state = 'PENDING INSTALLATION — REBOOT REQUIRED'
             elif entry['status'] == 'pending-removal':
@@ -3332,7 +3373,9 @@ def diagnose():
                 state = label + (f' ({entry["package"]})' if entry['package'] else '')
             else:
                 state = 'NOT REQUIRED'
-            checks.append(f'{entry["requirement"]}: {entry["name"]} -> {state}')
+            capability = entry.get('capability')
+            name = entry['name'] + (f' ({capability})' if capability else '')
+            checks.append(f'{entry["requirement"]}: {name} -> {state}')
         if report['summary'].get('pendingInstall'):
             checks.append('PENDING INSTALLATION — REBOOT REQUIRED: some dependencies are staged for the next deployment.')
         if report['summary'].get('pendingRemoval'):
@@ -4318,7 +4361,8 @@ class Handler(BaseHTTPRequestHandler):
                 import remote_streaming
                 report = connection_statuses()
                 data={**remote_access.public_settings(lan_ip=_detect_lan_ip()),**report,
-                      'automaticSetup':remote_acme.status(),'fileTransfer':file_transfer_ready(),
+                      'automaticSetup':{**remote_acme.status(),
+                          'draft':remote_access.read(remote_access.ROOT/'https-setup-draft.json', {})},'fileTransfer':file_transfer_ready(),
                       'streaming':remote_streaming.status(diagnostics=True)}
                 if data['streaming']['installed']:
                     data['streaming']['displays']=connected_displays().get('connected', [])
@@ -4407,7 +4451,9 @@ class Handler(BaseHTTPRequestHandler):
                                         'token':secrets.token_urlsafe(24),
                                         'created':time.monotonic()}
             if old:Path(old['path']).unlink(missing_ok=True)
-            self._json(200,{**plan,'token':self.server.pending_update['token']})
+            labels = dict.fromkeys(_component_label('system-features' if part in SYSTEM_FEATURES else part)
+                                   for part in plan['components'])
+            self._json(200,{**plan,'componentLabels':list(labels),'token':self.server.pending_update['token']})
         except (OSError,ValueError,TypeError,KeyError) as exc:
             path.unlink(missing_ok=True)
             self._json(400,{'error':str(exc)})
@@ -4533,6 +4579,13 @@ class Handler(BaseHTTPRequestHandler):
                                         'Set up Remote on Tailscale',track_completion=True)
                 elif operation=='certificate-support':
                     require_connections_backend()
+                    provider, hostname, _ = remote_acme.request(data)
+                    interface = data.get('interface','') if data.get('manageDns') is True else ''
+                    if data.get('manageDns') is True and not remote_access.network_for(interface):
+                        raise ValueError('Choose an active local network.')
+                    remote_access.write(remote_access.ROOT/'https-setup-draft.json', {
+                        'provider':provider, 'hostname':hostname,
+                        'interface':interface, 'manageDns':data.get('manageDns') is True})
                     out=terminal_action([sys.executable,str(CORE_INSTALLER),'--certificate-support'],
                                         'Install Remote certificate support',track_completion=True)
                 elif operation=='provision':

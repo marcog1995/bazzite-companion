@@ -4,7 +4,6 @@ from email.message import Message
 from importlib import import_module
 import io
 from pathlib import Path
-import json
 
 import sys
 import tempfile
@@ -416,6 +415,19 @@ class RemoteStreamingTests(unittest.TestCase):
                 for key in ('managed','hostId','appId','bridgeHeader','sunshinePort'):
                     self.assertEqual(config[key],original[key])
 
+    def mock_drm_card(self, work):
+        # Exercise the launch options with a writable fixture on headless CI.
+        card = Path(work)/'card0'
+        card.touch()
+        glob = Path.glob
+
+        def cards(path, pattern, **kwargs):
+            if path == Path('/dev/dri') and pattern == 'card[0-9]*':
+                return iter([card])
+            return glob(path, pattern, **kwargs)
+
+        return patch.object(Path, 'glob', cards)
+
     def test_deployed_provider_launches_kms_and_kwin_with_one_private_profile(self):
         config = {**self.config,'managed':True,'nativeCapture':True,'kind':'portable'}
         hardware = hardware_fixture()
@@ -426,6 +438,7 @@ class RemoteStreamingTests(unittest.TestCase):
                   patch.object(streaming,'provider',return_value=('native',str(native),[])),
                   patch.object(streaming,'prepare_managed'),
                   patch.object(streaming,'kms_permission',return_value=True),
+                  self.mock_drm_card(work),
                   patch.object(streaming,'detect_hardware',return_value=hardware),
                   patch.object(streaming,'game_display',return_value=Path(work)/'gamescope-3'),
                   patch.object(streaming,'prepare_composition') as compose,
@@ -459,6 +472,7 @@ class RemoteStreamingTests(unittest.TestCase):
                   patch.object(streaming,'provider',return_value=('native',str(native),[])),
                   patch.object(streaming,'prepare_managed'),
                   patch.object(streaming,'kms_permission',return_value=True),
+                  self.mock_drm_card(work),
                   patch.object(streaming,'game_display',return_value=Path(work)/'gamescope-3'),
                   patch.object(streaming,'prepare_composition'),
                   patch.object(streaming,'tcp_open',return_value=False),
@@ -873,6 +887,7 @@ class RemoteStreamingTests(unittest.TestCase):
                   patch.object(streaming,'provider',return_value=('native',str(native),[])),
                   patch.object(streaming,'prepare_managed'),
                   patch.object(streaming,'kms_permission',return_value=True),
+                  self.mock_drm_card(work),
                   patch.object(streaming,'detect_hardware',return_value=hardware),
                   patch.object(streaming,'game_display',return_value=Path(work)/'gamescope-3'),
                   patch.object(streaming,'prepare_composition') as compose,

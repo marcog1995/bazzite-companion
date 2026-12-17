@@ -1255,7 +1255,7 @@ function draw(force = false) {
       dashboard(pc,local,{...handlers,streaming:hasStreaming(pc)}),
   };
   view.querySelector('.remote-input-page')?.dispatchEvent(new Event('open-pad'));
-  const openGroups = route==='settings' ?
+  const openGroups = ['settings','dashboard','actions'].includes(route) ?
     [...view.querySelectorAll('details[data-group][open]')].map(group=>group.dataset.group) : [];
   view.replaceChildren((screens[route] || screens.dashboard)());
   renderedFileTransferPC = route === 'file-transfer' ? selected : undefined;
@@ -1273,6 +1273,8 @@ function draw(force = false) {
   }
   if (route === 'settings') {
     refreshSettingsHost(pc,local,handlers);
+  }
+  if (openGroups.length) {
     for (const group of view.querySelectorAll('details[data-group]'))
       if (openGroups.includes(group.dataset.group)) group.open=true;
   }
@@ -1348,6 +1350,21 @@ async function save(pc) {
   const i = paired.findIndex(p => p.id === saved.id);
   if (i === -1) paired.push(saved); else paired[i] = saved;
   return saved;
+}
+
+async function saveAppearance(pc, changes) {
+  // A background sync or another window can advance the record while the
+  // editor is open. Retry only if the fields being edited are unchanged.
+  let latest = pc;
+  for (let tries = 0; ; tries++) {
+    try { return await save({...latest,...changes}); }
+    catch (error) {
+      if (error.name !== 'StalePCError' || tries >= 2) throw error;
+      latest = current();
+      if (latest?.id !== pc.id || latest.device !== pc.device || latest.endpoint !== pc.endpoint ||
+          Object.keys(changes).some(key => !equal(pc[key],latest[key]))) throw error;
+    }
+  }
 }
 
 function message(error) {
@@ -1812,7 +1829,7 @@ const handlers = {
   appearance: safe(async (id,preferences) => {
     const pc=current();
     if (!pc || id!==pc.id) return;
-    await save({...pc,...preferences});
+    await saveAppearance(pc,preferences);
     if (selected===id) {
       if (route==='settings') chrome(route,hasStreaming(current()),current(),state());
       else draw(true);
@@ -1822,7 +1839,7 @@ const handlers = {
   quick: safe(async quickAccess => {
     const pc = current();
     if (!pc) return;
-    await save({...pc,quickAccess});
+    await saveAppearance(pc,{quickAccess});
     draw(true);
     return true;
   }),
@@ -1964,6 +1981,13 @@ const handlers = {
   choose: id => attempt(() => choose(id)),
   action: safe(async action => {
     if (!action) return;
+    if (action.openTimer) {
+      history.pushState(null,'','#actions/power');
+      readRoute();
+      draw(true);
+      document.querySelector('#sleep-timer-card button')?.focus();
+      return;
+    }
     const done = completionNotice({returnToTop:true});
     const pc = current();
     if (action.clipboard === 'insert' || action.clipboard === 'read') {

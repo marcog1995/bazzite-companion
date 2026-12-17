@@ -281,12 +281,13 @@ def main():
     validate_target()
     print('Decky plugin: '+VERSION)
     print('Destination: '+str(DEST))
-    print('Decky Loader service: '+('detected' if installed_loader() else 'NOT FOUND'))
+    loader = installed_loader()
+    print('Decky Loader service: '+('detected' if loader else 'NOT FOUND'))
     print('Bundled plugin files:',', '.join(EXPECTED))
-    if not installed_loader():
+    if not loader:
         raise ValueError('Decky Loader is not detected. Install Decky Loader from its official distribution before selecting this plugin. No third-party installer is run automatically.')
     if args.dry_run:
-        print('SHARED RUNTIME: the same installation will update the core and both controller readers first.')
+        print('The plugin shares Controller Input. Missing readers are installed automatically.')
         print('PREVIEW ONLY: no Decky files or services changed.')
     else:
         install(upgrade=args.upgrade, strict=args.strict)

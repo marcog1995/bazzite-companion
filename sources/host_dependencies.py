@@ -9,14 +9,13 @@ import platform
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 
 from release_manager import _atomic_bytes
 
 STATE_LABELS = {
-    'installed': 'Installed and operational',
+    'installed': 'Installed',
     'pending-install': 'Pending installation — reboot required',
     'pending-removal': 'Pending removal — reboot required',
     'configuration-required': 'Configuration required',
@@ -95,6 +94,17 @@ GROUP_LABELS = {
     'ssh': 'SSH',
 }
 GROUP_ORDER = tuple(GROUP_LABELS)
+
+
+PACKAGE_CAPABILITIES = {
+    'xclip': 'Game Mode and X11 clipboard reading',
+    'wl-clipboard': 'Wayland clipboard access',
+    'lego': 'Automatic Local HTTPS certificates',
+    'playerctl': 'Media playback controls',
+    'Sunshine': 'Native Sunshine capture',
+    'qrencode-libs': 'Pairing QR codes',
+    'tailscale': 'Tailscale connections',
+}
 
 
 def _dep(identifier, name, *, kind='command', package='', group='core',
@@ -248,9 +258,9 @@ DEPENDENCIES = (
          required_by=('clipboard', 'remote-clipboard'), note='Copies text to the Wayland clipboard.'),
     _dep('wl-paste', 'wl-paste', package='wl-clipboard', group='clipboard', modules=('clipboard',),
          required_by=('clipboard', 'remote-clipboard'), note='Reads text from the Wayland clipboard.'),
-    _dep('xclip', 'xclip', package='xclip', group='clipboard',
-         optional_by=('clipboard', 'remote-clipboard'),
-         note='Optional X11 clipboard fallback; Wayland Clipboard uses wl-copy and wl-paste.'),
+    _dep('xclip', 'xclip', package='xclip', group='clipboard', modules=('clipboard',),
+         required_by=('clipboard', 'remote-clipboard'),
+         note='Required to read the clipboard in Game Mode and X11. KDE Wayland uses wl-paste.'),
     _dep('xprop', 'xprop', package='xprop', group='clipboard', modules=('clipboard', 'remote-streaming', 'steam'),
          required_by=('clipboard', 'remote-clipboard', 'remote-streaming', 'steam-controls'),
          note='Reads active windows and sets Gamescope composition for streaming.'),
@@ -288,7 +298,7 @@ DEPENDENCIES = (
          note='Automatic Local HTTPS certificate setup and renewal.'),
     _dep('tailscale', 'tailscale', package='tailscale', group='remote', optional_by=('bcm-remote',),
          note='Optional Tailscale HTTPS listener.'),
-    _dep('ethtool', 'ethtool', package='ethtool', group='remote', optional_by=('bcm-remote',),
+    _dep('ethtool', 'ethtool', package='ethtool', group='remote', modules=('bcm-remote',), optional_by=('bcm-remote',),
          note='Checks and applies Ethernet Wake-on-LAN without sending Magic Packets from Remote.'),
 
     # Controllers, Wake on Controller and recent controller capabilities.
@@ -318,13 +328,13 @@ DEPENDENCIES = (
                            directory=True)),
 
     # Audio, display and media tools.
-    _dep('pactl', 'pactl', package='pulseaudio-utils', group='audio-display', modules=('audio',),
+    _dep('pactl', 'pactl', package='pulseaudio-utils', group='audio-display', modules=('audio', 'controller-runtime'),
          required_by=('system-audio',), optional_by=('display-hdr', 'remote-streaming', 'controller-input'),
          note='Controls PipeWire/PulseAudio outputs, display audio and USB and Bluetooth controller audio output.'),
     _dep('parec', 'parec', package='pulseaudio-utils', group='audio-display',
          optional_by=('controller-input',),
          note='Captures the managed DualSense Bluetooth audio sink for headphone playback.'),
-    _dep('libopus', 'libopus.so.0', kind='library', package='opus', group='audio-display',
+    _dep('libopus', 'libopus.so.0', kind='library', package='opus', group='audio-display', modules=('controller-runtime',),
          optional_by=('controller-input',),
          note='Encodes stereo Opus audio for DualSense and DualSense Edge Bluetooth headphone output.',
          probe=_probe_opus),
@@ -368,6 +378,8 @@ DEPENDENCIES = (
 
 COMMANDS = {}
 for _spec in DEPENDENCIES:
+    if _spec['kind'] != 'command':
+        continue
     for _module in _spec['install_modules']:
         COMMANDS.setdefault(_module, {})[_spec['name']] = _spec['package']
 
@@ -390,68 +402,44 @@ def packages_for_dependency_ids(identifiers):
                    if spec['id'] in wanted and spec['package']})
 
 
-def packages_for_modules(modules, *, provider=None):
-    """Resolve every package associated with the selected modules.
+def _package_consumers(modules):
+    """Use the same direct provider edges for planning and ownership reports."""
+    from components import FEATURE_FOR_COMPONENT, required_modules
 
-    Includes optional capabilities, fallbacks and capabilities that can be
-    enabled later by the same component (for example xclip, lego, Tailscale
-    and the verified Sunshine package).
-    """
-    from components import FEATURES, required_modules
-
-    selected = set(required_modules(set(modules)))
-    features = set()
-    for feature, providers in FEATURES.items():
-        if any(module in selected for module in providers):
-            features.add(feature)
-    packages = set()
+    selected = required_modules(modules)
+    consumers = {}
     for spec in DEPENDENCIES:
-        if (spec['always_required'] or not spec['package']
-                or spec['kind'] in ('device', 'directory', 'alternative')):
+        package = spec['package']
+        if not package or spec['always_required'] or spec['kind'] in ('device', 'directory', 'alternative'):
             continue
-        if any(module in selected for module in spec['install_modules']):
-            packages.add(spec['package'])
-            continue
-        if any(feature in features for feature in (*spec['required_by'], *spec['optional_by'])):
-            packages.add(spec['package'])
-    if 'remote-streaming' in selected:
-        kind = provider
-        if kind is None:
+        owners = set(spec['install_modules'])
+        owners.update(module for module in selected
+                      if FEATURE_FOR_COMPONENT.get(module) in spec['required_by'])
+        if 'bcm-remote' in selected and remote_requires(spec['id']):
+            owners.add('bcm-remote')
+        if owners & selected:
+            consumers.setdefault(package, set()).update(owners & selected)
+    return consumers
+
+
+def packages_for_modules(modules, *, provider=None):
+    """Plan required commands and explicitly bundled capabilities only."""
+    packages = set(_package_consumers(modules))
+    if 'Sunshine' in packages:
+        if provider is None:
             try:
                 import remote_streaming
-                kind = remote_streaming.provider()[0]
+                provider = remote_streaming.provider()[0]
             except (ImportError, OSError, ValueError, subprocess.SubprocessError):
-                kind = None
-        if kind is None:
-            # Sunshine is installed from the verified RPM or the verified
-            # managed AppImage runtime, depending on the host deployment.
-            packages.add('Sunshine')
+                provider = None
+        if provider is not None:
+            packages.discard('Sunshine')
     return frozenset(packages)
 
 
 def references(modules):
-    """Derive consumers from installed modules, independently of RPM ownership."""
-    from components import required_modules
-
-    consumers = {}
-    for module in sorted(required_modules(modules)):
-        packages = set(COMMANDS.get(module,{}).values())
-        for spec in DEPENDENCIES:
-            package = spec['package']
-            if not package or spec['always_required']:
-                continue
-            if module in spec['install_modules']:
-                packages.add(package)
-        if module == 'remote-streaming':
-            if sunshine_rpm():
-                packages.add('Sunshine')
-            else:
-                packages.add('Sunshine')
-        if module == 'bcm-remote':
-            packages.add('qrencode-libs')
-        for package in sorted(packages):
-            consumers.setdefault(package,[]).append(module)
-    return consumers
+    """Package consumers are independent of RPM ownership."""
+    return {package: sorted(owners) for package, owners in _package_consumers(modules).items()}
 
 
 _MISSING = object()
@@ -645,6 +633,9 @@ def _deployment_presence(package, snapshot, available):
         if not booted_present:
             return 'pending-install'
         return 'missing'
+    removed_at_boot = package in booted['removals'] or package in booted['replacements']['removed']
+    if removed_at_boot:
+        return 'missing' if next_removed else 'pending-install'
     if next_removed or (booted_present and not next_staged):
         return 'pending-removal'
     return 'installed' if available else 'missing'
@@ -656,6 +647,8 @@ def package_deployment_origin(package, *, available=False, snapshot=None):
     if not snapshot.get('available'):
         return 'layered' if available else 'missing'
     booted, following = snapshot['booted'], snapshot['next']
+    if package in booted['removals'] or package in booted['replacements']['removed']:
+        return _deployment_presence(package, snapshot, available)
     if package in following['removals'] or package in following['replacements']['removed']:
         return 'pending-removal'
     if (package in following['layers'] or package in following['replacements']['present']):
@@ -779,9 +772,11 @@ def pending_package_changes(snapshot):
     install = set(following['layers']) - set(booted['layers'])
     install |= (set(following['replacements']['present'])
                 - set(booted['replacements']['present']) - set(booted['layers']))
+    install |= ((set(booted['removals']) | set(booted['replacements']['removed']))
+                - set(following['removals']) - set(following['replacements']['removed']))
     removal = (set(booted['layers']) - set(following['layers']))
-    removal |= set(following['removals'])
-    removal |= set(following['replacements']['removed'])
+    removal |= ((set(following['removals']) | set(following['replacements']['removed']))
+                - set(booted['removals']) - set(booted['replacements']['removed']))
     install -= removal
     return {
         'pendingInstall': sorted(name for name in install if name in PACKAGES),
@@ -847,24 +842,11 @@ def live_reboot_status(home, *, snapshot=None, report=None):
         saved = read_reboot_state(home)
     except (OSError, ValueError):
         saved = {}
-    if snapshot.get('available'):
-        if isinstance(saved, dict):
-            # Saved notices are only informative while the live deployment
-            # still shows the corresponding pending package.
-            saved_install = set(saved.get('pendingInstall', [])) if isinstance(
-                saved.get('pendingInstall'), list) else set()
-            saved_removal = set(saved.get('pendingRemoval', [])) if isinstance(
-                saved.get('pendingRemoval'), list) else set()
-            install |= saved_install & set(changes['pendingInstall'])
-            removal |= saved_removal & set(changes['pendingRemoval'])
-    elif isinstance(saved, dict):
-        install |= {item for item in saved.get('pendingInstall', []) if item in PACKAGES}
-        removal |= {item for item in saved.get('pendingRemoval', []) if item in PACKAGES}
-    if isinstance(saved, dict):
-        if set(saved.get('pendingInstall', [])) & install or set(
-                saved.get('pendingRemoval', [])) & removal:
-            components.update(item for item in saved.get('components', [])
-                              if isinstance(item, str))
+    if not snapshot.get('available') and saved and saved.get('bootId') == current_boot_id():
+        for key, target in (('pendingInstall', install), ('pendingRemoval', removal)):
+            values = saved.get(key)
+            if isinstance(values, list):
+                target.update(item for item in values if isinstance(item, str) and item in PACKAGES)
     removal -= install
     required = bool(install or removal)
     obsolete = bool(saved) and not required
@@ -881,18 +863,12 @@ def live_reboot_status(home, *, snapshot=None, report=None):
     }
 
 
-def wayland_clipboard_ready(*, probes=None, cache=None):
-    for identifier in ('wl-copy', 'wl-paste'):
-        spec = next((item for item in DEPENDENCIES if item['id'] == identifier), None)
-        if spec is None or not _run_probe(spec, probes, cache)[0]:
-            return False
-    return True
-
-
-def xclip_required(*, probes=None, cache=None):
-    if not wayland_clipboard_ready(probes=probes, cache=cache):
-        return True
-    return os.environ.get('XDG_SESSION_TYPE', '').lower() == 'x11'
+def tailscale_configured():
+    try:
+        import remote_access
+        return bool(remote_access.connection('tailscale').get('enabled'))
+    except (ImportError, OSError, ValueError, TypeError, AttributeError):
+        return False
 
 
 def automatic_https_configured():
@@ -907,6 +883,18 @@ def automatic_https_configured():
 
 def lego_required():
     return automatic_https_configured()
+
+
+def remote_requires(identifier, cache=None):
+    if identifier not in ('lego', 'tailscale'):
+        return False
+    key = ('remote_requires', identifier)
+    if cache is not None and key in cache:
+        return cache[key]
+    required = lego_required() if identifier == 'lego' else tailscale_configured()
+    if cache is not None:
+        cache[key] = required
+    return required
 
 
 def _run_probe(spec, probes, cache):
@@ -981,23 +969,15 @@ def evaluate_dependencies(installed=None, enabled=None, *, probes=None, cache=No
             feature_cache[feature] = _feature_active(feature, installed_map, enabled_map)
         return feature_cache[feature]
 
-    def probe_identifier(identifier):
-        spec = next((item for item in DEPENDENCIES if item['id'] == identifier), None)
-        if spec is None:
-            return False, ''
-        return _run_probe(spec, probes, cache)
-
     entries = []
     for spec in DEPENDENCIES:
         required_active = spec['always_required'] or any(active(item) for item in spec['required_by'])
         optional_active = any(active(item) for item in spec['optional_by'])
         available, detail = _run_probe(spec, probes, cache)
-        if spec['id'] == 'xclip':
-            clipboard_active = any(active(item) for item in ('clipboard', 'remote-clipboard'))
-            optional_active = clipboard_active
-            required_active = clipboard_active and xclip_required(probes=probes, cache=cache)
-        if spec['id'] == 'lego' and lego_required():
+        if active('bcm-remote') and remote_requires(spec['id'], cache):
             required_active = True
+        if spec['id'] == 'lego':
+            optional_active = False
         requirement = 'required' if required_active else 'optional'
         dependency_active = required_active or optional_active
         deployment_status = None
@@ -1009,6 +989,8 @@ def evaluate_dependencies(installed=None, enabled=None, *, probes=None, cache=No
                 and snapshot.get('available') and not alternative_available):
             deployment_status = package_deployment_state(
                 package, available=available, snapshot=snapshot)
+        if spec['id'] == 'lego' and deployment_status == 'pending-install':
+            optional_active = active('bcm-remote')
         if required_active:
             if deployment_status == 'pending-install' and not available:
                 status = 'pending-install'
@@ -1082,6 +1064,7 @@ def evaluate_dependencies(installed=None, enabled=None, *, probes=None, cache=No
             'failed': state == 'failed',
             'disabled': state == 'disabled',
             'features': features,
+            'capability': PACKAGE_CAPABILITIES.get(package, ''),
             'components': _associated_components(spec, features),
             'note': spec['note'],
             'detail': detail,
@@ -1102,12 +1085,8 @@ def missing_by_feature(features, *, probes=None, cache=None, deployment=None):
     snapshot = deployment if deployment is not None else deployment_snapshot(cache=cache)
     for spec in DEPENDENCIES:
         targets = [feature for feature in spec['required_by'] if feature in result]
-        if spec['id'] == 'lego' and lego_required() and 'bcm-remote' in result:
+        if 'bcm-remote' in result and remote_requires(spec['id'], cache):
             targets.append('bcm-remote')
-        xclip_fallback = (spec['id'] == 'xclip'
-                          and xclip_required(probes=probes, cache=cache))
-        if xclip_fallback:
-            targets.extend(feature for feature in spec['optional_by'] if feature in result)
         if not targets:
             continue
         available, detail = _run_probe(spec, probes, cache)
@@ -1115,12 +1094,8 @@ def missing_by_feature(features, *, probes=None, cache=None, deployment=None):
                        and (detail.startswith('Managed Sunshine AppImage')
                             or detail.startswith('Flatpak Sunshine')))
         state = None if alternative else _spec_deployment_state(spec, available, probes, cache, snapshot)
-        if spec['id'] == 'xclip':
-            unavailable = ((not available or state == 'pending-removal')
-                           and xclip_fallback)
-        else:
-            unavailable = (state == 'pending-removal' if available
-                           else (not available and state != 'pending-install'))
+        unavailable = (state == 'pending-removal' if available
+                       else state != 'pending-install')
         if unavailable:
             for feature in targets:
                 result[feature].append(spec['name'])
@@ -1133,10 +1108,8 @@ def pending_by_feature(features, *, probes=None, cache=None, deployment=None):
     snapshot = deployment if deployment is not None else deployment_snapshot(cache=cache)
     for spec in DEPENDENCIES:
         targets = [feature for feature in spec['required_by'] if feature in result]
-        if spec['id'] == 'lego' and lego_required() and 'bcm-remote' in result:
+        if 'bcm-remote' in result and remote_requires(spec['id'], cache):
             targets.append('bcm-remote')
-        if spec['id'] == 'xclip' and xclip_required(probes=probes, cache=cache):
-            targets.extend(feature for feature in spec['optional_by'] if feature in result)
         if not targets:
             continue
         available, _detail = _run_probe(spec, probes, cache)
@@ -1156,10 +1129,8 @@ def pending_removal_by_feature(features, *, probes=None, cache=None, deployment=
     snapshot = deployment if deployment is not None else deployment_snapshot(cache=cache)
     for spec in DEPENDENCIES:
         targets = [feature for feature in spec['required_by'] if feature in result]
-        if spec['id'] == 'lego' and lego_required() and 'bcm-remote' in result:
+        if 'bcm-remote' in result and remote_requires(spec['id'], cache):
             targets.append('bcm-remote')
-        if spec['id'] == 'xclip' and xclip_required(probes=probes, cache=cache):
-            targets.extend(feature for feature in spec['optional_by'] if feature in result)
         if not targets:
             continue
         available, detail = _run_probe(spec, probes, cache)
@@ -1392,10 +1363,25 @@ def stage(home, packages, runner, *, idempotent=False, components=()):
                    if installed.get(package) is True and states.get(package) != 'pending-removal'
                    and package not in (before or set())}
 
-    install_repo = set(fresh_missing)
+    # A reset of a base-package override restores the image package without
+    # adding a layer. Reversing someone else's removal never transfers ownership.
+    base_restores = {name for name in fresh_missing
+                     if package_repair_action(name, snapshot) == 'override-reset'}
+    repair_names = {name for name, _ in repairs}
+    known_owned = set(data.get('packages', []))
+    if repair_names:
+        try:
+            previous = read_reboot_state(home)
+        except (OSError, ValueError):
+            previous = {}
+        if (previous.get('reason') == 'Dependency removal' and previous.get('bootId')
+                and previous['bootId'] == current_boot_id() and isinstance(previous.get('pendingRemoval'), list)):
+            known_owned.update(name for name in previous['pendingRemoval'] if isinstance(name, str))
+        preexisting.update(repair_names - known_owned)
+    install_repo = fresh_missing - base_restores
     install_sunshine_fresh = 'Sunshine' in install_repo
     install_repo.discard('Sunshine')
-    repair_repo, repair_override, repair_local = set(), [], False
+    repair_repo, repair_override, repair_local = set(), list(base_restores), False
     for package, action in repairs:
         if action == 'override-reset':
             repair_override.append(package)
@@ -1434,8 +1420,8 @@ def stage(home, packages, runner, *, idempotent=False, components=()):
                 args.append(sunshine_rpm_path)
             if len(args) > 4:
                 runner(args)
-                new_owned.update(install_repo)
-                if sunshine_rpm_path:
+                new_owned.update(install_repo - preexisting)
+                if sunshine_rpm_path and 'Sunshine' not in preexisting:
                     new_owned.add('Sunshine')
         finally:
             if sunshine_context is not None:
@@ -1463,7 +1449,11 @@ def stage(home, packages, runner, *, idempotent=False, components=()):
     data['preexisting'] = sorted(((set(data.get('preexisting', [])) | preexisting) &
                                   PACKAGES) - set(data.get('packages', [])))
     write(home, data)
-    reboot_required = bool(effective_fresh or repairs or pending_install)
+    pending_repairs = repair_names
+    if after_state.get('available'):
+        changes = pending_package_changes(after_state)
+        pending_repairs = repair_names.intersection(changes['pendingInstall'] + changes['pendingRemoval'])
+    reboot_required = bool(effective_fresh or pending_repairs or pending_install)
     if reboot_required:
         try:
             record_reboot_state(home,
