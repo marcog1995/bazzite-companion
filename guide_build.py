@@ -96,12 +96,13 @@ def render(text, source, paths):
         elif line.startswith('|') and index < len(lines) and TABLE_RULE.fullmatch(lines[index]):
             flush()
             cells = lambda value: [part.strip() for part in re.split(r'(?<!\\)\|',value.strip('|'))]
+            labels = cells(line)
             result.append('<div class="guide-table" tabindex="0" role="region" aria-label="Guide table"><table><thead><tr>'+
                           ''.join('<th scope="col">'+formatted(part)+'</th>' for part in cells(line))+
                           '</tr></thead><tbody>')
             index += 1
             while index < len(lines) and lines[index].startswith('|'):
-                result.append('<tr>'+''.join('<td>'+formatted(part)+'</td>' for part in cells(lines[index]))+'</tr>')
+                result.append('<tr>'+''.join('<td data-label="'+escape(labels[i] if i<len(labels) else '')+'">'+formatted(part)+'</td>' for i,part in enumerate(cells(lines[index])))+'</tr>')
                 index += 1
             result.append('</tbody></table></div>')
         elif match := LIST.match(line):

@@ -13,6 +13,7 @@ import time
 from urllib.parse import urlsplit
 
 import remote_access as access
+import desktop_tools
 
 CATEGORIES = ('battery','files','timer','startup','session','warnings')
 PROVIDERS = {'fcm.googleapis.com':('/fcm/send/','/wp/'),
@@ -109,6 +110,8 @@ def payload(sub, message, contact):
 
 def deliver(sub, message, contact):
     url = endpoint(sub['endpoint'])
+    category = message.get('category')
+    ttl = '60' if category=='timer' else '300' if category in ('battery','session') else '900'
     body,token = payload(sub,message,contact)
     # Pin a public address while retaining the provider name for SNI and verification.
     connection = http.client.HTTPSConnection(url.hostname,timeout=6,context=ssl.create_default_context())
@@ -129,7 +132,8 @@ def deliver(sub, message, contact):
         raise ValueError
     connection._create_connection = connect
     try:
-        connection.request('POST',url.path,body,{'Authorization':token,'TTL':'120',
+        connection.request('POST',url.path,body,{'Authorization':token,'TTL':ttl,
+                           'Urgency':'high' if category in ('timer','test') else 'normal',
                            'Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream'})
         response = connection.getresponse()
         return response.status
@@ -182,7 +186,8 @@ def manage(device, data, origin):
                 raise ValueError
             row.pop('pushRequested',None)
             row['push'] = dict(origin=origin,sub=sub,categories=sorted(set(selected)),threshold=level,
-                               since=old.get('since',time.time()),state=old.get('state',{'boot':boot()}))
+                               since=old.get('since',time.time()),state=old.get('state',{'boot':boot()}),
+                               **{key:old[key] for key in ('lastDelivery','retryAfter') if key in old and old.get('sub')==sub})
             access.write(access.DEVICES,devices)
         elif op not in ('status','test'):
             raise ValueError
@@ -196,7 +201,8 @@ def manage(device, data, origin):
             raise ValueError
     return dict(publicKey=key,allowed=allowed,subscribed=bool(current),
                 endpointHash=access.digest(current['sub']['endpoint']) if current else '',
-                categories=current.get('categories',allowed),threshold=current.get('threshold',15))
+                categories=current.get('categories',allowed),threshold=current.get('threshold',15),
+                lastDelivery=current.get('lastDelivery'))
 
 
 def send(device, subscription, event):
@@ -208,17 +214,22 @@ def send(device, subscription, event):
         return 410
     if active.get('retryAfter',0)>time.time():
         return 429
-    code = deliver(active['sub'],dict(body=body,page=page,tag=access.digest(tag)[:24]),active['origin'])
-    if code in (404,410,400,413,429):
-        with access.pairing_lock():
-            devices = access.devices()
-            row = devices.get(device,{})
-            if row.get('push',{}).get('sub')==active['sub']:
+    try:
+        code = deliver(active['sub'],dict(body=body,page=page,tag=access.digest(tag)[:24],
+                                          category=category),active['origin'])
+    except (http.client.HTTPException,OSError,ValueError):
+        code = 0  # The provider may have accepted the request. Avoid duplicate alerts.
+    with access.pairing_lock():
+        devices = access.devices()
+        row = devices.get(device,{})
+        if row.get('push',{}).get('sub')==active['sub']:
+            if code in (404,410):
+                row.pop('push')
+            else:
+                row['push']['lastDelivery'] = {'time':int(time.time()),'code':code}
                 if code==429:
                     row['push']['retryAfter'] = time.time()+300
-                else:
-                    row.pop('push')
-                access.write(access.DEVICES,devices)
+            access.write(access.DEVICES,devices)
     return code
 
 
@@ -292,6 +303,7 @@ class Notifications:
         self.active = False
         self.closed = threading.Event()
         self.next_check = self.last = 0
+        self.desktop = {}
         self.session_check = 0
         self.retry = {}
         self.limits = {}
@@ -299,9 +311,10 @@ class Notifications:
     def tick(self, runtime):
         if self.worker and self.worker.is_alive():
             return
-        try:
-            stamp = access.DEVICES.stat().st_mtime_ns
-        except FileNotFoundError:
+        def modified(path):
+            return path.stat().st_mtime_ns if path.is_file() else 0
+        stamp = modified(access.DEVICES),modified(access.ROOT/desktop_tools.FILE)
+        if not any(stamp):
             self.active = False
             return
         now = time.monotonic()
@@ -311,8 +324,10 @@ class Notifications:
                                  cursor==self.cursor and now<self.next_check):
             return
         self.stamp,self.cursor,self.last = stamp,cursor,now
-        self.next_check = now+60
-        self.active = any(d.get('push',{}).get('categories') for d in access.devices().values()) and available()
+        self.next_check = now+(10 if self.retry else 30)
+        self.desktop = desktop_tools.settings()
+        self.active = (self.desktop['notify'] and self.desktop['categories'] or
+                       any(d.get('push',{}).get('categories') for d in access.devices().values()) and available())
         if self.active:
             origins = {s.config['endpoint'] for k,s in runtime.listeners.items() if k!='http'}
             self.worker = threading.Thread(target=self.process,daemon=True,name='Remote notifications',
@@ -340,6 +355,8 @@ class Notifications:
                     jobs[device] = (push,enabled)
         self.limits = {k:v for k,v in self.limits.items() if k in jobs}
         needed = set().union(*(enabled for _,enabled in jobs.values()))
+        native = set(self.desktop.get('categories',[])) if self.desktop.get('notify') else set()
+        needed.update(native)
         if not needed:
             return
         installed = {'bcm-remote':access.addon_installed(),'power':bcm.has_scripts(bcm.BIN,'power')}
@@ -358,6 +375,8 @@ class Notifications:
             facts['deadline'] = bcm.sleep_timer_status()['deadline']
             if facts['deadline']:
                 self.next_check = min(self.next_check,time.monotonic()+max(5,facts['deadline']-now-60))
+        if native:
+            self.deliver_desktop(native,facts,now)
         pending,self.retry = self.retry,{}
         for device,(push,enabled) in jobs.items():
             previous = json.dumps(push['state'])
@@ -384,5 +403,38 @@ class Notifications:
                     continue  # Delivery is uncertain. Avoid duplicate alerts.
                 if code in (502,503,504) and not retry and event[0] not in ('timer','battery'):
                     self.retry[device] = (push['since'],now,event)
+                    self.next_check = min(self.next_check,time.monotonic()+10)
                 if code in (404,410,429):
                     break
+
+    def deliver_desktop(self,enabled,facts,now):
+        path = access.ROOT/'desktop-notification-state.json'
+        devices = access.devices()
+        state = access.read(path,{'since':now,'state':{},'paired':list(devices)})
+        previous = json.dumps(state)
+        alerts = []
+        if 'pair' in enabled:
+            alerts.extend(('New pairing · '+row['name'],'remote-paired') for key,row in devices.items() if key not in state['paired'])
+        state['paired'] = list(devices)
+        state['threshold'] = 15
+        destinations = {'battery':'controller-devices','warnings':'remote-connections','timer':'steam'}
+        alerts.extend((body,destinations.get(kind,'overview')) for kind,body,_,_ in events('',state,enabled-{'files'},now,facts))
+        if 'files' in enabled:
+            seen = state.setdefault('files',[])
+            for row in facts.get('files',[]):
+                key = row['id']+row['state']
+                if key in seen or row['updated']<max(state['since'],now-180):
+                    continue
+                device = devices.get(row['device'],{}).get('name','Remote')
+                if row['state']=='completed' and row['direction']=='received':
+                    alerts.append(('Received from '+device+' · '+row['name'],'clipboard'))
+                elif row['state']=='failed':
+                    alerts.append(('Transfer failed · '+device,'clipboard'))
+                else:
+                    continue
+                seen.append(key)
+            state['files'] = seen[-300:]
+        if json.dumps(state)!=previous:
+            access.write(path,state)
+        for notice,page in alerts[:4]:
+            desktop_tools.notify(notice,page)

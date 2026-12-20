@@ -48,7 +48,7 @@ class ConfigurationChanges:
         self.add.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
         self.interests = {
             bcm.CONF: {'controller-steam-runtime.json','controllers','displays.json','hotkeys.json','preferences.json',
-                      'custom-actions.json','action-aliases.json','ssh-aliases.json','action-favorites.json',
+                      'custom-actions.json','automations.json','action-aliases.json','ssh-aliases.json','action-favorites.json',
                       'remote-controller-preference.json','components.json','version',
                       'wake-on-lan.json','wake-on-lan-observed.json','component-state.json',
                       'sleep-timer.json','file-transfer-changes.json','remote-stream-layout.json',access.DEVICES.name,
@@ -260,7 +260,7 @@ def revision(document):
 def catalog_stamp():
     paths = (bcm.ALIASES.MANIFEST, bcm.ALIASES.PREFERENCES, bcm.custom_actions_path(),
              bcm.BIN, bcm.CUSTOM_BIN, bcm.HOME/'.bashrc', bcm.CONF/'components.json',
-             bcm.CONF/'component-state.json')
+             bcm.CONF/'component-state.json',bcm.CONF/'automations.json')
     marks = []
     for path in paths:
         try:
@@ -296,7 +296,7 @@ def catalog():
                 entry['clipboard'] = {'':'insert','--text':'insert','--read':'read','--copy':'copy-selection',
                                       '--paste':'paste-pc','--probe':'probe'}.get(operation)
             entry['runnable'] = (entry['id'] in menu and entry['component'] != 'clipboard' and
-                                 entry['name'] != 'Edit layouts on PC')
+                                 (group['id']!='displays' or entry['name']!='Edit layouts on PC'))
             entry['confirm'] = 'EXECUTE' if (entry['risk'] or entry['custom'] or menu.get(entry['id'], {}).get('highRisk')) else ''
             if entry['custom'] and group['id'] == 'custom':
                 entry['command'] = entry.get('shortCommand') or ''

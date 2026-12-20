@@ -4,16 +4,20 @@
 
 Check the connection and session at the top. Expand **Sync details** for the last synchronization time. Pending changes and conflicts appear directly in the summary. Select **Sync now** to check immediately or send saved edits.
 
-- Under **Quick Access**, select **Edit**, choose pages, **Virtual Pad**, **System Volume** or action categories and select **Save**. Enabled shortcuts appear first. Use the arrows to reorder them. Turning one off moves it below the active shortcuts. Turning it back on adds it to the end of the active group. Your choices stay with this PC on this device. A hidden shortcut returns when access is restored.
+- Under **Quick Access**, select **Edit**. Application Menus open a main section, Action Categories open the corresponding commands, and Quick Controls include Virtual Gamepad, System Volume, Guide, Audio Output, Microphone and Select Display. Choose any combination and use **Dashboard order** to arrange it. Audio Output, Microphone and Select Display open compact selectors without leaving the Dashboard. Select Display applies a saved display profile. System Volume occupies a full row. Individual executable actions remain available through Favorites and Actions. Existing choices stay with this PC on this device. A hidden shortcut returns when access is restored.
 - A category shortcut opens its commands. Select **Run** to execute one. **Virtual Pad** connects directly without video. Close it to return to the Dashboard.
 - Open **Edit layout**. Check the panels you want, use the arrows to reorder them and choose an arrangement. Review the preview and select **Save**. **Reset to default** restores the original arrangement when saved. Panels stack when space is tight. Rotating back restores the saved proportions. Each panel fits its shortcuts to its own width.
 - **Favorites** holds individual actions. Add or remove an action using the star in Actions or Search Actions. Favorites synchronize with the PC.
 - Select a waiting file to open **File Transfer**.
 - When the PC is unreachable and a saved Wake-on-LAN adapter exists, **Copy WoL MAC** copies its MAC address for a wake app or another device.
 
+### PC Status and Currently Playing
+
+Choose **Edit layout** and enable either optional panel. Use **PC Status metrics** to select CPU, GPU, memory, storage and uptime. Readings refresh about every two seconds on the visible Dashboard. Manager and Remote share samples. Unsupported readings are omitted. CPU utilization needs two samples. Currently Playing shows a recognized Steam game, its locally available artwork and its process duration. Proton games require a matching Windows executable in the game folder. It hides when detection is uncertain. It is separate from media playback. Both require PC actions permission and an online PC.
+
 ### System Volume
 
-Open **Actions → Audio** or add **System Volume** in **Quick Access → Edit**. Use **Preview** to check the full row before saving. The slider follows the PC’s default output even when no player is open. Drag to set the level or tap **Mute** or **Unmute**. Changing outputs or adjusting volume on the PC updates the controls together.
+Open **Actions → Audio** or add **System Volume** in **Quick Access → Edit**. Use **Preview** to check the full row before saving. The slider follows the PC’s default output even when no player is open. Drag to set the level or tap **Mute** or **Unmute**. Changing outputs or adjusting volume on the PC updates the controls together. Scan audio outputs to select a playback device or microphone directly in Audio.
 
 Live volume requires an online PC, **System Audio** and **Control** permission. Your Quick Access choice stays saved while the control is unavailable.
 
@@ -36,6 +40,16 @@ Open a category to see its commands. Select **Run** to perform an action on the 
 - **System**, **Power**, **Sessions** and **Steam** contain controls such as locking the PC, restarting Steam and switching sessions. Read the confirmation before running actions that can interrupt applications.
 - Open **Power management** to use **Sleep timer** when Control permission is granted and the power component is installed and enabled. Search for **Sleep Timer** or use its star to add or remove it from Favorites. Opening it shows the controls. Choose 15, 30, 60, 90 or 120 minutes to suspend the PC after a delay, or select **Cancel** to stop a pending timer. The remaining time updates while the Actions page is open. Starting a new timer replaces the current one.
 - Use the **Clipboard** category to find text actions. **Open Clipboard** lets you review the text before sending it.
+
+### Apps and automation
+
+Ask the PC owner to enable **Apps and automation** in Manager under Remote → Paired Devices. This requires Shared settings, PC actions and Custom actions. Open **Actions → Apps & Automation**. Choose **App Launcher** to search and open apps in Desktop Mode or request installed Steam games. Add Apps & Automation Actions to Quick Access for direct access. Choose **Save as action** to save and register an app. Use the separate Saved Apps search to find it again.
+
+- A **Routine** runs ordered actions on demand. Add steps, reorder with the arrows and choose a delay before each action. Put custom or disruptive actions last. Stop cancels later steps.
+- A **Scheduled Action** runs one action or routine at a PC-local time. Choose once, daily or selected weekdays. It cannot wake the PC. Missed times are skipped.
+- An **Automatic Profile** runs when an observed event occurs. For example, connect a controller to start a saved app. Select **Any** or a specific controller or other available source, then select an action. Previously discovered controllers can be selected while disconnected. Disable the profile if it behaves unexpectedly.
+
+Schedules and events require a running Remote service. Check **Refresh** for results. Repeated events have a cooldown. Stream start accepts built-in audio actions. Other changes may be blocked during streaming or recovery. Saving a reviewed app or routine as an action makes it available in Actions and Favorites. Assign an alias in Manager for shortcut assignment. Aliases are used as action names. Deleting a saved item removes its generated actions and direct assignments, and pauses dependent automation.
 
 ## Controllers and shortcuts
 
@@ -68,21 +82,23 @@ To send a file, choose it under **Send Files** and select **Send Files**. The PC
 
 Under **Incoming Files**, open a file to preview it or select **Share or Save File**. Use **Back to Remote** to leave the preview. Save and share options depend on the browser and file type. A preview is not a saved download.
 
+After saving, choose **Yes** to remove only the offered copy from the queue, or **No** to download it again. When a browser handles the download, check your saved file first and choose **I saved the file**. Sharing or starting a download does not prove that a file was saved. You can also remove an already delivered item from the queue later. The original on the PC and the saved file on your device stay intact.
+
 ## Remote Input
 
 Open **Remote Input** to connect automatically. **Stop input** keeps the connection off until you select **Connect to PC**, open the pad or leave and reopen Remote Input.
 
 - **Touchpad** — Drag to move, tap to click or use two fingers to scroll. To drag a window or select text, hold **Left click** and move another finger on the touchpad. Lift the button finger to drop. **Right click** works the same way. **Pointer** adjusts touchpad sensitivity.
 - **System Keyboard** — Use **Symbols**, navigation, function and media keys. Tap a modifier and a key for a physical shortcut using the PC layout. Select **Close keyboard** when finished.
-- **Device Keyboard** — Focus a text field on the PC, then tap **Device Keyboard** to type using the phone or tablet. Tap it again to dismiss. Some games accept physical keys only.
+- **Device Keyboard** — Focus a text field on the PC, then tap **Device Keyboard** to type using the phone or tablet. Tap it again to dismiss. Some games accept physical keys only. Tap the clipboard icon beside Device Keyboard or **Paste** inside System Keyboard to paste phone clipboard text into the focused PC application. Allow browser clipboard access when prompted. This requires the Clipboard feature, permission and a supported secure browser context.
 
 ### Virtual Pad
 
 Select **Open Virtual Pad** to play without video. Hold **Close** for two seconds or use Back to return to the previous page. Lift your finger or slide off the button to cancel. If Remote Input was already connected, it stays connected.
 
 - Touch a stick and drag from the point of contact. Move a little for precision or farther for full speed. Lift to center. Press **L3** or **R3** to click a stick.
-- Combine directions and buttons with multiple fingers. Hold **LT** or **RT** for a full pull, then slide upward for lighter pressure.
-- Select **Edit Pad Layout** beside **Open Virtual Pad**. Drag a control to move it or select it from the list. Adjust **Size**, select **Hide**, or choose a hidden control and select **Show**. Editing sends no input.
+- Steam detects the virtual controller as **BC**. In Game Mode, **•••** sends the standard Guide+A Quick Access Menu chord when Steam supports it. Combine directions and buttons with multiple fingers. Hold **LT** or **RT** for a full pull, then slide upward for lighter pressure.
+- Select **Edit Pad Layout** beside **Open Virtual Pad**. Drag a control to move it or select it from the list. Adjust **Size** and **Opacity**, select **Hide**, or choose a hidden control and select **Show**. The layout, including the Quick Access Menu button in Game Mode, is shared by the standalone and streaming pads. Editing sends no input.
 - Turn on **Multi-select** and tap the controls you want to move together. Drag a selected control to move the group. Tap again to deselect or use **Clear**. Turn off Multi-select to adjust one control.
 - Under **Analog sticks**, choose left or right. Set **Dead zone** to ignore tiny movements, **Sensitivity** for midrange speed and **Response** to choose linear travel or a progressive curve with finer control near center and full travel. Drag from the test center to compare touch and output. The values stay local. **Reset this stick** restores its defaults. Select **Done**, then **Save** in the editor.
 - Rotate to edit the other orientation. **Reset to Default** resets the current orientation. **Save** applies the layouts to the pad and streaming on this device for this PC. **Cancel** discards your edits.
@@ -92,23 +108,26 @@ For a physical controller, connect it to your device and press a button while th
 
 ## Remote Streaming
 
-1. Select **Adaptive Streaming**, **Current Configuration** or a **Display Profile** where offered. In KDE, Adaptive Streaming can temporarily change the PC's display layout. Current Configuration keeps it in place.
-2. Select a resolution and frame rate. **Automatic** resolution uses the screen size. For **Custom**, enter even video dimensions. **Automatic** bitrate estimates a target from the video size and frame rate. Reduce Mbps if the picture stalls.
-3. Select **Start Streaming**. Drag **+** anywhere in the viewer. Tap it for **Virtual Pad**, **Keyboard**, **Streaming Settings** or **Stop Streaming**. The menu button fades when idle. The pad hides after ten seconds without touch once all controls are released. Tap the picture to reveal hidden controls. Choose **Virtual Pad** again to turn it off.
+Choose **Display** and **Video & Quality**, then select **Start Streaming**. Before streaming, the settings picker shows configuration and setup diagnostics. Open Settings from the floating controls during playback to access keyboard, clipboard, view, audio and live diagnostics. Physical Display uses Current Configuration by default. Display resolution and refresh rate belong to the PC, while stream resolution, FPS and bitrate belong to the video. Automatic bitrate recommends a target. Choose Match Display, a preset or supported custom video dimensions. Apply and Restart explicitly reconnects video when needed.
 
-Use **Streaming Settings → Edit Virtual Pad** to adjust the pad while watching the stream. Save or cancel to resume control. **Poor connection** indicates sustained network trouble. If the video connection ends, Remote closes the viewer. Start again once the PC is reachable.
+**Virtual Display** requires KDE Plasma Wayland with managed Sunshine and Automatic or KWin capture. Select Match Device or a supported resolution and Automatic, Landscape or Portrait orientation. Turn off physical monitors only if desired. The backend saves the original layout before changing it, verifies capture before disabling monitors, and restores physical displays before removing the virtual output. Native virtual output uses SDR. Choose 60, 90, 120, 144 or 165 Hz where KDE accepts and verifies the requested mode. Stream FPS is independent. Match Device keeps automatic dimensions within the current viewer’s 2160-pixel height limit to support tall phone displays. Automatic rotation follows the settled usable viewer area and reuses the same screen. The managed capture is reinitialized for a new display mode and the viewer checks the decoded dimensions. If the requested mode cannot be supported safely, Remote attempts to retain the previous stream and reports the limitation. Game Mode keeps physical display settings.
 
-**Streaming Settings** includes audio, quality, fullscreen, view position and statistics. Moving the view changes how the picture is displayed on this device. **Apply Quality** reconnects the picture. The actual frame rate depends on the source, PC, network and decoder. Black bars preserve the picture’s proportions.
+### Floating Controls
 
-In Game Mode, Adaptive Streaming adjusts video quality without changing the displays. If the picture stays black, open the Steam menu on the PC and check **Statistics**. Stop and reconnect if video does not resume. Switching sessions can end the stream.
+Tap the circular floating button for the default control interface, Quick Menu or Function Bar, drag it to reposition it or hold it to open the Function Bar. The bar stays visible during interaction. Use its drag handle, Quick Menu or collapse control. Under **Floating Controls**, edit the command selection and order, preview the layout, choose toolbar size, opacity, orientation and snapping. Reset Position keeps your chosen commands. The app remembers the layouts per PC on this device.
 
-If KDE display recovery is pending, **Retry Display Recovery** checks the saved layout. Use **Keep Current Display Layout** to accept the layout you see on the PC.
+**Mouse & Touch** selects the viewer's actual mouse and touch modes. Automatic cursor mode hides the browser pointer. Host cursor capture depends on Sunshine. **Zoom & View** changes only the client picture. Fit is 100%, Zoom reaches 400%, Move View pans and supports pinching, and Reset View appears when the view changes and restores Fit and normal input.
 
-Managed Sunshine encoding and capture preferences are configured on the PC in the Manager's **Remote → Streaming** tab. The Manager detects the GPU, session and available encoders, recommends Automatic settings, warns about unsupported choices and can restore recommended defaults. Existing Sunshine installations keep their own configuration. [Remote Streaming setup and settings](remote_streaming.md)
+**Virtual Gamepad** uses the existing touch pad and prevents ordinary gameplay touches from moving the PC mouse. Opening the gamepad collapses the floating controls. Tap its icon again to hide it and release its controls. You can edit the pad layout before or during a session.
+
+**Keyboard & Clipboard** opens or hides the device keyboard. Focus the PC field first. Copy, Cut and Paste are PC keyboard shortcuts. Tap Copy or Paste for the menu of clipboard choices beside its button. Paste from Device sends approved phone text for insertion; Copy to Device copies the current PC selection and transfers the verified new text. Cross-device transfers require Clipboard permission and browser access. Where a fresh copy cannot be verified, Remote reports an error. If browser access is denied, use the offered manual text box. Toolbar interaction preserves the device keyboard focus where supported. Tap a modifier on the Function Bar to arm it for one combination, hold to lock it and tap again to release. Select the default control interface in Floating Controls. The Function Bar can align automatically with the nearest edge. Both surfaces have their own editable command lists. The floating button and Function Bar hide after five seconds of inactivity. Touch the streaming surface to reveal them. Playing with the virtual gamepad keeps the controls hidden.
+
+**Connection & Diagnostics** shows available video statistics and recovery status. Amber indicates sustained connection degradation and red indicates severe problems or interrupted video. The app tries bounded recovery. A longer interruption or closed app allows the host lease to expire. Select Disconnect and confirm to stop immediately. If KDE recovery is pending, choose Retry Display Recovery or Keep Current Display Layout.
+
 
 ## Settings
 
-Choose a paired PC at the top. **This device** groups appearance and navigation preferences. **Selected PC** groups connection preferences, backups, aliases, host information and profiles, subject to your permissions. Expand a heading to edit its settings, then select it again to collapse the section. Open the PC name to change automatic synchronization. Save edits before leaving Settings.
+Choose a paired PC at the top. **This device** groups appearance, navigation, start page and notification preferences. Choose the default start page under Appearance. Explicit links and launcher shortcuts still open their intended destinations. The default falls back to Dashboard when unavailable. The Guide opens the current section when a topic is available. **Selected PC** groups connection preferences, backups, aliases, host information and profiles, subject to your permissions. Expand a heading to edit its settings, then select it again to collapse the section. Open the PC name to change automatic synchronization. Save edits before leaving Settings.
 
 - Expand **Navigation menu**, select the pages to show and choose **Save menu**. Restore pages here at any time. Hidden pages can still open from Quick Access when authorized.
 
@@ -139,7 +158,7 @@ Ordinary HTTP on a LAN address is unencrypted. Browser exceptions for localhost 
 ## Notifications
 
 1. On Android, open Remote in a compatible browser or install the web app. On iPhone or iPad with Web Push support, use Safari → Share → Add to Home Screen. Open the installed icon and pair there if needed.
-2. Open **Settings → Notifications**. Choose categories and a low battery threshold from 1 to 50%. Tap **Enable notifications** and allow the browser prompt. Use **Save preferences** after making changes.
+2. Open **Settings → This device → Notifications**. Choose categories and a low battery threshold from 1 to 50%. Tap **Enable notifications** and allow the browser prompt. Use **Save preferences** after making changes.
 3. Tap **Send test**. Acceptance by the push provider does not guarantee delivery. Each installation has its own choices. Use **Disable and unsubscribe** to remove them. Revoking the device in Manager also removes its subscription.
 
 - Low battery alerts use connected controllers with a known level and identity. Charging or going above the threshold resets the alert.
@@ -148,9 +167,13 @@ Ordinary HTTP on a LAN address is unencrypted. Browser exceptions for localhost 
 - A startup alert follows a new PC boot once Remote is reachable. Session alerts require a confirmed change between Desktop Mode and Game Mode. Connection warnings flag a Remote listener that could not start.
 - Device permissions and enabled features limit available events. Alerts can show controller names on the lock screen. Tapping opens Remote without executing a command.
 
+Check the last delivery attempt in Notifications. Acceptance by a browser push service means it accepted the encrypted request. Delivery to the device depends on connectivity, notification permissions, focus modes and OS battery restrictions. A rejected or uncertain delivery displays its status without exposing the subscription.
+
 If the PC needs encryption support, select **Request notification support**. In Manager, select Remote under **Install & Updates** and repair it. Restart if prompted and reopen Notifications.
 
 The PC must be awake and running Remote. Both devices need internet to reach the browser's push service, even on a LAN. No incoming public connection is required. Check browser and system permissions, Focus or Do Not Disturb, battery restrictions, certificate trust and the selected categories. If permission was denied, allow it in system or site settings and reopen Remote. If a subscription expired, enable it again. Supported providers include Google, Apple and Mozilla. Delivery and timing vary by platform.
+
+Tap an alert to open its section. Remote waits for the PC and permissions before loading transfers. Reconnect or pair when asked. Opening an alert never runs the associated PC action.
 
 ## Android launcher shortcuts
 
@@ -166,15 +189,15 @@ Enable integrations, choose **Add integration**, choose the platform, enter a na
 
 ### Apple Shortcuts
 
-1. In Shortcuts create a shortcut and add **Get Contents of URL**. Paste the test URL. Expand the options and select **POST**.
-2. Add a header named **Authorization**. Paste the entire value including Bearer. Choose a JSON request body with no fields. Run the shortcut and check for a successful response.
-3. Replace the URL with the action URL. Add a text field named **action** containing the copied action ID. Try a low-risk action such as Volume +5%. Name and save the shortcut.
+1. In Shortcuts create a shortcut and add **Get Contents of URL**. Paste the copied action URL into the URL field.
+2. Expand the options and select **POST** as the method. Choose JSON under Request Body and leave the body empty.
+3. Under **Headers**, add a new header. Type **Authorization** manually into the Key field. Select **Copy authorization value** in Bazzite Companion and paste the entire value, including Bearer, into Value. Save the shortcut. Keep certificate checks enabled. Test it with a low-risk action such as Volume +5%.
 4. Run it in Shortcuts or by name with Siri. Add it to the Home Screen, a Shortcuts widget, a supported Action Button or a personal automation. Apple may require permission, unlocking or confirmation. These steps are manual.
 
 ### Tasker and Android
 
-1. Create a task and add **Net → HTTP Request**. Choose POST. Paste the test URL and the copied headers on separate lines. Enter `{}` as the body. Leave certificate verification enabled.
-2. Run the task and check for HTTP 200. Substitute the action URL and the copied JSON body, for example for Play/Pause. Save and run the task.
+1. Create a task and add **Net → HTTP Request**. Choose POST. Paste the action URL and the copied header in Headers. Leave Body empty. Leave certificate verification enabled.
+2. Run the task and check for HTTP 200. Start with a low-risk action. Save and run the task.
 3. Attach it to a profile trigger, shortcut, widget or supported Quick Settings tile. Other HTTP automation apps can send the same requests. Remote itself does not require Tasker.
 
 ### Credential safety

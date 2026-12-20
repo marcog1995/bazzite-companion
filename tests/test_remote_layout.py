@@ -33,6 +33,56 @@ class LayoutTests(unittest.TestCase):
             'HDMI-A-1':{'6':[1920,1080,60]},
         }
 
+    def test_virtual_display_releases_only_after_capture_and_physical_checks(self):
+        controller = layout.Layout(None,lambda:'wayland')
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work)/'journal'
+            path.touch()
+            original = deepcopy(self.current)
+            record = dict(version=4,virtual='BCM123456789abc',original=original,planned=original)
+            with (patch.object(layout,'journal_path',return_value=path),
+                  patch.object(layout.access,'read',return_value=record),
+                  patch.object(controller,'snapshot',return_value=({},self.current,self.modes)),
+                  patch.object(controller,'settled',return_value=({},self.current,self.modes)),
+                  patch.object(controller,'invoke') as invoke,
+                  patch.object(controller,'virtual_socket') as sock):
+                for row in self.current.values():
+                    row['enabled'] = False
+                with self.assertRaisesRegex(ValueError,'Reconnect'):
+                    controller.restore()
+                sock.close.assert_not_called()
+                self.current.update(original)
+                with self.assertRaises(TimeoutError):
+                    controller.restore(self.fail_capture_shutdown)
+                sock.close.assert_not_called()
+                self.assertTrue(path.exists())
+                self.assertTrue(controller.restore())
+                sock.close.assert_called_once()
+                self.assertFalse(path.exists())
+                invoke.assert_not_called()
+
+    def test_virtual_refresh_requires_the_effective_fractional_mode(self):
+        controller=layout.Layout(None,lambda:'wayland')
+        name='Virtual-BCMfixture'
+        before={**self.current,name:output([992,2160,60],[0,2160],4,modeId='7')}
+        modes={**self.modes,name:{'7':[992,2160,60]}}
+        advertised={**modes,name:{**modes[name],'8':[992,2160,119.926]}}
+        applied=deepcopy(before)
+        applied[name].update(mode=[992,2160,119.926],modeId='8')
+        with (patch.object(controller,'invoke') as invoke,
+              patch.object(controller,'settled',side_effect=[({},before,advertised),({},applied,advertised)])):
+            result=controller._virtual_mode({},name,(992,2160),120,before,modes,None)
+            self.assertEqual(result[name]['mode'][2],119.926)
+            self.assertEqual([call.args[1] for call in invoke.call_args_list],
+                             [[f'output.{name}.addCustomMode.992.2160.120000.reduced'],[f'output.{name}.mode.8']])
+        with (patch.object(controller,'invoke'),
+              patch.object(controller,'settled',side_effect=[({},before,advertised),({},before,advertised)])):
+            with self.assertRaisesRegex(ValueError,'did not confirm'):
+                controller._virtual_mode({},name,(992,2160),120,before,modes,None)
+
+    def fail_capture_shutdown(self):
+        raise TimeoutError
+
     def test_phone_tablet_and_desktop_choose_an_advertised_mode(self):
         configs = [
             layout.adaptive_plan(self.current,self.modes,data) for data in (

@@ -45,7 +45,7 @@ FEATURE_FOR_COMPONENT = {
     'ssh': 'ssh-commands', CONTROLLER_RUNTIME: 'controller-input',
 }
 SHARED_BACKEND = (
-    'manager.py', 'manager_preferences.py', 'bcm_paths.py', 'components.py', 'component_state.py',
+    'manager.py', 'kwin_virtual.py', 'automation.py', 'pc_status.py', 'desktop_tools.py', 'manager_preferences.py', 'bcm_paths.py', 'components.py', 'component_state.py',
     'config_backup.py', 'display_discovery.py', 'release_manager.py', 'release.json', 'update_install.py',
     'install_selected.py', 'file_transfer.py', 'remote_access.py', 'remote_acme.py', 'remote_media.py', 'remote_push.py', 'remote_integrations.py', 'remote_sync.py',
     'remote_server.py', 'remote_input.py', 'remote_streaming.py', 'remote_layout.py', 'remote_tailscale.py',

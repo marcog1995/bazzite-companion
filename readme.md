@@ -12,8 +12,8 @@ Bazzite Companion is an independent community tool for managing, automating and 
 ## Start in Desktop Mode
 
 1. Use the standalone `.pyz` or extract it from the supplied release ZIP. Open it as your desktop user, or run it with `python3` in Konsole. [Project on GitHub](https://github.com/marcog1995/bazzite-companion)
-2. Open **System Management → Install & Updates**. Choose **Install System Features** for the required tools alone, or select optional interfaces and input methods and choose **Install or repair selection**. Review **Preview install** and follow the prompts in Konsole.
-3. Choose **Install KDE Application** to add the permanent menu entry. Open **Actions → Aliases & SSH** to name an action, then assign it in the keyboard or controller editor.
+2. Open **System Management → Install & Updates**. Select any optional interfaces and input methods, then choose **Install Application**. Follow the prompts in Konsole. Manager includes System Features and the KDE menu entry.
+3. You can add optional components later with **Install or repair selection**. Open **Actions → Aliases & SSH** to name an action, then assign it in the keyboard or controller editor.
 
 For an existing Bazzite Companion installation, open the new PYZ and choose **Update Installed Manager**. [Installation, updates and removal](documentation/installation_and_updates.md)
 

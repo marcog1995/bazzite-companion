@@ -51,13 +51,14 @@ RENEWAL_RETRY_SECONDS = 30 * 60
 ROUTES = {
     'GET': {'status', 'snapshot', 'audio', 'audio-outputs', 'displays', 'connected-displays', 'changes',
             'streaming-displays', 'aliases', 'host-info', 'wake-on-lan', 'files', 'catalog', 'sleep-timer'},
-    'POST': {'notifications','integrations','pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-display',
+    'POST': {'pc-status','automation','notifications','integrations','pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-microphone', 'select-display',
              'streaming-start', 'streaming-refresh', 'streaming-stop', 'streaming-recover', 'streaming-keep-layout', 'streaming-text', 'aliases-update', 'profile-exchange',
              'file-upload', 'file-ticket', 'file-decline', 'diagnostics', 'action-preview', 'display-preview', 'display-audio-test','keyboard-defaults','sleep-timer','media'},
 }
 ROUTE_PROVIDERS = {
     'media': ('audio',), 'audio': ('audio',), 'audio-outputs': ('audio','displays'),
     'select-audio-output': ('audio','displays'),
+    'select-microphone': ('audio',),
     'displays': ('displays',), 'connected-displays': ('displays',),
     'select-display': ('displays',), 'apply-display': ('displays',),
     'display-preview': ('displays',), 'display-audio-test': ('displays',),
@@ -70,7 +71,7 @@ ROUTE_FEATURES = {
     'streaming-displays':'remote-streaming','streaming-start':'remote-streaming',
     'streaming-refresh':'remote-streaming','streaming-stop':'remote-streaming',
     'streaming-recover':'remote-streaming','streaming-keep-layout':'remote-streaming','streaming-text':'remote-streaming',
-    'media':'system-audio','audio':'system-audio','select-audio-output':'system-audio',
+    'media':'system-audio','audio':'system-audio','select-audio-output':'system-audio','select-microphone':'system-audio',
     'displays':'display-hdr','connected-displays':'display-hdr','select-display':'display-hdr',
     'apply-display':'display-hdr','display-preview':'display-hdr','display-audio-test':'display-hdr',
 }
@@ -129,7 +130,7 @@ def scoped_groups(scopes, groups):
 class RemoteApplication:
     def __init__(self):
         self.streaming = capture.Sessions({},bcm.connected_displays,remote_layout.Layout(bcm.SCREENS,capture.session_kind))
-        self.attempts = {'pair':{},'auth':{},'automation':{},'management':{},'push':{}}
+        self.attempts = {'pair':{},'auth':{},'automation':{},'management':{},'push':{},'companion':{}}
         self.slots = threading.BoundedSemaphore(12)
         self.action_gate = threading.BoundedSemaphore(1)
         self.session_lock = threading.Lock()
@@ -141,6 +142,8 @@ class RemoteApplication:
             self.changes = sync.ConfigurationChanges()
         except OSError:
             self.changes = None
+        import desktop_tools
+        self.visits = desktop_tools.Connections()
         self.media = remote_media.Media(self.changes, media_audio)
 
     def close(self):
@@ -284,7 +287,7 @@ def media_audio(action=None, value=None):
 
 def audio():
     return {'output': audio_read('pactl', 'get-default-sink'), **output_levels(),
-            'inventory': bcm.screen_audio_outputs(), 'microphone': audio_read('pactl', 'get-default-source'),
+            'inventory': bcm.screen_audio_outputs(), 'microphones': bcm.DISPLAY_AUDIO.microphone_inventory(), 'microphone': audio_read('pactl', 'get-default-source'),
             'micMute': audio_read('pactl', 'get-source-mute', '@DEFAULT_SOURCE@'),
             'media': audio_read('playerctl', 'status')}
 
@@ -293,12 +296,15 @@ class ClipboardError(ValueError):
     pass
 
 
+_clipboard_lock = threading.Lock()
+
+
 def clipboard(data, *, plain=False):
     command = bcm.BIN / 'clipboard-ssh'
     if not has_scripts(bcm.BIN,'clipboard'):
         raise ClipboardError('Install the Clipboard component in the Manager.')
     operation = data.get('operation')
-    read = operation == 'read'
+    read = operation == 'read' or (operation == 'copy-selection-read' and not plain)
     direct = {'copy-selection': ('--copy','Copy requested on the PC.'),
               'paste-pc': ('--paste','Paste requested on the PC.'),
               'probe': ('--probe','The PC clipboard is available.')}.get(operation) if isinstance(operation,str) and not plain else None
@@ -314,7 +320,7 @@ def clipboard(data, *, plain=False):
         if len(encoded) > 65536:
             raise ClipboardError('The remote keyboard batch is too large.')
     elif not read and direct is None:
-        if operation not in ('insert', 'type', 'send', 'paste'):
+        if operation not in ('insert', 'insert-plain', 'type', 'send', 'paste'):
             raise ClipboardError('Unknown clipboard operation.')
         value = data.get('text')
         if not isinstance(value, str) or not value or chr(0) in value:
@@ -332,12 +338,26 @@ def clipboard(data, *, plain=False):
             '-p', 'RuntimeMaxSec=25s', '-p', 'KillMode=process', '--', str(command)]
     failure = ('Could not read the active PC clipboard. Copy plain text on the PC and try again.' if read else
                'The PC did not confirm text insertion. Check the Clipboard component and the active text field.')
+    if operation == 'copy-selection-read':
+        failure = 'Could not verify newly copied PC text. Select supported text and try again.'
     if direct:
         failure = 'The PC did not complete the clipboard action.'
     try:
-        option = [direct[0]] if direct else ['--read'] if read else ['--live-edits'] if operation == 'live-edits' else ['--plain'] if plain else []
-        result = subprocess.run(argv + option, input=encoded,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=27)
+        if direct:
+            option = [direct[0]]
+        elif read:
+            option = ['--copy-read' if operation == 'copy-selection-read' else '--read']
+        elif operation == 'live-edits':
+            option = ['--live-edits']
+        else:
+            option = ['--plain'] if plain or operation == 'insert-plain' else []
+        if not _clipboard_lock.acquire(timeout=3):
+            raise ClipboardError('Another clipboard operation is still in progress.')
+        try:
+            result = subprocess.run(argv + option, input=encoded,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=27)
+        finally:
+            _clipboard_lock.release()
         if result.returncode == 0:
             return {'text': result.stdout.decode('utf-8')} if read else {
                 'message': direct[1] if direct else 'Text sent to the focused field.'}
@@ -739,12 +759,22 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 or len(self.headers.get_all('Authorization') or [])!=1):
             return self.send(403,{'error':'Trusted HTTPS and a dedicated credential are required.'})
         operation = self.path.removeprefix(integrations.PATH)
+        target = re.fullmatch(r'execute/([a-z]+-[a-f0-9]{12})',operation)
+        if target:
+            operation = 'execute'
         if operation not in ('test','actions','execute'):
             return self.send(404,{'error':'Unknown integration operation.'})
         if not self.server.rate('automation',60,60,self.rate_peer()):
             return self.send(429,{'error':'Wait before retrying.'})
         try:
-            data = self.content()
+            if target and self.headers.get_all('Content-Length') in (None,['0']) and not self.headers.get('Transfer-Encoding'):
+                data = {}
+            else:
+                data = self.content()
+            if target:
+                if set(data)-{'requestId'}:
+                    raise ValueError
+                data['action'] = target[1]
             if not access.active_config(config) or not bcm.component_enabled('bcm-remote',{'bcm-remote':access.addon_installed()}):
                 return self.send(409,{'error':'Remote is disabled.'})
             if not self.server.action_gate.acquire(blocking=False):
@@ -800,9 +830,24 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 if not self.server.rate('auth', 40, 60, self.rate_peer()):
                     return self.send(429, {'error': 'Wait before retrying authentication'})
                 return self.send(401, {'error': 'Pair this device again in the Manager'})
+            if route in ('status','snapshot','changes') and hasattr(self.server.application,'visits'):
+                self.server.application.visits.visit(device)
+            if route in ('pc-status','automation'):
+                if not self.server.rate('companion',48,60,device):
+                    return self.send(429,{'error':'Wait before retrying.'})
+                data = self.content()
+                if route=='pc-status':
+                    if 'control' not in scopes:
+                        raise PermissionError
+                    import pc_status
+                    return self.send(200,pc_status.sample(data.get('metrics') is True,data.get('game') is True))
+                import automation
+                if not automation.SCOPES.issubset(scopes):
+                    raise PermissionError
+                return self.send(200,automation.manage(data,device))
             if route in {'snapshot','sync','displays','audio-outputs','connected-displays'} and 'configuration' not in scopes:
                 raise PermissionError
-            if route in {'media','audio','select-audio-output','select-display','apply-display','display-preview',
+            if route in {'media','audio','select-audio-output','select-microphone','select-display','apply-display','display-preview',
                          'display-audio-test'} and 'control' not in scopes:
                 raise PermissionError
             if route == 'clipboard' and 'clipboard' not in scopes:
@@ -853,8 +898,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
                     config = capture.settings()
                     layouts = None
                     if not session.current:
-                        layouts = session.layout.options() if mode == 'wayland' and config.get('managed') else {
-                            'adaptive':False,'profiles':[]}
+                        if mode == 'wayland' and config.get('managed'):
+                            layouts = session.layout.options(probe_virtual=capture.virtual_supported(config,mode))
+                        else:
+                            layouts = {'adaptive':False,'profiles':[]}
                     result = {'displays':capture.display_options(session.inventory),'layouts':layouts,'cursor':cursor,
                               'session':mode,'captureIssue':capture.stream_session_issue(mode,config),
                               'recoveryPending':session.layout_pending(),
@@ -901,11 +948,11 @@ class RemoteHandler(BaseHTTPRequestHandler):
                     return self.send(200,result)
                 if route == 'streaming-refresh':
                     report = {}
-                    active = self.server.streaming.refresh(device,data.get('lease'),remote=config,report=report)
+                    active = self.server.streaming.refresh(device,data.get('lease'),remote=config,report=report,video=data.get('video'),input_id=data.get('inputId'))
                     changes = getattr(self.server,'changes',None)
                     return self.send(200,{**report,'active':active,'cursor':changes.cursor if changes else None})
                 else:
-                    self.server.streaming.end(device,data.get('lease'),remote=config)
+                    self.server.streaming.end(device,data.get('lease'),remote=config,input_id=data.get('inputId'))
                     return self.send(200,{'active':False,'recoveryPending':self.server.streaming.layout_pending()})
             if self.command == 'GET':
                 result = self.read_route(route, scopes, device)
@@ -926,7 +973,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
         except sync.RevisionConflict:
             return self.send(409, {'error': 'Configuration changed. Read the latest revision.'})
         except (ValueError, KeyError, TypeError, RecursionError, RuntimeError) as error:
-            message = str(error)[:350] if route in {'sync', 'select-audio-output', 'apply-display', 'select-display',
+            message = str(error)[:350] if route in {'sync', 'select-audio-output', 'select-microphone', 'apply-display', 'select-display',
                 'streaming-start','streaming-stop','streaming-recover','streaming-keep-layout','streaming-text','aliases-update','profile-exchange','action-preview','display-preview',
                 'display-audio-test'} and isinstance(error, ValueError) else 'Manager rejected the request. Check the action, session and configuration.'
             return self.send(422, {'error': message})
@@ -967,8 +1014,9 @@ class RemoteHandler(BaseHTTPRequestHandler):
         payload = self.content()
         key = transfers.identifier(payload.get('id'))
         if route == 'file-decline':
-            queue.remove(key, device=device)
-            return self.send(200, {'state':'declined'})
+            saved = payload.get('saved') is True
+            queue.remove(key, device=device, saved=saved)
+            return self.send(200, {'state':'completed' if saved else 'declined'})
         if self.headers.get('Origin') != self.request_origin() or not self.media_peer():
             raise transfers.TransferError('Open Remote directly from the paired PC to download files.')
         with queue.download(key, device):
@@ -1240,6 +1288,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
                     raise PermissionError
                 with bcm.controller_config_lock():
                     return bcm.select_display(data.get('id'))
+            if route == 'select-microphone':
+                if 'control' not in scopes:
+                    raise PermissionError
+                return bcm.DISPLAY_AUDIO.select_microphone(data.get('id'))
             if route == 'select-audio-output':
                 if 'control' not in scopes:
                     raise PermissionError
@@ -1331,6 +1383,8 @@ class Listeners:
     def __init__(self):
         self.application = RemoteApplication()
         self.notifications = remote_push.Notifications()
+        import automation
+        self.triggers = automation.Triggers()
         self.listeners = {}
         self.errors = {}
         self.dns_refresh_due = 0
@@ -1469,6 +1523,7 @@ def main():
                 # A pending configuration write or network change can recover.
                 pass
             try:
+                runtime.triggers.tick(runtime.application)
                 runtime.notifications.tick(runtime)
             except (OSError,ValueError,TypeError,KeyError):
                 pass

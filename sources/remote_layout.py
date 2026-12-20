@@ -13,6 +13,7 @@ import time
 import uuid
 
 import display_discovery as discovery
+import kwin_virtual
 import remote_access as access
 
 ROTATION = {1:'none',2:'left',4:'inverted',8:'right',16:'flipped',32:'flipped90',64:'flipped180',128:'flipped270'}
@@ -68,7 +69,8 @@ def screen_state(document):
         name = row['name']
         modes[name] = dict(mode)
         states[name] = {
-            'enabled':bool(row['enabled']),
+            # KScreen omits enabled on non-disableable KWin virtual outputs.
+            'enabled':bool(row.get('enabled',name.startswith('Virtual-') and row.get('priority',0)>0 and row.get('currentModeId'))),
             'mode':modes[name].get(str(row['currentModeId'])),
             'modeId':str(row['currentModeId']) if str(row['currentModeId']) in modes[name] else None,
             'position':[row['pos']['x'],row['pos']['y']],
@@ -419,6 +421,7 @@ class Layout:
     def __init__(self, profiles, session):
         self.profiles = profiles
         self.session = session
+        self.virtual_socket = None
 
     def snapshot(self, selected=None):
         for env in (selected,) if selected is not None else discovery.discovery_environments():
@@ -476,17 +479,19 @@ class Layout:
         except (OSError,ValueError,RuntimeError):
             return {}
 
-    def options(self):
+    def options(self, *, probe_virtual=False):
         result = {'adaptive':False,'profiles':[]}
         if self.session() != 'wayland':
             return result
         try:
-            _,state,modes = self.snapshot()
+            env,state,modes = self.snapshot()
         except LIFECYCLE_ERRORS:
             return result
         if not any(row['enabled'] for row in state.values()):
             return result
         result['adaptive'] = True
+        if probe_virtual:
+            result['virtual'] = kwin_virtual.supported(env)
         for name,profile in self.saved().items():
             try:
                 profile_plan(state,modes,profile,self.profiles.output_positions)
@@ -494,6 +499,117 @@ class Layout:
                 continue
             result['profiles'].append(name)
         return result
+
+    def open_virtual(self, session, dimensions, refresh=60):
+        with discovery.display_operation_lock() as lock_fd:
+            if self.session()!='wayland' or journal_path().exists() or self.virtual_socket is not None:
+                raise ValueError('Virtual Display requires an idle Plasma Wayland desktop.')
+            env,_,_ = self.snapshot()
+            _,before,_ = self.settled(env)
+            if not any(row['enabled'] and not name.startswith('Virtual-') for name,row in before.items()):
+                raise ValueError('Keep a physical display active for recovery.')
+            label = 'BCM'+uuid.uuid4().hex[:12]
+            record = dict(version=4,session=session,boot=boot_identity(),compositor=compositor_identity(env),
+                          original=before,planned=before,virtual=label)
+            write_journal(journal_path(),record)
+            if access.read(journal_path(),{})!=record:
+                raise ValueError('Could not verify the saved streaming display snapshot.')
+            self.virtual_socket = kwin_virtual.connect(env)
+            kwin_virtual.create(self.virtual_socket,label,*dimensions)
+            _,after,modes = self.settled(env)
+            added = after.keys()-before.keys()
+            physical = {k:v for k,v in after.items() if k in before}
+            if len(added)!=1 or not verified_layout(physical,before,restoring=True,equivalent_modes=True):
+                raise ValueError('KDE changed the physical layout. Virtual Display was cancelled.')
+            name, = added
+            row = after[name]
+            # KWin can remember the previous virtual mode across different names.
+            if name.endswith(label) and row['enabled'] and (tuple(row['mode'][:2])!=dimensions
+                    or abs(row['mode'][2]-refresh)>1):
+                after = self._virtual_mode(env,name,dimensions,refresh,after,modes,lock_fd)
+                row = after[name]
+                if not verified_layout({k:v for k,v in after.items() if k!=name},before,
+                                       restoring=True,equivalent_modes=True):
+                    raise ValueError('KDE changed the physical layout.')
+            if (not name.endswith(label) or not row['enabled'] or row['mirror'] or row['hdr'] or row['wcg']
+                    or row['scale']!=1 or row['rotation']!='none' or tuple(row['mode'][:2])!=dimensions
+                    or abs(row['mode'][2]-refresh)>1 or not kwin_virtual.alive(self.virtual_socket)):
+                raise ValueError('KDE did not provide the requested virtual display.')
+            return dict(id=name,label='Virtual Display',mode='%dx%d@%g'%tuple(row['mode']),
+                        virtual=True,refresh=row['mode'][2])
+
+    def change_virtual(self, session, display, dimensions=None, refresh=60):
+        """Resize only our screen, or isolate it after the viewer confirms video."""
+        with discovery.display_operation_lock() as lock_fd:
+            record = access.read(journal_path(),{})
+            name = display['id']
+            if (self.session()!='wayland' or record.get('session')!=session or
+                    not record.get('virtual') or not name.endswith(record['virtual']) or
+                    not kwin_virtual.alive(self.virtual_socket)):
+                raise ValueError('The virtual display is no longer available.')
+            env,state,modes = self.snapshot()
+            if name not in state or not state[name]['enabled']:
+                raise ValueError('KDE lost the virtual display.')
+            row = state[name]
+            physical = {k:v for k,v in state.items() if k!=name}
+            if dimensions is None:
+                if record.get('exclusive'):
+                    return
+                if not original_is_active(physical,record['original']):
+                    raise ValueError('The monitor layout changed before capture.')
+                target = deepcopy(state)
+                target[name].update(priority=1,position=[0,0])
+                for key in physical:
+                    target[key].update(enabled=False,priority=0,mirror='')
+                record.update(exclusive=name,planned=target,extended=row)
+                write_journal(journal_path(),record)
+                if access.read(journal_path(),{})!=record:
+                    raise ValueError('Could not save monitor recovery data.')
+                self.invoke(env,changes(state,target,modes),lock_fd)
+                self.settled(env,target)
+                return
+            after = self._virtual_mode(env,name,dimensions,refresh,state,modes,lock_fd)
+            if not verified_layout({k:v for k,v in after.items() if k!=name},physical,
+                                   equivalent_modes=True):
+                raise ValueError('KDE changed the physical layout.')
+            row=after[name]
+            return dict(display,mode='%dx%d@%g'%tuple(row['mode']),refresh=row['mode'][2])
+
+    def _virtual_mode(self, env, name, dimensions, refresh, state, modes, lock_fd):
+        width,height = dimensions
+        prefix = 'output.'+name+'.'
+        key = mode_id(modes[name],[width,height,refresh],tolerance=1)
+        if not key:
+            if len(modes[name])>=32:
+                raise ValueError('KDE has reached the temporary resolution limit.')
+            self.invoke(env,[prefix+f'addCustomMode.{width}.{height}.{refresh*1000}.reduced'],lock_fd)
+            _,state,modes = self.settled(env)
+            key = mode_id(modes.get(name,{}),[width,height,refresh],tolerance=1)
+        if not key:
+            raise ValueError('KDE could not provide this virtual display mode.')
+        if state[name]['modeId']!=key:
+            self.invoke(env,[prefix+'mode.'+key],lock_fd)
+        _,after,_ = self.settled(env)
+        row = after.get(name)
+        if (not row or not row['enabled'] or tuple(row['mode'][:2])!=dimensions
+                or abs(row['mode'][2]-refresh)>1):
+            raise ValueError('KDE did not confirm the requested virtual display mode.')
+        return after
+
+    def working_physical(self, current):
+        original = access.read(journal_path(),{}).get('original',{})
+        return any(row['enabled'] and row.get('mode') and not name.startswith('Virtual-') and
+                   ((name in original and output_matches(original[name],row)) or row.get('edid'))
+                   for name,row in current.items())
+
+    def release_virtual(self, env):
+        if self.virtual_socket is None:
+            return
+        _,current,_ = self.snapshot(env)
+        if not self.working_physical(current):
+            raise ValueError('Reconnect or enable a physical display before removing the virtual display.')
+        self.virtual_socket.close()
+        self.virtual_socket = None
 
     def apply(self, selection, data):
         with discovery.display_operation_lock() as lock_fd:
@@ -568,6 +684,7 @@ class Layout:
             if self.session() != 'wayland':
                 raise ValueError('Open a KDE Wayland desktop to verify the current layout.')
             env,_,_ = self.snapshot()
+            self.release_virtual(env)
             self.settled(env)
             return self._retire('current layout accepted')
 
@@ -577,6 +694,7 @@ class Layout:
             if self.session() != 'wayland':
                 raise ValueError('Open a KDE Wayland desktop to apply this profile.')
             env,_,_ = self.snapshot()
+            self.release_virtual(env)
             _,before,modes = self.settled(env)
             target = profile_plan(before,modes,profile,positions,legacy_ids=True)
             legacy_ids = any(str(settings.get('mode','')).isdecimal() for settings in profile['outputs'].values())
@@ -599,11 +717,30 @@ class Layout:
             raise ValueError('The saved display recovery data is invalid.')
         session = record.get('session','previous-version')
         env,_,_ = self.snapshot()
-        _,current,modes = self.settled(env)
+        if record.get('virtual'):
+            if not isinstance(record['virtual'],str) or not re.fullmatch(r'BCM[0-9a-f]{12}',record['virtual']):
+                raise ValueError('Invalid virtual display recovery record.')
+            if not record.get('exclusive'):
+                self.release_virtual(env)
+            _,current,modes = self.settled(env,restoring=True)
+        else:
+            _,current,modes = self.settled(env)
+        exclusive = record.get('exclusive')
+        if exclusive and (not isinstance(exclusive,str) or not record.get('virtual') or
+                          not exclusive.endswith(record['virtual']) or not valid_snapshot(record.get('planned'))):
+            raise ValueError('Invalid exclusive display recovery record.')
+        if (record.get('virtual') and not (exclusive in current and self.virtual_socket is not None)
+                and any(name.endswith(record['virtual']) for name in current)):
+            raise ValueError('Waiting for KDE to remove the virtual display.')
         if record['version'] < 3:
             normalize_legacy(record,current,modes)
         original = record['original']
         if original_is_active(current,original):
+            if self.virtual_socket is not None:
+                self.release_virtual(env)
+                _,current,_ = self.settled(env,restoring=True)
+                if not original_is_active(current,original):
+                    raise ValueError('Waiting for KDE to verify the layout after virtual display removal.')
             return self._retire('the original layout was already active')
         if reconcile_only:
             return False
@@ -643,6 +780,13 @@ class Layout:
             fields.update({name:known_fields(original[name]) for name in missing})
             write_journal(path,record)
         target,pending = recovery_target(current,modes,original,fields)
+        if exclusive in current and self.virtual_socket is not None:
+            index = 1
+            for key in sorted(original,key=lambda k:original[k]['priority']):
+                if key in target and target[key]['enabled']:
+                    target[key]['priority'] = index
+                    index += 1
+            target[exclusive].update(priority=index,position=record['extended']['position'])
         argv = changes(current,target,modes)
         if argv:
             # Kernel hotplug events can be consequences of our own modeset.
@@ -679,13 +823,21 @@ class Layout:
                 record['restore'] = remaining
                 write_journal(path,record)
                 display_log(session,'verified the available displays and kept pending properties',remaining)
-            raise ValueError('A saved display or mode is unavailable. Display recovery is pending.')
+            if self.virtual_socket is not None and self.working_physical(observed):
+                self.release_virtual(env)
+                self.settled(env,restoring=True)
+            raise ValueError('A saved display or mode is unavailable. Available physical displays were recovered; the snapshot is retained.')
         # Enabling an output may make its HDR/VRR controls visible again.
         # Keep the transaction until those newly readable properties agree.
         if any(field in OPTIONAL_FIELDS and name in observed and observed[name].get(field) is not None
                and not matches(field,observed[name][field],value)
                for name,restore in fields.items() for field,value in restore.items()):
             raise ValueError('Newly available display settings need another verification pass.')
+        if exclusive and self.virtual_socket is not None:
+            self.release_virtual(env)
+            _,observed,_ = self.settled(env,restoring=True)
+        if exclusive and (exclusive in observed or not original_is_active(observed,original)):
+            raise ValueError('Waiting for KDE to confirm the original monitor layout.')
         self._retire('saved display properties verified')
         display_log(session,'KDE configuration verified (physical signal not tested)',observed)
         return True

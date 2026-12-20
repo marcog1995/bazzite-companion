@@ -100,7 +100,10 @@ export class StreamingKeyboard {
     const resetOnPointer = event => {
       if (this.active && event.target !== this.input) this.boundary();
     };
-    listen(doc,'mousedown',resetOnPointer,{capture:true});
+    listen(doc,'mousedown',event=>{
+      resetOnPointer(event);
+      if(this.active&&event.target!==this.input&&!event.target.closest('input,textarea,select,[contenteditable=true]'))event.preventDefault();
+    },{capture:true});
     listen(doc,'touchstart',resetOnPointer,{capture:true,passive:true});
     signal.addEventListener('abort',() => {
       clearTimeout(this.timer);

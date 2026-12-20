@@ -74,9 +74,10 @@ let complete = false;
 layout = (ROOT / 'public/display-layout.js').read_text()
 viewer = re.sub(r'^import .+;\n', '', (ROOT / 'public/streaming-viewer.js').read_text(),
                 flags=re.MULTILINE).replace('export ', '')
+controls = (ROOT / 'public/streaming-controls.js').read_text().replace('export ', '')
 pad = (ROOT / 'public/gamepad.js').read_text().replace('export ', '')
-pad = 'const {standardPad,mergePads,streamingSink,stickAxes,padDefaults} = (()=>{'+pad+';return {standardPad,mergePads,streamingSink,stickAxes,padDefaults};})();'
-program = harness.replace('WORKER_SOURCE', worker).replace('STORAGE_SOURCE', json.dumps(storage)) + model + '\n' + pdf + '\n' + layout + '\n' + viewer + '\n' + pad + '\n' + cases + '''
+pad = 'const {standardPad,mergePads,streamingSink,stickAxes,padDefaults,orderedPadStates} = (()=>{'+pad+';return {standardPad,mergePads,streamingSink,stickAxes,padDefaults,orderedPadStates};})();'
+program = harness.replace('WORKER_SOURCE', worker).replace('STORAGE_SOURCE', json.dumps(storage)) + model + '\n' + pdf + '\n' + layout + '\n' + viewer + '\n' + controls + '\n' + pad + '\n' + cases + '''
 (async () => {
   for (const [name, action] of tests) {
     try { await action(); results.push([name, 'passed']); }

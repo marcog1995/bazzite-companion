@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
-import {standardPad,mergePads,streamingSink,stickAxes,padDefaults} from '../public/gamepad.js';
+import {standardPad,mergePads,streamingSink,stickAxes,padDefaults,orderedPadStates} from '../public/gamepad.js';
 import {clampView, playbackState, connectionQuality, videoEnded} from '../public/streaming-viewer.js';
+import {streamingPreferences,defaultQuick,defaultBar,nearestBarEdge} from '../public/streaming-controls.js';
 import {referencePDF} from '../public/pdf.js';
 import '../public/display-layout.js';
 
@@ -231,9 +232,9 @@ test('validates each shell before activation and only promotes when all app clie
   await wait('push',{data:{json:()=>({page:'file-transfer',body:'File ready',tag:'file'})}});
   assert.equal(shown.data,'file-transfer');
   await wait('notificationclick',{notification:{...shown,close(){}}});
-  assert.equal(opened,scope+'#file-transfer');
+  assert.equal(opened,scope+'#launch/file-transfer');
   await wait('notificationclick',{notification:{data:'https://other.example/',close(){}}});
-  assert.equal(opened,scope+'#file-transfer');
+  assert.equal(opened,scope+'#launch/file-transfer');
   fail = true;
   await assert.rejects(() => wait('install'), {message:'Asset integrity mismatch'});
   assert.equal(removed.pop(),name);
@@ -297,6 +298,18 @@ test('keeps Quick Access ordering and hidden links independently from Favorites'
   assert.deepEqual(backupPreferences({quickAccess:[],favorites}),{quickAccess:[],favorites});
 });
 
+test('preserves only valid dashboard metrics and reusable Quick Access actions', () => {
+  const dashboardLayout={order:['status','game','media','favorites','quick'],hidden:['game'],metrics:['cpu','gpu'],split:'wide'};
+  assert.deepEqual(backupPreferences({virtualDisplay:true}),{virtualDisplay:true});
+  assert.deepEqual(backupPreferences({virtualDisplay:'true'}),{});
+  assert.throws(()=>backupPreferences({virtualSocket:'private'}));
+  assert.deepEqual(backupPreferences({dashboardLayout}),{dashboardLayout});
+  assert.throws(()=>backupPreferences({dashboardLayout:{...dashboardLayout,metrics:['path']}}));
+  const keys=['launcher','category:custom','audio-output','microphone','display-profile'];
+  assert.ok(keys.every(key=>!quickAccess().includes(key)));
+  assert.deepEqual(quickAccess([...keys,...keys,'run:/bin/false','run:custom-0123456789ab']),keys);
+});
+
 test('searches actions by alias, category, description and permission', () => {
   const groups = [{id:'audio',title:'Playback',entries:[
     {id:'play',name:'Resume music',description:'Toggle media',shortCommand:'bcm playnow',runnable:true},
@@ -307,6 +320,8 @@ test('searches actions by alias, category, description and permission', () => {
   assert.deepEqual(searchActions(groups,'toggle',['control']).map(entry=>entry.action.id),['play']);
   assert.deepEqual(searchActions(groups,'resume',['control','custom']).map(entry=>entry.action.id),['play','custom']);
   assert.deepEqual(searchActions(groups,'playback',['configuration']),[]);
+  groups[0].entries[1].shortCommand='';
+  assert.deepEqual(searchActions(groups,'custom music',['control','custom']).map(entry=>entry.action.id),['custom']);
 });
 
 test('searches Clipboard aliases with Clipboard permission and omits actions without an alias', () => {
@@ -319,36 +334,25 @@ test('searches Clipboard aliases with Clipboard permission and omits actions wit
   assert.deepEqual(searchActions(groups,'send',['clipboard']),[]);
 });
 
-test('bounds panning for portrait, super ultrawide and keyboard-covered viewports', () => {
-  const vertical = clampView({x:10000,y:-10000},400,800,1080,1920,0,350);
-  assert.equal(vertical.x,336);
-  assert.ok(vertical.y < -600 && vertical.y > -800);
-  const ultrawide = clampView({x:10000,y:-10000},1000,800,5120,1440,100,310);
-  assert.equal(ultrawide.x,936);
-  assert.ok(ultrawide.y <= 0);
-  assert.deepEqual(clampView({x:0,y:0},1200,600,1900,900,0,600),{x:0,y:0});
+test('Fit centers video and zoom clamps each axis to visible bounds', () => {
+  assert.deepEqual(clampView({x:10000,y:10000},400,800,400,800,0,800),{x:0,y:0});
+  assert.deepEqual(clampView({x:10000,y:-10000},400,800,400,800,0,800,2),{x:200,y:-400});
+  const wide=clampView({x:10000,y:10000},1000,800,5120,1440,100,310,2);
+  assert.equal(wide.x,500);
+  assert.ok(wide.y<0);
 });
 
-test('checks playback progress and distinguishes black frames from a visible Game Mode picture', () => {
-  let sampled = 0;
-  let brightness = 0;
-  const ctx = {drawImage:() => sampled++, getImageData:() => ({data:[brightness,0,0,255]})};
-  const video = {readyState:2,videoWidth:1280,currentTime:0,
-    ownerDocument:{createElement:() => ({getContext:() => ctx})}};
-  const probe = {};
-  assert.equal(playbackState(video,probe,true),'waiting');
+test('checks decoded playback progress without sampling scene content',()=>{
+  const video={readyState:2,videoWidth:1280,currentTime:0,ownerDocument:{createElement(){throw Error('Pixel sampling');}}};
+  const probe={};
+  assert.equal(playbackState(video,probe),'waiting');
   video.currentTime++;
-  assert.equal(playbackState(video,probe,true),'dark');
-  brightness = 180;
-  assert.equal(playbackState(video,probe,true),'waiting');
+  assert.equal(playbackState(video,probe),'playing');
+  assert.equal(playbackState(video,probe),'waiting');
   video.currentTime++;
-  assert.equal(playbackState(video,probe,true),'playing');
-  video.currentTime++;
-  assert.equal(playbackState(video,probe,true),'playing');
-  assert.equal(playbackState(video,{},false),'playing');
-  assert.equal(sampled,2);
-  video.paused = true;
-  assert.equal(playbackState(video,probe,false),'waiting');
+  assert.equal(playbackState(video,probe),'playing');
+  video.paused=true;
+  assert.equal(playbackState(video,probe),'waiting');
 });
 
 test('navigation additions become choices without rewriting pins or bypassing eligibility', () => {
@@ -483,4 +487,34 @@ test('calibration preserves the full range and keeps touch tuning local', () => 
   }
   assert.deepEqual(quickAccess(['category:audio','virtual-pad','category:audio']),['category:audio','virtual-pad']);
   assert.ok(!quickAccess().includes('virtual-pad'));
+});
+
+test('validates floating control preferences and preserves independent orientations',()=>{
+  const normalized=streamingPreferences({quick:['move','move','bad'],bar:['ctrl','ctrl','disconnect'],size:12,opacity:110,
+    positions:{portrait:{collapsed:{x:.8,y:.7}},landscape:{bar:{x:1.3,y:-1}}}});
+  assert.deepEqual(normalized.quick,['move','bar','settings','disconnect']);
+  assert.deepEqual(normalized.bar,['ctrl','disconnect']);
+  assert.equal(normalized.size,44);
+  assert.equal(normalized.opacity,100);
+  assert.deepEqual(normalized.positions.portrait.collapsed,{x:.8,y:.7});
+  assert.deepEqual(normalized.positions.landscape.bar,{x:1,y:0});
+  assert.deepEqual(streamingPreferences().quick,defaultQuick);
+  assert.deepEqual(streamingPreferences().bar,defaultBar);
+  assert.equal(streamingPreferences().orientation,'auto');
+  assert.equal(streamingPreferences({orientation:'vertical'}).orientation,'vertical');
+  assert.equal(nearestBarEdge({x:.5,y:0},390,844),'top');
+  assert.equal(nearestBarEdge({x:1,y:.5},844,390),'right');
+  assert.deepEqual(streamingPreferences({quick:['ctrl','copy-device','paste-device','reset-view'],bar:['copy','copy-device','paste-pc','paste-device']}).bar,['copy','paste']);
+  assert.deepEqual(streamingPreferences({quick:['ctrl','copy-device','paste-device','reset-view']}).quick,['copy','paste','bar','settings','disconnect']);
+  assert.equal(streamingPreferences({defaultInterface:'bar'}).defaultInterface,'bar');
+
+});
+
+
+test('QAM emits ordered Guide and A edges exactly once',()=>{
+  const neutral={buttons:0,axes:[0,0,0,0],triggers:[0,0]};
+  const chord={...neutral,buttons:65537};
+  assert.deepEqual(orderedPadStates(neutral,chord).map(report=>report.buttons),[65536,65537]);
+  assert.deepEqual(orderedPadStates(chord,neutral).map(report=>report.buttons),[65536,0]);
+  assert.deepEqual(orderedPadStates(neutral,{...neutral,buttons:65536}).map(report=>report.buttons),[65536]);
 });

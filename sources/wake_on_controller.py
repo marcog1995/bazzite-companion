@@ -496,6 +496,23 @@ def controller_batteries(root=None, *, host=None, home=None):
     return _controller_battery_records(prepared)
 
 
+def controller_sources(home=None, *, host=None):
+    """Known physical controllers and the currently connected subset for automation."""
+    home = Path(home) if home is not None else Path.home()
+    _, context = _detect(host or Host(), home, audio=False)
+    aliases = context['monitor'].get('aliases', {})
+    known, connected = {}, {}
+    for key, target in context['devices'].items():
+        if (context['classes'].get(key)!=CONTROLLER or
+                getattr(target,'steam_role',None)=='receiver' or target.connection==RECEIVER):
+            continue
+        name = aliases.get(key) or target.name
+        known[key] = name
+        if target.present and target.connected is not False:
+            connected[key] = name
+    return known, connected
+
+
 def controller_status(home=None, *, host=None):
     """Return the shared controller identity and battery view used by Remote."""
     prepared = _battery_context(host=host, home=home)

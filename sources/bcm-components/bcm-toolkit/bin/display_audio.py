@@ -930,6 +930,53 @@ def _activate_candidate(cand: dict, move_streams: bool = True) -> dict:
     }
 
 
+def microphone_inventory():
+    """Return selectable physical inputs, excluding output monitors."""
+    try:
+        sources = _pactl_json(['list', 'sources'])
+    except RuntimeError:
+        return []
+    result = []
+    for source in sources:
+        name = source.get('name')
+        if not isinstance(name, str) or not name or name.endswith('.monitor'):
+            continue
+        ports = source.get('ports') or []
+        if isinstance(ports, dict):
+            ports = list(ports.values())
+        if ports and all(isinstance(port, dict) and
+                         str(port.get('availability', 'unknown')).strip().lower() in
+                         ('not available', 'no', 'unavailable') for port in ports):
+            continue
+        result.append({'id': name, 'label': _clean_str(source.get('description') or name)})
+    return result
+
+
+def select_microphone(source_id):
+    """Select a current input and verify the effective default."""
+    if not isinstance(source_id, str) or not any(
+            row['id'] == source_id for row in microphone_inventory()):
+        raise ValueError('This microphone is no longer available. Scan again.')
+    rc, _, _ = _run_pactl(['set-default-source', source_id])
+    if rc:
+        raise ValueError('Could not select the microphone.')
+    for attempt in range(4):
+        rc, current, _ = _run_pactl(['get-default-source'])
+        if not rc and current.strip() == source_id:
+            break
+        if attempt < 3:
+            time.sleep(.2)
+    else:
+        raise ValueError('The audio service kept a different default microphone.')
+    rc, output, _ = _run_pactl(['list', 'short', 'source-outputs'])
+    if not rc:
+        for line in output.splitlines():
+            fields = line.split()
+            if fields and fields[0].isdigit():
+                _run_pactl(['move-source-output', fields[0], source_id])
+    return {'message': 'Microphone selected.'}
+
+
 def select_output(output_id, move_streams=True):
     """Select an exact candidate from a fresh inventory."""
     if not isinstance(output_id, str) or not 1 <= len(output_id) <= 512:

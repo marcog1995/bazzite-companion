@@ -252,7 +252,7 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .streaming-group-body{display:grid;gap:8px;padding:0 10px 10px;min-width:0}
 .streaming-group-body .mini-note{margin:0}
 .streaming-group-body .check{display:flex;align-items:flex-start;gap:7px;font-size:.87rem;overflow-wrap:anywhere}
-.streaming-core-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+.streaming-core-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));margin-bottom:.65rem}
 .device-card {min-width:0;display:grid;gap:.55rem;justify-items:start;overflow-wrap:anywhere}
 #controllerMappings > .panel:first-child,.remote-section {min-width:0}
 #customActionsList,.ref-row,.ssh-entry {overflow-wrap:anywhere}
@@ -317,11 +317,11 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 #transferPending:empty::after {content:'No active or pending files.';color:var(--muted)}
 .guide-layout {display:grid;gap:var(--gap);grid-template-columns:minmax(0,1fr)}
 .guide-index {min-width:0}
+@container (max-width:759px) {
+  .guide-index {max-height:34vh;overflow:auto}
+  .guide-index .guide-topics {max-height:none;overflow:visible}
+}
 .guide-body a {text-underline-offset:.18em}
-.guide-table {overflow-x:auto;max-width:100%;margin-block:1rem}
-.guide-table table {width:100%;table-layout:auto;border-collapse:collapse;font-size:.94rem}
-.guide-table :is(td,th) {border:1px solid var(--border);text-align:left;padding:.55rem .65rem;vertical-align:top;overflow-wrap:normal}
-.guide-table th {background:var(--panel2)}
 .guide-table tr:nth-child(even) {background:var(--panel2)}
 .guide-table code {max-width:none}
 
@@ -468,6 +468,7 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 
 /* Phase 2 Manager UI/UX revision. */
 .remote-connections{grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));align-items:start}
+.remote-connections:has(.remote-connection-https > details[open]:not([hidden])){grid-template-columns:minmax(0,1fr)}
 .remote-connection{display:grid;gap:.55rem;align-content:start}
 .remote-connection p,.remote-connection .field{margin:0}
 .remote-connection .controls{margin:0}
@@ -475,6 +476,11 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .remote-inline-details>summary{padding:.55rem .7rem;font-size:.87rem}
 .remote-inline-details .remote-section-content{padding:0 .7rem .7rem;gap:.65rem}
 .remote-inline-details .grid2{gap:.55rem}
+#remoteAutomatic .grid2{grid-template-columns:minmax(0,1fr)}
+@container (min-width:660px){
+ #remoteAutomatic .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #remoteAutomatic .grid2:has(#remoteSuffixField:not([hidden])) label:has(#remoteDnsToken){grid-column:1/-1}
+}
 .remote-paired-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);align-items:start;min-width:0}
 .remote-pair-panel,.remote-device-panel{min-width:0}
 .remote-device-panel #remoteDevices{grid-template-columns:minmax(0,1fr);gap:.5rem}
@@ -726,13 +732,7 @@ meter{width:5rem;max-width:100%;margin-inline-start:.35rem}
 .transfer-row progress{display:block;width:100%;margin-top:.25rem}
 #screenOutputs select{max-width:100%;min-width:0}
 #dashboardSummary .summary-value{font-size:1.04rem}
-.integration-stack {display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;overflow-wrap:anywhere}
-.integration-row {display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;min-height:44px}
-.integration-row>label {flex:1 1 11rem;min-width:0}
-.integration-stack :is(select,input:not([type=checkbox])) {max-width:100%;width:100%;min-width:0}
-.integration-stack summary {min-height:42px;padding:.55rem 0;cursor:pointer;font-weight:600}
-.integration-stack input[type=checkbox] {width:1.15rem;flex:none}
-.integration-stack p {margin:0}
+/* SHARED_UI */
 </style>
 <script>
 document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
@@ -769,6 +769,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </header>
 <div id="selfUpdateBanner" class="panel update-banner" hidden><div class="topline"><div><h3 style="margin:0 0 4px">Update available</h3><p class="mini-note" id="selfUpdateBannerText" style="margin:0">Update the permanent KDE application and all installed components to this version while keeping your settings.</p></div><button class="btn primary" id="overviewSelfUpdate" type="button">Update Installed Manager</button></div></div>
 <div id="dashboardWarnings" class="dashboard-warnings" role="status" aria-live="polite" hidden></div>
+<div id="pcPanels"></div>
 <div class="summary-grid" id="dashboardSummary">
  <article class="panel summary-card" data-summary="manager">
   <div class="summary-top"><h3>Manager</h3><span class="badge neutral" id="overviewManagerBadge">Checking</span></div>
@@ -832,13 +833,11 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <div class="topline"><h4>Local HTTPS</h4><span class="chip" data-connection-state>Checking</span></div>
   <code class="filename" data-connection-address hidden></code><p class="mini-note" data-connection-detail hidden></p>
   <p class="mini-note">Use trusted HTTPS for notifications and external integrations. Local HTTPS keeps access on your network.</p>
-  <div class="controls"><button class="btn tiny" id="remoteConfigureHttps" type="button">Configure</button><button class="btn tiny primary" data-connection-action="connection-https">Enable Local HTTPS</button><button class="btn tiny" data-connection-action="disable-https">Disable</button></div>
-  <details id="remoteAutomatic" class="remote-section remote-inline-details">
+  <div class="controls"><button class="btn tiny primary" id="remoteConfigureHttps" type="button" disabled>Set up</button><button class="btn tiny primary" data-connection-action="connection-https" hidden>Enable</button><button class="btn tiny" data-connection-action="disable-https" hidden>Disable</button><button class="btn tiny" id="remoteCancelHttps" type="button" hidden>Cancel setup</button></div>
+  <div class="notice" id="remoteDependency" hidden><span id="remoteDependencyStatus" role="status"></span></div>
+  <details id="remoteAutomatic" class="remote-section remote-inline-details" hidden>
   <summary>Certificate &amp; DNS setup</summary>
   <div class="remote-section-content">
-  <div class="notice" id="remoteDependency" hidden>
-    <span id="remoteDependencyStatus" role="status"></span>
-  </div>
   <div class="grid2">
   <label class="field">Local network<select id="remoteHttpsNetwork"></select></label>
   <label class="field">DNS provider<select id="remoteProvider"></select></label>
@@ -900,12 +899,12 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <p class="mini-note" id="remoteStatus" role="status"></p><canvas id="remoteQr" hidden aria-label="One-time pairing QR code"></canvas>
 <div id="remoteInviteField" hidden>
 <label class="field">Pairing link<input id="remoteLink" readonly spellcheck="false" autocomplete="off"></label>
-<button class="btn tiny" type="button" id="remoteCopyLink" disabled>Copy link</button>
 <label class="field">Pairing code<input id="remoteCode" readonly spellcheck="false" autocomplete="off"></label>
+<div class="controls"><button class="btn tiny" type="button" id="remoteCopyLink" disabled>Copy link</button><button class="btn tiny" type="button" id="remoteCopyCode" disabled>Copy code</button></div>
 </div>
 </div></details>
 <section class="remote-section remote-device-panel">
- <div class="topline"><h3>Paired devices</h3><button class="btn tiny" id="openFileTransfer" hidden>File Transfer</button></div>
+ <h3>Paired devices</h3>
  <div id="remoteDevices"></div>
 </section>
 </div>
@@ -990,7 +989,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   </div></details>
   <div class="controls streaming-save-controls"><button class="btn primary" id="remoteStreamingSave" type="button">Save Settings</button><button class="btn" id="remoteStreamingDefaults" type="button">Restore Recommended Defaults</button></div>
   <p class="mini-note" id="remoteStreamingSaveStatus" role="status"></p>
-  <p class="mini-note" id="remoteStreamingSessionNote">Saved changes apply when you start a new streaming session. An active stream keeps its current encoder and capture settings.</p>
+  <p class="mini-note" id="remoteStreamingSessionNote">Changes apply to each new streaming session. For Virtual Display in Remote, use managed Sunshine with Automatic or KWin capture on KDE Plasma Wayland.</p>
  </div>
 </section>
 <details class="streaming-section" id="remoteStreamingCompatibility">
@@ -1004,7 +1003,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <div class="mini-note" id="remoteStreamingRenderNodes"></div>
  </div></details>
 </details>
-<details class="streaming-section" id="remoteStreamingServices">
+<details class="streaming-section" id="remoteStreamingServices" open>
  <summary>Sunshine Service Management</summary>
  <p class="mini-note" id="remoteStreamingServiceNote">Managed Sunshine pairing is automatic and needs no PIN screen. Sunshine service pairing is separate from pairing a phone or tablet under Paired Devices. Recheck services after changing Sunshine or capture; stopping ends active streaming and restores the display layout while keeping saved settings.</p>
  <p class="mini-note" id="remoteStreamingServiceStatus" role="status"></p>
@@ -1190,6 +1189,9 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  </div>
 </details>
 </div>
+<div class="tab-panel" id="automation" role="tabpanel" data-section="automation" aria-labelledby="tab-automation">
+<section class="panel"><div id="automationTools"></div></section>
+</div>
 <div class="tab-panel" id="custom" role="tabpanel" data-section="custom" aria-labelledby="tab-custom">
 <div class="panel" id="customRegisteredPanel">
  <div class="topline"><h3>Registered Actions</h3><span id="customActionResultCount" class="badge neutral">0</span></div>
@@ -1298,9 +1300,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  </div>
  <p class="mini-note" id="kdeInstallDetails"></p>
  <div class="install-block">
-  <h4>KDE application &amp; menu integration</h4>
-  <p class="mini-note">Install a permanent local copy and register the KDE menu entry. Refreshing updates the menu entry without removing settings.</p>
-  <div class="controls"><button class="btn primary" id="installKdeLauncher" type="button">Install KDE Application</button><button class="btn" id="refreshKdeMenu" type="button">Refresh KDE Menu</button></div>
+  <p class="mini-note" id="installIntro">Choose any optional components below, then select Install Application to install Manager, its KDE menu entry and System Features. You can add components later.</p>
  </div>
  <div class="install-block">
   <h4>Refresh or update installed Manager</h4>
@@ -1337,7 +1337,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div class="panel package-actions">
   <div class="topline"><p id="componentSelectionNote" class="mini-note" role="status">System Features only.</p>
     <div class="controls"><button class="btn tiny ghost" id="clearPackages" type="button">Clear selection</button></div></div>
-  <div class="controls"><button class="btn primary" id="installNow" disabled>Install or repair selection</button><button class="btn" id="installPreview" disabled>Preview install</button><button class="btn" id="installAll">Install All</button></div>
+  <div class="controls"><button class="btn primary" id="installKdeLauncher" type="button" hidden>Install Application</button><button class="btn primary" id="installNow" disabled>Install or repair selection</button><button class="btn" id="installPreview" disabled>Preview install</button><button class="btn" id="installAll">Install All</button></div>
   <pre id="installLog" hidden></pre>
 </div>
 <details class="panel details-card" id="installDependencyPanel" aria-labelledby="installDependenciesTitle">
@@ -1374,6 +1374,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div>
 <div class="tab-panel" id="manager-settings" role="tabpanel" data-section="manager-settings" aria-labelledby="tab-manager-settings">
 
+
  <div class="topline settings-heading"><h3>Installed Components</h3><button class="btn tiny ghost" data-goto="install">Install &amp; Updates</button></div>
  <div class="component-management">
   <section class="panel"><h3>System Features</h3><div id="systemFeatureSettings" class="feature-list"></div></section>
@@ -1383,13 +1384,15 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <section class="panel"><h3>Input Methods</h3><div id="inputMethodSettings" class="feature-list"></div></section>
  </div>
  <div class="settings-preferences">
- <div class="panel"><h3>Appearance</h3>
+ <div class="panel"><h3>Desktop &amp; Appearance</h3>
   <label class="field" for="managerTheme">Theme<select id="managerTheme"><option value="system">System Default</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
   <div class="controls"><label><input id="startMaximized" type="checkbox" checked> Start maximized</label></div>
   <button class="btn" id="resetAppearance">Reset Appearance</button>
+  <p class="mini-note">Enabled services start independently. The login option starts only the KDE interface.</p>
+  <div id="desktopTools"></div>
  </div>
  <details class="panel details-card"><summary>Configuration Backup</summary>
-  <p class="mini-note">Export or restore display profiles, controller mappings, keyboard shortcuts, aliases, favorites, custom action metadata and feature states. Paired devices, TLS certificates, DNS tokens and custom script files are excluded.</p>
+  <p class="mini-note">Back up profiles, shortcuts, desktop settings, streaming preferences and automation. Review restored automations before enabling them. Device credentials and custom scripts stay on the original PC.</p>
   <input type="file" id="configBackupFile" accept=".json,application/json" hidden>
   <div class="controls">
    <button class="btn" type="button" id="exportConfigBackup">Export Configuration Backup</button>
@@ -1470,6 +1473,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <script>
 __DISPLAY_LAYOUT__
 __INTEGRATIONS__
+__COMPANION_TOOLS__
 // Shared 32x32 controller glyphs: the same vectors are used in KDE, Remote,
 // printable PDF; avoid font-dependent View/Menu symbols.
 const BCM_GLYPHS = __CONTROLLER_GLYPHS__;
@@ -1594,6 +1598,11 @@ async function api(path,data,keepalive=false,signal){const opts={keepalive,signa
 async function run(fn){try{await fn()}catch(e){notify(e.message,true)}}
 function output(id,txt){const el=$(id),view=el.closest('.view');if(view&&!view.classList.contains('visible'))return;el.hidden=false;el.textContent=txt}
 let currentTab='overview';
+let desktopPreferences;
+function monitorDashboard(){
+ bcmCompanion.monitor($('pcPanels'),data=>api('/api/pc-status',data),()=>currentTab==='overview'?desktopPreferences:null,null,true);
+}
+api('/api/desktop',{op:'get'}).then(data=>{desktopPreferences=data;monitorDashboard();}).catch(()=>{});
 const onRemotePage=()=>pageOfTab(currentTab)==='bcm-remote';
 let installedModules={};
 function updateCategoryChoices(){
@@ -1639,11 +1648,12 @@ const NAV_REGISTRY={
   icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/></svg>',
   tabs:[
    {id:'steam',title:'Run Actions',gate:'testActions',guide:['docs-desktop','run-actions']},
+   {id:'automation',title:'Apps & Automation',gate:null,guide:['docs-desktop','apps-and-automation']},
    {id:'custom',title:'Custom Actions',gate:null,guide:['docs-custom_actions']},
    {id:'aliases',title:'Aliases & SSH',gate:'actions',guide:['docs-action_aliases']},
   ]},
  shortcuts:{title:'Shortcuts',gate:null,defaultTab:'controller-mappings',guide:['docs-desktop','keyboard-shortcuts'],
-  icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 8h.01M9 8h.01M13 8h.01M17 8h.01M5 11h.01M9 11h.01M13 11h.01M17 11h.01M6 15h12"/></svg>',
+  icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="10" rx="2"/><path d="M5 5.5h.2m3 0h.2m3 0h.2m3 0h.2m3 0h.2M7 9h10"/><path fill="var(--panel)" d="M8 11h8q3 0 4 4l1 5q0 4-5-1H8q-5 5-5 1l1-5q1-4 4-4Z"/><path d="M6 15.5h4M8 13.5v4m7-2h.1m2-1h.1"/></svg>',
   tabs:[
    {id:'controller-mappings',title:'Controller Mappings',gate:'controllers',guide:['docs-controllers']},
    {id:'keyboard',title:'Keyboard',gate:'keyboard',guide:['docs-desktop','keyboard-shortcuts']},
@@ -1918,7 +1928,7 @@ class DraftSections extends Set {
  clear(){for(const id of this)this.delete(id)}
 }
 const changedSections=new DraftSections();
-const draftControls='#controllerRows input,#controllerRows select,#controllerSync,#keyboardRows input,#keyboardRows select,#aliasActionRows input,#screenDescription,#screenOutputs input,#screenOutputs select,#screenAudioPanel input,#screenAudioPanel select,#custom input:not([type=hidden]),#remoteAdvanced input,#remoteDnsName,#remoteDnsToken';
+const draftControls='#controllerRows input,#controllerRows select,#controllerSync,#keyboardRows input,#keyboardRows select,#aliasActionRows input,#screenDescription,#screenOutputs input,#screenOutputs select,#screenAudioPanel input,#screenAudioPanel select,#custom input:not([type=hidden]),#remoteAdvanced input,#remoteDnsToken';
 function trackDraft(event){
  if(!event.target.matches?.(draftControls))return;
  const container=event.target.closest?.('[data-section], .view');
@@ -1937,6 +1947,7 @@ function resetSection(which){
   $('remoteDnsToken').value='';
   $('remoteAgreement').checked=false;
   remoteDnsEdited=false;
+  remoteSetupDraftLoaded=false;
   resetPairPermissions();
   $('lanWakeMessage').textContent='';
   $('lanWakeMessage').hidden=true;
@@ -1981,6 +1992,7 @@ function tab(which,guide,anchor){
   return true;
  }
  const oldTab=currentTab;
+ if(oldTab==='automation'&&$('automationTools').dataset.editing&&!confirm('Discard this unsaved editor?'))return false;
  const pageChanged=Boolean(oldPage&&oldPage!==pageId);
  if(pageChanged){
   const dirty=[...changedSections].filter(id=>pageOfTab(id)===oldPage);
@@ -1992,6 +2004,13 @@ function tab(which,guide,anchor){
  if(oldPage)resetDetailsForRoute(oldPage,oldTab,pageChanged||oldTab!==tabId);
  stopShortcutRecording('');
  currentTab=tabId;
+ if(tabId==='overview'&&desktopPreferences){$('pcPanels').replaceChildren();monitorDashboard();}
+ if(tabId==='automation')bcmCompanion.actions($('automationTools'),data=>api('/api/automation',data),'launch',true);
+ if(tabId==='manager-settings')bcmCompanion.desktop($('desktopTools'),data=>api('/api/desktop',data),data=>{
+   desktopPreferences=data;
+   $('pcPanels').replaceChildren();
+   monitorDashboard();
+ });
  $('integrationWizard').replaceChildren();
  if(tabId==='remote-integrations'){
   const root=document.createElement('div');
@@ -2225,7 +2244,10 @@ function renderManagerInstallState(s){
  }
  if($('selfUpdateNow')){
   $('selfUpdateNow').hidden=!s.canSelfUpdate;
-  $('installKdeLauncher').classList.toggle('primary',!s.canSelfUpdate);
+  $('selfUpdateNow').closest('.install-block').hidden=!s.canSelfUpdate;
+  $('installKdeLauncher').hidden=appInstalled;
+  $('installIntro').parentElement.hidden=appInstalled;
+  $('installNow').hidden=!appInstalled;
   $('selfUpdateNow').textContent=s.needsSelfUpdate?`Update Installed Manager to v${s.version}`:`Refresh Installed Manager (v${s.version})`;
  }
 }
@@ -2735,13 +2757,25 @@ function renderConnections(){
    (kind==='https'&&!data.configured)||(kind==='http'&&!$('remoteNetwork').options.length)||
    (data.state==='Active'&&!changed);
   disable.disabled=!current.installed||current.compatible===false||!!remoteConnectionBusy||setup||!data.enabled;
+  enable.hidden=(kind==='https'&&!data.configured)||(data.state==='Active'&&!changed);
+  disable.hidden=!data.enabled;
+  if(kind==='https')enable.classList.toggle('primary',!data.enabled||data.state!=='Active');
   if(kind==='http')enable.textContent=changed&&data.enabled?'Apply network':'Enable';
-  if(kind==='tailscale')item.querySelector('[data-connection-action=reconfigure-tailscale]').disabled=
-   !current.installed||current.compatible===false||!!remoteConnectionBusy||!data.configured;
-  if(kind==='tailscale')enable.textContent=data.configured?'Enable':'Set up Tailscale HTTPS';
+  if(kind==='tailscale'){
+   const reconfigure=item.querySelector('[data-connection-action=reconfigure-tailscale]');
+   reconfigure.disabled=!current.installed||current.compatible===false||!!remoteConnectionBusy||!data.configured;
+   reconfigure.hidden=!data.configured;
+   enable.textContent=data.configured?'Enable':'Set up';
+  }
   if(current.compatible!==false&&data.state==='Active'&&data.address)options.push([kind,connectionLabels[kind]+' · '+data.address]);
  }
- $('remoteConfigureHttps').disabled=!current.installed||current.compatible===false||remoteProvisionRunning||!!remoteConnectionBusy;
+ const configure=$('remoteConfigureHttps');
+ configure.textContent=remoteSetupRequested?(remoteCertificateSupport?.state==='restart'?'Restart required':'Continue setup'):states.https?.configured?'Configure':'Set up';
+ configure.classList.toggle('primary',!states.https?.configured||states.https?.state==='Active'||remoteSetupRequested);
+ configure.disabled=!current.installed||current.compatible===false||remoteProvisionRunning||remoteCertificateInstalling||!!remoteConnectionBusy||remoteCertificateSupport?.state==='restart'&&remoteSetupRequested;
+ configure.hidden=remoteSetupRequested&&remoteCertificateSupport?.available&&!remoteCertificateInstalling&&!remoteCertificateError;
+ $('remoteCancelHttps').hidden=!remoteSetupRequested;
+ $('remoteCancelHttps').disabled=remoteProvisionRunning||remoteCertificateInstalling;
  const ts=current.tailscale;
  $('remoteTailnetDns').hidden=!ts?.running||(ts.certificates&&ts.magicDNS);
  const picker=$('remotePairConnection'), prior=picker.value;
@@ -2756,10 +2790,25 @@ function renderConnections(){
 }
 $('remoteNetwork').onchange=renderConnections;
 $('remotePairConnection').onchange=()=>clearRemoteInvite();
-$('remoteConfigureHttps').onclick=()=>{
- $('remoteAutomatic').open=true;
- $('remoteAutomatic').scrollIntoView({block:'nearest'});
-};
+$('remoteConfigureHttps').onclick=()=>run(async()=>{
+ if(remoteCertificateInstalling||remoteProvisionRunning)return;
+ remoteSetupRequested=true;
+ await installRemoteCertificateSupport();
+});
+$('remoteCancelHttps').onclick=()=>run(async()=>{
+ clearTimeout(remoteDraftTimer);
+ await remoteDraftWrite;
+ await api('/api/lan/remote',{operation:'certificate-draft',requested:false});
+ remoteSetupRequested=false;
+ remoteSetupDraftLoaded=false;
+ remoteDnsEdited=false;
+ remoteCertificateError='';
+ $('remoteDnsToken').value='';
+ $('remoteAgreement').checked=false;
+ $('remoteProvisionStatus').textContent='';
+ changedSections.delete('bcm-remote');
+ await refreshRemote();
+});
 $('remoteTailnetDns').addEventListener('click',event=>{
  if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey)return;
  event.preventDefault();
@@ -2798,6 +2847,24 @@ let remoteCertificateSupport;
 let remoteCertificateInstalling=false;
 let remoteCertificateError='';
 let remoteDnsEdited=false;
+let remoteSetupRequested=false,remoteSetupDraftLoaded=false;
+let remoteDraftTimer;
+let remoteDraftWrite=Promise.resolve();
+function certificateDraftFields(){
+ return {provider:$('remoteProvider').value,hostname:$('remoteDnsName').value,suffix:$('remoteSuffix').value,
+         interface:$('remoteHttpsNetwork').value,manageDns:$('remoteManageDns').checked};
+}
+function queueCertificateDraft(){
+ if(!remoteSetupRequested||!remoteCertificateSupport?.available||remoteProvisionRunning||remoteCertificateInstalling)return;
+ remoteDnsEdited=true;
+ clearTimeout(remoteDraftTimer);
+ const fields=certificateDraftFields();
+ remoteDraftTimer=setTimeout(()=>{
+  remoteDraftWrite=remoteDraftWrite.catch(()=>{}).then(()=>api('/api/lan/remote',{operation:'certificate-draft',...fields})).catch(error=>{
+   if(onRemotePage())output('remoteConnectionError',error.message);
+  });
+ },300);
+}
 function providerDomains(){
  return remoteCertificateSupport?.domains?.[$('remoteProvider').value]||
    ($('remoteProvider').value==='duckdns'?{suffixes:['duckdns.org'],custom:false}:{suffixes:[],custom:true});
@@ -2853,16 +2920,20 @@ function refreshHostnamePreview(infer=false){
 $('remoteDnsName').addEventListener('input',()=>{
  remoteDnsEdited=true;
  refreshHostnamePreview(true);
+ queueCertificateDraft();
 });
 $('remoteProvider').addEventListener('change',()=>{
  showSuffixes();
  if(!remoteDnsEdited)setAutomaticHostname();
  refreshHostnamePreview();
+ queueCertificateDraft();
 });
 $('remoteSuffix').addEventListener('change',()=>{
  remoteDnsEdited=true;
  refreshHostnamePreview();
+ queueCertificateDraft();
 });
+for(const id of ['remoteHttpsNetwork','remoteManageDns'])$(id).addEventListener('change',queueCertificateDraft);
 $('remoteAgreement').addEventListener('change',updateRemoteProvisionButton);
 $('remoteAgreementLink').addEventListener('click',event=>{
  if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey)return;
@@ -2876,16 +2947,23 @@ function setAutomaticHostname(){
  $('remoteDnsName').value=suffix?(hostname.endsWith(ending)?hostname.slice(0,-ending.length):''):hostname;
 }
 function updateRemoteProvisionButton(){
- $('remoteProvision').disabled=!!remoteConnectionBusy||remoteProvisionRunning||remoteCertificateInstalling||(!remoteCertificateSupport?.available&&remoteCertificateSupport?.state!=='missing')||!$('remoteAgreement').checked||!automaticHostname();
+ $('remoteProvision').disabled=!!remoteConnectionBusy||remoteProvisionRunning||remoteCertificateInstalling||!remoteCertificateSupport?.available||!$('remoteAgreement').checked||!automaticHostname();
 }
 function renderRemoteCertificateSupport(){
  const support=remoteCertificateSupport;
  const status=$('remoteDependencyStatus');
- $('remoteDependency').hidden=!support;
- status.classList.toggle('success',!remoteCertificateInstalling&&Boolean(support?.available));
- status.textContent=remoteCertificateInstalling?'Installing certificate support… Follow any prompts in Konsole.':
-  (support?.state==='missing'&&remoteCertificateError)||support?.message||'';
+ const automatic=$('remoteAutomatic');
+ const formReady=remoteSetupRequested&&Boolean(support?.available)&&!remoteCertificateInstalling&&!remoteCertificateError;
+ const show=automatic.hidden&&formReady;
+ automatic.hidden=!formReady;
+ if(!formReady)automatic.open=false;
+ else if(show)automatic.open=true;
+ $('remoteDependency').hidden=!remoteSetupRequested||(formReady&&!remoteCertificateError);
+ status.textContent=remoteCertificateInstalling?'Checking certificate support. Follow any installation prompts in Konsole.':
+  remoteCertificateError||support?.message||'Checking certificate support…';
  updateRemoteProvisionButton();
+ $('remoteEnable').disabled=remoteProvisionRunning||remoteCertificateInstalling||!remoteConnection?.installed||remoteConnection?.compatible===false;
+ renderConnections();
 }
 for(const key of remoteFields){
  remoteField(key).addEventListener('input',()=>{
@@ -2914,7 +2992,7 @@ function clearRemoteInvite(){
  const code=$('remoteCode').value;
  if(code)run(()=>cancelRemoteInvite(code));
  clearTimeout(remoteInviteTimeout);
- $('remoteInviteField').hidden=$('remoteQr').hidden=$('remoteCopyLink').disabled=true;
+ $('remoteInviteField').hidden=$('remoteQr').hidden=$('remoteCopyLink').disabled=$('remoteCopyCode').disabled=true;
  $('remoteCode').value=$('remoteLink').value='';
  $('remoteQr').width=1;
  $('remoteStatus').textContent=remoteIdleStatus;
@@ -2930,10 +3008,8 @@ async function refreshRemote(){
   select.replaceChildren(...networks.map(item=>new Option(item.interface+' · '+item.address,item.interface)));
   if(networks.some(item=>item.interface===chosen))select.value=chosen;
  }
- renderConnections();
  $('remoteEnable').disabled=remoteProvisionRunning||!installed||compatible===false;
  remoteCertificateSupport=installed&&compatible!==false?automaticSetup:null;
- renderRemoteCertificateSupport();
  const providers=$('remoteProvider');
  const initialSetup=!providers.options.length;
  if(initialSetup){
@@ -2948,17 +3024,24 @@ async function refreshRemote(){
  }
  lastRemoteEndpoint=remoteField('endpoint').value;
  const draft=automaticSetup?.draft;
- const resume=Boolean(initialSetup&&draft?.hostname&&automaticSetup.providers?.[draft.provider]);
+ remoteSetupRequested=Boolean(remoteSetupRequested||draft?.requested);
+ const resume=Boolean(!remoteSetupDraftLoaded&&draft?.provider&&automaticSetup.providers?.[draft.provider]);
  if(resume){
   providers.value=draft.provider;
   showSuffixes();
-  $('remoteDnsName').value=draft.hostname;
+  if(draft.suffix!==undefined)$('remoteSuffix').value=draft.suffix;
+  $('remoteDnsName').value=draft.hostname||'';
   $('remoteManageDns').checked=draft.manageDns;
-  $('remoteHttpsNetwork').value=draft.interface;
+  if(networks.some(item=>item.interface===draft.interface))$('remoteHttpsNetwork').value=draft.interface;
   remoteDnsEdited=true;
+  remoteSetupDraftLoaded=true;
  }else if(initialSetup||!remoteDnsEdited)showSuffixes(true);
  if(!remoteDnsEdited)setAutomaticHostname();
- refreshHostnamePreview(resume);
+ renderRemoteCertificateSupport();
+ if(remoteSetupRequested&&remoteCertificateSupport?.available){
+  if(resume&&currentTab==='remote-connections'&&!$('remoteAutomatic').hidden)$('remoteAutomatic').open=true;
+  refreshHostnamePreview(resume);
+ }
  const hints=$('remoteSetupHints');
  hints.replaceChildren(...setupHints.map(message=>{
   const item=document.createElement('li');
@@ -2973,13 +3056,12 @@ async function refreshRemote(){
  $('remoteStreamingScope').hidden=!streaming.available;
  $('remoteFileScope').hidden=!remoteConnection.fileTransfer;
  $('remoteInputScope').hidden=!installedModules['remote-input'];
- $('openFileTransfer').hidden=!remoteConnection.fileTransfer;
  $('remoteStreamingExisting').hidden=!!streaming.managed;
  $('remoteStreamingManaged').hidden=!streaming.managed;
  if(streaming.configured)$('remoteStreamingPort').value=streaming.sunshinePort;
  renderPairedDevices(devices,streaming);
 }
-const scopeLabels={integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
+const scopeLabels={automation:'Manage automation',integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
  custom:'Custom actions',streaming:'Remote Streaming','file-transfer':'File Transfer','remote-input':'Remote Input'};
 function devicePermissionLabel(device,permission,label,operation,confirmEnable=''){
  const wrapper=document.createElement('label');
@@ -3085,6 +3167,11 @@ function deviceCard(device,revoke,streaming){
  if(device.realm!=='http'&&device.scopes.includes('control')&&device.scopes.includes('configuration')){
   list.append(devicePermissionLabel(device,'integrations','Manage external integrations','integrations-permission',
    'Allow {name} to issue automation credentials for permitted actions and switch integrations on or off globally?'));
+  added++;
+ }
+ if(['control','configuration','custom'].every(k=>device.scopes.includes(k))){
+  list.append(devicePermissionLabel(device,'automation','Apps and automation','automation-permission',
+   'Allow {name} to launch installed apps, create routines and run actions unattended?'));
   added++;
  }
  if(streaming){list.append(streaming);added++;}
@@ -3237,6 +3324,7 @@ function renderRemoteStreaming(){
    if($('operationSummary').textContent==='Display recovery pending · Operation log'){
      $('operationSummary').textContent='Display recovery complete · Operation log';
      $('operationLog').textContent='The saved display layout no longer needs recovery.';
+     finishOperationLog(true);
    }
  }
  const busy=!!remoteStreamingOperation;
@@ -3270,6 +3358,7 @@ function renderRemoteStreaming(){
    $('operationLog').textContent='Open KDE Desktop Mode to check the saved layout. Apply a display profile or use the recovery controls in Remote.';
  }else if(streaming.recoveryPending&&$('operationResult').hidden&&!displayRecoveryAnnounced){
    displayRecoveryAnnounced=true;
+   clearTimeout(operationTimer);
    $('operationSummary').textContent='Display recovery pending · Operation log';
    $('operationLog').textContent='Open KDE Desktop Mode to check the saved layout. Apply a display profile or use the recovery controls in Remote.';
    $('operationResult').hidden=false;
@@ -3490,6 +3579,7 @@ async function watchRemoteSetup(){
   if($('operationResult').dataset.operation===result.operation){
    $('operationSummary').textContent='Local HTTPS '+(remoteProvisionRunning?'in progress':result.success?'ready':'setup failed')+' · Operation log';
    output('operationLog',result.output);
+   if(!remoteProvisionRunning)finishOperationLog(result.success);
   }
  }
  updateRemoteProvisionButton();
@@ -3502,27 +3592,37 @@ async function watchRemoteSetup(){
   if(result.success){
    remoteEdited.clear();
    remoteDnsEdited=false;
+   remoteSetupRequested=false;
+   remoteSetupDraftLoaded=false;
    await refreshRemote();
   }else renderConnections();
   notify(result.message,!result.success);
  }
 }
-async function installRemoteCertificateSupport(setup){
+async function installRemoteCertificateSupport(){
  remoteCertificateInstalling=true;
  remoteCertificateError='';
  renderRemoteCertificateSupport();
  try{
-  const result=await api('/api/lan/remote',{...setup,operation:'certificate-support'});
-  const completed=await watchComponentOperation(result,'Certificate support installation',{announce:false});
-  if(!completed?.success)remoteCertificateError=completed?
-   'Certificate support installation failed. See the operation log above.':
-   'Could not confirm the installation. Check Konsole and reopen Remote.';
-  return completed?.success && onRemotePage() && remoteCertificateSupport?.available;
+  const result=await api('/api/lan/remote',{operation:'certificate-support'});
+  if(result.jobToken){
+   const completed=await watchComponentOperation(result,'Certificate support installation',{announce:false,refresh:false});
+   if(!completed?.success)remoteCertificateError=completed?
+    'Certificate support installation failed. See the operation log above.':
+    'Could not confirm the installation. Check Konsole and reopen Remote.';
+   await loadState();
+  }
+  if(onRemotePage())await refreshRemote();
  }catch(e){
   remoteCertificateError=e.message;
  }finally{
   remoteCertificateInstalling=false;
   renderRemoteCertificateSupport();
+  if(currentTab==='remote-connections'&&remoteCertificateSupport?.available&&!remoteCertificateError){
+   $('remoteAutomatic').open=true;
+   refreshHostnamePreview();
+   $('remoteAutomatic').scrollIntoView({block:'nearest'});
+  }
  }
 }
 $('remoteProvision').onclick=()=>run(async()=>{
@@ -3538,7 +3638,10 @@ $('remoteProvision').onclick=()=>run(async()=>{
  const setup={operation:'provision',provider:$('remoteProvider').value,
       hostname:automaticHostname(),suffix:$('remoteSuffix').value,token:token.value,confirmed:$('remoteAgreement').checked,
       interface:$('remoteHttpsNetwork').value,manageDns:$('remoteManageDns').checked};
- if(remoteCertificateSupport?.state==='missing'&&!await installRemoteCertificateSupport(setup))return;
+ clearTimeout(remoteDraftTimer);
+ await remoteDraftWrite;
+ await api('/api/lan/remote',{operation:'certificate-draft',...certificateDraftFields()});
+ if(!remoteCertificateSupport?.available){await installRemoteCertificateSupport();return;}
  $('remoteProvision').disabled=true;
  try{
   const result=await api('/api/lan/remote',setup);
@@ -3560,24 +3663,36 @@ $('remoteProvision').onclick=()=>run(async()=>{
 $('remoteEnable').onclick=()=>run(async()=>{
  const fields=Object.fromEntries(remoteFields.map(key=>[key,remoteField(key).value.trim()]));
  if(fields.endpoint.includes('<dns-name>')){
-  $('remoteDnsName').focus();
+  $('remoteEndpoint').focus();
   throw Error('Enter the DNS name on your HTTPS certificate.');
  }
  fields.endpoint=remoteOrigin(fields.endpoint);
  if(!confirm('Apply these Remote HTTPS settings?'))return;
  clearRemoteInvite();
  await api('/api/lan/remote',{operation:'enable',...fields});
+ if(remoteSetupRequested){
+  clearTimeout(remoteDraftTimer);
+  await remoteDraftWrite;
+  await api('/api/lan/remote',{operation:'certificate-draft',requested:false});
+  remoteSetupRequested=false;
+  remoteSetupDraftLoaded=false;
+  remoteDnsEdited=false;
+  $('remoteDnsToken').value='';
+  $('remoteAgreement').checked=false;
+ }
  remoteEdited.clear();
  changedSections.delete('bcm-remote');
  await refreshRemote();
 });
-$('remoteCopyLink').onclick=()=>run(async()=>{
- const link=$('remoteLink');
- if(!link.value)return;
- try{await navigator.clipboard.writeText(link.value);}
- catch{link.focus();link.select();if(!document.execCommand('copy'))throw Error('Use Copy on the selected link.');}
- notify('Pairing link copied.');
-});
+for(const [button,field,label] of [['remoteCopyLink','remoteLink','Pairing link'],['remoteCopyCode','remoteCode','Pairing code']]){
+ $(button).onclick=()=>run(async()=>{
+  const input=$(field);
+  if(!input.value)return;
+  try{await navigator.clipboard.writeText(input.value);}
+  catch{input.focus();input.select();if(!document.execCommand('copy'))throw Error('Use Copy on the selected value.');}
+  notify(label+' copied.');
+ });
+}
 $('remoteInvite').onclick=()=>run(async()=>{
  if(remoteInviteBusy||!$('remotePairConnection').value)return;
  clearRemoteInvite();
@@ -3606,7 +3721,7 @@ $('remoteInvite').onclick=()=>run(async()=>{
  remoteInviteAddress=address;
  $('remoteCode').value=invite.code;
  $('remoteLink').value=invite.link;
- $('remoteInviteField').hidden=$('remoteCopyLink').disabled=false;
+ $('remoteInviteField').hidden=$('remoteCopyLink').disabled=$('remoteCopyCode').disabled=false;
  $('remoteStatus').textContent=(invite.qr?.length
   ? (connection==='http'?'Scan this QR with your device camera or use the link and code.':
      'Scan this QR in Remote or use the link and code.')
@@ -3711,9 +3826,17 @@ $('operationClose').onclick=event=>{
  log.dataset.dismissed=log.dataset.operation;
  log.hidden=true;
 };
+let operationTimer;
+function finishOperationLog(success){
+ clearTimeout(operationTimer);
+ const log=$('operationResult'),token=log.dataset.operation;
+ if(!success||/^(?:\s*\[?)(?:error|failed|warning|fatal|rollback|traceback)\b/im.test($('operationLog').textContent))return;
+ operationTimer=setTimeout(()=>{if(log.dataset.operation===token)log.hidden=true;},20000);
+}
 function beginOperationLog(token){
  const log=$('operationResult');
  if(log.dataset.operation!==token){
+  clearTimeout(operationTimer);
   log.dataset.operation=token;
   log.hidden=false;
   log.open=true;
@@ -3746,8 +3869,9 @@ async function watchComponentOperation(result,label,{announce=true,refresh=true}
  const summary=status.success?label+' finished':label+' failed (exit '+status.exitCode+')';
  $('operationSummary').textContent=summary+' · Operation log';
  $('operationResult').dataset.source='component';
- if(log.dataset.dismissed!==token)log.open=!status.success||!refresh;
+ if(log.dataset.dismissed!==token&&!status.success)log.open=true;
  output('operationLog',status.output||summary);
+ finishOperationLog(status.success);
  if(announce)notify(summary+'. See the operation log above.',!status.success);
  if(refresh){
   await loadState();
@@ -3793,19 +3917,18 @@ $('installPreview').onclick=()=>run(async()=>{
  const result=await api('/api/install/preview',{components:selectedComponents(),choice:controllerChoice()});
  if(epoch===installDraftEpoch&&currentTab==='install')output('installLog',result.output);
 });
-$('installNow').onclick=()=>run(async()=>{const pref=preferredController;const epoch=installDraftEpoch;const preview=await api('/api/install/preview',{components:selectedComponents(),choice:controllerChoice()});if(epoch!==installDraftEpoch||currentTab!=='install')return;output('installLog',preview.output);
- if(!preview.components?.length){notify(preview.output);return;}
- const labels=['System Features',...selectedPackageLabels()];
- if(!confirm(`Install or repair these components?\n\n${labels.join(', ')}\n\nSystem Features include power and display manager recovery permissions. Konsole may request administrator access.`))return;
- const r=await api('/api/install/start',{components:selectedComponents(),choice:controllerChoice(),preferredController:pref,confirmed:true});notify(r.message);if(r.jobToken)watchOperation(r,'Installation')});
 $('installAll').onclick=()=>run(async()=>{
  const plan=await api('/api/install/all',{});
  if(currentTab!=='install')return;
  output('installLog',plan.output);
- if(!plan.components.length)return;
+ const fresh=!lastState?.application?.installed;
+ if(!plan.components.length&&!fresh)return;
  if(!confirm('Install or repair all compatible components? System Features include power and display manager recovery permissions. Konsole may request administrator access.'))return;
  const result=await api('/api/install/all',{confirmed:true});
- if(result.jobToken)watchOperation(result,'Install All');
+ if(fresh){
+  if(result.jobToken&&!(await watchComponentOperation(result,'Install All',{refresh:false}))?.success)return;
+  await prepareApplication({},{components:[]},true);await loadState();
+ }else if(result.jobToken)watchOperation(result,'Install All');
  else output('installLog',result.output);
 });
 $('selectedUninstallPreview').onclick=()=>run(async()=>{
@@ -3829,37 +3952,42 @@ $('selectedUninstallNow').onclick=()=>run(async()=>{
  selectedRemovalToken=null;selectedRemovalComponents=null;selectionState();
  notify(result.message);watchOperation(result,'Removal');
 });
-$('installKdeLauncher').onclick=()=>run(async()=>{
- const plan=await api('/api/install/preview',{components:[],choice:'none'});
- const core=plan.components.length?'Install required System Features, including power and display manager recovery permissions, then ': 'Proceed to ';
- if(!confirm(core+'install the KDE application and menu entry?'))return;
+async function prepareApplication(request,plan,installManager){
  if(plan.components.length){
-  const job=await api('/api/install/start',{components:[],choice:'none',confirmed:true});
-  if(job.jobToken&&!(await watchComponentOperation(job,'System Features'))?.success)return;
+  const job=await api('/api/install/start',{...request,confirmed:true});
+  if(job.jobToken&&!(await watchComponentOperation(job,'Installation',{refresh:false}))?.success)throw Error('Installation incomplete. Review the operation log before retrying.');
  }
- const r=await api('/api/launcher/install',{});
- output('kdeInstallDetails',r.message);notify(r.menu_refreshed?'KDE application installed and menu refreshed.':'Application installed; review the menu refresh status.');await loadState();
-});
-$('refreshKdeMenu').onclick=()=>run(async()=>{
- const r=await api('/api/launcher/refresh',{});
- output('kdeInstallDetails',r.message);notify(r.message,!r.refreshed);await loadState();
+ if(installManager){
+  const r=await api('/api/launcher/install',{});
+  output('kdeInstallDetails',r.message);
+  notify(r.menu_refreshed?'Application installed.':r.message,!r.menu_refreshed);
+ }
+}
+$('installNow').onclick=$('installKdeLauncher').onclick=()=>run(async()=>{
+ const epoch=installDraftEpoch;
+ const fresh=!lastState?.application?.installed;
+ const request={components:selectedComponents(),choice:controllerChoice(),preferredController};
+ const plan=await api('/api/install/preview',request);
+ if(currentTab!=='install'||epoch!==installDraftEpoch)return;
+ output('installLog',plan.output);
+ if(!fresh&&!plan.components.length){notify(plan.output);return;}
+ const title=fresh?'Install Manager and KDE integration with these components?':'Install or repair these components?';
+ const labels=['System Features',...selectedPackageLabels()];
+ if(!confirm([title,labels.join(', '),'System Features include power and display manager recovery permissions. Konsole may request administrator access.'].join('\n\n')))return;
+ await prepareApplication(request,plan,fresh);
+ await loadState();
+ if(epoch===installDraftEpoch)resetInstallDraft();
 });
 let pendingManagerRelease=null;
 let updateRefreshTimer=null;
-let updateLogTimer=null;
+
 function showManagerUpdate(status){
  const result=beginOperationLog(status.operation||'update');
  const summary=status.running?'Manager update in progress':status.success?'Manager update finished':'Manager update failed (exit '+status.exitCode+')';
  result.dataset.source='update';
  $('operationSummary').textContent=summary+' · Operation log';
  output('operationLog',status.output||summary);
- clearTimeout(updateLogTimer);
- if(status.expires)updateLogTimer=setTimeout(()=>{
-  if(result.dataset.source==='update'&&result.dataset.operation===(status.operation||'update')){
-   result.hidden=true;
-   $('operationLog').textContent='';
-  }
- },Math.max(0,status.expires*1000-Date.now()));
+ if(!status.running)finishOperationLog(status.success);
 }
 async function watchManagerUpdate({reload=false,deadline=Date.now()+60*60*1000}={}){
  clearTimeout(updateRefreshTimer);
@@ -5072,7 +5200,7 @@ function wireShortcutName(row,binding){
   updateShortcutRowSummary(row);
  });
 }
-function actionLabel(id){if(id.startsWith('target:')){const t=aliasOptions().find(x=>x.id===id);return t?t.category.charAt(0).toUpperCase()+t.category.slice(1)+' · '+t.alias:'Assign an alias';}return id.replace(/^audio:/,'Audio · ').replace(/^steam:/,'Steam · ').replace(/^screen:/,'Display profile · ').replace(/^user-/,'Custom · ').replace(/-/g,' ').replace(/\b\w/g,m=>m.toUpperCase())}
+function actionLabel(id){if(id.startsWith('target:')){const t=aliasOptions().find(x=>x.id===id);return t?t.category.charAt(0).toUpperCase()+t.category.slice(1)+' · '+t.alias:'Assign an alias';}if(id.startsWith('user-bcm-'))return customRegistry?.names?.[id]||'Saved automation';return id.replace(/^audio:/,'Audio · ').replace(/^steam:/,'Steam · ').replace(/^screen:/,'Display profile · ').replace(/^user-/,'Custom · ').replace(/-/g,' ').replace(/\b\w/g,m=>m.toUpperCase())}
 function customEntry(entry){return typeof entry==='string'?{script:entry,args:[]}:{script:entry.script,args:entry.args||[]}}
 function displayArg(arg){return /^[a-zA-Z0-9_./:@+-]+$/.test(arg)?arg:"'"+arg.replace(/'/g,"'\\''")+"'"}
 function customArgPreview(args){return args.map(displayArg).join(' ')}
@@ -5095,15 +5223,16 @@ async function loadCustomActions(){
  $('customActionResultCount').textContent=entries.length?entries.length+(entries.length===1?' action':' actions'):'0 actions';
  $('customActionResultCount').className='badge '+(entries.length?'primary':'neutral');
  $('customActionsList').innerHTML=entries.length?entries.map(([id,value])=>{
-  const entry=customEntry(value);const category=entry.category||'custom';
+  const entry=customEntry(value);const category=value.category||'custom';
+  const label=customRegistry.names?.[id]||aliasTargets().find(t=>t.target==='custom:'+id)?.label||id.replace(/^user-/,'').replace(/-/g,' ');
   const alias=aliasTargets().find(t=>t.target==='custom:'+id)?.aliases?.join(', ')||'';
   const siblings=(byScript.get(entry.script)||[]).filter(other=>other!==id);
   const shared=siblings.length;
   return `<div class="custom-action-row" data-custom-action="${esc(id)}" data-custom-script="${esc(entry.script)}">
-   <div class="custom-action-head"><div><strong>${esc(id)}</strong> <span class="mini-note">${esc(category[0].toUpperCase()+category.slice(1))}</span></div><button class="btn tiny warning" type="button" data-remove-custom="${esc(id)}">Unregister</button></div>
+   <div class="custom-action-head"><div><strong>${esc(label)}</strong> <span class="mini-note">${esc(category[0].toUpperCase()+category.slice(1))}</span></div><button class="btn tiny warning" type="button" data-remove-custom="${esc(id)}">Unregister</button></div>
    <div class="custom-action-meta">
     <span class="badge ${alias?'success':'neutral'}">${alias?'Alias: '+esc(alias):'No alias assigned'}</span>
-    ${shared?`<span class="badge primary">Variant</span><span class="mini-note">Shared script with ${shared+1} actions: ${esc([id,...siblings].join(', '))}</span>`:`<span class="mini-note">Own script</span>`}
+    ${shared?`<span class="badge primary">Variant</span><span class="mini-note">Shared script with ${shared+1} actions</span>`:`<span class="mini-note">Own script</span>`}
     <span class="filename">~/.local/share/bazzite-companion-manager/actions/${esc(entry.script)}</span>
     ${entry.args.length?`<code>${esc(customArgPreview(entry.args))}</code>`:''}
    </div>
@@ -5113,7 +5242,7 @@ async function loadCustomActions(){
  const select=$('variantScript'),preferred=select.value;
  select.innerHTML=scripts.length?scripts.map(f=>`<option value="${esc(f)}">${esc(f)}</option>`).join(''):'<option value="">Import or register a script first</option>';
  if(scripts.includes(preferred))select.value=preferred;
- document.querySelectorAll('[data-remove-custom]').forEach(el=>el.onclick=()=>run(async()=>{if(!confirm('Remove '+el.dataset.removeCustom+'? Its managed script will also be deleted if no other action uses it.'))return;const result=await api('/api/actions/delete',{action:el.dataset.removeCustom});await loadCustomActions();notify(result.message) }));
+ document.querySelectorAll('[data-remove-custom]').forEach(el=>el.onclick=()=>run(async()=>{if(!confirm('Remove '+(customRegistry.names?.[el.dataset.removeCustom]||'this action')+'? Its managed script will also be deleted if no other action uses it.'))return;const result=await api('/api/actions/delete',{action:el.dataset.removeCustom});await loadCustomActions();notify(result.message) }));
 }
 $('browseCustomScript').onclick=()=>$('customImportFile').click();
 // Only replace a filename-generated suggestion. User-entered action names win.
@@ -5422,7 +5551,6 @@ async function refreshTransfers(force=false){
  transferRead=task;
  try{await task;}finally{if(transferRead===task)transferRead=null;}
 }
-$('openFileTransfer').onclick=()=>tab('clipboard');
 $('transferRecipient').onchange=renderTransferSelection;
 $('transferDirectory').onclick=()=>run(async()=>{
  await api(transferEndpoint,{operation:'directory'});
@@ -6033,13 +6161,15 @@ $('configBackupFile').addEventListener('change',()=>run(async()=>{
  let doc;
  try{doc=JSON.parse(await file.text());}catch{throw Error('Selected file is not valid JSON.');}
  const preview=await api('/api/backup/preview',{document:doc});
- pendingConfigBackup=doc;
+ pendingConfigBackup={doc,preview};
  const labels={displays:'Display profiles',controllers:'Controller mappings',keyboard:'Keyboard shortcuts',
   aliases:'Aliases & SSH',favorites:'Action favorites',customActions:'Custom Actions',componentState:'Disabled features'};
  const lines=[
   'Backup file: '+file.name,
   preview.appVersion?'Created by version: '+preview.appVersion:'',
   preview.exportedAt?'Exported at: '+preview.exportedAt:'',
+  'Install or repair: System Features, Manager and KDE integration'+(preview.requirements.components.length?', '+preview.requirements.components.join(', '):''),
+  preview.requirements.connections.length?'Saved connections: '+preview.requirements.connections.join(', '):'',
   'Sections to restore:',
   ...preview.sections.map(s=>'  - '+(labels[s]||s)+': '+preview.counts[s]),
  ].filter(Boolean);
@@ -6049,16 +6179,69 @@ $('configBackupFile').addEventListener('change',()=>run(async()=>{
  output('configBackupPreview',lines.join('\n'));
  $('restoreConfigBackup').disabled=false;
 }));
+async function resumeBackupServices(result,requirements){
+ const messages=[result.message,...result.warnings];
+ async function attempt(label,path,body){
+  try{
+   output('configBackupPreview',[...messages,label+'…'].join('\n'));
+   const job=await api(path,body);
+   if(job.jobToken&&!(await watchComponentOperation(job,label,{refresh:false}))?.success)throw Error('Check the operation log and retry.');
+   messages.push(label+' completed.');
+   return true;
+  }catch(error){messages.push(label+' needs attention. '+error.message);return false;}
+ }
+ let ready=true;
+ for(const [feature,enabled] of Object.entries(result.activate)){
+  const ok=await attempt((enabled?'Enable ':'Pause ')+feature,'/api/components/activation',{feature,enabled,confirmed:true});
+  if(feature==='bcm-remote')ready=ok;
+ }
+ if(result.configureStreaming&&requirements.services['bcm-remote']&&ready)
+  await attempt('Set up managed Sunshine','/api/lan/remote',{operation:'streaming-configure'});
+ if(ready&&result.connections.length){
+  const current=await api('/api/lan/remote/status').catch(()=>({}));
+  for(const kind of result.connections){
+   if(current.status?.[kind]?.state==='Active')continue;
+   if(kind==='http'&&!requirements.interface&&!current.status?.http?.interface){
+    messages.push('Choose a trusted LAN in Remote → Connections to enable HTTP.');continue;
+   }
+   await attempt('Connect '+kind.toUpperCase(),'/api/lan/remote',{operation:'connection-'+kind,interface:kind==='http'?requirements.interface:''});
+  }
+ }
+ return messages;
+}
 $('restoreConfigBackup').onclick=()=>run(async()=>{
  if(!pendingConfigBackup)return;
- if(!confirm('Replace this PC’s saved configuration with the previewed backup? Paired devices, TLS certificates and DNS tokens are not changed.'))return;
- const result=await api('/api/backup/restore',{document:pendingConfigBackup,confirmed:true});
- pendingConfigBackup=null;
- $('configBackupFile').value='';
- $('restoreConfigBackup').disabled=true;
- $('configBackupPreview').hidden=true;
- notify(result.message);
- await loadState();
+ const {doc,preview}=pendingConfigBackup;
+ const button=$('restoreConfigBackup');
+ button.disabled=true;
+ $('configBackupFile').disabled=true;
+ try{
+  const requirements=preview.requirements;
+  if(Object.keys(preview.skippedCustomActions).length)throw Error('Import the missing custom scripts listed above before restoring.');
+  const request={components:requirements.components,choice:'none'};
+  const plan=await api('/api/install/preview',request);
+  const fresh=!lastState?.application?.installed;
+  if(!confirm(['Install missing components and dependencies, then replace saved configuration?',plan.output,
+    ...Object.entries(requirements.services).map(([name,on])=>(on?'Enable ':'Pause ')+name),
+    requirements.connections.length?'Restore connections: '+requirements.connections.join(', '):'',
+    requirements.streaming?'Set up managed Sunshine if needed.':'',
+    'Konsole may request administrator access or sign-in. Credentials and paired devices stay local.'].filter(Boolean).join('\n\n')))return;
+  await prepareApplication(request,plan,fresh);
+  const result=await api('/api/backup/restore',{document:doc,confirmed:true});
+  const messages=await resumeBackupServices(result,requirements);
+  output('configBackupPreview',messages.join('\n'));
+  await Promise.all([loadManagerPreferences(),loadState()]);
+  await bcmCompanion.desktop($('desktopTools'),data=>api('/api/desktop',data),data=>{desktopPreferences=data;});
+  notify('Configuration restored. Review the restore summary.');
+  pendingConfigBackup=null;
+  $('configBackupFile').value='';
+ }catch(error){
+  output('configBackupPreview',$('configBackupPreview').textContent+'\n'+error.message);
+  throw error;
+ }finally{
+  $('configBackupFile').disabled=false;
+  button.disabled=!pendingConfigBackup;
+ }
 });
 const systemAppearance=matchMedia('(prefers-color-scheme: dark)');
 function applyManagerTheme(){
@@ -6187,6 +6370,7 @@ function showGuide(id,anchor='',reveal=false){
  markGuideTopic(article,anchor);
  renderGuideIndex();
  if(reveal){
+  if(!$('guideIndexPanel').hidden&&$('guides').clientWidth<760)$('guideToggle').click();
   article.focus({preventScroll:true});
   const target=(anchor&&document.getElementById('guide-'+anchor))||article;
   target.scrollIntoView({block:'start'});
@@ -6287,7 +6471,6 @@ async function refreshPairedDevices(){
  remoteConnection.devices=result.devices;
  remoteConnection.fileTransfer=result.fileTransfer;
  $('remoteFileScope').hidden=!result.fileTransfer;
- $('openFileTransfer').hidden=!result.fileTransfer;
  renderPairedDevices(result.devices,remoteConnection.streaming);
  renderRemoteStreaming();
 }
@@ -6417,6 +6600,8 @@ run(async()=>{
   tab(initialRoute.tab);
  }else if(state.installed&&!state.installed.core&&!state.installed.controllers){
   tab('install');
+ }else if(!initialRoute&&state.httpsSetupPending&&routeAvailable('bcm-remote','remote-connections')){
+  tab('remote-connections');
  }else if(!initialRoute){
   tab('overview');
  }

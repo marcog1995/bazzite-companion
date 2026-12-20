@@ -21,7 +21,7 @@ import release_manager
 
 def pad_devices():
     return {p.parent for p in Path('/sys/devices/virtual/input').glob('input*/name')
-            if p.read_text().strip() == 'BCM Virtual Pad'}
+            if p.read_text().strip() == 'BC'}
 
 
 def grab_new_pad():

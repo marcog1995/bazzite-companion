@@ -11,6 +11,9 @@ from html.parser import HTMLParser
 import json
 import re
 import os
+import selectors
+import signal
+import time
 from pathlib import Path
 import shutil
 import subprocess
@@ -442,6 +445,80 @@ def copy_selected():
     print('Ctrl+C sent to focused application ('+mode()+'); behavior depends on the application')
 
 
+def copy_selection_text():
+    # A data-control selection event identifies a fresh offer even when the
+    # newly copied text is byte-for-byte identical. The initial offer is
+    # consumed before sending Copy. Keep all data in private subprocess pipes.
+    env = session_environment()
+    wl = shutil.which('wl-paste')
+    display = plasma_wayland(env) if mode() == 'plasma' else None
+    if wl and display:
+        helper = ('import sys,json,os; data=sys.stdin.buffer.read(' + str(MAX_BYTES+1) +
+                  '); print(json.dumps([os.environ.get("CLIPBOARD_STATE","data"),'
+                  'data.hex() if len(data)<=' + str(MAX_BYTES) + ' else None]),flush=True)')
+        with subprocess.Popen([wl,'--type','text','--no-newline','--watch',sys.executable,'-c',helper],
+                              env={**env,'WAYLAND_DISPLAY':display},stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL,start_new_session=True) as watcher:
+            buffer = bytearray()
+            with selectors.DefaultSelector() as selector:
+                selector.register(watcher.stdout,selectors.EVENT_READ)
+                def offer(timeout):
+                    deadline = time.monotonic()+timeout
+                    while b'\n' not in buffer:
+                        remaining = deadline-time.monotonic()
+                        if remaining <= 0 or not selector.select(remaining):
+                            raise TimeoutError
+                        chunk = os.read(watcher.stdout.fileno(),65536)
+                        if not chunk or len(buffer)+len(chunk)>4*MAX_BYTES+4096:
+                            raise TimeoutError
+                        buffer.extend(chunk)
+                    line,_,rest = buffer.partition(b'\n')
+                    buffer[:] = rest
+                    return json.loads(line)
+                try:
+                    offer(2)
+                except (TimeoutError,ValueError):
+                    pass  # Some compositors do not support data-control watch.
+                else:
+                    ydo('key','29:1','46:1','46:0','29:0')
+                    try:
+                        state,encoded = offer(3)
+                    except (TimeoutError,ValueError):
+                        raise RuntimeError('No fresh clipboard selection was received.') from None
+                    if state in ('nil','clear','sensitive') or not encoded:
+                        raise RuntimeError('No supported text was copied.')
+                    try:
+                        data = bytes.fromhex(encoded)
+                        data.decode('utf-8')
+                    except (ValueError,TypeError):
+                        raise RuntimeError('No supported UTF-8 text was copied.') from None
+                    if b'\0' in data:
+                        raise RuntimeError('No supported plain text was copied.')
+                    return data
+                finally:
+                    try:
+                        os.killpg(watcher.pid,signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+    # X11 and older compositors may have no selection notification API.
+    # Accept only a changed nonempty value; an identical value is ambiguous.
+    before,_ = get_pc_clipboard()
+    ydo('key','29:1','46:1','46:0','29:0')
+    deadline = time.monotonic()+3
+    while time.monotonic()<deadline:
+        data,_ = get_pc_clipboard()
+        if data and data != before:
+            try:
+                data.decode('utf-8')
+            except UnicodeDecodeError:
+                raise RuntimeError('No supported UTF-8 text was copied.') from None
+            if b'\0' in data:
+                raise RuntimeError('No supported plain text was copied.')
+            return data
+        time.sleep(.15)
+    raise RuntimeError('Could not verify a fresh clipboard selection.')
+
+
 def phone_text_from_argv(parts):
     """Treat a Shortcuts SSH-argument input as literal text, never as shell syntax.
 
@@ -459,7 +536,7 @@ def main():
     if argv and argv[0]=='--':
         insert_text(phone_text_from_argv(argv[1:]))
         return
-    if argv and argv[0] not in ('--paste','--copy','--probe','--read','--write','--plain','--live-edits','--text','--help','-h'):
+    if argv and argv[0] not in ('--paste','--copy','--probe','--read','--copy-read','--write','--plain','--live-edits','--text','--help','-h'):
         insert_text(phone_text_from_argv(argv))
         return
     ap=argparse.ArgumentParser(description='Clipboard bridge: phone text as arguments or stdin; local copy/paste')
@@ -467,6 +544,7 @@ def main():
     group.add_argument('--paste',action='store_true',help='read and paste the PC clipboard')
     group.add_argument('--copy',action='store_true',help='send Ctrl+C to the PC focus')
     group.add_argument('--probe',action='store_true',help='check prerequisites without showing text or typing')
+    group.add_argument('--copy-read',action='store_true',help='copy the focused selection and return freshly verified UTF-8 text')
     group.add_argument('--read',action='store_true',help='print PC clipboard text to SSH stdout')
     group.add_argument('--write',action='store_true',help='write plain UTF-8 stdin to the Plasma clipboard')
     group.add_argument('--plain',action='store_true',help='use plain UTF-8 stdin as entered')
@@ -483,6 +561,9 @@ def main():
     elif args.read:
         data,_=get_pc_clipboard()
         sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+    elif args.copy_read:
+        sys.stdout.buffer.write(copy_selection_text())
         sys.stdout.buffer.flush()
     elif args.copy:
         copy_selected()

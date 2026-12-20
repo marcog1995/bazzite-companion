@@ -1,6 +1,6 @@
 // Standard Gamepad API positions, independent of the labels printed on a controller.
 const names = ['a','b','x','y','lb','rb',null,null,'back','play','lsClk','rsClk','up','down','left','right','special'];
-const labels = ['A','B','X','Y','LB','RB','LT','RT','View','Menu','L3','R3','▲','▼','◀','▶','Guide'];
+const labels = ['A','B','X','Y','LB','RB','LT','RT','View','Menu','L3','R3','▲','▼','◀','▶','Home'];
 const clamp = (x,low,high) => Number.isFinite(x) ? Math.min(high,Math.max(low,x)) : 0;
 const neutral = () => ({buttons:0,axes:[0,0,0,0],triggers:[0,0]});
 const active = s => s.buttons || s.axes.some(Boolean) || s.triggers.some(Boolean);
@@ -91,6 +91,19 @@ export function streamingSink(frame) {
   return send;
 }
 
+export function orderedPadStates(previous,state){
+  const before=previous?.buttons||0,after=state?.buttons||0,guide=1<<16,a=1;
+  const chord=guide|a;
+  // Steam recognizes Guide then A, followed by A release then Guide release.
+  // Distinct reports preserve both edges even for a very short touch.
+  if(!(before&chord)&&(after&chord)===chord)return [{...state,buttons:after&~a},state];
+  if((before&chord)===chord&&!(after&chord)){
+    const interim={...(state||neutral()),buttons:after|guide};
+    return [interim,state];
+  }
+  return [state];
+}
+
 export function gamepads(send,signal,{streaming=false,warning=()=>{},congested=()=>false}={}) {
   const sources = new Map(), sent = new Map();
   let touch, frame, lastSample = -Infinity, heartbeat, retry, warned = false, suspended = false;
@@ -111,17 +124,19 @@ export function gamepads(send,signal,{streaming=false,warning=()=>{},congested=(
       });
       return;
     }
-    let delivered;
-    try { delivered = send(state,index); }
-    catch {
-      if (!warned && !signal.aborted) warning('Controller input was interrupted. Reconnect if it does not resume.');
-      warned = true;
+    for(const report of orderedPadStates(previous,state)){
+      let delivered;
+      try { delivered = send(report,index); }
+      catch {
+        if (!warned && !signal.aborted) warning('Controller input was interrupted. Reconnect if it does not resume.');
+        warned = true;
+      }
+      if (!delivered) {
+        if (!retry && !suspended && !signal.aborted && !document.hidden) retry = setTimeout(()=>{retry=0; publish();},100);
+        return;
+      }
+      if (report) sent.set(index,report); else sent.delete(index);
     }
-    if (!delivered) {
-      if (!retry && !suspended && !signal.aborted && !document.hidden) retry = setTimeout(()=>{retry=0; publish();},100);
-      return;
-    }
-    if (state) sent.set(index,state); else sent.delete(index);
     if (!streaming) {
       clearTimeout(heartbeat);
       // Renew only held state. The independent worker neutralizes a stale pad.
@@ -229,8 +244,9 @@ const symbols = {
   8:'M9 8h12v11H9z M6 15H3V5h12',
   9:'M4 6h16M4 12h16M4 18h16',
   16:'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',
+  19:'M5 12h.01M12 12h.01M19 12h.01',
 };
-const padNames = [...labels,'Left stick','Right stick'];
+const padNames = [...labels,'Left stick','Right stick','Quick Access Menu'];
 const parts = [17,18,12,0,1,2,3,4,5,6,7,10,11,8,9,16];
 const partName = index => index===12 ? 'D-pad' : padNames[index];
 
@@ -281,6 +297,7 @@ export function padDefaults(width,height,landscape) {
   shoulder(4,5,landscape ? .205 : .37);
   pair(8,9,landscape ? .395 : .29,landscape ? .133 : .535,small);
   base[16] = {...base[8],x:width/2};
+  base[19] = {...base[16],y:height*(landscape?.33:.64)};
   pair(10,11,landscape ? .25 : .385,landscape ? .305 : .936,Math.min(58,width*.113,height*.129));
   pair(17,18,landscape ? .123 : .25,landscape ? .657 : .754,stick);
   const x = width*(landscape ? .358 : .25), y = height*(landscape ? .66 : .31);
@@ -293,7 +310,8 @@ export function padDefaults(width,height,landscape) {
 }
 
 function padLayout(root,controls,cross,preferences,signal,onResize) {
-  const elements = parts.map(id=>[id,id===12 ? cross : controls[id]]);
+  const layoutParts=controls[19]?[...parts,19]:parts;
+  const elements = layoutParts.map(id=>[id,id===12 ? cross : controls[id]]);
   let width, height, base, orientation, current, resized;
   const place = (el,box) => {
     el.hidden = !!box.hidden;
@@ -348,6 +366,7 @@ function padLayout(root,controls,cross,preferences,signal,onResize) {
       }
       current[id]=box;
     }
+    if(controls[19])current[19]=nearest(fit(19,settings[19]),Object.values(current))||{...fit(19,settings[19]),hidden:true};
     for (const [id,el] of elements) place(el,current[id]);
   }
   function resize() {
@@ -406,7 +425,7 @@ export function editLayout(root,bar,preferences,signal) {
   const select=bar.querySelector('select'), visibility=bar.querySelector('[data-hide]');
   const size=bar.querySelector('input[type=range]'), note=bar.querySelector('[role=status]');
   const multi=bar.querySelector('[data-multiple]'), clear=bar.querySelector('[data-clear]');
-  const layout=touchPad(root,null,signal,false,preferences);
+  const layout=touchPad(root,null,signal,false,preferences,true);
   function refresh(ok=true) {
     for (const [id,el] of layout.elements) {
       el.classList.toggle('selected',selected.has(id));
@@ -525,10 +544,11 @@ export function calibrate(panel,preferences,signal) {
   load();
 }
 
-export function touchPad(root,send,signal,overlay=false,preferences={}) {
+export function touchPad(root,send,signal,overlay=false,preferences={},qam=false) {
   const touches = new Map();
   let timer, pending, hidden = false;
   root.classList.add('pad-surface');
+  if(Number.isFinite(preferences.opacity))root.style.setProperty('--pad-opacity',String(Math.min(100,Math.max(30,preferences.opacity))/100));
   root.setAttribute('aria-label','Virtual Pad');
   const controls = [];
   function scheduleHide() {
@@ -557,7 +577,7 @@ export function touchPad(root,send,signal,overlay=false,preferences={}) {
         el.classList.toggle('pressed',!!touch);
         el.setAttribute('aria-pressed',String(!!touch));
       }
-      if (i>=17) {
+      if (i===17 || i===18) {
         const stick = i-17;
         const [x,y] = touch?.value || [0,0];
         if (touch) state.sticks.add(stick);
@@ -579,7 +599,7 @@ export function touchPad(root,send,signal,overlay=false,preferences={}) {
     if (!touch) return;
     event.stopPropagation();
     const {box,index} = touch;
-    if (index>=17) {
+    if (index===17 || index===18) {
       const previous=touch.value;
       touch.value = stickOutput(event.clientX-touch.originX,event.clientY-touch.start,index-17,preferences);
       if (previous?.some((v,i)=>v && v*touch.value[i]<=0)) return flush();
@@ -591,7 +611,7 @@ export function touchPad(root,send,signal,overlay=false,preferences={}) {
       const x = (event.clientX-rect.left)/rect.width-.5, y = (event.clientY-rect.top)/rect.height-.5;
       const threshold = Math.max(.075,Math.hypot(x,y)*.4);
       touch.value = (Math.abs(x)>threshold ? 1<<(x<0?14:15) : 0) | (Math.abs(y)>threshold ? 1<<(y<0?12:13) : 0);
-    } else touch.value = 1<<index;
+    } else touch.value = index===19 ? (1<<16)|1 : 1<<index;
     if (event.type==='pointerdown' || (index>=12 && index<=15)) flush();
     else if (!pending) pending = requestAnimationFrame(flush);
   }
@@ -603,12 +623,13 @@ export function touchPad(root,send,signal,overlay=false,preferences={}) {
   };
   const cross = group('cross');
   for (const [index,label] of padNames.entries()) {
+    if(index===19&&!qam)continue;
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('aria-pressed','false');
     button.className = 'pad-key pad-k'+index;
     button.setAttribute('aria-label',({12:'Up',13:'Down',14:'Left',15:'Right'})[index] || label);
-    if (index>=17) button.append(document.createElement('span'));
+    if (index===17||index===18) button.append(document.createElement('span'));
     else if (symbols[index]) {
       button.title=label;
       button.append(padIcon(index));

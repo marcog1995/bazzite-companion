@@ -71,10 +71,14 @@ export function filePanels(pc, state, h, node) {
       const current = incomingFiles || [];
       list.replaceChildren(...(current.length ? current.map(file => {
         const download = action(file.delivered?'Download again':'Download', () => downloadFile(file,download), {'data-file-action':file.id});
-        const decline = action('Decline', async () => {
+        const decline = action(file.delivered?'Remove from queue':'Decline', async () => {
           decline.disabled = true;
           try {
-            await request(pc,'file-decline',{id:file.id});
+            if (file.delivered && !confirm('Have you saved this file? Remove this download from the queue?')) {
+              decline.disabled=false;
+              return;
+            }
+            await request(pc,'file-decline',{id:file.id,saved:!!file.delivered});
             await h.filesChanged();
           } catch (error) {
             output.textContent = error.message;
@@ -124,6 +128,26 @@ export function filePanels(pc, state, h, node) {
       return response.body;
     }
 
+    function offerRemoval(verified) {
+      if (!dialog.open) return;
+      const yes=action('Yes',async()=>{
+        yes.disabled=true;
+        try {
+          await request(pc,'file-decline',{id:file.id,saved:true});
+          await h.filesChanged();
+          dialog.close();
+        } catch (error) {
+          status.textContent=error.message;
+          yes.disabled=false;
+        }
+      });
+      const question=controls(note('Remove this download from the queue?'),yes,action('No',()=>question.remove()));
+      dialog.querySelector('.remove-download')?.remove();
+      question.classList.add('remove-download');
+      if (!verified) status.textContent='Check that the file was saved before removing it.';
+      dialog.append(question);
+    }
+
     function startAttachment(path) {
       // Keep any browser document preview inside the sandboxed download frame.
       const frame = document.getElementById('bcm-file-download-frame') ||
@@ -135,6 +159,10 @@ export function filePanels(pc, state, h, node) {
       link.click();
       link.remove();
       status.textContent = 'Check your browser’s Downloads. If needed, tap Share or Save File again.';
+      const confirmSaved=action('I saved the file',()=>{confirmSaved.remove();offerRemoval(false);});
+      dialog.querySelector('.confirm-download')?.remove();
+      confirmSaved.classList.add('confirm-download');
+      dialog.append(confirmSaved);
     }
 
     const save = action('Share or Save File',async () => {
@@ -150,6 +178,7 @@ export function filePanels(pc, state, h, node) {
         if (prepared && canShare && navigator.canShare({files:[prepared]})) {
           try {
             await navigator.share({files:[prepared]});
+            offerRemoval(false);
             return;
           } catch (error) {
             if (error.name === 'AbortError') return;
@@ -168,6 +197,7 @@ export function filePanels(pc, state, h, node) {
             const writable = await handle.createWritable();
             await stream.pipeTo(writable,{signal:controller.signal});
             status.textContent = 'File saved.';
+            offerRemoval(true);
             return;
           }
         }

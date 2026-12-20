@@ -22,13 +22,14 @@ def forget_owner(owner):
         access.write(path,state)
 
 
-def registry(scopes):
+def registry(scopes, *, automation=False):
     import remote_sync
     import manager
     catalog = remote_sync.catalog()
     aliases = {a['name']:a['target'] for a in catalog['aliases']}
     result = {}
     installed = manager.installed_components()
+    automations = None
     for group in catalog['groups']:
         for item in group['entries']:
             if (not item['runnable'] or item['component']=='clipboard' or not item.get('installed', True)
@@ -39,8 +40,27 @@ def registry(scopes):
                 continue
             # An alias may be reassigned without changing its public ID.
             binding = access.digest(ascii((target, item['component'], item['command'], item['confirm'])))
+            wrapper = False
+            if item['custom']:
+                name = target.removeprefix('custom:') if target else item.get('customAction','')
+                argv = manager.custom_script_command(name)
+                if not argv:
+                    continue
+                wrapper = argv[0]==str(manager.CUSTOM_BIN/'bcm-automation.py')
+                if automation:
+                    binding = access.digest(ascii((binding,argv)))
+                if wrapper:
+                    if automations is None:
+                        import automation as automation_store
+                        automations = automation_store.store()
+                    row = automations.get(argv[1],{}) if len(argv)==3 else {}
+                    # Explicit edits and new registrations require renewed grants.
+                    if row.get('registration'):
+                        binding = access.digest(ascii((binding,row['revision'])))
             result[item['id']] = dict(id=item['id'], name=item['name'], group=group['title'],
-                                      risk=bool(item['confirm']), binding=binding)
+                                      risk=bool(item['confirm']), binding=binding,
+                                      safeAudio=item['component']=='audio' and not item['custom'] and not item['confirm'],
+                                      wrapper=wrapper)
     return result
 
 
@@ -135,7 +155,7 @@ def manage(data, owner=None, origin=None):
     if choices is None:
         choices = registry(scopes)
     return dict(enabled=state['enabled'], items=public, endpoints=endpoints, key=key, secret=secret,
-                choices=[{k:v for k,v in c.items() if k!='binding'} for c in choices.values()])
+                choices=[{k:v for k,v in c.items() if k not in ('binding','safeAudio','wrapper')} for c in choices.values()])
 
 
 def authorize(header, operation, data):

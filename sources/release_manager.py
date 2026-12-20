@@ -26,7 +26,7 @@ def _xdg_root(variable, default, home):
     return path if path.is_absolute() and path.is_relative_to(home) else default
 
 
-VERSION = '1.3.2'
+VERSION = '1.3.5'
 CHANNEL = 'stable'
 VERSION_LABEL = VERSION.removesuffix('.0') if VERSION.count('.') == 2 else VERSION
 APP_ID = bcm_paths.APP_ID
@@ -88,6 +88,7 @@ REMOTE_ASSETS.update({
 SECURE_ASSETS = {'integrations.js':'text/javascript', 'notifications.js':'text/javascript',
                  **{'icons/'+k+'.png':'image/png' for k in ('streaming','remote-input','virtual-pad','clipboard','actions')}}
 REMOTE_ASSETS.update(SECURE_ASSETS)
+REMOTE_ASSETS['companion.js'] = 'text/javascript'
 REMOTE_ASSETS['display-layout.js'] = 'text/javascript'
 REMOTE_ASSETS['file-transfer.js'] = 'text/javascript'
 REMOTE_ASSETS['guide.txt'] = 'text/plain; charset=utf-8'
@@ -97,6 +98,8 @@ REMOTE_ASSETS.update({name:'text/javascript' for name in LEGACY_MODULES})
 REMOTE_ASSETS['gamepad.js'] = 'text/javascript'
 REMOTE_ASSETS['streaming-viewer.js'] = 'text/javascript'
 REMOTE_ASSETS['streaming-keyboard.js'] = 'text/javascript'
+STREAM_CONTROL_ASSETS = {'streaming-controls.js','streaming-input.js'}
+REMOTE_ASSETS.update({name:'text/javascript' for name in STREAM_CONTROL_ASSETS})
 REMOTE_ASSETS.update({'streaming-audio.js':'text/javascript','qr-worker.js':'text/javascript',
                       'remote-input.js':'text/javascript'})
 MINIMUM_CONTENT = {
@@ -205,6 +208,10 @@ def inspect_pyz(pyz):
                 required_content.add('remote_media.py')
             if version_tuple(version) >= (1,3,2):
                 required_content.update(('remote_push.py','remote_integrations.py'))
+            if version_tuple(version) >= (1,3,3):
+                required_content.update(('pc_status.py','desktop_tools.py','automation.py'))
+            if version_tuple(version) >= (1,3,4):
+                required_content.add('kwin_virtual.py')
             if not required_content.issubset(names):
                 raise ValueError('The application payload is missing required Manager or Decky files')
             plugin=json.loads(z.read('Decky/BazziteCompanionManager/package.json'))
@@ -214,6 +221,17 @@ def inspect_pyz(pyz):
             # Maintenance validates the installed package as well as the candidate.
             # The automatic update client first shipped in 1.0.2.
             assets = set(REMOTE_ASSETS)
+            # Same-version local builds can add modules. Older validated
+            # packages remain usable, but a bundle referencing either new
+            # module must include both and their integrity entries.
+            if not any(('BCM-Remote/'+name in names or
+                        name.encode() in z.read('BCM-Remote/app.js') or
+                        ('BCM-Remote/streaming-viewer.js' in names and
+                         name.encode() in z.read('BCM-Remote/streaming-viewer.js')))
+                       for name in STREAM_CONTROL_ASSETS):
+                assets.difference_update(STREAM_CONTROL_ASSETS)
+            if version_tuple(version)<(1,3,3):
+                assets.discard('companion.js')
             if version_tuple(version)<(1,3,2):
                 assets.difference_update(SECURE_ASSETS)
             if version_tuple(version) < (1,0,14):

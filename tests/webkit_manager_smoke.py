@@ -81,6 +81,7 @@ const controllerDefaults = {'usb-fixture':'Controller','bt-fixture':'Controller'
   'generic-fixture':'Generic Device','unknown-fixture':'Unclassified'};
 const controllerClass = id => controllerOverrides[id] || controllerDefaults[id];
 let fixtureSleepTimer = {active:false,deadline:null,minutes:null};
+let certificateSupportState='ready',fixtureHttpsDraft={};
 const fixtureSleepRequests = [];
 let fixtureHotkeys = {version:2,bindings:[
   {id:'shortcut-volume',name:'Volume up',key:'F10',modifiers:['CTRL','ALT'],action:'target:builtin:VolumeUp',enabled:true},
@@ -266,7 +267,7 @@ window.fetch = async (path, opts = {}) => {
     ]}));
     return Response.json({message:'Default keyboard shortcuts restored.'});
   }
-  if (path === '/api/actions') return Response.json({actions:fixtureCustomActions});
+  if (path === '/api/actions') return Response.json({actions:fixtureCustomActions,names:Object.fromEntries(Object.keys(fixtureCustomActions).map(id=>[id,id.replace(/^user-/,'').replace(/-/g,' ')]))});
   if (path === '/api/actions/register') {
     const body = JSON.parse(opts.body);
     fixtureCustomRequests.push({path,...body});
@@ -360,6 +361,23 @@ window.fetch = async (path, opts = {}) => {
     return Response.json({message:'Cleanup started.',jobToken:'fixture-job'});
   }
   if (path === '/api/controller/wake/changes') return new Promise(() => {});
+  if(operation==='certificate-support'){
+    fixtureHttpsDraft.requested=true;
+    if(certificateSupportState==='missing')return Response.json({jobToken:'certificate-job'});
+    return Response.json({support:{state:certificateSupportState,available:certificateSupportState==='ready'},draft:fixtureHttpsDraft});
+  }
+  if(operation==='certificate-draft'){
+    const body=JSON.parse(opts.body);
+    if(body.requested===false)fixtureHttpsDraft={};
+    else if(fixtureHttpsDraft.requested){
+      for(const key of ['provider','hostname','suffix','interface','manageDns'])fixtureHttpsDraft[key]=body[key];
+    }
+    return Response.json({draft:fixtureHttpsDraft});
+  }
+  if(path==='/api/install/job?token=certificate-job'){
+    certificateSupportState='restart';
+    return Response.json({finished:true,success:true,output:'Certificate support staged.'});
+  }
   if (operation === 'connection-tailscale' || operation === 'reconfigure-tailscale')
     return Response.json({jobToken:'tailnet-job'});
   if (path === '/api/install/job?token=tailnet-job')
@@ -590,7 +608,8 @@ window.fetch = async (path, opts = {}) => {
         hetzner:'Hetzner',gandiv5:'Gandi LiveDNS'},
       domains:{duckdns:{suffixes:['duckdns.org'],custom:false},desec:{suffixes:['dedyn.io'],custom:true},
         cloudflare:{suffixes:[],custom:true},digitalocean:{suffixes:[],custom:true},
-        hetzner:{suffixes:[],custom:true},gandiv5:{suffixes:[],custom:true}},available:true}});
+        hetzner:{suffixes:[],custom:true},gandiv5:{suffixes:[],custom:true}},available:certificateSupportState==='ready',state:certificateSupportState,
+        draft:fixtureHttpsDraft,message:certificateSupportState==='restart'?'Restart Bazzite to activate certificate support.':'Certificate support status'}});
   return Response.json({});
 };
 </script>
@@ -925,7 +944,7 @@ def verify_visual_layout(run, view, window):
         const routes=[['overview','overview'],['bcm-remote','remote-connections'],['bcm-remote','remote-paired'],
           ['bcm-remote','remote-integrations'],['bcm-remote','remote-wake'],['bcm-remote','remote-streaming'],['screens','screens'],
           ['controllers','controller-devices'],['controllers','controller-wake'],['shortcuts','controller-mappings'],
-          ['clipboard','clipboard'],['actions','steam'],['actions','custom'],['actions','aliases'],
+          ['clipboard','clipboard'],['actions','steam'],['actions','automation'],['actions','custom'],['actions','aliases'],
           ['shortcuts','keyboard'],['shortcuts','reference'],['system','install'],['system','manager-settings'],
           ['system','diagnostics'],['guides','guides']];
         const failures=[];
@@ -1018,6 +1037,18 @@ def exercise(html, origin, width):
     assert run("return document.querySelector('#dependencyInventory').textContent.includes('Missing (required)') && document.querySelector('#dependencyInventory').textContent.includes('Installed') && document.querySelector('#dependencyInventory').textContent.includes('Optional')") == 'true'
     assert run("return document.querySelector('#dependencyInventory [data-dependency=sunshine]').dataset.status === 'missing' && document.querySelector('#dependencyInventory [data-dependency=python3]').dataset.status === 'installed' && document.querySelector('#dependencyInventory [data-dependency=ethtool]').dataset.status === 'not-required'") == 'true'
     assert run("return !!document.querySelector('#dependencyServices') && !!document.querySelector('#managedServices')") == 'true'
+    assert run("""const later=window.setTimeout,log=$('operationResult');
+      const pending=[];
+      window.setTimeout=(fn,ms)=>ms===20000?pending.push(fn):later(fn,ms);
+      try{
+        beginOperationLog('completed');output('operationLog','Finished');finishOperationLog(true);
+        if(pending.length!==1)return false;
+        pending.shift()();
+        if(!log.hidden)return false;
+        beginOperationLog('failure');finishOperationLog(false);
+        output('operationLog','Warning: Check the service');finishOperationLog(true);
+        return !log.hidden&&!pending.length;
+      }finally{window.setTimeout=later;log.hidden=true;delete log.dataset.operation;}""") == 'true'
     assert run('''return [...document.querySelectorAll('#mainNav button[data-tab]')].map(button=>button.dataset.tab).join() ===
       'overview,bcm-remote,screens,controllers,clipboard,actions,shortcuts,system,guides' &&
       [...document.querySelectorAll('#mainNav button[data-tab]')].map(button=>button.textContent.trim()).join('|') ===
@@ -1029,7 +1060,7 @@ def exercise(html, origin, width):
       [...bar.querySelectorAll('[role=tab]')].map(tab=>tab.textContent)]));
       return bars['bcm-remote'].join('|') === 'Connections|Paired Devices|Wake-on-LAN|External Integrations|Streaming' &&
         bars.controllers.join('|') === 'Devices|Wake on Controller' &&
-        bars.actions.join('|') === 'Run Actions|Custom Actions|Aliases & SSH' &&
+        bars.actions.join('|') === 'Run Actions|Apps & Automation|Custom Actions|Aliases & SSH' &&
         bars.shortcuts.join('|') === 'Controller Mappings|Keyboard|Reference & PDF' &&
         bars.system.join('|') === 'Install & Updates|Settings|Diagnostics' &&
         [...document.querySelectorAll('.subtabs')].every(bar=>bar.getAttribute('role') === 'tablist') &&
@@ -1236,7 +1267,7 @@ def exercise(html, origin, width):
     wait_for(lambda: 'enable Remote Streaming for your paired device' in run(
         "return document.querySelector('#remoteStreamingStatus').textContent"))
     assert run("return document.querySelector('#remotePairDevice').open") == 'true'
-    assert run("return document.querySelector('#remoteQr').hidden && !document.querySelector('#remoteCode').value && !document.querySelector('#remoteLink').value && document.querySelector('#remoteCopyLink').disabled") == 'true'
+    assert run("return document.querySelector('#remoteQr').hidden && !document.querySelector('#remoteCode').value && !document.querySelector('#remoteLink').value && document.querySelector('#remoteCopyLink').disabled && document.querySelector('#remoteCopyCode').disabled") == 'true'
     assert run("return document.querySelector('#toast').textContent") == 'Sunshine configured and paired.'
     assert run("return !document.querySelector('#remoteStreamingManagedSettings').hidden && document.querySelector('#remoteStreamingEncoder').value === 'auto'") == 'true'
     assert run('''const sections=[...document.querySelectorAll('#remoteStreamingConfig > .streaming-section')];
@@ -1249,7 +1280,7 @@ def exercise(html, origin, width):
         !!document.querySelector('#remoteStreamingCompatibility #remoteStreamingDiagnosticsDetails') &&
         document.querySelector('#remoteStreamingDiagnosticsDetails').tagName === 'DETAILS' &&
         !document.querySelector('#remoteStreamingDiagnosticsDetails').open &&
-        !!document.querySelector('#remoteStreamingServices #remoteStreamingSetup') &&
+        document.querySelector('#remoteStreamingServices').open && !!document.querySelector('#remoteStreamingServices #remoteStreamingSetup') &&
         !!document.querySelector('#remoteStreamingServices #remoteStreamingRestart') &&
         !!document.querySelector('#remoteStreamingServices #remoteStreamingStop') &&
         document.querySelector('#remoteStreamingSave').parentElement.contains(document.querySelector('#remoteStreamingDefaults')) &&
@@ -1333,11 +1364,18 @@ def exercise(html, origin, width):
       remoteStreamingError='';remoteConnection.streaming=base;renderRemoteStreaming();
       return ok.every(Boolean);
     })()""") == 'true'
-    run("document.querySelector('[data-tab=remote-connections]').click();document.querySelector('#remoteConfigureHttps').click();return true;")
-    assert run("return document.querySelector('#remoteAutomatic').open") == 'true'
+    run("document.querySelector('[data-tab=remote-connections]').click();certificateSupportState='missing';return true;")
+    run("await refreshRemote();return true;")
+    assert run("return document.querySelector('#remoteAutomatic').hidden") == 'true'
+    run("document.querySelector('#remoteConfigureHttps').click();return true;")
+    wait_for(lambda: run("return certificateSupportState==='restart'&&!remoteCertificateInstalling") == 'true')
+    assert run("return document.querySelector('#remoteAutomatic').hidden && document.querySelector('#remoteConfigureHttps').disabled && fixtureHttpsDraft.requested") == 'true'
+    # Simulate the next boot. Opening Connections resumes the previous setup.
+    run("fixtureHttpsDraft={requested:true,provider:'duckdns',hostname:'fixture',suffix:'duckdns.org',manageDns:false,interface:document.querySelector('#remoteHttpsNetwork').value};certificateSupportState='ready';remoteSetupRequested=false;remoteSetupDraftLoaded=false;remoteDnsEdited=false;await refreshRemote();return true;")
+    wait_for(lambda: run("return !document.querySelector('#remoteAutomatic').hidden && document.querySelector('#remoteAutomatic').open") == 'true')
     assert run("return [...document.querySelector('#remoteProvider').options].map(option=>[option.value,option.textContent]).filter(([value,label])=>value==='hetzner'&&label==='Hetzner'||value==='gandiv5'&&label==='Gandi LiveDNS').length===2") == 'true'
     assert run("return document.querySelector('#remoteDnsToken').closest('label').textContent.trim()") == 'DNS API token'
-    assert run("return document.querySelector('#remoteDnsName').value") == 'fixture'
+    assert run("return document.querySelector('#remoteDnsName').value==='fixture' && !document.querySelector('#remoteManageDns').checked && !document.querySelector('#remoteDnsToken').value") == 'true'
     wait_for(lambda: run("return document.querySelector('#remoteGeneratedUrl').textContent") == 'https://fixture.duckdns.org:8766')
     assert run("return document.querySelector('#remoteProvision').disabled") == 'true'
     run("document.querySelector('#remoteAgreement').click();document.querySelector('#remoteAgreementLink').click();return true;")
@@ -1392,6 +1430,10 @@ def exercise(html, origin, width):
     run("document.querySelector('[data-tab=remote-paired]').click();document.querySelector('#remoteAdvanced').open=true;document.querySelector('#remoteCustom').checked=false;document.querySelector('#remoteInvite').click();return true;")
     wait_for(lambda: run("return document.querySelector('#remoteCode').value.length") == '43')
     assert run("return invitePermission.configuration && invitePermission['file-transfer'] && !invitePermission.custom") == 'true'
+    assert run("return !document.querySelector('#remoteCopyCode').disabled && !document.querySelector('#openFileTransfer')") == 'true'
+    assert run(r"""const values=[];Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>values.push(value)}});
+      await document.querySelector('#remoteCopyLink').onclick();await document.querySelector('#remoteCopyCode').onclick();
+      return values[0]===document.querySelector('#remoteLink').value&&values[1]===document.querySelector('#remoteCode').value;""") == 'true'
     assert run("return document.querySelector('#remoteQr').hidden") == 'false'
     assert run("const qr=document.querySelector('#remoteQr');return qr.getContext('2d').getImageData(25,25,1,1).data[0]") == '0'
     run('window.confirm=()=>true;' + leave)
@@ -1400,7 +1442,7 @@ def exercise(html, origin, width):
     assert run("return !document.querySelector('#remoteAdvanced').open") == 'true'
     assert run("return requests.filter(item=>item==='cancel-invite').length") == '1'
     run(open_remote)
-    assert run("return document.querySelector('#remoteAutomatic').open === false && !document.querySelector('#remoteAgreement').checked") == 'true'
+    assert run("return !document.querySelector('#remoteAgreement').checked && !document.querySelector('#remoteDnsToken').value") == 'true'
     run("delayInvitation=true;document.querySelector('#remoteInvite').click();return true;")
     run(leave)
     wait_for(lambda: run("return requests.filter(item=>item==='cancel-invite').length") == '2')
@@ -1888,7 +1930,7 @@ def exercise(html, origin, width):
     assert run('''document.querySelector('[data-tab=install]').click();
       const card=document.querySelector('#managerInstallCard');
       const ok=!!card && !!document.querySelector('#runningVersion') && !!document.querySelector('#installedAppVersion') &&
-        !!card.querySelector('#installKdeLauncher') && !!card.querySelector('#refreshKdeMenu') &&
+        document.querySelector('#installKdeLauncher').textContent==='Install Application' && !document.querySelector('#refreshKdeMenu') &&
         !!card.querySelector('#selfUpdateNow') && !!card.querySelector('#chooseManagerUpdate') &&
         !!card.querySelector('#applyManagerUpdate');
       document.querySelector('[data-tab=manager-settings]').click();
@@ -2074,8 +2116,8 @@ def exercise(html, origin, width):
     assert run("""const page=document.querySelector('#custom');
       const panels=[...page.querySelectorAll(':scope > .panel')];
       return currentTab==='custom' && panels[0].id==='customRegisteredPanel' && panels[1].id==='customAddPanel' &&
-        page.querySelector('#customActionsList').textContent.includes('user-volume-toggle') &&
-        page.querySelector('#customActionsList').textContent.includes('user-volume-on') &&
+        page.querySelector('#customActionsList').textContent.includes('volume toggle') &&
+        page.querySelector('#customActionsList').textContent.includes('volume on') &&
         page.querySelector('#customActionsList').textContent.includes('Variant') &&
         page.querySelector('#customActionsList').textContent.includes('Shared script with 2 actions') &&
         page.querySelectorAll('[data-custom-method]').length===3 &&
@@ -2100,7 +2142,7 @@ def exercise(html, origin, width):
       document.querySelector('#variantScript').value='volume-control.sh';
       document.querySelector('#customActionSubmit').click();return true;""")
     wait_for(lambda: run("return fixtureCustomRequests.some(r=>r.path==='/api/actions/register'&&r.slug==='volume-off'&&r.script==='volume-control.sh'&&r.args==='off') && document.querySelectorAll('#customActionsList [data-custom-action]').length===3") == 'true')
-    assert run("return document.querySelector('#customActionsList').textContent.includes('user-volume-off') && document.querySelector('#customActionsList').textContent.includes('Shared script with 3 actions')") == 'true'
+    assert run("return document.querySelector('#customActionsList').textContent.includes('volume off') && document.querySelector('#customActionsList').textContent.includes('Shared script with 3 actions')") == 'true'
     run("document.querySelector('[data-custom-method=register]').click();return true;")
     assert run("""return document.querySelector('[data-custom-method-fields=register]').hidden===false &&
       document.querySelector('[data-custom-method-fields=import]').hidden===true &&
@@ -2527,6 +2569,34 @@ def exercise(html, origin, width):
         run("await new Promise(resolve=>requestAnimationFrame(resolve));return true;")
         assert run("return document.documentElement.scrollWidth <= innerWidth") == 'true'
     verify_visual_layout(run, view, window)
+    assert run("""
+      const original=api,steps=[],watch=watchComponentOperation;
+      tab('manager-settings');
+      lastState={application:{installed:false}};
+      window.confirm=()=>true;
+      const requirements={components:['bcm-remote'],services:{'bcm-remote':true},connections:['tailscale'],streaming:true};
+      pendingConfigBackup={doc:{},preview:{requirements,skippedCustomActions:{}}};
+      api=async(path,data)=>{
+        if(path==='/api/install/preview'){steps.push('plan');return {components:requirements.components};}
+        if(path==='/api/install/start'){steps.push(data.components[0]);return {jobToken:'install'};}
+        if(path==='/api/launcher/install'){steps.push('launcher');return {menu_refreshed:true};}
+        if(path==='/api/backup/restore'){steps.push('restore');return {activate:requirements.services,warnings:[],
+           configureStreaming:true,connections:requirements.connections};}
+        if(path==='/api/components/activation'){steps.push('start');return {};}
+        if(path==='/api/lan/remote/status')return {};
+        if(path==='/api/lan/remote'&&data?.operation){steps.push(data.operation);return {};}
+        return original(path,data);
+      };
+      try{
+        watchComponentOperation=async()=>({success:false});
+        await $('restoreConfigBackup').onclick();
+        if(!pendingConfigBackup||steps.join()!=='plan,bcm-remote')return false;
+        steps.length=0;
+        watchComponentOperation=async()=>({success:true});
+        await $('restoreConfigBackup').onclick();
+        return steps.join()==='plan,bcm-remote,launcher,restore,start,streaming-configure,connection-tailscale';
+      }finally{api=original;watchComponentOperation=watch;}
+    """) == 'true'
     window.destroy()
 
 
@@ -2659,7 +2729,9 @@ if __name__ == '__main__':
     root = Path(__file__).resolve().parents[1]
     html = (root/'sources/ui.html').read_text(encoding='utf-8').replace('__DISPLAY_LAYOUT__',
         (root/'remote/public/display-layout.js').read_text(encoding='utf-8'))
+    html = html.replace('__COMPANION_TOOLS__',(root/'remote/public/companion.js').read_text())
     html = html.replace('__INTEGRATIONS__',(root/'remote/public/integrations.js').read_text())
+    html = html.replace('/* SHARED_UI */',(root/'remote/public/styles.css').read_text().split('/* Shared guide and setup components */')[1])
     sys.path.insert(0,str(root))
     from build_release import build_pyz, current_version
 

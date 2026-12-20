@@ -651,12 +651,13 @@ def start_remote_setup(data):
     import remote_access
     provider, hostname, token=remote_acme.request(data)
     require_connections_backend()
-    support=remote_acme.status()
-    if not support['available']:
-        raise ValueError(support['message'])
     with _REMOTE_SETUP_LOCK:
         if _REMOTE_SETUP.get('running'):
             raise ValueError('HTTPS setup is already running.')
+        remote_acme.save_setup_draft({**data,'hostname':hostname,'requested':True})
+        support=remote_acme.status()
+        if not support['available']:
+            raise ValueError(support['message'])
         first = 'Checking the local DNS address…'
         _REMOTE_SETUP.update(running=True,success=False,message=first,output=first,
                              operation=secrets.token_urlsafe(12),timeout=remote_acme.SETUP_STATUS_TIMEOUT)
@@ -1299,8 +1300,13 @@ def response_state():
             'pendingInstall': pending_install,
             'pendingRemoval': pending_removal,
         }
+    try:
+        setup_pending = bool(components.get('bcm-remote') and remote_acme.setup_draft().get('requested'))
+    except (OSError,ValueError):
+        setup_pending = False
     return {'version':APP_VERSION,'versionLabel':APP_VERSION_LABEL,'application':app_state,
             'installedCoreVersion':core_ver,
+            'httpsSetupPending':setup_pending,
             'canSelfUpdate':can_self_update,
             'needsSelfUpdate':needs_self_update,
             'installed':{'core':installed_core(), 'controllers':controller_installed},
@@ -1651,6 +1657,29 @@ def installed_display_names():
         return []
 
 
+def custom_action_names(aliases=None):
+    """Display names are independent of stored action identities and arguments."""
+    import remote_access
+    aliases = aliases if aliases is not None else ALIASES.alias_listing()
+    primary = {row['target']:row['name'] for row in aliases['aliases']}
+    try:
+        records = remote_access.read(CONF/'automations.json',{})
+    except (OSError,ValueError):
+        records = {}
+    names = {}
+    for action,entry in load_custom_actions()['actions'].items():
+        filename,args = custom_action_entry(entry)
+        row = records.get(args[0],{}) if filename=='bcm-automation.py' and len(args)==2 else {}
+        fallback = row.get('name')
+        if not fallback:
+            label = action.removeprefix('user-')
+            if label.startswith('bcm-'):
+                label = re.sub(r'-[a-f0-9]{8}-[a-f0-9]{6}$','',label.removeprefix('bcm-'))
+            fallback = label.replace('-',' ').title() or 'Custom action'
+        names[action] = primary.get('custom:'+action) or fallback
+    return names
+
+
 def get_aliases(*, commands=False):
     result=ALIASES.alias_listing(outputs=installed_display_names())
     state=installed_components()
@@ -1659,7 +1688,10 @@ def get_aliases(*, commands=False):
     result['targets']=[t for t in result['targets']
                        if visible_target(t['target'],t.get('category'),state)
                        and (not t['target'].startswith('custom:') or t['target'] in custom)]
+    names=custom_action_names(result)
     for target in result['targets']:
+        if target['target'].startswith('custom:'):
+            target['label']=names.get(target['target'][7:],'Custom action')
         target['minHoldMs']=CONTROLLER.minimum_hold_ms('target:'+target['target'])
         target['defaultAlias']=ALIASES.default_alias(target['target'])
         if commands:
@@ -3631,6 +3663,10 @@ def open_document(key):
 
 
 
+def catalog_action_id(group,name,command):
+    return group+'-'+hashlib.sha256((name+'\0'+command).encode('utf-8')).hexdigest()[:12]
+
+
 def ssh_command_catalog(known=None):
     """Single-source SSH command inventory; refreshes saved display profiles and custom actions.
 
@@ -3643,7 +3679,7 @@ def ssh_command_catalog(known=None):
         commands=[entry for entry in commands if visible_category(entry[3],state)]
         if not commands:return
         groups.append({'id':group, 'title':title, 'entries':[
-            {'id':group+'-'+hashlib.sha256((name+'\0'+command).encode('utf-8')).hexdigest()[:12], 'name':name, 'command':command,
+            {'id':catalog_action_id(group,name,command), 'name':name, 'command':command,
              'description':help_text, 'component':component,
              'input':input_type, 'risk':risk}
             for i,(name,command,help_text,component,input_type,risk) in enumerate(commands)]})
@@ -3725,6 +3761,14 @@ def ssh_command_catalog(known=None):
     add('custom','Custom Actions',custom)
     if known is None:
         known=ALIASES.alias_listing(outputs=installed_display_names())
+    names=custom_action_names(known)
+    for group in groups:
+        if group['id']=='custom':
+            for entry in group['entries']:
+                action=entry['name']
+                entry['customAction']=action
+                entry['name']=names[action]
+                entry['generated']=shlex.split(entry['command'])[0]==str(CUSTOM_BIN/'bcm-automation.py')
     by_target={t['target']:t for t in known['targets']}
     alias_commands=[]
     for entry in known['aliases']:
@@ -3732,7 +3776,7 @@ def ssh_command_catalog(known=None):
         desc=by_target.get(target)
         if not visible_target(target,desc['category'] if desc else 'custom',state):continue
         alias_commands.append(item(alias,'~/.local/share/bazzite-companion-manager/bin/'+alias,
-            desc['label'] if desc else target,
+            names.get(target[7:], 'Custom action') if target.startswith('custom:') else (desc['label'] if desc else target),
             desc['category'] if desc else 'custom','',
             'May change system state' if desc and desc['risk'] else ''))
     add('aliases','Aliases & SSH',alias_commands)
@@ -3752,6 +3796,8 @@ def ssh_command_catalog(known=None):
             words=shlex.split(entry['command'])
             key=shlex.join(words)
             entry['shortCommand']=entry['name'] if group['id']=='aliases' else by_command.get(key,'')
+            if group['id']=='custom':
+                entry['shortCommand']=next((a['name'] for a in known['aliases'] if a['target']=='custom:'+entry['customAction']),'')
     # Phone clipboard has two entries with the same command; both may share
     # the single ClipboardSend alias and retain their input descriptions.
     return {'groups':groups,'generated':time.strftime('%Y-%m-%d %H:%M')}
@@ -3791,8 +3837,8 @@ TEXT_TEST_ENTRIES = {
 
 
 def is_display_manager_action(item):
-    if item['name']=='Restart Display Manager':return True
-    return any(a['name']==item['name'] and a['target']=='builtin:DisplayManagerRestart'
+    if not item.get('customAction') and item['name']=='Restart Display Manager':return True
+    return not item.get('customAction') and any(a['name']==item['name'] and a['target']=='builtin:DisplayManagerRestart'
                for a in ALIASES.alias_listing()['aliases'])
 
 
@@ -3871,7 +3917,7 @@ def resolve_test_action(action_id, text_value=''):
     if not is_text and text_value:raise ValueError('This action does not accept text input')
     if group['id']=='custom':
         # A registry entry must still exist, be executable and not be a symlink.
-        args=custom_script_command(action_name)
+        args=custom_script_command(item['customAction'])
         if not args:raise ValueError('Custom action no longer exists')
     else:
         raw=shlex.split(item['command'])
@@ -3955,6 +4001,17 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None):
                          stderr=subprocess.DEVNULL,start_new_session=True)
         return {'message':'Power request started.',
                 'output':'The system is processing the requested power action.'}
+    automation_args = args
+    if Path(args[0]).parent==BIN and item['component']=='custom':
+        target = next((a['target'] for a in ALIASES.alias_listing()['aliases']
+                       if a['name']==item['name'] and a['target'].startswith('custom:')),None)
+        if target:
+            automation_args = custom_script_command(target[7:]) or args
+    if Path(automation_args[0])==CUSTOM_BIN/'bcm-automation.py':
+        import automation
+        if Path(automation_args[0]).read_bytes()==automation.WRAPPER:
+            automation.execute_registered(automation_args[1:],wait=False)
+            return {'message':'Started. See Apps & Automation for the result.'}
     if high or item['component'] in ('session','steam','system'):
         subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,start_new_session=True)
@@ -4103,7 +4160,9 @@ def render_web_page(name):
         layout=next(path for path in (root/'display-layout.js',root/'BCM-Remote/display-layout.js',
                     root.parent/'remote/public/display-layout.js') if path.is_file())
         template=template.replace('__DISPLAY_LAYOUT__',layout.read_text(encoding='utf-8'))
+        template=template.replace('__COMPANION_TOOLS__',layout.with_name('companion.js').read_text(encoding='utf-8'))
         template=template.replace('__INTEGRATIONS__',layout.with_name('integrations.js').read_text(encoding='utf-8'))
+        template=template.replace('/* SHARED_UI */',layout.with_name('styles.css').read_text().split('/* Shared guide and setup components */')[1])
     glyphs=json.dumps(controller_glyphs(),separators=(',',':')).replace('<',r'\u003c')
     return template.replace('__CONTROLLER_GLYPHS__',glyphs)
 
@@ -4363,7 +4422,7 @@ class Handler(BaseHTTPRequestHandler):
                 report = connection_statuses()
                 data={**remote_access.public_settings(lan_ip=_detect_lan_ip()),**report,
                       'automaticSetup':{**remote_acme.status(),
-                          'draft':remote_access.read(remote_access.ROOT/'https-setup-draft.json', {})},'fileTransfer':file_transfer_ready(),
+                          'draft':remote_acme.setup_draft()},'fileTransfer':file_transfer_ready(),
                       'streaming':remote_streaming.status(diagnostics=True)}
                 if data['streaming']['installed']:
                     data['streaming']['displays']=connected_displays().get('connected', [])
@@ -4404,7 +4463,7 @@ class Handler(BaseHTTPRequestHandler):
                 data=get_controller(which)
             elif path.path=='/api/hotkeys':
                 h=get_hotkeys();data={'hotkeys':h,'conflicts':keyboard_conflicts(h)}
-            elif path.path=='/api/actions':data=load_custom_actions()
+            elif path.path=='/api/actions':data={**load_custom_actions(),'names':custom_action_names()}
             elif path.path=='/api/aliases':
                 data=get_aliases(commands=path.query == 'commands=1')
                 if path.query == 'commands=1':
@@ -4546,6 +4605,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('Confirm the component state change.')
                 out=set_component_activation(data.get('feature'),data.get('enabled'))
             elif path=='/api/manager/settings':out=manager_preferences.save(data)
+            elif path=='/api/pc-status':
+                import pc_status
+                out=pc_status.sample(data.get('metrics') is True,data.get('game') is True)
+            elif path=='/api/automation':
+                import automation
+                out=automation.manage(data)
+            elif path=='/api/desktop':
+                import desktop_tools
+                out=desktop_tools.manage(data)
             elif path=='/api/manager/services':
                 import service_maintenance
                 unit,enabled = data.get('unit'),data.get('enabled')
@@ -4560,6 +4628,9 @@ class Handler(BaseHTTPRequestHandler):
                 if operation=='integrations':
                     import remote_integrations
                     out=remote_integrations.manage(data)
+                elif operation=='automation-permission':
+                    remote_access.set_device_permission(data.get('id'),data.get('enabled'),'automation')
+                    out={}
                 elif operation=='integrations-permission':
                     remote_access.set_device_permission(data.get('id'),data.get('enabled'),'integrations')
                     out={}
@@ -4584,17 +4655,24 @@ class Handler(BaseHTTPRequestHandler):
                     require_connections_backend()
                     out=terminal_action([sys.executable,str(Path(__file__).resolve()),'--setup-tailscale',*(['--reconfigure-tailscale'] if operation=='reconfigure-tailscale' else [])],
                                         'Set up Remote on Tailscale',track_completion=True)
-                elif operation=='certificate-support':
+                elif operation in ('certificate-support','certificate-draft'):
                     require_connections_backend()
-                    provider, hostname, _ = remote_acme.request(data)
-                    interface = data.get('interface','') if data.get('manageDns') is True else ''
-                    if data.get('manageDns') is True and not remote_access.network_for(interface):
-                        raise ValueError('Choose an active local network.')
-                    remote_access.write(remote_access.ROOT/'https-setup-draft.json', {
-                        'provider':provider, 'hostname':hostname,
-                        'interface':interface, 'manageDns':data.get('manageDns') is True})
-                    out=terminal_action([sys.executable,str(CORE_INSTALLER),'--certificate-support'],
-                                        'Install Remote certificate support',track_completion=True)
+                    with _REMOTE_SETUP_LOCK:
+                        if _REMOTE_SETUP.get('running'):
+                            raise ValueError('HTTPS setup is already running.')
+                        if operation=='certificate-draft':
+                            if data.get('requested') is False or remote_acme.setup_draft().get('requested'):
+                                out={'draft':remote_acme.save_setup_draft(data)}
+                            else:
+                                out={'draft':remote_acme.setup_draft()}
+                        else:
+                            draft=remote_acme.save_setup_draft({**data,'requested':True})
+                            support=remote_acme.status()
+                            if support['state']=='missing':
+                                out=terminal_action([sys.executable,str(CORE_INSTALLER),'--certificate-support'],
+                                                    'Install Remote certificate support',track_completion=True)
+                            else:
+                                out={'support':support,'draft':draft}
                 elif operation=='provision':
                     out=start_remote_setup(data)
                 elif operation=='invite':
@@ -4651,6 +4729,8 @@ class Handler(BaseHTTPRequestHandler):
                         elif operation=='streaming-defaults':
                             out=remote_streaming.restore_defaults()
                         else:
+                            if operation=='streaming-configure':
+                                remote_streaming.require_capture_idle()
                             if operation=='streaming-restart':
                                 remote_streaming.stop()
                             out=remote_streaming.configure(data.get('username',''),data.get('password',''),
@@ -4725,7 +4805,6 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/install/start':out=install_start(data['components'],data['choice'],data.get('confirmed'),data.get('preferredController'))
             elif path=='/api/install/all':out=install_all(data.get('confirmed') is True)
             elif path=='/api/launcher/install':out=install_kde_launcher()
-            elif path=='/api/launcher/refresh':out=release_manager.refresh_kde_menu()
             elif path=='/api/update/self':out=start_self_update(self.server,data.get('confirmed'))
             elif path=='/api/update/start':out=start_release_update(self.server,data.get('token'),data.get('confirmed'))
             elif path=='/api/diagnose':out=diagnose()
@@ -4735,7 +4814,7 @@ class Handler(BaseHTTPRequestHandler):
                 out=config_backup.preview_backup(sys.modules[__name__],data.get('document'))
             elif path=='/api/backup/restore':
                 import config_backup
-                out=config_backup.restore_backup(sys.modules[__name__],data.get('document'),confirmed=data.get('confirmed') is True)
+                out=config_backup.restore_prepared(sys.modules[__name__],data.get('document'),confirmed=data.get('confirmed') is True)
             elif path=='/api/action-favorites':out=toggle_action_favorite(data['action'],data['enabled'])
             elif path=='/api/actions-test/preview':out=preview_test_action(data['action'],data.get('text',''))
             elif path=='/api/actions-test/run':out=run_test_action(data['action'],data.get('text',''),data.get('confirmed'),data.get('confirmation'))
@@ -4955,11 +5034,12 @@ def _run_qt_dedicated_window(http, url):
 
 
 def _run_webkit_desktop_window(http, url):
-    """Use the host GTK WebKit view when Qt's Python bindings are unavailable."""
+    """Use GTK WebKit for native tray integration and application activation."""
     import gi
 
     gi.require_version('Gtk', '4.0')
     gi.require_version('WebKit', '6.0')
+    gi.require_version('Gdk', '4.0')
     from gi.repository import GLib
 
     # GDK uses the program name as the Wayland app ID without a D-Bus ID.
@@ -4970,7 +5050,7 @@ def _run_webkit_desktop_window(http, url):
 
     if not Gtk.init_check():
         return False
-    app = Gtk.Application(flags=Gio.ApplicationFlags.NON_UNIQUE)
+    app = Gtk.Application(application_id=bcm_paths.APP_ID,flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
     session = WebKit.NetworkSession.new_ephemeral()
     view = WebKit.WebView(network_session=session)
     view.get_settings().set_javascript_can_access_clipboard(True)
@@ -5037,13 +5117,23 @@ def _run_webkit_desktop_window(http, url):
     http.choose_transfer_files = choose_transfer_files
 
     def activate(application):
+        if application.get_windows():
+            application.get_windows()[0].present()
+            return
         window = Gtk.ApplicationWindow(application=application,
                                        title=f'Manager {APP_VERSION_LABEL}')
         icon = Path(__file__).resolve().parent/'assets/bcm-icon.png'
         if icon.is_file():
             theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
             theme.add_search_path(str(icon.parent))
-            window.set_icon_name(icon.stem)
+            installed = release_manager.installed_icon_identity()
+            window.set_icon_name(installed[0] if installed and installed[1].is_file() else icon.stem)
+        # Keep the D-Bus singleton ID independent of KDE's desktop file basename.
+        if 'Wayland' in type(window.get_display()).__name__:
+            gi.require_version('GdkWayland','4.0')
+            from gi.repository import GdkWayland
+            window.connect_after('map',lambda win: GdkWayland.WaylandToplevel.set_application_id(
+                win.get_surface(),release_manager.WINDOW_CLASS))
         monitor = Gdk.Display.get_default().get_monitors().get_item(0)
         workarea = getattr(monitor,'get_workarea',None)
         geometry = workarea() if workarea else monitor.get_geometry() if monitor else None
@@ -5055,6 +5145,23 @@ def _run_webkit_desktop_window(http, url):
         view.load_uri(url)
         if manager_preferences.settings()['startMaximized']:
             window.maximize()
+        def show(page):
+            window.present()
+            if page:
+                view.evaluate_javascript('tab('+json.dumps(page)+')',-1,None,None,None,None)
+        try:
+            import desktop_tools
+            tray = desktop_tools.Tray(application.get_dbus_connection(),show,application.quit,icon)
+            def closing(*_):
+                if tray.ready and desktop_tools.settings()['closeToTray']:
+                    window.hide()
+                    return True
+                return False
+            window.connect('close-request',closing)
+            if tray.ready and '--login' in sys.argv and desktop_tools.settings()['minimized']:
+                return
+        except Exception:
+            pass  # An absent tray must never strand a hidden Manager.
         window.present()
 
     def check_server_stopped():
@@ -5062,11 +5169,21 @@ def _run_webkit_desktop_window(http, url):
             app.quit()
         return GLib.SOURCE_CONTINUE
 
+    def command_line(application,command):
+        import desktop_tools
+        args = command.get_arguments()[1:]
+        existing = bool(application.get_windows())
+        application.activate()
+        if existing and args and args[0] in desktop_tools.PAGES:
+            view.evaluate_javascript('tab('+json.dumps(args[0])+')',-1,None,None,None,None)
+        return 0
+
+    app.connect('command-line',command_line)
     app.connect('activate', activate)
     timer = GLib.timeout_add(150, check_server_stopped)
     try:
         with _serve_desktop_window(http):
-            return app.run([]) == 0
+            return app.run(['manager',url.partition('#')[2]]) == 0
     finally:
         GLib.source_remove(timer)
 
@@ -5114,7 +5231,7 @@ def _run_app_mode_browser_window(http, url):
 def _launch_dedicated_window(http, url):
     if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
         return False
-    for launch_window in (_run_qt_dedicated_window, _run_webkit_desktop_window,
+    for launch_window in (_run_webkit_desktop_window, _run_qt_dedicated_window,
                           _run_app_mode_browser_window):
         try:
             if launch_window(http, url):
@@ -5162,7 +5279,7 @@ def restart_installed_manager(http,dedicated_window):
                          start_new_session=True)
 
 
-def serve(no_browser=False, port=0, restart_fd=-1, force_browser=False):
+def serve(no_browser=False, port=0, restart_fd=-1, force_browser=False, page=''):
     addr=('127.0.0.1', port)
     http=LocalServer(addr,Handler)
     http.secret=secrets.token_urlsafe(32)
@@ -5191,6 +5308,8 @@ def serve(no_browser=False, port=0, restart_fd=-1, force_browser=False):
     http.update_dir=Path(tempfile.mkdtemp(prefix='staging-',dir=cache))
     http.update_dir.chmod(0o700)
     url=f'http://127.0.0.1:{http.server_port}/?token={http.secret}'
+    if page:
+        url += '#'+page
     if no_browser and restart_fd < 0 and sys.stdout.isatty():
         print('Manager - local interface: '+url,flush=True)
     else:
@@ -5225,6 +5344,9 @@ if __name__=='__main__':
     sys.modules['manager'] = sys.modules[__name__]
     ap=argparse.ArgumentParser(description='Portable Manager')
     ap.add_argument('--set-preferred-controller',choices=CONTROLLER_KINDS,help=argparse.SUPPRESS)
+    import desktop_tools
+    ap.add_argument('--page',choices=desktop_tools.PAGES,default=None,help=argparse.SUPPRESS)
+    ap.add_argument('--login',action='store_true',help=argparse.SUPPRESS)
     ap.add_argument('--no-browser',action='store_true')
     ap.add_argument('--browser',action='store_true',help='Open in the system web browser instead of the dedicated desktop window')
     ap.add_argument('--update',action='store_true',help='Update the installed KDE application and all installed components from this package')
@@ -5255,4 +5377,4 @@ if __name__=='__main__':
             raise SystemExit('Run --update from the Bazzite Companion .pyz package.')
         raise SystemExit(update_install.apply(Path(source),'manager'))
     else:
-        serve(no_browser=args.no_browser,port=args.port,restart_fd=args.restart_fd,force_browser=args.browser)
+        serve(no_browser=args.no_browser,port=args.port,restart_fd=args.restart_fd,force_browser=args.browser,page=args.page)

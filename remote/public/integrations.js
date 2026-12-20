@@ -38,9 +38,7 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
   const body=element('div','','integration-stack');
   root.replaceChildren(body,status);
   const platforms={
-    'Apple Shortcuts':'In Shortcuts add Get Contents of URL. Paste the test URL, select POST, add the Authorization header and choose JSON with no fields. Run it, then use the action URL and add a text field named action with the selected ID. Run from Siri, a widget, the Home Screen, an automation or a supported Action Button.',
-    Tasker:'Create a task with Net → HTTP Request. Set POST, paste the test URL, headers and {} as the body. Run it, then substitute the action URL and JSON body. Use the task in a profile, widget, shortcut or supported Quick Settings tile.',
-    'Generic HTTP':'Send a POST with both headers and {} to the test URL. Expect {"ok":true}. Then use the action URL and JSON body. Keep certificate verification enabled.'
+    'Apple Shortcuts':'Apple Shortcuts', Tasker:'Android automation (Tasker)', 'Generic HTTP':'Other HTTP client'
   };
   let current;
   async function load(data={op:'list'}) {
@@ -64,11 +62,6 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
     body.append(line(toggle,button('Refresh',()=>load())));
     const ready=enabled && endpoints.length;
     if (ready) body.append(line(button('Add integration',()=>edit(),true)));
-    for (const [name,text] of Object.entries(platforms)) {
-      const guide=element('details');
-      guide.append(element('summary',name+' setup'),element('p',text));
-      body.append(guide);
-    }
     body.append(element('h3','Authorized integrations'));
     if (!items.length) body.append(element('p','No integrations here yet.'));
     for (const item of items) {
@@ -84,13 +77,14 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
     }
   }
   function edit(item) {
-    const platform=select(Object.keys(platforms).map(p=>[p,p]),item?.platform);
+    const platform=select(Object.entries(platforms),item?.platform);
     const name=element('input');
     name.maxLength=64;
     name.value=item?.name || '';
     const checks=new Map();
     const groups=new Map();
-    body.replaceChildren(field('Platform',platform),field('Name',name),element('strong','Allowed actions'),
+    name.placeholder='Living room controls';
+    body.replaceChildren(field('1. Choose your app',platform),field('2. Name this integration',name),element('strong','Choose permitted actions'),
       element('p','Only checked actions may run. Disruptive actions can interrupt your session without another prompt.'));
     for (const action of current.choices) {
       if (!groups.has(action.group)) {
@@ -120,50 +114,55 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
     const host=select(current.endpoints.map(e=>[e,e]));
     const actions=select(current.choices.filter(a=>item.actions.includes(a.id)).map(a=>[a.id,a.name]));
     const values=element('div','','integration-stack');
-    function copy(label,text,secret=false) {
-      const box=element('input');
-      box.readOnly=true;
-      box.type=secret?'password':'text';
-      box.autocomplete='off';
-      box.value=text;
-      const row=line(field(label,box),button('Copy',async()=>{
+    function copy(label,text) {
+      return button('Copy '+label,async()=>{
         try {await navigator.clipboard.writeText(text);}
         catch {
           const field=element('textarea');
           field.value=text;
           field.readOnly=true;
-          row.append(field);
+          values.append(field);
           field.select();
-          try {
-            if (!document.execCommand('copy')) throw Error('Copy the selected value manually.');
-          } catch (error) {
-            field.onblur=()=>field.remove();
-            throw error;
-          }
+          field.onblur=()=>field.remove();
+          if (!document.execCommand('copy')) throw Error('Copy the selected value manually.');
           field.remove();
         }
-        status.textContent=label+' copied.';
-      }));
-      values.append(row);
+        status.textContent='Copied '+label+'.';
+      });
     }
-    const base=()=>host.value+'/bcm/v1/integrations/';
     const render=()=>{
       values.replaceChildren();
-      copy('Method','POST');
-      copy('Test URL',base()+'test');
-      copy('Test body','{}');
-      copy('Authorization','Bearer '+current.secret,true);
-      copy('Headers','Authorization: Bearer '+current.secret+'\nContent-Type: application/json',true);
-      copy('Action URL',base()+'execute');
-      if (actions.value) {
-        copy('Action ID',actions.value);
-        copy('JSON body',JSON.stringify({action:actions.value}));
+      if(actions.options.length>1&&actions.selectedOptions[0]?.text.length>30)values.append(element('strong',actions.selectedOptions[0].text));
+      const base=host.value+'/bcm/v1/integrations/';
+      const url=base+'execute/'+actions.value;
+      const auth='Bearer '+current.secret;
+      const step=(text,...buttons)=>{
+        const block=element('div','','setup-step');
+        block.append(element('p',text),...buttons);
+        values.append(block);
+      };
+      if (item.platform==='Apple Shortcuts') {
+        step('1. In Shortcuts, create a shortcut. Add Get Contents of URL and paste the action URL into URL.',copy('action URL',url));
+        step('2. Expand the action. Set Method to POST. Under Request Body, choose JSON and leave it empty.');
+        step('3. Under Headers, add a new header. Type Authorization manually in the Key field. Copy the authorization value below and paste it into the Value field, including Bearer. Save the shortcut.',copy('authorization value',auth));
+      } else if (item.platform==='Tasker') {
+        step('1. In Tasker, create a task. Add Net → HTTP Request and select POST.');
+        step('2. Paste this address into URL.',copy('action URL',url));
+        step('3. Paste this line into Headers. Leave Body empty and save.',copy('header','Authorization: '+auth));
       }
+      const advanced=element('details');
+      advanced.open=item.platform==='Generic HTTP';
+      const body=JSON.stringify({action:actions.value});
+      advanced.append(element('summary','API details'),element('p','POST · '+base+'execute'),
+        element('code',body),line(copy('endpoint',base+'execute'),copy('JSON body',body),
+          copy('headers','Authorization: '+auth+'\nContent-Type: application/json'),copy('test URL',base+'test')),
+        element('p','Send {} to the test URL. Keep certificate verification enabled.'));
+      values.append(advanced);
     };
     actions.onchange=host.onchange=render;
-    body.replaceChildren(element('strong',item.platform+' · '+item.name),element('p',platforms[item.platform]),
+    body.replaceChildren(element('strong',item.platform+' · '+item.name),element('p','3. Set up '+platforms[item.platform]),
       element('p','Save the credential securely now. It cannot be displayed again. Clear clipboard history after setup.'),
-      field('HTTPS address',host),field('Action',actions),values,
+      ...(current.endpoints.length>1?[field('PC address',host)]:[]),...(actions.options.length===1?[element('strong',actions.selectedOptions[0].text)]:[field('Action',actions)]),values,
       line(button('Test connection',async()=>{
         await test(host.value,current.secret);
         status.textContent='Authentication succeeded. Test from the automation app too.';

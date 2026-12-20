@@ -119,7 +119,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
 
         preview = self.backup.preview_backup(bcm, exported)
         self.assertTrue(preview['ok'])
-        self.assertEqual(preview['warnings'], [])
+        self.assertTrue(any('reference information' in w for w in preview['warnings']))
         self.assertEqual(preview['counts']['customActions'], 1)
 
         with self.assertRaisesRegex(ValueError, 'Confirm'):
@@ -199,6 +199,345 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         self.assertNotIn('my-secret-value-999', bundle['content'])
         self.assertNotIn('SecretTokenValue', bundle['content'])
         self.assertNotIn(str(self.home), bundle['content'])
+
+
+    def automation_fixture(self):
+        import automation as a
+        key = 'audio-0123456789ab'
+        entry = dict(id=key,group='Audio',name='Mute',binding='fixed',risk=False,safeAudio=True)
+        self.enterContext(patch.object(a.remote_integrations,'registry',side_effect=lambda scopes,**kwargs:{key:entry}))
+        self.enterContext(patch.object(a.bcm_paths,'runtime_dir',return_value=self.home))
+        return a,entry
+
+    def test_routine_permissions_references_and_backup(self):
+        a,item = self.automation_fixture()
+        step = dict(id=item['id'])
+        data = dict(op='save',kind='routine',name='Evening',steps=[step,step])
+        a.manage(data)
+        row, = a.store().values()
+        with patch.object(a.bcm,'run_test_action') as run:
+            self.assertTrue(a.submit(row,True))
+            self.assertEqual(run.call_count,2)
+            item['binding'] = 'changed'
+            self.assertFalse(a.submit(row,True))
+            self.assertEqual(run.call_count,2)
+        with self.assertRaises(ValueError):
+            a.manage(dict(data,steps=[dict(id=row['id'])]))
+        item['risk'] = True
+        with self.assertRaises(ValueError):
+            a.manage(dict(data,confirm=True))
+        with self.assertRaises(PermissionError):
+            a.manage(data,'removed-device')
+        self.access.write(self.cfg/'desktop-tools.json',{'metrics':['memory'],'notify':True})
+        backup = self.backup.export_backup(self.manager)
+        a.manage(dict(op='remove',id=row['id']))
+        (self.cfg/'desktop-tools.json').unlink()
+        self.backup.restore_backup(self.manager,backup,confirmed=True)
+        restored = a.store()[row['id']]
+        self.assertFalse(restored['enabled'])
+        self.assertEqual(restored['steps'][0]['id'],item['id'])
+        self.assertEqual(self.access.read(self.cfg/'desktop-tools.json',{})['metrics'],['memory'])
+        with self.assertRaises(ValueError):
+            a.submit(restored,True)
+        entries = backup['sections']['automations']
+        entries[0]['steps'][0]['id']='../../sh'
+        with self.assertRaises(ValueError):
+            a.imported(entries)
+
+    def test_registered_app_uses_reviewed_revision_and_real_catalog(self):
+        import automation as a
+        target = dict(id='app-'+'b'*24,name='App',kind='App')
+        data = self.custom_bin.parent
+        (data/'backend').mkdir()
+        (data/'backend/automation.py').touch()
+        with patch.object(a.bcm_paths,'data_dir',return_value=data),patch.object(a.pc_status,'applications',return_value=[(target,None)]):
+            a.manage(dict(op='save',kind='launch',app=target['id'],name='App'))
+            key, = a.store()
+            a.manage(dict(op='register',id=key))
+            name, = self.manager.load_custom_actions()['actions']
+            argv = self.manager.custom_script_command(name)
+            with patch.object(a.pc_status,'launch',return_value=True) as launch:
+                a.execute_registered(argv[1:])
+                launch.assert_called_once_with(target['id'])
+                a.manage(dict(op='save',kind='launch',app=target['id'],name='App',id=key))
+                with self.assertRaises(ValueError):
+                    a.execute_registered(argv[1:])
+            choices = a.remote_integrations.registry(['control','custom'],automation=True)
+            registered = next(r for r in choices.values() if r['name']=='App' and r['wrapper'])
+            self.assertTrue(registered['wrapper'])
+            self.assertNotIn(registered['id'],a.choices(a.store(),None,'routine'))
+            backup = self.backup.export_backup(self.manager)
+            wrapper = self.custom_bin/'bcm-automation.py'
+            wrapper.unlink()
+            self.manager.custom_actions_path().unlink()
+            self.assertFalse(self.backup.preview_backup(self.manager,backup)['skippedCustomActions'])
+            self.backup.restore_backup(self.manager,backup,confirmed=True)
+            self.assertEqual(wrapper.read_bytes(),a.WRAPPER)
+            self.assertIn(name,self.manager.load_custom_actions()['actions'])
+            self.assertFalse(a.store()[key]['enabled'])
+            a.manage(dict(op='save',kind='launch',app=target['id'],name='App',id=key))
+            with self.assertRaises(ValueError):
+                a.execute_registered(self.manager.custom_script_command(name)[1:])
+            a.manage(dict(op='register',id=key))
+            self.assertEqual(list(self.manager.load_custom_actions()['actions']),[name])
+            self.assertEqual(self.manager.custom_script_command(name),argv)
+            self.assertIn(argv[-1],a.store()[key]['registration'])
+
+    def test_save_register_edit_and_delete_preserve_action_identity(self):
+        import automation as a
+        target = dict(id='steam-220',name='Half-Life 2',kind='Game',legacyIds=['app-'+'b'*24])
+        (self.custom_bin.parent/'backend').mkdir()
+        (self.custom_bin.parent/'backend/automation.py').touch()
+        bcm = self.manager
+        app = dict(op='save',kind='launch',app=target['legacyIds'][0],name=target['name'],register=True)
+        with patch.object(a.pc_status,'applications',return_value=[(target,'220')]):
+            a.manage(app)
+            key, = a.store()
+            name, = bcm.load_custom_actions()['actions']
+            self.assertEqual(a.store()[key]['app'],target['id'])
+            a.manage(dict(app,app=target['id']))
+            self.assertEqual(list(a.store()),[key])
+            self.assertEqual(list(bcm.load_custom_actions()['actions']),[name])
+            def catalog():
+                return next(e for g in bcm.ssh_command_catalog()['groups'] if g['id']=='custom' for e in g['entries'] if e['customAction']==name)
+            original = catalog()
+            self.assertEqual(original['name'],'Half-Life 2')
+            prefs = bcm.ALIASES.load_preferences()
+            prefs['overrides']['custom:'+name]='PlayHalfLife'
+            bcm.save_alias_settings(prefs)
+            named = catalog()
+            self.assertEqual(named['name'],'PlayHalfLife')
+            self.assertEqual(named['id'],original['id'])
+            self.assertEqual(bcm.resolve_test_action(named['id'])[1],bcm.custom_script_command(name))
+            bcm.save_action_favorites({named['id']:''})
+            hotkeys = bcm.get_hotkeys()
+            hotkeys['bindings'] = [dict(id='app',name='Play',key='A',modifiers=['CTRL','ALT'],
+                                       action='target:custom:'+name,enabled=True)]
+            bcm.save_hotkeys(hotkeys)
+            bindings = bcm.controller_bindings('steam')
+            if bindings:
+                bindings[0]['action']='target:custom:'+name
+                bcm.save_controller('steam',bindings,restart_reader=False)
+            routine = dict(op='save',kind='routine',name='Launch game',steps=[dict(id=key)],register=True,confirm=True)
+            a.manage(routine)
+            routine_id = next(k for k in a.store() if k!=key)
+            a.manage(dict(app,id=key,app=target['id']))
+            self.assertEqual(catalog()['id'],named['id'])
+            self.assertEqual(a.store()[routine_id]['steps'][0]['binding'],a.signature(a.store()[key]))
+            self.assertEqual(len(bcm.load_custom_actions()['actions']),2)
+            a.manage(dict(op='remove',id=key))
+            self.assertNotIn(name,bcm.load_custom_actions()['actions'])
+            self.assertFalse(bcm.get_hotkeys()['bindings'])
+            self.assertNotIn('target:custom:'+name,[b['action'] for b in bcm.controller_bindings('steam')])
+            self.assertFalse(bcm.action_favorites())
+            self.assertFalse(a.store()[routine_id]['enabled'])
+            self.assertNotIn('custom:'+name,bcm.ALIASES.load_preferences()['overrides'])
+            a.manage(dict(op='remove',id=routine_id))
+            self.assertFalse(bcm.load_custom_actions()['actions'])
+            self.assertFalse((self.custom_bin/'bcm-automation.py').exists())
+
+    def test_controller_profiles_offer_disconnected_sources_and_trigger_on_edges(self):
+        import wake_on_controller as wake
+        a,item = self.automation_fixture()
+        known = {'first':'Controller One','second':'Controller Two'}
+        second = a.access.digest(ascii('second'))
+        with patch.object(wake,'controller_sources',return_value=(known,{})):
+            self.assertEqual(a.event_targets('controller+')[second],'Controller Two')
+            a.manage(dict(op='save',kind='profile',event='controller+',target=second,name='Second controller',
+                          steps=[dict(id=item['id'])]))
+            a.manage(dict(op='save',kind='profile',event='controller+',target='',name='Any controller',
+                          steps=[dict(id=item['id'])]))
+        trigger = a.Triggers()
+        samples = [(known,{}),(known,{'first':'Controller One'}),(known,known),(known,known)]
+        with patch.object(wake,'controller_sources',side_effect=samples),patch.object(a,'submit') as submit:
+            for i in range(len(samples)):
+                trigger.check(None,list(a.store().values()),100+i)
+            self.assertEqual([call.args[0]['name'] for call in submit.call_args_list],
+                             ['Any controller','Second controller'])
+
+    def test_remote_app_registration_checks_revoked_owner(self):
+        import automation as a
+        target = dict(id='app-'+'c'*24,name='KDE App',kind='App')
+        (self.custom_bin.parent/'backend').mkdir()
+        (self.custom_bin.parent/'backend/automation.py').touch()
+        owner = 'phone'
+        self.access.write(self.access.DEVICES,{owner:{'scopes':list(a.SCOPES)}})
+        with patch.object(a.bcm,'component_enabled',return_value=True), \
+                patch.object(a.pc_status,'applications',return_value=[(target,None)]):
+            a.manage(dict(op='save',kind='launch',app=target['id'],name=target['name'],register=True),owner)
+            key, = a.store()
+            action, = self.manager.load_custom_actions()['actions']
+            args = self.manager.custom_script_command(action)[1:]
+            self.assertEqual(a.store()[key]['owner'],owner)
+            self.access.write(self.access.DEVICES,{})
+            with self.assertRaises(PermissionError):
+                a.execute_registered(args)
+
+    def test_steam_shortcuts_deduplicate_and_kde_launch_uses_user_manager(self):
+        import pc_status as pc
+        from gi.repository import Gio
+        from unittest.mock import Mock
+        def desktop(identifier,name,command):
+            app = Mock()
+            app.get_id.return_value=identifier
+            app.get_display_name.return_value=name
+            app.get_commandline.return_value=command
+            app.get_executable.return_value=command.split()[0]
+            app.should_show.return_value=True
+            return app
+        steam = desktop('Half-Life 2.desktop','Half-Life 2','steam steam://rungameid/220')
+        kde = desktop('org.kde.test.desktop','Test','/usr/bin/test')
+        path = self.home/'test.desktop'
+        path.touch()
+        kde.get_filename.return_value=str(path)
+        with patch.object(Gio.AppInfo,'get_all',return_value=[steam,kde]),patch.object(pc.shutil,'which',return_value='/usr/bin/steam'), \
+                patch.object(pc,'games',return_value=[('220','Half-Life 2',self.home)]):
+            entries = list(pc.applications())
+            self.assertEqual(len(entries),2)
+            game = next(row for row,_ in entries if row['kind']=='Game')
+            app = next(row for row,_ in entries if row['kind']=='App')
+            self.assertEqual(game['id'],'steam-220')
+            self.assertEqual(len(game['legacyIds']),1)
+            import remote_streaming
+            with patch.object(remote_streaming,'session_kind',return_value='wayland'), \
+                    patch.object(pc.subprocess,'run',return_value=Mock(returncode=0)) as run:
+                self.assertTrue(pc.launch(app['id']))
+                self.assertEqual(run.call_args.args[0][-2:],['launch',str(path)])
+                self.assertIn('--user',run.call_args.args[0])
+                kde.launch.assert_not_called()
+
+    def test_restore_installs_only_saved_packages_and_waits_for_reboot(self):
+        doc = self.backup.export_backup(self.manager)
+        doc['sections']['inventory'] = dict(installed=['controller-runtime','ssh'],connections=['tailscale'])
+        preview = self.backup.preview_backup(self.manager,doc)
+        self.assertEqual(preview['requirements']['components'],['bcm-remote','input-controller','input-ssh'])
+        state = {'packages':{'system-features':dict(pendingInstall=['xclip'])}}
+        with patch.object(self.manager,'response_state',return_value=state),patch.object(self.backup,'restore_backup') as restore:
+            with self.assertRaisesRegex(ValueError,'Restart Bazzite'):
+                self.backup.restore_prepared(self.manager,doc,True)
+            restore.assert_not_called()
+
+    def test_reinstall_restores_services_and_keeps_https_private(self):
+        import remote_streaming,service_maintenance
+        backup = self.backup.export_backup(self.manager)
+        backup['sections']['inventory'] = dict(installed=['bcm-remote','keyboard'],connections=['https','tailscale'],
+                                              provider='duckdns',httpsHost='pc.example.test')
+        backup['sections']['componentState'] = {'disabled':['keyboard-shortcuts']}
+        backup['sections']['streaming'] = remote_streaming.default_preferences()
+        ready = dict(installed=True,pendingInstall=[],pendingRemoval=[],missing=[])
+        packages = dict.fromkeys(('system-features','bcm-remote','input-keyboard'),ready)
+        with patch.object(self.manager,'response_state',return_value=dict(packages=packages)), \
+                patch.object(remote_streaming,'require_capture_idle') as idle, \
+                patch.object(remote_streaming,'settings',return_value={'managed':True}), \
+                patch.object(service_maintenance,'unit_info',return_value=dict(active='failed',enablement='disabled')):
+            result = self.backup.restore_prepared(self.manager,backup,True)
+            idle.assert_called_once()
+            self.assertTrue(result['configureStreaming'])
+            self.assertEqual(result['activate'],{'bcm-remote':True,'keyboard-shortcuts':False})
+            self.assertEqual(result['connections'],['tailscale'])
+            self.assertIn('Local HTTPS',' '.join(result['warnings']))
+            draft = self.access.read(self.cfg/'https-setup-draft.json',{})
+            self.assertEqual(set(draft),{'hostname','provider','interface','manageDns'})
+            self.assertFalse(draft['manageDns'])
+
+    def test_schedule_dst_and_missed_one_time(self):
+        import time
+        a,item = self.automation_fixture()
+        try:
+            with patch.dict('os.environ',{'TZ':'Europe/Rome'}):
+                time.tzset()
+                start = a.dt.datetime(2026,3,29).timestamp()
+                row = dict(time='02:30',repeat='daily')
+                self.assertEqual(a.dt.datetime.fromtimestamp(a.next_time(row,start)),a.dt.datetime(2026,3,30,2,30))
+                start = a.dt.datetime(2026,10,25).timestamp()
+                self.assertEqual(a.dt.datetime.fromtimestamp(a.next_time(row,a.next_time(row,start))).day,26)
+        finally:
+            time.tzset()
+        future = a.dt.datetime.now()+a.dt.timedelta(days=1)
+        a.manage(dict(op='save',kind='schedule',name='Test',repeat='once',time='12:00',
+                      date=future.date().isoformat(),steps=[dict(id=item['id'])]))
+        row, = a.store().values()
+        trigger = a.Triggers()
+        trigger.started = row['next']+1
+        with patch.object(a,'submit') as submit:
+            trigger.check(None,[row],row['next']+2)
+            submit.assert_not_called()
+        self.assertFalse(a.store()[row['id']]['enabled'])
+
+    def test_one_time_trigger_claims_once_and_runs_without_gui(self):
+        a,item = self.automation_fixture()
+        future = a.dt.datetime.now()+a.dt.timedelta(days=1)
+        a.manage(dict(op='save',kind='schedule',name='Test',repeat='once',time='12:00',
+                      date=future.date().isoformat(),steps=[dict(id=item['id'])]))
+        row, = a.store().values()
+        trigger = a.Triggers()
+        execute = a.submit
+        with patch.object(a,'submit',side_effect=lambda row:execute(row,True)),patch.object(a.bcm,'run_test_action') as run:
+            trigger.check(None,[deepcopy(row)],row['next'])
+            trigger.check(None,[deepcopy(row)],row['next'])
+            run.assert_called_once()
+        saved = a.store()[row['id']]
+        self.assertFalse(saved['enabled'])
+        self.assertEqual(saved['result'],'Completed')
+
+    def test_profile_suppresses_duplicate_transitions(self):
+        a,item = self.automation_fixture()
+        a.manage(dict(op='save',kind='profile',event='audio+',name='Headset',steps=[dict(id=item['id'])]))
+        trigger = a.Triggers()
+        with patch.object(a,'event_targets',side_effect=[{}, {'headset':'USB'}, {'headset':'USB'}, {}, {'headset':'USB'}]),patch.object(a,'submit') as submit:
+            for i in range(5):
+                trigger.check(None,list(a.store().values()),100+i)
+            submit.assert_called_once()
+
+    def test_desktop_notices_without_push(self):
+        import remote_push,desktop_tools
+        worker = remote_push.Notifications()
+        enabled = {'pair','files'}
+        facts = dict(boot='boot',files=[])
+        with patch.object(desktop_tools,'notify') as notify:
+            worker.deliver_desktop(enabled,facts,10)
+            self.access.write(self.access.DEVICES,{'new':{'name':'Phone'}})
+            facts['files'].append(dict(id='x',state='completed',direction='received',device='new',updated=11,name='book.pdf'))
+            for t in (11,12):
+                worker.deliver_desktop(enabled,facts,t)
+            self.assertEqual(notify.call_count,2)
+            self.assertIn('Phone',notify.call_args.args[0])
+            self.assertIn('book.pdf',notify.call_args.args[0])
+            self.assertEqual(notify.call_args.args[1],'clipboard')
+
+    def test_game_identity_and_sample_reuse(self):
+        import pc_status as pc
+        game = self.home/'library'
+        game.mkdir()
+        (game/'app').touch()
+        pid = self.home/'5'
+        pid.mkdir()
+        (pid/'exe').symlink_to(game/'app')
+        (pid/'stat').write_text('5 (game) S '+'0 '*20)
+        (pid/'environ').write_bytes(b'SteamAppId=42\0')
+        with patch.object(pc,'PROC',self.home),patch.object(pc,'games',return_value=[('42','Game',game)]), \
+                patch.object(pc,'tracked',return_value={'42':{'5'}}),patch.object(pc,'artwork',return_value=None):
+            self.assertEqual(pc.playing()['name'],'Game')
+            wine = self.home/'wine64-preloader'
+            wine.touch()
+            (pid/'exe').unlink()
+            (pid/'exe').symlink_to(wine)
+            (pid/'cmdline').write_bytes(b'wine64\0Z:\\Games\\Game.exe\0')
+            (pid/'maps').write_text(f'123-234 r-xp 0 00:00 0 {game}/Game.exe\n')
+            self.assertEqual(pc.playing()['id'],'42')
+            (pid/'cmdline').write_bytes(b'helper.exe\0')
+            self.assertIsNone(pc.playing())
+            (pid/'environ').unlink()
+            self.assertIsNone(pc.playing())
+        with patch.object(pc.bcm_paths,'runtime_dir',return_value=self.home),patch.object(pc,'hardware',return_value=([],[])) as read:
+            pc.sample(False)
+            read.assert_not_called()
+            pc.sample()
+            pc.sample()
+            read.assert_called_once()
+        with patch.object(pc,'applications',return_value=[]):
+            with self.assertRaises(ValueError):
+                pc.launch('/bin/false')
 
 
 if __name__ == '__main__':

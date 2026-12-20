@@ -487,7 +487,7 @@ class Transfers:
     def count(self, device):
         return sum(not row['delivered'] for row in self.rows(device))
 
-    def remove(self, key, *, device=None):
+    def remove(self, key, *, device=None, saved=False):
         identifier(key)
         with self.database(write=True) as db:
             row = db.execute('SELECT * FROM transfers WHERE id=?', (key,)).fetchone()
@@ -495,7 +495,9 @@ class Transfers:
                 raise PermissionError
             if row['state'] not in ('ready', 'transferring'):
                 return
-            state = 'declined' if device is not None else 'cancelled'
+            if saved and (not device or row['state']!='ready'):
+                raise TransferError('Wait for the download to finish.')
+            state = 'completed' if saved else 'declined' if device is not None else 'cancelled'
             db.execute('UPDATE transfers SET state=?, updated=? WHERE id=?', (state, time.time(), key))
             if row['direction'] == 'sent' and row['state'] == 'ready':
                 (self.root / key).unlink(missing_ok=True)

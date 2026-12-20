@@ -304,6 +304,148 @@ class RemoteStreamingTests(unittest.TestCase):
             self.stop.assert_called_once()
             self.assertIsNone(self.sessions.current)
 
+    def test_virtual_display_session_boundaries(self):
+        self.sessions.layout = Mock()
+        options = dict(self.preset,virtualDisplay=True)
+        for mode in ('game','x11','wayland'):
+            with patch.object(streaming,'session_kind',return_value=mode), self.assertRaises(ValueError):
+                self.sessions.begin('device','192.168.10.3',options)
+        self.config['managed'] = True
+        for extra in ({'configuration':'profile'},{'virtualDisplay':'true'},{'display':'custom'}):
+            with self.assertRaises(ValueError):
+                self.sessions.begin('device','192.168.10.3',{**options,**extra})
+        self.sessions.layout.open_virtual.assert_not_called()
+        streaming.start_host.assert_not_called()
+
+    def test_virtual_target_reuse_and_adaptive_orientation(self):
+        self.config['managed'] = True
+        manager = self.sessions.layout = Mock()
+        peer = '192.168.10.3'
+        self.enterContext(patch.object(streaming,'unit_state',return_value='inactive'))
+        self.enterContext(patch.object(streaming.kwin_virtual,'supported',return_value=True))
+        self.enterContext(patch.object(streaming,'_log_marker',return_value=None))
+        manager.open_virtual.return_value = dict(id='Virtual-unique',virtual=True,refresh=60,mode='776x1688@60')
+        streaming.capture_log.return_value = ("[kwingrab] Screencasting output name Virtual-unique position "
+                                              "[pipewire] Streaming display 'Virtual-unique'")
+        options = dict(self.preset,virtualDisplay=True,configuration='adaptive',automaticResolution=True,fps=90,resolution='1080p',
+                       viewport=dict(width=390,height=844,screenWidth=390,screenHeight=844,dpr=2))
+        result,_ = self.sessions.begin('device',peer,options)
+        self.assertIn('fps=90',result['path'])
+        self.assertIn('videoSizeCustom.width=776',result['path'])
+        self.assertTrue(self.sessions.current['layoutChanged'])
+        with self.assertRaises(ValueError):
+            self.sessions.begin('device',peer,options)
+        self.sessions.current['resource'] = 'webrtc'
+        proof = [result['inputId'],776,1688]
+        self.sessions.refresh('device',result['lease'],video=['stale',776,1688])
+        self.sessions.refresh('device',result['lease'],video=[result['inputId'],1688,776])
+        manager.change_virtual.assert_not_called()
+        report = {}
+        self.sessions.refresh('device',result['lease'],video=proof,report=report)
+        self.sessions.refresh('device',result['lease'],video=proof)
+        manager.change_virtual.assert_called_once_with(result['lease'],result['display'])
+        self.assertTrue(report['realign'])
+        self.sessions.current['resource'] = None
+        options.update(replaceLease=result['lease'],bitrate=8500)
+        self.sessions.begin('device',peer,options)
+        manager.open_virtual.assert_called_once_with(result['lease'],(776,1688),60)
+        manager.change_virtual.return_value = manager.open_virtual.return_value
+        options.update(automaticResolution=False,resolution='1080p')
+        changed,_ = self.sessions.begin('device',peer,options)
+        manager.change_virtual.assert_called_with(result['lease'],result['display'],(1920,1080),60)
+        self.assertIn('videoSizeCustom.width=1920',changed['path'])
+        self.assertTrue(self.sessions.current['exclusive'])
+        manager.apply.assert_not_called()
+        streaming.start_host.assert_called_with(self.config,'wayland','Virtual-unique')
+        with self.assertRaises(ValueError):
+            self.sessions.begin('device',peer,dict(options,virtualDisplay=False))
+        with self.assertRaises(ValueError):
+            streaming.virtual_dimensions('5120x2880',False,None)
+
+    def test_independent_virtual_mode_and_generation_preserve_capture(self):
+        self.config['managed'] = True
+        manager = self.sessions.layout = Mock()
+        self.enterContext(patch.object(streaming,'unit_state',return_value='inactive'))
+        self.enterContext(patch.object(streaming,'_log_marker',return_value=None))
+        manager.open_virtual.return_value = dict(id='Virtual-unique',virtual=True,refresh=60,mode='1080x1920@60')
+        streaming.capture_log.return_value = ("[kwingrab] Screencasting output name Virtual-unique position "
+                                              "[pipewire] Streaming display 'Virtual-unique'")
+        options = dict(self.preset,virtualDisplay=True,automaticResolution=False,
+                       virtualResolution='1080p',orientation='portrait',turnOffMonitors=False,reuseCapture=True,virtualRefresh=120,
+                       resolution='720p')
+        initial,_ = self.sessions.begin('device','192.168.10.3',options)
+        manager.open_virtual.assert_called_once_with(initial['lease'],(1080,1920),120)
+        self.assertEqual(initial['negotiated']['width'],720)
+        self.assertEqual(initial['negotiated']['height'],1280)
+        self.sessions.current['resource']='webrtc/1'
+        with patch.object(self.sessions,'release_transport',side_effect=lambda current:current.update(resource=None)):
+            response,_ = self.sessions.begin('device','192.168.10.3',dict(options,bitrate=10000,
+                replaceLease=initial['lease'],replaceInputId=initial['inputId']))
+        streaming.start_host.assert_called_once()
+        manager.change_virtual.assert_not_called()
+        self.assertNotEqual(initial['inputId'],response['inputId'])
+        self.sessions.end('device',initial['lease'],input_id=initial['inputId'])
+        self.assertEqual(self.sessions.current['inputId'],response['inputId'])
+        with self.assertRaises(PermissionError):
+            self.sessions.refresh('device',response['lease'],input_id=initial['inputId'])
+        self.sessions.current['resource']='webrtc/2'
+        self.sessions.refresh('device',response['lease'],input_id=response['inputId'],
+                              video=[response['inputId'],720,1280])
+        manager.change_virtual.assert_not_called()
+        self.sessions.current['resource']=None
+
+    def test_current_physical_display_match_preserves_layout(self):
+        self.config['managed']=True
+        self.sessions.layout=Mock()
+        self.sessions.inventory=lambda:{'connected':[{'enabled':True,'output':'Output-A','primary':True,'mode':'1920x1080@119.99'}]}
+        result,_=self.sessions.begin('device','192.168.10.3',dict(self.preset,resolution='display',fps=60))
+        self.assertEqual(result['negotiated'],{'width':1920,'height':1080,'fps':60,'bitrate':4000})
+        self.sessions.layout.apply.assert_not_called()
+
+    def test_virtual_rotation_releases_retained_sunshine_application(self):
+        self.config['managed'] = True
+        manager = self.sessions.layout = Mock()
+        self.enterContext(patch.object(streaming,'unit_state',return_value='inactive'))
+        self.enterContext(patch.object(streaming,'_log_marker',return_value=None))
+        manager.open_virtual.return_value = dict(id='Virtual-unique',virtual=True,refresh=60,mode='720x1280@60')
+        manager.change_virtual.return_value = dict(id='Virtual-unique',virtual=True,refresh=60,mode='1280x720@60')
+        streaming.capture_log.return_value = ("[kwingrab] Screencasting output name Virtual-unique position "
+                                              "[pipewire] Streaming display 'Virtual-unique'")
+        options = dict(self.preset,virtualDisplay=True,automaticResolution=True,orientation='auto',
+                       virtualResolution='720p',turnOffMonitors=False,reuseCapture=True,resolution='display',
+                       viewport=dict(width=360,height=640,screenWidth=360,screenHeight=640,dpr=2))
+        first,_ = self.sessions.begin('device','192.168.10.3',options)
+        self.sessions.current['resource']='webrtc/1'
+        trace = []
+        self.stop.side_effect=lambda:trace.append('capture stopped')
+        manager.change_virtual.side_effect=lambda *args:trace.append('resized') or manager.change_virtual.return_value
+        streaming.start_host.side_effect=lambda *args:trace.append('capture started')
+        streaming.bridge_json.return_value={'host':{'paired':'Paired','current_game':self.config['appId']}}
+        with patch.object(self.sessions,'release_transport',side_effect=lambda current: current.update(resource=None)):
+            second,_ = self.sessions.begin('device','192.168.10.3',dict(options,replaceLease=first['lease'],
+                replaceInputId=first['inputId'],viewport=dict(width=640,height=360,screenWidth=640,screenHeight=360,dpr=2)))
+        self.assertEqual(trace,['capture stopped','resized','capture started'])
+        self.assertEqual(second['virtualSize'],(1280,720))
+        self.assertEqual(second['negotiated']['width'],1280)
+        self.assertEqual(second['negotiated']['height'],720)
+        self.assertEqual(second['lease'],first['lease'])
+        manager.open_virtual.assert_called_once()
+        self.assertEqual(streaming.virtual_dimensions('1080p',False,options['viewport'],'auto'),(1080,1920))
+        self.assertEqual(streaming.virtual_dimensions('1080p',False,options['viewport'],'landscape'),(1920,1080))
+        high_dpr=dict(width=390,height=844,screenWidth=390,screenHeight=844,dpr=3)
+        self.assertEqual(streaming.virtual_dimensions('720p',True,high_dpr),(992,2160))
+        self.assertEqual(streaming.virtual_dimensions('720p',True,high_dpr,'landscape'),(2528,1168))
+        self.assertEqual(streaming.bounded_stream_dimensions((1168,2528)),(996,2160))
+
+
+    def test_virtual_capture_requires_fresh_positive_evidence(self):
+        display = dict(id='Virtual-target',virtual=True)
+        with patch.object(streaming,'_log_marker',return_value=(2,100)), patch.object(
+                streaming,'_fresh_log_since',return_value='') as tail:
+            with self.assertRaisesRegex(ValueError,'virtual capture target'):
+                streaming.start_capture(self.config,'wayland',display,[])
+            tail.assert_called_once_with(self.config,(2,100))
+
     def test_game_mode_adapts_video_without_a_display_transaction(self):
         self.sessions.layout = Mock()
         self.sessions.inventory = Mock(side_effect=AssertionError('Game Mode does not inspect the KDE layout'))
@@ -1033,7 +1175,7 @@ class RemoteStreamingTests(unittest.TestCase):
                 self.sessions.layout.apply.assert_not_called()
                 self.assertIsNone(self.sessions.current)
                 reply,_ = self.sessions.begin('device','192.168.10.3',{**self.preset,'configuration':'adaptive'})
-                self.assertEqual(self.sessions.layout.apply.call_args.args[0],'current')
+                self.sessions.layout.apply.assert_not_called()
                 self.assertIn('Streaming with the current layout',reply['captureNotice'])
                 self.assertEqual(self.sessions.recovery_status(),'pending')
                 self.sessions.end('device',reply['lease'])

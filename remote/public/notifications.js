@@ -16,7 +16,7 @@ function capabilities(pc,state) {
   return {reason,push,admin,installed};
 }
 
-export function secureSettings(container,pc,state,h,guide) {
+export function secureSettings(container,pc,state,h,guide,kind) {
   const features=capabilities(pc,state);
   const key=JSON.stringify([pc.id,pc.device,pc.scopes,features]);
   if (container.dataset.key===key) return;
@@ -51,10 +51,10 @@ export function secureSettings(container,pc,state,h,guide) {
     container.append(group);
     if (opened.has(title)) group.open=true;
   }
-  section('Notifications',features.reason || (!features.push?
+  if(kind!=='integrations')section('Notifications',features.reason || (!features.push?
     'Web Push is unavailable here. Use a compatible browser. On iPhone or iPad, add Remote to the Home Screen and open its icon.':''),
     root=>notifications(root,data=>h.tools(pc,'notifications',data),features.installed));
-  section('External Integrations',features.reason || (!features.admin?
+  if(kind!=='notifications')section('External Integrations',features.reason || (!features.admin?
     'In Manager, open Remote → Paired Devices. Allow Manage external integrations for this HTTPS device with Shared settings and PC actions.':''),
     root=>bcmIntegrations(root,data=>h.tools(pc,'integrations',data),async(endpoint,secret)=>{
       if (endpoint!==location.origin) throw Error('Open Remote on this PC’s HTTPS address.');
@@ -100,8 +100,11 @@ async function notifications(root,request,installed) {
     if (!root.isConnected) return;
     const note=document.createElement('p');
     note.textContent=(!installed?'On iPhone or iPad, add Remote to the Home Screen and open the installed icon. ':'')+
-      'The PC must be running. Both devices need internet for browser delivery. Alerts may appear on the lock screen.';
+      'These preferences apply to this PC on this device. Both need internet for push delivery. System notification permissions, Focus and battery restrictions can delay or suppress alerts.';
     root.append(note);
+    const last=document.createElement('p');
+    last.className='small muted';
+    root.append(last);
     const inputs=new Map();
     for (const id of settings.allowed) {
       const field=document.createElement('label');
@@ -140,6 +143,14 @@ async function notifications(root,request,installed) {
       controls.append(control);
     }
     function render(message='') {
+      const delivery=settings.lastDelivery;
+      last.hidden=!delivery;
+      if(delivery){
+        const {time,code}=delivery;
+        const outcome=code>=200&&code<300?'Accepted by push service':code===0?'Network delivery uncertain':
+          code===429?'Push service rate limited':'Push service rejected delivery ('+code+')';
+        last.textContent='Last delivery attempt · '+new Date(time*1000).toLocaleString()+' · '+outcome;
+      }
       const denied=Notification.permission==='denied';
       const active=subscription && settings.subscribed && Notification.permission==='granted';
       status.textContent='Permission · '+Notification.permission+' · '+(active?'Subscribed':
@@ -161,7 +172,8 @@ async function notifications(root,request,installed) {
         return 'Saved.';
       },denied);
       if (active) button('Send test',async()=>{
-        await request({op:'test'});
+        try{await request({op:'test'});}
+        finally{settings=await request({op:'status'});}
         return 'Accepted by the push service. Check this device.';
       });
       if (subscription || settings.subscribed) button('Disable and unsubscribe',async()=>{

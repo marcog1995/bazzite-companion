@@ -1,5 +1,47 @@
 # Release notes
 
+## 1.3.5
+
+- Organize Quick Access into section menus, action categories and dedicated controls while retaining saved Dashboard order and all interactive tools. Use a shared virtual pad layout including the Game Mode QAM control and ordered Guide+A reports.
+- Add a default floating interface, edge-aware automatic Function Bar orientation, independent command libraries and five-second control hiding that stays isolated from gamepad input. Keep Statistics visible until toggled and show Reset View only when the view changes.
+- Preserve video geometry when the software keyboard opens, improve the editor previews, prevent unintended form-focus zoom and distinguish touchscreen, pointing-device and cursor settings.
+- Respect the pinned viewer's 2160-pixel height limit in Match Device, report failed connection attempts and verify requested virtual output refresh rates independently from streaming FPS.
+
+- Separate persistent pre-stream configuration from the nine-section live streaming settings. Separate physical or virtual output sizing from video resolution, FPS and bitrate, preserve the current physical configuration by default, and support controlled viewer recovery and generation-scoped cleanup.
+- Unify the circular floating button, expandable circular Quick Menu and compact Function Bar. Use anchored clipboard menus, bounded previews and single-tap Virtual Gamepad visibility. Save command order, modifier state interactions, appearance and orientation-specific positions through the existing device preference system.
+- Isolate gamepad touch input and browser selection, preserve keyboard focus during toolbar interactions and use bounded local zoom and view panning. Verify newly copied PC selections for Copy to Device and preserve plain text when pasting device content.
+- Use decoded frame progress and actual WebRTC measurements for connection warnings. Preserve display recovery data when exact restoration remains pending.
+
+- Preserve Dashboard regions, focus and scroll during sync, keep hardware monitoring independent, and save Quick Access preferences atomically.
+- Add direct Quick Access selectors for playback output, microphone and display profile, and microphone selection in Audio.
+- Display game artwork using private Blob URLs, move notification preferences under This device and report push delivery outcomes. Add a default start page and contextual guide navigation.
+- Add phone clipboard Paste in Remote Input, identify the virtual controller as BC, support the Steam Game Mode Quick Access chord and improve safe-area spacing.
+
+- Check automatic HTTPS certificate support before opening the setup form and resume private DNS setup drafts after restart. Simplify connection controls, copy pairing codes directly, expand Sunshine service controls by default and clarify Apple Shortcuts authorization.
+
+- Deduplicate Steam launch targets, launch KDE applications through the desktop user service manager, and save apps and routines as actions in one step.
+- Compact the shared automation editors, offer specific known controllers, and detect live controller connection changes. Preserve registered action identities through reviewed edits, display aliases and remove generated assignments when their source is deleted.
+
+- Match the Manager window and actionable desktop notifications to the KDE launcher. Close clean operation logs after 20 seconds and group desktop settings with appearance.
+- Compact PC Status and share faster visible samples. Recognize verified Proton game processes in Currently Playing.
+- Combine application, KDE and component installation. Prepare dependencies before restoring settings, regenerate managed automation scripts and resume saved services and connections where credentials allow.
+
+- Virtual Display optionally isolates the temporary screen after video is confirmed on KDE Plasma Wayland. Follow the settled usable viewer area and orientation with Match Device, reinitialize managed capture for new modes and verify decoded video dimensions while retaining the viewing lease and recovery journal.
+
+## 1.3.4
+
+- Stream a temporary SDR screen with Virtual Display on KDE Plasma Wayland using managed Sunshine. Keep physical displays active and preserve Game Mode behavior.
+- Fit the virtual screen to the viewer with Adaptive Streaming or use the selected resolution. Limit frame rate to the mode reported by KWin.
+- Verify the capture target and reuse the streaming lease and display recovery journal. Include the per-PC choice in Remote backups.
+
+## 1.3.3
+
+- Open a notification through normal Remote startup and initialize File Transfer after connection. Remove a download from the queue only after confirmation.
+- Read wide tables as labeled cards on small screens. Set up Apple Shortcuts and Tasker with guided copy steps and an optional API reference.
+- Choose desktop alerts, login startup and tray behavior in Settings. Review PC Status and detected Steam games on Dashboard or enable them in Remote.
+- Find apps and games, save launch actions, build routines and run actions on schedules or observed transitions. Delegate management separately for each Remote device.
+- Include desktop, Dashboard and automation preferences in the appropriate backups. Restored automation stays disabled for review.
+
 ## 1.3.2
 
 - Choose encrypted notifications per HTTPS device for controller batteries, transfers, Sleep Timer, PC startup, session changes and Remote connection failures.

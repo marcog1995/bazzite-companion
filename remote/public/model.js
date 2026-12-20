@@ -202,8 +202,9 @@ export function quickChoices(permitted) {
 }
 
 export function quickAccess(values) {
-  const valid = Array.isArray(values) ? values.map(destinationId).filter(key =>
-    typeof key === 'string' && (Object.hasOwn(destinations,key) || key==='system-volume' || /^category:.{1,256}$/.test(key))) :
+  const valid = Array.isArray(values) ? values.map(key =>
+    typeof key === 'string' && /^run:custom-[a-f0-9]{12}$/.test(key) ? 'category:custom' : destinationId(key)).filter(key =>
+    typeof key === 'string' && (Object.hasOwn(destinations,key) || ['system-volume','audio-output','microphone','display-profile','launcher'].includes(key) || /^category:.{1,256}$/.test(key))) :
     quickChoices(key => destinations[key].pin).sort((a,b) => destinations[a].pin-destinations[b].pin);
   return [...new Set(valid)];
 }
@@ -223,20 +224,32 @@ export function searchActions(groups, query, scopes) {
   if (!tokens.length) return [];
   const matches = groups.flatMap(group => group.entries.flatMap(action => {
     const alias = action.shortCommand;
-    if (!alias || action.installed === false || (action.custom && !scopes.includes('custom'))) return [];
+    if ((!alias && !action.custom) || action.installed === false || (action.custom && !scopes.includes('custom'))) return [];
     if (action.clipboard ? !scopes.includes('clipboard') : !action.runnable || !scopes.includes('control')) return [];
     const text = [alias, action.name, action.description, action.component, group.title, group.id]
       .filter(Boolean).join(' ').toLowerCase();
     return tokens.every(token => text.includes(token)) ? [{action,category:group.title,group:group.id}] : [];
   }));
-  const shown = new Set(matches.filter(item => item.group !== 'aliases').map(item => item.action.shortCommand));
+  const shown = new Set(matches.filter(item => item.group !== 'aliases' && item.action.shortCommand).map(item => item.action.shortCommand));
   return matches.filter(item => item.group !== 'aliases' || !shown.has(item.action.shortCommand));
 }
 
 export function backupPreferences(values) {
   if (!values) return {};
-  object(values,['theme','autoSync','favorites','quickAccess']);
+  object(values,['theme','autoSync','favorites','quickAccess','dashboardLayout','virtualDisplay']);
   const result = {};
+  if (typeof values.virtualDisplay === 'boolean') result.virtualDisplay = values.virtualDisplay;
+  if(values.dashboardLayout){
+    const layout=values.dashboardLayout;
+    object(layout,['order','hidden','metrics','split']);
+    const allowed=['media','favorites','quick','status','game'];
+    for(const key of ['order','hidden','metrics']){
+      const valid=key==='metrics'?['cpu','gpu','memory','storage','uptime']:allowed;
+      if(!Array.isArray(layout[key])||layout[key].length>5||layout[key].some(k=>!valid.includes(k)))throw Error('Invalid Dashboard layout.');
+    }
+    if(!['equal','wide','narrow','stack'].includes(layout.split))throw Error('Invalid Dashboard arrangement.');
+    result.dashboardLayout=structuredClone(layout);
+  }
   if (Array.isArray(values.quickAccess)) result.quickAccess = quickAccess(values.quickAccess);
   if (values.theme !== undefined && ['auto','light','dark'].includes(values.theme)) result.theme = values.theme;
   if (typeof values.autoSync === 'boolean') result.autoSync = values.autoSync;

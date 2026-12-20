@@ -4,8 +4,8 @@
 
 1. Extract the release ZIP and open the single Manager `.pyz` at its top level in KDE Plasma. You can also open the separately distributed Manager `.pyz` directly.
 2. Open **System Management → Install & Updates**. System Features are required. Leave the optional boxes clear for the core installation or choose the interfaces and input methods you want.
-3. Review **Preview install**, then choose **Install System Features** or **Install or repair selection**. Follow the prompts in Konsole and check the **Operation Log**. Setup includes permission to run power commands and restart the display manager.
-4. Choose **Install KDE Application** to add the permanent menu entry. If you start here, the Manager checks System Features first. Once installed, you can delete the downloaded files.
+3. Review **Preview install**, then choose **Install Application**. This installs Manager, its KDE launcher, System Features and your selection. Follow the prompts in Konsole and check the **Operation Log**. Setup includes permission to run power commands and restart the display manager.
+4. Open Manager from the KDE application menu. To add components later, select them and choose **Install or repair selection**. Successful logs close after 20 seconds. Review errors and warnings before retrying.
 
 **Install All** adds every compatible option. The preview explains unavailable prerequisites, such as a missing Decky Loader. **Clear selection** clears the optional boxes. Leaving a box clear keeps any existing installation.
 
@@ -41,7 +41,7 @@ Select optional components and expand **Remove selected packages** under **Maint
 
 Under **System Management → Install & Updates → Cleanup & Restore**, choose **Uninstall Manager** to remove installed components and keep profiles, pairings, certificates and copied custom actions. Use **Complete Cleanup** to also erase those files and Bazzite Companion's pending transfer copies and settings. The files you sent or saved in your receive folder remain in place. Reconnect any unavailable receive volume if cleanup reports a tracked incomplete file there. **Preview Component Reset** keeps the KDE application available and removes its installed components and settings.
 
-Both removal modes remove the permanent executable, owned desktop and autostart entries, launcher links and application icons. They remove the Manager's references from the KDE application menu and ask Plasma to rebuild its index in the current session. Reinstall with **Install KDE Application** to recreate the same application ID and icon.
+Both removal modes remove the permanent executable, owned desktop and autostart entries, launcher links and application icons. They remove the Manager's references from the KDE application menu and ask Plasma to rebuild its index in the current session. Reinstall with **Install Application** to recreate the same application ID and icon.
 
 Review the preview and type the confirmation shown for the selected operation. **Remove Manager-installed dependencies with Complete Cleanup** uses the existing package and service ownership records. It can restore tracked SSH firewall and external service changes and stage removal of Manager-installed RPM layers. Packages with unknown origins and base image packages are retained. The system Bluetooth, NetworkManager and stock ydotool integrations are shared. Cleanup stops the Manager-specific ydotool unit where installed. If an owned Bazzite Companion service fails to stop, cleanup keeps its dependencies for a retry. Reboot Bazzite to complete any staged RPM changes.
 

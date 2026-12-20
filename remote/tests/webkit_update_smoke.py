@@ -54,6 +54,8 @@ class Fixture:
         self.capture_issue = ''
         self.device = '1'*32
         self.token = 'a'*43
+        self.keyboard_edits = []
+        self.clipboard_requests = []
         self.scopes = ['control','streaming','clipboard']
         self.record = {self.device:{'name':'Fixture browser','digest':digest(self.token),
                                     'scopes':self.scopes,'realm':'https'}}
@@ -87,7 +89,7 @@ class Fixture:
                 if path in fixture.bundle and path in REMOTE_ASSETS:
                     return self.reply(fixture.bundle[path], REMOTE_ASSETS[path])
                 if path == 'bcm-streaming/stream.html':
-                    return self.reply(b'<title>Viewer fixture</title><video></video>', 'text/html')
+                    return self.reply(b'<title>Viewer fixture</title><div id="modal-parent"></div><div id="root"><video class="video-stream"></video><div id="input" tabindex="0"></div></div>', 'text/html')
                 self.api(path)
 
             def do_POST(self):
@@ -124,10 +126,13 @@ class Fixture:
                     fixture.media['revision']='2'
                     fixture.media_event.set()
                     return self.reply({'ok':True})
+                if path == 'bcm/v1/files':
+                    return self.reply({'files':[{'id':'a'*32,'name':'Download.txt','size':128,'created':1700000000}]})
                 if path == 'bcm/v1/status':
                     return self.reply({'protocol':1,'manager':fixture.manager,'streaming':'streaming' in fixture.scopes,
                                        'components':{'remote-input':True,'clipboard':True,'audio':True},'revision':'pad',
                                        'componentEnabled':{'remote-input':fixture.input_enabled},
+                                       'fileTransfer':'file-transfer' in fixture.scopes,
                                        'gamepadReady':fixture.input_enabled,'remoteInputReady':fixture.input_enabled,
                                        'scopes':fixture.scopes,'session':fixture.session,'mode':'https',
                                        'catalog':{'groups':[{'id':'audio','title':'Audio','entries':[
@@ -136,7 +141,7 @@ class Fixture:
                                        'cursor':'55' if fixture.media is not None else None,
                                        'displayRecovery':fixture.recovery})
                 if path == 'bcm/v1/streaming-displays':
-                    layouts = {'adaptive':True,'profiles':['Fixture']} if fixture.session == 'wayland' else {
+                    layouts = {'adaptive':True,'virtual':True,'profiles':['Fixture']} if fixture.session == 'wayland' else {
                         'adaptive':False,'profiles':[]}
                     return self.reply({'displays':[],'layouts':layouts,'session':fixture.session,
                                        'captureIssue':fixture.capture_issue,
@@ -149,13 +154,43 @@ class Fixture:
                     fixture.recovery = 'clear'
                     return self.reply({'displayRecovery':'clear','recoveryPending':False})
                 if path == 'bcm/v1/streaming-start':
+                    if body.get('virtualDisplay'):
+                        fixture.virtual_requests.append(body)
+                        viewport=body['viewport']
+                        if body['automaticResolution']:
+                            import math
+                            w,h=viewport['width'],viewport['height']
+                            scale=min(viewport['dpr'],3840/max(w,h),math.sqrt(3840*2160/(w*h)))
+                            w,h=8*int(w*scale/8),8*int(h*scale/8)
+                        else:
+                            w,h={'1080p':(1920,1080),'1440p':(2560,1440)}.get(body['virtualResolution'],(1280,720))
+                        if viewport['width']>viewport['height'] and w<h or viewport['width']<viewport['height'] and w>h:
+                            w,h=h,w
+                        fixture.virtual_sizes.append((w,h))
+                        return self.reply({'path':'/bcm-streaming/stream.html?fixture=1','lease':'fixture',
+                            'inputId':str(len(fixture.virtual_requests)),'negotiated':{'width':w,'height':h},
+                            'textAvailable':True,'textMode':'wayland','virtualSize':[w,h]})
                     if body.get('replaceLease'):
                         fixture.request = body
                         fixture.replacing.set()
                         if not fixture.replaced.wait(8):
                             return self.reply({'error':'Replacement timed out'},code=503)
-                    return self.reply({'path':'/bcm-streaming/stream.html?fixture=1','lease':'fixture'})
+                    return self.reply({'path':'/bcm-streaming/stream.html?fixture=1','lease':'fixture','inputId':'fixture-input','textAvailable':True,'textMode':'wayland'})
+                if path == 'bcm/v1/clipboard':
+                    fixture.clipboard_requests.append(body)
+                    if body.get('operation')=='copy-selection-read':
+                        return self.reply({'text':'NEW CONTENT'})
+                    if body.get('operation')=='insert-plain':
+                        return self.reply({'message':'Text sent to the focused field.'})
+                    return self.reply({'text':'OLD CONTENT'})
+                if path == 'bcm/v1/streaming-text':
+                    fixture.keyboard_edits.extend(body['edits'])
+                    return self.reply({'ok':True})
                 if path == 'bcm/v1/streaming-refresh':
+                    if getattr(fixture,'virtual_requests',None):
+                        if len(fixture.virtual_requests)==1:
+                            return self.reply({'active':True,'exclusive':True,'realign':True}) if body.get('video') else self.reply({'active':True})
+                        return self.reply({'active':True,'exclusive':True})
                     return self.reply({'active':True})
                 if path == 'bcm/v1/streaming-stop':
                     fixture.stopping.set()
@@ -310,6 +345,8 @@ def exercise_pads(web,fixture):
         return active;
     """)=='true'
     web.js("""
+        // Isolate the fixture from controllers attached to the test PC.
+        Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[]});
         window.padEvents=[];window.padConnections=0;
         window.haptics=[];
         Object.defineProperty(navigator,'vibrate',{configurable:true,value:ms=>haptics.push(ms)});
@@ -671,7 +708,9 @@ def run(legacy=None):
                       return [{id:'inbound',type:'inbound-rtp',kind:'video',timestamp:samples*2500,
                         packetsReceived:samples*100,packetsLost:0,jitter:samples<=3 ? .11 : .01}];
                     }};
-                    const input={connected:true,controlStream:{},sendControllerAdd:()=>reports.push('add'),
+                    window.keysSent=[];
+                    const input={connected:true,controlStream:{},onKeyDown:e=>keysSent.push(['down',e.code]),
+                        onKeyUp:e=>keysSent.push(['up',e.code]),raiseAllKeys:()=>{},sendControllerAdd:()=>reports.push('add'),
                         sendController:(_,state)=>reports.push(state.buttonFlags.a),
                         sendControllerRemove:()=>reports.push('remove')};
                     frame.contentWindow.app={stream:{getInput:()=>input}};
@@ -700,30 +739,136 @@ def run(legacy=None):
                 """)=='true'
                 wait_for(lambda:web.js("return !history.state?.virtualPad")=='true')
                 web.js("pressPad('pointerdown');return true")
-                wait_for(lambda:web.js("return document.getElementById('streaming-controls-area').hasAttribute('data-asleep')")=='true')
+
                 assert web.js("""
                     pressPad('pointerup');pressPad('pointerdown');pressPad('pointercancel');window.released=performance.now();
                     return !document.querySelector('.pad-asleep') && reports.at(-1)===false &&
-                      document.getElementById('streaming-controls-area').hasAttribute('data-asleep');
+                      !document.getElementById('streaming-controls-toggle').hidden;
                 """)=='true'
                 wait_for(lambda:web.js("return !document.getElementById('streaming-poor').hidden")=='true')
-                assert web.js("return document.getElementById('streaming-controls-area').hasAttribute('data-asleep')")=='true'
+                assert web.js("return !document.getElementById('streaming-controls-toggle').hidden")=='true'
+                wait_for(lambda:web.js("return document.getElementById('streaming-controls-area').hasAttribute('data-asleep')")=='true')
+                assert web.js("""
+                    pressPad('pointerdown');pressPad('pointerup');window.released=performance.now();
+                    return document.getElementById('streaming-controls-area').hasAttribute('data-asleep');
+                """)=='true'
                 wait_for(lambda:web.js("return !!document.querySelector('.pad-overlay.pad-asleep')")=='true')
                 wait_for(lambda:web.js("return document.getElementById('streaming-poor').hidden")=='true')
                 assert web.js("""
                     if(performance.now()-window.released<9999) throw Error('Early hide');
                     const overlay=document.querySelector('.pad-overlay');
-                    const count=reports.length;
-                    overlay.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
-                    if (reports.length!==count) throw Error('Wake gesture sent gamepad input');
-                    if (overlay.classList.contains('pad-asleep')) throw Error('Virtual Pad did not wake');
-                    if (document.getElementById('streaming-controls-area').hasAttribute('data-asleep'))
-                        throw Error('Streaming controls did not wake');
+                    const count=reports.length,area=document.getElementById('streaming-controls-area');
+                    if (!area.hasAttribute('data-asleep'))throw Error('Gamepad woke floating controls');
+                    const f=document.querySelector('iframe.streaming-stream');
+                    const blank=new f.contentWindow.PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch',pointerId:96});
+                    f.contentDocument.body.dispatchEvent(blank);
+                    if(area.hasAttribute('data-asleep')||!blank.defaultPrevented||overlay.classList.contains('pad-asleep')||reports.length!==count)throw Error('Blank-video touch must reveal controls without moving the mouse under the active pad');
                     document.getElementById('streaming-gamepad').click();
                     if (reports.at(-1)!=='remove') throw Error('Controller was not released');
                     if (document.querySelector('.pad-overlay')) throw Error('Virtual Pad remained visible');
+                    const stage=document.getElementById('streaming-stage');
+                    stage.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:90}));
+                    if(area.hasAttribute('data-asleep'))throw Error('Normal streaming touch did not reveal controls');
+                    const stats=document.getElementById('streaming-statistics');
+                    document.getElementById('streaming-show-stats').click();
+                    if(stats.hidden)throw Error('Statistics failed to toggle on');
+                    const viewer=document.querySelector('iframe.streaming-stream').contentDocument;
+                    const upstream=viewer.createElement('div');upstream.className='video-stats';upstream.hidden=true;
+                    viewer.body.append(upstream);
+                    await new Promise(resolve=>requestAnimationFrame(resolve));
+                    if(stats.hidden)throw Error('Upstream statistics visibility overrode Remote');
+                    document.getElementById('streaming-show-stats').click();
+                    if(!stats.hidden)throw Error('Statistics failed to toggle off');
+                    upstream.remove();
                     return true;
                 """)=='true'
+                # The native textarea remains focused through a real desktop
+                # pointer interaction with non-editable Function Bar buttons.
+                web.window.present()
+                assert web.js("""
+                    document.getElementById('streaming-keyboard').click();
+                    const frame=document.querySelector('iframe.streaming-stream');
+                    const proxy=frame.contentDocument.querySelector('.bcm-keyboard-proxy');
+                    if(frame.contentDocument.activeElement!==proxy)throw Error('Keyboard proxy not focused');
+                    document.getElementById('streaming-controls-toggle').click();
+                    document.querySelector('#streaming-shortcuts [data-command=bar]').click();
+                    return true;
+                """)=='true'
+                web.js("""const f=document.querySelector('iframe.streaming-stream');
+                    const proxy=f.contentDocument.querySelector('.bcm-keyboard-proxy');
+                    proxy.value+='first';proxy.dispatchEvent(new f.contentWindow.InputEvent('input',{bubbles:true,inputType:'insertText'}));
+                    return true""")
+                wait_for(lambda:'first' in ''.join(edit.get('text','') for edit in fixture.keyboard_edits))
+                for command in ['ctrl','tab','esc','copy','paste']:
+                    bounds=json.loads(web.js(f"""
+                        const b=document.querySelector('#streaming-function-bar [data-command={command}]');
+                        b.scrollIntoView({{block:'nearest',inline:'nearest',behavior:'instant'}});
+                        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                        const r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+                        if(document.elementFromPoint(x,y)?.closest('button')!==b)throw Error('Function Bar command is clipped: {command}');
+                        return JSON.stringify([x,y]);
+                    """))
+                    subprocess.run(['xdotool','mousemove','--window',str(web.window.get_surface().get_xid()),
+                                    str(round(bounds[0])),str(round(bounds[1])),'click','1'],check=True,capture_output=True)
+                    # X11 delivery is asynchronous. Wait for the click's own
+                    # observable result before testing retained proxy focus.
+                    if command in ('copy','paste'):
+                        wait_for(lambda:web.js("return !document.querySelector('#streaming-secondary').hidden")=='true')
+                    elif command=='ctrl':
+                        wait_for(lambda:web.js("return document.querySelector('#streaming-function-bar [data-command=ctrl]').getAttribute('aria-pressed')==='true'")=='true')
+                    else:
+                        code='Tab' if command=='tab' else 'Escape'
+                        wait_for(lambda:web.js(f"return keysSent.some(k=>k[1]==='{code}')")=='true')
+                    assert web.js("const f=document.querySelector('iframe.streaming-stream');return f.contentDocument.activeElement===f.contentDocument.querySelector('.bcm-keyboard-proxy')")=='true'
+                    if command in ('copy','paste'):
+                        web.js("document.querySelector('#streaming-secondary button').click();return true")
+                        wait_for(lambda:web.js("return document.querySelector('#streaming-secondary').hidden")=='true')
+                web.js("""const f=document.querySelector('iframe.streaming-stream');
+                    const proxy=f.contentDocument.querySelector('.bcm-keyboard-proxy');
+                    proxy.value+='after';proxy.dispatchEvent(new f.contentWindow.InputEvent('input',{bubbles:true,inputType:'insertText'}));
+                    return true""")
+                wait_for(lambda:'after' in ''.join(edit.get('text','') for edit in fixture.keyboard_edits))
+                assert web.js("return keysSent.some(k=>k[1]==='ControlLeft') && keysSent.some(k=>k[1]==='Tab')")=='true'
+                assert web.js("""
+                    const stage=document.getElementById('streaming-stage'),f=stage.querySelector('iframe');
+                    for(const target of [stage,f.contentDocument.querySelector('video')]){
+                      const e=new Event('contextmenu',{bubbles:true,cancelable:true});
+                      target.dispatchEvent(e);if(!e.defaultPrevented)throw Error('Native context menu escaped streaming');
+                    }
+                    const e=new Event('selectstart',{bubbles:true,cancelable:true});
+                    f.contentDocument.querySelector('.bcm-keyboard-proxy').dispatchEvent(e);
+                    if(e.defaultPrevented)throw Error('Editable keyboard selection was blocked');
+                    window.deviceClipboard='OLD CONTENT';
+                    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+                      write:async items=>{deviceClipboard=await (await items[0].getType('text/plain')).text();},
+                      writeText:async text=>{deviceClipboard=text;},readText:async()=>deviceClipboard}});
+                    document.querySelector('#streaming-function-bar [data-command=copy]').click();
+                    document.querySelector('#streaming-secondary [aria-label="Copy to Device"]').click();
+                    return true;
+                """)=='true'
+                wait_for(lambda:web.js("return deviceClipboard==='NEW CONTENT' && document.querySelector('#streaming-secondary').hidden")=='true')
+                assert fixture.clipboard_requests[-1]['operation']=='copy-selection-read'
+                web.js("""
+                    deviceClipboard='DEVICE TEXT';
+                    document.querySelector('#streaming-function-bar [data-command=paste]').click();
+                    document.querySelector('#streaming-secondary [aria-label="Paste from Device"]').click();
+                    return true;
+                """)
+                wait_for(lambda:fixture.clipboard_requests[-1].get('operation')=='insert-plain')
+                assert fixture.clipboard_requests[-1]['text']=='DEVICE TEXT'
+                wait_for(lambda:web.js("return document.querySelector('#streaming-secondary').hidden")=='true')
+                assert web.js("const f=document.querySelector('iframe.streaming-stream');return f.contentDocument.activeElement===f.contentDocument.querySelector('.bcm-keyboard-proxy')")=='true'
+                assert web.js("document.getElementById('streaming-keyboard').click();return !document.querySelector('#streaming-stage').classList.contains('streaming-keyboard-open')")=='true'
+                count=len(fixture.clipboard_requests)
+                web.js("""
+                    navigator.clipboard.readText=async()=>{throw Error('Denied')};
+                    document.querySelector('#streaming-function-bar [data-command=paste]').click();
+                    document.querySelector('#streaming-secondary [aria-label="Paste from Device"]').click();return true;
+                """)
+                wait_for(lambda:web.js("return !!document.querySelector('.streaming-clipboard-dialog[open]')")=='true')
+                assert len(fixture.clipboard_requests)==count
+                web.js("document.querySelector('.streaming-clipboard-dialog button:last-child').click();delete navigator.clipboard;document.querySelector('#streaming-function-bar [aria-label=\"Collapse Function Bar\"]').click();return true")
+                assert web.js("return document.querySelector('#streaming-secondary').hidden")=='true'
                 web.js("""
                   const set=(key,value)=>{
                     const field=document.getElementById('streaming-'+key);
@@ -741,12 +886,17 @@ def run(legacy=None):
                     document.dispatchEvent(new Event('visibilitychange'));
                     delete document.visibilityState;
                     document.dispatchEvent(new Event('visibilitychange'));
+                    window.dispatchEvent(new Event('online'));
+                    // The preceding native focus interactions can coalesce a
+                    // foreground check. Explicitly request the browser check
+                    // so this fixture measures the held activation itself.
+                    await (await navigator.serviceWorker.getRegistration()).update();
                     return true;""")
                 wait_for(lambda: web.js('return !!(await navigator.serviceWorker.getRegistration()).waiting') == 'true')
                 assert web.version() == editor.version() == PREVIOUS
                 assert editor.js('return document.getElementById("clipboard-text").value') == 'draft survives the update'
                 assert fixture.counts['bcm/v1/streaming-stop'] == 0
-                web.js('document.getElementById("streaming-stop").click(); return true')
+                web.js('window.confirm=()=>true;document.getElementById("streaming-controls-toggle").click();document.querySelector("[data-command=disconnect]").click(); return true')
                 assert not fixture.stopping.is_set()
                 assert web.js('return document.getElementById("streaming-start").disabled') == 'true'
                 fixture.replaced.set()
@@ -822,9 +972,20 @@ def run(legacy=None):
                 return !layout.disabled && !layout.querySelector('[value=profile]').hidden;
             """) == 'true')
 
+            wait_for(lambda:web.js("return !document.querySelector('#streaming-virtual option[value=virtual]').disabled")=='true')
+            assert web.js("""const v=document.querySelector('#streaming-virtual');
+                if(v.value!=='physical')return false;
+                v.value='virtual';v.dispatchEvent(new Event('change'));
+                if(v.value!=='virtual')return false;
+                v.value='physical';v.dispatchEvent(new Event('change'));
+                return v.value==='physical';
+            """) == 'true'
+
             # The host accepts the lease but the peer later closes permanently.
             fixture.stopped.set()
             stops=fixture.counts['bcm/v1/streaming-stop']
+            starts=fixture.counts['bcm/v1/streaming-start']
+            fixture.replaced.set()
             web.js("globalThis.RTCPeerConnection ??= class {};window.dispatchEvent(new Event('pageshow'));return true")
             wait_for(lambda:web.js('return !document.getElementById("streaming-start").disabled')=='true')
             web.js('document.getElementById("streaming-start").click();return true')
@@ -834,6 +995,9 @@ def run(legacy=None):
                 frame.contentWindow.bcmStreamingPeer={connectionState:'closed'};
                 return true;
             """)
+            wait_for(lambda:fixture.counts['bcm/v1/streaming-start']>=starts+2)
+            web.js("""window.confirm=()=>true;document.getElementById('streaming-controls-toggle').click();
+                document.querySelector('[data-command=disconnect]').click();return true""")
             wait_for(lambda:fixture.counts['bcm/v1/streaming-stop']==stops+1)
             assert web.js("""return !document.querySelector('iframe.streaming-stream') &&
                 !document.documentElement.classList.contains('streaming-active') &&
@@ -861,7 +1025,7 @@ def run(legacy=None):
                 const entry=()=>dialog.querySelector('[data-quick-choice="system-volume"]');
                 if (entry().querySelector('input').checked) throw Error('New pin added automatically');
                 for (let i=0;i<3;i++) entry().querySelector('input').click();
-                entry().querySelector('button').click();
+                dialog.querySelector('[data-quick-order="system-volume"] button[aria-label="Move System Volume up"]').click();
                 dialog.querySelector('summary').click();
                 const preview=dialog.querySelector('.quick');
                 if (preview.children[preview.children.length-2].dataset.span!=='full' ||
@@ -931,7 +1095,84 @@ def run(legacy=None):
             wait_for(lambda:web.loads>before and not web.view.is_loading())
             wait_for(lambda:web.js("return location.hash==='#clipboard' && !!document.querySelector('#clipboard-text')")=='true')
             web.page('#dashboard','Dashboard')
+            fixture.scopes.append('file-transfer')
+            web.view.load_uri('about:blank')
+            wait_for(lambda:not web.view.is_loading() and web.view.get_uri()=='about:blank')
+            before=web.loads
+            web.view.load_uri(url+'#launch/file-transfer')
+            wait_for(lambda:web.loads>before and not web.view.is_loading())
+            files="return location.hash==='#file-transfer' && !!document.querySelector('#incoming-files')?.textContent.includes('Download.txt')"
+            wait_for(lambda:web.js(files)=='true')
+            web.page('#dashboard','Dashboard')
+            web.page('#launch/file-transfer','File Transfer')
+            wait_for(lambda:web.js(files)=='true')
+            web.page('#dashboard','Dashboard')
             exercise_secure_tools(web)
+            web.page('#streaming','Remote Streaming')
+            web.js("globalThis.RTCPeerConnection ??= class {};window.dispatchEvent(new Event('pageshow'));return true")
+            wait_for(lambda:web.js("return !document.querySelector('#streaming-virtual option[value=virtual]').disabled && !document.getElementById('streaming-start').disabled")=='true')
+            # Real browser resize and quality controls, simulated video and host.
+            fixture.virtual_requests = []
+            fixture.virtual_sizes = []
+            web.window.set_default_size(390,844)
+            wait_for(lambda:web.js("return innerWidth")=='390')
+            web.js("""const source=document.getElementById('streaming-virtual');source.value='virtual';source.dispatchEvent(new Event('change'));
+                const isolate=document.getElementById('streaming-isolate');isolate.checked=true;isolate.dispatchEvent(new Event('change'));
+                const size=document.getElementById('streaming-virtual-size');
+                size.value='auto';size.dispatchEvent(new Event('change'));
+                const streamSize=document.getElementById('streaming-size');streamSize.value='display';streamSize.dispatchEvent(new Event('change'));
+                document.getElementById('streaming-start').click();return true""")
+            def play(count,wrong=False):
+                wait_for(lambda:len(fixture.virtual_requests)>=count)
+                w,h=fixture.virtual_sizes[count-1]
+                if wrong:w,h=h,w
+                wait_for(lambda:web.js("""const v=document.querySelector('iframe.streaming-stream')?.contentDocument?.querySelector('video');
+                    if(!v || v.dataset.played)return false;
+                    v.dataset.played='1';
+                    Object.defineProperties(v,{readyState:{value:2},videoWidth:{value:"""+str(w)+"""},videoHeight:{value:"""+str(h)+"""},
+                        paused:{value:false},currentTime:{get:()=>Date.now()/1000}});
+                    return true""")=='true')
+            play(1)
+            play(2)
+            wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
+            web.js("document.getElementById('streaming-controls-toggle').click();document.querySelector('#streaming-shortcuts [data-command=settings]').click();return true")
+            web.window.set_default_size(844,390)
+            play(3)
+            assert web.js("return !document.getElementById('streaming-controls').hidden")=='true'
+            rotated=fixture.virtual_requests[-1]
+            assert rotated['automaticResolution'] and rotated['viewport']['width']>rotated['viewport']['height'],rotated
+            wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
+            web.js("""const size=document.getElementById('streaming-virtual-size');size.value='1080p';
+                size.dispatchEvent(new Event('change'));document.getElementById('streaming-apply-quality').click();return true""")
+            play(4)
+            assert not fixture.virtual_requests[-1]['automaticResolution'] and fixture.virtual_requests[-1]['virtualResolution']=='1080p'
+            wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
+            web.js("""const size=document.getElementById('streaming-virtual-size');size.value='1440p';
+                size.dispatchEvent(new Event('change'));document.getElementById('streaming-apply-quality').click();return true""")
+            play(5,wrong=True)
+            assert web.js("return document.getElementById('streaming-apply-quality').disabled")=='true'
+            wait_for(lambda:web.js("return !document.getElementById('streaming-retry-video').disabled")=='true')
+            web.js("document.getElementById('streaming-retry-video').click();return true")
+            play(6)
+            assert fixture.virtual_requests[-1]['virtualResolution']=='1080p'
+            wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
+            web.js("window.confirm=()=>true;document.getElementById('streaming-settings-close').click();document.getElementById('streaming-controls-toggle').click();document.querySelector('[data-command=disconnect]').click();return true")
+            wait_for(lambda:web.js("return !document.querySelector('iframe.streaming-stream')")=='true')
+            fixture.virtual_requests.clear()
+
+            # A final transport failure is reported by the pinned viewer's
+            # sibling modal, even while the viewer is inert waiting for video.
+            wait_for(lambda:web.js("return !document.getElementById('streaming-start').disabled")=='true')
+            web.js("document.getElementById('streaming-start').click();return true")
+            wait_for(lambda:web.js("return !!document.querySelector('iframe.streaming-stream')?.contentDocument?.getElementById('modal-parent')")=='true')
+            web.js("""const doc=document.querySelector('iframe.streaming-stream').contentDocument;
+                const modal=doc.createElement('div');modal.className='modal-video-connect';
+                const p=doc.createElement('p');p.textContent='Tried all configured transport options but no connection was possible';
+                modal.append(p);doc.getElementById('modal-parent').append(modal);return true""")
+            wait_for(lambda:web.js("""return !document.querySelector('iframe.streaming-stream') &&
+                document.getElementById('streaming-status').textContent.includes('WebRTC could not establish a connection') &&
+                !document.getElementById('streaming-start').disabled""")=='true')
+
             # A serving PC reverting to an old package cannot roll the
             # browser registration back to the legacy worker.
             fixture.bundle = {key:value for key,value in first.items() if key != 'remote-worker.js'}

@@ -669,7 +669,7 @@ def streaming_permission(key, enabled):
 
 
 def set_device_permission(key, enabled, permission):
-    if permission not in ('streaming', 'file-transfer', 'remote-input','integrations'):
+    if permission not in ('streaming', 'file-transfer', 'remote-input','integrations','automation'):
         raise ValueError('Choose an available device permission.')
     with pairing_lock():
         registered = devices()
@@ -678,6 +678,8 @@ def set_device_permission(key, enabled, permission):
         entry = registered[key]
         if permission=='integrations' and enabled and (entry.get('realm','https')!='https' or
                 not {'control','configuration'}.issubset(entry['scopes'])):
+            raise PermissionError
+        if permission=='automation' and enabled and not {'control','configuration','custom'}.issubset(entry['scopes']):
             raise PermissionError
         scopes = [scope for scope in entry['scopes'] if scope != permission]
         if enabled:

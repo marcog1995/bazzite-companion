@@ -128,7 +128,7 @@ class RemoteTests(unittest.TestCase):
             (app/name).touch()
         self.backend_metadata.with_name('file_transfer.py').touch()
         # Exercise TLS and HTTP parsing without opening a listening socket.
-        self.server = SimpleNamespace(config=self.config, attempts={'pair':deque(),'auth':deque(),'automation':{},'management':{},'push':{}},
+        self.server = SimpleNamespace(config=self.config, attempts={'pair':deque(),'auth':deque(),'automation':{},'management':{},'push':{},'companion':{}},
                                       session_lock=threading.RLock(), action_gate=threading.BoundedSemaphore(1))
         self.server.rate = lambda *args: self.backend.RemoteServer.rate(self.server, *args)
         self.server.application = SimpleNamespace(transfers=self.backend.transfers.Transfers(),
@@ -502,6 +502,8 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(post('execute',payload)[1],{'ok':True})
         self.assertEqual(post('execute',payload)[0],409)
         execute.assert_called_once_with(action,'',True,'')
+        self.assertEqual(post('execute/'+action,{})[0],200)
+        self.assertEqual(post('execute/'+action,{'action':action})[0],422)
         self.assertEqual(manage('toggle',id=key,enabled=False)[0],200)
         self.assertEqual(post('test',{})[0],403)
         manage('toggle',id=key,enabled=True)
@@ -592,6 +594,13 @@ class RemoteTests(unittest.TestCase):
         clear = AESGCM(derive(b'aes128gcm',16)).decrypt(derive(b'nonce',12),record[86:],None)
         self.assertEqual(json.loads(clear[:-1]),message)
         self.assertEqual(clear[-1],2)
+        with patch.object(push,'deliver',return_value=400):
+            self.assertEqual(push.send(device,self.access.devices()[device]['push'],
+                                       ('test','body','settings','test')),400)
+        status = push.manage(device,{'op':'status'},origin)
+        self.assertTrue(status['subscribed'])
+        self.assertEqual(status['lastDelivery']['code'],400)
+        self.assertNotIn(sub['endpoint'],str(status))
         with patch.object(push,'deliver',return_value=410):
             self.assertEqual(manage('test')[0],422)
         self.assertFalse(manage('status')[1]['subscribed'])
@@ -773,6 +782,24 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual(info['componentEnabled']['controller-input'],enabled)
                 self.assertEqual(info['services'],services)
                 self.assertEqual(headers['Cache-Control'],'no-store')
+
+    def test_companion_dashboard_and_automation_scopes(self):
+        port = self.start_https()
+        limited, _ = self.pair(port, configuration=True)
+        control, _ = self.pair(port, control=True, configuration=False)
+        self.assertEqual(self.send(port,'pc-status',{'metrics':True},auth=limited)[0],403)
+        self.assertEqual(self.send(port,'pc-status',{'metrics':False},auth=control)[:2],
+                         (200,{'rows':[],'game':None}))
+        for token in (limited,control):
+            self.assertEqual(self.send(port,'automation',{'op':'apps'},auth=token)[0],403)
+
+        privileged, _ = self.pair(port,control=True,custom=True,configuration=True)
+        device = privileged.split('.')[0].split()[1]
+        self.access.set_device_permission(device,True,'automation')
+        with patch.object(self.manager,'component_enabled',return_value=True):
+            self.assertEqual(self.send(port,'automation',{'op':'list'},auth=privileged)[0],200)
+            self.access.set_device_permission(device,False,'automation')
+            self.assertEqual(self.send(port,'automation',{'op':'list'},auth=privileged)[0],403)
 
     def test_controller_batteries_in_status_and_host_info_require_scope(self):
         port = self.start_https()
@@ -1935,6 +1962,43 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(parts,['system-features','bcm-remote','input-keyboard'])
         self.assertEqual((choice,confirmed),('none',True))
 
+    def test_fresh_clipboard_selection_events_and_stale_rejection(self):
+        import runpy
+        toolkit = self.manager.BASE/'BCM-Toolkit/bin'
+        operation = runpy.run_path(str(toolkit/'clipboard_bridge.py'))['copy_selection_text']
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            data = root/'text'
+            generation = root/'generation'
+            helper = root/'wl-paste'
+            data.write_bytes(b'OLD CONTENT')
+            generation.write_text('0')
+            helper.write_text(
+                '#!/usr/bin/python3\nimport os,subprocess,sys,time\n'
+                'from pathlib import Path\n'
+                'root=Path(os.environ["FIXTURE_ROOT"])\n'
+                'previous=None\n'
+                'while True:\n'
+                '    current=(root/"generation").read_text()\n'
+                '    if current!=previous:\n'
+                '        subprocess.run(sys.argv[sys.argv.index("--watch")+1:],input=(root/"text").read_bytes(),check=True)\n'
+                '        previous=current\n'
+                '    time.sleep(.02)\n')
+            helper.chmod(0o700)
+            new = 'NEW CONTENT\nÉté 😀'.encode()
+            def copy(*args):
+                data.write_bytes(new)
+                generation.write_text(str(int(generation.read_text())+1))
+            globals_ = operation.__globals__
+            globals_.update(mode=lambda:'plasma',session_environment=lambda:{**os.environ,'FIXTURE_ROOT':work},
+                            plasma_wayland=lambda env:'fixture',ydo=copy)
+            with patch.object(globals_['shutil'],'which',return_value=str(helper)):
+                self.assertEqual(operation(),new)
+                self.assertEqual(operation(),new)
+                globals_['ydo'] = lambda *args: None
+                with self.assertRaisesRegex(RuntimeError,'No fresh clipboard'):
+                    operation()
+
     def test_clipboard_reads_and_sends_through_active_session(self):
         manager = self.manager
         bin_dir = manager.HOME/'.local/share/bazzite-companion-manager/bin'
@@ -1994,6 +2058,17 @@ class RemoteTests(unittest.TestCase):
             clipboard.write_text('Read from PC ✓\nmore')
             code, reply, headers = self.send(port,'clipboard',{'operation':'read'},auth=auth)
             self.assertEqual((code,reply['text'],headers['Cache-Control']), (200,'Read from PC ✓\nmore','no-store'))
+            # A fresh selection operation uses its own fixed command and the
+            # same authenticated Clipboard scope as the ordinary read route.
+            with patch.object(subprocess,'run',return_value=subprocess.CompletedProcess([],0,b'NEW CONTENT',b'')) as fresh:
+                code,reply,headers = self.send(port,'clipboard',{'operation':'copy-selection-read'},auth=auth)
+                self.assertEqual((code,reply['text'],headers['Cache-Control']),(200,'NEW CONTENT','no-store'))
+                self.assertEqual(fresh.call_args.args[0][-1],'--copy-read')
+            literal = '<html>Été + 42</html>\n\n--copy'
+            code,reply,_ = self.send(port,'clipboard',{'operation':'insert-plain','text':literal},auth=auth)
+            self.assertEqual(code,200)
+            self.assertEqual(injected.read_bytes(),literal.encode())
+
             value = 'Über \n--copy $HOME & "quoted" 😀'
             real_run([str(command)], input=value.encode(), env=env, check=True, capture_output=True)
             self.assertEqual(injected.read_bytes(), value.encode())
@@ -2076,6 +2151,25 @@ class RemoteTests(unittest.TestCase):
             run.assert_not_called()
             self.assertEqual(self.send(port,'apply-display',{'name':label,'confirmed':True,'profile':profile},auth=auth)[0],200)
             run.assert_called_once_with([str(bcm.BIN/'display-profiles'),'apply',label],20)
+
+    def test_select_microphone_checks_live_sources_and_control_scope(self):
+        bcm = self.manager
+        port = self.start_https()
+        auth, _ = self.pair(port, control=True)
+        edit_only, _ = self.pair(port)
+        (bcm.BIN/'audio-control').touch()
+        sources = [{'name':'mic','description':'Headset'},
+                   {'name':'sink.monitor'},
+                   {'name':'unplugged','ports':[{'availability':'not available'}]}]
+        with patch.object(bcm.DISPLAY_AUDIO,'_pactl_json',return_value=sources), \
+             patch.object(bcm.DISPLAY_AUDIO,'_run_pactl',side_effect=[
+                 (0,'',''),(0,'mic',''),(0,'','')]) as run:
+            self.assertEqual(bcm.DISPLAY_AUDIO.microphone_inventory(),[{'id':'mic','label':'Headset'}])
+            self.assertEqual(self.send(port,'select-microphone',{'id':'mic'},auth=edit_only)[0],403)
+            self.assertEqual(self.send(port,'select-microphone',{'id':'sink.monitor'},auth=auth)[0],422)
+            run.assert_not_called()
+            self.assertEqual(self.send(port,'select-microphone',{'id':'mic'},auth=auth)[0],200)
+            run.assert_any_call(['set-default-source','mic'])
 
     def test_direct_display_switch_is_scoped_verified_and_restores_on_error(self):
         from components import SCRIPTS
@@ -2532,15 +2626,35 @@ class RemoteTests(unittest.TestCase):
                 reply = connection.getresponse()
                 return reply.status,json.load(reply)
 
-        with patch.object(manager, 'terminal_action', return_value={'success':True}) as install:
-            status, result = call('POST','/api/lan/remote',{'operation':'certificate-support',
+        with patch.object(manager, 'terminal_action', return_value={'jobToken':'fixture'}) as install, \
+                patch.object(self.acme,'status',return_value={'available':False,'state':'missing'}):
+            status, result = call('POST','/api/lan/remote',{'operation':'certificate-support'})
+            self.assertEqual(status, 200, result)
+            install.assert_called_once()
+            self.assertEqual(self.acme.setup_draft(),{'requested':True})
+            status, result = call('POST','/api/lan/remote',{'operation':'certificate-draft',
                 'provider':'duckdns','hostname':'example','suffix':'duckdns.org',
                 'token':'fixture-api-token-123','confirmed':True, 'manageDns':False})
-            self.assertEqual(status, 200, result)
+            self.assertEqual(status,200,result)
             self.assertNotIn('fixture-api-token', str(install.call_args))
-            draft = access.read(access.ROOT/'https-setup-draft.json', {})
-            self.assertEqual(draft, {'provider':'duckdns','hostname':'example.duckdns.org',
-                                     'interface':'','manageDns':False})
+            self.assertEqual(self.acme.setup_draft(), {'requested':True,'provider':'duckdns',
+                'hostname':'example.duckdns.org','suffix':'duckdns.org','interface':'','manageDns':False})
+
+        # Older Managers saved the same fields without an explicit pending flag.
+        previous = self.acme.setup_draft()
+        previous.pop('requested')
+        access.write(access.ROOT/'https-setup-draft.json',previous)
+        self.assertTrue(self.acme.setup_draft()['requested'])
+
+        # A staged dependency and the subsequent boot reuse the same draft.
+        for state,available in [('restart',False),('ready',True)]:
+            with patch.object(manager,'terminal_action') as install, \
+                    patch.object(self.acme,'status',return_value={'available':available,'state':state}):
+                status,result=call('POST','/api/lan/remote',{'operation':'certificate-support'})
+                self.assertEqual(status,200,result)
+                self.assertEqual(result['support']['state'],state)
+                self.assertEqual(result['draft']['hostname'],'example.duckdns.org')
+                install.assert_not_called()
 
         with closing(self.acme.socket.socket()) as probe:
             probe.bind(('127.0.0.1',0))
@@ -2572,6 +2686,13 @@ class RemoteTests(unittest.TestCase):
             self.assertTrue(callable(issue.call_args.kwargs['progress']))
             systemd.assert_any_call(['systemctl','--user','enable','--now',access.UNIT],12)
             verify.assert_called_once_with(config)
+            self.assertEqual(self.acme.setup_draft(),{})
+
+        with patch.object(self.acme,'status',return_value={'state':'ready','available':True}):
+            self.assertEqual(call('POST','/api/lan/remote',{'operation':'certificate-support'})[0],200)
+        self.assertTrue(self.acme.setup_draft()['requested'])
+        self.assertEqual(call('POST','/api/lan/remote',{'operation':'certificate-draft','requested':False})[0],200)
+        self.assertEqual(self.acme.setup_draft(),{})
 
     def test_manager_opens_only_the_official_agreement(self):
         manager = self.manager

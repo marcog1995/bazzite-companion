@@ -36,6 +36,43 @@ def wait_for(predicate, seconds=17):
     raise AssertionError('Timed out waiting for browser state')
 
 
+def check_preference_transaction(run):
+    assert run("""
+      const version=document.querySelector('[name=bcm-remote-build]').content;
+      const store=await import('./storage.js?b='+version);
+      const {equal}=await import('./model.js?b='+version);
+      const pc=await store.putPC({id:'prefs-fixture',device:'device',endpoint:'https://fixture.test',
+        quickAccess:['settings'],draft:{value:1}});
+      try {
+        const updated=await store.putPC({...pc,draft:{value:2},pendingPush:{id:'pending'}});
+        const saved=await store.patchPreferences(pc,{quickAccess:['microphone']},equal);
+        const duplicate=await store.patchPreferences(pc,{quickAccess:['microphone']},equal);
+        return saved.draft.value===2&&saved.pendingPush.id==='pending'&&
+          saved.serial===updated.serial+1&&duplicate.serial===saved.serial;
+      }finally{await store.removePC(pc.id);}
+    """)=='true'
+
+
+def check_game_art(run):
+    assert run("""
+      const root=document.createElement('div');
+      root.id='game-art-fixture';
+      document.querySelector('main').append(root);
+      const canvas=document.createElement('canvas');
+      canvas.width=24;canvas.height=12;
+      canvas.getContext('2d').fillRect(0,0,24,12);
+      const art=canvas.toDataURL('image/jpeg');
+      bcmCompanion.monitor(root,async()=>({rows:[],game:{name:'Fixture game',minutes:1,art}}),
+        ()=>({hidden:['status'],metrics:[]}),()=>{});
+      return true;
+    """)=='true'
+    try:
+        wait_for(lambda:run("""return document.querySelector('#game-art-fixture img')?.naturalWidth===24""")=='true')
+        assert run("""return document.querySelector('#game-art-fixture img').src.startsWith('blob:')""")=='true'
+    finally:
+        run("document.getElementById('game-art-fixture').remove();return true;")
+
+
 def main():
     directory = Path(__file__).resolve().parents[1] / 'dist/site'
     assert directory.is_dir(), 'Run python3 build.py'
@@ -73,8 +110,77 @@ def main():
 
         view.load_uri(url)
         loaded()
+        check_game_art(run)
+        check_preference_transaction(run)
         assert run('await navigator.serviceWorker.ready; return "ready"') == 'ready'
         wait_for(lambda: run('return !!navigator.serviceWorker.controller') == 'true')
+        assert run("""
+          const host=document.createElement('div');
+          document.body.append(host);
+          host.className='dash-panels';
+          try {
+            const row={name:'Memory',value:'50%',percent:50,group:'memory'};
+            bcmCompanion.monitor(host,async()=>({rows:[row],game:{name:'Example Game',minutes:24}}),()=>({hidden:[]}));
+            await new Promise(resolve=>setTimeout(resolve,300));
+            if(!host.querySelector('[data-panel=status] progress'))return 'missing first sample';
+            if(!host.querySelector('[data-panel=game]')?.textContent.includes('Example Game'))return 'missing game';
+            host.className='';
+            const choices={items:[{id:'old-app',kind:'launch',name:'Saved Game',app:'legacy-game',enabled:true,registered:true,local:true,steps:[]}],
+              events:{desktop:'Desktop Mode entered','stream+':'Streaming started','controller+':'Controller connected'},
+              zone:'UTC',actions:[{id:'one',group:'Audio',name:'Volume',safeAudio:true},{id:'two',group:'Apps',name:'Viewer'}]};
+            const saved=[];
+            const request=async data=>{
+              if(data.op==='save'){saved.push(data);return {message:'Saved'};}
+              if(data.op==='apps')return {apps:[{id:'steam-220',name:'Saved Game',kind:'Game',legacyIds:['legacy-game']},
+                                               {id:'app-test',name:'KDE App',kind:'App'}]};
+              if(data.op==='targets')return {targets:{pad:'DualSense'}};
+              return choices;
+            };
+            const click=label=>[...host.querySelectorAll('button')].find(n=>n.textContent===label).click();
+            const pick=(menu,key)=>{menu.value=key;menu.dispatchEvent(new Event('change'));};
+            await bcmCompanion.actions(host,request,'launch');
+            const savedSearch=host.querySelector('input[aria-label="Search saved apps"]');
+            savedSearch.value='no match';savedSearch.dispatchEvent(new Event('input'));
+            if(!host.querySelector('.saved-app-results .automation-entry').hidden)return 'saved search failed';
+            if(host.querySelectorAll('.app-results button').length!==3)return 'duplicate save offered';
+            click('Save as action');
+            await new Promise(resolve=>setTimeout(resolve,0));
+            if(saved.length!==1||saved[0].app!=='app-test'||!saved[0].register)return 'launcher registration failed';
+            saved.length=0;
+            for(const kind of ['routine','schedule','profile']){
+              await bcmCompanion.actions(host,request,kind);
+              click('Add '+kind);
+              host.querySelector('input').value='Example';
+              if(kind==='routine')click('Add step');
+              if(kind==='schedule'){
+                pick(host.querySelectorAll('select')[1],'daily');
+                host.querySelector('input[type=time]').value='08:30';
+              }
+              if(kind==='profile'){
+                pick(host.querySelectorAll('select')[1],'stream+');
+                if(host.querySelector('option[value=two]'))return 'unsafe action offered';
+              }
+              const actions=[...host.querySelectorAll('select')].filter(s=>s.querySelector('option[value=one]'));
+              actions.forEach((s,i)=>pick(s,i?'two':'one'));
+              if(kind==='routine')click('↓');
+              click(kind==='routine'?'Save as action':'Save');
+              await new Promise(resolve=>setTimeout(resolve,0));
+            }
+            if(saved.length!==3||!saved[0].register||saved[0].steps[0].id!=='two'||saved[1].repeat!=='daily'||
+              saved[2].event!=='stream+')return 'wrong editor payload';
+            await bcmCompanion.actions(host,request,'profile');
+            click('Add profile');
+            host.querySelector('input').value='Controller profile';
+            pick(host.querySelectorAll('select')[1],'controller+');
+            await new Promise(resolve=>setTimeout(resolve,0));
+            const source=Array.from(host.querySelectorAll('select')).find(s=>s.querySelector('option[value=pad]'));
+            if(!source)return 'controller sources missing';
+            pick(source,'pad');
+            pick(Array.from(host.querySelectorAll('select')).find(s=>s.querySelector('option[value=one]')),'one');
+            click('Save');
+            return saved[3]?.target==='pad'?'ok':'controller source lost';
+          }finally{host.remove();}
+        """) == 'ok'
         root = Path(__file__).resolve().parents[2]
         sys.path.insert(0,str(root/'sources'))
         from remote_access import qr_matrix
@@ -274,20 +380,20 @@ def main():
         run("""
           document.querySelector('.quick').closest('.card').querySelector('button').click();
           const quick = document.querySelector('dialog[aria-label="Edit Quick Access"]');
-          quick.querySelector('button[aria-label="Move Keyboard shortcuts up"]').click();
+          quick.querySelector('button[aria-label="Move Keyboard Shortcuts Menu up"]').click();
           const clipboard = quick.querySelector('[data-quick-choice="clipboard"] input');
           clipboard.click();
-          const keys=()=>[...quick.querySelectorAll('[data-quick-choice]')];
-          const active=()=>keys().filter(row=>row.querySelector('input').checked);
-          if(keys().slice(0,active().length).some(row=>!row.querySelector('input').checked))
-            throw Error('Disabled items must follow active shortcuts');
+          const keys=()=>[...quick.querySelectorAll('[data-quick-order]')].map(row=>row.dataset.quickOrder);
+          if(keys().includes('clipboard'))throw Error('Disabled entry remains in Dashboard order');
+          const groups=[...quick.querySelectorAll('.quick-catalog-group h3')].map(row=>row.textContent);
+          if(!groups.includes('Application Menus')||!groups.includes('Quick Controls'))throw Error('Missing Quick Access groups');
           quick.querySelector('[data-quick-choice="clipboard"] input').click();
-          if(active().at(-1).dataset.quickChoice!=='clipboard') throw Error('Re-enabled shortcut was not appended');
+          if(keys().at(-1)!=='clipboard') throw Error('Re-enabled shortcut was not appended');
           quick.querySelector('[data-quick-choice="clipboard"] input').click();
           [...quick.querySelectorAll('button')].find(button=>button.textContent==='Save').click();
           return true;
         """)
-        wait_for(lambda: run("return document.querySelector('.quick a').textContent") == 'Keyboard shortcuts')
+        wait_for(lambda: run("return document.querySelector('.quick a').textContent") == 'Keyboard Shortcuts Menu')
         assert run("return !document.querySelector('.quick a[href=\"#clipboard\"]')") == 'true'
         assert run("""const store=await import('./storage.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
           return (await store.pcs()).find(pc=>pc.id==='alpha').quickAccess[0]""") == 'keyboard'
@@ -561,7 +667,8 @@ def main():
               window.lastAction = JSON.parse(opts.body);
               return Promise.resolve(Response.json({message:'Action accepted'}));
             }
-            if (route === 'audio') return Promise.resolve(Response.json({inventory}));
+            if (route === 'audio') return Promise.resolve(Response.json({inventory,microphone:'fixture_mic',microphones:[{id:'fixture_mic',label:'Fixture microphone'}]}));
+            if (route === 'select-microphone') {window.microphoneSelection=JSON.parse(opts.body).id;return Promise.resolve(Response.json({message:'Microphone selected.'}));}
             if (route === 'audio-outputs') return Promise.resolve(Response.json(inventory));
             if (route === 'select-audio-output') {
               window.audioSelection = JSON.parse(opts.body).id;
@@ -987,10 +1094,30 @@ def main():
           document.querySelector('.quick').closest('.card').querySelector('button').click();
           const quick=document.getElementById('quick-editor');
           quick.querySelector('[data-quick-choice="category:power"] input').click();
-          quick.querySelector('.primary').click();
+          quick.querySelector('[data-quick-choice="microphone"] input').click();
+          const save=quick.querySelector('.primary');
+          save.click();save.click();
           return true;
         """)
         wait_for(lambda:run("""return !!document.querySelector('.quick a[href="#actions/power"]')""")=='true')
+        try:
+            wait_for(lambda:run("""return !document.querySelector('#quick-editor[open]') &&
+              [...document.querySelectorAll('.quick button')].some(button=>button.textContent==='Microphone'&&!button.disabled)""")=='true',seconds=5)
+        except AssertionError:
+            raise AssertionError(run("""return JSON.stringify({editor:!!document.querySelector('#quick-editor[open]'),
+              hero:document.querySelector('.pc-summary')?.innerText,banner:document.querySelector('#banner')?.innerText,
+              buttons:[...document.querySelectorAll('.quick button')].map(b=>[b.textContent,b.disabled])})"""))
+        run("""[...document.querySelectorAll('.quick button')].find(button=>button.textContent==='Microphone').click();return true;""")
+        try:
+            wait_for(lambda:run("return !!document.querySelector('#quick-picker select')")=='true',seconds=5)
+        except AssertionError:
+            raise AssertionError(run("return document.querySelector('#quick-picker')?.innerText || 'Picker missing'"))
+        assert run("return document.querySelector('#quick-picker select').value")=='fixture_mic'
+        if os.environ.get('BCM_TEST_SCREENSHOTS'):
+            subprocess.run(['magick','import','-window',str(page.get_surface().get_xid()),
+                            str(Path(os.environ['BCM_TEST_SCREENSHOTS'])/'quick-picker.png')],check=True)
+        run("document.querySelector('#quick-picker .primary').click();return true;")
+        wait_for(lambda:run("return window.microphoneSelection==='fixture_mic'&&!document.querySelector('#quick-picker')")=='true')
         run("""document.querySelector('.quick a[href="#actions/power"]').click();return true;""")
         wait_for(lambda:run("return !!document.querySelector('[data-action-category=power][open]')")=='true')
         assert run("return !window.lastAction && document.querySelectorAll('[data-action-category]').length===1")=='true'
@@ -1059,6 +1186,25 @@ def main():
         wait_for(lambda: 'Desktop Mode' in run("return document.querySelector('.pc-summary')?.innerText || ''"))
         assert 'Local HTTPS' in run("return document.querySelector('.pc-summary').innerText")
         assert run("return !document.querySelector('.metrics') && !!document.querySelector('.quick')") == 'true'
+        assert run("""
+          const version=document.querySelector('[name=bcm-remote-build]').content;
+          const ui=await import('./ui.js?b='+version);
+          const storage=await import('./storage.js?b='+version);
+          const pc=(await storage.pcs())[0];
+          const state={connection:'Online',checkedAt:1,components:{audio:true},mode:'https'};
+          const hooks={action:()=>{},sync:()=>{},companion:async()=>({rows:[]})};
+          const root=ui.dashboard(pc,state,hooks);
+          document.querySelector('main').append(root);
+          try{
+            const hero=root.querySelector('.pc-summary'),quick=root.querySelector('.quick');
+            const details=hero.querySelector('details');
+            details.open=true;details.querySelector('summary').focus();
+            const updated=ui.dashboard(pc,{...state,checkedAt:Date.now()},hooks,root);
+            if(updated!==root||root.querySelector('.pc-summary')!==hero||root.querySelector('.quick')!==quick||
+                !details.open||document.activeElement!==details.querySelector('summary'))throw Error('Dashboard replaced during sync');
+            return true;
+          }finally{root.remove();}
+        """)=='true'
         for width,height in [(360,740),(740,360),(820,1180),(1180,820),(1366,800)]:
             page.set_default_size(width,height)
             wait_for(lambda:run(f"return innerWidth==={width} && innerHeight==={height}")=='true')
@@ -1253,111 +1399,172 @@ def main():
             playbackState({packets:10,samples:480,time:1},{packets:10,samples:480,time:1}) === 'waiting';
         """) == 'true'
         assert run("""
-          const {streamingPage} = await import('./ui.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          const {trackStreamingControls} = await import('./streaming-viewer.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          let stops = 0, keyboards = 0, recoveries = 0;
-          const element = streamingPage({stop:() => stops++,keyboard:() => keyboards++,recover:() => recoveries++});
+          const build=document.querySelector('[name=bcm-remote-build]').content;
+          const {streamingPage,streamingSettingsMode,icon}=await import('./ui.js?b='+build);
+          const {trackStreamingControls,streamingPreferences,editFloatingPreferences}=await import('./streaming-controls.js?b='+build);
+          const {streamingPan}=await import('./streaming-viewer.js?b='+build);
+          const element=streamingPage({});
           document.body.append(element);
-          element.querySelector('#streaming-recover').click();
-          if (recoveries !== 1) throw Error('Saved display recovery action is unavailable');
-          const stage = element.querySelector('#streaming-stage'); stage.hidden = false;
-          const panel = stage.querySelector('#streaming-controls');
-          const tab = stage.querySelector('#streaming-controls-toggle');
-          const shield = stage.querySelector('#streaming-controls-shield');
-          const shortcuts = stage.querySelector('#streaming-shortcuts');
-          const area = stage.querySelector('#streaming-controls-area');
-          area.getBoundingClientRect = () => ({left:0,top:0,width:400,height:700});
-          localStorage.removeItem('bcm-stream-tools-position');
-          const aborter = new AbortController();
-          trackStreamingControls(stage,aborter.signal);
-          const emit = (type,x,y,pointerType='touch') => tab.dispatchEvent(new PointerEvent(type,{
-            bubbles:true,cancelable:true,pointerId:8,isPrimary:true,clientX:x,clientY:y,pointerType,
-          }));
-          const click = () => tab.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
-          const open = () => area.dataset.view === 'shortcuts';
-          if (area.dataset.edge !== 'left' || area.style.getPropertyValue('--control-y') !== '350px')
-            throw Error('Unexpected default controls position');
-          emit('pointerdown',24,350); emit('pointerup',24,350); click();
-          if (!open() || shortcuts.children.length !== 4 || shortcuts.inert || shield.hidden) throw Error('Tap did not open four controls');
-          click();
-          if (open() || !shortcuts.inert) throw Error('Second tap did not close the controls');
-          click(); shield.click();
-          if (open() || !shield.hidden) throw Error('Outside tap did not close the controls');
-          emit('pointerdown',24,350); emit('pointercancel',24,350); click();
-          if (open()) throw Error('A cancelled drag opened the controls');
-          emit('pointerdown',24,350);
-          await new Promise(resolve=>setTimeout(resolve,370));
-          emit('pointerup',24,350); click();
-          if (open()) throw Error('A stationary long press opened the controls');
-          emit('pointerdown',24,350);
-          await new Promise(resolve=>setTimeout(resolve,370));
-          emit('pointermove',380,240); emit('pointerup',380,240); click();
-          if (open() || area.dataset.edge !== 'right' || stops || keyboards) throw Error('Touch drag activated a shortcut or missed the edge');
-          emit('pointerdown',376,240,'mouse');
-          await new Promise(resolve=>setTimeout(resolve,370));
-          emit('pointermove',210,15,'mouse'); emit('pointerup',210,15); click();
-          if (open() || area.dataset.edge !== 'top') throw Error('Mouse drag did not dock on top');
-          aborter.abort();
-          const resumed = new AbortController();
-          trackStreamingControls(stage,resumed.signal);
-          if (area.dataset.edge !== 'top' || area.style.getPropertyValue('--control-x') !== '210px') throw Error('Position was not restored');
-          area.getBoundingClientRect = () => ({left:0,top:0,width:700,height:290});
-          stage.dispatchEvent(new Event('streaming-viewport'));
-          if (area.style.getPropertyValue('--control-x') !== '367.5px') throw Error('Rotation did not preserve the position on the edge');
-          document.dispatchEvent(new KeyboardEvent('keydown',{code:'F10',ctrlKey:true,shiftKey:true}));
-          if (!open()) throw Error('Keyboard shortcut did not open the controls');
-          stage.querySelector('#streaming-settings').click();
-          if (panel.hidden || panel.querySelector('#streaming-stop,#streaming-keyboard') || !panel.querySelector('#streaming-fullscreen'))
-            throw Error('Streaming Settings lost tools or duplicated a shortcut');
-          for (const width of [400,320,260]) {
-            panel.style.width = width+'px';
-            const grid = panel.querySelector('.streaming-actions');
-            const buttons = [...grid.querySelectorAll('button:not([hidden])')];
-            if (buttons.length !== 4 || grid.scrollWidth > grid.clientWidth ||
-                buttons.some(b => b.offsetWidth !== buttons[0].offsetWidth || b.offsetHeight < 44))
-              throw Error('Streaming settings buttons do not fit at '+width);
-          }
-          shield.click(); click(); stage.querySelector('#streaming-keyboard').click();
-          stage.querySelector('#streaming-stop').click();
-          if (keyboards !== 1 || stops !== 1) throw Error('Floating buttons did not use the existing handlers');
-          resumed.abort();
-          const closed = panel.hidden && shortcuts.inert && shield.hidden;
-          element.remove();
-          return closed;
+          const stage=element.querySelector('#streaming-stage');
+          stage.hidden=false;stage.style.cssText='position:fixed;inset:0;height:100dvh;z-index:100';
+          const area=stage.querySelector('#streaming-controls-area'),trigger=stage.querySelector('#streaming-controls-toggle');
+          const menu=stage.querySelector('#streaming-shortcuts'),bar=stage.querySelector('#streaming-function-bar');
+          const shield=stage.querySelector('#streaming-controls-shield'),panel=stage.querySelector('#streaming-controls');
+          const settings=element.querySelector('#streaming-settings-content');
+          const settingsPicker=element.querySelector('#streaming-settings-section');
+          if([...settingsPicker.options].map(e=>e.value).join(',')!=='display,video,mouse,gamepad,floating,diagnostics')
+            throw Error('Runtime action exposed before streaming');
+          if(!settings.querySelector('#streaming-gamepad').hidden||!settings.querySelector('#streaming-show-stats').hidden)
+            throw Error('Runtime buttons exposed before streaming');
+          streamingSettingsMode(settings,true);
+          stage.querySelector('#streaming-active-quality').append(settings);
+          const controller=new AbortController(),calls=[];
+          let saved=streamingPreferences(),panControl;
+          const control=trackStreamingControls(stage,controller.signal,{preferences:saved,
+            save:value=>saved=value,command:id=>calls.push(id),available:()=>true,active:id=>id==='gamepad'&&calls.filter(key=>key==='gamepad').length%2===1||id==='reset-view'&&!!panControl?.modified,confirmDisconnect:()=>true,icon});
+          const visible=()=>Number(!trigger.hidden&&!menu.hidden)+Number(!trigger.hidden&&menu.hidden)+Number(!bar.hidden);
+          const click=()=>trigger.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
+          const emit=(type,x,y)=>trigger.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,
+            isPrimary:true,pointerId:8,button:0,clientX:x,clientY:y,pointerType:'touch'}));
+          try{
+            if(visible()!==1||control.mode!=='collapsed')throw Error('Initial surface');
+            click();
+            if(visible()!==1||trigger.hidden||menu.hidden||menu.querySelectorAll('[data-command]:not([hidden]) svg').length!==6)throw Error('Default circular Quick Menu');
+            menu.querySelector('[data-command=gamepad]').click();
+            if(!menu.hidden||control.mode!=='collapsed')throw Error('Gamepad activation did not collapse controls');
+            click();menu.querySelector('[data-command=gamepad]').click();
+            if(calls.join(',')!=='gamepad,gamepad')throw Error('Gamepad single-tap toggle');
+            if(control.mode==='collapsed')click();
+            calls.length=0;
+            shield.click();
+            if(visible()!==1||trigger.hidden)throw Error('Dismissal');
+            emit('pointerdown',360,350);emit('pointermove',24,120);emit('pointerup',24,120);click();
+            if(control.mode!=='collapsed'||calls.length||saved.positions[innerWidth>innerHeight?'landscape':'portrait'].collapsed.x!==0)throw Error('Drag activation');
+            emit('pointerdown',24,120);await new Promise(r=>setTimeout(r,620));emit('pointerup',24,120);click();
+            if(visible()!==1||bar.hidden||control.mode!=='bar')throw Error('Long press also activated Quick Menu');
+            bar.querySelector('[data-command=tab]').click();
+            if(calls.at(-1)!=='tab'||bar.hidden)throw Error('Function Bar collapsed after command');
+            bar.querySelector('[data-command=copy]').click();
+            const secondary=stage.querySelector('#streaming-secondary');
+            if(secondary.hidden||bar.hidden||!secondary.textContent.includes('Copy'))throw Error('Anchored clipboard options');
+            secondary.querySelector('[aria-label="Copy to Device"]').click();
+            await Promise.resolve();
+            if(calls.at(-1)!=='copy-device'||!secondary.hidden)throw Error('Clipboard option failed');
+            bar.querySelector('[aria-label="Quick Menu"]').click();
+            menu.querySelector('[data-command=settings]').click();
+            if(panel.hidden||shield.hidden||visible()!==0)throw Error('Settings overlay');
+            if([...settings.querySelectorAll('[data-stream-section]')].map(e=>e.dataset.streamSection).join(',')!==
+                'display,video,mouse,keyboard,gamepad,floating,view,audio,diagnostics')throw Error('Settings section order');
+            control.close();
+            for(const position of [{x:0,y:0},{x:1,y:0},{x:0,y:1},{x:1,y:1}]){
+              const prefs=streamingPreferences(saved);
+              prefs.positions[innerWidth>innerHeight?'landscape':'portrait'].collapsed=position;
+              control.update(prefs);click();
+              const bounds=menu.getBoundingClientRect(),safe=area.getBoundingClientRect();
+              if(bounds.left<safe.left||bounds.right>safe.right+1||bounds.top<safe.top||bounds.bottom>safe.bottom+1)throw Error('Menu clipped at corner');
+              shield.click();
+            }
+            click();menu.querySelector('[data-command=bar]').click();
+            for(const axis of ['horizontal','vertical']){
+              const prefs=streamingPreferences({...saved,orientation:axis,size:64,bar:['esc','ctrl','copy','paste','tab','keyboard','f1','f2','f3','f4','f5','f6','f7','f8']});
+              control.update(prefs);
+              const bounds=bar.getBoundingClientRect(),safe=area.getBoundingClientRect();
+              if(bounds.left<safe.left||bounds.right>safe.right+1||bounds.bottom>safe.bottom+1)throw Error('Bar clipped');
+              for(const label of ['Drag Function Bar','Quick Menu','Collapse Function Bar']){
+                const rect=bar.querySelector('[aria-label="'+label+'"]').getBoundingClientRect();
+                if(rect.width<44||rect.height<44||rect.right>bounds.right+1||rect.bottom>bounds.bottom+1)throw Error('Structural control clipped');
+              }
+            }
+            bar.querySelector('[aria-label="Collapse Function Bar"]').click();
+            if(visible()!==1||trigger.hidden)throw Error('Collapse');
+            let edited;
+            editFloatingPreferences(stage,'bar',saved,value=>edited=value,icon);
+            let dialog=stage.querySelector('.floating-editor');
+            if(document.activeElement.tagName==='SELECT'||!dialog.querySelector('.floating-preview svg'))throw Error('Editor focus or preview');
+            const orientationPicker=dialog.querySelector('select');
+            orientationPicker.value='vertical';orientationPicker.dispatchEvent(new Event('change'));
+            if(dialog.querySelector('.floating-preview').dataset.orientation!=='vertical')throw Error('Vertical preview');
+            [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Cancel').click();
+            await new Promise(resolve=>setTimeout(resolve,30));
+            if(edited)throw Error('Canceled editor wrote preferences');
+            editFloatingPreferences(stage,'quick',saved,value=>edited=value,icon);
+            dialog=stage.querySelector('.floating-editor');
+            if(dialog.querySelectorAll('.quick-preview svg').length!==saved.quick.length+1)throw Error('Circular preview');
+            [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Save').click();
+            await new Promise(resolve=>setTimeout(resolve,30));
+            if(!edited||edited.quick.join(',')!==saved.quick.join(','))throw Error('Saved editor lost commands');
+            const iframe=document.createElement('iframe');stage.querySelector('#streaming-viewer').append(iframe);
+            const move=panControl=streamingPan(stage,controller.signal,control);
+            move.attach(iframe,controller.signal);
+            move.zoomIn();move.toggle();
+            const pan=stage.querySelector('#streaming-pan');
+            pan.setPointerCapture=()=>{};
+            for(const [type,x,y] of [['pointerdown',100,200],['pointermove',150,160],['pointerup',150,160]])
+              pan.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,isPrimary:true,pointerId:9,button:0,clientX:x,clientY:y}));
+            if(iframe.contentDocument.documentElement.style.getPropertyValue('--view-zoom')!=='1.25'||pan.hidden)throw Error('Zoom or move');
+            if(!move.modified)throw Error('Modified view not detected');
+            const prior=[...['--view-x','--view-y','--view-zoom'].map(key=>iframe.contentDocument.documentElement.style.getPropertyValue(key))];
+            stage.classList.add('streaming-keyboard-open');
+            stage.style.setProperty('--streaming-overlay-height','150px');
+            stage.dispatchEvent(new Event('streaming-viewport'));
+            if(prior.join(',')!==['--view-x','--view-y','--view-zoom'].map(key=>iframe.contentDocument.documentElement.style.getPropertyValue(key)).join(','))
+              throw Error('Software keyboard changed the video transform');
+            stage.classList.remove('streaming-keyboard-open');
+            stage.style.removeProperty('--streaming-overlay-height');
+            move.center();
+            if(!pan.hidden||move.modified||iframe.contentDocument.documentElement.style.getPropertyValue('--view-zoom')!=='1')throw Error('Reset');
+            control.update({...saved,defaultInterface:'bar',orientation:'auto',
+              positions:{...saved.positions,[innerWidth>innerHeight?'landscape':'portrait']:{collapsed:{x:1,y:.5},bar:{x:0,y:.5}}}});
+            control.collapse();click();
+            if(control.mode!=='bar'||bar.dataset.orientation!=='vertical')throw Error('Default interface or automatic orientation');
+            await new Promise(resolve=>setTimeout(resolve,5200));
+            if(!area.hasAttribute('data-asleep'))throw Error('Function Bar did not auto-hide');
+            const pad=document.createElement('div');pad.className='pad-overlay';stage.append(pad);
+            pad.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:91}));
+            if(!area.hasAttribute('data-asleep'))throw Error('Gamepad woke floating controls');
+            stage.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:92}));
+            if(area.hasAttribute('data-asleep')||control.mode!=='bar')throw Error('Normal touch did not restore the bar');
+            pad.remove();
+            return true;
+          }finally{controller.abort();element.remove();}
         """) == 'true'
         assert run("""
-          const {streamingPage} = await import('./ui.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          const {streamingPan} = await import('./streaming-viewer.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          const element = streamingPage({});
-          document.body.append(element);
-          const stage = element.querySelector('#streaming-stage'); stage.hidden = false;
-          stage.querySelector('#streaming-controls-area').getBoundingClientRect = () => ({top:0,height:350});
-          const pan = stage.querySelector('#streaming-pan');
-          pan.setPointerCapture = () => {};
-          const iframe = document.createElement('iframe');
-          stage.querySelector('#streaming-viewer').append(iframe);
-          iframe.getBoundingClientRect = () => ({top:0,width:400,height:750});
-          const controller = new AbortController();
-          const move = streamingPan(stage,controller.signal,{close(){}});
-          move.attach(iframe,controller.signal);
-          stage.classList.add('streaming-keyboard-open');
-          move.toggle();
-          const emit = (type,x,y) => pan.dispatchEvent(new PointerEvent(type,{
-            bubbles:true,cancelable:true,isPrimary:true,pointerId:4,button:0,clientX:x,clientY:y,
-          }));
-          emit('pointerdown',180,300); emit('pointermove',250,180); emit('pointerup',250,180);
-          const css = iframe.contentDocument.documentElement.style;
-          if (css.getPropertyValue('--view-x') !== '70px' || css.getPropertyValue('--view-y') !== '-120px')
-            throw Error('Move View did not translate the viewer');
-          if (stage.querySelector('#streaming-reset-view').hidden) throw Error('No reset for shifted viewer');
-          stage.classList.remove('streaming-keyboard-open');
-          stage.dispatchEvent(new Event('keyboard-visibility'));
-          if (css.getPropertyValue('--view-y') !== '0px') throw Error('Keyboard dismissal did not restore the view');
-          move.toggle();
-          if (!pan.hidden) throw Error('Local drag layer blocked remote inputs after leaving Move View');
-          controller.abort();
-          element.remove();
-          return true;
+          const {touchPad}=await import('./gamepad.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+          const root=document.createElement('div'),preview=document.createElement('div');
+          for(const el of [root,preview]){el.style.cssText='position:fixed;inset:0;width:100vw;height:100dvh';document.body.append(el);}
+          const life=new AbortController(),preferences={opacity:55};
+          try{
+            const first=touchPad(root,null,life.signal,false,preferences,true);
+            if(!root.querySelector('.pad-k19 svg')||!first.elements.some(([id])=>id===19))throw Error('QAM missing from shared editor');
+            if(!first.change(19,{hidden:true,scale:1.1}))throw Error('Cannot edit QAM');
+            const second=touchPad(preview,null,life.signal,false,preferences,true);
+            if(!second.box(19).hidden||second.box(19).scale!==1.1||preview.style.getPropertyValue('--pad-opacity')!=='0.55')
+              throw Error('QAM layout or opacity not shared');
+            return true;
+          }finally{life.abort();root.remove();preview.remove();}
+        """) == 'true'
+        assert run("""
+          const {viewerInput}=await import('./streaming-input.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+          const frame=document.createElement('iframe');document.body.append(frame);
+          const calls=[];
+          const engine={connected:true,controlStream:{},onKeyDown:e=>calls.push(['down',e.code,e.ctrlKey]),
+            onKeyUp:e=>calls.push(['up',e.code,e.ctrlKey]),raiseAllKeys:()=>calls.push(['release'])};
+          frame.contentWindow.app={stream:{getInput:()=>engine}};
+          const life=new AbortController();const input=viewerInput(frame,life.signal);
+          try{
+            input.toggle('Ctrl');
+            if(input.physical({type:'keydown',key:'é',code:'Unidentified'})||input.states.get('Ctrl')!=='armed')throw Error('IME swallowed by modifier');
+            input.combination('KeyC','c');
+            if(input.states.size||calls.map(c=>c[1]).join(',')!=='ControlLeft,KeyC,KeyC,ControlLeft')throw Error('Armed modifier');
+            input.toggle('Ctrl');input.toggle('Ctrl',true);input.combination('KeyA','a');
+            if(input.states.get('Ctrl')!=='locked')throw Error('Locked modifier');
+            input.toggle('Ctrl');if(input.states.size)throw Error('Unlock');
+            input.toggle('Shift',true);input.combination('KeyV','v',['Ctrl'],true);
+            if(input.states.get('Shift')!=='locked'||calls.slice(-4).some(c=>c[1]==='ShiftLeft'))throw Error('Clipboard shortcut changed modifiers');
+            input.release();
+            if(input.states.size||calls.at(-1)[0]!=='release')throw Error('Release');
+            return true;
+          }finally{life.abort();frame.remove();}
         """) == 'true'
         assert run("""
           const build = document.querySelector('meta[name="bcm-remote-build"]').content;
@@ -1424,15 +1631,20 @@ def main():
           const id = 'c'.repeat(32);
           const path = '/bcm/v1/file-download/'+id;
           const url = location.href;
-          let attachment;
+          let attachment,removed=false,refreshed=false;
           HTMLAnchorElement.prototype.click = function() { attachment = [this.pathname,this.target,this.download]; };
           window.fetch = async (target,options) => {
+            if (target === endpoint+'/bcm/v1/file-decline') {
+              const data=JSON.parse(options.body);
+              removed=data.id===id&&data.saved===true;
+              return Response.json({state:'completed'});
+            }
             if (target === endpoint+'/bcm/v1/file-ticket') return Response.json({path});
             if (target === path) return new Response(bytes);
             return original(target,options);
           };
           const element = fileTransferPage({endpoint,scopes:['file-transfer'],device:'a'.repeat(32),token:'z'.repeat(43)},
-            {connection:'Online',fileTransfer:true,incomingFiles:[{id,name:'Photo.png',size:bytes.length,created:1700000000}]},{});
+            {connection:'Online',fileTransfer:true,incomingFiles:[{id,name:'Photo.png',size:bytes.length,created:1700000000}]},{filesChanged:()=>{refreshed=true;}});
           document.body.append(element);
           try {
             const paired = {scopes:['clipboard','remote-input']};
@@ -1453,8 +1665,16 @@ def main():
             for(let attempt=0;attempt<15&&!attachment;attempt++)
               await new Promise(resolve=>setTimeout(resolve,20));
             if (attachment?.join('|') !== path+'|bcm-file-download-frame|Photo.png' || dialog.querySelector('a')) return false;
-            const back = [...dialog.querySelectorAll('button')].find(item=>item.textContent==='Back to Remote');
-            back.click();
+            if(removed||dialog.querySelector('.remove-download'))return false;
+            dialog.querySelector('.confirm-download').click();
+            const choice=text=>[...dialog.querySelectorAll('button')].find(item=>item.textContent===text);
+            choice('No').click();
+            if(removed||!dialog.open)return false;
+            save.click();
+            dialog.querySelector('.confirm-download').click();
+            choice('Yes').click();
+            for(let attempt=0;attempt<15&&!refreshed;attempt++)await new Promise(r=>setTimeout(r,20));
+            if(!removed||!refreshed)return false;
             await new Promise(resolve=>setTimeout(resolve,50));
             return location.href===url&&!document.querySelector('.file-preview')&&document.activeElement===download;
           } finally {

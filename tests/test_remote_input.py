@@ -30,6 +30,21 @@ class RemoteInputTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 remote_input.event_arguments({**event,**invalid})
 
+    def test_virtual_pad_quick_access_chord_guide_before_a(self):
+        reader, writer = os.pipe()
+        self.addCleanup(os.close,reader)
+        pad = remote_input.VirtualPad()
+        pad.fd = writer
+        self.addCleanup(pad.close)
+        pad.apply(remote_input.pad_values(dict(type='gamepad',buttons=(1<<16)|1,
+                                               axes=[0]*4,triggers=[0,0])))
+        report = list(struct.iter_unpack('llHHi',os.read(reader,4096)))
+        self.assertEqual([event[2:] for event in report],[(1,316,1),(0,0,0),(1,304,1),(0,0,0)])
+        pad.apply(pad.neutral)
+        released = list(struct.iter_unpack('llHHi',os.read(reader,4096)))
+        self.assertEqual([event[2:] for event in released],[(1,304,0),(0,0,0),(1,316,0),(0,0,0)])
+
+
     def test_virtual_pad_preserves_small_and_full_axis_reports(self):
         # Exercise the actual Linux event serializer without injecting into a live session.
         reader, writer = os.pipe()

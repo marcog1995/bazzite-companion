@@ -151,6 +151,61 @@ def request(data):
     return provider, hostname, token
 
 
+def setup_draft():
+    """Only non-secret setup fields may survive a Manager restart."""
+    draft = {key:value for key,value in access.read(access.ROOT/'https-setup-draft.json',{}).items()
+             if key in ('requested','provider','hostname','suffix','interface','manageDns')}
+    if 'requested' not in draft and draft.get('provider') and draft.get('hostname'):
+        # Earlier installers saved the fields before staging Lego.
+        draft['requested'] = True
+    return draft
+
+
+def save_setup_draft(data):
+    path = access.ROOT/'https-setup-draft.json'
+    if data.get('requested') is False:
+        if path.is_symlink():
+            raise SetupError('Unsafe HTTPS setup draft.')
+        path.unlink(missing_ok=True)
+        return {}
+    previous = setup_draft()
+    draft = dict(previous,requested=True)
+    if 'provider' in data:
+        provider = data['provider']
+        if not isinstance(provider,str) or provider not in PROVIDERS:
+            raise SetupError('Choose a DNS provider.')
+        hostname = data.get('hostname','')
+        suffix = data.get('suffix')
+        if not isinstance(hostname,str) or len(hostname)>272:
+            raise SetupError('Enter your DNS name.')
+        if hostname.strip():
+            try:
+                hostname = _hostname_input(hostname)
+            except SetupError:
+                # Ignore an incomplete URL or invalid characters while typing.
+                hostname = previous.get('hostname','') if previous.get('provider')==provider else ''
+            if hostname:
+                try:
+                    hostname = complete_hostname(provider,hostname,suffix)
+                except SetupError:
+                    # A partially entered DNS name can be resumed and completed later.
+                    pass
+        _,_,suffixes,custom = PROVIDERS[provider]
+        if suffix is not None and suffix not in suffixes and (suffix!='' or not custom):
+            raise SetupError('Choose a supported DNS suffix.')
+        interface = data.get('interface','')
+        if not isinstance(interface,str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{0,64}',interface):
+            raise SetupError('Choose a local network.')
+        draft.update(provider=provider,hostname=hostname,interface=interface,manageDns=data.get('manageDns') is True)
+        if suffix is not None:
+            draft['suffix'] = suffix
+        else:
+            draft.pop('suffix',None)
+    if draft!=previous:
+        access.write(path,draft)
+    return draft
+
+
 def local_address(hostname):
     """Accept an unambiguous IPv4 DNS answer owned by this PC."""
     try:

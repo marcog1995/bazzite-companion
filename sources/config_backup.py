@@ -8,10 +8,12 @@ from __future__ import annotations
 import copy
 from datetime import datetime, timezone
 import json
+import os
+from urllib.parse import urlsplit
 import re
 
 import component_state
-from components import FEATURES, component_id
+from components import FEATURES, PACKAGE_CHOICES, CONTROLLER_RUNTIME, component_id
 import release_manager
 
 FORMAT = 'bazzite-companion-backup'
@@ -19,7 +21,7 @@ SCHEMA = 1
 MAX_BACKUP_BYTES = 1_048_576
 SECTIONS = frozenset({
     'displays', 'controllers', 'keyboard', 'aliases',
-    'favorites', 'customActions', 'componentState',
+    'favorites', 'customActions', 'componentState','appearance','desktop','automations','streaming','inventory',
 })
 FORBIDDEN_KEYS = frozenset({
     'connections', 'devices', 'invite', 'token', 'tokens',
@@ -27,10 +29,142 @@ FORBIDDEN_KEYS = frozenset({
 })
 
 
+def _controller_inventory(home):
+    """Provide a review list without exporting hardware addresses or wake ownership."""
+    import wake_on_controller
+    state = wake_on_controller.wake_monitor_settings(home)
+    mappings = {name:state.get(name,{}) for name in ('aliases','wakeDesired','audioOutput','classifications')}
+    keys = sorted(set().union(*mappings.values(),state.get('excluded',[])))
+    return [dict(name=mappings['aliases'].get(key) or mappings['classifications'].get(key,{}).get('name','Controller'),
+                 classification=mappings['classifications'].get(key,{}).get('classification'),
+                 wake=mappings['wakeDesired'].get(key),audio=mappings['audioOutput'].get(key),
+                 gameModeExcluded=key in state.get('excluded',[])) for key in keys]
+
+
+def _installation(bcm):
+    import remote_access, service_maintenance
+    installed = [k for k,v in bcm.installed_components().items() if v]
+    if bcm.installed_universal():
+        installed.append(CONTROLLER_RUNTIME)
+    connections = remote_access.connections()
+    https = connections.get('https',{})
+    return dict(installed=installed,remotePaused=service_maintenance.remote_paused(bcm.HOME),
+                connections=[k for k,v in connections.items() if v.get('enabled')],
+                httpInterface=connections.get('http',{}).get('interface',''),
+                httpsHost=urlsplit(https.get('endpoint','')).hostname or '',
+                provider=https.get('acmeProvider',''))
+
+
+def _requirements(sections):
+    import remote_acme, remote_access
+    inventory = sections.get('inventory',{})
+    if not isinstance(inventory,dict):
+        raise ValueError('Invalid installation inventory.')
+    installed = inventory.get('installed',[])
+    connections = inventory.get('connections',[])
+    if (not isinstance(installed,list) or not all(isinstance(k,str) for k in installed)
+            or not isinstance(connections,list) or not all(isinstance(k,str) and k in remote_access.CONNECTIONS for k in connections)):
+        raise ValueError('Invalid component or connection selection.')
+    modules = set(map(component_id,installed))
+    if connections or 'streaming' in sections:
+        modules.add('bcm-remote')
+    packages = [k for k,v in PACKAGE_CHOICES.items() if k!='system-features' and modules.intersection(v)]
+    disabled = sections.get('componentState',{}).get('disabled',[])
+    services = {}
+    if 'bcm-remote' in packages:
+        services['bcm-remote'] = inventory.get('remotePaused',False) is False and 'bcm-remote' not in disabled
+    for package,feature in [('input-keyboard','keyboard-shortcuts'),('input-controller','controller-input')]:
+        if package in packages:
+            services[feature] = feature not in disabled
+    interface = inventory.get('httpInterface','')
+    host = inventory.get('httpsHost','')
+    provider = inventory.get('provider','')
+    if (not isinstance(interface,str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{0,64}',interface)
+            or not isinstance(host,str) or host and not remote_access.HOST.fullmatch(host)
+            or not isinstance(provider,str) or provider and provider not in remote_acme.PROVIDERS):
+        raise ValueError('Invalid network settings in backup.')
+    return dict(components=packages,services=services,connections=sorted(set(connections)),
+                interface=interface,hostname=host,provider=provider,
+                streaming='streaming' in sections and 'remote-streaming' not in disabled
+                and inventory.get('streamingConfigured',True) is True)
+
+
+def restore_prepared(bcm,document,confirmed):
+    """Manager entry point. Recheck installed resources after the interactive installer."""
+    import remote_streaming
+    if not confirmed:
+        raise ValueError('Confirm the restore first.')
+    preview = preview_backup(bcm,document)
+    required = preview['requirements']
+    with release_manager.installation_lock():
+        state = bcm.response_state()
+        for key in ['system-features',*required['components']]:
+            package = state['packages'][key]
+            if package['pendingInstall'] or package['pendingRemoval']:
+                raise ValueError('Restart Bazzite, then select the same backup to resume. No settings were replaced.')
+            if not package['installed'] or package['missing']:
+                raise ValueError('Repair '+key+' in Install & Updates before restoring. No settings were replaced.')
+        if 'bcm-remote' in required['components']:
+            remote_streaming.require_capture_idle()
+        if 'streaming' in preview['sections']:
+            if not remote_streaming.settings().get('managed'):
+                raise ValueError('Set up managed Sunshine before restoring. External Sunshine settings were kept.')
+        if preview['skippedCustomActions']:
+            raise ValueError('Import the missing custom scripts listed in the preview and retry. No settings were replaced.')
+        if any(entry.get('script')=='bcm-automation.py' for entry in
+               document['sections'].get('customActions',{}).get('actions',{}).values() if isinstance(entry,dict)):
+            backend = bcm.BIN.parent/'backend/automation.py'
+            if not backend.is_file() or backend.is_symlink():
+                raise ValueError('Repair System Features to install the automation backend before restoring.')
+        result = restore_backup(bcm,document,confirmed=True)
+    import remote_access, service_maintenance, bcm_paths
+    units = {'bcm-remote':[bcm_paths.REMOTE_UNIT], 'controller-input':[bcm_paths.STEAM_UNIT,bcm_paths.GAMEPAD_UNIT],
+             'keyboard-shortcuts':[bcm_paths.KEYBOARD_UNIT]}
+    changes = {}
+    for feature,enabled in required['services'].items():
+        statuses = [service_maintenance.unit_info(unit,bcm.HOME) for unit in units[feature]]
+        if any(s['enablement']!=('enabled' if enabled else 'disabled') or
+               s['active']!=('active' if enabled else 'inactive') for s in statuses) or (
+               feature=='bcm-remote' and service_maintenance.remote_paused(bcm.HOME)==enabled):
+            changes[feature] = enabled
+    config = remote_streaming.settings() if required['streaming'] else {}
+    result['activate'] = changes
+    result['configureStreaming'] = required['streaming'] and (
+        not (config.get('hostId') and config.get('appId')) or remote_streaming.bridge_pairing_status(config) is False)
+    result['connections'] = list(required['connections']) if required['services'].get('bcm-remote') else []
+    if 'https' in result['connections']:
+        saved = remote_access.connection('https')
+        host = required['hostname']
+        if not saved or host and urlsplit(saved.get('endpoint','')).hostname!=host:
+            result['connections'].remove('https')
+            draft = remote_access.ROOT/'https-setup-draft.json'
+            if not saved and host and required['provider'] and not draft.exists():
+                try:
+                    remote_access.write(draft,dict(hostname=host,provider=required['provider'],interface='',manageDns=False))
+                except OSError:
+                    result['warnings'].append('Could not save the HTTPS setup draft.')
+            result['warnings'].append('Local HTTPS needs a matching certificate. Open Remote → Connections to finish setup.')
+    return result
+
+
 def export_backup(bcm):
     """Export all portable Manager settings without credentials or host secrets."""
+    import automation, desktop_tools, manager_preferences, remote_streaming, remote_access, bcm_paths
     with bcm.controller_config_lock():
+        streaming = remote_access.read(bcm_paths.streaming_dir(bcm.CONF)/'settings.json',{})
+        grants = remote_access.read(bcm.CONF/'remote-integrations.json',{}).get('items',{})
         sections = {
+            'appearance': manager_preferences.settings(bcm.CONF/'manager-ui.json'),
+            'desktop': desktop_tools.settings(),
+            'automations': automation.portable(),
+            'inventory': {
+                'controllerPreferences':_controller_inventory(bcm.HOME),
+                **_installation(bcm),
+                'streamingConfigured':bool(streaming.get('hostId') and streaming.get('appId')),
+                'integrations':[{'name':r['name'],'platform':r['platform'],'actions':list(r['actions'])} for r in grants.values()],
+                'notifications':[{k:d['push'][k] for k in ('categories','threshold')} for d in remote_access.devices().values() if d.get('push')]
+            },
+            **({'streaming':remote_streaming.stored_preferences(streaming)} if streaming.get('managed') else {}),
             'displays': copy.deepcopy(bcm.get_screens()['doc']),
             'controllers': {
                 'bindings': {kind: copy.deepcopy(bcm.controller_bindings(kind))
@@ -71,6 +205,34 @@ def _validate_document(bcm, document):
     summary = {}
     validated = {}
 
+    import automation, desktop_tools, manager_preferences, remote_streaming
+    if 'appearance' in raw_sections:
+        prefs = raw_sections['appearance']
+        if not isinstance(prefs,dict) or prefs.get('theme') not in manager_preferences.THEMES or type(prefs.get('startMaximized'))!=bool:
+            raise ValueError('Invalid Manager preferences.')
+        validated['appearance'] = {k:prefs[k] for k in ('theme','startMaximized')}
+    if 'desktop' in raw_sections:
+        if not isinstance(raw_sections['desktop'],dict):
+            raise ValueError('Invalid desktop preferences.')
+        validated['desktop'] = desktop_tools.validate(raw_sections['desktop'])
+    if 'automations' in raw_sections:
+        validated['automations'] = automation.imported(raw_sections['automations'])
+        summary['automations'] = len(validated['automations'])
+        if summary['automations']:
+            warnings.append('Restored automations are disabled. Review and save apps, then routines and triggers. Register shortcuts again.')
+    if 'streaming' in raw_sections:
+        prefs = raw_sections['streaming']
+        if not isinstance(prefs,dict) or set(prefs)-set(remote_streaming.PREFERENCE_KEYS):
+            raise ValueError('Invalid streaming preferences.')
+        validated['streaming'] = remote_streaming.stored_preferences({'sunshine':prefs})
+        validated['streaming']['adapter_name']='auto'
+        warnings.append('Managed streaming uses automatic adapter selection after restore.')
+    if 'inventory' in raw_sections:
+        warnings.append('Controller hardware, push subscriptions and integration grants are reference information only. Sign in again if required.')
+    for section in ('appearance','desktop','streaming'):
+        if section in validated:
+            summary[section] = len(validated[section])
+
     # 1. Display profiles
     if 'displays' in raw_sections:
         displays = raw_sections['displays']
@@ -96,7 +258,19 @@ def _validate_document(bcm, document):
             if category not in ('custom', 'audio', 'clipboard', 'displays', 'power', 'session', 'steam', 'system'):
                 raise ValueError('Invalid custom action category in backup.')
             try:
-                bcm.valid_custom_script(filename)
+                if filename=='bcm-automation.py':
+                    row = validated.get('automations',{}).get(args[0]) if len(args)==2 else None
+                    if not row or row['kind'] not in ('routine','launch') or not re.fullmatch('[a-f0-9]{64}',args[1]):
+                        raise ValueError('Missing automation reference.')
+                    path = bcm.CUSTOM_BIN/filename
+                    if bcm.CUSTOM_BIN.is_symlink() or path.is_symlink() or path.exists() and (
+                            not path.is_file() or path.stat().st_size!=len(automation.WRAPPER)
+                            or path.read_bytes()!=automation.WRAPPER or not os.access(path,os.X_OK)):
+                        raise ValueError('Conflicting local automation script.')
+                    # The imported row gets a new revision and is disabled. Preserve
+                    # the original wrapper arguments so saved action IDs survive restore.
+                else:
+                    bcm.valid_custom_script(filename)
             except ValueError:
                 skipped_custom[action_id] = filename
                 warnings.append(
@@ -279,6 +453,7 @@ def _validate_document(bcm, document):
 
     return {
         'validated': validated,
+        'requirements': _requirements(raw_sections),
         'summary': summary,
         'warnings': warnings,
         'skippedCustomActions': skipped_custom,
@@ -293,6 +468,7 @@ def preview_backup(bcm, document):
         plan = _validate_document(bcm, document)
     return {
         'ok': True,
+        'requirements': plan['requirements'],
         'appVersion': plan['appVersion'],
         'exportedAt': plan['exportedAt'],
         'sections': sorted(plan['validated'].keys()),
@@ -329,7 +505,11 @@ def restore_backup(bcm, document, *, confirmed=False):
     with bcm.controller_config_lock():
         plan = _validate_document(bcm, document)
         validated = plan['validated']
+        import remote_access, bcm_paths, remote_streaming
+        stream_path = bcm_paths.streaming_dir(bcm.CONF)/'settings.json'
         touched = [
+            bcm.CONF/'manager-ui.json',bcm.CONF/'desktop-tools.json',bcm.CONF/'automations.json',
+            *([stream_path] if 'streaming' in validated else []),
             bcm.CONF / 'displays.json',
             bcm.custom_actions_path(),
             bcm.ALIASES.PREFERENCES,
@@ -340,8 +520,27 @@ def restore_backup(bcm, document, *, confirmed=False):
             component_state.state_path(bcm.HOME),
             *(bcm.controller_path(kind)[0] for kind in bcm.CONTROLLER_KINDS),
         ]
+        import automation, desktop_tools
+        wrapper = bcm.CUSTOM_BIN/'bcm-automation.py'
+        create = any(entry['script']==wrapper.name for entry in validated.get('customActions',{}).get('actions',{}).values()) and not wrapper.exists()
         originals = _snapshot_files(touched)
+        created = False
         try:
+            if create:
+                bcm.CUSTOM_BIN.mkdir(mode=0o700,parents=True,exist_ok=True)
+                with os.fdopen(os.open(wrapper,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o700),'wb') as out:
+                    created = True
+                    out.write(automation.WRAPPER)
+            for section,filename in (('appearance','manager-ui.json'),('desktop','desktop-tools.json'),('automations','automations.json')):
+                if section in validated:
+                    remote_access.write(bcm.CONF/filename,validated[section])
+            if 'streaming' in validated:
+                config = remote_access.read(stream_path,{})
+                if config.get('managed'):
+                    remote_streaming._store_preferences(config,validated['streaming'])
+                    remote_access.write(stream_path,config)
+                else:
+                    plan['warnings'].append('Configure managed streaming before importing encoder settings.')
             if 'displays' in validated:
                 bcm.save_screens(validated['displays'])
             if 'customActions' in validated:
@@ -365,7 +564,11 @@ def restore_backup(bcm, document, *, confirmed=False):
                 desired_disabled = set(validated['componentState']['disabled'])
                 for feature in sorted(FEATURES):
                     component_state.set_enabled(feature, feature not in desired_disabled, bcm.HOME)
+            if 'desktop' in validated and release_manager.APP_FILE.is_file():
+                desktop_tools.startup(validated['desktop']['autostart'],bcm.HOME)
         except Exception:
+            if created:
+                wrapper.unlink(missing_ok=True)
             _rollback_files(originals)
             try:
                 bcm.ALIASES.sync_aliases()

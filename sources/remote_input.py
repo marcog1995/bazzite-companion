@@ -104,7 +104,7 @@ class VirtualPad:
             limits = [0]*256
             for code,(low,high) in PAD_AXES.items():
                 limits[code],limits[64+code] = high,low
-            description = struct.pack('80sHHHHI256i',b'BCM Virtual Pad',6,0,0,1,0,*limits)
+            description = struct.pack('80sHHHHI256i',b'BC',6,0,0,1,0,*limits)
             if os.write(fd,description) != len(description):
                 raise OSError('Incomplete controller descriptor.')
             fcntl.ioctl(fd,0x5501)  # UI_DEV_CREATE
@@ -119,7 +119,18 @@ class VirtualPad:
         if values != self.last:
             events = [(kind,code,new) for (kind,code),old,new in zip(self.codes,self.last,values)
                       if old != new]
-            packet = b''.join(struct.pack('llHHi',0,0,*event) for event in [*events,(0,0,0)])
+            # Older clients can send Guide+A in a single state. Give Steam
+            # separate Linux reports in chord order, including on release.
+            sync = (0,0,0)
+            if (1,316,1) in events:
+                events.remove((1,316,1))
+                events.insert(0,(1,316,1))
+                if (1,304,1) in events:
+                    events.insert(1,sync)
+            elif (1,316,0) in events and (1,304,0) in events:
+                events.remove((1,316,0))
+                events.extend((sync,(1,316,0)))
+            packet = b''.join(struct.pack('llHHi',0,0,*event) for event in [*events,sync])
             if os.write(self.fd,packet) != len(packet):
                 raise OSError('Incomplete controller event.')
             self.last = values

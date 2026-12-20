@@ -1,28 +1,14 @@
 import {StreamingKeyboard} from './streaming-keyboard.js';
+import {viewerInput} from './streaming-input.js';
 
-// Probe only until the first visible Game Mode picture. Keep no image data.
-export function playbackState(video, probe, game) {
-  if (!video || video.readyState < 2 || !video.videoWidth || video.paused || video.ended) return 'waiting';
-  const quality = video.getVideoPlaybackQuality?.();
-  const frames = quality?.totalVideoFrames ? quality.totalVideoFrames - quality.droppedVideoFrames :
-    video.webkitDecodedFrameCount || video.currentTime;
-  if (!(frames > 0) || frames === probe.frames) return 'waiting';
-  probe.frames = frames;
-  if (game && !probe.visible) {
-    try {
-      const canvas = video.ownerDocument.createElement('canvas');
-      canvas.width = 24;
-      canvas.height = 14;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(video,0,0,24,14);
-      const pixels = ctx.getImageData(0,0,24,14).data;
-      if (!pixels.some((level,i) => i % 4 !== 3 && level > 12)) return 'dark';
-      probe.visible = true;
-    } catch {
-      // A protected video surface may be playable but unreadable.
-      return 'unreadable';
-    }
-  }
+// Decoded frame progress is independent of scene brightness or content.
+export function playbackState(video,probe){
+  if(!video||video.readyState<2||!video.videoWidth||video.paused||video.ended)return 'waiting';
+  const quality=video.getVideoPlaybackQuality?.();
+  const frames=quality?.totalVideoFrames?quality.totalVideoFrames-quality.droppedVideoFrames:
+    video.webkitDecodedFrameCount||video.currentTime;
+  if(!(frames>0)||frames===probe.frames)return 'waiting';
+  probe.frames=frames;
   return 'playing';
 }
 
@@ -56,6 +42,9 @@ export function toggleStreamingFullscreen(stage) {
     exitStreamingFullscreen(stage);
     return;
   }
+  // Use the entire usable viewport immediately, including while the native
+  // fullscreen request is being processed.
+  immersive(stage,true);
   const enter = (document.fullscreenEnabled !== false && stage.requestFullscreen) ||
     (document.webkitFullscreenEnabled !== false && (stage.webkitRequestFullscreen || stage.webkitRequestFullScreen));
   const fallback = () => {
@@ -79,23 +68,25 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed) {
   const keyboard = navigator.virtualKeyboard;
   const previous = keyboard?.overlaysContent;
   if (typeof previous === 'boolean') keyboard.overlaysContent = true;
-  let fullHeight = 0, lastWidth = 0, covered = false, frame, settle;
+  let fullHeight = 0, fullWidth=0, lastWidth = 0, covered = false, frame, settle, geometry;
   const update = () => {
     const width = document.documentElement.clientWidth;
     const layoutHeight = document.documentElement.clientHeight;
     const visibleHeight = viewport?.height || layoutHeight;
     const visibleTop = viewport?.offsetTop || 0;
     const orientationChanged = Math.abs(width-lastWidth) > 40;
-    const active = stage.classList.contains('streaming-keyboard-open');
+    const active = stage.classList.contains('streaming-keyboard-open')||stage.hasAttribute('data-manual-keyboard');
     const overlayHeight = keyboard?.boundingRect?.height || 0;
     if (!active || !fullHeight) {
       fullHeight = visibleHeight;
+      fullWidth=width;
       covered = false;
     } else if (orientationChanged) {
       // On resize-content browsers the layout height may already exclude the
       // keyboard. The previous width approximates the new unoccluded height.
       const resizedLayout = covered && !overlayHeight && layoutHeight <= visibleHeight+1;
       fullHeight = Math.max(layoutHeight,visibleHeight,resizedLayout ? lastWidth : 0);
+      fullWidth=width;
     }
     lastWidth = width;
     if (active && (overlayHeight > 0 || fullHeight-visibleHeight > 75)) covered = true;
@@ -105,11 +96,13 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed) {
       fullHeight = visibleHeight;
     }
     const stageTop = stage.getBoundingClientRect().top;
+    stage.style.setProperty('--streaming-width',Math.round(fullWidth||width)+'px');
     stage.style.setProperty('--streaming-height', Math.round(fullHeight) + 'px');
     stage.style.setProperty('--streaming-overlay-top', Math.max(0,visibleTop-stageTop) + 'px');
-    stage.style.setProperty('--streaming-overlay-height',
-      Math.max(0,Math.round(visibleTop+visibleHeight-overlayHeight-Math.max(stageTop,visibleTop))) + 'px');
-    stage.dispatchEvent(new Event('streaming-viewport'));
+    const overlay=Math.max(0,Math.round(visibleTop+visibleHeight-overlayHeight-Math.max(stageTop,visibleTop)));
+    stage.style.setProperty('--streaming-overlay-height',overlay+'px');
+    const next=[width,Math.round(fullHeight),overlay,Math.round(visibleTop-stageTop),active,stage.clientHeight].join(':');
+    if(next!==geometry){geometry=next;stage.dispatchEvent(new Event('streaming-viewport'));}
   };
   const resize = () => {
     cancelAnimationFrame(frame);
@@ -120,7 +113,12 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed) {
     clearTimeout(settle);
     settle = setTimeout(resize,160);
   };
-  const full = () => { updateFullscreenLabel(stage); rotate(); };
+  let nativeFull=false;
+  const full = () => {
+    const entered=fullscreenElement()===stage;
+    if(nativeFull&&!entered)immersive(stage,false);
+    nativeFull=entered;updateFullscreenLabel(stage);rotate();
+  };
   viewport?.addEventListener('resize',resize,{signal});
   viewport?.addEventListener('scroll',resize,{signal});
   window.addEventListener('resize',resize,{signal});
@@ -141,335 +139,113 @@ function controlsShortcut(event) {
   return event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === 'F10';
 }
 
-const CONTROLS_POSITION = 'bcm-stream-tools-position';
-const EDGES = ['left','right','top','bottom'];
-const clamp = (value, min, max) => Math.min(Math.max(value,min),max);
+import {trackStreamingControls as createControls} from './streaming-controls.js';
+export function trackStreamingControls(...args){return createControls(...args);}
+const clamp=(value,min,max)=>Math.min(Math.max(value,min),max);
 
-function controlsPosition() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(CONTROLS_POSITION));
-    if (Number.isFinite(saved?.x) && Number.isFinite(saved?.y)) return saved;
-    if (EDGES.includes(saved?.edge) && Number.isFinite(saved.offset))
-      return {edge:saved.edge,offset:clamp(saved.offset,0,1)};
-  } catch { /* Local storage may be unavailable in the browser. */ }
-  return {edge:'left',offset:.5};
+export function clampView(position,width,height,imageWidth,imageHeight,visibleTop,visibleHeight,zoom=1){
+  const fit=Math.min(width/(imageWidth||width),height/(imageHeight||height));
+  const w=(imageWidth||width)*fit*zoom, h=(imageHeight||height)*fit*zoom;
+  const maxX=Math.max(0,(w-width)/2), maxY=Math.max(0,(h-visibleHeight)/2);
+  const centerY=visibleTop+visibleHeight/2-height/2;
+  return {x:clamp(position.x,-maxX,maxX),y:h<=visibleHeight?centerY:clamp(position.y,centerY-maxY,centerY+maxY)};
 }
 
-function positionControls({width,height}, x, y) {
-  const distances = [x,width-x,y,height-y];
-  const edge = EDGES[distances.indexOf(Math.min(...distances))];
-  return {edge,x:clamp(x/width,0,1),y:clamp(y/height,0,1)};
-}
-
-function shortcutPositions(width,height,x,y,edge) {
-  const inset = 24, step = 49;
-  const room = [width-inset-x,x-inset,height-inset-y,y-inset];
-  const inward = EDGES.indexOf(edge);
-  const direction = room[inward] >= 4*step ? inward : room.indexOf(Math.max(...room));
-  const [dx,dy] = [[1,0],[-1,0],[0,1],[0,-1]][direction];
-  if (room[direction] >= 4*step) return [1,2,3,4].map(index => [dx*step*index,dy*step*index]);
-  // When the remaining viewport is short, use an adjacent row or column.
-  const horizontal = width >= height;
-  const along = horizontal ? width : height;
-  const across = horizontal ? height : width;
-  const gap = Math.min(step,Math.max(0,(along-2*inset)/3));
-  const start = clamp((horizontal ? x : y)-1.5*gap,inset,Math.max(inset,along-inset-3*gap));
-  const cross = horizontal ? y : x;
-  const delta = cross <= across/2 ? Math.min(step,across-inset-cross) : -Math.min(step,cross-inset);
-  return [0,1,2,3].map(index => horizontal ? [start+index*gap-x,delta] : [delta,start+index*gap-y]);
-}
-
-export function trackStreamingControls(stage, signal) {
-  const area = stage.querySelector('#streaming-controls-area');
-  const panel = stage.querySelector('#streaming-controls');
-  const trigger = stage.querySelector('#streaming-controls-toggle');
-  const shortcuts = stage.querySelector('#streaming-shortcuts');
-  const settings = stage.querySelector('#streaming-settings');
-  const shield = stage.querySelector('#streaming-controls-shield');
-  let press, holdTimer, suppressClick = false;
-  let position = controlsPosition();
-  let idle;
-  const reveal = () => {
-    const hidden = area.hasAttribute('data-asleep');
-    delete area.dataset.asleep;
-    clearTimeout(idle);
-    if (!signal.aborted && !press && !area.dataset.view) idle = setTimeout(()=>{
-      if (!press && !area.dataset.view) area.dataset.asleep = '';
-    },3400);
-    return hidden;
-  };
-  const place = (bounds=area.getBoundingClientRect(), point) => {
-    const {edge,offset} = position;
-    const {width,height} = bounds;
-    const insetX = Math.min(24,width/2), insetY = Math.min(24,height/2);
-    const side = edge === 'left' || edge === 'right';
-    const x = clamp(point?.[0] ?? (position.x != null ? width*position.x : side ? (edge === 'left' ? insetX : width-insetX) : width*offset),insetX,width-insetX);
-    const y = clamp(point?.[1] ?? (position.y != null ? height*position.y : side ? height*offset : edge === 'top' ? insetY : height-insetY),insetY,height-insetY);
-    area.dataset.edge = edge;
-    area.style.setProperty('--control-x',x+'px');
-    area.style.setProperty('--control-y',y+'px');
-    shortcutPositions(width,height,x,y,edge).forEach(([dx,dy],index) => {
-      shortcuts.children[index].style.setProperty('--control-dx',dx+'px');
-      shortcuts.children[index].style.setProperty('--control-dy',dy+'px');
-    });
-    if (!panel.hidden) {
-      const {width:panelWidth,height:panelHeight} = panel.getBoundingClientRect();
-      const beside = width-x > x ? x+30 : x-30-panelWidth;
-      panel.style.left = clamp(beside,4,Math.max(4,width-panelWidth-4))+'px';
-      panel.style.top = clamp(y-panelHeight/2,4,Math.max(4,height-panelHeight-4))+'px';
-    }
-  };
-  const show = (view, focus = false) => {
-    const expanded = view === 'shortcuts';
-    const opened = view !== '';
-    const viewer = stage.querySelector('iframe')?.contentDocument;
-    if (opened && viewer?.pointerLockElement) viewer.exitPointerLock();
-    area.dataset.view = view;
-    reveal();
-    shortcuts.inert = !expanded;
-    shortcuts.setAttribute('aria-hidden',String(!expanded));
-    panel.hidden = view !== 'settings';
-    shield.hidden = !opened;
-    trigger.setAttribute('aria-expanded',String(expanded));
-    settings.setAttribute('aria-expanded',String(view === 'settings'));
-    place();
-    if (focus) (expanded ? settings : opened ? panel.querySelector('#streaming-settings-close') : trigger)
-      .focus({preventScroll:true});
-  };
-  const close = (focus = false) => {
-    if (!area.dataset.view) return false;
-    show('',focus);
-    return true;
-  };
-  const toggle = (focus = false) => { if (!close(focus)) show('shortcuts',focus); };
-  const listen = (element, event, callback) => element.addEventListener(event,callback,{signal});
-  listen(settings,'click',event => show('settings',event.detail === 0));
-  listen(shield,'pointerdown',event => event.preventDefault());
-  listen(shield,'click',() => close());
-  listen(trigger,'click',event => {
-    if (!suppressClick || (event.detail === 0 && !event.pointerType)) toggle(event.detail === 0);
-    suppressClick = false;
-  });
-  listen(trigger,'focus',reveal);
-  listen(trigger,'pointerenter',reveal);
-  listen(stage,'pointerdown',event=>{
-    if (event.target.closest('.pad-surface,#streaming-controls-area')) return;
-    if (reveal()) event.preventDefault();
-  });
-  listen(trigger,'contextmenu',event => event.preventDefault());
-  listen(trigger,'pointerdown',event => {
-    if (event.button !== 0 || !event.isPrimary) return;
-    event.preventDefault();
-    suppressClick = false;
-    clearTimeout(idle);
-    press = {id:event.pointerId,x:event.clientX,y:event.clientY,held:false,moved:false};
-    holdTimer = setTimeout(() => {
-      press.held = true;
-      suppressClick = true;
-      close();
-      trigger.dataset.held = '';
-    },350);
-    try { trigger.setPointerCapture(event.pointerId); } catch { /* The pointer may already be gone. */ }
-  });
-  listen(trigger,'pointermove',event => {
-    if (press?.id !== event.pointerId) return;
-    if (Math.hypot(event.clientX-press.x,event.clientY-press.y) < 7 && !press.moved) return;
-    suppressClick = true;
-    clearTimeout(holdTimer);
-    press.moved = true;
-    const bounds = area.getBoundingClientRect();
-    place(bounds,[event.clientX-bounds.left,event.clientY-bounds.top]);
-  });
-  const end = event => {
-    if (press?.id !== event.pointerId) return;
-    clearTimeout(holdTimer);
-    if (event.type === 'pointerup' && press.moved) {
-      const bounds = area.getBoundingClientRect();
-      position = positionControls(bounds,event.clientX-bounds.left,event.clientY-bounds.top);
-      try { localStorage.setItem(CONTROLS_POSITION,JSON.stringify(position)); }
-      catch { /* The current session can still keep the position. */ }
-    }
-    if (event.type !== 'pointerup') suppressClick = true;
-    press = null;
-    reveal();
-    delete trigger.dataset.held;
-    place();
-  };
-  for (const event of ['pointerup','pointercancel','lostpointercapture']) listen(trigger,event,end);
-  listen(stage,'streaming-viewport',() => { if (!press?.moved) place(); });
-  const resize = new ResizeObserver(() => { if (!panel.hidden) place(); });
-  resize.observe(panel);
-  listen(document,'keydown',event => {
-    if (event.key === 'Escape' && close(true)) {
-      event.preventDefault();
-      return;
-    }
-    if (!controlsShortcut(event)) return;
-    event.preventDefault();
-    if (!event.repeat) toggle(true);
-  });
-  signal.addEventListener('abort',() => {
-    clearTimeout(holdTimer);
-    delete trigger.dataset.held;
-    resize.disconnect();
-    clearTimeout(idle);
-    close();
-  },{once:true});
-  place();
-  reveal();
-  return {toggle,close,reveal};
-}
-
-export function clampView(position, width, height, imageWidth, imageHeight, visibleTop, visibleHeight) {
-  const scale = Math.min(width/(imageWidth||width),height/(imageHeight||height));
-  const fittedWidth = (imageWidth||width)*scale;
-  const fittedHeight = (imageHeight||height)*scale;
-  const margin = Math.min(64,fittedWidth/2,fittedHeight/2,visibleHeight/2);
-  const x = (width-fittedWidth)/2, y = (height-fittedHeight)/2;
-  const clamp = (value,min,max) => Math.min(max,Math.max(min,value));
-  return {x:clamp(position.x,margin-x-fittedWidth,width-margin-x),
-    y:clamp(position.y,visibleTop+margin-y-fittedHeight,visibleTop+visibleHeight-margin-y)};
-}
-
-export function streamingPan(stage, signal, controls) {
-  const pad = stage.querySelector('#streaming-pan');
-  const button = stage.querySelector('#streaming-move');
-  const reset = stage.querySelector('#streaming-reset-view');
-  let frame, video, active = false, drag, x = 0, y = 0, whileKeyboard = false;
-  function fit() {
-    if (!frame?.contentDocument) return;
-    if (x || y) {
-      const area = frame.getBoundingClientRect();
-      if (!area.width || !area.height) return;
-      const visible = stage.querySelector('#streaming-controls-area').getBoundingClientRect();
-      const top = Math.max(0,visible.top-area.top);
-      const height = Math.min(area.height-top,visible.height);
-      if (height <= 0) return;
-      ({x,y} = clampView({x,y},area.width,area.height,video?.videoWidth,video?.videoHeight,top,height));
-    }
-    const root = frame.contentDocument.documentElement;
+export function streamingPan(stage,signal,controls){
+  const pad=stage.querySelector('#streaming-pan');
+  const button=stage.querySelector('#streaming-move');
+  const reset=stage.querySelector('#streaming-reset-view');
+  let frame,video,active=false,x=0,y=0,zoom=1,pointers=new Map(),pinch,changed=false;
+  function fit(){
+    if(!frame?.contentDocument)return;
+    const area=frame.getBoundingClientRect();
+    if(!area.width||!area.height)return;
+    ({x,y}=clampView({x,y},area.width,area.height,video?.videoWidth,video?.videoHeight,0,area.height,zoom));
+    const root=frame.contentDocument.documentElement;
     root.style.setProperty('--view-x',x+'px');
     root.style.setProperty('--view-y',y+'px');
-    reset.hidden = !x && !y;
+    root.style.setProperty('--view-zoom',String(zoom));
+    const value=stage.querySelector('#streaming-zoom-level');
+    if(value)value.textContent=Math.round(zoom*100)+'%';
+    const modified=zoom!==1||Math.abs(x)>.5||Math.abs(y)>.5;
+    if(reset)reset.hidden=!modified;
+    if(modified!==changed){changed=modified;controls.refresh();}
   }
-  function toggle() {
-    active = !active;
-    pad.hidden = !active;
-    drag = undefined;
-    button.setAttribute('aria-pressed',String(active));
-    button.dataset.active = String(active);
-    if (active) controls.close();
+  function setMode(value){
+    active=value; pad.hidden=!active; pointers.clear();pinch=null;
+    stage.classList.toggle('streaming-moving',active);
+    button?.setAttribute('aria-pressed',String(active));
+    stage.dispatchEvent(new Event('input-mode-change'));
   }
-  function center() { x = y = 0; drag = undefined; whileKeyboard = false; fit(); }
-  pad.addEventListener('pointerdown',event => {
-    if (!event.isPrimary || event.button !== 0) return;
+  function toggle(){setMode(!active);if(active)controls.close();}
+  function center(){zoom=1;x=y=0;setMode(false);fit();}
+  function resize(value,point){
+    const next=clamp(value,1,4),factor=next/zoom;
+    const bounds=frame?.getBoundingClientRect();
+    if(bounds){
+      const cx=(point?.x??(bounds.left+bounds.width/2))-bounds.left-bounds.width/2;
+      const cy=(point?.y??(bounds.top+bounds.height/2))-bounds.top-bounds.height/2;
+      x=cx+(x-cx)*factor;y=cy+(y-cy)*factor;
+    }
+    zoom=next;fit();
+  }
+  pad.addEventListener('pointerdown',event=>{
+    if(event.button!==0)return;
     event.preventDefault();
-    drag = {id:event.pointerId,x:event.clientX-x,y:event.clientY-y};
-    pad.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if(pointers.size===2){
+      const [a,b]=pointers.values();
+      pinch={distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),zoom};
+    }
+    try{pad.setPointerCapture(event.pointerId);}catch{}
   },{signal});
-  pad.addEventListener('pointermove',event => {
-    if (drag?.id !== event.pointerId) return;
-    x = event.clientX-drag.x; y = event.clientY-drag.y;
-    if (stage.classList.contains('streaming-keyboard-open')) whileKeyboard = true;
-    fit();
+  pad.addEventListener('pointermove',event=>{
+    const old=pointers.get(event.pointerId);if(!old)return;
+    const point={x:event.clientX,y:event.clientY};
+    pointers.set(event.pointerId,point);
+    if(pinch&&pointers.size===2){
+      const [a,b]=pointers.values();
+      resize(pinch.zoom*Math.hypot(a.x-b.x,a.y-b.y)/pinch.distance,{x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+    }else if(pointers.size===1){x+=point.x-old.x;y+=point.y-old.y;fit();}
   },{signal});
-  for (const type of ['pointerup','pointercancel','lostpointercapture']) {
-    pad.addEventListener(type,() => drag = undefined,{signal});
-  }
-  pad.addEventListener('contextmenu',event => event.preventDefault(),{signal});
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])
+    pad.addEventListener(type,event=>{pointers.delete(event.pointerId);pinch=null;},{signal});
+  pad.addEventListener('contextmenu',event=>event.preventDefault(),{signal});
   stage.addEventListener('streaming-viewport',fit,{signal});
-  stage.addEventListener('keyboard-visibility',() => {
-    if (whileKeyboard && !stage.classList.contains('streaming-keyboard-open')) center();
-  },{signal});
-  signal.addEventListener('abort',() => {
-    if (active) toggle();
-    center();
-  },{once:true});
-  return {toggle,center,attach(viewer, viewerSignal) {
-    frame = viewer;
-    const doc = frame.contentDocument;
-    const readVideo = () => {
-      const next = doc.querySelector('video.video-stream');
-      if (next !== video) {
-        video?.removeEventListener('resize',fit);
-        video = next;
-        video?.addEventListener('resize',fit,{signal:viewerSignal});
-      }
-      fit();
-    };
-    const observer = new MutationObserver(readVideo);
-    observer.observe(doc.body,{subtree:true,childList:true});
-    viewerSignal.addEventListener('abort',() => observer.disconnect(),{once:true});
-    readVideo();
-  }};
+  signal.addEventListener('abort',center,{once:true});
+  return {toggle,center,zoomIn:()=>resize(zoom*1.25),zoomOut:()=>resize(zoom/1.25),get active(){return active;},get modified(){return changed;},
+    attach(viewer,viewerSignal){
+      frame=viewer;
+      const doc=frame.contentDocument;
+      const readVideo=()=>{
+        const next=doc.querySelector('video.video-stream');
+        if(next!==video){video?.removeEventListener('resize',fit);video=next;video?.addEventListener('resize',fit,{signal:viewerSignal});}
+        fit();
+      };
+      const observer=new MutationObserver(readVideo);
+      observer.observe(doc.body,{subtree:true,childList:true});
+      viewerSignal.addEventListener('abort',()=>observer.disconnect(),{once:true});
+      readVideo();
+    }};
 }
 
-function mirrorStatistics(doc, output, signal) {
-  const source = doc.querySelector('.video-stats');
-  if (!source || !output) return;
-  const update = () => {
-    output.hidden = source.hidden;
-    if (!source.hidden) output.textContent = source.textContent;
-  };
-  const observer = new MutationObserver(update);
-  observer.observe(source,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden']});
-  signal.addEventListener('abort',() => { observer.disconnect(); output.hidden = true; },{once:true});
-  update();
-}
-
-function bindViewerTools(frame, panel, controls, signal) {
+function bindViewerTools(frame, stage, controls, signal) {
   const doc = frame.contentDocument;
   const source = doc.getElementById('sidebar-parent');
-  if (!source || !panel) return;
-  const buttons = panel.querySelector('[data-viewer-buttons]');
-  const modes = panel.querySelector('[data-viewer-modes]');
-  const availableButtons = {'Send Keycode':'Send Keycode','Lock Mouse':'Lock Mouse','Stats':'Statistics'};
+  if (!source) return;
   const render = () => {
-    const actions = [...source.querySelectorAll('.sidebar-stream-buttons button')].map(button => {
-      const name = button.textContent.trim();
-      if (!Object.hasOwn(availableButtons,name)) return null;
-      const control = document.createElement('button');
-      control.className = 'btn';
-      control.type = 'button';
-      control.textContent = availableButtons[name];
-      control.onclick = () => {
-        controls.close();
-        button.click();
-      };
-      return control;
-    }).filter(Boolean);
-    const selectors = ['mouseMode','touchMode'].map(id => {
-      const sourceLabel = source.querySelector('label[for="'+id+'"]');
-      if (!sourceLabel) return null;
-      const native = doc.getElementById(id);
-      const rows = native ? [...native.options] : [...sourceLabel.parentElement.querySelectorAll('.select-polyfill-list > p')];
-      const label = document.createElement('label');
-      label.className = 'field';
-      const select = document.createElement('select');
-      for (const row of rows) {
-        const selected = native ? row.selected : row.classList.contains('select-polyfill-selected');
-        const option = new Option(row.textContent,row.value,selected,selected);
-        option.disabled = native ? row.disabled : row.classList.contains('select-polyfill-option-disabled');
-        select.append(option);
-      }
-      select.onchange = () => {
-        if (native) {
-          native.value = select.value;
-          native.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
-        } else {
-          rows.find(row=>row.value===select.value)?.click();
-        }
-      };
-      label.append(sourceLabel.textContent,select);
-      return label;
-    }).filter(Boolean);
-    buttons.replaceChildren(...actions);
-    modes.replaceChildren(...selectors);
-    panel.hidden = !actions.length && !selectors.length;
+    for(const [name,id] of [['Send Keycode','streaming-send-keycode'],['Lock Mouse','streaming-lock-mouse']]){
+      const target=stage.querySelector('#'+id);
+      const button=[...source.querySelectorAll('.sidebar-stream-buttons button')].find(item=>item.textContent.trim()===name);
+      if(!target)continue;
+      target.hidden=!button||(name==='Lock Mouse'&&!doc.documentElement.requestPointerLock);
+      target.disabled=!!button?.disabled;
+      target.onclick=button?()=>{controls.close();button.click();}:null;
+    }
   };
   const observer = new MutationObserver(render);
   observer.observe(source,{subtree:true,childList:true,attributeFilter:['disabled','class'],characterData:true});
-  signal.addEventListener('abort',() => observer.disconnect(),{once:true});
+  signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
   render();
 }
 
@@ -483,11 +259,15 @@ export function attachStreamingViewer(frame, handlers) {
     html,body,#root,.video-stream {background:#000!important;border:0!important;
       margin:0!important;padding:0!important;border-radius:0!important;box-shadow:none!important}
     html,body {overflow:hidden;overscroll-behavior:none;touch-action:none}
+    html,body,#root,#root * {user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none}
+    input,textarea,[contenteditable=true] {user-select:text!important;-webkit-user-select:text!important;-webkit-touch-callout:default!important}
     .video-stream,canvas.video-stream {
-      position:fixed;inset:0;transform:translate(var(--view-x,0px),var(--view-y,0px));width:100%;height:100%;
+      position:fixed;inset:0;transform:translate(var(--view-x,0px),var(--view-y,0px)) scale(var(--view-zoom,1));width:100%;height:100%;
       max-width:none;max-height:none;object-fit:contain;
     }
     #sidebar-root,.video-stats {display:none!important}
+    html:not(.bcm-browser-pointer) #input,html:not(.bcm-browser-pointer) .video-stream {cursor:none!important}
+    html.bcm-browser-pointer #input,html.bcm-browser-pointer .video-stream {cursor:default!important}
     .stream-keyboard-native button {display:none!important}
     .bcm-keyboard-proxy {
       position:fixed;top:8px;left:8px;width:2px;height:2px;margin:0;padding:0;
@@ -495,15 +275,45 @@ export function attachStreamingViewer(frame, handlers) {
     }
   `;
   doc.head.append(style);
-  bindViewerTools(frame,handlers.panel,handlers.controls,handlers.signal);
-  const locateStats = new MutationObserver(() => {
-    if (!doc.querySelector('.video-stats')) return;
-    locateStats.disconnect();
-    mirrorStatistics(doc,handlers.statistics,handlers.signal);
-  });
-  if (doc.querySelector('.video-stats')) mirrorStatistics(doc,handlers.statistics,handlers.signal);
-  else locateStats.observe(doc.body,{subtree:true,childList:true});
-  handlers.signal.addEventListener('abort',() => locateStats.disconnect(),{once:true});
+  const editable=target=>target?.closest?.('textarea,input,select,[contenteditable=true]');
+  for(const type of ['contextmenu','selectstart','dragstart'])
+    doc.addEventListener(type,event=>{if(!editable(event.target))event.preventDefault();},{capture:true,signal:handlers.signal});
+  doc.addEventListener('pointerdown',event=>{
+    if(editable(event.target))return;
+    const selection=doc.getSelection();
+    if(selection&&!selection.isCollapsed&&!editable(selection.anchorNode?.parentElement))selection.removeAllRanges();
+  },{capture:true,signal:handlers.signal});
+  const input=viewerInput(frame,handlers.signal,()=>handlers.inputChanged?.(),handlers.blockTouch);
+  const cursor=()=>doc.documentElement.classList.toggle('bcm-browser-pointer',handlers.cursor?.()==='browser');
+  cursor();
+  handlers.stage?.addEventListener('cursor-preference',cursor,{signal:handlers.signal});
+  handlers.stage?.addEventListener('input-mode-change',()=>input.release(),{signal:handlers.signal});
+  handlers.stage?.addEventListener('streaming-viewport',()=>input.cancelPointer(),{signal:handlers.signal});
+  const blockTouch=()=>handlers.blockTouch?.();
+  const consume=e=>{e.preventDefault();e.stopImmediatePropagation();};
+  for(const type of ['touchstart','touchmove','touchend','touchcancel'])
+    doc.addEventListener(type,e=>{if(blockTouch())consume(e);},{capture:true,passive:false,signal:handlers.signal});
+  for(const type of ['mousedown','mousemove','mouseup','click','contextmenu'])
+    doc.addEventListener(type,e=>{if(blockTouch()&&input.syntheticMouse(e))consume(e);},{capture:true,signal:handlers.signal});
+  bindViewerTools(frame,handlers.stage,handlers.controls,handlers.signal);
+  // The pinned viewer reports final transport failure in this connection
+  // dialog. Observe that result instead of leaving an inert "Connecting" UI.
+  const modalParent=doc.getElementById('modal-parent');
+  if(modalParent){
+    const connectionResult=()=>{
+      const message=modalParent.querySelector('.modal-video-connect > p')?.textContent||'';
+      if(message.includes('Tried all configured transport options but no connection was possible')){
+        connectionObserver.disconnect();handlers.failure?.('WebRTC could not establish a connection. Check the PC connection and try again.',true);
+      }else if(message.includes('The stream connection was lost')){
+        connectionObserver.disconnect();handlers.failure?.('The video connection was interrupted.',false);
+      }
+    };
+    const connectionObserver=new MutationObserver(connectionResult);
+    connectionObserver.observe(modalParent,{subtree:true,childList:true,characterData:true});
+    handlers.signal.addEventListener('abort',()=>connectionObserver.disconnect(),{once:true});
+    connectionResult();
+  }
+
   const take = event => {
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -511,6 +321,7 @@ export function attachStreamingViewer(frame, handlers) {
   const keyboard = new StreamingKeyboard(doc,{
     send:handlers.send, state:handlers.keyboardState, error:handlers.keyboardError, signal:handlers.signal,
     forward:event => {
+      if(input.physical(event))return;
       doc.getElementById('input')?.dispatchEvent(new frame.contentWindow.KeyboardEvent(event.type,{
         key:event.key,code:event.code,bubbles:true,cancelable:true,altKey:event.altKey,ctrlKey:event.ctrlKey,
         shiftKey:event.shiftKey,metaKey:event.metaKey,
@@ -521,21 +332,24 @@ export function attachStreamingViewer(frame, handlers) {
     if (!event.target.matches('.stream-keyboard-native textarea')) return;
     doc.querySelector('.stream-keyboard-native button')?.click();
     if (!keyboard.active) handlers.keyboard();
-  },true);
+  },{capture:true,signal:handlers.signal});
   for (const name of ['beforeinput','input','compositionend']) {
     doc.addEventListener(name,event => {
       if (event.target.matches('.stream-keyboard-native textarea')) take(event);
-    },true);
+    },{capture:true,signal:handlers.signal});
   }
   doc.addEventListener('paste',event => {
-    const text = event.clipboardData?.getData('text/plain');
-    if (event.target === keyboard.input && !text) return;
+    if(event.target===keyboard.input)return;
     take(event);
-    if (text && handlers.canType()) keyboard.paste(text);
-  },true);
+  },{capture:true,signal:handlers.signal});
+  doc.addEventListener('beforeinput',event=>{
+    if(handlers.controls.settingsOpen&&event.target===keyboard.input)take(event);
+  },{capture:true,signal:handlers.signal});
   let controlsKey = false, overlayEscape = false;
   for (const type of ['keydown','keyup']) {
     doc.addEventListener(type,event => {
+      if(handlers.controls.settingsOpen&&event.code!=='Escape'){take(event);return;}
+      if (input.physical(event)) {take(event);return;}
       if (controlsShortcut(event) || (controlsKey && event.code === 'F10')) {
         controlsKey = type === 'keydown';
         take(event);
@@ -552,21 +366,26 @@ export function attachStreamingViewer(frame, handlers) {
           shiftKey:event.shiftKey,metaKey:event.metaKey,
         }));
       }
-    },true);
+    },{capture:true,signal:handlers.signal});
   }
   const overlayPointers = new Set();
   for (const type of ['pointerdown','pointermove','pointerup','pointercancel']) {
     doc.addEventListener(type,event => {
       if (type === 'pointerdown') {
-        const waking = handlers.revealPad?.();
+        // Only the video surface reaches this listener. Gamepad buttons live
+        // in the parent and own their pointers. A blank-video touch may reveal
+        // controls even with the pad enabled, while remaining blocked as input.
+        handlers.revealPad?.();
         handlers.controls.reveal?.();
-        if (waking || handlers.controls.close()) overlayPointers.add(event.pointerId);
+        if (handlers.controls.close()) overlayPointers.add(event.pointerId);
       }
-      if (!overlayPointers.has(event.pointerId)) return;
+      const blocked=event.pointerType==='touch'&&blockTouch();
+      if (!blocked&&!overlayPointers.has(event.pointerId)) return;
       if (type === 'pointerup' || type === 'pointercancel') overlayPointers.delete(event.pointerId);
       take(event);
     },{capture:true,signal:handlers.signal});
   }
+  keyboard.viewerInput=input;
   return keyboard;
 }
 
@@ -577,11 +396,14 @@ export function connectionQuality(state,prior,row,rtt) {
   const lost=Math.max(0,row.packetsLost-prior.packetsLost);
   const loss=received+lost>=40 ? lost/(received+lost) : 0;
   const bad=loss>=.05 || rtt>=.35 || row.jitter>=.08;
+  const severe=loss>=.2||rtt>=.8||row.jitter>=.2;
+  state.severeSamples=severe?(state.severeSamples||0)+1:0;
+  if(state.severeSamples>=2)state.severe=true;
   const good=loss<.02 && !(rtt>.22) && !(row.jitter>.05);
   state.bad=bad?(state.bad||0)+1:0;
   state.good=good?(state.good||0)+1:0;
   if (state.bad>=2) state.poor=true;
-  if (state.good>=3) state.poor=false;
+  if (state.good>=3) {state.poor=false;state.severe=false;}
   return !!state.poor;
 }
 

@@ -7,6 +7,7 @@ import hashlib
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import ipaddress
 import json
+import math
 import os
 from pathlib import Path
 
@@ -32,6 +33,7 @@ from urllib.request import ProxyHandler, build_opener
 import release_manager as release
 import remote_access as access
 import remote_layout
+import kwin_virtual
 
 APP_ID = 'dev.lizardbyte.app.Sunshine'
 BRIDGE_VERSION = 'v3.0.2'
@@ -464,7 +466,7 @@ def restore_composition():
     path.unlink(missing_ok=True)
 
 
-def session_kind():
+def session_kind(*, require_plasma=False):
     try:
         session = successful('loginctl', 'show-user', str(os.getuid()), '-p', 'Display', '--value', timeout=3)
         details = successful('loginctl', 'show-session', session, '-p', 'Desktop', '-p', 'Type',
@@ -480,6 +482,8 @@ def session_kind():
     if 'gamescope' in desktop or desktop == 'steam' or (not desktop and
             command('pgrep','-u',str(os.getuid()),'-x','gamescope(-wl)?',timeout=2).returncode == 0):
         return 'game' if game_display() else 'transition'
+    if require_plasma and desktop not in ('kde','plasma','plasmawayland'):
+        return 'unavailable'
     if data.get('Type') in ('wayland', 'x11'):
         return data['Type']
     return 'unavailable'
@@ -2023,6 +2027,18 @@ def display_options(inventory):
     return sorted(options,key=lambda row:(not row['primary'],row['id']))
 
 
+def native_display_dimensions(display):
+    mode = str(display.get('mode','')).split('@')[0]
+    match = re.fullmatch(r'([1-9][0-9]{2,4})x([1-9][0-9]{2,4})',mode)
+    if not match:
+        raise ValueError('The capture display did not report a valid resolution.')
+    width,height = (int(side)//2*2 for side in match.groups())
+    video_size(f'{width}x{height}')
+    if display.get('orientation') in ('left','right'):
+        width,height = height,width
+    return width,height
+
+
 def display_dimensions(size, display=None):
     width, height = video_size(size)
     # Explicit encoder dimensions are independent of the output. Sunshine
@@ -2043,15 +2059,57 @@ def display_dimensions(size, display=None):
     return dimensions if min(dimensions) >= 128 else (width,height)
 
 
+def virtual_supported(config, mode):
+    return bool(mode == 'wayland' and config.get('managed') and
+                stored_preferences(config)['capture'] in ('auto','kwin') and
+                session_kind(require_plasma=True) == 'wayland')
+
+
+def bounded_stream_dimensions(dimensions):
+    """Moonlight Web Stream v3.0.2 rejects video taller than 2160 pixels."""
+    width,height = dimensions
+    if height <= 2160:
+        return dimensions
+    width=2*int(width*2160/height/2)
+    if width<128:
+        raise ValueError('Choose a stream resolution with both sides at least 128 pixels.')
+    return width,2160
+
+
+def virtual_dimensions(size, automatic, viewport, orientation='auto'):
+    width,height = video_size(size)
+    if orientation not in ('auto','landscape','portrait'):
+        raise ValueError('Choose a supported virtual display orientation.')
+    if orientation=='auto' and viewport is not None:
+        w,h,*_ = remote_layout.client_view(viewport)
+        orientation = 'landscape' if w>=h else 'portrait'
+    if automatic:
+        width,height,dpr,*_ = remote_layout.client_view(viewport)
+    if (orientation=='portrait' and width>height) or (orientation=='landscape' and height>width):
+        width,height = height,width
+    if automatic:
+        # Keep the whole usable aspect ratio within KWin and the pinned
+        # transport's vertical limit, including high-DPR portrait devices.
+        scale = min(dpr,3840/width,2160/height,math.sqrt(3840*2160/(width*height)))
+        width,height = (8*int(n*scale/8) for n in (width,height))
+    if min(width,height)<128 or max(width,height)>3840 or width*height>3840*2160:
+        raise ValueError('Choose a virtual resolution up to 3840 × 2160 with both sides at least 128 pixels.')
+    return width,height
+
+
 def start_capture(config, mode, display, alternatives):
+    virtual = display and display.get('virtual')
+    marker = _log_marker(config) if virtual else None
     output = display['id'] if display else ''
 
     def verify_output(output):
-        log = capture_log(config)
+        log = _fresh_log_since(config,marker) if virtual else capture_log(config)
         if mode == 'x11':
             names = re.findall(r"Streaming display: ([A-Za-z0-9_-]+) with res |Couldn't get info for requested display",log)
         else:
             names = re.findall(r'\[kwingrab\] Screencasting output name ([A-Za-z0-9_-]+) ',log)
+        if virtual and (not names or f"Streaming display '{output}'" not in log):
+            raise ValueError('Sunshine could not verify the virtual capture target.')
         if names and names[-1] != output:
             raise ValueError('Sunshine could not capture the selected KDE output.')
 
@@ -2211,12 +2269,23 @@ class Sessions:
         remote = self.remote if remote is None else remote
         if self.done.is_set() or not local_app(remote) or not allowed_peer(remote, client):
             raise PermissionError
-        preset = quality(options)
+        match_display = options.get('resolution') == 'display'
+        preset = quality(dict(options,resolution='720p') if match_display else options)
         selection = options.get('configuration','current')
         if selection not in ('adaptive','current','profile'):
             raise ValueError('Choose a supported display configuration.')
         output = options.get('display','')
+        virtual = options.get('virtualDisplay',False)
+        if type(virtual) is not bool or (virtual and (not self.layout or selection=='profile')):
+            raise ValueError('Virtual Display requires Adaptive Streaming or Current Configuration.')
+        virtual_refresh = options.get('virtualRefresh',60)
+        if virtual and (type(virtual_refresh) is not int or virtual_refresh not in (60,90,120,144,165)):
+            raise ValueError('Choose a supported virtual display refresh rate.')
         replacement = options.get('replaceLease')
+        isolate = options.get('turnOffMonitors',True)
+        reuse = options.get('reuseCapture',False)
+        if type(isolate) is not bool or type(reuse) is not bool:
+            raise ValueError('Invalid display or capture preference.')
         recovery_notice = ''
         with self.lock:
             approved = access.devices().get(device,{})
@@ -2227,6 +2296,8 @@ class Sessions:
             mode = session_kind()
             if mode in ('transition','unavailable'):
                 raise ValueError(stream_session_issue(mode,{}))
+            if virtual and mode != 'wayland':
+                raise ValueError('Virtual Display requires KDE Plasma Wayland Desktop Mode.')
             if mode == 'game':
                 if selection == 'profile':
                     raise ValueError('Display profiles require KDE Desktop Mode.')
@@ -2234,32 +2305,77 @@ class Sessions:
             if replacement is not None:
                 if (not current or current['id'] != replacement or current['device'] != device
                         or current['client'] != client or current['remote'] != remote or not self.authorized(current)
-                        or time.monotonic() >= current['deadline'] or mode != current['mode']):
+                        or time.monotonic() >= current['deadline'] or mode != current['mode']
+                        or options.get('replaceInputId',current['inputId'])!=current['inputId']):
                     raise PermissionError
-                targeted = self.capture_target(output,mode)
+                if bool(current.get('virtual')) != virtual or virtual and isolate!=current.get('isolate',True):
+                    raise ValueError('Stop streaming before changing Virtual Display.')
+                if virtual:
+                    if output and output != current['virtual']['id']:
+                        raise ValueError('Stop streaming before switching displays.')
+                    targeted = current['virtual'],[],''
+                else:
+                    targeted = self.capture_target(output,mode)
             else:
                 if current and self.authorized(current) and time.monotonic() < current['deadline']:
                     raise ValueError('Another approved device is already using Remote Streaming.')
                 self.end()
+                if virtual and (output or remote_layout.journal_path().exists()):
+                    raise ValueError('Resolve display recovery before starting Virtual Display.')
                 if remote_layout.journal_path().exists():
                     if selection == 'profile':
                         raise ValueError('Resolve display recovery before streaming with a temporary profile.')
                     if selection == 'adaptive':
                         selection = 'current'
                         recovery_notice = 'Display recovery is pending. Streaming with the current layout.'
-                targeted = self.capture_target(output,mode) if selection == 'current' else None
+                targeted = self.capture_target(output,mode) if selection == 'current' and not virtual else None
             config = settings()
+            if virtual:
+                if not virtual_supported(config,mode):
+                    raise ValueError('Virtual Display requires managed Sunshine with Automatic or KWin capture.')
+                automatic = options.get('automaticResolution')
+                if type(automatic) is not bool:
+                    raise ValueError('Update Remote before using Virtual Display.')
+                display_size=options.get('virtualResolution',preset[0])
+                dimensions = virtual_dimensions(display_size,automatic,options.get('viewport') if automatic or 'orientation' in options else None,
+                                                options.get('orientation','auto'))
+                # Older clients tied stream resolution to virtual output size.
+                independent = 'virtualResolution' in options
+                virtual_size = dimensions
             if not config.get('appId'):
                 raise ValueError('Configure Remote Streaming in the Manager first.')
             lease_id = replacement or secrets.token_urlsafe(18)
             layout_notice = current.get('layoutNotice','') if replacement is not None else recovery_notice
             with release.installation_lock():
+                if virtual and not replacement:
+                    require_capture_idle()
                 try:
+                    reused_capture = False
                     if replacement is not None:
                         current['restarting'] = True
-                        self.stop_media(current)
-                        current['resource'] = None
-                    elif self.layout and mode != 'game':
+                        resizing = virtual and (virtual_size!=current.get('virtualSize',current['dimensions']) or virtual_refresh!=current.get('virtualRefresh',60) or current.get('modePending'))
+                        same_target = virtual or targeted[0] == current.get('display')
+                        if reuse and same_target and not current.get('realign') and active(BRIDGE_UNIT) and (not config['managed'] or active(HOST_UNIT)):
+                            # Reuse the pinned bridge and managed host only after its old
+                            # WebRTC resource has been explicitly released.
+                            self.release_transport(current)
+                            reused_capture = True
+                            if resizing:
+                                # Sunshine can retain the desktop application after the
+                                # WebRTC resource is deleted. Stop only our managed capture
+                                # before changing its KWin output; keep the layout journal.
+                                self.stop_media(current)
+                                require_capture_idle()
+                                reused_capture = False
+                        else:
+                            self.stop_media(current)
+                            current['resource'] = None
+                        if resizing:
+                            current['modePending'] = True
+                            targeted = self.layout.change_virtual(lease_id,current['virtual'],virtual_size,virtual_refresh),[],''
+                    elif virtual:
+                        targeted = self.layout.open_virtual(lease_id,dimensions,virtual_refresh),[],''
+                    elif self.layout and mode != 'game' and selection != 'current':
                         if selection != 'current' and mode == 'wayland' and not config.get('managed'):
                             if selection == 'profile':
                                 raise ValueError('Profile streaming requires Sunshine managed by Bazzite Companion.')
@@ -2269,12 +2385,30 @@ class Sessions:
                     if targeted is None:
                         targeted = self.capture_target('',mode)
                     display,alternatives,notice = targeted
+                    if virtual:
+                        layout_notice = f"Virtual Display · {display['mode']} Hz · SDR"
                     if not display and mode == 'wayland' and selection != 'current' and remote_layout.journal_path().exists():
                         raise ValueError('Sunshine could not identify an output in the temporary KDE layout.')
                     if config.get('managed'):
                         remember_audio_output()
-                    display,fallback = start_capture(config,mode,display,alternatives)
-                    notice = fallback or notice
+                    if not reused_capture:
+                        display,fallback = start_capture(config,mode,display,alternatives)
+                        notice = fallback or notice
+                    if virtual:
+                        dimensions = virtual_size if match_display or not independent else display_dimensions(preset[0],display)
+                    elif match_display:
+                        if not display or not display.get('mode'):
+                            raise ValueError('The capture display did not report its resolution. Choose a stream resolution.')
+                        dimensions = native_display_dimensions(display)
+                    else:
+                        dimensions = display_dimensions(preset[0],display)
+                    if dimensions[1]>2160:
+                        if match_display or preset[0] in PRESETS or (virtual and not independent and automatic):
+                            dimensions=bounded_stream_dimensions(dimensions)
+                            layout_notice += f" Stream limited to {dimensions[0]}×{dimensions[1]} by the viewer."
+                        else:
+                            raise ValueError('The current viewer supports stream heights up to 2160 pixels. Choose a lower Stream Resolution.')
+                    quality(dict(options,resolution='%dx%d'%dimensions,fps=preset[1]))
                     desktop_entry(config)
                     start_bridge(config,remote['bind'])
                     host = bridge_json(config,'GET','api/host?'+urlencode({'host_id':config['hostId']}))['host']
@@ -2292,17 +2426,18 @@ class Sessions:
                     finally:
                         if replacement is not None:
                             current['deadline'] = time.monotonic()+LEASE_SECONDS
-                        elif selection != 'current':
+                        elif selection != 'current' or virtual:
                             self.recover_layout(force=True)
                     raise
             token = secrets.token_urlsafe(32)
             input_id = secrets.token_urlsafe(18)
-            dimensions = display_dimensions(preset[0],display)
-            self.current = {'device':device,'digest':approved['digest'],'token':token,'client':client,'id':lease_id,
+            self.current = {'virtual':display if virtual else None,'virtualSize':virtual_size if virtual else None,
+                            'display':display,'isolate':isolate,'virtualRefresh':virtual_refresh if virtual else None,
+                            'exclusive':bool(replacement and current.get('exclusive')),'device':device,'digest':approved['digest'],'token':token,'client':client,'id':lease_id,
                             'deadline':time.monotonic()+LEASE_SECONDS,'mode':mode,'quality':preset,'config':config,
                             'dimensions':dimensions,'resource':None,'probeUntil':time.monotonic()+35,'layoutNotice':layout_notice,'inputId':input_id,'remote':remote}
             self.current['layoutChanged'] = (current.get('layoutChanged',False) if replacement is not None
-                else selection != 'current' and not layout_notice and remote_layout.journal_path().exists())
+                else virtual or selection != 'current' and not layout_notice and remote_layout.journal_path().exists())
             if self.monitor is None:
                 self.monitor = threading.Thread(target=self.watch,daemon=True,name='Bazzite Companion streaming leases')
                 self.monitor.start()
@@ -2313,6 +2448,8 @@ class Sessions:
                            'bitrate':bitrate,'hdr':'false','dataTransport':'webrtc','language':'en'})
         return {'path':PREFIX+'stream.html?'+query,'lease':lease_id,'display':display,
                 'captureNotice':' '.join(part for part in (layout_notice,notice) if part),'textMode':mode,
+                'negotiated':{'width':dimensions[0],'height':dimensions[1],'fps':fps,'bitrate':bitrate},
+                'virtualSize':virtual_size if virtual else None,
                 'inputId':input_id},token
 
     def insert_text(self, device, client, lease_id, insert, *, input_id=None, remote=None):
@@ -2329,15 +2466,31 @@ class Sessions:
                 raise ValueError('Text insertion requires KDE Wayland or a supported Game Mode session.')
             return insert()
 
-    def refresh(self, device, lease_id, *, remote=None, report=None):
+    def refresh(self, device, lease_id, *, remote=None, report=None, video=None, input_id=None):
         with self.lock:
             current = self.current
             if (not current or current['device'] != device or current['id'] != lease_id
-                    or (remote is not None and current['remote'] != remote) or not self.authorized(current) or not active(BRIDGE_UNIT)
+                    or (remote is not None and current['remote'] != remote) or (input_id is not None and current['inputId']!=input_id)
+                    or not self.authorized(current) or not active(BRIDGE_UNIT)
                     or time.monotonic() >= current['deadline']):
                 raise PermissionError
             if current['resource']:
                 current['deadline'] = time.monotonic()+LEASE_SECONDS
+                if (current.get('virtual') and current.get('isolate',True) and not current.get('exclusive') and not current.get('restarting')
+                        and video == [current['inputId'],*current['dimensions']]):
+                    try:
+                        if not active(HOST_UNIT):
+                            raise ValueError('Sunshine closed before the display switch.')
+                        self.layout.change_virtual(lease_id,current['virtual'])
+                        current['exclusive'] = True
+                        # Sunshine snapshots the desktop offsets when opening KWin capture.
+                        current['realign'] = True
+                    except remote_layout.LIFECYCLE_ERRORS:
+                        self.end()
+                        raise
+                if current.get('exclusive') and report is not None:
+                    report['exclusive'] = True
+                    report['realign'] = current.get('realign',False)
                 # Only inspect the managed host during Game Mode viewer startup.
                 # Never expose raw logs or interpret an old disconnect as a fault.
                 if (report is not None and current['mode'] == 'game' and current['config'].get('managed')
@@ -2346,6 +2499,14 @@ class Sessions:
                     if connected and 'CLIENT DISCONNECTED' not in tail and tail.count("Couldn't get drm fb for plane [0]") >= 30:
                         report['missingFramebuffer'] = True
             return bool(current['resource'])
+
+    def release_transport(self, current):
+        if current['resource']:
+            with bridge(current['config'],'DELETE',current['resource']) as response:
+                response.read(4096)
+                if response.status >= 400 and response.status != 404:
+                    raise ValueError('The previous viewer could not release its transport.')
+            current['resource'] = None
 
     def stop_media(self, current):
         try:
@@ -2357,11 +2518,12 @@ class Sessions:
         finally:
             stop()
 
-    def end(self, device=None, lease_id=None, *, remote=None):
+    def end(self, device=None, lease_id=None, *, remote=None, input_id=None):
         with self.lock:
             current = self.current
             if (not current or (remote is not None and current['remote'] != remote)
-                    or (device is not None and (current['device'] != device or current['id'] != lease_id))):
+                    or (device is not None and (current['device'] != device or current['id'] != lease_id))
+                    or (input_id is not None and current['inputId']!=input_id)):
                 return
             self.current = None
             stopped = False
@@ -2435,6 +2597,7 @@ class Sessions:
                     if (time.monotonic() >= current['deadline'] or not self.authorized(current)
                             or (not current.get('restarting') and not active(BRIDGE_UNIT))
                             or (current['config']['managed'] and not current.get('restarting') and not active(HOST_UNIT))
+                            or (current.get('virtual') and not kwin_virtual.alive(self.layout.virtual_socket))
                             or session_kind() != current['mode']):
                         self.end()
                 except remote_layout.LIFECYCLE_ERRORS:

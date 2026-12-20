@@ -570,6 +570,8 @@ class HostDependencyTests(unittest.TestCase):
     def test_component_package_resolution_includes_optional_and_fallback_capabilities(self):
         import remote_streaming
         with patch.object(remote_streaming,'provider',return_value=(None,'',[])), \
+             patch.object(dependencies,'tailscale_configured',return_value=False), \
+             patch.object(dependencies,'lego_required',return_value=False), \
              patch.object(dependencies,'sunshine_rpm',return_value=('Sunshine-1.fc45.x86_64','sha')):
             clipboard = dependencies.packages_for_modules(['clipboard'])
             self.assertTrue({'xclip','wl-clipboard','ydotool','xprop'}.issubset(clipboard))

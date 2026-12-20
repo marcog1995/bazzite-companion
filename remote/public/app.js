@@ -1,10 +1,11 @@
 import {KINDS, destinations, destinationId, quickAccess, equal, merge, request, connectionAddress, localId, validateConfig, backup, backupPreferences,
   importBackup, favoriteEntries, favoriteMap} from './model.js';
-import {pcs, putPC, removePC, getSetting, putSetting} from './storage.js';
+import {pcs, putPC, patchPreferences, removePC, getSetting, putSetting} from './storage.js';
 import {node, chrome, dashboard, dashboardLayout, updateMedia, refreshVolume, mappings, actionPage, fileTransferPage, displaysPage, connectedDisplays, canApplyDisplay,
-  settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, wakeInfo, permittedSection,
+  settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage,streamingSettingsMode, streamingInputNotes, wakeInfo, permittedSection,
   clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel,
-  controllerBatterySection} from './ui.js';
+  controllerBatterySection,readPhoneClipboard,clipboardAvailable,icon} from './ui.js';
+import {commands,streamingPreferences,editFloatingPreferences} from './streaming-controls.js';
 import {referencePDF} from './pdf.js';
 import {playbackState,connectionQuality,videoEnded, attachStreamingViewer, streamingPan, exitStreamingFullscreen, toggleStreamingFullscreen,
   trackStreamingControls, trackStreamingViewport} from './streaming-viewer.js';
@@ -36,6 +37,7 @@ let installPrompt;
 let foregroundPending;
 let foregroundAgain;
 let viewChanged = false;
+let startPage='dashboard';
 let editingForm = false;
 let updateHolds = 0;
 let renderedFileTransferPC;
@@ -50,7 +52,8 @@ let pageRevision = 0;
 let changeMonitor;
 const followupSync = new Set();
 const current = () => paired.find(pc => pc.id === selected);
-const hasEditorChanges = () => route === 'settings' ? settingsHaveDrafts(view) : editingForm;
+const hasEditorChanges = () => route === 'settings' ? settingsHaveDrafts(view) :
+  editingForm || Boolean(view.querySelector('[data-automations] [data-editing="true"]'));
 let activeStream;
 let streamingClosing;
 let streamingStatus = '';
@@ -144,13 +147,12 @@ function editPad() {
   if (stream) {
     if (!stream.ready || stream.switching || !stream.padSend || standalone) return;
     stream.controls.close();
-    closeStreamingKeyboard();
+    stream.keyboard?.viewerInput?.release();
     stream.padSend.editing(true);
     stream.padLife?.abort();
     stream.pad=null;
-    stream.frame.contentWindow?.blur();
     stream.frame.inert=true;
-  } else if (!canOpenPad()) return;
+  } else if(!canOpenPad()&&!(route==='streaming'&&hasStreaming(pc)&&!standalone))return;
   const draft=structuredClone(state().padPreference || {});
   const {bar,surface,lifetime,message,dialog}=padDialog(true,stream);
   // Release the physical pad while editing without taking a second input lease.
@@ -173,18 +175,22 @@ function editPad() {
     node('label',{},'Size',node('input',{type:'range',min:'.75',max:'1.35',step:'.05','aria-label':'Size'})),
     node('button',{class:'btn',type:'button','data-hide':''}),
     node('button',{class:'btn',type:'button','data-default':''},'Reset to Default'));
+  const opacity=node('input',{type:'range',min:30,max:100,value:draft.opacity??72,'aria-label':'Gamepad opacity',
+    oninput:event=>{draft.opacity=Number(event.target.value);surface.style.setProperty('--pad-opacity',String(draft.opacity/100));}});
+  surface.style.setProperty('--pad-opacity',String((draft.opacity??72)/100));
+  bar.append(node('label',{},'Opacity',opacity));
   if (typeof navigator.vibrate==='function') {
     bar.append(node('label',{},node('input',{type:'checkbox',checked:!!draft.haptics,
       onchange:event=>{draft.haptics=event.target.checked;}}),'Haptics'));
   }
   bar.append(node('button',{class:'btn',type:'button','data-multiple':''},'Multi-select'),
     node('button',{class:'btn',type:'button','data-clear':''},'Clear'),
-    node('button',{class:'btn',type:'button',onclick:()=>panel.showModal()},'Analog sticks'),message);
+    node('button',{class:'btn',type:'button',onclick:()=>{panel.showModal();panel.querySelector('[data-calibration-heading]').focus({preventScroll:true});}},'Analog sticks'),message);
   const option=(value,label)=>node('option',{value},label);
   const slider=(key,label,min,max)=>node('label',{},label,
     node('input',{type:'range','data-setting':key,min,max}),node('span'));
   const panel=node('dialog',{class:'stick-calibration preferences','aria-label':'Analog sticks'},
-    node('div',{class:'toolbar spread'},node('select',{'aria-label':'Stick'},
+    node('h2',{tabindex:'-1',autofocus:'','data-calibration-heading':''},'Analog sticks'),node('div',{class:'toolbar spread'},node('select',{'aria-label':'Stick'},
       option('0','Left stick'),option('1','Right stick')),
       node('button',{class:'btn primary',onclick:()=>panel.close()},'Done')),
     node('div',{class:'stick-grid'},
@@ -251,7 +257,7 @@ function openPad() {
   if (!canOpenPad()) return;
   const {bar,surface,lifetime,message}=padDialog(false);
   bar.append(message,padExit(lifetime.signal));
-  standalone.pad = touchPad(surface,state=>inputPads?.send(state),lifetime.signal,false,state().padPreference);
+  standalone.pad = touchPad(surface,state=>inputPads?.send(state),lifetime.signal,false,state().padPreference,state().session==='game');
   if (!standalone.keepInput) startRemoteInput();
   else updateRemoteInputUI(remoteInputSession.state,remoteInputSession.message);
 }
@@ -424,18 +430,18 @@ function renderCaptureDisplays() {
   const displays = state().captureDisplays || [];
   const active = activeStream?.display?.id;
   const selectedDisplay = activeStream ? (active || '') : picker.value;
-  picker.replaceChildren(...displays.map(display => node('option',{value:display.id,selected:selectedDisplay===display.id},
+  picker.replaceChildren(node('option',{value:'',selected:!selectedDisplay},'Automatic (primary display)'),...displays.map(display => node('option',{value:display.id,selected:selectedDisplay===display.id},
       [display.label, display.connector !== display.label && display.connector, display.mode,
        ['left','right'].includes(display.orientation) && 'Portrait',
        display.primary && 'Primary', active===display.id && 'Streaming'].filter(Boolean).join(' · '))));
-  document.getElementById('streaming-display-label').hidden = !activeStream ||
-    activeStream.options?.configuration === 'adaptive' || displays.length < 2;
+  qualityField('display-label').hidden=qualityField('virtual').value==='virtual'||displays.length===0||
+    (!activeStream&&qualityField('configuration').value!=='current');
 }
 
 function showDisplayConfiguration() {
   const selector = document.getElementById('streaming-configuration');
   if (!selector) return;
-  const preference = state().layoutPreference || {configuration:'adaptive',profile:''};
+  const preference = state().layoutPreference || {configuration:'current',profile:''};
   const layouts = state().streamLayouts;
   const game = state().session === 'game';
   const recovering = !!recoveryMessages[state().displayRecovery];
@@ -450,7 +456,32 @@ function showDisplayConfiguration() {
   profile.replaceChildren(node('option',{value:''},'Select a profile'),...profiles.map(name =>
     node('option',{value:name,selected:name===preference.profile},name)));
   document.getElementById('streaming-profile-label').hidden = selector.value !== 'profile';
-  document.getElementById('streaming-layout-note').textContent = game ? 'Adaptive Streaming adjusts the video and keeps the PC display settings.' :
+  const virtual = document.getElementById('streaming-virtual');
+  const compatible = !game && selector.value !== 'profile';
+  virtual.value=compatible&&preference.virtualDisplay?'virtual':'physical';
+  virtual.querySelector('option[value=virtual]').disabled=!compatible||!layouts?.virtual||recovering;
+  virtual.disabled=game;
+  qualityField('virtual-options').hidden=virtual.value!=='virtual';
+  qualityField('config-label').hidden=virtual.value==='virtual';
+  if(!activeStream){
+    qualityField('virtual-size').value=preference.virtualSize||'auto';
+    qualityField('virtual-width').value=preference.virtualWidth||state().qualityPreference?.width||1920;
+    qualityField('virtual-height').value=preference.virtualHeight||state().qualityPreference?.height||1080;
+    qualityField('orientation').value=preference.orientation||'auto';
+    qualityField('isolate').checked=preference.isolate??!!preference.virtualDisplay;
+    qualityField('virtual-refresh').value=String(preference.virtualRefresh||60);
+  }
+  qualityField('virtual-custom').hidden=qualityField('virtual-size').value!=='custom';
+  const applied=activeStream?.display?.virtual?activeStream.display.mode:'';
+  qualityField('virtual-resolution').textContent=(qualityField('virtual-size').value==='auto'?'Estimated display resolution · ':'Selected display resolution · ')+virtualPreview().join(' × ')+(applied?' · Active '+applied.replace('x',' × ').replace('@',' at ')+' Hz':'');
+  renderCaptureDisplays();
+  document.getElementById('streaming-virtual-note').textContent = game ?
+    'Virtual Display is available only in KDE Plasma Wayland Desktop Mode.' :
+    !compatible ? 'Choose Adaptive Streaming or Current Configuration to use Virtual Display.' :
+    recovering ? 'Finish display recovery before using Virtual Display.' :
+    !layouts?.virtual ? 'Requires KDE Plasma Wayland with managed Sunshine and Automatic or KWin capture.' :
+    'A temporary KDE display is removed after the original monitor layout has been restored.';
+  document.getElementById('streaming-layout-note').textContent = virtual.value==='virtual' ? '' : game ? 'Adaptive Streaming adjusts the video and keeps the PC display settings.' :
     selector.value === 'adaptive' && (recovering || (layouts && !layouts.adaptive))
     ? 'Temporary display changes are unavailable. Adaptive Streaming will use the current layout.'
     : '';
@@ -461,7 +492,13 @@ function selectDisplayConfiguration() {
   if (!pc) return;
   const configuration = document.getElementById('streaming-configuration').value;
   const profile = document.getElementById('streaming-profile').value;
-  state().layoutPreference = {configuration,profile};
+  const virtual = document.getElementById('streaming-virtual');
+  const virtualDisplay = virtual.disabled ? !!state().layoutPreference?.virtualDisplay : virtual.value==='virtual';
+  state().layoutPreference = {configuration,profile,virtualDisplay,
+    virtualSize:qualityField('virtual-size').value,virtualWidth:qualityField('virtual-width').value,
+    virtualHeight:qualityField('virtual-height').value,orientation:qualityField('orientation').value,
+    isolate:qualityField('isolate').checked,virtualRefresh:Number(qualityField('virtual-refresh').value)};
+  void putSetting('streaming-layout:'+pc.id,state().layoutPreference).catch(() => {});
   showDisplayConfiguration();
   updateStreaming();
 }
@@ -540,21 +577,32 @@ function updateStreaming() {
   setStreamingTheme(active);
   const needsProfile = page.querySelector('#streaming-configuration').value === 'profile' &&
     !page.querySelector('#streaming-profile').value;
-  page.querySelector('#streaming-start').disabled = active || !!streamingClosing || !!runtime.recoveryBusy ||
+  const virtualBlocked = page.querySelector('#streaming-virtual').value==='virtual' &&
+    (!runtime.streamLayouts?.virtual || recoveryPending);
+  page.querySelector('#streaming-start').disabled = virtualBlocked || active || !!streamingClosing || !!runtime.recoveryBusy ||
     !online || !available || !webRTC || waitingForSession || !!runtime.captureIssue || needsProfile ||
     (recoveryPending && page.querySelector('#streaming-configuration').value === 'profile');
-  const quality = page.querySelector('#streaming-quality');
+  const quality = page.querySelector('#streaming-settings-content');
   const qualityParent = page.querySelector(active ? '#streaming-active-quality' : '#streaming-setup-quality');
   if (qualityParent !== quality.parentElement) qualityParent.append(quality);
+  streamingSettingsMode(quality,active);
   page.querySelector('#streaming-display').disabled = pending;
+  for(const id of ['keyboard','gamepad','move','reset-view','fullscreen','audio','zoom-in','zoom-out','show-stats'])qualityField(id).disabled=!active||pending;
+  qualityField('edit-pad').disabled=!available||pending;
+  for(const id of ['paste-device','copy-device'])qualityField(id).disabled=!streamCommandAvailable(id);
   page.querySelector('#streaming-keyboard').disabled = pending;
   page.querySelector('#streaming-gamepad').disabled = pending;
   page.querySelector('#streaming-edit-pad').disabled = pending;
   page.querySelector('#streaming-move').disabled = pending;
   page.querySelector('#streaming-apply-quality').disabled = pending;
   page.querySelector('#streaming-apply-quality').hidden = !active;
+  qualityField('apply-display').hidden=!active;qualityField('apply-display').disabled=pending;
   page.querySelector('#streaming-live-status').textContent = pending ? description : stream?.inputNotice || (active && streamingStatus !== 'Streaming' ? streamingStatus : '');
-  page.querySelector('#streaming-settings-status').textContent = pending ? '' :
+  stream?.controls?.refresh();
+  qualityField('show-stats').setAttribute('aria-pressed',String(!!stream?.statsVisible));
+  qualityField('retry-video').hidden=!active||(!pending&&streamingStatus==='Streaming');
+  qualityField('retry-video').disabled=!!stream?.switching||!stream?.lease;
+  page.querySelector('#streaming-settings-status').textContent = !active ? description : pending ? '' :
     [stream?.captureNotice, stream?.inputNotice, streamingStatus === 'Streaming' ? '' : streamingStatus].filter(Boolean).join(' ');
 }
 
@@ -593,6 +641,7 @@ function showKeyboardState(enabled) {
   const stage = document.getElementById('streaming-stage');
   if (stage?.classList.contains('streaming-keyboard-open') !== enabled && stage) {
     stage.classList.toggle('streaming-keyboard-open',enabled);
+    if(enabled)activeStream?.pad?.reset();
     stage.dispatchEvent(new Event('keyboard-visibility'));
   }
   const button = document.getElementById('streaming-keyboard');
@@ -602,6 +651,7 @@ function showKeyboardState(enabled) {
     button.setAttribute('aria-label',label);
     button.setAttribute('aria-pressed',String(enabled));
   }
+  activeStream?.controls?.refresh();
 }
 
 function closeStreamingKeyboard() {
@@ -615,15 +665,18 @@ function stopStreaming(message = '') {
   setStreamingTheme(false);
   streamingStatus = message;
   if (stream) {
+    stream.keyboard?.viewerInput?.release();
+    qualityField('statistics').hidden=true;
     stream.viewport.abort();
     stream.viewer?.abort();
     exitStreamingFullscreen(document.getElementById('streaming-stage'));
     showKeyboardState(false);
     clearTimeout(stream.timer);
+    clearTimeout(stream.noticeTimer);
     stream.frame?.remove();
     const stopping = (stream.opening || stream.lease) && (async () => {
       await stream.opening?.catch(() => {});
-      if (stream.lease) return request(stream.pc,'streaming-stop',{lease:stream.lease});
+      if (stream.lease) return request(stream.pc,'streaming-stop',{lease:stream.lease,inputId:stream.inputId});
     })();
     if (stopping) {
       streamingClosing = stream;
@@ -656,37 +709,35 @@ function updateStreamingAudio() {
 function toggleStreamPad() {
   const stream = activeStream;
   if (!stream?.ready || !stream.padSend) return;
-  stream.controls.close();
-  closeStreamingKeyboard();
+  stream.keyboard?.viewerInput?.release();
   stream.padEnabled = !stream.padEnabled;
+  if(stream.padEnabled)stream.controls?.collapse();
   setStreamPad(stream);
 }
 
 function setStreamPad(stream) {
   stream.padLife?.abort();
   stream.pad = null;
+  document.getElementById('streaming-stage')?.classList.toggle('streaming-pad-active',!!stream.padEnabled);
   document.getElementById('streaming-gamepad')?.setAttribute('aria-pressed',String(!!stream.padEnabled));
   if (!stream.padEnabled) return;
   const surface = node('div',{class:'pad-overlay'});
   document.getElementById('streaming-stage').append(surface);
   stream.padLife = new AbortController();
-  stream.pad = touchPad(surface,stream.padSend,stream.padLife.signal,true,state(stream.pc.id).padPreference);
-  // Consume the wake gesture above the iframe, including native touch events.
-  surface.addEventListener('pointerdown',event=>{
-    if (event.target!==surface || !stream.pad.reveal()) return;
-    event.preventDefault();
-    event.stopPropagation();
-    stream.controls.reveal();
-  },{signal:stream.padLife.signal});
+  stream.pad = touchPad(surface,stream.padSend,stream.padLife.signal,true,state(stream.pc.id).padPreference,stream.game);
+
 }
 
 function streamingKeyboard() {
-  const stream = activeStream;
-  if (!stream?.ready || !stream.keyboard) return;
-  stream.controls.close();
-  stream.inputNotice = stream.textAvailable && stream.inputId ? '' :
-    'Install Clipboard and use KDE Wayland or a supported Game Mode session for the native keyboard.';
-  if (!stream.inputNotice) stream.keyboard.toggle();
+  const stream=activeStream;
+  if(!stream?.ready)return;
+  if(!stream.textAvailable||!stream.inputId){
+    streamNotice('Install Clipboard and use KDE Wayland or a supported Game Mode session for the native keyboard.');
+    return;
+  }
+  stream.inputNotice='';
+  const wasActive=stream.keyboard?.active;
+  if(!stream.keyboard?.toggle()&&!wasActive)manualClipboard(stream,'',true,true);
   updateStreaming();
 }
 
@@ -706,25 +757,51 @@ function qualityPreference() {
 
 const presetPixels = {'720p':[1280,720],'1080p':[1920,1080],'1440p':[2560,1440],'4k':[3840,2160]};
 
+function virtualPreview(){
+  const size=qualityField('virtual-size').value;
+  const viewport=streamingViewport(true);
+  const dimensions=size==='auto'?[viewport.width,viewport.height]:
+    size==='custom'?[Number(qualityField('virtual-width').value),Number(qualityField('virtual-height').value)]:[...(presetPixels[size]||[1920,1080])];
+  const orientation=qualityField('orientation').value==='auto'?(viewport.width>=viewport.height?'landscape':'portrait'):qualityField('orientation').value;
+  if(orientation==='portrait'&&dimensions[0]>dimensions[1]||orientation==='landscape'&&dimensions[0]<dimensions[1])dimensions.reverse();
+  if(size==='auto'){
+    const [width,height]=dimensions;
+    const factor=Math.min(viewport.dpr,3840/width,2160/height,Math.sqrt(3840*2160/(width*height)));
+    return dimensions.map(side=>8*Math.floor(side*factor/8));
+  }
+  return dimensions;
+}
+function selectedDisplaySize(){
+  if(qualityField('virtual').value==='virtual')return virtualPreview();
+  const id=qualityField('display').value;
+  const list=state().captureDisplays||[];
+  const output=list.find(display=>display.id===id)||list.find(display=>display.primary)||list[0];
+  const match=output?.mode?.match(/^(\d+)x(\d+)/);
+  if(!match)return null;
+  const dimensions=match.slice(1).map(Number);
+  return ['left','right'].includes(output.orientation)?dimensions.reverse():dimensions;
+}
 function streamingQuality(values = qualityPreference()) {
   if (!values) return null;
   let resolution = values.size;
   if (resolution === 'custom') resolution = values.width+'x'+values.height;
   if (resolution === 'auto') {
     // Limit automatic sizing to a useful preset. Never change host rendering.
-    const {width,height,dpr} = streamingViewport();
+    const {width,height,dpr} = streamingViewport(qualityField('virtual').value==='virtual');
     const edge = Math.max(width,height)*Math.min(dpr,window.devicePixelRatio || 1,2);
     resolution = edge <= 1280 ? '720p' : edge <= 1920 ? '1080p' : edge <= 2560 ? '1440p' : '4k';
   }
   const fps = Number(values.fps==='custom'?values.rate:values.fps);
-  const [width,height] = presetPixels[resolution] || [Number(values.width),Number(values.height)];
+  let [width,height] = resolution==='display'?(selectedDisplaySize()||[1920,1080]):presetPixels[resolution] || [Number(values.width),Number(values.height)];
+  if(resolution==='display'&&height>2160){width=2*Math.floor(width*2160/height/2);height=2160;}
   const automatic = Math.round(width*height*fps*.09/1000);
   const bitrate = values.bitrate==='auto' ? Math.min(automatic,800000) :
     values.bitrate==='custom' ? Math.round(Number(values.mbps)*1000) : Number(values.bitrate);
   const cols=Math.ceil(width/16), rows=Math.ceil(height/16);
   const error = qualityField('quality-error');
-  error.textContent = cols*rows>139264 || Math.max(cols,rows)**2>8*139264 ||
+  error.textContent = resolution==='display'&&!selectedDisplaySize()?'The capture display did not report a mode. Choose a stream resolution.':Math.min(width,height)<128?'Choose a stream resolution with both sides at least 128 pixels.':cols*rows>139264 || Math.max(cols,rows)**2>8*139264 ||
     cols*rows*fps>16711680 || fps>90000 ? 'Reduce the resolution or frame rate.' :
+    height>2160 ? 'The current viewer supports stream heights up to 2160 pixels.' :
     bitrate>800000 ? 'The video format allows up to 800 Mbps.' : '';
   error.hidden = !error.textContent;
   return error.hidden ? {resolution,fps,bitrate} : null;
@@ -746,6 +823,7 @@ async function checkDecoder({resolution,fps,bitrate}) {
   note.hidden = true;
   const check = note.check = Symbol();
   if (!navigator.mediaCapabilities?.decodingInfo) return;
+  if(resolution==='display')return;
   const [width,height] = presetPixels[resolution] || resolution.split('x').map(Number);
   try {
     const codecs = new Set(globalThis.RTCRtpReceiver?.getCapabilities?.('video')?.codecs
@@ -771,7 +849,7 @@ function rememberStreamingQuality() {
 }
 
 async function measureStream(stream) {
-  const output = qualityField('measurements');
+  const output = qualityField('diagnostic-values');
   const frame = stream.frame;
   const peer = frame?.contentWindow?.bcmStreamingPeer;
   if (!peer || !stream.options || stream.measuring) return;
@@ -791,77 +869,287 @@ async function measureStream(stream) {
         (row.bytesReceived-previous.bytesReceived)*.008/(row.timestamp-previous.timestamp) : null;
       stream.received = row;
       const warning=qualityField('poor');
-      if (warning) warning.hidden=!connectionQuality(stream.network,previous,row,rtt);
-      if (qualityField('controls')?.hidden) return;
-      output.textContent = ['Requested '+stream.options.fps+' fps',row.frameWidth && 'Received '+row.frameWidth+'×'+row.frameHeight,
-        Number.isFinite(row.framesPerSecond) && row.framesPerSecond+' fps decoded',
-        Number.isFinite(rate) && rate.toFixed(1)+' Mbps received'].filter(Boolean).join(' · ');
+      const poor=connectionQuality(stream.network,previous,row,rtt);
+      const waiting=previous&&row.bytesReceived>previous.bytesReceived&&Number.isFinite(row.framesDecoded)&&
+        row.framesDecoded===previous.framesDecoded;
+      stream.decoderStall=waiting?(stream.decoderStall||Date.now()):0;
+      const stalled=stream.decoderStall&&Date.now()-stream.decoderStall>10000;
+      if(warning){warning.hidden=!poor&&!stalled&&!stream.transportInterrupted;
+        warning.dataset.severity=stalled||stream.network.severe||stream.transportInterrupted?'red':'amber';
+        warning.textContent=stalled||stream.transportInterrupted?'Video interrupted':'Poor connection';
+      }
+      if(stalled&&Date.now()-stream.decoderStall>20000)recoverStreaming(stream,'The decoder stopped receiving playable frames.');
+      if (qualityField('controls')?.hidden && qualityField('statistics')?.hidden) return;
+      const negotiated=stream.negotiated;
+      const codec=stats.get?.(row.codecId)?.mimeType;
+      const loss=previous&&row.packetsReceived>=previous.packetsReceived&&row.packetsLost>=previous.packetsLost?
+        100*(row.packetsLost-previous.packetsLost)/Math.max(1,row.packetsReceived-previous.packetsReceived+row.packetsLost-previous.packetsLost):null;
+      output.textContent = [[stream.display?.label,stream.display?.mode].filter(Boolean).join(' · '),
+        'Requested '+stream.options.resolution+' · '+stream.options.fps+' FPS · '+stream.options.bitrate/1000+' Mbps',
+        negotiated&&'Negotiated '+negotiated.width+'×'+negotiated.height+' · '+negotiated.fps+' FPS · '+negotiated.bitrate/1000+' Mbps',
+        row.frameWidth&&'Received '+row.frameWidth+'×'+row.frameHeight,
+        Number.isFinite(row.framesPerSecond)&&row.framesPerSecond+' FPS decoded',
+        Number.isFinite(rate)&&rate.toFixed(1)+' Mbps received',codec,
+        Number.isFinite(rtt)&&Math.round(rtt*1000)+' ms RTT',Number.isFinite(loss)&&loss.toFixed(1)+'% packet loss',
+        Number.isFinite(row.framesDropped)&&row.framesDropped+' dropped frames',row.decoderImplementation].filter(Boolean).join(' · ');
       output.hidden = false;
+      const statsView=qualityField('statistics');
+      if(!statsView.hidden)statsView.textContent=output.textContent;
     });
   } catch { /* Browser statistics are optional. */ }
   finally {stream.measuring=false;}
 }
 
 async function keepStreaming(stream) {
-  if (stream !== activeStream || stream.switching || stream.refreshing) return;
+  if (stream !== activeStream || stream.switching || !stream.frame || !stream.lease) return;
+  const generation=stream.viewer?.signal||stream.frame;
+  if(stream.refreshing===generation)return;
   if (document.visibilityState === 'hidden') return;
-  stream.refreshing = true;
+  const inputId=stream.inputId;
+  stream.refreshing = generation;
   const lease = stream.lease;
   try {
-    const result = await request(stream.pc,'streaming-refresh',{lease});
-    if (stream !== activeStream || lease !== stream.lease || stream.switching) return;
+    const source = stream.frame.contentDocument?.querySelector('video');
+    const videoProof = stream.options.virtualDisplay && stream.options.turnOffMonitors!==false && !stream.exclusive && source?.readyState>=2 &&
+      !source.paused && (source.getVideoPlaybackQuality?.().totalVideoFrames || source.webkitDecodedFrameCount ||
+        (source.currentTime>0 ? 2 : 0))>1 ? [stream.inputId,source.videoWidth,source.videoHeight] : null;
+    const result = await request(stream.pc,'streaming-refresh',{lease,inputId,...(videoProof ? {video:videoProof} : {})},fetch,stream.viewer?.signal);
+    if (stream !== activeStream || lease !== stream.lease || inputId!==stream.inputId || generation!==(stream.viewer?.signal||stream.frame) || stream.switching) return;
     stream.lastHeartbeat = Date.now();
+    stream.heartbeatFailures=0;
     if (result.active===false && stream.ready) {
-      stopStreaming('The PC ended the stream.');
+      recoverStreaming(stream,'The video session ended.');
       return;
+    }
+    if (result.exclusive) stream.exclusive = true;
+    delete qualityField('poor').dataset.severity;
+    if (result.realign) {
+      stream.ready = true;
+      return void changeStreaming('align');
     }
     if (result.cursor && result.cursor !== stream.displayCursor) void loadCaptureDisplays(stream.pc);
     const video = stream.frame.contentDocument?.querySelector('video');
-    const playback = result.active ? playbackState(video,stream.probe,stream.game) : 'waiting';
-    if (playback === 'playing' || playback === 'unreadable') {
+    const correctGeometry=!stream.options.virtualDisplay||!stream.negotiated||
+      video?.videoWidth===stream.negotiated.width&&video?.videoHeight===stream.negotiated.height;
+    const playback = result.active&&correctGeometry ? playbackState(video,stream.probe,stream.game) : 'waiting';
+    if (stream.options.virtualDisplay && stream.options.turnOffMonitors!==false && !stream.exclusive) {
+      if (Date.now() > stream.playbackDeadline) return stopStreaming('The viewer could not confirm the virtual screen.');
+      streamingStatus = 'Checking virtual display video…';
+    } else if (playback === 'playing') {
       stream.ready = true;
+      stream.pendingGeometryRollback=null;
+      if(stream.rollbackNotice){streamNotice(stream.rollbackNotice);stream.rollbackNotice='';}
+      applyViewerModes(stream);
       stream.playbackDeadline = Date.now()+30_000;
-      streamingStatus = playback === 'playing' ? 'Streaming' : 'Video playback started.';
+      streamingStatus = result.missingFramebuffer?'Game Mode capture reported missing framebuffer. Open the Steam menu or retry.':'Streaming';
+      if(Date.now()-(stream.recoveredAt||0)>30000)stream.recoveryAttempts=0;
     } else if (result.missingFramebuffer) {
       streamingStatus = 'Game Mode capture lost the display image. Open the Steam menu or restart the stream.';
       if (Date.now() > stream.playbackDeadline) {
         stopStreaming(streamingStatus);
         return;
       }
-    } else if (playback === 'dark') {
-      // A dark game scene is inconclusive. Keep input and Stop available.
-      stream.ready = true;
-      stream.playbackDeadline = Date.now()+30_000;
-      streamingStatus = 'The picture is black. Waiting for a visible frame…';
-    } else if (stream.ready && video?.readyState>=2 && !video.paused && !video.ended &&
+    } else if (correctGeometry && stream.ready && video?.readyState>=2 && !video.paused && !video.ended &&
                !video.srcObject?.getVideoTracks?.().some(track=>track.muted || track.readyState==='ended')) {
       // A static image is not evidence that a connected peer stopped sending.
       stream.playbackDeadline = Date.now()+30_000;
       streamingStatus = 'Streaming';
     } else if (Date.now() > stream.playbackDeadline) {
-      stopStreaming('No video frames are playing. Check the active display and the connection to the PC.');
+      recoverStreaming(stream,correctGeometry?'Video playback did not resume.':'The captured video did not match the requested display geometry.');
       return;
     } else if (stream.ready) streamingStatus = 'Waiting for video…';
     updateStreaming();
-    stream.timer = setTimeout(() => keepStreaming(stream),stream.ready ? 8500 : 1500);
+    if (stream.ready) stream.resizeVirtual?.();
+    stream.timer = setTimeout(() => keepStreaming(stream),
+      stream.ready && (!stream.options.virtualDisplay || stream.exclusive || stream.options.turnOffMonitors===false) ? 8500 : 1500);
   } catch (error) {
-    if (stream !== activeStream || lease !== stream.lease || stream.switching) return;
+    if (stream !== activeStream || lease !== stream.lease || inputId!==stream.inputId || generation!==(stream.viewer?.signal||stream.frame) || stream.switching) return;
     if ((error.status && error.status < 500) || Date.now()-stream.lastHeartbeat >= 45_000) {
       stopStreaming('The stream ended or the PC became unreachable. Start Streaming to reconnect.');
     } else {
       streamingStatus = 'Reconnecting to the PC…';
+      qualityField('poor').hidden=false;qualityField('poor').dataset.severity='red';
       updateStreaming();
-      stream.timer = setTimeout(() => keepStreaming(stream),2500);
+      stream.timer = setTimeout(() => keepStreaming(stream),Math.min(8000,2500*2**Math.min(2,stream.heartbeatFailures||0)));
+      stream.heartbeatFailures=(stream.heartbeatFailures||0)+1;
     }
   } finally {
-    stream.refreshing = false;
+    if(stream.refreshing===generation)stream.refreshing = null;
+  }
+}
+
+function saveStreamUI(value){
+  const pc=current();if(!pc)return;
+  state().streamUI=streamingPreferences(value);
+  void putSetting('streaming-ui:'+pc.id,state().streamUI).catch(()=>streamNotice('Unable to save streaming controls on this device.'));
+  activeStream?.controls?.update(state().streamUI);
+  if(!qualityField('cursor'))return;
+  qualityField('cursor').value=state().streamUI.cursor;
+  qualityField('long-press').value=state().streamUI.hold;
+  qualityField('default-interface').value=state().streamUI.defaultInterface;
+  qualityField('mouse-mode').value=state().streamUI.mouseMode;
+  qualityField('touch-mode').value=state().streamUI.touchMode;
+  streamingInputNotes(qualityField('settings-content'));
+  applyViewerModes(activeStream);
+  document.getElementById('streaming-stage')?.dispatchEvent(new Event('cursor-preference'));
+}
+function applyViewerModes(stream){
+  const app=stream?.frame?.contentWindow?.app;
+  const prefs=stream&&state(stream.pc.id).streamUI;
+  if(!prefs||!app?.setInputConfig||!app.getInputConfig)return;
+  const current=app.getInputConfig();
+  if(current.mouseMode!==prefs.mouseMode||current.touchMode!==prefs.touchMode){
+    stream.keyboard?.viewerInput?.release();
+    app.setInputConfig({mouseMode:prefs.mouseMode,touchMode:prefs.touchMode});
+  }
+}
+function editStreamFloating(kind){
+  editFloatingPreferences(activeStream?qualityField('stage'):document.body,kind,state().streamUI,saveStreamUI,icon);
+}
+function showStreamSection(section){
+  const picker=qualityField('settings-section');
+  if(!picker)return;
+  picker.value=section;picker.dispatchEvent(new Event('change'));
+}
+function streamNotice(text){
+  const stream=activeStream;
+  if(!stream){show(text);return;}
+  clearTimeout(stream.noticeTimer);
+  stream.inputNotice=text;updateStreaming();
+  stream.noticeTimer=setTimeout(()=>{
+    if(activeStream===stream&&stream.inputNotice===text){stream.inputNotice='';updateStreaming();}
+  },5000);
+}
+function streamCommandAvailable(id){
+  const stream=activeStream;
+  if(['settings','bar','menu','disconnect'].includes(id))return !!stream;
+  if(!stream?.ready)return false;
+  if(['paste-device','copy-device'].includes(id))return clipboardAvailable(stream.pc,state(stream.pc.id));
+  if(id==='keyboard')return stream.textAvailable===true;
+  if(id==='gamepad')return !!stream.padSend;
+  if(commands[id]?.key||commands[id]?.modifier)return !!stream.keyboard?.viewerInput?.ready();
+  return true;
+}
+function streamCommandActive(id){
+  const stream=activeStream;
+  if(commands[id]?.modifier)return stream?.keyboard?.viewerInput?.states.get(commands[id].modifier);
+  if(id==='gamepad')return !!stream?.padEnabled;
+  if(id==='keyboard')return !!stream?.keyboard?.active;
+  if(id==='move')return !!stream?.pan?.active;
+  if(id==='audio')return stream?.audio?.enabled===false;
+  if(id==='stats')return !!stream?.statsVisible;
+  if(id==='reset-view')return !!stream?.pan?.modified;
+  return false;
+}
+function manualClipboard(stream,text,send,typing=false){
+  stream.keyboard?.viewerInput?.release();stream.pad?.reset();
+  const heading=typing?'Type on PC':send?'Paste from Device':'Copy to Device';
+  const box=node('textarea',{rows:5,'aria-label':typing?'Text to enter':send?'Paste device text':'PC clipboard text',value:text||'',readonly:!send});
+  const result=node('p',{class:'small',role:'status'});
+  const stage=qualityField('stage');
+  const modal=node('dialog',{class:'card preferences streaming-clipboard-dialog','aria-label':heading},node('h2',{},heading),box,result);
+  if(send)modal.append(node('button',{class:'btn primary',onclick:async event=>{
+    const button=event.currentTarget;button.disabled=true;
+    try{
+      if(!box.value)throw Error('Enter text to send.');
+      if(typing)await request(stream.pc,'streaming-text',{lease:stream.lease,inputId:stream.inputId,edits:[{text:box.value}]});
+      else await handlers.clipboard(stream.pc,'insert-plain',box.value);
+      streamNotice('Text sent to the focused PC field.');modal.close();
+    }catch(error){result.textContent=error.message;button.disabled=false;}
+  }},typing?'Send text':'Paste on PC'));
+  modal.append(node('button',{class:'btn',onclick:()=>modal.close()},'Close'));
+  const cleanup=()=>{
+    box.value='';modal.remove();delete stage.dataset.manualKeyboard;stage.dispatchEvent(new Event('keyboard-visibility'));
+    stream.viewport.signal.removeEventListener('abort',cleanup);
+  };
+  modal.addEventListener('close',cleanup,{once:true});
+  stream.viewport.signal.addEventListener('abort',cleanup,{once:true});
+  stage.append(modal);
+  if(send){stage.dataset.manualKeyboard='';stage.dispatchEvent(new Event('keyboard-visibility'));}
+  modal.showModal();box.focus();if(!send)box.select();
+}
+
+async function crossClipboard(id){
+  const stream=activeStream;
+  if(!streamCommandAvailable(id)){streamNotice('Clipboard permission and the PC Clipboard feature are required.');return false;}
+  if(stream.clipboardBusy)return false;
+  const inputId=stream.inputId;
+  const currentViewer=()=>stream===activeStream&&stream.inputId===inputId&&stream.ready&&!stream.switching;
+  stream.clipboardBusy=true;
+  try{
+    if(id==='paste-device'){
+      let text;
+      try{text=await readPhoneClipboard();}
+      catch{if(currentViewer())manualClipboard(stream,'',true);return false;}
+      if(!currentViewer())return false;
+      if(!text){streamNotice('The device clipboard has no supported text.');return false;}
+      await stream.keyboard?.flush();
+      if(!currentViewer())return false;
+      await handlers.clipboard(stream.pc,'insert-plain',text);
+      if(!currentViewer())return false;
+      streamNotice('Text sent to the focused PC field.');
+      return true;
+    }
+    const pending=Promise.resolve(stream.keyboard?.flush()).then(()=>{
+      if(!currentViewer())throw Error('The streaming session changed. Try again.');
+      return handlers.clipboard(stream.pc,'copy-selection-read');
+    }).then(result=>{
+      if(!currentViewer()||typeof result.text!=='string')throw Error('PC clipboard is unavailable.');
+      if(!result.text)throw Error('No supported text was copied.');
+      return result.text;
+    });
+    // Safari requires clipboard.write to begin inside the user's gesture,
+    // before waiting for the host's confirmed new clipboard offer.
+    try{
+      if(navigator.clipboard?.write&&typeof ClipboardItem==='function'){
+        await navigator.clipboard.write([new ClipboardItem({'text/plain':pending.then(text=>new Blob([text],{type:'text/plain'}))})]);
+      }else if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(await pending);
+      else throw Error('Clipboard access unavailable.');
+      if(!currentViewer())return false;
+      streamNotice('PC selection copied to this device.');
+      return true;
+    }catch{
+      const text=await pending;
+      if(currentViewer())manualClipboard(stream,text,false);
+      return false;
+    }
+  }catch(error){if(currentViewer())streamNotice(error.message);return false;}
+  finally{stream.clipboardBusy=false;}
+}
+
+function streamCommand(id,hold=false){
+  const stream=activeStream,command=commands[id];
+  if(!stream||!streamCommandAvailable(id))return;
+  if(command?.modifier){stream.keyboard.viewerInput.toggle(command.modifier,hold);return;}
+  if(command?.key){
+    const clipboard=['copy','cut','paste','paste-pc'].includes(id)||!!command.mods?.length;
+    const keyboard=stream.keyboard;
+    const send=()=>stream===activeStream&&stream.ready&&!stream.switching&&stream.keyboard===keyboard&&keyboard.viewerInput.combination(
+      command.key,command.key==='Space'?' ':command.key,command.mods||[],clipboard);
+    if(keyboard.active){
+      keyboard.boundary();
+      return Promise.resolve(keyboard.flush()).then(send);
+    }
+    return send();
+  }
+  switch(id){
+    case 'keyboard':streamingKeyboard();break;
+    case 'gamepad':toggleStreamPad();break;
+    case 'move':stream.pan.toggle();break;
+    case 'zoom-in':stream.pan.zoomIn();break;
+    case 'zoom-out':stream.pan.zoomOut();break;
+    case 'reset-view':stream.pan.center();break;
+    case 'fullscreen':streamingFullscreen();break;
+    case 'audio':updateStreamingAudio();break;
+    case 'stats':stream.statsVisible=!stream.statsVisible;qualityField('statistics').hidden=!stream.statsVisible;qualityField('show-stats').setAttribute('aria-pressed',String(stream.statsVisible));void measureStream(stream);break;
+    case 'paste-device':case 'copy-device':return crossClipboard(id);
+    case 'disconnect':stopStreaming();break;
   }
 }
 
 function streamingFullscreen() {
   const stage = document.getElementById('streaming-stage');
   if (!activeStream || !stage) return;
-  activeStream.controls.close();
   toggleStreamingFullscreen(stage);
 }
 
@@ -874,29 +1162,36 @@ async function openStreaming(stream, options) {
   if (typeof result.path !== 'string' || !result.path.startsWith('/bcm-streaming/stream.html?') ||
       typeof result.lease !== 'string') throw Error('The streaming service returned an invalid session.');
   stream.lease = result.lease;
+  stream.inputId=result.inputId;
   if (stream !== activeStream) return;
   stream.probe = {};
   stream.network={};
   qualityField('poor').hidden=true;
   stream.received = null;
+  qualityField('diagnostic-values').textContent='';
+  qualityField('statistics').textContent='Waiting for video statistics…';
+  stream.decoderStall=0;
   qualityField('measurements').hidden = true;
   stream.game = result.textMode === 'game';
   stream.display = result.display;
   stream.captureNotice = result.captureNotice || '';
   stream.textAvailable = result.textAvailable === true;
   stream.inputId = result.inputId;
+  stream.negotiated = result.negotiated;
+  stream.virtualSize = result.virtualSize;
   stream.inputNotice = '';
   stream.keyboard = null;
   stream.options = {...options,display:result.display?.id || options.display};
   delete stream.options.replaceLease;
+  delete stream.options.replaceInputId;
   stream.viewer?.abort();
   stream.viewer = new AbortController();
-  const panel = document.getElementById('streaming-remote-tools');
-  panel.hidden = true;
+  for(const id of ['lock-mouse','send-keycode'])qualityField(id).hidden=true;
   const frame = stream.frame = node('iframe',{class:'streaming-stream',title:'Remote Streaming viewer',src:result.path,
     allow:'autoplay; fullscreen; gamepad', allowfullscreen:''});
   stream.lastHeartbeat = Date.now();
   stream.playbackDeadline = Date.now()+30_000;
+  if (options.virtualDisplay && options.turnOffMonitors!==false && !stream.exclusive) frame.inert = true;
   frame.addEventListener('load',() => {
     if (stream !== activeStream || stream.frame !== frame) return;
     const signal = stream.viewer.signal;
@@ -905,8 +1200,9 @@ async function openStreaming(stream, options) {
       if (document.hidden || stream!==activeStream || stream.switching || frame!==stream.frame) return;
       const peer=frame.contentWindow?.bcmStreamingPeer;
       const video=frame.contentDocument?.querySelector('video');
+      stream.transportInterrupted=['disconnected','failed','closed'].includes(peer?.connectionState);
       if (videoEnded(stream.network,peer,video,Date.now())) {
-        stopStreaming('The video connection ended. Start Streaming to reconnect.');
+        recoverStreaming(stream,'The video connection was interrupted.');
         return;
       }
       void measureStream(stream);
@@ -919,33 +1215,62 @@ async function openStreaming(stream, options) {
     setStreamPad(stream);
     stream.keyboard = attachStreamingViewer(frame,{
       revealPad:()=>stream.pad?.reveal(),
+      failure:(detail,initial)=>queueMicrotask(()=>{
+        if(stream!==activeStream||frame!==stream.frame||stream.switching)return;
+        if(initial&&!stream.ready&&!stream.pendingGeometryRollback)stopStreaming(detail);
+        else recoverStreaming(stream,detail);
+      }),
       gamepad:toggleStreamPad,keyboard:streamingKeyboard,escape:closeStreamingOverlay,keyboardState:showKeyboardState,
-      controls:stream.controls,
+      controls:stream.controls,stage:document.getElementById('streaming-stage'),
+      blockTouch:()=>!!stream.padEnabled,
+      cursor:()=>state(stream.pc.id).streamUI?.cursor,
+      inputChanged:()=>stream.controls?.refresh?.(),
       canType:() => stream.ready && stream.textAvailable && !!inputId,
       send:edits => request(stream.pc,'streaming-text',{lease:stream.lease,inputId,edits},fetch,signal),
       keyboardError:notice => { if (stream === activeStream) { stream.inputNotice = notice; updateStreaming(); } },
-      statistics:document.getElementById('streaming-statistics'),panel,signal,
+      signal,
     });
     stream.pan.attach(frame,signal);
     stream.audio.attach(frame,signal);
   },{once:true});
   document.getElementById('streaming-viewer').append(frame);
-  renderCaptureDisplays();
+  showDisplayConfiguration();
   void loadCaptureDisplays(stream.pc);
   streamingStatus = 'Connecting to the stream…';
   updateStreaming();
   stream.timer = setTimeout(() => keepStreaming(stream),1600);
 }
 
-function streamingViewport() {
+function deviceOrientation(){
+  if(navigator.maxTouchPoints||matchMedia('(pointer:coarse)').matches){
+    if(screen.orientation?.type)return screen.orientation.type.split('-')[0];
+    if(typeof window.orientation==='number')return Math.abs(window.orientation)===90?'landscape':'portrait';
+  }
+  return innerWidth>innerHeight?'landscape':'portrait';
+}
+
+function streamingViewport(virtual=false) {
   const width = window.visualViewport?.width || innerWidth;
   const height = window.visualViewport?.height || innerHeight;
   const screenWidth = screen.availWidth || screen.width || width;
   const screenHeight = screen.availHeight || screen.height || height;
   const coarse = matchMedia('(pointer:coarse)').matches;
   const touch = navigator.maxTouchPoints > 0;
+  if (virtual) {
+    const viewer = document.getElementById('streaming-viewer');
+    const w = viewer?.clientWidth || width, h = viewer?.clientHeight || height;
+    return {width:w,height:h,screenWidth:w,screenHeight:h,dpr:devicePixelRatio || 1,coarse,touch};
+  }
   return {width:coarse ? screenWidth : width,height:coarse ? screenHeight : height,screenWidth,screenHeight,
     dpr:devicePixelRatio || 1,coarse,touch};
+}
+
+function virtualOptions(){
+  const size=qualityField('virtual-size').value;
+  return {virtualDisplay:true,automaticResolution:size==='auto',
+    virtualResolution:size==='custom'?qualityField('virtual-width').value+'x'+qualityField('virtual-height').value:
+      size==='auto'?'720p':size,orientation:qualityField('orientation').value,
+    turnOffMonitors:qualityField('isolate').checked,virtualRefresh:Number(qualityField('virtual-refresh').value)};
 }
 
 async function startStreaming() {
@@ -958,48 +1283,120 @@ async function startStreaming() {
   const quality = streamingQuality();
   if (!quality) return;
   rememberStreamingQuality();
-  const options = {...quality,display:'',configuration,profile,viewport:streamingViewport()};
+  const virtualDisplay = document.getElementById('streaming-virtual').value==='virtual';
+  const options = {...quality,display:virtualDisplay?'':qualityField('display').value,configuration,profile,
+    viewport:streamingViewport(virtualDisplay),reuseCapture:true,...(virtualDisplay ? virtualOptions() : {})};
   const stage = document.getElementById('streaming-stage');
-  const stream = {pc,viewport:new AbortController()};
+  const stream = {pc,viewport:new AbortController(),statsVisible:false};
+  qualityField('statistics').hidden=true;
   activeStream = stream;
   updates.changed();
   streamingStatus = 'Starting Sunshine and opening the viewer…';
   updateStreaming();
   try {
     stream.audio = new StreamingAudio(stage,stream.viewport.signal);
-    stream.controls = trackStreamingControls(stage,stream.viewport.signal);
-    qualityField('settings').addEventListener('click',()=>void measureStream(stream),{signal:stream.viewport.signal});
+    stream.controls = trackStreamingControls(stage,stream.viewport.signal,{
+      preferences:state(pc.id).streamUI,save:value=>saveStreamUI(value),icon,
+      command:streamCommand,available:streamCommandAvailable,active:streamCommandActive,
+      confirmDisconnect:()=>window.confirm('Disconnect this stream?'),
+      release:()=>{stream.keyboard?.viewerInput?.release();stream.pad?.reset();},
+      modeChanged:mode=>{if(mode==='collapsed')stream.keyboard?.viewerInput?.release();else {stream.keyboard?.viewerInput?.cancelPointer();stream.pad?.reset();}},
+      section:showStreamSection,notice:streamNotice,
+    });
     stream.pan = streamingPan(stage,stream.viewport.signal,stream.controls);
     trackStreamingViewport(stage,stream.viewport.signal,closeStreamingKeyboard);
+    stage.addEventListener('input-mode-change',()=>stream.pad?.reset(),{signal:stream.viewport.signal});
+    if (virtualDisplay) {
+      let timer;
+      stream.resizeVirtual = () => {
+        clearTimeout(timer);
+        if (!stream.ready || stream.switching || !stream.options ||
+            stream.keyboard?.active || stage.hasAttribute('data-manual-keyboard') || document.hidden ||
+            (stream.options.turnOffMonitors!==false&&!stream.exclusive) ||
+            stream.options.orientation!=='auto') return;
+        const viewport=streamingViewport(true);
+        const previous=stream.options.viewport;
+        const orientation=viewport.width>viewport.height?'landscape':'portrait';
+        const prior=previous.width>previous.height?'landscape':'portrait';
+        if(orientation===prior&&(!stream.options.automaticResolution||
+            Math.abs(viewport.width-previous.width)<24&&Math.abs(viewport.height-previous.height)<24)){
+          stream.initialGeometrySettled=true;stream.failedOrientation=null;return;
+        }
+        // Reconcile only an orientation transition or the first settled
+        // fullscreen geometry. Ordinary browser chrome/keyboard resizes
+        // must not repeatedly replace the capture.
+        if(orientation===prior&&stream.initialGeometrySettled)return;
+        if(stream.failedOrientation===orientation)return;
+        timer=setTimeout(async()=>{
+          if(stream!==activeStream||stream.keyboard?.active||document.hidden||stream.switching)return;
+          const latest=streamingViewport(true);
+          if(Math.abs(latest.width-viewport.width)>8||Math.abs(latest.height-viewport.height)>8){stream.resizeVirtual();return;}
+          stream.initialGeometrySettled=true;
+          const success=await changeStreaming('resize');
+          stream.failedOrientation=success?null:orientation;
+          if(success&&stream===activeStream)stream.resizeVirtual();
+        },500);
+      };
+      stage.addEventListener('streaming-viewport',stream.resizeVirtual,{signal:stream.viewport.signal});
+      stream.viewport.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+    }
     toggleStreamingFullscreen(stage);
+    if (virtualDisplay) options.viewport = streamingViewport(true);
     stream.opening = openStreaming(stream,options);
     await stream.opening;
     if (stream === activeStream && state(pc.id).session !== 'game') {
-      void putSetting('streaming-layout:'+pc.id,{configuration,profile}).catch(() => {});
+      void putSetting('streaming-layout:'+pc.id,{...state(pc.id).layoutPreference,configuration,profile,virtualDisplay:!!state(pc.id).layoutPreference?.virtualDisplay}).catch(() => {});
     }
   } catch (error) {
     if (stream === activeStream) stopStreaming(message(error));
   }
 }
 
-async function changeStreaming(kind) {
+function recoverStreaming(stream,detail){
+  if(stream!==activeStream||stream.switching||document.hidden)return;
+  if(stream.pendingGeometryRollback){
+    const previous=stream.pendingGeometryRollback;
+    stream.pendingGeometryRollback=null;
+    const viewport=streamingViewport(true);
+    stream.failedOrientation=viewport.width>viewport.height?'landscape':'portrait';
+    stream.rollbackNotice=detail+' The previous display mode was restored.';
+    void changeStreaming('rollback',previous);
+    return;
+  }
+  if(!stream.lease||!stream.options||(stream.recoveryAttempts||0)>=2){
+    stopStreaming(detail+' Start Streaming to try again.');
+    return;
+  }
+  stream.recoveryAttempts=(stream.recoveryAttempts||0)+1;
+  stream.recoveredAt=Date.now();
+  streamingStatus='Reconnecting video…';
+  qualityField('poor').hidden=false;
+  qualityField('poor').dataset.severity='red';
+  void changeStreaming('recover');
+}
+
+async function changeStreaming(kind,rollback) {
+  let applied=false;
   const stream = activeStream;
-  if (!stream?.ready || stream.switching) return;
+  if (!stream?.options || (!stream.ready&&!['recover','rollback'].includes(kind)) || stream.switching) return;
   const previous = stream.options;
   const quality = kind==='quality' && streamingQuality();
   if (kind==='quality' && !quality) return;
-  const options = kind === 'display' ? {...previous,display:document.getElementById('streaming-display').value} :
-    {...previous,...quality};
-  if (equal(previous,options)) {
+  const options = kind==='rollback'?{...rollback}:kind === 'display' ? {...previous,display:document.getElementById('streaming-display').value} :
+    {...previous,...quality,...(kind==='quality'&&!previous.virtualDisplay?{display:qualityField('display').value}: {})};
+  if (previous.virtualDisplay) {
+    if (kind==='quality') Object.assign(options,virtualOptions(),{turnOffMonitors:previous.turnOffMonitors});
+    if(kind!=='rollback')options.viewport = streamingViewport(true);
+  }
+  if (!['recover','align','rollback'].includes(kind) && equal(previous,options)) {
     if (kind==='quality') rememberStreamingQuality();
     return;
   }
   stream.switching = true;
   stream.ready = false;
   clearTimeout(stream.timer);
-  closeStreamingOverlay();
-  stream.controls.close();
-  streamingStatus = kind === 'display' ? 'Switching display…' : 'Applying stream quality…';
+  if(kind!=='resize'){closeStreamingOverlay();stream.controls.close();}
+  streamingStatus = kind==='rollback'?'Restoring the previous display mode…':kind==='recover'?'Reconnecting video…':kind === 'display' ? 'Switching display…' : 'Applying stream settings…';
   updateStreaming();
   try {
     await stream.keyboard?.flush();
@@ -1007,16 +1404,23 @@ async function changeStreaming(kind) {
     stream.viewer?.abort();
     stream.frame.remove();
     try {
-      stream.opening = openStreaming(stream,{...options,replaceLease:stream.lease});
+      stream.opening = openStreaming(stream,{...options,replaceLease:stream.lease,replaceInputId:stream.inputId});
       await stream.opening;
+      applied=true;
+      if(previous.virtualDisplay&&['quality','resize'].includes(kind))stream.pendingGeometryRollback=previous;
       if (kind === 'quality' && stream === activeStream) rememberStreamingQuality();
     } catch (error) {
       if (stream !== activeStream) return;
-      stream.opening = openStreaming(stream,{...previous,replaceLease:stream.lease});
+      if (['align','recover','rollback'].includes(kind)) throw error;
+      stream.opening = openStreaming(stream,{...previous,replaceLease:stream.lease,replaceInputId:stream.inputId});
       await stream.opening;
       if (stream !== activeStream) return;
       showStreamingQuality(state().qualityPreference);
+      qualityField('cursor').value=streamingPreferences(state().streamUI).cursor;
+      qualityField('long-press').value=streamingPreferences(state().streamUI).hold;
+      qualityField('default-interface').value=streamingPreferences(state().streamUI).defaultInterface;
       stream.captureNotice = 'Restored the previous stream. '+message(error);
+      if(kind==='resize')stream.inputNotice='Could not apply the new virtual display geometry. '+message(error);
       updateStreaming();
     }
   } catch (error) {
@@ -1024,6 +1428,7 @@ async function changeStreaming(kind) {
   } finally {
     stream.switching = false;
   }
+  return applied;
 }
 
 function state(id = selected) {
@@ -1037,16 +1442,24 @@ function show(message, error = false) {
   if (message && !error) noticeTimer = setTimeout(() => banner.replaceChildren(), 4000);
 }
 
+function applyTheme(){
+  document.documentElement.dataset.theme=theme;
+  for(const meta of document.querySelectorAll('meta[name="theme-color"]')){
+    const dark=theme==='dark'||theme==='auto'&&meta.getAttribute('media')?.includes('dark');
+    meta.content=dark?'#10121b':'#f3f4fa';
+  }
+}
+
 function completionNotice({returnToTop = false} = {}) {
   const page = pageRevision;
   return message => {
     if (page !== pageRevision) return;
-    if (returnToTop && route !== 'actions') {
+    if (returnToTop && !['actions','dashboard'].includes(route)) {
       closeMobileMenu();
       for (const section of view.querySelectorAll('details[open]')) section.open = false;
     }
     show(message);
-    if (returnToTop && route !== 'actions') window.scrollTo(0,0);
+    if (returnToTop && !['actions','dashboard'].includes(route)) window.scrollTo(0,0);
   };
 }
 
@@ -1056,6 +1469,11 @@ function go(target) {
 }
 
 function readRoute() {
+  if(route==='actions' && view.querySelector('[data-automations] [data-editing="true"]') &&
+      !confirm('Discard this unsaved editor?')){
+    history.replaceState(null,'','#actions'+(actionCategory?'/'+encodeURIComponent(actionCategory):''));
+    return;
+  }
   const previous=route;
   pageRevision++;
   show('');
@@ -1063,7 +1481,7 @@ function readRoute() {
   let hash = destinationId(location.hash.slice(1));
   if (hash && location.hash !== '#'+hash) history.replaceState(null,'','#'+hash);
   const pendingLaunch=launch;
-  launch=/^launch\/(streaming|remote-input|virtual-pad|clipboard|actions)$/.exec(hash)?.[1];
+  launch=/^launch\/(streaming|remote-input|virtual-pad|clipboard|actions|controllers|file-transfer|actions\/power)$/.exec(hash)?.[1];
   if (launch) hash=launch==='virtual-pad'?'dashboard':launch;
   actionCategory=undefined;
   if (hash.startsWith('actions/')) {
@@ -1148,22 +1566,26 @@ function draw(force = false) {
   if (launch) {
     if (invitation || !pc || status.connection==='Authentication required') {
       route='settings';
-    } else if (status.connection==='Online' && permittedSection(launch,pc,status,hasStreaming(pc))) {
+    } else if (status.connection==='Online' && permittedSection(launch.split('/')[0],pc,status,hasStreaming(pc))) {
       const target=launch;
       launch=undefined;
-      route=target==='virtual-pad'?'dashboard':target;
-      history.replaceState(null,'','#'+route);
+      route=target==='virtual-pad'?'dashboard':target.split('/')[0];
+      if (target==='actions/power') actionCategory='power';
+      history.replaceState(null,'','#'+(actionCategory?'actions/power':route));
       viewChanged=true;
       show('');
       if (target==='virtual-pad') queueMicrotask(openPad);
     } else {
       route='dashboard';
+      const destination=destinations[launch.split('/')[0]].name;
       show(status.connection==='Online' ?
-        destinations[launch].name+' is unavailable. Check installation, activation and device permissions in Manager.' :
-        'Waiting for the PC to open '+destinations[launch].name+'.',true);
+        destination+' is unavailable. Check installation, activation and device permissions in Manager.' :
+        'Waiting for the PC to open '+destination+'.',true);
     }
   }
   reconcileMedia(pc);
+  if (!viewChanged && route==='actions' && status.connection==='Online' &&
+      pc?.scopes.includes('automation') && view.querySelector('[data-automations][open]')) return;
   if (mediaMode(pc) && !viewChanged && (status.volumePending || view.querySelector('[data-adjusting]') ||
       (!force && view.querySelector('.now-playing select:focus')))) return;
   const offline = pc && !['Online','Connecting','Synchronizing'].includes(status.connection);
@@ -1175,7 +1597,7 @@ function draw(force = false) {
     : 'PC unreachable. Showing synchronized information while Bazzite Companion reconnects.') : '';
   document.getElementById('action-search-dialog')?.dispatchEvent(new Event('actions-update'));
   if (route === 'settings') void refreshWakeInfo(pc);
-  const local = {...status, invitation, pairing, theme, newMapping, newDisplay, offlineReady,
+  const local = {...status, invitation, pairing, theme, startPage, newMapping, newDisplay, offlineReady,
     install:!!installPrompt,streaming:hasStreaming(pc)};
   if (route !== 'conflict' && !permittedSection(route,pc,status,hasStreaming(pc))) {
     // Defer deep-link decisions until the paired PC's first status is known.
@@ -1206,7 +1628,13 @@ function draw(force = false) {
       view.replaceChildren(streamingPage({start:startStreaming,stop:() => stopStreaming(),audio:updateStreamingAudio,
         recover:() => resolveDisplayRecovery(),keepLayout:() => resolveDisplayRecovery(true),
         closeControls:event => activeStream?.controls.close(event.detail === 0),
-        fullscreen:streamingFullscreen,configuration:selectDisplayConfiguration,display:() => void changeStreaming('display'),
+        fullscreen:streamingFullscreen,configuration:selectDisplayConfiguration,display:()=>{},
+        command:streamCommand,editFloating:editStreamFloating,retryVideo:()=>{if(activeStream)recoverStreaming(activeStream,'Video recovery requested.');},
+        cursor:value=>saveStreamUI({...state().streamUI,cursor:value}),
+        inputMode:(key,value)=>saveStreamUI({...state().streamUI,[key]:value}),
+        longPress:value=>saveStreamUI({...state().streamUI,hold:value}),
+        defaultInterface:value=>saveStreamUI({...state().streamUI,defaultInterface:value}),
+        resetPosition:()=>{const {positions,...prefs}=streamingPreferences(state().streamUI);saveStreamUI(prefs);},
         quality:() => void changeStreaming('quality'),qualityChanged:() => {
           if (!activeStream) rememberStreamingQuality();
           else {
@@ -1215,11 +1643,29 @@ function draw(force = false) {
           }
         },
         editPad,gamepad:toggleStreamPad,keyboard:streamingKeyboard,move:() => activeStream?.pan.toggle(),center:() => activeStream?.pan.center()}));
-      document.getElementById('streaming-stage').addEventListener('pointerdown',event => {
-        if (activeStream?.keyboard?.active && event.target.closest('.streaming-float-button,#streaming-settings-close,#streaming-move,#streaming-reset-view'))
-          event.preventDefault();
-      });
+      const stage=qualityField('stage');
+      const editable=target=>target?.closest?.('input,textarea,select,option,[contenteditable=true]');
+      for(const type of ['contextmenu','selectstart','dragstart']){
+        stage.addEventListener(type,event=>{
+          if(!editable(event.target)&&!(type==='dragstart'&&event.target.closest('.floating-editor [draggable=true]')))event.preventDefault();
+        },true);
+      }
+      const preserveKeyboard=event=>{
+        if(editable(event.target))return;
+        if(activeStream?.keyboard?.active&&!event.target.closest('dialog[open]')&&
+            (event.type==='mousedown'||!event.target.closest('#streaming-controls .streaming-control-panel')||event.target.closest('button')))event.preventDefault();
+        const selection=document.getSelection();
+        if(selection&&!selection.isCollapsed&&!editable(selection.anchorNode?.parentElement)&&stage.contains(selection.anchorNode))selection.removeAllRanges();
+      };
+      stage.addEventListener('pointerdown',preserveKeyboard,true);
+      stage.addEventListener('mousedown',preserveKeyboard,true);
       showStreamingQuality(state().qualityPreference);
+      qualityField('cursor').value=streamingPreferences(state().streamUI).cursor;
+      qualityField('long-press').value=streamingPreferences(state().streamUI).hold;
+      qualityField('default-interface').value=streamingPreferences(state().streamUI).defaultInterface;
+      qualityField('mouse-mode').value=streamingPreferences(state().streamUI).mouseMode;
+      qualityField('touch-mode').value=streamingPreferences(state().streamUI).touchMode;
+      streamingInputNotes(qualityField('settings-content'));
       showDisplayConfiguration();
       renderCaptureDisplays();
       if (hasStreaming(pc)) void loadCaptureDisplays(pc);
@@ -1230,13 +1676,19 @@ function draw(force = false) {
     updateStreaming();
     return;
   }
+  if(route==='dashboard'&&!viewChanged&&view.firstElementChild?.classList.contains('dashboard')){
+    const root=dashboard(pc,local,{...handlers,streaming:hasStreaming(pc)},view.firstElementChild);
+    if(root!==view.firstElementChild)view.replaceChildren(root);
+    return;
+  }
   const remoteInputKey = route === 'remote-input' && JSON.stringify([
     selected,
     status.components?.['remote-input'],status.componentEnabled?.['remote-input'],padAllowed(pc,status),
+    pc?.scopes,status.components?.clipboard,status.componentEnabled?.['remote-clipboard'],
   ]);
   if (!force && !viewChanged && ((route==='remote-input'&&renderedRemoteInputPC===selected&&
       renderedRemoteInputKey===remoteInputKey) ||
-      (route === 'file-transfer' && renderedFileTransferPC === selected) ||
+      (route === 'file-transfer' && renderedFileTransferPC === selected && view.querySelector('#file-transfer-panel')) ||
       (formRoutes.has(route) && (hasEditorChanges() || view.contains(document.activeElement) ||
         view.querySelector('details[open]') || (route === 'settings' &&
           (invitation || view.querySelector('#alias-editor:not([hidden]),[data-host-command][aria-busy=true]'))))))) {
@@ -1299,7 +1751,7 @@ function draw(force = false) {
     if (view.querySelector('#clipboard-text')) delete status.clipboardDraft;
   }
   if (route === 'file-transfer') {
-    void refreshFiles(pc);
+    void refreshFiles(pc,true);
   }
   if (route === 'settings') {
     refreshSettingsHost(pc,local,handlers);
@@ -1373,28 +1825,37 @@ async function refreshConnected(pc = current()) {
   }
 }
 
+async function selectAudioDevice(route,id,pcId) {
+  const pc=current();
+  if(!pc || pcId&&pcId!==pc.id)throw Error('The selected PC changed.');
+  const result=await online(route,{id});
+  if(pc.id===selected){
+    show(result.message);
+    await handlers.audio();
+  }
+  return true;
+}
+
 async function save(pc) {
   let saved;
   try { saved = await putPC(pc); }
-  catch (error) { paired = await pcs(); throw error; }
+  catch (error) {
+    const records=await pcs();
+    paired=records.map(record=>paired.find(entry=>entry.id===record.id&&
+      (entry.serial??0)>(record.serial??0))||record);
+    throw error;
+  }
   const i = paired.findIndex(p => p.id === saved.id);
-  if (i === -1) paired.push(saved); else paired[i] = saved;
+  if (i === -1) paired.push(saved); else if((paired[i].serial??0)<=(saved.serial??0))paired[i] = saved;
   return saved;
 }
 
 async function saveAppearance(pc, changes) {
-  // A background sync or another window can advance the record while the
-  // editor is open. Retry only if the fields being edited are unchanged.
-  let latest = pc;
-  for (let tries = 0; ; tries++) {
-    try { return await save({...latest,...changes}); }
-    catch (error) {
-      if (error.name !== 'StalePCError' || tries >= 2) throw error;
-      latest = current();
-      if (latest?.id !== pc.id || latest.device !== pc.device || latest.endpoint !== pc.endpoint ||
-          Object.keys(changes).some(key => !equal(pc[key],latest[key]))) throw error;
-    }
-  }
+  const saved=await patchPreferences(pc,changes,(left,right,key)=>key==='quickAccess'?
+    equal(quickAccess(left),quickAccess(right)):equal(left,right));
+  const i=paired.findIndex(entry=>entry.id===saved.id);
+  if(i>=0&&(paired[i].serial??0)<=(saved.serial??0))paired[i]=saved;
+  return saved;
 }
 
 function message(error) {
@@ -1638,6 +2099,8 @@ async function synchronize(id, choices, expectedRevision, automatic = false) {
     if (id === selected && !automatic) done('Synchronization complete.');
   } catch (error) {
     if (error.name === 'StalePCError') {
+      connected=true;
+      runtime.connection='Online';
       followupSync.add(id);
       return;
     }
@@ -1892,6 +2355,7 @@ async function refreshSleepTimer() {
 }
 
 const safe = fn => (...args) => attempt(() => fn(...args),selected);
+const safeLocal = fn => (...args) => attempt(() => fn(...args));
 
 function showResult(title, text) {
   const dialog = node('dialog', {class:'card stack', 'aria-label':title},
@@ -1927,6 +2391,10 @@ const handlers = {
   pair: safe(pair),
   sync: safe(() => synchronize(selected)),
   edit: safe(edit),
+  companion: (pc,route,data)=>{
+    if (pc.id!==selected || pc.device!==current()?.device) throw Error('Reconnect to this PC.');
+    return online(route,data);
+  },
   tools: (pc,route,data)=>{
     if (pc.id!==selected || pc.device!==current()?.device || state().connection!=='Online' ||
         pc.endpoint!==location.origin || !state().secureTools) throw Error('Reconnect to this PC over HTTPS.');
@@ -1944,7 +2412,7 @@ const handlers = {
     completionNotice()(payload.cancel === true ? 'Sleep timer cancelled.' : 'Sleep timer set.');
     return result;
   }),
-  appearance: safe(async (id,preferences) => {
+  appearance: safeLocal(async (id,preferences) => {
     const pc=current();
     if (!pc || id!==pc.id) return;
     await saveAppearance(pc,preferences);
@@ -1954,10 +2422,16 @@ const handlers = {
     }
     return true;
   }),
-  quick: safe(async quickAccess => {
+  startPage: safeLocal(async value=>{
+    if(!Object.hasOwn(destinations,value)||destinations[value].dialog)return;
+    await putSetting('start-page',value);
+    startPage=value;
+  }),
+  quick: safeLocal(async (id,values) => {
     const pc = current();
-    if (!pc) return;
-    await saveAppearance(pc,{quickAccess});
+    if (!pc || pc.id!==id) return;
+    const next=quickAccess(values);
+    if(!equal(quickAccess(pc.quickAccess),next))await saveAppearance(pc,{quickAccess:next});
     draw(true);
     return true;
   }),
@@ -2035,14 +2509,9 @@ const handlers = {
     if (pc.id === selected) { draw(true); await refreshConnected(pc); }
   }),
   audioOutputs: pc => request(pc, 'audio-outputs'),
-  selectAudio: safe(async id => {
-    const done = completionNotice({returnToTop:true});
-    const pc = current();
-    const response = await online('select-audio-output', {id});
-    if (pc.id !== selected || route !== 'actions') return;
-    done(response.message);
-    await handlers.audio();
-  }),
+  audioInventory: pc=>request(pc,'audio'),
+  selectAudio: safe((id,pcId)=>selectAudioDevice('select-audio-output',id,pcId)),
+  selectMicrophone: safe((id,pcId)=>selectAudioDevice('select-microphone',id,pcId)),
   selectDisplay: safe(async id => {
     const done = completionNotice({returnToTop:true});
     const pc = current();
@@ -2062,8 +2531,9 @@ const handlers = {
       if (pc.id === selected) updateConnectedPanel();
     }
   }),
-  apply: safe(async name => {
+  apply: safe(async (name,pcId) => {
     const pc = current();
+    if(!pc||pcId&&pc.id!==pcId)throw Error('The selected PC changed.');
     const local = state(pc.id);
     if (!canApplyDisplay(pc,local,name)) throw Error('Sync the saved profile before applying it.');
     const done = completionNotice({returnToTop:true});
@@ -2074,6 +2544,7 @@ const handlers = {
       done(response.message || 'Profile applied.');
       local.recoveryGeneration = (local.recoveryGeneration || 0)+1;
       scheduleRefresh(pc.id);
+      return true;
     } finally {
       local.applyingProfile = null;
       if (pc.id === selected && route === 'displays') updateDisplayControls();
@@ -2084,6 +2555,7 @@ const handlers = {
   openFiles,
   filesChanged: async () => { await refreshFiles(current(),true); scheduleRefresh(); },
   clipboard: (pc, operation, text) => {
+    if(pc.id!==selected||pc.device!==current()?.device)throw Error('The selected PC changed.');
     if (state(pc.id).connection !== 'Online') throw Error('Connect to the PC to exchange clipboard text.');
     return request(pc,'clipboard',{operation,...(text === undefined ? {} : {text})});
   },
@@ -2199,12 +2671,14 @@ const handlers = {
   }),
   theme: safe(async value => {
     theme = value;
-    document.documentElement.dataset.theme = theme;
+    applyTheme();
     await putSetting('theme',theme);
   }),
   backup: safe(() => {
     const {draft,autoSync,favorites,quickAccess} = current();
-    download('bazzite-companion-remote-backup.json',JSON.stringify(backup(draft,{theme,autoSync,favorites,quickAccess}),null,2),'application/json');
+    const layout=dashboardLayout(current());
+    download('bazzite-companion-remote-backup.json',JSON.stringify(backup(draft,{theme,autoSync,favorites,quickAccess,dashboardLayout:layout,
+      virtualDisplay:state().layoutPreference?.virtualDisplay === true}),null,2),'application/json');
   }),
   restore: safe(async file => {
     const done = completionNotice({returnToTop:true});
@@ -2214,13 +2688,18 @@ const handlers = {
     const data = JSON.parse(await file.text());
     const draft = importBackup(data,pc.draft,pc.snapshot);
     const prefs = backupPreferences(data.preferences);
-    const {theme: restoredTheme, ...pcPrefs} = prefs;
+    const {theme: restoredTheme, virtualDisplay, ...pcPrefs} = prefs;
     if (!confirm('Replace this PC’s local configuration with the imported backup?')) return;
     await save({...pc,...pcPrefs,draft,restoreAll:true});
+    if (typeof virtualDisplay === 'boolean') {
+      const runtime = state(pc.id);
+      runtime.layoutPreference = {configuration:'adaptive',profile:'',...runtime.layoutPreference,virtualDisplay};
+      await putSetting('streaming-layout:'+pc.id,runtime.layoutPreference);
+    }
     queueAutoSync(pc.id,0);
     if (restoredTheme) {
       theme = restoredTheme;
-      document.documentElement.dataset.theme = theme;
+      applyTheme();
       await putSetting('theme',theme);
     }
     if (page === pageRevision) {
@@ -2249,21 +2728,39 @@ const handlers = {
 };
 
 async function load() {
+  const explicitDestination=!!location.hash;
   readRoute();
   closeMobileMenu();
   const setting = key => getSetting(key).catch(() => undefined);
-  [paired,selected,theme] = await Promise.all([pcs(),setting('selected'),setting('theme')]);
+  [paired,selected,theme,startPage] = await Promise.all([pcs(),setting('selected'),setting('theme'),setting('start-page')]);
   await Promise.all(paired.map(async pc => {
     pc.quickAccess = quickAccess(pc.quickAccess);
     [state(pc.id).streaming,state(pc.id).layoutPreference,state(pc.id).qualityPreference,state(pc.id).mode,
-      state(pc.id).pointerSensitivity,state(pc.id).padPreference] = await Promise.all([
+      state(pc.id).pointerSensitivity,state(pc.id).padPreference,state(pc.id).streamUI] = await Promise.all([
       setting('streaming:'+pc.id),setting('streaming-layout:'+pc.id),setting('streaming-quality:'+pc.id),
-      setting('connection-mode:'+pc.id),setting('pointer-sensitivity:'+pc.id),setting('pad-layout:'+pc.id)]);
+      setting('connection-mode:'+pc.id),setting('pointer-sensitivity:'+pc.id),setting('pad-layout:'+pc.id),setting('streaming-ui:'+pc.id)]);
+    if(!state(pc.id).streamUI){
+      try{const old=JSON.parse(localStorage.getItem('bcm-stream-tools-position'));if(Number.isFinite(old?.x)&&Number.isFinite(old?.y))
+        state(pc.id).streamUI={positions:{[deviceOrientation()]:{collapsed:{x:old.x,y:old.y}}}};}catch{}
+    }
+    state(pc.id).streamUI=streamingPreferences(state(pc.id).streamUI);
+    const runtime=state(pc.id);
+    if(runtime.layoutPreference?.virtualDisplay&&!runtime.layoutPreference.virtualSize){
+      const quality=runtime.qualityPreference||{};
+      runtime.layoutPreference={...runtime.layoutPreference,virtualSize:quality.size&&quality.size!=='display'?quality.size:'720p',
+        virtualWidth:quality.width||1920,virtualHeight:quality.height||1080,orientation:'auto',isolate:true};
+      runtime.qualityPreference={...quality,size:'display'};
+    }
   }));
   selected = current()?.id ?? paired[0]?.id ?? '';
   currentController = current()?.draft?.preferred ?? 'steam';
   theme ??= 'auto';
-  document.documentElement.dataset.theme = theme;
+  if(!Object.hasOwn(destinations,startPage)||destinations[startPage].dialog)startPage='dashboard';
+  if(!explicitDestination&&permittedSection(startPage,current(),state(),hasStreaming(current()))){
+    route=startPage;
+    history.replaceState(null,'','#'+route);
+  }
+  applyTheme();
   draw(true);
   (window.visualViewport || window).addEventListener('resize',sizeInputSurface);
   wideNavigation.addEventListener('change',closeMobileMenu);
@@ -2305,9 +2802,10 @@ async function load() {
   });
   window.addEventListener('blur',()=>document.querySelector('.remote-input-page')?.dispatchEvent(new Event('reset-mouse')));
   window.addEventListener('pagehide',() => {
-    stopStreaming(); remoteInputSession?.suspend('Paused while Remote is in the background.'); scanner?.abort(); stopChangeMonitor(); clearRefresh();
+    // The host lease expires independently if this page never returns.
+    clearTimeout(activeStream?.timer); remoteInputSession?.suspend('Paused while Remote is in the background.'); scanner?.abort(); stopChangeMonitor(); clearRefresh();
   });
-  window.addEventListener('pageshow',() => { refreshOnReturn(); if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{}); });
+  window.addEventListener('pageshow',() => { if(activeStream){clearTimeout(activeStream.timer);void keepStreaming(activeStream);} refreshOnReturn(); if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{}); });
   window.addEventListener('focus',() => { refreshOnReturn(); if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{}); });
   document.addEventListener('visibilitychange',() => {
     if (document.visibilityState === 'hidden') {

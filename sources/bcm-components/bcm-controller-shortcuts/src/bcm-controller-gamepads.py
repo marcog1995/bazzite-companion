@@ -110,7 +110,7 @@ def devices():
         try: name=(input_device/'name').read_text().strip()
         except OSError: continue
         # Client input must not trigger the host controller's command mappings.
-        if name == 'BCM Virtual Pad' and _read_hex(input_device/'id/bustype') == 6:
+        if name in ('BC', 'BCM Virtual Pad') and _read_hex(input_device/'id/bustype') == 6:
             continue
         vendor=_read_hex(input_device/'id/vendor'); product=_read_hex(input_device/'id/product')
         try: driver=Path(os.readlink(input_device/'device/driver')).name

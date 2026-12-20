@@ -63,6 +63,26 @@ export function putPC(pc) {
   });
 }
 
+export function patchPreferences(pc, changes, equal) {
+  return use('pcs', 'readwrite', (store, done, abort) => {
+    const read=store.get(pc.id);
+    read.onsuccess=()=>{
+      const latest=read.result;
+      if(!latest || latest.device!==pc.device || latest.endpoint!==pc.endpoint ||
+          Object.keys(changes).some(key=>!equal(latest[key],pc[key],key)&&!equal(latest[key],changes[key],key))){
+        const error=Error('This PC changed in another window. Review the latest data and retry.');
+        error.name='StalePCError';
+        abort(error);
+        return;
+      }
+      if(Object.keys(changes).every(key=>equal(latest[key],changes[key],key)))return done(latest);
+      const updated={...latest,...changes,serial:(latest.serial??0)+1};
+      store.put(updated);
+      done(updated);
+    };
+  });
+}
+
 export async function removePC(id) {
   const database = await db();
   return new Promise((resolve,reject) => {
@@ -71,7 +91,7 @@ export async function removePC(id) {
     transaction.onabort = () => reject(transaction.error || Error('Could not remove the stored PC.'));
     transaction.objectStore('pcs').delete(id);
     const settings = transaction.objectStore('settings');
-    for (const key of ['desktop','desktop-layout','desktop-quality','streaming','streaming-layout','streaming-quality','connection-mode','pointer-sensitivity','pad-layout'])
+    for (const key of ['desktop','desktop-layout','desktop-quality','streaming','streaming-layout','streaming-quality','streaming-ui','connection-mode','pointer-sensitivity','pad-layout'])
       settings.delete(key+':'+id);
   });
 }

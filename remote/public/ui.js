@@ -1,10 +1,34 @@
 import {KINDS, LABELS, KEYS, MODIFIERS, equal, mergeDisplayEdit, localId, destinations, quickChoices, quickAccess, searchActions, favoriteEntries} from './model.js';
 import './display-layout.js';
 import {secureSettings} from './notifications.js';
+import './companion.js';
 import {filePanels} from './file-transfer.js';
 import {textEdit} from './streaming-keyboard.js';
 
 const paths = {
+  copy:'M8 8h12v13H8z M16 8V3H4v13h4',
+  cut:'M5 4l14 16M19 4 5 20 M7 18a3 3 0 1 1-3-3m13 3a3 3 0 1 0 3-3',
+  'paste-device':'M5 3h8v14H5z M16 12h6m-3-3 3 3-3 3 M8 14h2',
+  'copy-device':'M11 3h8v14h-8z M2 12h6m-3-3 3 3-3 3 M14 14h2',
+  'function-bar':'M2 7h20v10H2z M7 10v4m5-4v4m5-4v4',
+  'quick-menu':'M6 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M18 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M6 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M18 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+  grip:'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
+  collapse:'M5 12h14',
+  up:'M12 19V5m-6 6 6-6 6 6',
+  down:'M12 5v14m-6-6 6 6 6-6',
+  left:'M19 12H5m6-6-6 6 6 6',
+  right:'M5 12h14m-6-6 6 6-6 6',
+  'zoom-in':'M15 15l6 6M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M7 10h6m-3-3v6',
+  'zoom-out':'M15 15l6 6M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M7 10h6',
+  mouse:'M7 3h10a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z M12 3v7M4 10h16',
+  touch:'M9 12V5a2 2 0 0 1 4 0v7l1-2q2-1 3 2 4-1 4 3l-2 6H8l-5-7q0-3 3-2l3 3',
+  enter:'M20 5v9H4m5-5-5 5 5 5',
+  backspace:'M8 5h13v14H8L2 12z M12 9l6 6m0-6-6 6',
+  undo:'M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6',
+  redo:'M15 5l6 6-6 6m6-6H10a6 6 0 0 0-6 6',
+  'select-all':'M3 3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M3 8V3 M7 7h10v10H7z',
+  stats:'M3 20h18M6 16V9m6 7V4m6 12v-5',
+
   Play:'M6 4v16l13-8z',
   Pause:'M7 4h3v16H7z M14 4h3v16h-3z',
   Previous:'M5 5v14 M19 5 8 12l11 7z',
@@ -16,6 +40,7 @@ const paths = {
   controllers:'M7.5 7h9c2.4 0 4 2.2 4.7 5.2l.6 2.7c.5 2.3-2.2 3.8-3.8 2.1l-2.3-2.3H8.3L6 17c-1.6 1.7-4.3.2-3.8-2.1l.6-2.7C3.5 9.2 5.1 7 7.5 7Z M6 11h4m-2-2v4m7-2h.01m3 2h.01',
   keyboard:'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M6 9h1m3 0h1m3 0h1m3 0h1M6 13h1m3 0h1m3 0h1m3 0h1M8 16h8',
   clipboard:'M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1Z M8 12h8m-8 4h6',
+  microphone:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M6 11v1a6 6 0 0 0 12 0v-1 M12 18v4m-4 0h8',
   audio:'M3 9h4l5-4v14l-5-4H3z M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10',
   displays:'M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1Z M8 20h8m-4-4v4 M7 12h.01',
   streaming:'M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1Z M8 20h8m-4-4v4 M8 9l2 2-2 2m4 0h4',
@@ -55,7 +80,7 @@ function svg(tag, attrs) {
   return element;
 }
 
-function icon(section) {
+export function icon(section) {
   const pic = svg('svg', {viewBox:'0 0 24 24', class:'icon', fill:'none', stroke:'currentColor',
     'stroke-width':1.65, 'stroke-linecap':'round', 'stroke-linejoin':'round', 'aria-hidden':'true'});
   pic.append(svg('path', {d:paths[section]}));
@@ -82,7 +107,7 @@ function glyph(pc, kind, token) {
 
 function button(label, fn, options = {}) {
   const {kind = '', disabled = false, symbol, id, title} = options;
-  return node('button', {id, class:'btn ' + kind, disabled, type:'button', title, onclick:fn}, symbol && icon(symbol), label);
+  return node('button', {id, class:'btn ' + kind+(!label&&symbol?' icon-only':''), disabled, hidden:options.hidden, type:'button', title, 'aria-label':options['aria-label']||(!label?title:undefined), onclick:fn}, symbol && icon(symbol), label);
 }
 function link(label, route) { return node('a', {class:'btn', href:'#' + route}, paths[route] && icon(route), label); }
 function card(...children) { return node('section', {class:'card stack'}, children); }
@@ -126,7 +151,7 @@ export function permittedSection(id,pc,state,streaming) {
   return scopes.includes('configuration') && (!components||components[id]);
 }
 
-function clipboardAvailable(pc,state) {
+export function clipboardAvailable(pc,state) {
   const components=state.components || pc?.snapshot?.components;
   return Boolean(pc?.scopes.includes('clipboard') &&
     (state.componentEnabled || pc.snapshot?.componentEnabled)?.['remote-clipboard'] !== false &&
@@ -174,12 +199,23 @@ function navigationChoices(pc,state,streaming) {
 }
 
 function quickPages(pages,pc,state) {
-  if (!pc || !state.nowPlaying || !audioControlsAvailable(pc,state)) return pages;
-  return {...pages,'system-volume':{name:'System Volume',icon:'audio',span:'full',inline:true}};
+  pages=Object.fromEntries(Object.entries(pages).map(([id,entry])=>[id,{...entry,
+    group:entry.category?'Action Categories':entry.dialog?'Quick Controls':'Application Menus',
+    name:entry.category?(entry.name==='Displays'?'Display':entry.name.replace(/ Actions$/i,''))+' Actions':entry.dialog?(id==='virtual-pad'?'Virtual Gamepad':entry.name):
+      (id==='displays'?'Display':id==='keyboard'?'Keyboard Shortcuts':entry.name)+' Menu'}]));
+  if(pc?.scopes.includes('automation'))pages.launcher={name:'Apps & Automation Actions',icon:'actions',category:'launcher',group:'Action Categories'};
+  if(pc&&audioControlsAvailable(pc,state)){
+    pages['audio-output']={name:'Audio Output',icon:'audio',picker:true,group:'Quick Controls'};
+    pages.microphone={name:'Microphone',icon:'microphone',picker:true,group:'Quick Controls'};
+    pages['system-volume']={name:'System Volume',icon:'audio',span:'full',inline:true,group:'Quick Controls'};
+  }
+  if(pc?.scopes.includes('control')&&permittedSection('displays',pc,state,false))
+    pages['display-profile']={name:'Select Display',icon:'displays',picker:true,group:'Quick Controls'};
+  return pages;
 }
 
 function menuPages(pages) {
-  return Object.keys(pages).filter(id=>!pages[id].dialog && !pages[id].category);
+  return Object.keys(pages).filter(id=>Object.hasOwn(destinations,id)&&!pages[id].dialog&&!pages[id].category);
 }
 
 export function chrome(route, streaming, pc, state) {
@@ -200,6 +236,44 @@ export function chrome(route, streaming, pc, state) {
 
 }
 
+const streamingModeNotes={
+  'touch-mode':{mouseRelative:'Slide your finger to move the PC pointer, like a trackpad.',
+    touch:'Send touch input at the corresponding position on the PC.',
+    localCursor:'Move a local pointer and send its position when clicking.',
+    pointAndDrag:'Tap a point or drag directly on the PC desktop.'},
+  'mouse-mode':{follow:'Move the PC pointer to the corresponding position in the video.',
+    relative:'Send relative mouse movement, suitable for games.',
+    localCursor:'Move a local pointer and send its position when clicking.',
+    pointAndDrag:'Position the PC pointer on click and move it while dragging.'},
+  cursor:{auto:'Use the cursor included in the PC capture, when available.',
+    browser:'Show the browser pointer alongside the captured video.'}
+};
+export function streamingInputNotes(content){
+  for(const [id,notes] of Object.entries(streamingModeNotes)){
+    const field=content.querySelector('#streaming-'+id);
+    const note=content.querySelector('#streaming-'+id+'-note');
+    if(field&&note)note.textContent=notes[field.value]||'';
+  }
+}
+
+export function streamingSettingsMode(content,active){
+  streamingInputNotes(content);
+  const picker=content.querySelector('#streaming-settings-section');
+  if(picker.dataset.live===String(active))return;
+  const previous=picker.value;
+  const choices=[...content.querySelectorAll('[data-stream-section]')].map(section=>[section.dataset.streamSection,section.dataset.streamLabel])
+    .filter(([id])=>active||!['keyboard','view','audio'].includes(id));
+  picker.replaceChildren(...choices.map(([id,label])=>node('option',{value:id},label)));
+  picker.value=choices.some(([id])=>id===previous)?previous:'display';
+  picker.dataset.live=String(active);
+  picker.dispatchEvent(new Event('change'));
+  for(const id of ['gamepad','show-stats','retry-video','apply-display','apply-quality','live-display-note'])
+    content.querySelector('#streaming-'+id).hidden=!active;
+  if(!active)for(const id of ['lock-mouse','send-keycode'])content.querySelector('#streaming-'+id).hidden=true;
+  content.querySelector('#streaming-quality-note').textContent=active?
+    'Select Apply and Restart to change the active video. Automatic bitrate is a recommendation.':
+    'Video settings apply when the stream starts. Automatic bitrate is a recommendation.';
+}
 export function streamingPage(h) {
   const option = (label,id,choices,initial,fields) => {
     const manual = node('div',{class:'streaming-manual',hidden:''},fields.map(([name,caption,value,min,step])=>
@@ -213,67 +287,117 @@ export function streamingPage(h) {
   };
   const quality = node('fieldset', {id:'streaming-quality'}, node('legend',{},'Stream Quality'),
     node('div', {class:'streaming-options'},
-      option('Resolution','size',[['auto','Automatic'],['720p','720p'],['1080p','1080p'],['1440p','1440p'],['4k','4K']],
+      option('Stream Resolution','size',[['display','Match Display'],['auto','Automatic recommendation'],['720p','720p'],['1080p','1080p'],['1440p','1440p'],['4k','4K']],
         '720p',[['width','Width',1920,128,2],['height','Height',1080,128,2]]),
-      option('Frame rate','fps',[30,60,90,120,144].map(v=>[String(v),v+' fps']),'30',[['rate','FPS',60,2,1]]),
+      option('Stream FPS','fps',[30,45,60,90,120,144].map(v=>[String(v),v+' fps']),'30',[['rate','FPS',60,2,1]]),
       option('Bitrate','bitrate',[['auto','Automatic'],...[2,4,8,12,20].map(v=>[String(v*1000),v+' Mbps'])],
         '4000',[['mbps','Mbps',15,.001,.001]])),
     node('p',{id:'streaming-measurements',class:'small muted',hidden:''}),
     node('p',{id:'streaming-decoder-note',class:'small',role:'status',hidden:''}),
     node('p',{id:'streaming-quality-error',class:'small',role:'alert',hidden:''}),
-    button('Apply Quality',h.quality,{id:'streaming-apply-quality'}));
-  const controls = node('section', {id:'streaming-controls',hidden:'','aria-label':'Streaming Settings'},
-    node('div', {class:'streaming-control-panel'},
-      node('div',{class:'toolbar spread'},node('h2',{},'Streaming Settings'),
-        node('button',{id:'streaming-settings-close',class:'btn icon-only',type:'button',
-          'aria-label':'Close streaming settings',onclick:h.closeControls},icon('clear'))),
-      node('div',{class:'streaming-actions'},
-        button('Fullscreen', h.fullscreen, {id:'streaming-fullscreen',symbol:'fullscreen'}),
-        button('Move View', h.move, {id:'streaming-move',symbol:'move'}),
-        button('Edit Virtual Pad',h.editPad,{id:'streaming-edit-pad',symbol:'controllers'}),
-        button('Mute Audio',h.audio,{id:'streaming-audio'}),
-        node('button',{id:'streaming-reset-view',class:'btn',type:'button',onclick:h.center,hidden:''},'Reset View')),
-      node('label', {class:'field',id:'streaming-display-label', hidden:''}, 'Switch Display',
-        select([], '', {id:'streaming-display', onchange:h.display})),
-      node('p',{id:'streaming-audio-status',class:'small',role:'status'}),
-      node('fieldset',{id:'streaming-remote-tools',hidden:''},node('legend',{},'Remote Commands'),
-        node('div',{class:'toolbar','data-viewer-buttons':''}),node('div',{'data-viewer-modes':''})),
-      node('div',{id:'streaming-active-quality'}),
-      node('p',{id:'streaming-settings-status',class:'small',role:'status'})));
-  const shortcut = (id,label,symbol,action) => node('button',{id,type:'button',class:'streaming-float-button',
-    'aria-label':label,title:label,...(action ? {onclick:action} : {})},icon(symbol));
-  return node('div', {id:'streaming-screen'}, title('Remote Streaming'),
-    node('div', {id:'streaming-setup'}, card(node('p', {id:'streaming-status', class:'small muted', role:'status'}),
-      node('section',{id:'streaming-recovery',class:'notice',hidden:'','aria-label':'Display Recovery'},
-        node('p',{id:'streaming-recovery-message',role:'status'}),
-        row(button('Retry Display Recovery',h.recover,{id:'streaming-recover'}),
-          button('Keep Current Display Layout',h.keepLayout,{id:'streaming-keep-layout'}))),
-      location.protocol === 'http:' && notice('Local HTTP leaves the page, pairing credentials and stream setup unencrypted. Use a trusted local network. The browser may limit physical gamepads or capture of keyboard shortcuts.'),
-      node('label',{class:'field'},'Display Configuration',
+    button('Apply and Restart',h.quality,{id:'streaming-apply-quality'}));
+  const settingsContent=node('div',{id:'streaming-settings-content',class:'stack'});
+  const sections=[
+    ['display','Display',[
+      field('Display Source',select([['physical','Physical Display'],['virtual','Virtual Display']],'physical',
+        {id:'streaming-virtual','aria-describedby':'streaming-virtual-note',onchange:h.configuration})),
+      node('label',{class:'field',id:'streaming-config-label'},'Display Configuration',
         select([['adaptive','Adaptive Streaming'],['current','Current Configuration'],['profile','Display Profile']],
-          'adaptive',{id:'streaming-configuration',onchange:h.configuration})),
+          'current',{id:'streaming-configuration',onchange:h.configuration})),
       node('label',{class:'field',id:'streaming-profile-label',hidden:''},'Display Profile',
         select([['','Select a profile']],'',{id:'streaming-profile',onchange:h.configuration})),
+      node('div',{id:'streaming-virtual-options',class:'stack',hidden:''},
+        field('Display Resolution',select([['auto','Match Device'],['720p','1280 × 720'],['1080p','1920 × 1080'],
+          ['1440p','2560 × 1440'],['4k','3840 × 2160'],['custom','Custom Resolution']],'auto',
+          {id:'streaming-virtual-size',onchange:h.configuration})),
+        node('div',{id:'streaming-virtual-custom',class:'grid',hidden:''},
+          field('Width',input('1920',{id:'streaming-virtual-width',type:'number',min:128,max:3840,step:2,onchange:h.configuration})),
+          field('Height',input('1080',{id:'streaming-virtual-height',type:'number',min:128,max:3840,step:2,onchange:h.configuration}))),
+        field('Orientation',select([['auto','Automatic'],['landscape','Landscape'],['portrait','Portrait']],'auto',
+          {id:'streaming-orientation',onchange:h.configuration})),
+        node('p',{id:'streaming-virtual-resolution',class:'small muted'}),
+        field('Display Refresh Rate',select([60,90,120,144,165].map(hz=>[String(hz),hz+' Hz']),'60',{id:'streaming-virtual-refresh',onchange:h.configuration})),
+        notice('KWin validates the requested output mode. Stream FPS is independent.'),
+        node('label',{class:'check'},node('input',{id:'streaming-isolate',type:'checkbox',checked:false,onchange:h.configuration}),
+          'Turn off physical monitors after video starts')),
+      node('p',{id:'streaming-virtual-note',class:'small muted'}),
       node('p',{id:'streaming-layout-note',class:'small muted',role:'status'}),
-      node('div',{id:'streaming-setup-quality'},quality),
-      row(button('Start Streaming', h.start, {id:'streaming-start',kind:'primary'})))),
-    node('section', {id:'streaming-stage', hidden:'', 'aria-label':'Remote Streaming'},
-      node('div', {id:'streaming-viewer'},
-        node('div',{id:'streaming-pan',hidden:'','aria-label':'Drag to move the local view'})),
-      node('div',{id:'streaming-poor',role:'status',hidden:''},icon('warning'),'Poor connection'),
+
+      node('label',{class:'field',id:'streaming-display-label'},'Physical Display',
+        select([['','Automatic (primary display)']],'',{id:'streaming-display',onchange:h.display})),
+      button('Apply and Restart',h.quality,{id:'streaming-apply-display'}),
+      node('p',{id:'streaming-live-display-note',class:'small muted'},'Display source and monitor power choices take effect on the next stream. Apply a new resolution explicitly while streaming.')]],
+    ['video','Video & Quality',[quality,node('p',{id:'streaming-quality-note',class:'small muted'})]],
+    ['mouse','Mouse & Touch',[
+      field('Touchscreen',select([['mouseRelative','Trackpad'],['touch','Direct Touch'],['localCursor','Local cursor'],['pointAndDrag','Point and Drag']],'mouseRelative',
+        {id:'streaming-touch-mode',onchange:event=>h.inputMode?.('touchMode',event.target.value)})),
+      node('p',{id:'streaming-touch-mode-note',class:'small muted'}),
+      field('Mouse & Trackpad',select([['follow','Absolute Pointer'],['relative','Relative Mouse'],['localCursor','Local cursor'],['pointAndDrag','Point and Drag']],'follow',
+        {id:'streaming-mouse-mode',onchange:event=>h.inputMode?.('mouseMode',event.target.value)})),
+      node('p',{id:'streaming-mouse-mode-note',class:'small muted'}),
+      button('Lock Mouse',null,{id:'streaming-lock-mouse',hidden:true}),
+      field('Cursor',select([['auto','Host cursor'],['browser','Show browser pointer']],'auto',
+        {id:'streaming-cursor',onchange:event=>h.cursor?.(event.target.value)})),
+      node('p',{id:'streaming-cursor-note',class:'small muted'})]],
+    ['keyboard','Keyboard & Clipboard',[button('Keyboard',h.keyboard,{id:'streaming-keyboard',symbol:'keyboard'}),
+      button('Send Keycode',null,{id:'streaming-send-keycode',hidden:true}),
+      row(button('Paste from Device',()=>h.command?.('paste-device'),{id:'streaming-paste-device'}),button('Copy to Device',()=>h.command?.('copy-device'),{id:'streaming-copy-device'})),
+      notice('Cross-device clipboard access requires Clipboard permission and browser support.')]],
+    ['gamepad','Virtual Gamepad',[button('Virtual Gamepad',h.gamepad,{id:'streaming-gamepad',symbol:'controllers'}),
+      button('Edit Virtual Pad',h.editPad,{id:'streaming-edit-pad',symbol:'edit'}),
+      notice('Touch input stays with the pad while it is visible.')]],
+    ['floating','Floating Controls',[field('Default Control Interface',select([['menu','Quick Menu'],['bar','Function Bar']],'menu',{id:'streaming-default-interface',onchange:event=>h.defaultInterface?.(event.target.value)})),button('Edit Quick Menu',()=>h.editFloating?.('quick')),
+      field('Long Press Action',select([['bar','Open Function Bar'],['keyboard','Open Keyboard'],['menu','Open Quick Menu'],['none','None']],
+        'bar',{id:'streaming-long-press',onchange:event=>h.longPress?.(event.target.value)})),
+      button('Edit Function Bar',()=>h.editFloating?.('bar')),
+      button('Reset Position',()=>h.resetPosition?.())]],
+    ['view','Zoom & View',[row(button('Zoom In',()=>h.command?.('zoom-in'),{id:'streaming-zoom-in'}),button('Zoom Out',()=>h.command?.('zoom-out'),{id:'streaming-zoom-out'}),
+      node('output',{id:'streaming-zoom-level'},'100%')),
+      row(button('Move View',h.move,{id:'streaming-move',symbol:'move'}),
+        button('Reset View',h.center,{id:'streaming-reset-view'}),
+        button('Fullscreen',h.fullscreen,{id:'streaming-fullscreen',symbol:'fullscreen'})),
+      notice('Fit is 100%. Zoom and Move View affect only the client picture. Pinch while moving the view.')]],
+    ['audio','Audio',[button('Mute Audio',h.audio,{id:'streaming-audio'}),
+      node('p',{id:'streaming-audio-status',class:'small',role:'status'})]],
+    ['diagnostics','Connection & Diagnostics',[button('Statistics',()=>h.command?.('stats'),{id:'streaming-show-stats'}),
+      button('Retry video',h.retryVideo,{id:'streaming-retry-video'}),
+      node('p',{id:'streaming-settings-status',class:'small',role:'status'}),
+      node('p',{id:'streaming-diagnostic-values',class:'small',role:'status'})]],
+  ];
+  const sectionPicker=select(sections.map(([id,label])=>[id,label]),'display',
+    {id:'streaming-settings-section','aria-label':'Streaming settings section',onchange:event=>{
+      for(const section of settingsContent.querySelectorAll('[data-stream-section]'))section.hidden=section.dataset.streamSection!==event.target.value;
+    }});
+  settingsContent.append(field('Section',sectionPicker),
+    ...sections.map(([id,label,children])=>node('section',{class:'stack','data-stream-section':id,'data-stream-label':label,hidden:id!=='display'},children)));
+  streamingSettingsMode(settingsContent,false);
+  const controls=node('section',{id:'streaming-controls',hidden:'','aria-label':'Streaming Settings'},
+    node('div',{class:'streaming-control-panel'},
+      node('div',{class:'toolbar spread'},node('h2',{},'Streaming Settings'),
+        button('Close',h.closeControls,{id:'streaming-settings-close'})),
+      node('div',{id:'streaming-active-quality'})));
+  return node('div',{id:'streaming-screen'},title('Remote Streaming'),
+    node('div',{id:'streaming-setup'},card(node('p',{id:'streaming-status',class:'small muted',role:'status'}),
+      node('section',{id:'streaming-recovery',class:'notice',hidden:'','aria-label':'Display Recovery'},
+        node('p',{id:'streaming-recovery-message',role:'status'}),
+        row(button('Retry Display Recovery',h.recover,{id:'streaming-recover'}),button('Keep Current Display Layout',h.keepLayout,{id:'streaming-keep-layout'}))),
+      location.protocol==='http:'&&notice('Local HTTP is unencrypted. Clipboard and other browser features may require HTTPS.'),
+      button('Start Streaming',h.start,{id:'streaming-start',kind:'primary'}),
+      node('div',{id:'streaming-setup-quality'},settingsContent))),
+    node('section',{id:'streaming-stage',hidden:'','aria-label':'Remote Streaming'},
+      node('div',{id:'streaming-viewer'},node('div',{id:'streaming-pan',hidden:'','aria-label':'Drag to move the local view'})),
+      node('div',{id:'streaming-poor',role:'status',hidden:''},icon('warning'),'Connection quality'),
       node('pre',{id:'streaming-statistics',hidden:'','aria-label':'Statistics'}),
-      node('p', {id:'streaming-live-status', class:'streaming-live-status', role:'status'}),
+      node('p',{id:'streaming-live-status',class:'streaming-live-status',role:'status'}),
       node('div',{id:'streaming-controls-shield',hidden:'','aria-hidden':'true'}),
       node('div',{id:'streaming-controls-area'},
-        node('div',{id:'streaming-shortcuts',inert:'','aria-hidden':'true','aria-label':'Streaming shortcuts'},
-          shortcut('streaming-settings','Streaming Settings','gear'),
-          shortcut('streaming-keyboard','Keyboard','keyboard',h.keyboard),
-          shortcut('streaming-gamepad','Virtual Pad','controllers',h.gamepad),
-          shortcut('streaming-stop','Stop Streaming','clear',h.stop)),
-        node('button',{id:'streaming-controls-toggle',class:'streaming-float-button',type:'button',
-          'aria-label':'Streaming controls','aria-controls':'streaming-shortcuts','aria-expanded':'false'},icon('expand')),
-        controls)));
+        node('button',{id:'streaming-controls-toggle',class:'streaming-float-button',type:'button','aria-label':'Streaming controls',
+          'aria-expanded':'false'},icon('quick-menu')),
+        node('section',{id:'streaming-shortcuts',class:'floating-quick-menu',hidden:'','aria-label':'Quick Menu'}),
+        node('section',{id:'streaming-function-bar',class:'function-bar',hidden:'','aria-label':'Function Bar'}),
+        node('section',{id:'streaming-secondary',class:'streaming-popover',hidden:''}),controls)));
 }
+
 
 function batteryRows(value) {
   return Array.isArray(value) ? value.filter(row => row && typeof row === 'object' &&
@@ -357,7 +481,7 @@ export function sleepTimerLabel(deadline, now = Date.now()) {
   return 'Suspends in ' + Math.max(1, Math.ceil(remaining / 60_000)) + ' min';
 }
 
-export function dashboard(pc, state, h) {
+export function dashboard(pc, state, h, existing) {
   const syncing = state.syncing || ['Connecting','Synchronizing'].includes(state.connection);
   const pending = pc?.base && !equal(pc.base, pc.draft);
   const online = state.connection === 'Online';
@@ -403,25 +527,112 @@ export function dashboard(pc, state, h) {
         control.dataset.span=entry.span;
         return control;
       }
+      if(entry.picker)return button(entry.name,()=>quickPicker(pc,state,h,key,entry.name),
+        {kind:'quick-link',symbol:entry.icon,disabled:!online});
       const target=entry.dialog ? {type:'button',onclick:key==='virtual-pad'?h.openPad:openGuide} :
         {href:'#'+(entry.category?'actions/'+encodeURIComponent(entry.category):key)};
       return node(entry.dialog?'button':'a',{class:'quick-link',...target},
         icon(entry.icon || key),node('span',{},entry.name));
     })));
   const layout=dashboardLayout(pc);
-  const panels=node('div',{class:'dash-panels'});
-  if (pinned.length && !layout.hidden.includes('favorites')) {
-    const panel=card(node('h2', {}, 'Favorites'),favorites(pc,state,h,pinned));
-    panel.dataset.panel='favorites';
-    panels.append(panel);
-  }
+  const identity=JSON.stringify([pc?.id,pc?.device,pc?.endpoint]);
+  const root=existing?.dataset.pc===identity ? existing : node('div',{class:'stack dashboard','data-pc':identity});
+  const panels=root.querySelector('.dash-panels') || node('div',{class:'dash-panels'});
+  // Only replace changed regions. Keep panel DOM, focus and scroll during sync.
+  const replaceRegion=(old,next,key)=>{
+    if (next && old?.regionKey===key) return;
+    if (!next) {old?.remove();return;}
+    next.regionKey=key;
+    if (!old) {panels.append(next);return;}
+    const active=old.contains(document.activeElement)?document.activeElement:null;
+    const controls=[...old.querySelectorAll('button,a,input,select,summary')];
+    const index=controls.indexOf(active);
+    for(const detail of old.querySelectorAll('details[data-group][open]')) {
+      const replacement=next.querySelector('[data-group="'+CSS.escape(detail.dataset.group)+'"]');
+      if(replacement)replacement.open=true;
+    }
+    const y=window.scrollY;
+    old.replaceWith(next);
+    if(index>=0)next.querySelectorAll('button,a,input,select,summary')[index]?.focus({preventScroll:true});
+    if(window.scrollY!==y)window.scrollTo(window.scrollX,y);
+  };
+  const sameShape=(left,right)=>left.nodeName===right.nodeName&&left.childNodes.length===right.childNodes.length&&
+    (left.nodeName!=='BUTTON'||left.textContent===right.textContent)&&
+    [...left.childNodes].every((child,index)=>sameShape(child,right.childNodes[index]));
+  const patchSummary=(left,right)=>{
+    if(left.nodeType===Node.TEXT_NODE){
+      if(left.nodeValue!==right.nodeValue)left.nodeValue=right.nodeValue;
+      return;
+    }
+    for(const attr of [...left.attributes])if(attr.name!=='open'&&!right.hasAttribute(attr.name))left.removeAttribute(attr.name);
+    for(const attr of right.attributes)if(attr.name!=='open'&&left.getAttribute(attr.name)!==attr.value)
+      left.setAttribute(attr.name,attr.value);
+    [...left.childNodes].forEach((child,index)=>patchSummary(child,right.childNodes[index]));
+  };
+  const heroKey=JSON.stringify([hero.outerHTML,offlineWake?.mac]);
+  const oldHero=root.querySelector('.pc-summary');
+  hero.wakeMac=offlineWake?.mac;
+  if(oldHero&&oldHero.wakeMac===hero.wakeMac&&sameShape(oldHero,hero)){
+    if(oldHero.regionKey!==heroKey)patchSummary(oldHero,hero);
+    oldHero.regionKey=heroKey;
+  }else if(oldHero)replaceRegion(oldHero,hero,heroKey);
+  else {hero.regionKey=heroKey;root.append(hero);}
+  const favoritePanel=pinned.length && !layout.hidden.includes('favorites') ?
+    card(node('h2', {}, 'Favorites'),favorites(pc,state,h,pinned)) : null;
+  if(favoritePanel)favoritePanel.dataset.panel='favorites';
+  replaceRegion(panels.querySelector('[data-panel="favorites"]'),favoritePanel,
+    JSON.stringify([favoritePanel?.outerHTML,pinned]));
   quick.dataset.panel='quick';
-  if (pc && !layout.hidden.includes('quick')) panels.append(quick);
+  const visibleQuick=pc&&!layout.hidden.includes('quick')?quick:null;
+  replaceRegion(panels.querySelector('[data-panel="quick"]'),visibleQuick,
+    JSON.stringify([selected,pages,online,visibleQuick!==null,pc?.scopes,pc?.draft?.displays,pc?.base?.displays]));
+  root.liveLayout=layout;
+  root.livePC=pc;
+  if(!panels.isConnected&&!root.contains(panels)){
+    const heading=title('Dashboard');
+    if(pc)heading.append(button('Edit layout',()=>editDashboard(root.livePC,h),{symbol:'edit'}));
+    root.prepend(heading);
+    root.append(panels);
+  }
   applyLayout(panels,layout);
   updateMedia(panels,pc,state,h);
-  const heading=title('Dashboard');
-  if (pc) heading.append(button('Edit layout',()=>editDashboard(pc,h),{symbol:'edit'}));
-  return node('div', {class:'stack dashboard'},heading,hero,panels);
+  const monitoring=online&&pc?.scopes.includes('control')&&['status','game'].some(k=>!layout.hidden.includes(k));
+  const monitorKey=JSON.stringify([monitoring,layout.hidden,layout.metrics]);
+  if(root.monitorKey!==monitorKey){
+    root.monitorKey=monitorKey;
+    for(const panel of panels.querySelectorAll('[data-panel="status"],[data-panel="game"]'))
+      if(!monitoring||layout.hidden.includes(panel.dataset.panel))panel.remove();
+    bcmCompanion.monitor(panels,data=>h.companion(pc,'pc-status',data),()=>monitoring?root.liveLayout:null,
+      ()=>applyLayout(panels,root.liveLayout));
+  }
+  return root;
+}
+
+async function quickPicker(pc,state,h,key,name){
+  if(document.getElementById('quick-picker'))return;
+  const content=node('div',{class:'stack','aria-live':'polite'},notice('Loading…'));
+  const dialog=node('dialog',{id:'quick-picker',class:'card','aria-label':name},
+    node('h2',{},name),content,button('Cancel',()=>dialog.close()));
+  showDialog(dialog);
+  try {
+    const data=key==='display-profile'?null:await h.audioInventory(pc);
+    if(!dialog.isConnected)return;
+    const items=key==='display-profile'?Object.keys(pc.draft?.displays||{}).filter(name=>canApplyDisplay(pc,state,name)).map(name=>[name,name]):
+      key==='audio-output'?(data.inventory?.outputs||[]).filter(output=>output.available).map(output=>[output.id,output.label]):
+      (data.microphones||[]).map(source=>[source.id,source.label]);
+    if(!items.length){content.replaceChildren(notice('No available choices.'));return;}
+    const choice=select(items,key==='audio-output'?data.inventory?.current?.id:data?.microphone,{'aria-label':name});
+    const apply=button('Apply',async ()=>{
+      apply.disabled=true;
+      try{
+        const result=await (key==='display-profile'?h.apply(choice.value,pc.id):
+          key==='audio-output'?h.selectAudio(choice.value,pc.id):h.selectMicrophone(choice.value,pc.id));
+        if(result)dialog.close();
+        else content.append(notice('Could not apply the selection. Check the connection and try again.'));
+      }finally{apply.disabled=false;}
+    },{kind:'primary'});
+    content.replaceChildren(choice,apply);
+  }catch(error){content.replaceChildren(notice(error.message||'Could not load choices.'));}
 }
 
 function mediaTime(seconds) {
@@ -518,12 +729,15 @@ export function updateMedia(panels,pc,state,h) {
   // Leave the native popup and its options alone until the user finishes choosing.
   if (picker && document.activeElement===picker) return;
   const received=state.media.received;
+  const mediaKey=JSON.stringify([player,players.map(p=>[p.id,p.app,p.title]),state.mediaChoice,received,state.media.output]);
+  if(previous?.renderKey===mediaKey){applyLayout(panels,layout);return;}
   const send=(action,value)=>h.media({id,token,action,value});
   const focus=previous?.contains(document.activeElement) && document.activeElement;
   const open=!!previous?.querySelector('details[open]');
   const existing=art && previous?.artSource===art && previous.querySelector('img');
   const panel=previous || card();
   panel.artSource=art;
+  panel.renderKey=mediaKey;
   panel.classList.add('now-playing');
   panel.dataset.panel='media';
   const heading=node('div',{class:'toolbar spread'},node('h2',{},'Now Playing'),node('span',{class:'small'},status));
@@ -614,7 +828,7 @@ export function updateMedia(panels,pc,state,h) {
   }
 }
 
-const panelNames={media:'Now Playing',favorites:'Favorites',quick:'Quick Access'};
+const panelNames={media:'Now Playing',favorites:'Favorites',quick:'Quick Access',status:'PC Status',game:'Currently Playing'};
 
 export function dashboardLayout(pc) {
   const saved=pc?.dashboardLayout || {};
@@ -629,7 +843,12 @@ export function dashboardLayout(pc) {
     order.splice(saved.mediaPosition ?? 0,0,'media');
     hidden=saved.nowPlaying===false?['media']:[];
   }
-  return {order,hidden,split:['equal','wide','narrow'].includes(saved.split)?saved.split:'stack'};
+  for (const id of ['status','game']){
+    if(!saved.order?.includes(id)&&!hidden.includes(id))hidden.push(id);
+    if(!order.includes(id))order.push(id);
+  }
+  const metrics=saved.metrics||['cpu','gpu','memory','storage','uptime'];
+  return {order,hidden,metrics,split:['equal','wide','narrow'].includes(saved.split)?saved.split:'stack'};
 }
 
 function applyLayout(container,layout) {
@@ -650,7 +869,7 @@ function editDashboard(pc,h) {
   const preview=node('div',{class:'dash-panels layout-preview','aria-label':'Layout preview'});
   const split=select([['stack','Stacked'],['equal','Equal widths'],['wide','Wider first panel'],
     ['narrow','Wider second panel']],draft.split);
-  const available=key=>key!=='media'||pc.scopes.includes('control');
+  const available=key=>!['media','status','game'].includes(key)||pc.scopes.includes('control');
   const refresh=()=>{
     split.value=draft.split;
     const visible=draft.order.filter(key=>available(key)&&!draft.hidden.includes(key));
@@ -676,7 +895,15 @@ function editDashboard(pc,h) {
         control.setAttribute('aria-label','Move '+name+(direction<0?' up':' down'));
         return control;
       };
-      return node('div',{'data-layout':key},label,move(-1),move(1));
+      const entry=node('div',{'data-layout':key},label,move(-1),move(1));
+      if(key==='status'){
+        const config=bcmCompanion.metrics(draft.metrics,values=>draft.metrics=values);
+        config.style.gridColumn='1/-1';
+        config.hidden=!toggle.checked;
+        toggle.addEventListener('change',()=>config.hidden=!toggle.checked);
+        entry.append(config);
+      }
+      return entry;
     }));
     refresh();
     if (focus) list.querySelector('[data-layout="'+focus+'"] input').focus();
@@ -719,43 +946,53 @@ function navigationSettings(pc,state,h,current) {
 
 function editQuickAccess(pcId, selected, pages, h) {
   let available=Object.keys(pages);
-  const order = [...selected];
+  const order = [...new Set(selected)];
+  let saving=false;
   const list = node('div',{class:'quick-grid'});
   const preview=node('div',{class:'quick','aria-label':'Quick Access preview'});
+  const ordered=node('div',{class:'quick-order','aria-label':'Dashboard order'});
   const render = focusKey => {
     const enabled = order.filter(key => available.includes(key));
-    const choices = [...enabled,...available.filter(key => !order.includes(key))];
     preview.replaceChildren(...enabled.map(key=>{
       const entry=pages[key];
       return node('div',{class:'quick-link','data-span':entry.span},icon(entry.icon || key),node('span',{},entry.name),
         entry.inline && node('input',{type:'range',disabled:true,'aria-label':entry.name}));
     }));
-    list.replaceChildren(...choices.map((key,index) => {
-      const [label, toggle] = check(pages[key].name,order.includes(key));
-      toggle.onchange = () => {
-        if (toggle.checked) order.push(key);
-        else order.splice(order.indexOf(key),1);
+    ordered.replaceChildren(...enabled.map((key,index)=>{
+      const move=direction=>{
+        const first=order.indexOf(key),second=order.indexOf(enabled[index+direction]);
+        [order[first],order[second]]=[order[second],order[first]];
         render(key);
+        ordered.querySelector('[data-quick-order="'+CSS.escape(key)+'"] button:not([disabled])')?.focus({preventScroll:true});
       };
-      const move = direction => {
-        const first = order.indexOf(key), second = order.indexOf(choices[index+direction]);
-        [order[first],order[second]] = [order[second],order[first]];
-        render(key);
-      };
-      return node('div',{class:'item toolbar spread','data-quick-choice':key},icon(pages[key].icon || key),label,toggle.checked && row(
-        button('↑',() => move(-1),{disabled:index===0}),
-        button('↓',() => move(1),{disabled:index===enabled.length-1})));
+      return node('div',{class:'item quick-order-row','data-quick-order':key},icon(pages[key].icon||key),node('span',{},pages[key].name),
+        button('',()=>move(-1),{symbol:'up',disabled:index===0,'aria-label':'Move '+pages[key].name+' up'}),
+        button('',()=>move(1),{symbol:'down',disabled:index===enabled.length-1,'aria-label':'Move '+pages[key].name+' down'}));
     }));
-    for (const [index,key] of choices.entries()) {
-      list.children[index].querySelectorAll('button').forEach((item,position) =>
-        item.setAttribute('aria-label','Move '+pages[key].name+(position ? ' down' : ' up')));
-    }
-    if (focusKey) list.querySelector('[data-quick-choice="'+CSS.escape(focusKey)+'"] input')?.focus();
+    list.replaceChildren(...['Application Menus','Action Categories','Quick Controls'].map(group=>{
+      const choices=available.filter(key=>pages[key].group===group);
+      if(!choices.length)return null;
+      return node('section',{class:'stack quick-catalog-group'},node('h3',{},group),choices.map(key=>{
+        const [label,toggle]=check(pages[key].name,order.includes(key));
+        toggle.onchange=()=>{
+          if(toggle.checked)order.push(key);
+          else order.splice(order.indexOf(key),1);
+          render(key);
+        };
+        return node('div',{class:'item quick-choice-row','data-quick-choice':key},icon(pages[key].icon||key),label);
+      }));
+    }).filter(Boolean));
+    if(focusKey)list.querySelector('[data-quick-choice="'+CSS.escape(focusKey)+'"] input')?.focus({preventScroll:true});
   };
   const editor = node('dialog',{id:'quick-editor','data-pc':pcId,class:'card','aria-label':'Edit Quick Access'},
     node('h2',{},'Edit Quick Access'),node('div',{class:'quick-scroll'},
-      node('details',{},node('summary',{},'Preview'),preview),list),row(button('Save',async () => {
-      if (await h.quick([...order])) editor.close();
+      node('details',{},node('summary',{},'Preview'),preview),node('h3',{},'Dashboard order'),ordered,list),row(button('Save',async event => {
+      if(saving)return;
+      saving=true;
+      const submit=event.currentTarget;
+      submit.disabled=true;
+      try {if(await h.quick(pcId,[...order]))editor.close();}
+      finally {saving=false;submit.disabled=false;}
     },{kind:'primary'}),button('Cancel',() => editor.close())));
   editor.refreshChoices = next => {
     if (equal(pages,next)) return;
@@ -777,6 +1014,11 @@ const guideTopics = /* guide topics */ [];
 
 export function openGuide(topicId) {
   if (document.getElementById('bcm-guide')) return;
+  if(typeof topicId!=='string'){
+    const route=location.hash.slice(1).replace(/^launch\//,'').split('/')[0];
+    topicId={controllers:'controllers-and-shortcuts',keyboard:'controllers-and-shortcuts',
+      'virtual-pad':'controllers-and-shortcuts',streaming:'remote-streaming'}[route]||route;
+  }
   const topicIcons = {dashboard:'dashboard',actions:'actions','controllers-and-shortcuts':'controllers',
     displays:'displays',clipboard:'clipboard','file-transfer':'file-transfer','remote-input':'remote-input',
     'remote-streaming':'streaming',settings:'settings','sync-permissions-and-offline-use':'sync'};
@@ -875,7 +1117,7 @@ function visibleFavorites(pc,state) {
 
 function favorites(pc, state, h, pinned) {
   return node('div', {class:'favorite-grid'}, pinned.map(({id,label,action}) => {
-    const name = label || action.name;
+    const name = action.custom ? action.name : label || action.name;
     const available = action?.clipboard
       ? state.connection === 'Online' && pc.scopes.includes('clipboard') &&
         (!action.custom || pc.scopes.includes('custom'))
@@ -911,7 +1153,7 @@ export function mappings(pc, state, h, kind) {
   const catalog = Array.isArray(state.actionCatalog?.selectable) ? state.actionCatalog : pc.snapshot.catalog;
   const actions = catalog.selectable.map(id => {
     const target = catalog.targets.find(t => 'target:' + t.target === id);
-    return [id, target?.label || id];
+    return [id, target?.label || (id.includes('user-bcm-')?'Unavailable automation':id)];
   });
   const control = keyboard ? null : card(
     node('div',{class:'grid mapping-pickers'},field('Controller', select(KINDS.map(k => [k,LABELS[k]]), kind, {onchange:event => h.controller(event.target.value)})),
@@ -1029,6 +1271,8 @@ export function actionPage(pc,state,h,expanded,category) {
   const power = online && powerControlsAvailable(pc,state);
   const liveOutputs = online ? state.audio?.inventory?.outputs?.filter(output => output.available) ?? [] : [];
   const outputChoice = select(liveOutputs.map(output => [output.id,output.label]),state.audio?.inventory?.current?.id);
+  const microphones=online?state.audio?.microphones||[]:[];
+  const microphoneChoice=select(microphones.map(source=>[source.id,source.label]),state.audio?.microphone);
   const audioLabels = {output:'Output',volume:'Volume',mute:'Output mute',microphone:'Microphone',
     micMute:'Microphone mute',media:'Playback'};
   const audioState = audio && card(row(node('h3',{},state.audio?'Last audio scan':'Audio outputs'),button('Scan audio outputs',h.audio,{
@@ -1036,6 +1280,8 @@ export function actionPage(pc,state,h,expanded,category) {
     button('Switch output',() => h.selectAudio(outputChoice.value),{disabled:!online})) :
     notice(online ? state.audio?.inventory?.message || 'Scan to see the audio outputs currently available on the PC.' :
       'Connect to the PC to scan live audio outputs.'),
+    microphones.length>0&&row(field('Microphone',microphoneChoice),
+      button('Switch microphone',()=>h.selectMicrophone(microphoneChoice.value))),
     online && state.audio && grid(Object.entries(audioLabels).map(([key,label]) =>
       node('div',{},node('h4',{},label),notice(state.audio[key] || 'Unavailable')))));
   const sections = groups.map(group => {
@@ -1047,6 +1293,18 @@ export function actionPage(pc,state,h,expanded,category) {
         id === 'power' && power && sleepTimerCard(state,h),
         card(group.entries.filter(action => !action.openTimer).map(action => renderAction(group,action)))));
   });
+  if (pc?.scopes.includes('automation') && (!category || category==='launcher')) {
+    const host=node('div',{});
+    const group=node('details',{class:'action-category','data-automations':'','data-action-category':'launcher',
+      open:category==='launcher'||expanded.has('launcher')},
+      node('summary',{},icon('actions'),node('span',{},'Apps & Automation')),host);
+    group.ontoggle=()=>{
+      if(!group.open||host.childElementCount)return;
+      if(!online){host.textContent='Connect to the PC to use these tools.';return;}
+      bcmCompanion.actions(host,data=>h.companion(pc,'automation',data));
+    };
+    sections.unshift(group);
+  }
   return node('div',{class:'stack'},title('Actions'),category && link('All actions','actions'),sections.length ? sections :
     card(notice('There are no actions available for this device.')));
 
@@ -1095,17 +1353,6 @@ export function clipboardPanel(pc, state, h) {
     access.classList.toggle('bad', error);
     if (temporary) noticeTimer = setTimeout(() => { access.textContent = ''; }, 4000);
   };
-  function readPhoneClipboard() {
-    const clipboard = navigator.clipboard;
-    if (typeof clipboard?.readText === 'function') return clipboard.readText();
-    if (typeof clipboard?.read === 'function') {
-      return clipboard.read().then(items => {
-        const plain = items.find(item => item.types.includes('text/plain'));
-        return plain ? plain.getType('text/plain').then(blob => blob.text()) : '';
-      });
-    }
-    throw Error('This browser does not support direct clipboard access.');
-  }
   async function transfer(operation, source, fromPhone = false) {
     if (busy) return;
     if (!active) { report('Clipboard is disabled in Manager Settings.',true); return; }
@@ -1169,12 +1416,24 @@ export function clipboardPanel(pc, state, h) {
 
 export function fileTransferPage(pc,state,h) {
   return node('div',{class:'stack file-transfer-page'},title('File Transfer'),
-    state.fileTransfer && pc && filePanels(pc,state,h,node));
+    state.fileTransfer && pc ? filePanels(pc,state,h,node) : notice('Connect to the PC to load your transfers.'));
 }
 
 export function clipboardPage(pc,state,h) {
   return node('div',{class:'stack clipboard-page'},title('Clipboard'),
     clipboardPanel(pc,state,h));
+}
+
+export function readPhoneClipboard() {
+  const clipboard = navigator.clipboard;
+  if (typeof clipboard?.readText === 'function') return clipboard.readText();
+  if (typeof clipboard?.read === 'function') {
+    return clipboard.read().then(items => {
+      const plain = items.find(item => item.types.includes('text/plain'));
+      return plain ? plain.getType('text/plain').then(blob => blob.text()) : '';
+    });
+  }
+  throw Error('This browser does not support direct clipboard access.');
 }
 
 export function remoteInputPage(pc,state,h) {
@@ -1350,7 +1609,7 @@ export function remoteInputPage(pc,state,h) {
     deviceText.blur();
     deviceText.hidden = true;
     clearModifiers();
-    modeButtons.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed','false'));
+    modeButtons.querySelectorAll('[data-mode]').forEach(button => button.setAttribute('aria-pressed','false'));
   };
   const keyboard = node('section',{class:'card stack remote-virtual-keyboard',id:'remote-input-keyboard',hidden:true,
     'aria-label':'Remote Input keyboard'});
@@ -1516,7 +1775,7 @@ export function remoteInputPage(pc,state,h) {
       return;
     }
     keyboard.hidden = mode !== 'system';
-    modeButtons.querySelectorAll('button').forEach(control=>control.setAttribute('aria-pressed',String(control.dataset.mode===mode)));
+    modeButtons.querySelectorAll('[data-mode]').forEach(control=>control.setAttribute('aria-pressed',String(control.dataset.mode===mode)));
     keyboardBody.hidden = mode !== 'system';
     groupButtons.hidden = mode !== 'system';
     modifiers.hidden = mode !== 'system';
@@ -1527,7 +1786,7 @@ export function remoteInputPage(pc,state,h) {
   };
   for (const [mode,label] of [['system','System Keyboard'],['device','Device Keyboard']]) {
     const control = button(label,()=>switchMode(mode),{
-      id:mode==='system' ? 'remote-input-keyboard-toggle' : 'remote-input-device-toggle',disabled:!enabled});
+      id:mode==='system' ? 'remote-input-keyboard-toggle' : 'remote-input-device-toggle',symbol:mode==='system'?'keyboard':'remote-input',disabled:!enabled});
     control.addEventListener('pointerdown',event=>{
       if (document.activeElement===deviceText) event.preventDefault();
     });
@@ -1536,16 +1795,43 @@ export function remoteInputPage(pc,state,h) {
     control.setAttribute('aria-pressed','false');
     modeButtons.append(control);
   }
+  const pasteNotice=node('p',{class:'small','aria-live':'polite',hidden:''});
+  let pasting=false;
+  async function pastePhone(){
+    if(pasting)return;
+    pasting=true;
+    pasteNotice.hidden=false;
+    pasteNotice.textContent='Choose Paste or Allow if prompted.';
+    const release=h.holdUpdate?.();
+    try{
+      const text=await readPhoneClipboard();
+      if(!text){pasteNotice.textContent='The phone clipboard has no text.';return;}
+      if(!page.isConnected)return;
+      const result=await h.clipboard(pc,'insert',text);
+      pasteNotice.textContent=result.message||'Clipboard sent.';
+    }catch(error){
+      pasteNotice.textContent=error.name==='NotAllowedError'?'Clipboard permission denied. Allow Paste and try again.':error.message;
+    }finally{pasting=false;release?.();}
+  }
+  function pasteButton(compact){
+    const control=button(compact?'':'Paste',pastePhone,{symbol:'clipboard',disabled:!ready||!clipboardAvailable(pc,state),
+      title:'Paste phone clipboard on PC'});
+    control.setAttribute('aria-label','Paste phone clipboard on PC');
+    control.dataset.phonePaste='';
+    return control;
+  }
+  if(clipboardAvailable(pc,state))modeButtons.append(pasteButton(true));
   keyboard.append(node('div',{class:'toolbar spread'},node('h2',{},'Keyboard'),
-    button('Close keyboard',closeKeyboard,{kind:'tiny'})),groupButtons,modifiers,keyboardBody);
+    row(clipboardAvailable(pc,state)&&pasteButton(false),button('Close keyboard',closeKeyboard,{kind:'tiny'}))),groupButtons,modifiers,keyboardBody);
   const page = node('div',{class:'remote-input-page'},controls,available && node('div',{class:'remote-input-controls'},
-    pad,node('div',{class:'remote-input-tools'},row(left,right,pointerSettings),modeButtons),keyboard),deviceText);
+    pad,node('div',{class:'remote-input-tools'},row(left,right,pointerSettings),modeButtons,pasteNotice),keyboard),deviceText);
   if (padAllowed(pc,state)) controls.append(padButtons(h));
   page.addEventListener('reset-mouse',resetPointers);
   page.addEventListener('open-pad',()=>{ closeKeyboard(); resetPointers(); resetText(); });
   page.addEventListener('input-text-rejected',resetText);
   page.addEventListener('inputconnection',event => {
     left.disabled = right.disabled = !event.detail;
+    page.querySelectorAll('[data-phone-paste]').forEach(control=>control.disabled=!event.detail);
     if (event.detail) return;
     closeKeyboard();
     resetPointers();
@@ -1810,8 +2096,11 @@ export function settingsPage(pc, state, h, pcs) {
     node('h2',{class:'settings-scope'},'This device'),
     pc && navigationSettings(pc,state,h),
     settingsGroup('appearance',node('h2', {}, 'Appearance'), field('Theme',theme),
+      field('Start page',select(Object.entries(destinations).filter(([,entry])=>!entry.dialog)
+        .map(([id,entry])=>[id,entry.name]),state.startPage,{onchange:event=>h.startPage(event.target.value)})),
       notice('Remote __REMOTE_VERSION__'), state.offlineReady && notice('Offline interface ready on this device.'),
       state.install && button('Install Remote',h.install)),
+    pc && node('div',{id:'device-notifications',class:'stack'}),
     pc && node('h2',{class:'settings-scope'},'Selected PC'),
     pc && node('div',{id:'secure-settings',class:'stack'}),
     pc && pcSettings(pc),
@@ -1871,7 +2160,9 @@ export function wakeInfo(pc,state,h) {
 
 export function refreshSettingsHost(pc,state,h) {
   const tools=document.getElementById('secure-settings');
-  if (pc && tools) secureSettings(tools,pc,state,h,()=>openGuide('https-and-compatibility'));
+  if (pc && tools) secureSettings(tools,pc,state,h,()=>openGuide('https-and-compatibility'),'integrations');
+  const notifications=document.getElementById('device-notifications');
+  if(pc&&notifications)secureSettings(notifications,pc,state,h,()=>openGuide('https-and-compatibility'),'notifications');
   const menu=document.getElementById('navigation-settings');
   if (pc && menu) {
     const next=navigationSettings(pc,state,h,menu);

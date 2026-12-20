@@ -206,12 +206,12 @@ self.addEventListener('push',event=>{
   if (!notificationPages.has(notice?.page) || typeof notice.body!=='string') return;
   event.waitUntil(self.registration.showNotification('Bazzite Companion',{
     body:notice.body.slice(0,200),icon:assetURL('icons/icon-192.png').href,
-    data:notice.page,tag:'bcm-'+String(notice.tag).slice(0,24)
+    data:notice.page,tag:'bcm-'+String(notice.tag).slice(0,24),renotify:notice.category==='test'
   }));
 });
 self.addEventListener('notificationclick',event=>{
   event.notification.close();
   const page=event.notification.data;
   if (!notificationPages.has(page)) return;
-  event.waitUntil(self.clients.openWindow(scope.href+'#'+page));
+  event.waitUntil(self.clients.openWindow(scope.href+'#'+(['settings','dashboard'].includes(page)?'':'launch/')+page));
 });

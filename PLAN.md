@@ -1,5 +1,93 @@
 # Bazzite Companion Experimental
 
+## 2026-12-20 · Dashboard, gamepad and streaming refinement · local 1.3.5
+
+- [x] Inspect all six supplied screenshots, separate Quick Access catalog groups from saved order, keep dedicated controls, share pad definitions and order QAM chord reports.
+- [x] Preserve keyboard video geometry, add independent floating command preferences and auto-hide, improve settings and previews, persist Statistics and show contextual Reset View.
+- [x] Reproduce the pinned Moonlight transport failure with 1168×2528 video, confirm its 2160-pixel height limit in the pinned dependency, and decode actual 992×2160 → 2528×1168 → 992×2160 video in isolated KWin/Sunshine/Chromium. Verify requested virtual modes in nested KWin at approximately 89.948, 119.926, 143.807 and 164.797 Hz.
+- [x] Pass 186 Remote Python cases, 17 backup cases, six release tests and 28 JavaScriptCore cases. Pass WebKit Remote and PWA-update suites, including idle isolation, fresh layout preferences, QAM layout, independent Statistics and definitive transport failure. Inspect actual WebKit renderings at ten phone, tablet and desktop viewport sizes in both themes, plus the Quick Access editor and shared pad.
+- [x] Rebuild the local 1.3.5 PYZ and experimental ZIP and verify both archive CRCs, identical standalone and embedded PYZ bytes, matching final Remote assets, and unchanged release metadata. No Git publication or commit.
+- [ ] Verify physical Steam Game Mode QAM, native iOS keyboard and real-device orientation, audio and physical monitor restoration.
+
+## 2026-12-20 · Remote Streaming regression recovery · local 1.3.5
+
+- [x] Inspect all 15 supplied screenshots and recover the original circular floating interaction from the 1.3.2 Git history. Keep setup configuration and live controls on the same settings model. Correct selection protection, native keyboard focus, clipboard menus, compact editors and single-tap gamepad visibility.
+- [x] Correct usable viewport sizing, automatic orientation and the retained Sunshine application regression. Stop managed capture before changing the KWin mode, preserve the original journal and lease, verify decoded geometry and attempt the previously working mode after a failed change. Physical display behavior and existing Game Mode capture stay independent.
+- [x] Verify actual KWin virtual modes in a private nested Wayland session. Pair private Sunshine 2026.914.233613 with the pinned Moonlight Web Stream bridge and decode 720×1280 → 1280×720 → 720×1280 and 776×1688 → 1688×776 → 1024×640 in Chromium; verify owned virtual output removal. The isolated test has no host audio route and does not change the physical monitor configuration.
+- [x] Verify new and identical consecutive Unicode/multiline clipboard offers in actual isolated KWin data-control, with the old selection rejected when no new offer arrives. Preserve remote Clipboard scope and avoid persistence of clipboard content.
+- [x] Pass 443 Python tests, including the fresh clipboard and retained-capture regressions, and 27 JavaScriptCore tests. Isolate the pre-existing optional dependency fixture from the PC's configured Tailscale listener. Render and inspect ten exact WebKitGTK viewport sizes from 390×844 through 1920×1080 with compact previews, scoped selection protection and both themes. Pass four Chromium layout cases, WebKit Remote tests and PWA update cases covering native X11 pointer focus, committed text, scoped clipboard with simulated browser permission, failed geometry rollback and same-version migration from the preceding local archive.
+- [x] Rebuild the local 1.3.5 PYZ and ZIP, check CRCs, source and bundled asset equality, release identity and collaboration file exclusions. No publication or version change. Rerun the release PWA fixture after synchronizing native X11 pointer tests with their actual command results. The final fixture passes, including clipboard, focus, deferred activation and failed-geometry recovery.
+- [ ] Verify physical iOS/iPadOS and Android keyboard visibility and permissions, gamepad multitouch, rapid rotations under real wireless connections, and physical monitor isolation/restoration including original refresh-rate signal stability. Test actual focused application clipboard selection and insertion on a paired mobile device.
+
+## 2026-12-20 · Unified Remote Streaming controls · local 1.3.5
+
+- [x] Separate device video settings and virtual output configuration. Retain the original layout journal and generation-scoped viewing lease, preserve source configuration by default, and attempt transport reuse after verified release.
+- [x] Implement the single floating component, ordered nine-section settings, configurable commands, keyboard modifiers, clipboard transfers, gamepad isolation and client zoom/pan.
+- [x] Pass 183 focused Python cases, 23 backend packaging cases, 27 JavaScriptCore cases, the full Remote WebKit suite, both the previous-package and held-stream PWA update scenarios, and real Chromium layout checks at 500×623 and 844×253 CSS pixels. Inspect actual WebKit renderings of the floating menu, toolbar, settings and editor at phone, landscape, tablet and desktop sizes.
+- [x] Rebuild and validate the same-version local PYZ and ZIP, including both new Remote modules and the integrated guides.
+- [ ] Physical KDE/KWin/Sunshine capture renegotiation, monitor isolation and restoration, signal stability, Game Mode input, native iOS/Android keyboard and clipboard permissions remain hardware-dependent acceptance checks. The earlier native virtual mode was verified at 60 Hz; higher SDR modes are covered in the current milestone. Keep the prior stream when capture cannot be safely released for automatic resizing.
+
+
+## 2026-12-20 · Remote interaction and synchronization · local 1.3.5
+
+- [x] Preserve Dashboard identity, focus and scroll, maintain independent PC Status samples and apply Quick Access changes in a single IndexedDB preference transaction.
+- [x] Add live audio and display selectors, contextual Guide, start page, secure game artwork, notification delivery diagnostics, Remote Input Paste, BC pad identity and Game Mode Quick Access chord. Keep device-local settings and existing permission gates.
+- [x] Pass 94 backend Remote tests, 12 Remote Input tests, 26 JavaScriptCore tests and the Remote WebKit browser suite. Verify the microphone popup at 390 CSS pixels, in-place summary updates, and game artwork decoding under the packaged CSP.
+- [x] Verify atomic preference writes against an intervening configuration update in real IndexedDB. Verify the packaged BC virtual device through actual Linux evdev, including released input and worker teardown. Rebuild and validate the local 1.3.5 PYZ and ZIP.
+- [ ] Physical iOS/Android safe-area and push delivery, real microphone switching and Steam Game Mode QAM acceptance remain device-dependent.
+
+## 2026-12-20 · Manager Remote setup · local 1.3.5
+
+- [x] Check and install Lego before displaying automatic HTTPS fields. Persist non-secret setup drafts, resume Connections after a required boot and keep manual certificate setup independent. Keep the provider token and agreement confirmation transient.
+- [x] Simplify listener actions, add Copy code next to Copy link, retain pairing cleanup and open Sunshine service management by default. Clarify Apple Shortcuts header entry and retain scoped HTTPS POST execution.
+- [x] Pass 93 Remote tests, 35 dependency tests, 26 JavaScriptCore tests and the Manager WebKit suite. Simulate missing, staged and ready certificate support, legacy draft migration, saved DNS settings, pairing copies and setup cancellation. Inspect Connections before and after the simulated reboot.
+- [x] Rebuild and validate the local 1.3.5 PYZ and ZIP.
+- [ ] Verify a real Lego deployment, reboot and Apple Shortcuts setup on the installed updated application.
+
+## 2026-12-20 · Actions and automation · local 1.3.5
+
+- [x] Deduplicate Steam desktop shortcuts by launch AppID, preserve old hashes and send KDE desktop launches through the graphical user service manager. Verify 16 legacy shortcuts on the local Steam catalog and a real KDE graphics process from an isolated Remote-like service.
+- [x] Save and register apps and routines together, retain action identity and reviewed bindings, clean generated registrations and assignments on deletion, and display aliases or friendly names. Keep imported automation disabled until reviewed.
+- [x] Show known physical controllers in source selection and monitor live connected identities separately. Observe DualSense connection and disconnection on the host. Test Any and specific-source transitions without executing live power or application actions.
+- [x] Inspect the shared controls in WebKit at 390 and 1120 CSS pixels. Pass 436 Python tests and the final focused 17-test backup and automation suite. Pass Manager and Remote WebKit tests and 26 JavaScriptCore cases.
+- [x] Rebuild the local 1.3.5 PYZ and ZIP, verify packaged source and PWA integrity.
+- [ ] Verify a complete automatic action on the installed updated backend with a real controller and confirm app launching from a paired physical phone.
+
+## 2026-12-19 · Manager refinements · local 1.3.5
+
+- [x] Set the desktop basename after GTK maps the Wayland window. Keep single-instance navigation and use an on-demand notification action listener. Group appearance, tray and login settings. Close successful operation logs after 20 seconds unless warnings need review.
+- [x] Share visible two-second PC samples and four-second game checks. Validate Proton executable mappings against Steam tracking and game manifests.
+- [x] Use Install Application for the KDE entry, required core and optional selection. Prepare backup dependencies before configuration writes. Recreate only bundled wrappers, require reviewed registrations, keep secrets local and resume services through existing controls.
+- [x] Run 432 Python tests and 26 JavaScriptCore cases. Repeat the expanded 13-test backup suite. Pass Manager and Remote WebKit tests including simulated installation failure and ordered restoration. Inspect Dashboard, Settings and installation screenshots. Verify native Wayland app ID and singleton routing with a local test page and notification actions with an isolated D-Bus receiver. Validate 134 PYZ and 22 ZIP entries.
+- [ ] Confirm Plasma icon presentation and notification clicks with the updated installation, a live Proton game and post-Cleanup credential reauthorization on a disposable installation.
+
+## 2026-12-18 · 1.3.5 local streaming
+
+- [x] Reuse the saved virtualDisplay boolean for the combined toggle. Require explicit automatic or fixed sizing from the updated viewer. Keep Game Mode outside virtual capture.
+- [x] Verify the client video generation and size before switching to one KWin output. Reinitialize capture for the new desktop origin. Reuse the output and advertised modes across rotation and manual changes.
+- [x] With a separate systemd guard, verify live changing video in Brave at 1280×720, simulated portrait 720×1280 and manual 1920×1080 with all other outputs disabled. Confirm the original KScreen layout and journal retirement on stop and forced Sunshine termination.
+- [x] Pass 93 focused Python and 26 JavaScriptCore tests. Verify the 1.3.4 PWA upgrade and automatic rotation in WebKit with fixture video and a resized window. Isolate simulated pad input from attached devices. Validate 134 PYZ and 22 ZIP entries and the predecessor's updater.
+- [ ] Verify actual phone rotation, physical monitor sleep, input targeting and signal stability on hardware. Keep 1.3.5 local.
+
+## 2026-12-18 · 1.3.4 local Virtual Display
+
+- [x] Review [jhonsnake](https://github.com/jhonsnake/sunshine-kde-virtual-display), [RomeoRD](https://github.com/RomeoRD/kwin-sunshine-vdisplay) and [ImStillBlue](https://github.com/ImStillBlue/sunshine-virtual-display). Avoid persistent Sunshine edits, VNC listeners, static connector names and process-name cleanup. Use a private connection to [KWin screencast](https://github.com/KDE/plasma-wayland-protocols/blob/master/src/protocols/zkde-screencast-unstable-v1.xml) for the lifetime of the existing lease. The installed krfb helper provides no documented listener-free option.
+- [x] Validate the active login and discover the socket through KScreen, including a service without desktop environment variables. Journal the layout before adding a screen, check physical identity and timings, select the new target before Sunshine starts and reject unverified capture. Include only the persistent choice in Remote backup.
+- [x] Confirm a bounded systemd timeout first. On Plasma/KWin 6.8.4 with Sunshine 2026.914.233613, test managed KWin capture in an isolated lease using real desktop services and a test peer. Brave received changing red/blue pixels and advancing decoded frame counts at 1280×720, 1920×1080 and adaptive 888×1920. Verify incoming audio packets, viewer closure and recovery with a shortened lease. KWin offered 60 Hz. Verify normal cleanup, rejected second lease, injected startup failure, managed host stop and abrupt Wayland client exit. KScreen matched the original layout after recovery.
+- [x] Pass 431 Python and 26 JavaScriptCore tests plus Manager, Remote and 1.3.3 PWA migration WebKitGTK suites. Inspect light and dark screenshots at 390, 430, 844 and 1100 CSS pixels and two Manager sizes. Widen streaming select fields to avoid clipping. Verify the predecessor's updater accepts 1.3.4, both CRCs and the exact 91 packaged resources, 40 Remote files, guides and 22 release ZIP entries. Keep release artifacts local.
+- [ ] Before offering physical output shutdown, verify input, game placement, audio and client reconnect on physical clients. Require independent hardware-specific signal checks after recovery, including high refresh and mixed mirrors. Leave physical outputs active. Never substitute global standby.
+
+## 2026-12-18 · 1.3.3 local validation
+
+- [x] Publish 1.3.2 as d0d2310e63b00cc97fc8e57d4176b48fd181df6b before development. Keep 1.3.3 local.
+- [x] Share launch routing for notifications, mount the transfer panel before reusing its state, confirm queue removal and simplify external setup.
+- [x] Add native tray preferences, desktop notifications, optional live panels and shared app and automation editors. Keep one Remote trigger loop and revalidate grants. Restore definitions disabled.
+- [x] Inspect WebKit screenshots of responsive guides, editors and Dashboard. Correct empty-container sampling, narrow guide index behavior and read-only storage reporting. Exercise native Plasma D-Bus tray registration and notification delivery requests.
+- [x] Pass 427 Python tests and 26 JavaScriptCore tests. WebKitGTK passed Manager, Remote and 1.3.2 upgrade suites. Test real browser rendering with simulated devices and actions. Validate 40 external guide links.
+- [x] Compare 90 mapped resources, 40 Remote files, guides and 22 ZIP members with the local build. The 1.3.2 validator accepts 1.3.3 and all five shortcuts match. Preserve local-only publication status.
+- [x] Remove the unavailable streaming power control. Keep the confirmed KWin capture limitation in the Streaming guide. Preserve Adaptive Streaming and independent recovery. Rechecked 67 layout and streaming tests, 26 JavaScriptCore tests, three WebKitGTK suites and both local packages.
+- [ ] Verify physical mobile lock-screen behavior, live games, Gamescope, multi-display capture and recovery on hardware.
+
 ## 2026-12-17 · 1.3.2 Secure Remote tools
 
 - [x] Deliver encrypted browser notifications from the existing listener loop. Bind preferences to a pairing and signing keys to the installation.
