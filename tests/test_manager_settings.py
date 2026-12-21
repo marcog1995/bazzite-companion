@@ -34,6 +34,28 @@ class ManagerSettingsTests(TestCase):
         self.assertEqual(preferences.window_size(400,300),((400,300),(400,300)))
         self.assertEqual(preferences.window_size(1920,1080),((860,600),(1320,860)))
 
+    def test_kde_startup_registration_and_session_gate(self):
+        import desktop_tools
+        import release_manager
+        app=self.home/'Manager.pyz'
+        app.touch()
+        with patch.object(release_manager,'APP_FILE',app), patch.object(desktop_tools.subprocess,'run') as command:
+            desktop_tools.startup(True,self.home)
+            entry=self.home/'.config/autostart'/release_manager.DESKTOP_FILE.name
+            self.assertIn('OnlyShowIn=KDE;',entry.read_text())
+            self.assertIn('--login',entry.read_text())
+            desktop_tools.startup(True,self.home)
+            command.assert_called_once()
+            desktop_tools.startup(False,self.home)
+            self.assertFalse(entry.exists())
+        self.assertTrue(desktop_tools.validate({})['minimized'])
+        self.assertFalse(desktop_tools.validate({'minimized':False})['minimized'])
+        for desktop,phase,expected in [('KDE','opening','7'),('KDE','active','7'),
+                                       ('gamescope','active',None),('KDE','closing',None)]:
+            with patch.object(desktop_tools.subprocess,'check_output',side_effect=[
+                    '7\n',f'Desktop={desktop}\nType=wayland\nRemote=no\nState={phase}\nActive=yes\n']):
+                self.assertEqual(desktop_tools.plasma_session(),expected)
+
     def test_service_pause_preserves_config_and_reactivation_requires_owned_unit(self):
         unit = bcm_paths.REMOTE_UNIT
         after = {'canToggle':True,'active':'inactive','enablement':'disabled'}

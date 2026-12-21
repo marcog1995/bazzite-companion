@@ -100,7 +100,7 @@ Under **System Management → Settings → Desktop & Appearance**, choose the th
 
 ### System tray and startup
 
-Install Manager before choosing login startup. Start in the tray at login and closing to the tray are independent. In the native WebKit window on a compatible Plasma desktop, click the icon to return, or use its menu to open a page or **Exit Manager**. Exiting leaves independent services running. Without a tray host, use the normal window. Browser windows and fallback window engines do not offer the native tray controls.
+Install Manager before choosing login startup. Manager starts on KDE Desktop entry, including when returning from Game Mode. **Start in the tray at login** is enabled by default for new preferences and can be turned off to open the window. Closing to the tray is independent. The login tray waits for Plasma to register its system tray; use the application launcher if the tray is unavailable. In the native WebKit window, click the tray icon to return, or use its menu to open a page or **Exit Manager**. Exiting leaves independent services running. Browser windows and fallback window engines do not offer the native tray controls.
 
 ### Desktop Notifications
 

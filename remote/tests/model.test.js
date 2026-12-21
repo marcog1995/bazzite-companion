@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
-import {standardPad,mergePads,streamingSink,stickAxes,padDefaults,orderedPadStates} from '../public/gamepad.js';
+import {standardPad,mergePads,streamingSink,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates} from '../public/gamepad.js';
 import {clampView, playbackState, connectionQuality, videoEnded, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle, captureViewportRectangle} from '../public/streaming-viewer.js';
 import {streamingPreferences,defaultQuick,defaultBar,nearestBarEdge} from '../public/streaming-controls.js';
 import {directPointerGesture,directPointerPosition} from '../public/streaming-input.js';
@@ -567,24 +567,29 @@ test('video loss tolerates recovery and a static connected picture', () => {
   assert.equal(ended(89000),true);
 });
 
-test('calibration preserves the full range and keeps touch tuning local', () => {
-  const nearEdge=stickAxes(99,0,100)[0];
-  assert.ok(nearEdge>.99 && nearEdge<1);
-  for (const sensitivity of [50,100,175]) {
-    const samples=Array.from({length:101},(_,x)=>stickAxes(x,0,100,{sensitivity,dead:0})[0]);
-    assert.ok(samples.every((v,i)=>!i || v>samples[i-1]));
-    assert.equal(samples[100],1);
-  }
+test('calibration uses rendered geometry, radial response and early saturation', () => {
   const direct={curve:'linear',dead:10,sensitivity:100};
   assert.deepEqual(stickAxes(10,0,100,direct),[0,0]);
   assert.ok(Math.abs(stickAxes(55,0,100,direct)[0]-.5)<1e-8);
-  for (const sensitivity of [50,100,175]) {
-    const settings={...direct,sensitivity};
-    const values=[11,20,50,80,99,100].map(x=>stickAxes(x,0,100,settings)[0]);
-    assert.ok(values.every((v,i)=>v>(values[i-1]||0)));
-    assert.equal(values.at(-1),1);
-    assert.ok(stickAxes(55,0,100,{...settings,curve:'progressive'})[0]<stickAxes(55,0,100,settings)[0]);
+  for (const curve of ['linear','progressive']) {
+    for (const sensitivity of [50,100,175]) {
+      const settings={...direct,sensitivity,curve};
+      const values=Array.from({length:101},(_,x)=>stickAxes(x,0,100,settings)[0]);
+      assert.ok(values.every((v,i)=>!i || v>=values[i-1]-1e-10));
+      assert.equal(values[100],1);
+      if(sensitivity===175)assert.ok(Math.abs(values[70]-1)<1e-10);
+      else assert.ok(values[70]<1);
+      for(const [width,height] of [[48,48],[80,80],[152,152],[120,90]]){
+        const box=stickGeometry({left:35,top:21,width,height});
+        assert.deepEqual(stickOutput(box.x,box.y,box,settings),[0,0]);
+        assert.deepEqual(stickOutput(box.x+box.rx,box.y,box,settings),[32767,0]);
+        assert.deepEqual(stickOutput(box.x,box.y-box.ry,box,settings),[0,-32767]);
+        const [x,y]=stickOutput(box.x+box.rx/Math.sqrt(2),box.y-box.ry/Math.sqrt(2),box,settings);
+        assert.equal(x,-y);assert.ok(Math.abs(Math.hypot(x,y)-32767)<2);
+      }
+    }
   }
+  assert.ok(stickAxes(55,0,100,{...direct,curve:'progressive'})[0]<stickAxes(55,0,100,direct)[0]);
   assert.deepEqual(quickAccess(['category:audio','virtual-pad','category:audio']),['category:audio','virtual-pad']);
   assert.ok(!quickAccess().includes('virtual-pad'));
 });
@@ -612,7 +617,7 @@ test('validates floating control preferences and preserves independent orientati
 
 
 test('Direct Pointer defaults, saved modes and CSS pixel offset',()=>{
-  assert.equal(streamingPreferences().touchMode,'directPointer');
+  assert.equal(streamingPreferences().touchMode,'mouseRelative');
   assert.equal(streamingPreferences({}).touchMode,'mouseRelative');
   for(const touchMode of ['touch','mouseRelative','localCursor','pointAndDrag','directPointer'])
     assert.equal(streamingPreferences({touchMode}).touchMode,touchMode);

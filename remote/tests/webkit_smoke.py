@@ -417,6 +417,16 @@ def main():
         assert run("return document.documentElement.scrollWidth === innerWidth") == 'true'
         run("[...document.querySelectorAll('button')].find(b=>b.textContent==='New profile').click();return true;")
         assert run("return document.querySelectorAll('.layout-output').length") == '2'
+        assert run("""const outputs=[...document.querySelectorAll('.display-profile-output')],display=outputs.find(row=>row.querySelector('h3').textContent==='DP-2');
+          const settings=display.querySelector('.display-state-settings'),mode=settings.querySelector('input[placeholder="1920x1080@60"]');
+          const state=value=>display.querySelector('input[type=radio][value='+value+']').click();
+          mode.value='1920x1080@75.5';mode.dispatchEvent(new Event('input'));
+          state('disabled');if(!settings.hidden||!display.textContent.includes('Turn off'))throw Error('Disabled fields');
+          state('unchanged');if(!settings.hidden||!display.textContent.includes('current state')||document.querySelector('[data-layout-output=DP-2]'))throw Error('Excluded display');
+          state('enabled');if(settings.hidden||mode.value!=='1920x1080@75.5')throw Error('Remember custom mode');
+          mode.value='1920x1080@60';mode.dispatchEvent(new Event('input'));
+          return document.documentElement.scrollWidth===innerWidth;
+        """)=='true'
         run("""
           const target = document.querySelector('[data-layout-output="DP-1"]');
           target.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
@@ -704,6 +714,7 @@ def main():
               window.savedFavorite = Object.hasOwn(cfg.favorites,'power-0123456789ab');
               publish();
               window.syncedAudio = cfg.displays['Living Room']?.audio;
+              window.syncedOutputs = cfg.displays['Living Room']?.outputs;
               if (window.syncedAudio && priorAudio !== JSON.stringify(window.syncedAudio)) {
                 window.profileSaves = (window.profileSaves || 0) + 1;
                 return new Promise(resolve => {
@@ -1044,6 +1055,8 @@ def main():
           [...document.querySelectorAll('button')].find(b => b.textContent === 'New profile').click();
           const editor = document.querySelector('main details');
           editor.querySelector('input').value = 'Living Room';
+          const output=[...editor.querySelectorAll('.display-profile-output')].find(row=>row.querySelector('h3').textContent==='DP-2');
+          output.querySelector('input[value=unchanged]').click();
           const sound = [...editor.querySelectorAll('details')].find(d => d.querySelector('summary').textContent === 'Audio output');
           sound.open = true;
           const [behavior,device] = sound.querySelectorAll('select');
@@ -1057,6 +1070,7 @@ def main():
           return true;
         """)
         wait_for(lambda: run('return window.syncedAudio?.target.sink_name') == 'fixture_sink')
+        assert run("return !Object.hasOwn(window.syncedOutputs,'DP-2')&&Object.values(window.syncedOutputs).some(output=>output.enabled)")=='true', run("return JSON.stringify(window.syncedOutputs)")
         assert run("return window.profileSaves.toString()") == '1'
         assert run("return !document.querySelector('main details[open]') && scrollY === 0") == 'true'
         assert run("return document.querySelector('#banner').textContent") == 'Changes saved on this device.'
@@ -1763,6 +1777,39 @@ def main():
             return true;
           }finally{life.abort();root.remove();preview.remove();}
         """) == 'true'
+        assert run("""
+          const {touchPad}=await import('./gamepad.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+          const root=document.createElement('div'),life=new AbortController(),reports=[];
+          root.style.cssText='position:fixed;inset:0;width:100vw;height:100dvh;transform:scale(.85,.9)';
+          document.body.append(root);
+          const orientation=innerWidth>innerHeight?'landscape':'portrait';
+          const prefs={[orientation]:{17:{scale:.75},18:{scale:1.35}},
+            sticks:{0:{curve:'linear',sensitivity:100,dead:3},1:{curve:'progressive',sensitivity:175,dead:3}}};
+          try{
+            touchPad(root,value=>reports.push(value),life.signal,false,prefs);
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            const left=root.querySelector('.pad-k17'),right=root.querySelector('.pad-k18');
+            if(left.getBoundingClientRect().width>=right.getBoundingClientRect().width)throw Error('Custom sizes');
+            const sample=async(el,id,type,x,y)=>{
+              const rect=el.getBoundingClientRect();
+              el.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:id,
+                clientX:rect.left+rect.width*(1+x)/2,clientY:rect.top+rect.height*(1+y)/2}));
+              await new Promise(resolve=>requestAnimationFrame(resolve));
+              return reports.at(-1).axes;
+            };
+            await sample(left,71,'pointerdown',0,0);
+            const mid=await sample(left,71,'pointermove',.65,0);
+            if(mid[0]<=0||mid[0]>=32767)throw Error('Linear midrange');
+            if((await sample(left,71,'pointermove',1,0))[0]!==32767)throw Error('Small stick boundary');
+            await sample(left,71,'pointerup',1,0);
+            await sample(right,72,'pointerdown',0,0);
+            if((await sample(right,72,'pointermove',.65,0))[2]!==32767)throw Error('High sensitivity saturation');
+            const diagonal=await sample(right,72,'pointermove',Math.SQRT1_2,-Math.SQRT1_2);
+            if(Math.abs(diagonal[2]+diagonal[3])>1||Math.abs(Math.hypot(diagonal[2],diagonal[3])-32767)>2||diagonal[0]!==0)throw Error('Independent diagonal output');
+            await sample(right,72,'pointerup',0,0);
+            return reports.at(-1).axes.every(axis=>axis===0);
+          }finally{life.abort();root.remove();}
+        """)=='true'
         assert run("""
           const {viewerInput}=await import('./streaming-input.js?b='+document.querySelector('[name=bcm-remote-build]').content);
           const frame=document.createElement('iframe');document.body.append(frame);

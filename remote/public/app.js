@@ -275,9 +275,10 @@ function padExit(signal) {
 
 function openPad() {
   if (!canOpenPad()) return;
-  const {bar,surface,lifetime,message}=padDialog(false);
+  const {bar,surface,lifetime,message,dialog}=padDialog(false);
   bar.append(message,padExit(lifetime.signal));
-  standalone.pad = touchPad(surface,state=>inputPads?.send(state),lifetime.signal,false,state().padPreference,state().session==='game',()=>{if(!remoteInputSession?.send({type:'qam'}))show('Quick Access Menu could not be sent.');});
+  dialog.dataset.qamAvailable=String(state().session==='game');
+  standalone.pad = touchPad(surface,state=>inputPads?.send(state),lifetime.signal,false,state().padPreference,true,()=>{if(!remoteInputSession?.send({type:'qam'}))show('Quick Access Menu could not be sent.');});
   if (!standalone.keepInput) startRemoteInput();
   else updateRemoteInputUI(remoteInputSession.state,remoteInputSession.message);
 }
@@ -286,6 +287,11 @@ function updateRemoteInputUI(inputState,message='') {
   if (standalone && !standalone.editing) standalone.message.textContent =
     inputState==='Connected'&&state().gamepadTransition?'Waiting for the PC session…':
     inputState==='Connected'&&(!message||message==='Connected securely to this PC.')?'':message||inputState;
+  const padReady=padAllowed(current(),state());
+  for (const id of ['open-virtual-pad','edit-pad-layout']) {
+    const button=view.querySelector('.remote-input-actions #'+id);
+    if(button)button.hidden=!padReady;
+  }
   const badge=document.getElementById('remote-input-status');
   if (!badge) return;
   badge.textContent=inputState;
@@ -340,6 +346,7 @@ function startRemoteInput() {
     state(pc.id).inputState=inputState;
     bindInputPads();
     updateRemoteInputUI(inputState,message);
+    if(inputState==='Connected')scheduleRefresh(pc.id,0);
   });
   remoteInputSession=session;
   void session.connect().catch(()=>{});
@@ -375,9 +382,11 @@ function learnHost(pc, data, recoveryGeneration) {
     runtime.actionCatalogKey = catalogKey(pc,data);
   }
   if (typeof data.fileTransfer === 'boolean') runtime.fileTransfer = data.fileTransfer;
+  if (typeof data.remoteInputReady === 'boolean') runtime.remoteInputReady = data.remoteInputReady;
   if (typeof data.gamepadReady === 'boolean') {
     // Drop held state before input can reach a different graphical session.
     if (runtime.session && data.session && data.session!==runtime.session && pc.id===selected) {
+      remoteInputSession?.send({type:'gamepad-session'});
       if(inputPads&&!inputPads.paused){
         inputPads.send.editing(true);
         inputPads.paused=true;
@@ -394,7 +403,6 @@ function learnHost(pc, data, recoveryGeneration) {
       bindInputPads();
     }
   }
-  if (typeof data.remoteInputReady === 'boolean') runtime.remoteInputReady = data.remoteInputReady;
   if (typeof data.incomingCount === 'number') runtime.incomingCount = data.incomingCount;
   if (Array.isArray(data.controllerDevices)) {
     runtime.controllerDevices = data.controllerDevices
@@ -436,6 +444,8 @@ function learnHost(pc, data, recoveryGeneration) {
   if (data.session !== undefined && data.session !== runtime.session) {
     if (runtime.session && !activeStream && pc.id === selected) streamingStatus = '';
     runtime.session = data.session;
+    if(pc.id===selected&&standalone&&!standalone.stream&&!standalone.editing)
+      standalone.dialog.dataset.qamAvailable=String(data.session==='game');
     delete runtime.captureIssue;
     delete runtime.streamLayouts;
     if (pc.id === selected && route === 'streaming') showDisplayConfiguration();
@@ -1880,13 +1890,13 @@ function draw(force = false) {
   }
   const remoteInputKey = route === 'remote-input' && JSON.stringify([
     selected,
-    status.components?.['remote-input'],status.componentEnabled?.['remote-input'],padAllowed(pc,status),
+    status.components?.['remote-input'],status.componentEnabled?.['remote-input'],
     pc?.scopes,status.components?.clipboard,status.componentEnabled?.['remote-clipboard'],
   ]);
   if (!force && !viewChanged && ((route==='remote-input'&&renderedRemoteInputPC===selected&&
       renderedRemoteInputKey===remoteInputKey) ||
       (route === 'file-transfer' && renderedFileTransferPC === selected && view.querySelector('#file-transfer-panel')) ||
-      (formRoutes.has(route) && (hasEditorChanges() || view.contains(document.activeElement) ||
+      (route!=='remote-input' && formRoutes.has(route) && (hasEditorChanges() || view.contains(document.activeElement) ||
         view.querySelector('details[open]') || (route === 'settings' &&
           (invitation || view.querySelector('#alias-editor:not([hidden]),[data-host-command][aria-busy=true]'))))))) {
     if (route === 'file-transfer') void refreshFiles(pc);
@@ -2475,8 +2485,12 @@ async function foreground() {
     if (pc.id === selected) {
       if (runtime.connection === 'Online') watchChanges(pc.id,runtime.cursor);
       runtime.failures = runtime.syncError ? (runtime.failures || 0)+1 : 0;
+      const sessionWaiting = runtime.connection==='Online' && (route==='remote-input'||standalone) &&
+        ['transition','unavailable'].includes(runtime.session);
+      runtime.sessionRetries = sessionWaiting ? (runtime.sessionRetries||0)+1 : 0;
       scheduleRefresh(pc.id,runtime.failures
-        ? Math.min(60_000,4_000*2**Math.min(runtime.failures-1,4)) : 45_000);
+        ? Math.min(60_000,4_000*2**Math.min(runtime.failures-1,4))
+        : sessionWaiting ? Math.min(15_000,1500*2**Math.min(runtime.sessionRetries-1,4)) : 45_000);
     }
   }
 }

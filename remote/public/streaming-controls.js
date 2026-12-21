@@ -35,7 +35,6 @@ export function nearestBarEdge(p,width,height,previous){
 }
 const edgeAxis=edge=>['left','right'].includes(edge)?'vertical':'horizontal';
 export function streamingPreferences(value){
-  const defaultTouch=value?'mouseRelative':'directPointer';
   value=value||{};
   function list(input,available,fallback){
     return Array.isArray(input)?[...new Set(input.map(key=>key==='copy-device'?'copy':['paste-pc','paste-device'].includes(key)?'paste':key).filter(key=>available.includes(key)))]:[...fallback];
@@ -54,7 +53,7 @@ export function streamingPreferences(value){
     opacity:Number.isFinite(value.opacity)?limit(value.opacity,30,100):80,snap:value.snap!==false,
     cursor:value.cursor==='browser'?'browser':'auto',
     mouseMode:['relative','follow','localCursor','pointAndDrag'].includes(value.mouseMode)?value.mouseMode:'follow',
-    touchMode:['directPointer','touch','mouseRelative','localCursor','pointAndDrag'].includes(value.touchMode)?value.touchMode:defaultTouch,
+    touchMode:['directPointer','touch','mouseRelative','localCursor','pointAndDrag'].includes(value.touchMode)?value.touchMode:'mouseRelative',
     pointerOffset:Number.isFinite(value.pointerOffset)?2*Math.round(limit(value.pointerOffset,0,60)/2):24,positions};
 }
 function el(tag,attrs={},...children){

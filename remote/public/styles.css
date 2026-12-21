@@ -289,6 +289,15 @@ html.streaming-active body{position:relative;overflow:clip}
   color:#fff;background:#121220d9;border-radius:8px;font-size:.81rem;pointer-events:none;
 }
 .streaming-live-status:empty {display:none}
+/* Profile state is a single accessible radio group, including on narrow screens. */
+.display-state{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border:1px solid var(--line);border-radius:10px}
+.display-state label{position:relative;min-width:0;cursor:pointer;text-align:center}
+.display-state input{position:absolute;opacity:0;width:1px;height:1px}
+.display-state span{display:grid;place-items:center;min-height:40px;padding:7px 2px;border-radius:7px;font-size:.8rem;overflow-wrap:anywhere}
+.display-state input:checked+span{background:#6650d2;color:white}
+.display-state input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.display-profile-output h3,.display-profile-output p{margin:0}
+.display-state-settings input:not([type=checkbox]),.display-state-settings select{min-width:0;width:100%}
 .display-workspace{display:grid;gap:15px;align-items:start}
 @media(min-width:1000px){
   :root{--sidebar:220px}
@@ -595,6 +604,7 @@ dialog.pad-screen {
   box-shadow:0 2px 6px #0003;touch-action:none;-webkit-tap-highlight-color:transparent;
 }
 .pad-surface .pad-key.pressed {background:var(--accent);border-color:#ece4ff;color:white}
+.pad-screen[data-qam-available=false] .pad-k19 {display:none!important}
 .pad-surface .pad-key>* {pointer-events:none}
 .pad-surface .pad-key svg {width:52%;height:52%;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .pad-cross {position:absolute;transform:translate(-50%,-50%)}

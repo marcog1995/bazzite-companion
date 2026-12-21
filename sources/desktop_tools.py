@@ -1,6 +1,7 @@
 """Desktop preferences and the embedded Manager's StatusNotifierItem."""
 import html
 import os
+import subprocess
 import threading
 from pathlib import Path
 import time
@@ -12,7 +13,7 @@ import release_manager
 CATEGORIES = ('battery','files','timer','warnings','pair','connect')
 METRICS = ('cpu','gpu','memory','storage','uptime')
 FILE = 'desktop-tools.json'
-DEFAULT = dict(autostart=False,minimized=False,closeToTray=False,notify=False,categories=list(CATEGORIES),metrics=list(METRICS))
+DEFAULT = dict(autostart=False,minimized=True,closeToTray=False,notify=False,categories=list(CATEGORIES),metrics=list(METRICS))
 WATCHER = 'org.kde.StatusNotifierWatcher'
 MENU = [('Open Manager',''),('Dashboard','overview'),('Remote','remote-connections'),('Displays','screens'),
         ('Controllers','controller-devices'),('Actions','steam'),('Settings','manager-settings'),('Exit Manager','exit')]
@@ -42,10 +43,41 @@ def startup(enabled,home=None):
             raise ValueError('Install Manager before enabling login startup.')
         path.parent.mkdir(parents=True,exist_ok=True)
         content = ('[Desktop Entry]\nType=Application\nName=Bazzite Companion Manager\n'+marker+
-                   '\nExec=python3 "'+release_manager.desktop_executable()+'" --login\n')
+                   '\nOnlyShowIn=KDE;\nExec=python3 "'+release_manager.desktop_executable()+'" --login\n')
+        if path.is_file() and path.read_text()==content:
+            return
         release_manager._atomic_bytes(path,content.encode())
+    elif path.exists():
+        path.unlink()
     else:
-        path.unlink(missing_ok=True)
+        return
+    if home is None or home == Path.home():
+        # The user manager can survive logout. Refresh KDE's generated
+        # autostart unit before the next desktop session.
+        try:
+            subprocess.run(['systemctl','--user','daemon-reload'],check=False,timeout=5,
+                           stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        except (OSError,subprocess.SubprocessError):
+            pass
+
+
+def plasma_session():
+    """Return the local KDE session identity, including its opening phase."""
+    try:
+        session = subprocess.check_output(['loginctl','show-user',str(os.getuid()),'-p','Display','--value'],
+                                          text=True,timeout=3).strip()
+        if not session:
+            return None
+        details = subprocess.check_output(['loginctl','show-session',session,'-p','Desktop','-p','Type',
+                                           '-p','Remote','-p','State','-p','Active'],text=True,timeout=3)
+    except (OSError,subprocess.SubprocessError):
+        return None
+    values = dict(line.split('=',1) for line in details.splitlines() if '=' in line)
+    if (values.get('Desktop','').lower() in ('kde','plasma','plasmawayland') and
+            values.get('Type') in ('wayland','x11') and values.get('Remote')=='no' and
+            (values.get('State')=='opening' or values.get('Active')=='yes' and values.get('State')=='active')):
+        return session
+    return None
 
 
 def manage(data):
@@ -53,7 +85,7 @@ def manage(data):
     current = settings()
     if op=='save':
         updated = validate({**current,**data})
-        if updated['autostart']!=current['autostart']:
+        if updated['autostart'] or updated['autostart']!=current['autostart']:
             startup(updated['autostart'])
         try:
             access.write(access.ROOT/FILE,updated)
@@ -210,7 +242,6 @@ class Tray:
             IconName=variant('s',str(icon)),Menu=variant('o','/Menu'),ItemIsMenu=variant('b',False)))
 
         def refresh(*args):
-            was_ready = self.ready
             self.ready = False
             try:
                 def call(interface,fn,data):
@@ -221,13 +252,11 @@ class Tray:
                     self.ready = True
             except GLib.Error:
                 pass
-            if was_ready and not self.ready:
-                show('')
-        refresh()
         Gio.bus_watch_name_on_connection(bus,WATCHER,Gio.BusNameWatcherFlags.NONE,
                                          lambda *a: None if self.ready else refresh(),refresh)
         bus.signal_subscribe(None,WATCHER,None,'/StatusNotifierWatcher',None,Gio.DBusSignalFlags.NONE,
                              lambda *a: refresh() if a[4].startswith('StatusNotifierHost') else None)
+        refresh()
 
 
 class Connections:

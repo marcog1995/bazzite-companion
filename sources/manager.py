@@ -5135,6 +5135,20 @@ def _run_webkit_desktop_window(http, url):
     if not Gtk.init_check():
         return False
     app = Gtk.Application(application_id=bcm_paths.APP_ID,flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+    import desktop_tools
+    desktop_session = desktop_tools.plasma_session()
+    login_start = getattr(http,'login',False)
+    # The user bus can outlive Plasma. Release the application ID when the
+    # compositor or the graphical session that owns this window disappears.
+    Gdk.Display.get_default().connect('closed',lambda *_: app.quit())
+    if desktop_session:
+        try:
+            system_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM,None)
+            system_bus.signal_subscribe('org.freedesktop.login1','org.freedesktop.login1.Manager',
+                'SessionRemoved','/org/freedesktop/login1',desktop_session,Gio.DBusSignalFlags.NONE,
+                lambda *_: app.quit())
+        except GLib.Error:
+            pass
     session = WebKit.NetworkSession.new_ephemeral()
     view = WebKit.WebView(network_session=session)
     view.get_settings().set_javascript_can_access_clipboard(True)
@@ -5242,10 +5256,13 @@ def _run_webkit_desktop_window(http, url):
                     return True
                 return False
             window.connect('close-request',closing)
-            if tray.ready and '--login' in sys.argv and desktop_tools.settings()['minimized']:
-                return
         except Exception:
-            pass  # An absent tray must never strand a hidden Manager.
+            pass
+        if login_start and desktop_tools.settings()['minimized']:
+            # Plasma may register its StatusNotifier host after autostart.
+            # Tray observes the host registration without showing a window.
+            # The normal launcher still activates this application.
+            return
         window.present()
 
     def check_server_stopped():
@@ -5257,6 +5274,8 @@ def _run_webkit_desktop_window(http, url):
         import desktop_tools
         args = command.get_arguments()[1:]
         existing = bool(application.get_windows())
+        if existing and args and args[0]=='login':
+            return 0
         application.activate()
         if existing and args and args[0] in desktop_tools.PAGES:
             view.evaluate_javascript('tab('+json.dumps(args[0])+')',-1,None,None,None,None)
@@ -5267,7 +5286,7 @@ def _run_webkit_desktop_window(http, url):
     timer = GLib.timeout_add(150, check_server_stopped)
     try:
         with _serve_desktop_window(http):
-            return app.run(['manager',url.partition('#')[2]]) == 0
+            return app.run(['manager','login' if login_start else url.partition('#')[2]]) == 0
     finally:
         GLib.source_remove(timer)
 
@@ -5315,8 +5334,10 @@ def _run_app_mode_browser_window(http, url):
 def _launch_dedicated_window(http, url):
     if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
         return False
-    for launch_window in (_run_webkit_desktop_window, _run_qt_dedicated_window,
-                          _run_app_mode_browser_window):
+    import desktop_tools
+    launchers = (_run_webkit_desktop_window,) if getattr(http,'login',False) and desktop_tools.settings()['minimized'] else (
+        _run_webkit_desktop_window, _run_qt_dedicated_window, _run_app_mode_browser_window)
+    for launch_window in launchers:
         try:
             if launch_window(http, url):
                 return True
@@ -5363,9 +5384,10 @@ def restart_installed_manager(http,dedicated_window):
                          start_new_session=True)
 
 
-def serve(no_browser=False, port=0, restart_fd=-1, force_browser=False, page=''):
+def serve(no_browser=False, port=0, restart_fd=-1, force_browser=False, page='',login=False):
     addr=('127.0.0.1', port)
     http=LocalServer(addr,Handler)
+    http.login=login
     http.secret=secrets.token_urlsafe(32)
     if restart_fd >= 0:
         # The token is inherited through a one-time, private pipe rather than
@@ -5408,6 +5430,8 @@ def serve(no_browser=False, port=0, restart_fd=-1, force_browser=False, page='')
         if not no_browser and not force_browser:
             dedicated_window=_launch_dedicated_window(http,url)
         if not dedicated_window:
+            if login:
+                return
             if not no_browser:
                 threading.Timer(0.6,lambda:webbrowser.open(url)).start()
             http.serve_forever(poll_interval=.2)
@@ -5466,4 +5490,13 @@ if __name__=='__main__':
             raise SystemExit('Run --update from the Bazzite Companion .pyz package.')
         raise SystemExit(update_install.apply(Path(source),'manager'))
     else:
-        serve(no_browser=args.no_browser,port=args.port,restart_fd=args.restart_fd,force_browser=args.browser,page=args.page)
+        if args.login:
+            prefs=desktop_tools.settings()
+            if not prefs['autostart'] or not desktop_tools.plasma_session():
+                raise SystemExit(0)
+        if desktop_tools.settings()['autostart'] and release_manager.APP_FILE.is_file():
+            try:
+                desktop_tools.startup(True)
+            except (OSError,ValueError):
+                pass
+        serve(no_browser=args.no_browser,port=args.port,restart_fd=args.restart_fd,force_browser=args.browser,page=args.page,login=args.login)

@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.4.7
+
+- Route standalone Virtual Pad navigation through Steam keyboard controls when Gamescope reports Steam menu focus over a game. Center the gameplay controller and release held navigation keys on route changes. Live Steam menu isolation depends on the compositor and Steam input handling.
+- Normalize both virtual sticks against their rendered size with a shared calibration response. Full sensitivity travel reaches the visible edge at every size, with earlier saturation at higher sensitivity.
+- Refresh the gamepad and layout controls in open Remote Input after graphical session changes and backend reconnection.
+- Use Enabled, Disabled and Unchanged selectors for Remote display profiles, retain draft layout values, and improve mobile mode fields.
+- Restrict Manager autostart to KDE Desktop sessions, support late tray registration and prevent duplicate login activation from opening a window. Respect saved startup preferences.
+- Restore Direct Pointer input on the actual streaming video surface and use Trackpad for new and reset configurations. Preserve saved touchscreen modes.
+
 ## 1.4.6
 
 - Fix Virtual Display startup after KDE physical layout changes by recognizing KWin's saved temporary-screen topology and restoring the freshly verified physical layout before capture. Preserve external display edits and clear obsolete recovery records without replaying outdated settings.

@@ -185,7 +185,7 @@ def run(previous=None):
             start(True)
             direct=geometry()
             # Exercise the actual iframe handler with a simulated pinned input engine.
-            assert web.js("""const frame=document.querySelector('iframe.streaming-stream'),doc=frame.contentDocument,surface=doc.getElementById('input');
+            assert web.js("""const frame=document.querySelector('iframe.streaming-stream'),doc=frame.contentDocument,surface=doc.querySelector('.video-stream');
                 const calls=[],rect=()=>new frame.contentWindow.DOMRect(0,0,frame.clientWidth,frame.clientHeight);
                 const engine={connected:true,controlStream:{},sendMousePositionClientCoordinates:(x,y,r)=>calls.push(['move',x,y]),
                     sendMouseButton:(down,button)=>calls.push([down?'down':'up',button]),sendAccumulatedScroll:(x,y)=>calls.push(['scroll',x,y])};
@@ -204,6 +204,12 @@ def run(previous=None):
                 const bottom=point(1,100,frame.clientHeight);
                 touch('touchstart',[bottom]);touch('touchend',[bottom],[]);
                 if(calls.at(-3)[2]!==frame.clientHeight||calls.at(-2)[0]!=='down'||calls.at(-1)[0]!=='up')throw Error('Bottom edge unreachable');
+                calls.length=0;touch('touchstart',[a]);touch('touchend',[a],[]);touch('touchstart',[a]);touch('touchend',[a],[]);
+                if(calls.filter(c=>c[0]==='down'&&c[1]===0).length!==2)throw Error('Double tap');
+                calls.length=0;const second=point(2,120,150);touch('touchstart',[a,second]);touch('touchend',[a,second],[]);
+                if(!calls.some(c=>c[0]==='down'&&c[1]===2))throw Error('Two-finger click');
+                calls.length=0;touch('touchstart',[a,second]);const other=point(2,120,200);touch('touchmove',[b,other]);touch('touchend',[b,other],[]);
+                if(!calls.some(c=>c[0]==='scroll')||calls.some(c=>c[0]==='down'))throw Error('Two-finger scroll');
                 calls.length=0;touch('touchstart',[a]);await new Promise(r=>setTimeout(r,400));
                 touch('touchmove',[b]);doc.dispatchEvent(new frame.contentWindow.Event('pointercancel'));
                 if(!calls.some(c=>c[0]==='down')||calls.at(-1)[0]!=='up')throw Error('Cancelled drag retained button');

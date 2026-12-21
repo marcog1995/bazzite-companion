@@ -16,6 +16,7 @@ def run(screenshots=None):
     fixture = Fixture(site_files(VERSION))
     fixture.manager = VERSION
     fixture.scopes[:] = ['remote-input', 'clipboard']
+    fixture.input_cursor = 1
     with tempfile.TemporaryDirectory() as work:
         folder = Path(work)
         remote_access.DEVICES = folder/'devices.json'
@@ -37,7 +38,7 @@ def run(screenshots=None):
               window.inputEvents=[];
               window.WebSocket=class extends EventTarget {
                 static OPEN=1;static CLOSING=2;
-                constructor(url,protocols){super();this.protocol=protocols[0];queueMicrotask(()=>{this.readyState=1;this.dispatchEvent(new Event('open'));
+                constructor(url,protocols){super();window.inputSocket=this;this.protocol=protocols[0];queueMicrotask(()=>{this.readyState=1;this.dispatchEvent(new Event('open'));
                   this.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({type:'ready',buttonHold:true})}));});}
                 send(value){inputEvents.push(JSON.parse(value))}
                 close(){this.readyState=3}
@@ -106,6 +107,27 @@ def run(screenshots=None):
             web.js("document.documentElement.dataset.theme='dark';return true")
             resize(402,812,safe=(0,0,34,0))
             check('portrait',402,812,400)
+            # Keep the existing touchpad and keyboard DOM alive as the
+            # notification feed reports a genuine session transition.
+            web.js("window.inputSurface=document.querySelector('.remote-input-page');window.originalInputSocket=inputSocket;document.getElementById('remote-touchpad').focus();return true")
+            for session,visible in [('transition',False),('game',True),('transition',False),('wayland',True)]:
+                fixture.session=session
+                fixture.input_cursor+=1
+                fixture.input_changed.set()
+                wait_for(lambda:web.js("""return ['open-virtual-pad','edit-pad-layout'].every(id=>!document.getElementById(id).hidden)""")==str(visible).lower())
+                assert web.js("return inputSurface===document.querySelector('.remote-input-page')&&inputSocket===originalInputSocket&&document.activeElement.id==='remote-touchpad'")=='true'
+            # Reconnection refreshes capability state even without navigating.
+            fixture.session='transition'
+            fixture.input_cursor+=1
+            fixture.input_changed.set()
+            wait_for(lambda:web.js("return document.getElementById('open-virtual-pad').hidden")=='true')
+            fixture.session='game'
+            web.js("inputSocket.readyState=3;inputSocket.dispatchEvent(new CloseEvent('close',{code:1006}));return true")
+            wait_for(lambda:web.js("return inputSocket!==originalInputSocket&&document.getElementById('remote-input-status').textContent==='Connected'&&!document.getElementById('open-virtual-pad').hidden&&!document.getElementById('edit-pad-layout').hidden")=='true')
+            assert web.js("return inputSurface===document.querySelector('.remote-input-page')")=='true'
+            fixture.session='wayland'
+            fixture.input_cursor+=1
+            fixture.input_changed.set()
             resize(874,402,safe=(0,62,20,62))
             check('landscape',874,402,200)
             # Native focus alone (e.g. a hardware keyboard) must retain the full layout.

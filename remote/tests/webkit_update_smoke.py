@@ -50,6 +50,8 @@ class Fixture:
         self.offline = False
         self.media = None
         self.input_enabled = True
+        self.input_cursor = None
+        self.input_changed = threading.Event()
         self.recovery = 'clear'
         self.session = 'wayland'
         self.capture_issue = ''
@@ -104,6 +106,11 @@ class Fixture:
                     authorize(self.headers.get('Authorization',''))
                 except PermissionError:
                     return self.reply({'error':'Denied'}, code=401)
+                if path == 'bcm/v1/changes' and fixture.input_cursor is not None:
+                    if f'since={fixture.input_cursor}' in self.path:
+                        fixture.input_changed.wait(3)
+                        fixture.input_changed.clear()
+                    return self.reply({'protocol':1,'cursor':str(fixture.input_cursor)})
                 if path == 'bcm/v1/changes' and fixture.media is not None:
                     if 'media=0' not in self.path:
                         fixture.media_event.wait(3)
@@ -140,7 +147,7 @@ class Fixture:
                                        'catalog':{'groups':[{'id':'audio','title':'Audio','entries':[
                                            {'id':'vol','name':'Volume up','component':'audio'}]}]} if fixture.media else None,
                                        'nowPlaying':fixture.media is not None,
-                                       'cursor':'55' if fixture.media is not None else None,
+                                       'cursor':'55' if fixture.media is not None else str(fixture.input_cursor) if fixture.input_cursor is not None else None,
                                        'displayRecovery':fixture.recovery})
                 if path == 'bcm/v1/streaming-displays':
                     layouts = {'adaptive':True,'virtual':True,'profiles':['Fixture']} if fixture.session == 'wayland' else {
@@ -478,9 +485,12 @@ def exercise_pads(web,fixture):
                 const slider=tester.querySelector('[data-setting=dead]');
                 slider.value='8';slider.dispatchEvent(new Event('input'));
                 const test=tester.querySelector('[data-stick-test]');
-                point(test,'pointerdown');point(test,'pointermove',100);
+                const bounds=test.getBoundingClientRect(),rx=bounds.width/2,ry=bounds.height/2;
+                const sample=(type,fraction)=>test.dispatchEvent(new PointerEvent(type,{bubbles:true,
+                  button:0,pointerId:77,clientX:bounds.left+rx*(1+fraction),clientY:bounds.top+ry}));
+                sample('pointerdown',0);sample('pointermove',1);
                 if(!tester.querySelector('output').textContent.includes('X 32767')) throw Error('Local calibration');
-                point(test,'pointerup',100);
+                sample('pointerup',1);
                 if(!tester.querySelector('output').textContent.includes('X 0')) throw Error('Test did not center');
                 tester.querySelector('button').click();
                 const start=stick.getBoundingClientRect();
@@ -528,6 +538,13 @@ def exercise_pads(web,fixture):
         web.js("window.dispatchEvent(new Event('pageshow'));return true")
         wait_for(lambda:web.js("return !document.querySelector('.pad-head').textContent.includes('Waiting for the PC session')")=='true')
         assert web.js("return padConnections===padTransitionConnections && !padEvents.slice(padTransitionStart).some(e=>e.type==='gamepad-close'||e.type==='release')")=='true'
+        fixture.session='game'
+        web.js("window.dispatchEvent(new Event('pageshow'));return true")
+        wait_for(lambda:web.js("return !!document.querySelector('.pad-screen .pad-k19').getClientRects().length")=='true')
+        fixture.session='wayland'
+        web.js("window.dispatchEvent(new Event('pageshow'));return true")
+        wait_for(lambda:web.js("return !document.querySelector('.pad-screen .pad-k19').getClientRects().length")=='true')
+        assert web.js("return padConnections===padTransitionConnections && !padEvents.slice(padTransitionStart).some(e=>e.type==='gamepad-close'||e.type==='release')")=='true'
         events = web.js("""
           const keys=Array.from({length:19},(_,i)=>document.querySelector(".pad-screen .pad-k"+i));
           const box=el=>el.getBoundingClientRect();
@@ -537,7 +554,7 @@ def exercise_pads(web,fixture):
               throw Error('Incorrect saved layout');
             keys.splice(12,4);
           }
-          if (document.querySelectorAll('.pad-key svg').length!==3) throw Error('Pad icons');
+          if ([...document.querySelectorAll('.pad-key svg')].filter(el=>el.getClientRects().length).length!==3) throw Error('Pad icons');
           const boxes=[...keys,close].map(box);
           if(keys.length!==(innerWidth>innerHeight?15:19) || !document.querySelector('.pad-screen[open]')) throw Error('Missing controls');
           for(const [i,b] of boxes.entries()){
@@ -558,14 +575,15 @@ def exercise_pads(web,fixture):
         if route=='controllers':
             assert web.js("""
                 const stick=document.querySelector('.pad-k18');
+                const rect=stick.getBoundingClientRect(),radius=rect.width/2;
                 const move=async(type,x)=>{
                   stick.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:100,
-                    clientX:200+x,clientY:120}));
+                    clientX:rect.left+radius+radius*x/100,clientY:rect.top+rect.height/2}));
                   await new Promise(resolve=>requestAnimationFrame(resolve));
                   return padEvents.at(-1).axes[2];
                 };
                 if(await move('pointerdown',0)!==0 || await move('pointermove',5)!==0 ||
-                  await move('pointermove',10)<=0 || await move('pointermove',95)!==32767 ||
+                  await move('pointermove',10)<=0 || await move('pointermove',100)!==32767 ||
                   await move('pointerup',95)!==0) throw Error('Saved right stick calibration');
                 await move('pointerdown',0);
                 await move('pointermove',30);

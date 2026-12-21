@@ -260,26 +260,30 @@ function padIcon(index) {
   return svg;
 }
 
-// Coordinates and radius are in the same CSS pixels as PointerEvent.clientX/Y.
-// Anchor the gesture at contact so touching the edge alone never causes motion.
+// Normalize against the rendered touch area, in PointerEvent client coordinates.
 const stickDefaults = {dead:3,sensitivity:100,curve:'progressive'};
-const stickRadius = () => clamp(Math.min(innerWidth,innerHeight)*.18,58,96);
+export function stickGeometry(rect) {
+  return {x:rect.left+rect.width/2,y:rect.top+rect.height/2,rx:rect.width/2,ry:rect.height/2};
+}
+const testRadius = () => clamp(Math.min(innerWidth,innerHeight)*.18,58,96);
 export function stickAxes(dx,dy,radius,settings=stickDefaults) {
   const distance = Math.hypot(dx,dy);
   const dead = clamp(settings.dead ?? stickDefaults.dead,0,30)/100;
   if (!Number.isFinite(distance) || radius<=0 || distance<=radius*dead) return [0,0];
-  const fraction = Math.min(1,(distance/radius-dead)/(1-dead));
+  const gain = clamp(settings.sensitivity ?? 100,50,175)/100;
+  const fraction = Math.min(1,(distance/radius-dead)/(1-dead)*Math.max(1,gain));
   // Cubic Hermite response with finite slopes at both ends of travel.
   const shaped = settings.curve==='linear' ? fraction :
     fraction + fraction*(1-fraction)*(.85*fraction-.55);
-  // Vary the midrange without clipping the outer part of the travel.
-  const gain = clamp(settings.sensitivity ?? 100,50,175)/100;
-  const scale = (shaped+(gain-1)*shaped*(1-shaped))/distance;
+  // Lower sensitivity softens the midrange while retaining full boundary travel.
+  const scale = (shaped+Math.min(0,gain-1)*shaped*(1-shaped))/distance;
   return [dx*scale,dy*scale];
 }
 
-function stickOutput(dx,dy,index,preferences) {
-  return stickAxes(dx,dy,stickRadius(),preferences.sticks?.[index]).map(v=>Math.round(v*32767));
+export function stickOutput(x,y,geometry,settings) {
+  if (!geometry.rx || !geometry.ry) return [0,0];
+  return stickAxes((x-geometry.x)/geometry.rx,(y-geometry.y)/geometry.ry,1,settings)
+    .map(v=>Math.round(v*32767));
 }
 
 export function padDefaults(width,height,landscape) {
@@ -312,7 +316,7 @@ export function padDefaults(width,height,landscape) {
 function padLayout(root,controls,cross,preferences,signal,onResize) {
   const layoutParts=controls[19]?[...parts,19]:parts;
   const elements = layoutParts.map(id=>[id,id===12 ? cross : controls[id]]);
-  let width, height, base, orientation, current, resized;
+  let width, height, base, orientation, current, resized, rootRect;
   const place = (el,box) => {
     el.hidden = !!box.hidden;
     Object.assign(el.style,{left:box.x+'px',top:box.y+'px',width:box.w+'px',height:box.h+'px'});
@@ -372,7 +376,13 @@ function padLayout(root,controls,cross,preferences,signal,onResize) {
   function resize() {
     if (!root.clientWidth || !root.clientHeight) return;
     const nextOrientation=root.closest('#streaming-stage')?.streamingArea?.orientation||(innerWidth>innerHeight?'landscape':'portrait');
-    if (width===root.clientWidth && height===root.clientHeight && orientation===nextOrientation) return;
+    const rect=root.getBoundingClientRect();
+    const transformed=rootRect&&['left','top','width','height'].some(key=>rootRect[key]!==rect[key]);
+    rootRect=rect;
+    if (width===root.clientWidth && height===root.clientHeight && orientation===nextOrientation) {
+      if(transformed)onResize();
+      return;
+    }
     width=root.clientWidth;
     height=root.clientHeight;
     orientation=nextOrientation;
@@ -500,25 +510,34 @@ export function editLayout(root,bar,preferences,signal) {
 export function calibrate(panel,preferences,signal) {
   const picker=panel.querySelector('select'), field=panel.querySelector('[data-stick-test]');
   const inputs=[...panel.querySelectorAll('[data-setting]')];
-  let touch,dx=0,dy=0;
+  let touch,geometry,point,previewRadius;
+  function measure() {
+    field.style.setProperty('--diameter',2*testRadius()+'px');
+    const next=stickGeometry(field.getBoundingClientRect());
+    const changed=!geometry||Object.keys(next).some(key=>next[key]!==geometry[key]);
+    geometry=next;
+    previewRadius=[field.clientWidth/2,field.clientHeight/2];
+    return changed;
+  }
   function paint() {
-    const radius=stickRadius(), index=Number(picker.value);
-    const settings=preferences.sticks?.[index] || stickDefaults;
-    const [x,y]=stickOutput(dx,dy,index,preferences);
-    const magnitude=Math.hypot(dx,dy), ratio=Math.max(radius,magnitude);
-    field.style.setProperty('--diameter',2*radius+'px');
+    const index=Number(picker.value);
+    const settings={...stickDefaults,...preferences.sticks?.[index]};
+    const [px,py]=point||[geometry.x,geometry.y];
+    const [x,y]=stickOutput(px,py,geometry,settings);
+    const dx=geometry.rx?(px-geometry.x)/geometry.rx:0,dy=geometry.ry?(py-geometry.y)/geometry.ry:0;
+    const magnitude=Math.hypot(dx,dy), ratio=Math.max(1,magnitude);
     field.style.setProperty('--dead',settings.dead+'%');
     const dot=(selector,a,b)=>field.querySelector(selector).style.transform=
-      'translate('+a*radius+'px,'+b*radius+'px)';
+      'translate('+a*previewRadius[0]+'px,'+b*previewRadius[1]+'px)';
     dot('.raw',dx/ratio,dy/ratio);
     dot('.result',x/32767,y/32767);
     panel.querySelector('output').textContent='Touch '+Math.round(100*magnitude/ratio)+'% · Output '+
       Math.min(100,Math.round(Math.hypot(x,y)*100/32767))+'% · X '+x+' · Y '+y;
     for (const el of inputs) if (el.type==='range') el.nextSibling.textContent=el.value+'%';
   }
-  function reset() {touch=null;dx=dy=0;paint();}
+  function reset() {touch=null;point=null;paint();}
   function load() {
-    const settings=preferences.sticks?.[picker.value] || stickDefaults;
+    const settings={...stickDefaults,...preferences.sticks?.[picker.value]};
     for (const el of inputs) el.value=settings[el.dataset.setting];
     reset();
   }
@@ -533,17 +552,23 @@ export function calibrate(panel,preferences,signal) {
   field.onpointerdown=e=>{
     if (touch) return;
     try {field.setPointerCapture(e.pointerId);} catch {if(e.isTrusted)return;}
-    touch={id:e.pointerId,x:e.clientX,y:e.clientY};
+    measure();
+    touch={id:e.pointerId};
+    point=[e.clientX,e.clientY];paint();
   };
   field.onpointermove=e=>{
     if (touch?.id!==e.pointerId) return;
-    dx=e.clientX-touch.x;dy=e.clientY-touch.y;paint();
+    point=[e.clientX,e.clientY];paint();
   };
   field.onpointerup=field.onpointercancel=field.onlostpointercapture=e=>{if(touch?.id===e.pointerId)reset();};
-  window.addEventListener('resize',reset,{signal});
+  const resize=()=>{if(measure())reset();};
+  const observer=new ResizeObserver(resize);
+  observer.observe(field);
+  signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
+  window.addEventListener('resize',resize,{signal});
   window.addEventListener('blur',reset,{signal});
   panel.addEventListener('close',reset);
-  load();
+  measure();load();
 }
 
 export function touchPad(root,send,signal,overlay=false,preferences={},qam=false,onQam=()=>{}) {
@@ -608,7 +633,7 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
     const {box,index} = touch;
     if (index===17 || index===18) {
       const previous=touch.value;
-      touch.value = stickOutput(event.clientX-touch.originX,event.clientY-touch.start,index-17,preferences);
+      touch.value = stickOutput(event.clientX,event.clientY,touch.geometry,preferences.sticks?.[index-17]);
       if (previous?.some((v,i)=>v && v*touch.value[i]<=0)) return flush();
     } else if (index===6 || index===7) {
       // A normal tap is a full pull. Slide upward to modulate the trigger.
@@ -650,9 +675,10 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
       if (hidden || event.button!==0 || [...touches.values()].some(t=>t.control===button)) return;
       clearTimeout(timer);
       try { button.setPointerCapture(event.pointerId); } catch { if (event.isTrusted) return; }
-      touches.set(event.pointerId,{index,control:button,box:button.getBoundingClientRect(),
+      const box=button.getBoundingClientRect();
+      touches.set(event.pointerId,{index,control:button,box,geometry:stickGeometry(box),
         cross:index>=12 && index<=15 ? cross.getBoundingClientRect() : null,
-        originX:event.clientX,start:event.clientY});
+        start:event.clientY});
       move(event);
       if (index<17 && preferences.haptics && event.pointerType==='touch') {
         try { navigator.vibrate?.(9); } catch { /* Optional browser capability. */ }

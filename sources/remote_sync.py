@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import manager as bcm
+import bcm_paths
 import remote_access as access
 
 CONTROLLER_FIELDS = {'name', 'buttons', 'action', 'hold_ms', 'cooldown_ms', 'enabled', 'sync_id'}
@@ -61,6 +62,17 @@ class ConfigurationChanges:
         if self.wake_dir != bcm.CONF:
             self.interests.setdefault(self.wake_dir,set()).update({
                 'wake-bluetooth.json','controller-wake-devices.json'})
+        if not local:
+            # logind replaces its session/user records when the active graphical
+            # session changes. Gamescope and the input daemon can become ready
+            # after that notification, so also observe their socket creation.
+            self.session_runtime = bcm_paths.runtime_dir()
+            self.interests[Path('/run/systemd/sessions')] = None
+            self.interests[Path('/run/systemd/users')] = {str(os.getuid())}
+            self.interests.setdefault(self.session_runtime,set())
+            self.interests[Path('/run/ydotool')] = {'socket'}
+            self.interests[Path('/run')] = {'ydotool'}
+            self.interests[Path('/dev')] = {'uinput'}
         if local:
             self.interests[bcm.CONF].update({'file-transfer-progress.json','manager-ui.json',
                                             'remote-settings.json','remote-paused.json','wake-session-switch.json'})
@@ -105,7 +117,10 @@ class ConfigurationChanges:
     def watch_directories(self):
         for path, names in self.interests.items():
             # Close-write, move, create and delete, including atomic replacements.
-            wd = self.add(self.fd, os.fsencode(path), 0x00000fc8)
+            mask = 0x00000fc8
+            if not self.local and path in (Path('/dev'),Path('/run/ydotool')):
+                mask |= 0x4  # Also observe logind ACL and socket permission changes.
+            wd = self.add(self.fd, os.fsencode(path), mask)
             if wd >= 0:
                 self.watches[wd] = path,names
 
@@ -156,7 +171,8 @@ class ConfigurationChanges:
                     name = os.fsdecode(data[pos:pos+size].split(b'\0',1)[0])
                     pos += size
                     path,names = self.watches.get(wd,(None,None))
-                    if mask & 0x4000 or names is None or name in names:
+                    session_socket = not self.local and path == self.session_runtime and re.fullmatch(r'gamescope-[0-9]+',name)
+                    if mask & 0x4000 or names is None or name in names or session_socket:
                         changed = True
                         if mask & 0x4000 or path is None:
                             affected.add('*')

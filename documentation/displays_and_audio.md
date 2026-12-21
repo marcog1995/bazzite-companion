@@ -2,6 +2,8 @@
 
 In **Displays**, select **New Profile** or **Capture current layout**. Profile names can include capital letters and internal spaces. The layout preview is the main view: drag displays to arrange them, or select a display in the preview or monitor list to edit it. Disabled displays and detected displays not yet in the profile remain available in the selector and are marked there. Only the selected monitor's form is shown, with Enabled, Primary, HDR, rotation, resolution and refresh rate, scale and position. Select **Save profiles** to keep changes or **Apply this layout** to activate it; the preview alone never changes physical displays. **Preview commands** shows the generated commands.
 
+In Remote, each display in a profile has three states. **Enabled** shows the configuration fields, including a detected or custom mode. **Disabled** turns that display off when applied. **Unchanged** preserves its current PC state and leaves it out of the saved profile. Keep at least one display enabled in each profile.
+
 Each profile can switch the audio output together with the display layout. **Profile Audio Output** is expanded by default; collapse it to free space and use it to scan for and select a device, capture the current output, test a switch or move active streams. While you remain on the Displays page, background refreshes keep your open or closed choice; leaving the page resets it to the expanded default. In Remote, open **Audio actions → Scan audio outputs** to switch live playback independently of a profile.
 
 | Audio mode | Behavior |

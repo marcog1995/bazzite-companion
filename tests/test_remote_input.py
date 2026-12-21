@@ -9,7 +9,7 @@ import struct
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'sources'))
 import remote_input
@@ -78,6 +78,59 @@ class RemoteInputTests(unittest.TestCase):
             report = list(struct.iter_unpack('llHHi',os.read(reader,4096)))
             self.assertEqual(report,[(0,0,3,3,sample),(0,0,0,0,0)])
 
+    def test_gamescope_overlay_routes_navigation_and_releases_transitions(self):
+        pad = Mock(fd=5,neutral=remote_input.VirtualPad.neutral)
+        keys = Mock(neutral=frozenset())
+        router = remote_input.GamepadRouting(pad,keys)
+        router.next_probe = float('inf')
+        router.report(dict(remote_input.NEUTRAL_REPORT,buttons=1,axes=[22000,0,0,0]))
+        gameplay = pad.apply.call_args.args[0]
+        self.assertNotEqual(gameplay,pad.neutral)
+        router.set_menu(True)
+        pad.apply.assert_called_with(pad.neutral)
+        pad.apply.reset_mock()
+        # A and the stick carried from the game must be released first.
+        router.report(dict(remote_input.NEUTRAL_REPORT,buttons=1,axes=[22000,0,0,0]))
+        keys.apply.assert_called_with(set())
+        router.report(remote_input.NEUTRAL_REPORT)
+        router.report(dict(remote_input.NEUTRAL_REPORT,buttons=(1<<12)|1,axes=[0,0,22000,0]))
+        keys.apply.assert_called_with({remote_input.KEYS[k] for k in ('UP','ENTER','RIGHT')})
+        router.report(dict(remote_input.NEUTRAL_REPORT,buttons=1<<16))
+        keys.chord.assert_called_with(remote_input.KEYS['LEFTCTRL'],remote_input.KEYS['1'])
+        pad.apply.assert_not_called()
+        router.set_menu(False)
+        keys.apply.assert_called_with(keys.neutral)
+        router.report(dict(remote_input.NEUTRAL_REPORT,buttons=(1<<16)|2))
+        pad.apply.assert_called_with(remote_input.pad_values(dict(remote_input.NEUTRAL_REPORT,buttons=2)))
+        router.report(remote_input.NEUTRAL_REPORT)
+        router.report(dict(remote_input.NEUTRAL_REPORT,buttons=1<<16))
+        pad.apply.assert_called_with(remote_input.pad_values(dict(remote_input.NEUTRAL_REPORT,buttons=1<<16)))
+
+    def test_focus_property_events_distinguish_steam_overlay_and_game(self):
+        pad = Mock(fd=5,neutral=remote_input.VirtualPad.neutral)
+        keys = Mock(neutral=frozenset())
+        router = remote_input.GamepadRouting(pad,keys)
+        router.focus_stream = Mock()
+        with patch.object(remote_input.os,'read',side_effect=[
+                b'GAMESCOPE_FOCUSED_APP(CARDINAL) = 42\nGAMESCOPE_FOCUSED_APP_GFX(CARDINAL) = 42\n',
+                b'GAMESCOPE_FOCUSED_APP(CARDINAL) = 769\n',
+                b'GAMESCOPE_FOCUSED_APP(CARDINAL) = 42\n',
+                b'GAMESCOPE_FOCUSED_APP(CARDINAL) = 769\nGAMESCOPE_FOCUSED_APP_GFX(CARDINAL) = 769\n',
+                b'GAMESCOPE_FOCUSABLE_APPS(CARDINAL) = 769, 42\n']):
+            for expected in (False,True,False,False,True):
+                router.read_focus()
+                self.assertEqual(router.menu,expected)
+
+    def test_menu_keys_release_held_navigation(self):
+        keys=remote_input.MenuKeys('ydotool',{})
+        with patch.object(keys,'send') as send:
+            keys.apply({103,28})
+            send.assert_called_with(['28:1','103:1'])
+            self.assertIsNotNone(keys.deadline)
+            keys.apply(keys.neutral)
+            send.assert_called_with(['28:0','103:0'])
+            self.assertIsNone(keys.deadline)
+
     def test_virtual_pad_neutralizes_stale_input_and_closes(self):
         pad = remote_input.VirtualPad()
         pad.deadline = remote_input.time.monotonic()+2
@@ -117,8 +170,9 @@ class RemoteInputTests(unittest.TestCase):
             mouse.apply(['middle'])
             mouse.deadline = remote_input.time.monotonic()-1
             pad.deadline = remote_input.time.monotonic()+1
-            with patch.object(remote_input.select,'select',return_value=([1],[],[])):
-                reader = pad.messages(BytesIO(b'move\n'),mouse)
+            source=BytesIO(b'move\n')
+            with patch.object(remote_input.select,'select',return_value=([source],[],[])):
+                reader = pad.messages(source,mouse)
                 self.assertEqual(next(reader),b'move\n')
                 self.assertTrue(pad.deadline)
                 self.assertEqual(invoke.call_args.args[0][-1],'0x82')

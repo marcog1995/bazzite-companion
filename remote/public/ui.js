@@ -378,7 +378,7 @@ export function streamingPage(h) {
       node('p',{id:'streaming-settings-status',class:'small',role:'status'}),
       node('p',{id:'streaming-diagnostic-values',class:'small',role:'status'})]],
     ['mouse','Mouse & Touch',[
-      field('Touchscreen',select([['directPointer','Direct Pointer'],['mouseRelative','Trackpad'],['touch','Direct Touch'],['localCursor','Local cursor'],['pointAndDrag','Point and Drag']],'directPointer',
+      field('Touchscreen',select([['directPointer','Direct Pointer'],['mouseRelative','Trackpad'],['touch','Direct Touch'],['localCursor','Local cursor'],['pointAndDrag','Point and Drag']],'mouseRelative',
         {id:'streaming-touch-mode',onchange:event=>h.inputMode?.('touchMode',event.target.value)})),
       node('p',{id:'streaming-touch-mode-note',class:'small muted'}),
       node('div',{id:'streaming-pointer-offset-settings',class:'stack'},
@@ -1904,7 +1904,8 @@ export function remoteInputPage(pc,state,h) {
   }
   keyboard.append(node('div',{class:'remote-keyboard-header'},node('h2',{},icon('keyboard'),'BC Keyboard'),
     categorySelect,clipboardButton('paste'),button('',closeKeyboard,{symbol:'clear',title:'Close keyboard'})),modifiers,keyboardBody);
-  const gamepadActions = padAllowed(pc,state) ? [...padButtons(h,true).children] : [];
+  const gamepadActions = [...padButtons(h,true).children];
+  for (const control of gamepadActions) control.hidden=!padAllowed(pc,state);
   const actions = node('div',{class:'remote-input-actions'},gamepadActions,connect,disconnect);
   const dismiss = button('',closeKeyboard,{symbol:'clear',title:'Dismiss Device Keyboard',id:'dismiss-device-keyboard'});
   dismiss.addEventListener('pointerdown',event=>event.preventDefault());
@@ -2049,8 +2050,14 @@ export function displaysPage(pc, state, h) {
     };
     const addOutput = (connector, opt, included) => {
       if (!/^[A-Za-z0-9_-]{1,60}$/.test(connector) || outputs.has(connector)) return;
-      const [includeLabel, include] = check('Include ' + connector, included);
-      const [enableLabel, enable] = check('Enabled', opt.enabled ?? false);
+      const initialState = included ? (opt.enabled ? 'enabled' : 'disabled') : 'unchanged';
+      const choices = ['enabled','disabled','unchanged'];
+      const selectors = choices.map(value => node('input', {type:'radio', name:'display-'+JSON.stringify([name,connector]),
+        value,checked:value===initialState}));
+      const selectedState = () => selectors.find(control => control.checked).value;
+      const selector = node('div',{class:'display-state','role':'radiogroup','aria-label':connector+' state'},
+        selectors.map((control,i) => node('label',{},control,node('span',{},['Enabled','Disabled','Unchanged'][i]))));
+      const explanation = node('p',{class:'small muted','aria-live':'polite'});
       const [primaryLabel, primary] = check('Primary', opt.primary ?? false);
       const [hdrLabel, hdr] = check('HDR', opt.hdr ?? false);
       const mode = input(opt.mode || '', {placeholder:'1920x1080@60'});
@@ -2060,17 +2067,28 @@ export function displaysPage(pc, state, h) {
       const scale = input(opt.scale ?? '', {type:'number', min:.5, max:4, step:'any', placeholder:'1'});
       const orientation = select(['','normal','left','right','inverted'], opt.orientation ?? '');
       const position = input(opt.position ?? '', {placeholder:'0,0'});
-      list.append(node('div', {class:'item'}, row(includeLabel, enableLabel, primaryLabel, hdrLabel),
-        grid(field('Resolution @ refresh rate', mode), modes, field('Scale', scale), field('Orientation', orientation)),
-        node('details',{},node('summary',{},'Coordinates'),field('Position', position))));
-      outputs.set(connector, {position, primary, collect:() => include.checked ? {enabled:enable.checked, ...(enable.checked ? {
+      const settings = node('div',{class:'stack display-state-settings'},row(primaryLabel,hdrLabel),
+        node('div',{class:'stack'},field('Resolution @ refresh rate',mode),modes && field('Detected mode',modes)),
+        grid(field('Scale',scale),field('Orientation',orientation)),
+        node('details',{},node('summary',{},'Coordinates'),field('Position',position)));
+      function updateState() {
+        const value=selectedState();
+        settings.hidden=value!=='enabled';
+        explanation.textContent={enabled:'Enable this display using the settings below.',
+          disabled:'Turn off this display when applying the profile.',
+          unchanged:'Keep this display in its current state.'}[value];
+      }
+      updateState();
+      list.append(node('div',{class:'item stack display-profile-output'},node('h3',{},connector),selector,explanation,settings));
+      outputs.set(connector, {position,primary,selectedState,collect:() => selectedState()!=='unchanged' ? {enabled:selectedState()==='enabled', ...(selectedState()==='enabled' ? {
         ...(primary.checked || opt.primary !== undefined ? {primary:primary.checked} : {}),
         ...(hdr.checked || opt.hdr !== undefined ? {hdr:hdr.checked} : {}), ...(mode.value ? {mode:mode.value.trim()} : {}),
         ...(scale.value ? {scale:Number(scale.value)} : {}), ...(orientation.value ? {orientation:orientation.value} : {}),
         ...(position.value ? {position:position.value.trim()} : {})} : {})} : null});
-      for (const control of [include,enable,primary,mode,scale,orientation,position]) control.addEventListener('input', () => {
-        if (control === primary && primary.checked) {
-          for (const output of outputs.values()) if (output.primary !== primary) output.primary.checked = false;
+      for (const control of [...selectors,primary,hdr,mode,scale,orientation,position]) control.addEventListener('input', () => {
+        updateState();
+        if ((control===primary||selectors.includes(control)) && selectedState()==='enabled' && primary.checked) {
+          for (const output of outputs.values()) if (output.primary!==primary && output.selectedState()==='enabled') output.primary.checked=false;
         }
         redrawLayout();
       });

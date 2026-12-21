@@ -693,6 +693,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                         # Use the same host context as streaming QAM. The
                         # transient uinput worker and its device stay alive.
                         try:
+                            worker.send({'type':'gamepad-neutral'})
                             remote_input.send_qam()
                         except (ValueError,OSError,RuntimeError,ImportError,subprocess.SubprocessError):
                             self._websocket_send(1,b'{"type":"qam-unavailable"}')

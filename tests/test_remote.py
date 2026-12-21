@@ -361,7 +361,8 @@ class RemoteTests(unittest.TestCase):
             response,workers=self.run_input_websocket(auth,event=events)
         self.assertIn(b'101 Switching Protocols',response)
         self.assertEqual(len(workers),1)
-        self.assertEqual(workers[0].events,[neutral,pressed,neutral])
+        self.assertEqual(workers[0].events,[neutral,{'type':'gamepad-neutral'},pressed,
+                                           {'type':'gamepad-neutral'},neutral])
         self.assertTrue(workers[0].closed)
         self.assertEqual(qam.call_count,2)
 
@@ -889,6 +890,26 @@ class RemoteTests(unittest.TestCase):
             code, change, _ = self.send(port, 'changes?since=' + status['cursor'], auth=auth)
             self.assertEqual(code, 200)
             self.assertNotEqual(change['cursor'], status['cursor'])
+
+    def test_gamescope_socket_creation_and_removal_notify_existing_clients(self):
+        import bcm_paths
+        import socket
+        runtime = self.manager.HOME/'runtime-fixture'
+        runtime.mkdir()
+        with patch.object(bcm_paths,'runtime_dir',return_value=runtime):
+            updates = self.sync.ConfigurationChanges()
+            self.addCleanup(updates.close)
+            cursor = updates.cursor
+            with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as compositor:
+                path=runtime/'gamescope-99'
+                compositor.bind(str(path))
+                with updates.lock:
+                    self.assertTrue(updates.lock.wait_for(lambda: updates.cursor!=cursor,timeout=2))
+                    changed=updates.cursor
+                self.assertNotEqual(changed,cursor)
+                path.unlink()
+                with updates.lock:
+                    self.assertTrue(updates.lock.wait_for(lambda: updates.cursor!=changed,timeout=2))
 
     def test_manager_state_reports_controller_batteries(self):
         batteries = [{'name':'Xbox Wireless Controller', 'capacity':55,

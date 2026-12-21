@@ -99,7 +99,7 @@ export function viewerInput(frame,signal,changed=()=>{},blockTouch=()=>false,tou
   const doc=frame.contentDocument;
   const engine=()=>frame.contentWindow?.app?.stream?.getInput?.();
   const states=new Map(), held=new Map(), mouse=new Set(), touches=new Map();
-  let lastTouch=0,lastPhysicalMouse=0,directTarget=null,directChannel=null,skipDirectTouch=false;
+  let lastTouch=0,lastPhysicalMouse=0,directTarget=null,directChannel=null,skipDirectTouch=false,directOwned=false;
   const ready=()=>{const target=engine();return !!target?.connected&&!!target.controlStream&&
     typeof target.onKeyDown==='function'&&typeof target.onKeyUp==='function';};
   const event=(code,key,flags={})=>({code,key,...flags});
@@ -163,6 +163,9 @@ export function viewerInput(frame,signal,changed=()=>{},blockTouch=()=>false,tou
     direct.cancel();
     directTarget=null;
     directChannel=null;
+    // Continue consuming the remainder of an intercepted gesture after
+    // cancellation, including when geometry or the selected mode changed.
+    skipDirectTouch=directOwned;
     const target=engine();
     for(const button of mouse)target?.onMouseUp?.({button});
     mouse.clear();
@@ -194,10 +197,16 @@ export function viewerInput(frame,signal,changed=()=>{},blockTouch=()=>false,tou
   for(const type of ['touchstart','touchmove','touchend','touchcancel'])doc.addEventListener(type,e=>{
     lastTouch=Date.now();
     if(blockTouch()){direct.cancel();return;}
-    if(directMode()&&e.target.closest?.('#input')){
+    // Moonlight listens on document as well as #input. The video renderer is
+    // mounted under its sibling #root, so the actual hit target can be video,
+    // canvas, or their containing surface. Keep viewer UI and keyboard input.
+    if(type==='touchstart'&&e.touches.length===e.changedTouches.length){
+      directOwned=directMode()&&!e.target.closest?.('#modal-overlay,#sidebar-root,#notification-list,button,input,textarea,select,[contenteditable=true]');
+    }
+    if(directOwned){
       e.preventDefault();e.stopImmediatePropagation();
       if(!skipDirectTouch)direct.handle(type,e,performance.now());
-      if(!e.touches.length)skipDirectTouch=false;
+      if(!e.touches.length||type==='touchcancel'){skipDirectTouch=false;directOwned=false;}
       return;
     }
     for(const t of e.changedTouches){
@@ -209,7 +218,7 @@ export function viewerInput(frame,signal,changed=()=>{},blockTouch=()=>false,tou
   listen(frame.contentWindow,'blur',onBlur);
   listen(window,'blur',onBlur);
   listen(document,'visibilitychange',()=>{if(document.hidden)release();});
-  listen(doc,'pointercancel',cancelPointer);
+  listen(doc,'pointercancel',e=>{if(e.pointerType!=='touch'||!directOwned)cancelPointer();});
   signal.addEventListener('abort',release,{once:true});
   return {states,ready,toggle,combination,release,cancelPointer,
     suppressDirectTouch(){direct.cancel();skipDirectTouch=true;},

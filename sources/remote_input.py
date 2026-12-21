@@ -7,6 +7,7 @@ import time
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import select
 import shutil
@@ -145,20 +146,29 @@ class VirtualPad:
                 self.fd = self.deadline = None
                 self.last = self.neutral
 
-    def messages(self, stream, mouse=None):
+    def messages(self, stream, mouse=None, routing=None):
         # The worker acknowledges one request at a time. Neither input source
         # can extend the other's hold while the socket waits for a heartbeat.
-        devices = (self,mouse) if mouse else (self,)
+        devices = [self]
+        if mouse:
+            devices.append(mouse)
+        if routing:
+            devices.append(routing.keys)
         try:
             while True:
                 deadlines = [device.deadline for device in devices if device.deadline]
-                if deadlines:
-                    remaining = min(deadlines)-time.monotonic()
-                    if remaining <= 0 or not select.select([stream],[],[],remaining)[0]:
-                        for device in devices:
-                            if device.deadline and device.deadline <= min(deadlines):
-                                device.deadline = None
-                                device.apply(device.neutral)
+                focus = routing.focus_stream if routing else None
+                if deadlines or focus:
+                    remaining = max(0,min(deadlines)-time.monotonic()) if deadlines else None
+                    ready = select.select([stream,focus] if focus else [stream],[],[],remaining)[0]
+                    if focus in ready:
+                        routing.read_focus()
+                    now = min(deadlines) if not ready and deadlines else time.monotonic()
+                    for device in devices:
+                        if device.deadline and device.deadline <= now:
+                            device.deadline = None
+                            device.apply(device.neutral)
+                    if stream not in ready:
                         continue
                 raw = stream.readline(MAX_EVENT_BYTES+1)
                 if not raw:
@@ -166,8 +176,12 @@ class VirtualPad:
                 yield raw
         finally:
             try:
-                if mouse:
-                    mouse.apply(mouse.neutral)
+                try:
+                    if routing:
+                        routing.close()
+                finally:
+                    if mouse:
+                        mouse.apply(mouse.neutral)
             finally:
                 self.close()
 
@@ -196,6 +210,199 @@ class MouseButtons:
         self.deadline = time.monotonic()+PAD_IDLE if target else None
 
 
+class MenuKeys:
+    """Keyboard navigation owned by the standalone pad while Steam has focus."""
+    neutral = frozenset()
+
+    def __init__(self, executable, env):
+        self.executable, self.env = executable, env
+        self.held = set()
+        self.deadline = None
+
+    def send(self, events):
+        if events:
+            subprocess.run([self.executable,'key','--key-delay','0',*events],input=b'',
+                           stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                           env=self.env,timeout=1,check=True)
+
+    def apply(self, target):
+        target = set(target)
+        events = [f'{code}:0' for code in sorted(self.held-target)]
+        events += [f'{code}:1' for code in sorted(target-self.held)]
+        self.held.update(target)
+        self.deadline = time.monotonic()+PAD_IDLE if self.held else None
+        self.send(events)
+        self.held = target
+        self.deadline = time.monotonic()+PAD_IDLE if target else None
+
+    def chord(self, *codes):
+        releases = [f'{code}:0' for code in reversed(codes)]
+        try:
+            self.send([*(f'{code}:1' for code in codes),*releases])
+        except (OSError,subprocess.SubprocessError):
+            self.send(releases)
+            raise
+
+
+NEUTRAL_REPORT = {'type':'gamepad','buttons':0,'axes':[0]*4,'triggers':[0]*2}
+
+
+class GamepadRouting:
+    """Use Gamescope's reported input focus to keep raw gameplay reports neutral.
+
+    Steam Input can remap the uinput device, but games can also open it
+    directly. Gamescope publishes the input-focused and underlying app IDs.
+    Listen for those changes instead of guessing menu state from Guide presses.
+    """
+    def __init__(self, pad, keys):
+        self.pad, self.keys = pad, keys
+        self.process = None
+        self.focus_stream = None
+        self.buffer = b''
+        self.focused = self.base = None
+        self.focusable = set()
+        self.menu = False
+        self.raw = NEUTRAL_REPORT
+        self.blocked_buttons = 0
+        self.blocked_sticks = set()
+        self.blocked_triggers = set()
+        self.last_buttons = 0
+        self.next_probe = 0
+
+    def neutralize(self):
+        self.blocked_buttons = self.raw['buttons']
+        self.blocked_sticks = {i for i in (0,2) if any(abs(x)>4096 for x in self.raw['axes'][i:i+2])}
+        self.blocked_triggers = {i for i,x in enumerate(self.raw['triggers']) if x>16}
+        self.last_buttons = 0
+        if self.pad.fd is not None:
+            self.pad.apply(self.pad.neutral)
+        self.keys.apply(self.keys.neutral)
+
+    def set_menu(self, menu):
+        if menu != self.menu:
+            self.neutralize()
+            self.menu = menu
+
+    def stop_focus(self):
+        if self.process:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=1)
+            self.process.stdout.close()
+        self.process = self.focus_stream = None
+        self.buffer = b''
+        self.focused = self.base = None
+        self.focusable.clear()
+        self.set_menu(False)
+
+    def refresh(self, *, session_changed=False):
+        if self.focus_stream:
+            # The Xwayland connection is tied to Gamescope's lifetime.
+            if not session_changed and self.process.poll() is None:
+                return
+            self.stop_focus()
+        self.next_probe = time.monotonic()+18
+        try:
+            import remote_streaming
+            if remote_streaming.session_kind() != 'game':
+                return
+            wayland = remote_streaming.game_display()
+            target = remote_streaming.composition_target(wayland) if wayland else None
+            if not target:
+                return
+            self.process = subprocess.Popen(
+                ['stdbuf','-oL','xprop','-display',target[0]['display'],'-root','-spy',
+                 'GAMESCOPE_FOCUSED_APP','GAMESCOPE_FOCUSED_APP_GFX','GAMESCOPE_FOCUSABLE_APPS'],
+                env=dict(os.environ,LC_ALL='C'),stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0)
+            self.focus_stream = self.process.stdout
+            # Read the initial snapshot before accepting the first pad report.
+            deadline = time.monotonic()+1
+            while self.focus_stream and (self.focused is None or self.base is None):
+                remaining = deadline-time.monotonic()
+                if remaining<=0 or not select.select([self.focus_stream],[],[],remaining)[0]:
+                    break
+                self.read_focus()
+        except (OSError,ValueError,ImportError,subprocess.SubprocessError):
+            self.stop_focus()
+
+    def read_focus(self):
+        data = os.read(self.focus_stream.fileno(),4096)
+        if not data:
+            self.stop_focus()
+            return
+        self.buffer += data
+        while b'\n' in self.buffer:
+            line,self.buffer = self.buffer.split(b'\n',1)
+            match = re.fullmatch(rb'GAMESCOPE_FOCUSED_APP(_GFX)?\(CARDINAL\) = (\d+)',line)
+            if match:
+                if match[1]:
+                    self.base = int(match[2])
+                else:
+                    self.focused = int(match[2])
+            elif line.startswith(b'GAMESCOPE_FOCUSABLE_APPS'):
+                self.focusable = {int(value) for value in re.findall(rb'\d+',line.partition(b'=')[2])}
+            elif line.startswith(b'GAMESCOPE_FOCUSED_APP_GFX'):
+                self.base = None
+            elif line.startswith(b'GAMESCOPE_FOCUSED_APP'):
+                self.focused = None
+        # 769 is the Steam UI assigned by Gamescope. When it owns input
+        # above a running game's window, navigate via Steam's keyboard path.
+        game_beneath = self.base not in (None,0,769) or bool(self.focusable-{0,769})
+        self.set_menu(self.focused==769 and game_beneath)
+
+    def report(self, event):
+        if not self.focus_stream and time.monotonic()>=self.next_probe:
+            self.refresh()
+        self.raw = event
+        buttons = event['buttons']
+        self.blocked_buttons &= buttons
+        buttons &= ~self.blocked_buttons
+        axes = list(event['axes'])
+        triggers = list(event['triggers'])
+        for i in tuple(self.blocked_sticks):
+            if all(abs(x)<=4096 for x in axes[i:i+2]):
+                self.blocked_sticks.remove(i)
+            axes[i:i+2] = [0,0]
+        for i in tuple(self.blocked_triggers):
+            if triggers[i]<=16:
+                self.blocked_triggers.remove(i)
+            triggers[i] = 0
+        if not self.menu:
+            self.pad.apply(pad_values({**event,'buttons':buttons,'axes':axes,'triggers':triggers}))
+            return
+        # No controller reports are emitted on this route. D-pad and sticks
+        # share the same directional keys and the compositor owns key repeat.
+        held = {KEYS[key] for index,key in ((0,'ENTER'),(1,'ESC'),(12,'UP'),(13,'DOWN'),(14,'LEFT'),(15,'RIGHT'))
+                if buttons & (1<<index)}
+        for axis in (0,2):
+            if axes[axis] < -16384: held.add(KEYS['LEFT'])
+            if axes[axis] > 16384: held.add(KEYS['RIGHT'])
+            if axes[axis+1] < -16384: held.add(KEYS['UP'])
+            if axes[axis+1] > 16384: held.add(KEYS['DOWN'])
+        self.keys.apply(held)
+        pressed = buttons & ~self.last_buttons
+        self.last_buttons = buttons
+        for index,key in ((3,'8'),(4,'4'),(5,'5'),(8,'9'),(9,'0'),(16,'1')):
+            if pressed & (1<<index):
+                self.keys.chord(KEYS['LEFTCTRL'],KEYS[key])
+        if pressed & (1<<2):
+            self.keys.chord(158)  # KEY_BACK, Steam's X shortcut.
+
+    def close(self):
+        self.stop_focus()
+        self.keys.apply(self.keys.neutral)
+        self.raw = NEUTRAL_REPORT
+        self.blocked_buttons = 0
+        self.blocked_sticks.clear()
+        self.blocked_triggers.clear()
+        self.last_buttons = 0
+        self.next_probe = 0
+
+
 def event_arguments(event):
     """Return fixed ydotool arguments for a strictly validated event."""
     if not isinstance(event, dict) or not isinstance(event.get('type'), str):
@@ -207,6 +414,8 @@ def event_arguments(event):
     if kind == 'qam' and set(event) == {'type'}:
         return None
     if kind == 'gamepad-close' and set(event) == {'type'}:
+        return None
+    if kind in ('gamepad-session','gamepad-neutral') and set(event) == {'type'}:
         return None
     if kind == 'move' and set(event) == {'type','dx','dy'}:
         if not _integer(event['dx'],-MAX_POINTER_DELTA,MAX_POINTER_DELTA) or not _integer(
@@ -334,7 +543,7 @@ class InputWorker:
         try:
             self.process.stdin.write(payload)
             self.process.stdin.flush()
-            response = json.loads(self._readline(5 if event['type'] == 'text' else 2))
+            response = json.loads(self._readline(5 if event['type'] in ('text','gamepad','gamepad-session') else 2))
         except (OSError,ValueError,TypeError,RuntimeError,subprocess.SubprocessError):
             raise RuntimeError('The PC could not apply the input event.') from None
         if response == {'textUnavailable':True}:
@@ -383,7 +592,8 @@ def _run_session():
     print(json.dumps({'ready':True},separators=(',',':')),flush=True)
     pad = VirtualPad()
     mouse = MouseButtons(executable,env)
-    for raw in pad.messages(sys.stdin.buffer,mouse):
+    routing = GamepadRouting(pad,MenuKeys(executable,env))
+    for raw in pad.messages(sys.stdin.buffer,mouse,routing):
         try:
             if not raw.endswith(b'\n') or len(raw) > MAX_EVENT_BYTES:
                 raise ValueError
@@ -394,10 +604,16 @@ def _run_session():
             elif event['type'] == 'click' and event['button'] in mouse.held:
                 raise ValueError('Mouse button already held.')
             elif event['type'] == 'gamepad':
-                pad.apply(pad_values(event))
+                routing.report(event)
+            elif event['type'] == 'gamepad-session':
+                routing.neutralize()
+                routing.refresh(session_changed=True)
+            elif event['type'] == 'gamepad-neutral':
+                routing.neutralize()
             elif event['type'] == 'qam':
                 raise ValueError('Quick Access Menu requires the authorized Remote handler.')
             elif event['type'] in ('gamepad-close','release'):
+                routing.close()
                 pad.close()
                 if event['type'] == 'release':
                     mouse.apply(mouse.neutral)

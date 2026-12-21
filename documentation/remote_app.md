@@ -65,6 +65,8 @@ When connected controllers are reported, **Controllers** shows a compact **Contr
 
 Under **Display Profiles**, select **Apply** beside a synchronized profile. Open its name to edit the arrangement and save it. **Connected Displays** shows the PC's current outputs and can switch the active display where supported.
 
+Each display has an **Enabled**, **Disabled** or **Unchanged** selector. Enabled shows the layout fields and lets you choose a detected mode or enter a custom resolution and refresh rate. Disabled turns that display off when applied. Unchanged leaves its current PC state outside the profile. Keep at least one display enabled in the profile. Switching states retains the unsaved layout fields in the editor.
+
 Applying a profile requires a connection and a compatible KDE desktop. A profile can move windows or interrupt the picture briefly as monitors switch modes.
 
 ## Clipboard
@@ -98,13 +100,15 @@ Open **Remote Input** to connect automatically. **Stop input** keeps the connect
 
 Select **Open Virtual Pad** to play without video. Hold **Close** for two seconds or use Back to return to the previous page. Lift your finger or slide off the button to cancel. If Remote Input was already connected, it stays connected.
 
-- Touch a stick and drag from the point of contact. Move a little for precision or farther for full speed. Lift to center. Press **L3** or **R3** to click a stick.
+- Move a stick from its visible center toward the edge. Move a little for precision or farther for full speed. Lift to center. Press **L3** or **R3** to click a stick.
 - Steam detects the virtual controller as **BC**. In Game Mode, **•••** opens Steam’s Quick Access Menu through the host input service using Steam’s keyboard shortcuts. Keep the default in-game Quick Access Menu shortcut (Ctrl+Shift+Tab) configured in Steam. Availability depends on Game Mode and the host input service. Combine directions and buttons with multiple fingers. Hold **LT** or **RT** for a full pull, then slide upward for lighter pressure.
 - Select **Edit Pad Layout** beside **Open Virtual Pad**. Drag a control to move it or select it from the list. Adjust **Size** and **Opacity**, select **Hide**, or choose a hidden control and select **Show**. The layout, including the Quick Access Menu button in Game Mode, is shared by the standalone and streaming pads. Editing sends no input.
 - Turn on **Multi-select** and tap the controls you want to move together. Drag a selected control to move the group. Tap again to deselect or use **Clear**. Turn off Multi-select to adjust one control.
-- Under **Analog sticks**, choose left or right. Set **Dead zone** to ignore tiny movements, **Sensitivity** for midrange speed and **Response** to choose linear travel or a progressive curve with finer control near center and full travel. Drag from the test center to compare touch and output. The values stay local. **Reset this stick** restores its defaults. Select **Done**, then **Save** in the editor.
+- Under **Analog sticks**, choose left or right. Set **Dead zone** to ignore tiny movements, **Sensitivity** for travel and speed and **Response** to choose linear travel or a progressive curve with finer control near center and full travel. At 100%, the visible boundary gives full travel at any stick size. Higher settings reach full input earlier. Drag from the test center to compare touch and output using the same response as the virtual sticks. The values stay local. **Reset this stick** restores its defaults. Select **Done**, then **Save** in the editor.
 - Rotate to edit the other orientation. **Reset to Default** resets the current orientation. **Save** applies the layouts to the pad and streaming on this device for this PC. **Cancel** discards your edits.
 - Enable **Haptics** in the editor for a short vibration on button presses where the browser and device allow it.
+
+Game Mode menu navigation uses the standalone pad’s Steam focus routing when available. See [Remote Input](remote_input.md#gamepad) for the supported controls and limitations. Gamepad and layout buttons update automatically after session changes and reconnection.
 
 For a physical controller, connect it to your device and press a button while the app is visible. The browser must expose a standard gamepad layout. The bottom face button sends A and the right button sends B, regardless of the printed labels. The system may reserve Guide. Remote Input shares one pad between touch and the first supported controller.
 
@@ -128,7 +132,7 @@ Tap the circular floating button for the default control interface, Quick Menu o
 
 **Scale** under Virtual Display changes the KDE desktop scale from 50–300%, with a 100% default and an effective logical desktop resolution preview. During streaming, select Apply and Restart to apply a new scale. Automatic rotation preserves the applied scale. Physical monitors keep their scaling.
 
-**Mouse & Touch** offers separate Touchscreen, Physical Mouse & Trackpad and Cursor Appearance settings. **Direct Pointer** is the default for new configurations. Slide one finger to position the pointer, tap to click, double-tap to double-click, hold then slide to drag, or use two fingers to right-click or scroll. Pointer Offset positions the pointer above your finger in CSS pixels and decreases near visible edges. Set it to zero for exact positioning. Other saved touchscreen modes remain available, with a gesture reference for each. Host cursor capture depends on Sunshine. **Zoom & View** changes only the client picture. Fit is 100%, Zoom reaches 400%, Move View pans and supports pinching, and Reset View appears when the view changes and restores Fit and normal input.
+**Mouse & Touch** offers separate Touchscreen, Physical Mouse & Trackpad and Cursor Appearance settings. **Trackpad** is the default for new or reset touchscreen settings. Choose **Direct Pointer** to position the pointer on touch down, then slide one finger without clicking, tap to click, double-tap to double-click, hold then slide to drag, or use two fingers to right-click or scroll. Pointer Offset positions the pointer above your finger in CSS pixels and decreases near visible edges. Set it to zero for exact positioning. Other saved touchscreen modes remain available, with a gesture reference for each. Host cursor capture depends on Sunshine. **Zoom & View** changes only the client picture. Fit is 100%, Zoom reaches 400%, Move View pans and supports pinching, and Reset View appears when the view changes and restores Fit and normal input.
 
 **Virtual Gamepad** uses the existing touch pad and prevents ordinary gameplay touches from moving the PC mouse. Opening the gamepad collapses the floating controls. Tap its icon again to hide it and release its controls. You can edit the pad layout before or during a session.
 
