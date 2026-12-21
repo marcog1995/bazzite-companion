@@ -371,10 +371,11 @@ function padLayout(root,controls,cross,preferences,signal,onResize) {
   }
   function resize() {
     if (!root.clientWidth || !root.clientHeight) return;
-    if (width===root.clientWidth && height===root.clientHeight) return;
+    const nextOrientation=root.closest('#streaming-stage')?.streamingArea?.orientation||(innerWidth>innerHeight?'landscape':'portrait');
+    if (width===root.clientWidth && height===root.clientHeight && orientation===nextOrientation) return;
     width=root.clientWidth;
     height=root.clientHeight;
-    orientation=innerWidth>innerHeight?'landscape':'portrait';
+    orientation=nextOrientation;
     base=padDefaults(width,height,orientation==='landscape');
     render();
     onResize();
@@ -382,6 +383,7 @@ function padLayout(root,controls,cross,preferences,signal,onResize) {
   }
   const observer=new ResizeObserver(resize);
   observer.observe(root);
+  root.closest('#streaming-stage')?.addEventListener('streaming-viewport',resize,{signal});
   signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
   resize();
   return {elements,box:id=>current[id],render,

@@ -8,7 +8,8 @@ import {node, chrome, dashboard, dashboardLayout, updateMedia, refreshVolume, ma
 import {commands,streamingPreferences,editFloatingPreferences} from './streaming-controls.js';
 import {referencePDF} from './pdf.js';
 import {playbackState,connectionQuality,videoEnded, attachStreamingViewer, streamingPan, exitStreamingFullscreen, toggleStreamingFullscreen,
-  trackStreamingControls, trackStreamingViewport} from './streaming-viewer.js';
+  trackStreamingControls, trackStreamingViewport, readStreamingViewport, streamingDisplayArea, displayAreaPreference,
+  customMargins, minimumAreaEdge, virtualDisplayDimensions, watchStreamingViewport} from './streaming-viewer.js';
 import {StreamingAudio} from './streaming-audio.js';
 import {scanInvitation} from './scanner.js';
 import {appUpdates} from './app-update.js';
@@ -305,7 +306,8 @@ function updateRemoteInputUI(inputState,message='') {
     if (connect) connect.hidden = !disconnect.hidden;
   }
   const pad = document.getElementById('remote-touchpad');
-  if (pad && pad.classList.contains('connected') !== connected) {
+  if (pad && (pad.dataset.connection!==inputState||pad.classList.contains('connected') !== connected)) {
+    pad.dataset.connection=inputState;
     pad.classList.toggle('connected',connected);
     document.querySelector('.remote-input-page')?.dispatchEvent(
       new CustomEvent('inputconnection',{detail:connected}));
@@ -485,6 +487,7 @@ function showDisplayConfiguration() {
   virtual.querySelector('option[value=virtual]').disabled=!compatible||!layouts?.virtual||recovering;
   virtual.disabled=game;
   qualityField('virtual-options').hidden=virtual.value!=='virtual';
+  qualityField('virtual-details').hidden=virtual.value!=='virtual';
   qualityField('config-label').hidden=virtual.value==='virtual';
   if(!activeStream){
     qualityField('virtual-size').value=preference.virtualSize||'auto';
@@ -495,8 +498,7 @@ function showDisplayConfiguration() {
     qualityField('virtual-refresh').value=String(preference.virtualRefresh||60);
   }
   qualityField('virtual-custom').hidden=qualityField('virtual-size').value!=='custom';
-  const applied=activeStream?.display?.virtual?activeStream.display.mode:'';
-  qualityField('virtual-resolution').textContent=(qualityField('virtual-size').value==='auto'?'Estimated display resolution · ':'Selected display resolution · ')+virtualPreview().join(' × ')+(applied?' · Active '+applied.replace('x',' × ').replace('@',' at ')+' Hz':'');
+  renderDisplayArea();
   renderCaptureDisplays();
   document.getElementById('streaming-virtual-note').textContent = game ?
     'Virtual Display is available only in KDE Plasma Wayland Desktop Mode.' :
@@ -517,7 +519,7 @@ function selectDisplayConfiguration() {
   const profile = document.getElementById('streaming-profile').value;
   const virtual = document.getElementById('streaming-virtual');
   const virtualDisplay = virtual.disabled ? !!state().layoutPreference?.virtualDisplay : virtual.value==='virtual';
-  state().layoutPreference = {configuration,profile,virtualDisplay,
+  state().layoutPreference = {...state().layoutPreference,configuration,profile,virtualDisplay,
     virtualSize:qualityField('virtual-size').value,virtualWidth:qualityField('virtual-width').value,
     virtualHeight:qualityField('virtual-height').value,orientation:qualityField('orientation').value,
     isolate:qualityField('isolate').checked,virtualRefresh:Number(qualityField('virtual-refresh').value)};
@@ -557,6 +559,7 @@ async function loadCaptureDisplays(pc) {
 
 function setStreamingTheme(active) {
   if (document.documentElement.classList.contains('streaming-active') === active) return;
+  if(active)window.scrollTo(0,0);
   document.documentElement.classList.toggle('streaming-active',active);
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
     if (active) {
@@ -722,6 +725,7 @@ function stopStreaming(message = '') {
     }
   }
   updateStreaming();
+  if(stream&&qualityField('area-mode'))renderDisplayArea();
   updates.changed();
 }
 
@@ -783,19 +787,81 @@ function qualityPreference() {
 
 const presetPixels = {'720p':[1280,720],'1080p':[1920,1080],'1440p':[2560,1440],'4k':[3840,2160]};
 
-function virtualPreview(){
-  const size=qualityField('virtual-size').value;
-  const viewport=streamingViewport(true);
-  const dimensions=size==='auto'?[viewport.width,viewport.height]:
-    size==='custom'?[Number(qualityField('virtual-width').value),Number(qualityField('virtual-height').value)]:[...(presetPixels[size]||[1920,1080])];
-  const orientation=qualityField('orientation').value==='auto'?(viewport.width>=viewport.height?'landscape':'portrait'):qualityField('orientation').value;
-  if(orientation==='portrait'&&dimensions[0]>dimensions[1]||orientation==='landscape'&&dimensions[0]<dimensions[1])dimensions.reverse();
-  if(size==='auto'){
-    const [width,height]=dimensions;
-    const factor=Math.min(viewport.dpr,3840/width,2160/height,Math.sqrt(3840*2160/(width*height)));
-    return dimensions.map(side=>8*Math.floor(side*factor/8));
+const displayAreaPrefs=()=>displayAreaPreference(state().layoutPreference?.area);
+function displayAreaGeometry(preference=displayAreaPrefs()){
+  const stage=qualityField('stage');
+  // The live tracker retains the unoccluded geometry during keyboard entry.
+  const saved=activeStream&&stage?.streamingArea;
+  if(saved)return streamingDisplayArea(saved.bounds,saved.layout,saved.insets,preference,saved.orientation);
+  const {layout,visible,insets}=readStreamingViewport(document.activeElement?.matches('#streaming-area-custom input[type=number]'));
+  if(document.activeElement?.matches('#streaming-area-custom input[type=number]')&&stage?.setupArea?.orientation===(layout.width>layout.height?'landscape':'portrait')&&stage.setupArea.layout.width===layout.width){
+    const area=stage.setupArea;
+    return streamingDisplayArea(area.bounds,area.layout,area.insets,preference,area.orientation);
   }
-  return dimensions;
+  return streamingDisplayArea(visible,layout,insets,preference);
+}
+function areaViewport(area,automatic=true){
+  // Fixed output modes use the physical viewport only for the existing
+  // Automatic orientation choice. A margin cannot flip a fixed mode.
+  const {width,height}=automatic?area.usable:area.layout;
+  return {width,height,screenWidth:width,screenHeight:height,dpr:devicePixelRatio||1,
+    coarse:matchMedia('(pointer:coarse)').matches,touch:navigator.maxTouchPoints>0};
+}
+function renderDisplayArea(preference=displayAreaPrefs(),geometry=displayAreaGeometry(preference)){
+  if(!qualityField('area-mode'))return;
+  if(!activeStream)qualityField('stage').setupArea=geometry;
+  const {bounds,usable,orientation,custom}=geometry;
+  qualityField('area-mode').value=preference.mode;
+  qualityField('area-custom').hidden=preference.mode!=='custom';
+  qualityField('area-note').textContent={
+    full:'Use the entire available viewport, including unsafe edges where the browser allows.',
+    safe:'Fit the video inside the safe edges reported by your browser.',
+    custom:'Exclude any edge in CSS pixels. Margins are saved separately for each orientation.'
+  }[preference.mode];
+  qualityField('area-orientation').dataset.orientation=orientation;
+  qualityField('area-orientation').textContent=(orientation==='portrait'?'Portrait':'Landscape')+' margins (CSS px)';
+  for(const [side,opposite] of [['top','bottom'],['bottom','top'],['left','right'],['right','left']]){
+    const length=['top','bottom'].includes(side)?bounds.height:bounds.width;
+    for(const suffix of ['', '-number']){
+      const field=qualityField('area-'+side+suffix);
+      field.max=String(Math.max(0,Math.floor(length)-minimumAreaEdge-custom[opposite]));
+      field.value=String(custom[side]);
+    }
+  }
+  const preview=qualityField('area-preview');
+  if(bounds.width&&bounds.height){
+    const height=parseFloat(getComputedStyle(preview).getPropertyValue('--area-preview-height'))||112;
+    preview.style.width=Math.min(288,height*bounds.width/bounds.height)+'px';
+    preview.style.aspectRatio=bounds.width+' / '+bounds.height;
+    const picture=preview.firstElementChild;
+    picture.style.inset=[(usable.top-bounds.top)/bounds.height,(bounds.right-usable.right)/bounds.width,
+      (bounds.bottom-usable.bottom)/bounds.height,(usable.left-bounds.left)/bounds.width].map(value=>100*value+'%').join(' ');
+  }
+  qualityField('area-size').textContent=Math.round(usable.width)+' × '+Math.round(usable.height)+' CSS px';
+  const applied=activeStream?.display?.virtual?activeStream.display.mode:'';
+  qualityField('virtual-resolution').textContent=(qualityField('virtual-size').value==='auto'?'Estimated display resolution · ':'Selected display resolution · ')+
+    virtualPreview(geometry).join(' × ')+(applied?' · Active '+applied.replace('x',' × ').replace('@',' at ')+' Hz':'');
+}
+function selectDisplayArea(side,value,commit=true){
+  const pc=current();
+  if(!pc)return;
+  const preference=displayAreaPrefs();
+  const geometry=displayAreaGeometry(preference);
+  preference.mode=qualityField('area-mode').value;
+  if(side==='reset')preference[geometry.orientation]=displayAreaPreference()[geometry.orientation];
+  else if(side)preference[geometry.orientation]=customMargins(geometry.bounds,{...geometry.custom,[side]:value},side);
+  if(commit){
+    state().layoutPreference={...state().layoutPreference,area:preference};
+    void putSetting('streaming-layout:'+pc.id,state().layoutPreference).catch(()=>streamNotice('Unable to save the display area on this device.'));
+    qualityField('stage').dispatchEvent(new Event('streaming-area-change'));
+  }
+  renderDisplayArea(preference);
+}
+
+function virtualPreview(geometry=displayAreaGeometry()){
+  const size=qualityField('virtual-size').value;
+  const dimensions=size==='custom'?[Number(qualityField('virtual-width').value),Number(qualityField('virtual-height').value)]:presetPixels[size]||[1920,1080];
+  return virtualDisplayDimensions(areaViewport(geometry,size==='auto'),dimensions,qualityField('orientation').value,size==='auto');
 }
 function selectedDisplaySize(){
   if(qualityField('virtual').value==='virtual')return virtualPreview();
@@ -926,6 +992,13 @@ async function measureStream(stream) {
   finally {stream.measuring=false;}
 }
 
+function virtualVideoProof(stream,video){
+  if(!stream.options.virtualDisplay||stream.options.turnOffMonitors===false||stream.exclusive||!video||video.readyState<2||video.paused)return null;
+  if(video.videoWidth!==stream.negotiated?.width||video.videoHeight!==stream.negotiated?.height)return null;
+  const frames=video.getVideoPlaybackQuality?.().totalVideoFrames||video.webkitDecodedFrameCount||(video.currentTime>0?2:0);
+  return frames>1?[stream.inputId,video.videoWidth,video.videoHeight]:null;
+}
+
 async function keepStreaming(stream) {
   if (stream !== activeStream || stream.switching || !stream.frame || !stream.lease) return;
   const generation=stream.viewer?.signal||stream.frame;
@@ -936,9 +1009,7 @@ async function keepStreaming(stream) {
   const lease = stream.lease;
   try {
     const source = stream.frame.contentDocument?.querySelector('video');
-    const videoProof = stream.options.virtualDisplay && stream.options.turnOffMonitors!==false && !stream.exclusive && source?.readyState>=2 &&
-      !source.paused && (source.getVideoPlaybackQuality?.().totalVideoFrames || source.webkitDecodedFrameCount ||
-        (source.currentTime>0 ? 2 : 0))>1 ? [stream.inputId,source.videoWidth,source.videoHeight] : null;
+    const videoProof=virtualVideoProof(stream,source);
     const result = await request(stream.pc,'streaming-refresh',{lease,inputId,...(videoProof ? {video:videoProof} : {})},fetch,stream.viewer?.signal);
     if (stream !== activeStream || lease !== stream.lease || inputId!==stream.inputId || generation!==(stream.viewer?.signal||stream.frame) || stream.switching) return;
     stream.lastHeartbeat = Date.now();
@@ -962,6 +1033,7 @@ async function keepStreaming(stream) {
       if (Date.now() > stream.playbackDeadline) return stopStreaming('The viewer could not confirm the virtual screen.');
       streamingStatus = 'Checking virtual display video…';
     } else if (playback === 'playing') {
+      if(stream.options.virtualDisplay&&stream.exclusive&&stream.frame.inert&&!standalone)stream.frame.inert=false;
       stream.ready = true;
       stream.pendingGeometryRollback=null;
       if(stream.rollbackNotice){streamNotice(stream.rollbackNotice);stream.rollbackNotice='';}
@@ -1067,57 +1139,63 @@ function streamCommandActive(id){
   if(id==='reset-view')return !!stream?.pan?.modified;
   return false;
 }
-function manualClipboard(stream,text,send,typing=false){
+function manualClipboard(stream,text,send,typing=false,inputPage){
   stream.keyboard?.viewerInput?.release();stream.pad?.reset();
   const heading=typing?'Type on PC':send?'Paste from Device':'Copy to Device';
   const box=node('textarea',{rows:5,'aria-label':typing?'Text to enter':send?'Paste device text':'PC clipboard text',value:text||'',readonly:!send});
   const result=node('p',{class:'small',role:'status'});
-  const stage=qualityField('stage');
+  const stage=inputPage||qualityField('stage');
   const modal=node('dialog',{class:'card preferences streaming-clipboard-dialog','aria-label':heading},node('h2',{},heading),box,result);
   if(send)modal.append(node('button',{class:'btn primary',onclick:async event=>{
     const button=event.currentTarget;button.disabled=true;
     try{
       if(!box.value)throw Error('Enter text to send.');
+      if(inputPage&&(stream!==remoteInputSession||stream.state!=='Connected'||!inputPage.isConnected))throw Error('Reconnect Remote Input to paste text.');
       if(typing)await request(stream.pc,'streaming-text',{lease:stream.lease,inputId:stream.inputId,edits:[{text:box.value}]});
       else await handlers.clipboard(stream.pc,'insert-plain',box.value);
-      streamNotice('Text sent to the focused PC field.');modal.close();
+      (inputPage?show:streamNotice)('Text sent to the focused PC field.');modal.close();
     }catch(error){result.textContent=error.message;button.disabled=false;}
   }},typing?'Send text':'Paste on PC'));
   modal.append(node('button',{class:'btn',onclick:()=>modal.close()},'Close'));
   const cleanup=()=>{
-    box.value='';modal.remove();delete stage.dataset.manualKeyboard;stage.dispatchEvent(new Event('keyboard-visibility'));
-    stream.viewport.signal.removeEventListener('abort',cleanup);
+    box.value='';modal.remove();
+    if(!inputPage){delete stage.dataset.manualKeyboard;stage.dispatchEvent(new Event('keyboard-visibility'));}
+    stream.viewport?.signal.removeEventListener('abort',cleanup);
   };
   modal.addEventListener('close',cleanup,{once:true});
-  stream.viewport.signal.addEventListener('abort',cleanup,{once:true});
+  stream.viewport?.signal.addEventListener('abort',cleanup,{once:true});
   stage.append(modal);
-  if(send){stage.dataset.manualKeyboard='';stage.dispatchEvent(new Event('keyboard-visibility'));}
+  if(send&&!inputPage){stage.dataset.manualKeyboard='';stage.dispatchEvent(new Event('keyboard-visibility'));}
   modal.showModal();box.focus();if(!send)box.select();
 }
 
-async function crossClipboard(id){
-  const stream=activeStream;
-  if(!streamCommandAvailable(id)){streamNotice('Clipboard permission and the PC Clipboard feature are required.');return false;}
+async function crossClipboard(id,inputPage){
+  const stream=inputPage?remoteInputSession:activeStream;
+  const notice=inputPage?show:streamNotice;
+  const available=inputPage?stream?.state==='Connected'&&clipboardAvailable(stream.pc,state(stream.pc.id)):streamCommandAvailable(id);
+  if(!available){notice('Clipboard permission and the PC Clipboard feature are required.');return false;}
   if(stream.clipboardBusy)return false;
-  const inputId=stream.inputId;
-  const currentViewer=()=>stream===activeStream&&stream.inputId===inputId&&stream.ready&&!stream.switching;
+  const inputId=stream.inputId, socket=stream.socket;
+  const currentViewer=()=>inputPage?inputPage.isConnected&&stream===remoteInputSession&&stream.socket===socket&&stream.state==='Connected':
+    stream===activeStream&&stream.inputId===inputId&&stream.ready&&!stream.switching;
+  const manual=(text,send)=>manualClipboard(stream,text,send,false,inputPage);
   stream.clipboardBusy=true;
   try{
     if(id==='paste-device'){
       let text;
       try{text=await readPhoneClipboard();}
-      catch{if(currentViewer())manualClipboard(stream,'',true);return false;}
+      catch{if(currentViewer())manual('',true);return false;}
       if(!currentViewer())return false;
-      if(!text){streamNotice('The device clipboard has no supported text.');return false;}
+      if(!text){notice('The device clipboard has no supported text.');return false;}
       await stream.keyboard?.flush();
       if(!currentViewer())return false;
       await handlers.clipboard(stream.pc,'insert-plain',text);
       if(!currentViewer())return false;
-      streamNotice('Text sent to the focused PC field.');
+      notice('Text sent to the focused PC field.');
       return true;
     }
     const pending=Promise.resolve(stream.keyboard?.flush()).then(()=>{
-      if(!currentViewer())throw Error('The streaming session changed. Try again.');
+      if(!currentViewer())throw Error(inputPage?'The input session changed. Try again.':'The streaming session changed. Try again.');
       return handlers.clipboard(stream.pc,'copy-selection-read');
     }).then(result=>{
       if(!currentViewer()||typeof result.text!=='string')throw Error('PC clipboard is unavailable.');
@@ -1132,14 +1210,14 @@ async function crossClipboard(id){
       }else if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(await pending);
       else throw Error('Clipboard access unavailable.');
       if(!currentViewer())return false;
-      streamNotice('PC selection copied to this device.');
+      notice('PC selection copied to this device.');
       return true;
     }catch{
       const text=await pending;
-      if(currentViewer())manualClipboard(stream,text,false);
+      if(currentViewer())manual(text,false);
       return false;
     }
-  }catch(error){if(currentViewer())streamNotice(error.message);return false;}
+  }catch(error){if(currentViewer())notice(error.message);return false;}
   finally{stream.clipboardBusy=false;}
 }
 
@@ -1223,6 +1301,19 @@ async function openStreaming(stream, options) {
     if (stream !== activeStream || stream.frame !== frame) return;
     const signal = stream.viewer.signal;
     const inputId = stream.inputId;
+    if(options.virtualDisplay&&options.turnOffMonitors!==false&&!stream.exclusive){
+      const doc=frame.contentDocument;
+      // A decoded frame notification can establish isolation readiness sooner
+      // than the existing lease heartbeat. Stop listening after the proof.
+      const decoded=event=>{
+        if(stream.exclusive){doc.removeEventListener('timeupdate',decoded,true);return;}
+        if(stream!==activeStream||stream.frame!==frame||stream.switching||!virtualVideoProof(stream,event.target))return;
+        doc.removeEventListener('timeupdate',decoded,true);
+        clearTimeout(stream.timer);
+        void keepStreaming(stream);
+      };
+      doc.addEventListener('timeupdate',decoded,{capture:true,signal});
+    }
     const watch=setInterval(()=>{
       if (document.hidden || stream!==activeStream || stream.switching || frame!==stream.frame) return;
       const peer=frame.contentWindow?.bcmStreamingPeer;
@@ -1284,9 +1375,7 @@ function streamingViewport(virtual=false) {
   const coarse = matchMedia('(pointer:coarse)').matches;
   const touch = navigator.maxTouchPoints > 0;
   if (virtual) {
-    const viewer = document.getElementById('streaming-viewer');
-    const w = viewer?.clientWidth || width, h = viewer?.clientHeight || height;
-    return {width:w,height:h,screenWidth:w,screenHeight:h,dpr:devicePixelRatio || 1,coarse,touch};
+    return areaViewport(displayAreaGeometry());
   }
   return {width:coarse ? screenWidth : width,height:coarse ? screenHeight : height,screenWidth,screenHeight,
     dpr:devicePixelRatio || 1,coarse,touch};
@@ -1299,6 +1388,11 @@ function virtualOptions(){
       size==='auto'?'720p':size,orientation:qualityField('orientation').value,
     turnOffMonitors:qualityField('isolate').checked,virtualRefresh:Number(qualityField('virtual-refresh').value)};
 }
+function virtualTarget(options,viewport=options.viewport){
+  const size=presetPixels[options.virtualResolution]||options.virtualResolution.split('x').map(Number);
+  return virtualDisplayDimensions(viewport,size,options.orientation,options.automaticResolution).join('x');
+}
+const virtualRequestViewport=options=>areaViewport(displayAreaGeometry(),options.automaticResolution);
 
 async function startStreaming() {
   const pc = current();
@@ -1331,44 +1425,45 @@ async function startStreaming() {
       section:showStreamSection,notice:streamNotice,
     });
     stream.pan = streamingPan(stage,stream.viewport.signal,stream.controls);
-    trackStreamingViewport(stage,stream.viewport.signal,closeStreamingKeyboard);
+    trackStreamingViewport(stage,stream.viewport.signal,closeStreamingKeyboard,displayAreaPrefs);
+    stage.addEventListener('streaming-viewport',()=>{
+      if(!document.activeElement?.matches('#streaming-area-custom input[type=number]')||
+          qualityField('area-orientation').dataset.orientation!==stage.streamingArea?.orientation)renderDisplayArea();
+      stream.pad?.reset();
+    },{signal:stream.viewport.signal});
     stage.addEventListener('input-mode-change',()=>stream.pad?.reset(),{signal:stream.viewport.signal});
     if (virtualDisplay) {
       let timer;
       stream.resizeVirtual = () => {
         clearTimeout(timer);
         if (!stream.ready || stream.switching || !stream.options ||
-            stream.keyboard?.active || stage.hasAttribute('data-manual-keyboard') || document.hidden ||
-            (stream.options.turnOffMonitors!==false&&!stream.exclusive) ||
-            stream.options.orientation!=='auto') return;
-        const viewport=streamingViewport(true);
-        const previous=stream.options.viewport;
-        const orientation=viewport.width>viewport.height?'landscape':'portrait';
-        const prior=previous.width>previous.height?'landscape':'portrait';
-        if(orientation===prior&&(!stream.options.automaticResolution||
-            Math.abs(viewport.width-previous.width)<24&&Math.abs(viewport.height-previous.height)<24)){
-          stream.initialGeometrySettled=true;stream.failedOrientation=null;return;
-        }
-        // Reconcile only an orientation transition or the first settled
-        // fullscreen geometry. Ordinary browser chrome/keyboard resizes
-        // must not repeatedly replace the capture.
-        if(orientation===prior&&stream.initialGeometrySettled)return;
-        if(stream.failedOrientation===orientation)return;
+            stage.streamingArea?.keyboard || document.hidden ||
+            (stream.options.turnOffMonitors!==false&&!stream.exclusive)) return;
+        const viewport=virtualRequestViewport(stream.options);
+        const target=virtualTarget(stream.options,viewport);
+        if(target===(stream.virtualSize?.join('x')||virtualTarget(stream.options))){stream.failedGeometry=null;return;}
+        if(stream.failedGeometry===target)return;
+        // Compare aligned output modes, so equivalent margins, fixed modes,
+        // and sub-alignment viewport changes do not replace the capture.
         timer=setTimeout(async()=>{
-          if(stream!==activeStream||stream.keyboard?.active||document.hidden||stream.switching)return;
-          const latest=streamingViewport(true);
-          if(Math.abs(latest.width-viewport.width)>8||Math.abs(latest.height-viewport.height)>8){stream.resizeVirtual();return;}
-          stream.initialGeometrySettled=true;
+          if(stream!==activeStream||stage.streamingArea?.keyboard||document.hidden||stream.switching)return;
+          if(virtualTarget(stream.options,virtualRequestViewport(stream.options))!==target){stream.resizeVirtual();return;}
           const success=await changeStreaming('resize');
-          stream.failedOrientation=success?null:orientation;
+          stream.failedGeometry=success?null:target;
           if(success&&stream===activeStream)stream.resizeVirtual();
-        },500);
+        },650);
       };
       stage.addEventListener('streaming-viewport',stream.resizeVirtual,{signal:stream.viewport.signal});
       stream.viewport.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
     }
-    toggleStreamingFullscreen(stage);
-    if (virtualDisplay) options.viewport = streamingViewport(true);
+    await toggleStreamingFullscreen(stage);
+    // The fullscreen action can change the browser viewport before the host
+    // has created its output. Measure after the resulting layout is committed.
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    if(stream!==activeStream)return;
+    stage.dispatchEvent(new Event('streaming-area-change'));
+    renderDisplayArea();
+    if (virtualDisplay) options.viewport = virtualRequestViewport(options);
     stream.opening = openStreaming(stream,options);
     await stream.opening;
     if (stream === activeStream && state(pc.id).session !== 'game') {
@@ -1384,8 +1479,8 @@ function recoverStreaming(stream,detail){
   if(stream.pendingGeometryRollback){
     const previous=stream.pendingGeometryRollback;
     stream.pendingGeometryRollback=null;
-    const viewport=streamingViewport(true);
-    stream.failedOrientation=viewport.width>viewport.height?'landscape':'portrait';
+    const viewport=virtualRequestViewport(previous);
+    stream.failedGeometry=virtualTarget(previous,viewport);
     stream.rollbackNotice=detail+' The previous display mode was restored.';
     void changeStreaming('rollback',previous);
     return;
@@ -1413,7 +1508,7 @@ async function changeStreaming(kind,rollback) {
     {...previous,...quality,...(kind==='quality'&&!previous.virtualDisplay?{display:qualityField('display').value}: {})};
   if (previous.virtualDisplay) {
     if (kind==='quality') Object.assign(options,virtualOptions(),{turnOffMonitors:previous.turnOffMonitors});
-    if(kind!=='rollback')options.viewport = streamingViewport(true);
+    if(kind!=='rollback')options.viewport = virtualRequestViewport(options);
   }
   if (!['recover','align','rollback'].includes(kind) && equal(previous,options)) {
     if (kind==='quality') rememberStreamingQuality();
@@ -1648,6 +1743,7 @@ function draw(force = false) {
     else if (!inputStopped && !remoteInputSession && status.connection==='Online' &&
              status.remoteInputReady && pc.endpoint===location.origin) startRemoteInput();
   }
+  if(route!=='remote-input')document.documentElement.classList.remove('remote-input-active');
   chrome(route, hasStreaming(pc),pc,status);
   document.getElementById('search-actions').hidden = !hasSearchableActions(pc,status);
   if (route === 'streaming') {
@@ -1655,7 +1751,7 @@ function draw(force = false) {
       view.replaceChildren(streamingPage({start:startStreaming,stop:() => stopStreaming(),audio:updateStreamingAudio,
         recover:() => resolveDisplayRecovery(),keepLayout:() => resolveDisplayRecovery(true),
         closeControls:event => activeStream?.controls.close(event.detail === 0),
-        fullscreen:streamingFullscreen,configuration:selectDisplayConfiguration,display:()=>{},
+        fullscreen:streamingFullscreen,configuration:selectDisplayConfiguration,displayArea:selectDisplayArea,display:()=>{},
         command:streamCommand,editFloating:editStreamFloating,retryVideo:()=>{if(activeStream)recoverStreaming(activeStream,'Video recovery requested.');},
         cursor:value=>saveStreamUI({...state().streamUI,cursor:value}),
         inputMode:(key,value)=>saveStreamUI({...state().streamUI,[key]:value}),
@@ -2594,6 +2690,7 @@ const handlers = {
   connect: () => { inputStopped=false; startRemoteInput(); },
   disconnect: () => { inputStopped=true; stopRemoteInput(); },
   buttonHold: () => remoteInputSession?.buttonHold,
+  inputClipboard: (id,page) => crossClipboard(id,page),
   send: event => !standalone?.editing && remoteInputSession?.state==='Connected' && remoteInputSession.send(event),
   pointerSensitivity: (pc, value, commit) => {
     state(pc.id).pointerSensitivity = value;
@@ -2793,7 +2890,13 @@ async function load() {
   }
   applyTheme();
   draw(true);
-  (window.visualViewport || window).addEventListener('resize',sizeInputSurface);
+  const resizeInactiveViews=()=>{
+    sizeInputSurface();
+    if(route==='streaming'&&!activeStream&&qualityField('area-mode')&&
+        (!document.activeElement?.matches('#streaming-area-custom input[type=number]')||
+         qualityField('stage').setupArea?.layout.width!==document.documentElement.clientWidth))renderDisplayArea();
+  };
+  watchStreamingViewport(resizeInactiveViews);
   wideNavigation.addEventListener('change',closeMobileMenu);
   document.addEventListener('click', event => { if (!menu.contains(event.target)) closeMobileMenu(); });
   document.addEventListener('keydown', event => {
@@ -2860,12 +2963,21 @@ async function load() {
 }
 
 function sizeInputSurface() {
-  const surface = document.querySelector('.remote-input-page');
+  const surface = document.querySelector('#view > .remote-input-page');
+  const root=document.documentElement;
+  if(surface&&!root.classList.contains('remote-input-active'))window.scrollTo(0,0);
+  root.classList.toggle('remote-input-active',!!surface);
   if (!surface) return;
-  const viewport = window.visualViewport;
-  const height=Math.floor(viewport?.height || innerHeight);
-  surface.style.setProperty('--input-height',height+'px');
-  surface.classList.toggle('compact-input',height<370);
+  const {visible,layout,insets}=readStreamingViewport(surface.querySelector('textarea:focus,input[type=number]:focus')!==null);
+  const safe=streamingDisplayArea(visible,layout,insets).usable;
+  for(const [side,value] of Object.entries({top:safe.top-visible.top,left:safe.left-visible.left,right:visible.right-safe.right,bottom:visible.bottom-safe.bottom}))
+    root.style.setProperty('--input-safe-'+side,Math.max(0,value)+'px');
+  root.style.setProperty('--input-height',Math.floor(visible.height)+'px');
+  root.style.setProperty('--input-width',Math.floor(visible.width)+'px');
+  root.style.setProperty('--input-top',visible.top+'px');
+  root.style.setProperty('--input-left',visible.left+'px');
+  surface.style.setProperty('--input-height',Math.floor(visible.height)+'px');
+  surface.classList.toggle('compact-input',visible.height<370);
 }
 
 // Chrome can signal eligibility while IndexedDB is still opening. Allow its

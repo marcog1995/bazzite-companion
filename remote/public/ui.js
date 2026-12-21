@@ -54,6 +54,12 @@ const paths = {
   actions:'m13 2-9 12h7l-1 8 10-12h-7z',
   settings:'M4 5h16M4 12h16M4 19h16 M8 3v4m8 3v4m-6 3v4',
   clear:'M6 6l12 12M18 6 6 18',
+  stop:'M6 6h12v12H6z',
+  copy:'M8 8h12v12H8z M16 8V4H4v12h4',
+  pointer:'M5 3l14 11-7 1-3 6z',
+  'mouse-left':'M12 3a7 7 0 0 0-7 7v4a7 7 0 0 0 14 0v-4a7 7 0 0 0-7-7z M12 3v8H5m7 0h7',
+  'mouse-right':'M12 3a7 7 0 0 0-7 7v4a7 7 0 0 0 14 0v-4a7 7 0 0 0-7-7z M12 3v8H5m7 0h7',
+  'pad-edit':'M7 7h10l3 4 1 4-2 2-4-3H9l-4 3-2-2 1-4z M6 10v4m-2-2h4 M13 19l6-6 2 2-6 6h-2z',
   gear:'M10 3h4l.6 2.4 1.5.9 2.4-.7 2 3.5-1.8 1.7v1.9l1.8 1.7-2 3.5-2.4-.7-1.5.9-.6 2.4h-4l-.6-2.4-1.5-.9-2.4.7-2-3.5 1.8-1.7v-1.9L3.5 9.1l2-3.5 2.4.7 1.5-.9L10 3Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   edit:'m4 16 11-11 4 4L8 20H4z M13 7l4 4',
   move:'M12 3v18M3 12h18 M9 6l3-3 3 3m-6 12 3 3 3-3 M6 9l-3 3 3 3m12-6 3 3-3 3',
@@ -84,6 +90,8 @@ export function icon(section) {
   const pic = svg('svg', {viewBox:'0 0 24 24', class:'icon', fill:'none', stroke:'currentColor',
     'stroke-width':1.65, 'stroke-linecap':'round', 'stroke-linejoin':'round', 'aria-hidden':'true'});
   pic.append(svg('path', {d:paths[section]}));
+  if(section==='mouse-left'||section==='mouse-right')pic.append(svg('path',{fill:'currentColor',stroke:'none',
+    d:section==='mouse-left'?'M12 3a7 7 0 0 0-7 7v1h7z':'M12 3a7 7 0 0 1 7 7v1h-7z'}));
   return pic;
 }
 
@@ -275,6 +283,22 @@ export function streamingSettingsMode(content,active){
     'Video settings apply when the stream starts. Automatic bitrate is a recommendation.';
 }
 export function streamingPage(h) {
+  const displayArea=node('div',{class:'stack'},
+    field('Display Area',select([['full','Full Screen'],['safe','Safe Area (Recommended)'],['custom','Custom']],'safe',
+      {id:'streaming-area-mode','aria-describedby':'streaming-area-note',onchange:()=>h.displayArea?.()})),
+    node('p',{id:'streaming-area-note',class:'small muted'}),
+    node('div',{id:'streaming-area-custom',hidden:true},
+      node('p',{id:'streaming-area-orientation',class:'small muted'}),
+      ...['top','bottom','left','right'].map(side=>node('div',{class:'display-area-margin'},
+        node('label',{for:'streaming-area-'+side},side[0].toUpperCase()+side.slice(1)),
+        input('0',{id:'streaming-area-'+side,type:'range',min:0,max:0,step:1,
+          oninput:event=>h.displayArea?.(side,event.target.value,false),onchange:event=>h.displayArea?.(side,event.target.value)}),
+        input('0',{id:'streaming-area-'+side+'-number',type:'number',inputmode:'numeric',min:0,max:0,step:1,
+          'aria-label':side+' margin in CSS pixels',onchange:event=>h.displayArea?.(side,event.target.value)}))),
+      button('Reset Margins',()=>h.displayArea?.('reset'))),
+    node('div',{class:'display-area-preview'},
+      node('div',{id:'streaming-area-preview','aria-hidden':'true'},node('div')),
+      node('p',{id:'streaming-area-size',class:'small muted'})));
   const option = (label,id,choices,initial,fields) => {
     const manual = node('div',{class:'streaming-manual',hidden:''},fields.map(([name,caption,value,min,step])=>
       field(caption,node('input',{id:'streaming-'+name,type:'number',inputmode:step===1?'numeric':'decimal',
@@ -309,7 +333,9 @@ export function streamingPage(h) {
       node('div',{id:'streaming-virtual-options',class:'stack',hidden:''},
         field('Display Resolution',select([['auto','Match Device'],['720p','1280 × 720'],['1080p','1920 × 1080'],
           ['1440p','2560 × 1440'],['4k','3840 × 2160'],['custom','Custom Resolution']],'auto',
-          {id:'streaming-virtual-size',onchange:h.configuration})),
+          {id:'streaming-virtual-size',onchange:h.configuration}))),
+      displayArea,
+      node('div',{id:'streaming-virtual-details',class:'stack',hidden:''},
         node('div',{id:'streaming-virtual-custom',class:'grid',hidden:''},
           field('Width',input('1920',{id:'streaming-virtual-width',type:'number',min:128,max:3840,step:2,onchange:h.configuration})),
           field('Height',input('1080',{id:'streaming-virtual-height',type:'number',min:128,max:3840,step:2,onchange:h.configuration}))),
@@ -326,7 +352,7 @@ export function streamingPage(h) {
       node('label',{class:'field',id:'streaming-display-label'},'Physical Display',
         select([['','Automatic (primary display)']],'',{id:'streaming-display',onchange:h.display})),
       button('Apply and Restart',h.quality,{id:'streaming-apply-display'}),
-      node('p',{id:'streaming-live-display-note',class:'small muted'},'Display source and monitor power choices take effect on the next stream. Apply a new resolution explicitly while streaming.')]],
+      node('p',{id:'streaming-live-display-note',class:'small muted'},'Display Area updates immediately. Match Device follows the usable area. Apply a new resolution explicitly. Display source and monitor power choices take effect on the next stream.')]],
     ['video','Video & Quality',[quality,node('p',{id:'streaming-quality-note',class:'small muted'})]],
     ['mouse','Mouse & Touch',[
       field('Touchscreen',select([['mouseRelative','Trackpad'],['touch','Direct Touch'],['localCursor','Local cursor'],['pointAndDrag','Point and Drag']],'mouseRelative',
@@ -764,7 +790,7 @@ export function updateMedia(panels,pc,state,h) {
   panel.renderKey=mediaKey;
   panel.classList.add('now-playing');
   panel.dataset.panel='media';
-  const heading=node('div',{class:'toolbar spread'},node('h2',{},'Now Playing'),node('span',{class:'small'},status));
+  const heading=node('div',{class:'toolbar spread'},node('h2',{},'Media Controls'),node('span',{class:'small'},status));
   if (picker && players.length>1) {
     panel.firstElementChild.replaceWith(heading);
     while (picker.nextSibling) picker.nextSibling.remove();
@@ -852,7 +878,7 @@ export function updateMedia(panels,pc,state,h) {
   }
 }
 
-const panelNames={media:'Now Playing',favorites:'Favorites',quick:'Quick Access',status:'PC Status',game:'Currently Playing'};
+const panelNames={media:'Media Controls',favorites:'Favorites',quick:'Quick Access',status:'PC Status',game:'Currently Playing'};
 
 export function dashboardLayout(pc) {
   const saved=pc?.dashboardLayout || {};
@@ -1157,10 +1183,10 @@ export function padAllowed(pc,state) {
     state.remoteInputReady && state.gamepadReady && state.componentEnabled?.['bcm-remote']!==false;
 }
 
-function padButtons(h) {
+function padButtons(h,compact=false) {
   return node('div',{class:'toolbar pad-buttons'},
-    button('Open Virtual Pad',h.openPad,{symbol:'controllers',id:'open-virtual-pad'}),
-    button('Edit Pad Layout',h.editPad,{id:'edit-pad-layout'}));
+    button(compact?'':'Open Virtual Pad',h.openPad,{symbol:'controllers',id:'open-virtual-pad',title:'Open Virtual Pad'}),
+    button(compact?'':'Edit Pad Layout',h.editPad,{symbol:compact?'pad-edit':undefined,id:'edit-pad-layout',title:'Edit Pad Layout'}));
 }
 
 export function mappings(pc, state, h, kind) {
@@ -1469,7 +1495,7 @@ export function remoteInputPage(pc,state,h) {
     !enabled ? 'Remote Input is installed but disabled in Manager Settings.' :
       ready ? '' : 'Connect to the PC to use Remote Input.');
   const connect = available && button('Connect to PC',() => h.connect(),{kind:'primary',disabled:!ready,id:'remote-input-connect'});
-  const disconnect = button('Stop input',() => h.disconnect(),{disabled:true,id:'remote-input-disconnect'});
+  const disconnect = button('',() => h.disconnect(),{symbol:'stop',title:'Stop input',disabled:true,id:'remote-input-disconnect'});
   const savedSensitivity = typeof state.pointerSensitivity === 'number' && Number.isFinite(state.pointerSensitivity)
     ? Math.max(.5,Math.min(3,Math.round(state.pointerSensitivity*4)/4)) : 1;
   const sensitivity = node('input',{type:'range',class:'range-control',min:'0.5',max:'3',step:'0.25',
@@ -1595,10 +1621,10 @@ export function remoteInputPage(pc,state,h) {
     if (send({type:'buttons',held:[...names]}) && held.size) holdTimer = setTimeout(publishButtons,600);
   }
   function mouseButton(name,label) {
-    const control = button(label,event=>{
+    const control = button('',event=>{
       // Keyboard, assistive activation and older workers use an atomic click.
       if ((event.detail===0 || h.buttonHold?.()===false) && !held.size) send({type:'click',button:name});
-    },{disabled:!ready});
+    },{disabled:!ready,symbol:'mouse-'+name,title:label});
     control.dataset.mouse = name;
     control.addEventListener('contextmenu',event=>event.preventDefault());
     control.addEventListener('pointerdown',event=>{
@@ -1624,7 +1650,7 @@ export function remoteInputPage(pc,state,h) {
   const controls = node('div',{class:'remote-input-bar'},
     node('div',{class:'toolbar spread'},node('h1',{},'Remote Input'),row(status,connect,disconnect)),detail);
   const pointerSettings = node('details',{class:'remote-pointer-settings'},
-    node('summary',{'aria-label':'Pointer settings'},'Pointer'),node('div',{class:'card remote-input-sensitivity'},
+    node('summary',{'aria-label':'Pointer settings',title:'Pointer settings'},icon('pointer')),node('div',{class:'card remote-input-sensitivity'},
       node('label',{for:sensitivity.id},'Pointer sensitivity'),sensitivityValue,sensitivity));
   const clearModifiers = () => keyboard.querySelectorAll('.remote-key[aria-pressed=true]')
     .forEach(control => control.setAttribute('aria-pressed','false'));
@@ -1691,7 +1717,7 @@ export function remoteInputPage(pc,state,h) {
     }
   });
   const modeButtons = node('div',{class:'remote-keyboard-modes','role':'group','aria-label':'Keyboard mode'});
-  const groupButtons = node('div',{class:'remote-keyboard-groups','role':'group','aria-label':'System keyboard groups'});
+  const groupButtons = node('div',{class:'remote-keyboard-groups','role':'group','aria-label':'BC Keyboard groups'});
   const keyboardBody = node('div',{class:'remote-keyboard-body'});
   const key = (label,name,extra={}) => {
     const control = node('button',{type:'button',class:'remote-key'+(extra.wide?' wide':''),
@@ -1808,7 +1834,7 @@ export function remoteInputPage(pc,state,h) {
     else deviceText.blur();
     clearModifiers();
   };
-  for (const [mode,label] of [['system','System Keyboard'],['device','Device Keyboard']]) {
+  for (const [mode,label] of [['system','BC Keyboard'],['device','Device Keyboard']]) {
     const control = button(label,()=>switchMode(mode),{
       id:mode==='system' ? 'remote-input-keyboard-toggle' : 'remote-input-device-toggle',symbol:mode==='system'?'keyboard':'remote-input',disabled:!enabled});
     control.addEventListener('pointerdown',event=>{
@@ -1819,43 +1845,48 @@ export function remoteInputPage(pc,state,h) {
     control.setAttribute('aria-pressed','false');
     modeButtons.append(control);
   }
-  const pasteNotice=node('p',{class:'small','aria-live':'polite',hidden:''});
-  let pasting=false;
-  async function pastePhone(){
-    if(pasting)return;
-    pasting=true;
-    pasteNotice.hidden=false;
-    pasteNotice.textContent='Choose Paste or Allow if prompted.';
-    const release=h.holdUpdate?.();
-    try{
-      const text=await readPhoneClipboard();
-      if(!text){pasteNotice.textContent='The phone clipboard has no text.';return;}
-      if(!page.isConnected)return;
-      const result=await h.clipboard(pc,'insert',text);
-      pasteNotice.textContent=result.message||'Clipboard sent.';
-    }catch(error){
-      pasteNotice.textContent=error.name==='NotAllowedError'?'Clipboard permission denied. Allow Paste and try again.':error.message;
-    }finally{pasting=false;release?.();}
+  const clipboardAllowed=clipboardAvailable(pc,state);
+  let inputConnected=ready;
+  function clipboardMenu(kind,anchor){
+    const copy=kind==='copy';
+    const dialog=node('dialog',{class:'card input-clipboard-menu','aria-label':copy?'Copy':'Paste'});
+    const choose=(label,symbol,action,disabled=false)=>button(label,()=>{
+      dialog.close();
+      action();
+    },{symbol,disabled});
+    const local=choose(copy?'Copy on PC':'Paste on PC','displays',()=>send({type:'key',keys:['LEFTCTRL',copy?'C':'V']}));
+    const device=choose(copy?'Copy to Device':'Paste from Device','remote-input',()=>h.inputClipboard?.(kind+'-device',page),!clipboardAllowed);
+    dialog.append(local,device);
+    anchor.setAttribute('aria-expanded','true');
+    dialog.addEventListener('close',()=>{anchor.setAttribute('aria-expanded','false');dialog.remove();},{once:true});
+    dialog.addEventListener('click',event=>{if(event.target===dialog){
+      const rect=dialog.getBoundingClientRect();
+      if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();
+    }});
+    page.append(dialog);dialog.showModal();
   }
-  function pasteButton(compact){
-    const control=button(compact?'':'Paste',pastePhone,{symbol:'clipboard',disabled:!ready||!clipboardAvailable(pc,state),
-      title:'Paste phone clipboard on PC'});
-    control.setAttribute('aria-label','Paste phone clipboard on PC');
-    control.dataset.phonePaste='';
+  function clipboardButton(kind,label=''){
+    const control=button(label,()=>clipboardMenu(kind,control),{symbol:kind==='copy'?'copy':'clipboard',
+      title:kind==='copy'?'Copy':'Paste',disabled:!inputConnected});
+    control.dataset.inputClipboard=kind;
+    control.setAttribute('aria-haspopup','dialog');
+    control.setAttribute('aria-expanded','false');
     return control;
   }
-  if(clipboardAvailable(pc,state))modeButtons.append(pasteButton(true));
-  keyboard.append(node('div',{class:'toolbar spread'},node('h2',{},'Keyboard'),
-    row(clipboardAvailable(pc,state)&&pasteButton(false),button('Close keyboard',closeKeyboard,{kind:'tiny'}))),groupButtons,modifiers,keyboardBody);
+  keyboard.append(node('div',{class:'toolbar spread'},node('h2',{},'BC Keyboard'),
+    row(clipboardButton('paste','Paste'),button('Close keyboard',closeKeyboard,{kind:'tiny'}))),groupButtons,modifiers,keyboardBody);
   const page = node('div',{class:'remote-input-page'},controls,available && node('div',{class:'remote-input-controls'},
-    pad,node('div',{class:'remote-input-tools'},row(left,right,pointerSettings),modeButtons,pasteNotice),keyboard),deviceText);
-  if (padAllowed(pc,state)) controls.append(padButtons(h));
+    pad,node('div',{class:'remote-input-tools'},node('div',{class:'remote-pointer-tools'},left,right,pointerSettings,
+      clipboardButton('copy'),clipboardButton('paste')),modeButtons),keyboard),deviceText);
+  if (padAllowed(pc,state)) controls.append(padButtons(h,true));
   page.addEventListener('reset-mouse',resetPointers);
   page.addEventListener('open-pad',()=>{ closeKeyboard(); resetPointers(); resetText(); });
   page.addEventListener('input-text-rejected',resetText);
   page.addEventListener('inputconnection',event => {
     left.disabled = right.disabled = !event.detail;
-    page.querySelectorAll('[data-phone-paste]').forEach(control=>control.disabled=!event.detail);
+    inputConnected=event.detail;
+    page.querySelectorAll('[data-input-clipboard]').forEach(control=>control.disabled=!event.detail);
+    if(!event.detail)page.querySelector('.input-clipboard-menu[open]')?.close();
     if (event.detail) return;
     closeKeyboard();
     resetPointers();

@@ -3,10 +3,62 @@ import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
 import {standardPad,mergePads,streamingSink,stickAxes,padDefaults,orderedPadStates} from '../public/gamepad.js';
-import {clampView, playbackState, connectionQuality, videoEnded} from '../public/streaming-viewer.js';
+import {clampView, playbackState, connectionQuality, videoEnded, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle} from '../public/streaming-viewer.js';
 import {streamingPreferences,defaultQuick,defaultBar,nearestBarEdge} from '../public/streaming-controls.js';
 import {referencePDF} from '../public/pdf.js';
 import '../public/display-layout.js';
+
+test('display area respects already excluded viewport edges and asymmetric custom margins',()=>{
+  const rect=(left,top,width,height)=>({left,top,width,height,right:left+width,bottom:top+height});
+  const layout=rect(0,0,390,844),visible=rect(0,20,390,824);
+  const insets={top:20,bottom:34,left:0,right:0};
+  assert.equal(displayAreaPreference().mode,'safe');
+  assert.deepEqual(streamingDisplayArea(visible,layout,insets).usable,rect(0,20,390,790));
+  assert.deepEqual(streamingDisplayArea(visible,layout,insets,{mode:'full'}).usable,visible);
+  const custom=displayAreaPreference({mode:'custom',portrait:{bottom:80},landscape:{left:42,right:18}});
+  const area=streamingDisplayArea(visible,layout,insets,custom);
+  assert.deepEqual(area.usable,rect(0,20,390,744));
+  assert.deepEqual(area.controls,area.usable);
+  const landscape=rect(0,0,844,390),landscapeInsets={top:0,bottom:21,left:52,right:52};
+  assert.deepEqual(streamingDisplayArea(landscape,landscape,landscapeInsets,custom).usable,rect(42,0,784,390));
+  assert.deepEqual(streamingDisplayArea(visible,layout,insets,custom).usable,area.usable);
+  assert.deepEqual(streamingDisplayArea(visible,layout,{top:0,bottom:0,left:0,right:0}).usable,visible);
+  assert.deepEqual(customMargins(visible,{top:50,bottom:9999,left:-3,right:9999},'bottom'),
+    {top:50,bottom:582,left:0,right:198});
+  assert.equal(custom.portrait.bottom,80);
+});
+
+test('settled CSS viewport rejects stale visual geometry regardless of rotation history',()=>{
+  const rect=(left,top,width,height)=>({left,top,width,height,right:left+width,bottom:top+height});
+  const portrait=rect(0,0,390,844),landscape=rect(0,0,844,390);
+  const visualPortrait={width:390,height:824,offsetTop:20,offsetLeft:0,scale:1};
+  const visualLandscape={width:844,height:390,offsetTop:0,offsetLeft:0,scale:1};
+  const settled=viewportRectangle(portrait,visualPortrait,{width:390,height:824});
+  assert.deepEqual(settled,rect(0,20,390,824));
+  // A stale landscape-sized or square intermediate report cannot change the
+  // dimensions supplied by the independently settled CSS viewport.
+  for(const previous of [visualLandscape,{...visualPortrait,height:390,offsetTop:120}]){
+    assert.deepEqual(viewportRectangle(portrait,previous,{width:390,height:844}),portrait);
+  }
+  assert.deepEqual(viewportRectangle(landscape,visualPortrait,landscape),landscape);
+  assert.deepEqual(viewportRectangle(portrait,visualPortrait,{width:390,height:824}),settled);
+  const keyboard={...visualPortrait,height:360,offsetTop:80};
+  assert.deepEqual(viewportRectangle(portrait,keyboard,portrait,true),rect(0,80,390,360));
+  assert.deepEqual(viewportRectangle(portrait,{...keyboard,scale:2,width:195},portrait),rect(0,80,195,360));
+});
+
+test('Match Device sizes the usable rectangle with the existing encoder alignment and limits',()=>{
+  const viewport={width:390,height:744,dpr:3};
+  const [width,height]=virtualDisplayDimensions(viewport,[1280,720],'auto',true);
+  assert.deepEqual([width,height],[1128,2160]);
+  // Alignment can create a few pixels of letterboxing, but the excluded
+  // bottom margin cannot become a matching centered top margin.
+  const fittedHeight=viewport.width*height/width;
+  assert.ok(Math.abs(viewport.height-fittedHeight)<8);
+  assert.deepEqual(virtualDisplayDimensions(viewport,[1920,1080],'landscape'),[1920,1080]);
+  assert.deepEqual(virtualDisplayDimensions(viewport,[1920,1080],'auto'),[1080,1920]);
+  assert.deepEqual(virtualDisplayDimensions({width:784,height:390,dpr:2},[1280,720],'auto',true),[1568,776]);
+});
 
 test('uses fractional scaled portrait geometry, negative coordinates and directional edge snapping', () => {
   const {geometry,snap} = globalThis.CompanionDisplayLayout;

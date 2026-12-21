@@ -22,6 +22,7 @@ sys.path[:0] = [str(ROOT), str(ROOT/'sources')]
 from remote.build import VERSION, site_files
 from release_manager import REMOTE_ASSETS
 from remote_access import authorize, digest
+from remote_streaming import virtual_dimensions
 import remote_access
 
 # A release ending in .0 also needs a distinct, older worker.
@@ -52,6 +53,7 @@ class Fixture:
         self.recovery = 'clear'
         self.session = 'wayland'
         self.capture_issue = ''
+        self.virtual_realign = True
         self.device = '1'*32
         self.token = 'a'*43
         self.keyboard_edits = []
@@ -156,16 +158,8 @@ class Fixture:
                 if path == 'bcm/v1/streaming-start':
                     if body.get('virtualDisplay'):
                         fixture.virtual_requests.append(body)
-                        viewport=body['viewport']
-                        if body['automaticResolution']:
-                            import math
-                            w,h=viewport['width'],viewport['height']
-                            scale=min(viewport['dpr'],3840/max(w,h),math.sqrt(3840*2160/(w*h)))
-                            w,h=8*int(w*scale/8),8*int(h*scale/8)
-                        else:
-                            w,h={'1080p':(1920,1080),'1440p':(2560,1440)}.get(body['virtualResolution'],(1280,720))
-                        if viewport['width']>viewport['height'] and w<h or viewport['width']<viewport['height'] and w>h:
-                            w,h=h,w
+                        w,h=virtual_dimensions(body['virtualResolution'],body['automaticResolution'],
+                                               body['viewport'],body['orientation'])
                         fixture.virtual_sizes.append((w,h))
                         return self.reply({'path':'/bcm-streaming/stream.html?fixture=1','lease':'fixture',
                             'inputId':str(len(fixture.virtual_requests)),'negotiated':{'width':w,'height':h},
@@ -189,7 +183,7 @@ class Fixture:
                 if path == 'bcm/v1/streaming-refresh':
                     if getattr(fixture,'virtual_requests',None):
                         if len(fixture.virtual_requests)==1:
-                            return self.reply({'active':True,'exclusive':True,'realign':True}) if body.get('video') else self.reply({'active':True})
+                            return self.reply({'active':True,'exclusive':True,'realign':fixture.virtual_realign}) if body.get('video') else self.reply({'active':True})
                         return self.reply({'active':True,'exclusive':True})
                     return self.reply({'active':True})
                 if path == 'bcm/v1/streaming-stop':
@@ -318,13 +312,13 @@ class Browser:
 
 def exercise_pads(web,fixture):
     # A host without streaming permission. Retain the same authenticated PC.
-    fixture.scopes = ['remote-input','configuration']
+    fixture.scopes = ['remote-input','configuration','clipboard']
     count = fixture.counts['bcm/v1/streaming-start']
     web.js("""
         const build = document.querySelector('meta[name="bcm-remote-build"]').content;
         const storage = await import('./storage.js?b='+build);
         const [pc] = await storage.pcs();
-        const scopes = ['remote-input','configuration'];
+        const scopes = ['remote-input','configuration','clipboard'];
         await storage.putPC({...pc,scopes,draft:null,base:null,snapshot:{revision:'pad',scopes}});
         return true;
     """)
@@ -374,6 +368,56 @@ def exercise_pads(web,fixture):
         if route=='remote-input':
             wait_for(lambda:web.js("return document.querySelector('#remote-input-status').textContent")=='Connected')
             assert web.js("return padConnections")=='1'
+            for w,h in [(390,760),(320,568),(568,320),(844,280),(568,240),(390,760)]:
+                web.window.set_default_size(w,h)
+                wait_for(lambda:web.js(f"return innerWidth==={w} && innerHeight==={h}")=='true')
+                web.js(f"""const root=document.documentElement;const cutout={str(h==240).lower()};
+                    for(const [side,value] of [['left',44],['right',44],['bottom',21]]){{
+                      if(cutout)root.style.setProperty('--streaming-safe-'+side,value+'px');
+                      else root.style.removeProperty('--streaming-safe-'+side);
+                    }}
+                    window.dispatchEvent(new Event('resize'));return true""")
+                assert web.js("""
+                    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                    const page=document.querySelector('.remote-input-page'),pad=page.querySelector('#remote-touchpad');
+                    const buttons=[...page.querySelectorAll('button')].filter(b=>b.getClientRects().length);
+                    if(!buttons.every(b=>{const r=b.getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1}))throw Error('Clipped primary control');
+                    if(document.documentElement.scrollWidth>innerWidth||document.documentElement.scrollHeight>innerHeight)throw Error('Input page scrolls');
+                    if(pad.offsetWidth<100||pad.offsetHeight<60)throw Error('Touchpad too small');
+                    if(page.querySelector('#remote-input-keyboard-toggle').textContent!=='BC Keyboard'||page.querySelector('#remote-input-device-toggle').textContent!=='Device Keyboard')return false;
+                    for(const kind of ['copy','paste']){
+                      const before=pad.getBoundingClientRect();
+                      page.querySelector('.remote-pointer-tools [data-input-clipboard='+kind+']').click();
+                      const menu=page.querySelector('.input-clipboard-menu[open]'),r=menu.getBoundingClientRect();
+                      const safe=getComputedStyle(document.documentElement);
+                      const edge=side=>parseFloat(safe.getPropertyValue('--input-safe-'+side))||0;
+                      if(r.left<edge('left')||r.top<edge('top')||r.right>innerWidth-edge('right')||r.bottom>innerHeight-edge('bottom')||menu.querySelectorAll('button').length!==2)throw Error('Clipboard menu clipped');
+                      if(!['left','top','width','height'].every(key=>pad.getBoundingClientRect()[key]===before[key]))throw Error('Clipboard menu shifted touchpad');
+                      menu.querySelector('button').click();
+                      if(menu.open)throw Error('Clipboard menu remained open');
+                    }
+                    return padEvents.some(e=>e.type==='key'&&e.keys.join(',')==='LEFTCTRL,C')&&padEvents.some(e=>e.type==='key'&&e.keys.join(',')==='LEFTCTRL,V');
+                """)=='true'
+            assert web.js("""
+                window.deviceClipboard='local text';
+                Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+                  write:async items=>{deviceClipboard=await (await items[0].getType('text/plain')).text();},
+                  writeText:async text=>{deviceClipboard=text;},readText:async()=>deviceClipboard}});
+                document.querySelector('.remote-pointer-tools [data-input-clipboard=copy]').click();
+                document.querySelector('.input-clipboard-menu[open] button:last-child').click();return true;
+            """)=='true'
+            wait_for(lambda:web.js("return deviceClipboard==='NEW CONTENT'")=='true')
+            assert fixture.clipboard_requests[-1]['operation']=='copy-selection-read'
+            web.js("""deviceClipboard='device paste';
+                document.querySelector('.remote-pointer-tools [data-input-clipboard=paste]').click();
+                document.querySelector('.input-clipboard-menu[open] button:last-child').click();return true""")
+            wait_for(lambda:fixture.clipboard_requests[-1].get('operation')=='insert-plain')
+            assert fixture.clipboard_requests[-1]['text']=='device paste'
+            web.js("""navigator.clipboard.readText=async()=>{throw Error('Denied')};
+                document.querySelector('.remote-pointer-tools [data-input-clipboard=paste]').click();
+                document.querySelector('.input-clipboard-menu[open] button:last-child').click();return true""")
+            wait_for(lambda:web.js("return !!document.querySelector('.streaming-clipboard-dialog[open]')")=='true')
+            web.js("document.querySelector('.streaming-clipboard-dialog button:last-child').click();delete navigator.clipboard;return true")
             assert web.js("""
                 const open=document.querySelector('#open-virtual-pad');
                 const edit=document.querySelector('#edit-pad-layout');
@@ -1126,12 +1170,24 @@ def run(legacy=None):
             fixture.virtual_sizes = []
             web.window.set_default_size(390,844)
             wait_for(lambda:web.js("return innerWidth")=='390')
+            assert web.js("""const mode=document.getElementById('streaming-area-mode');
+                return mode.value==='safe' && document.getElementById('streaming-area-custom').hidden""")=='true'
             web.js("""const source=document.getElementById('streaming-virtual');source.value='virtual';source.dispatchEvent(new Event('change'));
                 const isolate=document.getElementById('streaming-isolate');isolate.checked=true;isolate.dispatchEvent(new Event('change'));
                 const size=document.getElementById('streaming-virtual-size');
                 size.value='auto';size.dispatchEvent(new Event('change'));
                 const streamSize=document.getElementById('streaming-size');streamSize.value='display';streamSize.dispatchEvent(new Event('change'));
-                document.getElementById('streaming-start').click();return true""")
+                const mode=document.getElementById('streaming-area-mode');mode.value='custom';mode.dispatchEvent(new Event('change'));
+                const margin=document.getElementById('streaming-area-bottom-number');margin.value='80';margin.dispatchEvent(new Event('change'));
+                return true""")
+            estimate = "const m=/Estimated display resolution · (\\d+) × (\\d+)/.exec(document.getElementById('streaming-virtual-resolution').textContent);return m?JSON.stringify(m.slice(1).map(Number)):'[]'"
+            portrait=json.loads(web.js(estimate))
+            assert portrait[0]<portrait[1]
+            web.window.set_default_size(844,390)
+            wait_for(lambda: (size:=json.loads(web.js(estimate))) and size[0]>size[1])
+            web.window.set_default_size(390,844)
+            wait_for(lambda:json.loads(web.js(estimate))==portrait)
+            web.js("document.getElementById('streaming-start').click();return true")
             def play(count,wrong=False):
                 wait_for(lambda:len(fixture.virtual_requests)>=count)
                 w,h=fixture.virtual_sizes[count-1]
@@ -1141,9 +1197,18 @@ def run(legacy=None):
                     v.dataset.played='1';
                     Object.defineProperties(v,{readyState:{value:2},videoWidth:{value:"""+str(w)+"""},videoHeight:{value:"""+str(h)+"""},
                         paused:{value:false},currentTime:{get:()=>Date.now()/1000}});
-                    return true""")=='true')
+                    v.dispatchEvent(new Event('timeupdate'));return true""")=='true')
             play(1)
             play(2)
+            assert web.js("""const stage=document.getElementById('streaming-stage'),video=document.getElementById('streaming-viewer');
+                const a=stage.getBoundingClientRect(),b=video.getBoundingClientRect();
+                return Math.abs(a.top-b.top)<1 && Math.abs(a.bottom-b.bottom-80)<1""")=='true'
+            dimensions=json.loads(web.js("""const {width,height}=document.getElementById('streaming-viewer').getBoundingClientRect();
+                return JSON.stringify([width,height])"""))
+            assert [fixture.virtual_requests[-1]['viewport'][key] for key in ('width','height')]==dimensions
+            assert web.js("""const storage=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+                const layout=await storage.getSetting('streaming-layout:fixture');
+                return layout.area.mode==='custom' && layout.area.portrait.bottom===80 && layout.area.landscape.bottom===0""")=='true'
             wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
             web.js("document.getElementById('streaming-controls-toggle').click();document.querySelector('#streaming-shortcuts [data-command=settings]').click();return true")
             web.window.set_default_size(844,390)
@@ -1152,23 +1217,59 @@ def run(legacy=None):
             rotated=fixture.virtual_requests[-1]
             assert rotated['automaticResolution'] and rotated['viewport']['width']>rotated['viewport']['height'],rotated
             wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
+            web.js("""const margin=document.getElementById('streaming-area-left');margin.value='64';
+                margin.dispatchEvent(new Event('input'));margin.dispatchEvent(new Event('change'));return true""")
+            play(4)
+            assert web.js("""const a=document.getElementById('streaming-stage').getBoundingClientRect(),b=document.getElementById('streaming-viewer').getBoundingClientRect();
+                return Math.abs(b.left-a.left-64)<1 && Math.abs(b.right-a.right)<1""")=='true'
+            wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
             web.js("""const size=document.getElementById('streaming-virtual-size');size.value='1080p';
                 size.dispatchEvent(new Event('change'));document.getElementById('streaming-apply-quality').click();return true""")
-            play(4)
+            play(5)
             assert not fixture.virtual_requests[-1]['automaticResolution'] and fixture.virtual_requests[-1]['virtualResolution']=='1080p'
             wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
+            # A margin can make the usable area portrait-shaped while the
+            # device is landscape. It cannot change a fixed output mode.
+            web.js("""const margin=document.getElementById('streaming-area-left-number');margin.value='480';margin.dispatchEvent(new Event('change'));return true""")
+            web.js("await new Promise(resolve=>setTimeout(resolve,1000));return true")
+            assert len(fixture.virtual_requests)==5, 'Fixed display mode renegotiated for a margin change'
+            web.js("""const margin=document.getElementById('streaming-area-left-number');margin.value='40';margin.dispatchEvent(new Event('change'));return true""")
             web.js("""const size=document.getElementById('streaming-virtual-size');size.value='1440p';
                 size.dispatchEvent(new Event('change'));document.getElementById('streaming-apply-quality').click();return true""")
-            play(5,wrong=True)
+            play(6,wrong=True)
             assert web.js("return document.getElementById('streaming-apply-quality').disabled")=='true'
             wait_for(lambda:web.js("return !document.getElementById('streaming-retry-video').disabled")=='true')
             web.js("document.getElementById('streaming-retry-video').click();return true")
-            play(6)
+            play(7)
             assert fixture.virtual_requests[-1]['virtualResolution']=='1080p'
             wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
             web.js("window.confirm=()=>true;document.getElementById('streaming-settings-close').click();document.getElementById('streaming-controls-toggle').click();document.querySelector('[data-command=disconnect]').click();return true")
             wait_for(lambda:web.js("return !document.querySelector('iframe.streaming-stream')")=='true')
             fixture.virtual_requests.clear()
+            fixture.virtual_sizes.clear()
+            fixture.virtual_realign=False
+            # A host whose capture geometry survives isolation should keep the
+            # first transport. Start landscape, rotate to portrait, then compare
+            # the setup estimate with that settled portrait geometry.
+            web.js("""const size=document.getElementById('streaming-virtual-size');size.value='auto';size.dispatchEvent(new Event('change'));
+                document.getElementById('streaming-start').click();return true""")
+            play(1)
+            wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled && !document.querySelector('iframe.streaming-stream').inert")=='true')
+            assert len(fixture.virtual_requests)==1
+            web.window.set_default_size(390,844)
+            play(2)
+            wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
+            assert fixture.virtual_sizes[-1][0]<fixture.virtual_sizes[-1][1]
+            assert len(fixture.virtual_requests)==2
+            web.js("""const trigger=document.getElementById('streaming-controls-toggle');
+                const r=trigger.getBoundingClientRect();
+                if(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==trigger)throw Error('Floating button is blocked after rotation');
+                trigger.click();document.querySelector('[data-command=disconnect]').click();return true""")
+            wait_for(lambda:web.js("return !document.querySelector('iframe.streaming-stream') && !document.getElementById('streaming-start').disabled")=='true')
+            assert web.js("return /Estimated display resolution · (\\d+) × (\\d+)/.exec(document.getElementById('streaming-virtual-resolution').textContent).slice(1).map(Number).reduce((a,b)=>a<b)")=='true'
+            fixture.virtual_requests.clear()
+            fixture.virtual_sizes.clear()
+            fixture.virtual_realign=True
 
             # A final transport failure is reported by the pinned viewer's
             # sibling modal, even while the viewer is inert waiting for video.

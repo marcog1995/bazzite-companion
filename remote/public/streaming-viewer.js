@@ -48,119 +48,241 @@ export function toggleStreamingFullscreen(stage) {
   // Use the entire usable viewport immediately, including while the native
   // fullscreen request is being processed.
   immersive(stage,true);
-  const enter = (document.fullscreenEnabled !== false && stage.requestFullscreen) ||
+  const standard=document.fullscreenEnabled!==false&&stage.requestFullscreen;
+  const enter = standard ||
     (document.webkitFullscreenEnabled !== false && (stage.webkitRequestFullscreen || stage.webkitRequestFullScreen));
   if (!enter) return;
   try {
-    const result = enter.call(stage);
+    const result = standard?enter.call(stage,{navigationUI:'hide'}):enter.call(stage);
     // The fallback is already active. A delayed result must not reopen an
     // immersive viewer the user has since closed.
-    if (result?.then) result.then(()=>{
+    if (result?.then) return result.then(()=>{
       if(stage.hidden||!stage.isConnected||!stage.classList.contains('streaming-immersive'))
         exitStreamingFullscreen(stage);
     }).catch(()=>{});
   } catch { /* The browser can decline fullscreen; keep the visible viewport. */ }
 }
 
-export function trackStreamingViewport(stage, signal, keyboardDismissed) {
-  const viewport = window.visualViewport;
+const areaSides=['top','bottom','left','right'];
+// Four standard touch targets plus their surrounding spacing.
+export const minimumAreaEdge=192;
+const marginValue=value=>Number.isFinite(Number(value))?Math.max(0,Math.round(Number(value))):0;
+const margins=value=>Object.fromEntries(areaSides.map(side=>[side,marginValue(value?.[side])]));
+export function displayAreaPreference(value){
+  return {mode:['full','custom'].includes(value?.mode)?value.mode:'safe',
+    portrait:margins(value?.portrait),landscape:margins(value?.landscape)};
+}
+
+const rectangle=(left,top,width,height)=>({left,top,width,height,right:left+width,bottom:top+height});
+function intersect(a,b){
+  const left=Math.max(a.left,b.left),top=Math.max(a.top,b.top);
+  return rectangle(left,top,Math.max(0,Math.min(a.right,b.right)-left),Math.max(0,Math.min(a.bottom,b.bottom)-top));
+}
+export function viewportRectangle(layout,viewport,dynamic,occluded=false){
+  const {width,height}=layout;
+  if(!viewport)return dynamic?rectangle(0,0,Math.min(width,dynamic.width||width),Math.min(height,dynamic.height||height)):layout;
+  const zoomed=viewport.scale>0&&Math.abs(viewport.scale-1)>.01;
+  let visibleWidth=viewport.width||width,visibleHeight=viewport.height||height;
+  // CSS dynamic viewport units are independent of VisualViewport event order.
+  // At normal scale, use their current dimensions to reject stale rotation or
+  // browser chrome measurements. The visual viewport owns zoom and keyboard
+  // occlusion, where a smaller rectangle is intentional.
+  if(!zoomed&&!occluded){
+    const dynamicWidth=Math.min(width,dynamic?.width||width);
+    const dynamicHeight=Math.min(height,dynamic?.height||height);
+    if(dynamic&&(dynamicWidth>dynamicHeight)===(width>height)){
+      visibleWidth=dynamicWidth;visibleHeight=dynamicHeight;
+    }else if((visibleWidth>visibleHeight)!==(width>height)||visibleWidth>width+1||visibleHeight>height+1){
+      visibleWidth=width;visibleHeight=height;
+    }
+  }
+  visibleWidth=Math.min(width,visibleWidth);visibleHeight=Math.min(height,visibleHeight);
+  const left=clamp(viewport.offsetLeft||0,0,Math.max(0,width-visibleWidth));
+  const top=clamp(viewport.offsetTop||0,0,Math.max(0,height-visibleHeight));
+  return rectangle(left,top,visibleWidth,visibleHeight);
+}
+
+export function readStreamingViewport(occluded=false){
+  const root=document.documentElement;
+  const layout=rectangle(0,0,root.clientWidth||innerWidth,root.clientHeight||innerHeight);
+  const dynamic=CSS.supports('height','100dvh')?document.getElementById('viewport-measure')?.getBoundingClientRect():null;
+  const visible=viewportRectangle(layout,window.visualViewport,dynamic,occluded);
+  const style=getComputedStyle(root);
+  const insets=Object.fromEntries(areaSides.map(side=>[side,Math.max(0,parseFloat(style.getPropertyValue('--streaming-safe-'+side))||0)]));
+  return {layout,visible,insets};
+}
+
+// Keep enough room for the streaming controls and the minimum virtual mode.
+// Shrinking a window temporarily constrains saved margins without overwriting them.
+export function customMargins(bounds,value,changed){
+  const result=margins(value);
+  for(const [first,second,size] of [['top','bottom',bounds.height],['left','right',bounds.width]]){
+    const available=Math.max(0,Math.floor(size)-minimumAreaEdge);
+    const priority=changed===first?second:first;
+    const other=priority===first?second:first;
+    result[priority]=Math.min(result[priority],available);
+    result[other]=Math.min(result[other],available-result[priority]);
+  }
+  return result;
+}
+
+export function streamingDisplayArea(bounds,layout,insets,preference,orientation=layout.width>layout.height?'landscape':'portrait'){
+  const prefs=displayAreaPreference(preference);
+  // Safe-area values describe edges of the layout viewport. Intersect with
+  // the available rectangle so an already excluded edge is never added twice.
+  const left=insets.left?Math.max(bounds.left,insets.left):bounds.left;
+  const top=insets.top?Math.max(bounds.top,insets.top):bounds.top;
+  const right=insets.right?Math.min(bounds.right,layout.right-insets.right):bounds.right;
+  const bottom=insets.bottom?Math.min(bounds.bottom,layout.bottom-insets.bottom):bounds.bottom;
+  const safe=rectangle(left,top,Math.max(0,right-left),Math.max(0,bottom-top));
+  const safeBounds=safe.width&&safe.height?safe:bounds;
+  const custom=customMargins(bounds,prefs[orientation]);
+  const usable=prefs.mode==='safe'?safeBounds:prefs.mode==='custom'?
+    rectangle(bounds.left+custom.left,bounds.top+custom.top,bounds.width-custom.left-custom.right,bounds.height-custom.top-custom.bottom):bounds;
+  const controls=intersect(usable,safeBounds);
+  return {bounds,layout,insets,usable,controls:controls.width&&controls.height?controls:usable,orientation,custom};
+}
+
+export function virtualDisplayDimensions(viewport,size,orientation='auto',automatic=false){
+  let dimensions=automatic?[viewport.width,viewport.height]:[...size];
+  if(orientation==='auto')orientation=viewport.width>=viewport.height?'landscape':'portrait';
+  if(orientation==='portrait'&&dimensions[0]>dimensions[1]||orientation==='landscape'&&dimensions[0]<dimensions[1])dimensions.reverse();
+  if(automatic){
+    const [width,height]=dimensions;
+    const factor=Math.min(viewport.dpr,3840/width,2160/height,Math.sqrt(3840*2160/(width*height)));
+    dimensions=dimensions.map(side=>8*Math.floor(side*factor/8));
+  }
+  return dimensions;
+}
+
+// Use the same event sources before and during capture. Layout and visual
+// viewport events may arrive in different orders, especially after rotation.
+export function watchStreamingViewport(update,signal){
+  let frame;
+  const resize=()=>{
+    cancelAnimationFrame(frame);
+    frame=requestAnimationFrame(()=>{if(!signal?.aborted)update();});
+  };
+  const options={signal};
+  window.visualViewport?.addEventListener('resize',resize,options);
+  window.visualViewport?.addEventListener('scroll',resize,options);
+  window.addEventListener('resize',resize,options);
+  window.addEventListener('orientationchange',resize,options);
+  screen.orientation?.addEventListener?.('change',resize,options);
+  window.addEventListener('pageshow',resize,options);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)resize();},options);
+  const observer=new ResizeObserver(resize);
+  observer.observe(document.documentElement);
+  const measure=document.getElementById('viewport-measure');
+  if(measure)observer.observe(measure);
+  signal?.addEventListener('abort',()=>{cancelAnimationFrame(frame);observer.disconnect();},{once:true});
+  return resize;
+}
+
+export function trackStreamingViewport(stage, signal, keyboardDismissed, preference=()=>undefined) {
   const keyboard = navigator.virtualKeyboard;
   const previous = keyboard?.overlaysContent;
   if (typeof previous === 'boolean') keyboard.overlaysContent = true;
-  let fullHeight = 0, fullWidth=0, fullTop=0, fullLeft=0, lastWidth = 0, covered = false, frame, geometry;
-  let settle = [];
+  let fullHeight = 0, fullWidth=0, fullTop=0, fullLeft=0, covered = false, geometry, fullLayout, fullInsets;
+  let keyboardRelease=0, keyboardTimer;
   const setGeometry = (name,value) => {
     const key='--streaming-'+name, pixels=value+'px';
     if(stage.style.getPropertyValue(key)!==pixels)stage.style.setProperty(key,pixels);
   };
   const update = () => {
-    const width = document.documentElement.clientWidth || innerWidth;
-    const layoutHeight = document.documentElement.clientHeight || innerHeight;
-    let visibleHeight = viewport?.height || layoutHeight;
-    let visibleWidth = viewport?.width || width;
-    // Rotation and fullscreen can update the layout viewport before the
-    // visual viewport. An old rectangle cannot fit the new layout. Use the
-    // current layout until the visual viewport reports coherent dimensions.
-    if (!(viewport?.scale > 0 && viewport.scale < 1) &&
-        (visibleWidth > width+1 || visibleHeight > layoutHeight+1)) {
-      visibleWidth=width;visibleHeight=layoutHeight;
+    const nativeKeyboard=stage.classList.contains('streaming-keyboard-open')||stage.hasAttribute('data-manual-keyboard');
+    const numericFocused=stage.contains(document.activeElement)&&document.activeElement?.matches('input[type=number]');
+    const keyboardBounds=keyboard?.boundingRect;
+    const overlayHeight=keyboardBounds?.height||0;
+    const measured=readStreamingViewport(nativeKeyboard||numericFocused||covered||overlayHeight>0);
+    const {layout,insets}=measured;
+    const {width,height:layoutHeight}=layout;
+    let visible=measured.visible;
+    // A keyboard can shrink the layout height enough to change its aspect
+    // ratio without any rotation. Only a new layout width invalidates the
+    // unoccluded frame while typing.
+    const layoutWidthChanged=!!fullLayout&&Math.abs(width-fullLayout.width)>1;
+    const requested=nativeKeyboard||overlayHeight>0||numericFocused&&!layoutWidthChanged&&(covered||fullHeight-visible.height>75);
+    // Focus can leave the keyboard proxy before browser chrome restores the
+    // full viewport. Keep the unoccluded frame through that finite transition.
+    const closing=!requested&&covered&&!layoutWidthChanged&&visible.height<fullHeight-42;
+    if(closing&&!keyboardRelease){
+      keyboardRelease=Date.now()+1000;
+      keyboardTimer=setTimeout(()=>{if(!signal.aborted)update();},1000);
+    }else if(!closing){
+      keyboardRelease=0;clearTimeout(keyboardTimer);
     }
-    const visibleTop = Math.min(Math.max(0,viewport?.offsetTop || 0),Math.max(0,layoutHeight-visibleHeight));
-    const visibleLeft = Math.min(Math.max(0,viewport?.offsetLeft || 0),Math.max(0,width-visibleWidth));
-    const orientationChanged = Math.abs(width-lastWidth) > 40;
-    const active = stage.classList.contains('streaming-keyboard-open')||stage.hasAttribute('data-manual-keyboard');
-    const overlayHeight = keyboard?.boundingRect?.height || 0;
+    const active=requested||closing&&Date.now()<keyboardRelease;
+    if(!active&&covered)visible=readStreamingViewport().visible;
+    const {width:visibleWidth,height:visibleHeight,top:visibleTop,left:visibleLeft}=visible;
     if (!active || !fullHeight) {
       fullHeight = visibleHeight;
       fullWidth=visibleWidth;
       fullTop=visibleTop;
       fullLeft=visibleLeft;
+      fullLayout=layout;fullInsets=insets;
       covered = false;
-    } else if (orientationChanged) {
-      // On resize-content browsers the layout height may already exclude the
-      // keyboard. The previous width approximates the new unoccluded height.
-      const resizedLayout = covered && !overlayHeight && layoutHeight <= visibleHeight+1;
-      fullHeight = Math.max(layoutHeight,visibleHeight,resizedLayout ? lastWidth : 0);
-      fullWidth=visibleWidth;
+    } else if (layoutWidthChanged) {
+      // A rotation invalidates the previous unoccluded rectangle. Use the
+      // new layout until the keyboard is dismissed or resized again.
+      fullHeight = layoutHeight;
+      fullWidth=width;
       fullTop=fullLeft=0;
+      fullLayout=layout;fullInsets=insets;
     }
-    lastWidth = width;
     if (active && (overlayHeight > 0 || fullHeight-visibleHeight > 75)) covered = true;
-    else if (active && covered && !orientationChanged && visibleHeight >= fullHeight-42) {
+    else if (active && covered && !layoutWidthChanged && visibleHeight >= fullHeight-42) {
       covered = false;
-      keyboardDismissed();
+      if(nativeKeyboard)keyboardDismissed();
       fullHeight=visibleHeight;fullWidth=visibleWidth;fullTop=visibleTop;fullLeft=visibleLeft;
+      fullLayout=layout;fullInsets=insets;
     }
-    setGeometry('width',fullWidth||width);
-    setGeometry('height',fullHeight);
-    setGeometry('top',fullTop);
-    setGeometry('left',fullLeft);
+    setGeometry('width',fullLayout.width);
+    setGeometry('height',fullLayout.height);
     const bounds = stage.getBoundingClientRect();
-    const top=Math.max(0,visibleTop-bounds.top);
-    const left=Math.max(0,visibleLeft-bounds.left);
-    const right=Math.max(0,bounds.right-visibleLeft-visibleWidth);
-    const overlay=Math.max(0,Math.min(bounds.bottom,visibleTop+visibleHeight-overlayHeight)-bounds.top-top);
-    setGeometry('overlay-top',top);
-    setGeometry('overlay-left',left);
-    setGeometry('overlay-right',right);
-    setGeometry('overlay-height',overlay);
-    const next=[bounds.width,bounds.height,bounds.top,bounds.left,top,left,right,overlay,active].join(':');
+    const available=rectangle(fullLeft,fullTop,fullWidth,fullHeight);
+    const immersive=stage.classList.contains('streaming-immersive')||fullscreenElement()===stage;
+    const base=immersive?available:intersect(bounds,available);
+    const area=streamingDisplayArea(base,fullLayout,fullInsets,preference());
+    const visibleBottom=overlayHeight?Math.min(visible.bottom,keyboardBounds.top):visible.bottom;
+    const controls=intersect(area.controls,rectangle(visibleLeft,visibleTop,visibleWidth,Math.max(0,visibleBottom-visibleTop)));
+    stage.streamingArea={...area,keyboard:active};
+    setGeometry('area-top',area.usable.top-bounds.top);
+    setGeometry('area-left',area.usable.left-bounds.left);
+    setGeometry('area-right',bounds.right-area.usable.right);
+    setGeometry('area-bottom',bounds.bottom-area.usable.bottom);
+    setGeometry('overlay-top',controls.top-bounds.top);
+    setGeometry('overlay-left',controls.left-bounds.left);
+    setGeometry('overlay-right',bounds.right-controls.right);
+    setGeometry('overlay-height',controls.height);
+    setGeometry('overlay-bottom',bounds.bottom-controls.bottom);
+    setGeometry('overlay-width',controls.width);
+    setGeometry('overlay-viewport-left',controls.left);
+    setGeometry('overlay-viewport-top',controls.top);
+    const next=[bounds.width,bounds.height,bounds.top,bounds.left,area.orientation,area.usable.left,area.usable.top,area.usable.width,area.usable.height,
+      controls.left,controls.top,controls.width,controls.height,active].join(':');
     if(next!==geometry){geometry=next;stage.dispatchEvent(new Event('streaming-viewport'));}
   };
-  const resize = () => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(update);
-  };
-  const rotate = () => {
-    resize();
-    // Browser chrome, safe areas and viewport dimensions can settle in
-    // different frames, including without a final resize event. Each check
-    // reads live geometry. A newer transition cancels the previous checks.
-    settle.forEach(clearTimeout);
-    settle = [160,400,1000].map(delay=>setTimeout(resize,delay));
-  };
+  const resize = watchStreamingViewport(update,signal);
   let nativeFull=false;
   const full = () => {
     const entered=fullscreenElement()===stage;
     if(nativeFull&&!entered)immersive(stage,false);
-    nativeFull=entered;updateFullscreenLabel(stage);rotate();
+    nativeFull=entered;updateFullscreenLabel(stage);resize();
   };
-  viewport?.addEventListener('resize',rotate,{signal});
-  viewport?.addEventListener('scroll',resize,{signal});
-  window.addEventListener('resize',rotate,{signal});
-  window.addEventListener('orientationchange',rotate,{signal});
   keyboard?.addEventListener('geometrychange',resize,{signal});
   document.addEventListener('fullscreenchange',full,{signal});
   document.addEventListener('webkitfullscreenchange',full,{signal});
-  window.addEventListener('pageshow',rotate,{signal});
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)rotate();},{signal});
-  stage.addEventListener('streaming-mode-change',rotate,{signal});
+  stage.addEventListener('streaming-mode-change',()=>{update();resize();},{signal});
+  stage.addEventListener('streaming-area-change',update,{signal});
   stage.addEventListener('keyboard-visibility',resize,{signal});
+  stage.addEventListener('focusin',resize,{signal});
+  stage.addEventListener('focusout',resize,{signal});
   signal.addEventListener('abort',() => {
     if (typeof previous === 'boolean') keyboard.overlaysContent = previous;
-    cancelAnimationFrame(frame);
-    settle.forEach(clearTimeout);
-    for(const name of ['width','height','top','left','overlay-top','overlay-left','overlay-right','overlay-height'])
+    clearTimeout(keyboardTimer);
+    delete stage.streamingArea;
+    for(const name of ['width','height','area-top','area-left','area-right','area-bottom','overlay-top','overlay-left','overlay-right','overlay-height','overlay-bottom','overlay-width','overlay-viewport-left','overlay-viewport-top'])
       stage.style.removeProperty('--streaming-'+name);
   },{once:true});
   update();

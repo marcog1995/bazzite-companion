@@ -181,6 +181,7 @@ export function trackStreamingControls(stage,signal,options={}){
   const cancelPresses=()=>{for(const cancel of pendingPresses)cancel();clearTimeout(timer);};
   const listen=(target,type,handler)=>target.addEventListener(type,handler,{signal});
   function currentOrientation(){
+    if(stage.streamingArea)return stage.streamingArea.orientation;
     const keyboard=stage.classList.contains('streaming-keyboard-open')||stage.hasAttribute('data-manual-keyboard');
     if(keyboard){
       const type=screen.orientation?.type;
@@ -212,18 +213,24 @@ export function trackStreamingControls(stage,signal,options={}){
     };
     const nextOrientation=currentOrientation();
     if(press&&(nextOrientation!==press.orientation||Math.abs(width-press.bounds.width)>1||Math.abs(height-press.bounds.height)>1)){
-      prefs.positions[press.orientation][press.state]=press.previous;
+      const cancelled=press;
+      prefs.positions[cancelled.orientation][cancelled.state]=cancelled.previous;
       clearTimeout(timer);press=null;pointOverride=null;skipClick=true;
+      interactions.delete(cancelled.id);
+      if(cancelled.element.hasPointerCapture?.(cancelled.id))cancelled.element.releasePointerCapture(cancelled.id);
     }
     orientation=nextOrientation;
     const p=pointOverride||prefs.positions[orientation].bar;
     if(edgeOrientation!==orientation){barEdge=null;edgeOrientation=orientation;}
     // Classify against the full stage, so keyboard occlusion does not change
     // the saved edge. A small hysteresis keeps corner drags stable.
-    barEdge=nearestBarEdge(p,stage.clientWidth||width,stage.clientHeight||height,barEdge);
+    const full=stage.streamingArea?.controls;
+    barEdge=nearestBarEdge(p,full?.width||stage.clientWidth||width,full?.height||stage.clientHeight||height,barEdge);
     const preferred=prefs.orientation==='auto'?edgeAxis(barEdge):prefs.orientation;
-    const axis=preferred==='vertical'&&height>=3*prefs.size+28?'vertical':'horizontal';
+    const minimum=3*prefs.size+28;
+    const axis=preferred==='vertical'&&height>=minimum||width<minimum&&height>width?'vertical':'horizontal';
     if(bar.dataset.orientation!==axis)bar.dataset.orientation=axis;
+    bar.toggleAttribute('data-compact',(axis==='vertical'?height:width)<minimum+prefs.size);
     area.dataset.edge=barEdge;
     const anchor=prefs.positions[orientation].collapsed;
     const x=limit(anchor.x*width,30,Math.max(30,width-30)),y=limit(anchor.y*height,30,Math.max(30,height-30));
@@ -380,7 +387,7 @@ export function trackStreamingControls(stage,signal,options={}){
       if(e.button!==0||press)return;
       skipClick=false;
       const center=state==='bar'?bar.getBoundingClientRect():trigger.getBoundingClientRect();
-      press={orientation,bounds:area.getBoundingClientRect(),previous:{...prefs.positions[orientation][state]},id:e.pointerId,x:e.clientX,y:e.clientY,dx:center.left+center.width/2-e.clientX,dy:center.top+center.height/2-e.clientY,state,moved:false};
+      press={element,orientation,bounds:area.getBoundingClientRect(),previous:{...prefs.positions[orientation][state]},id:e.pointerId,x:e.clientX,y:e.clientY,dx:center.left+center.width/2-e.clientX,dy:center.top+center.height/2-e.clientY,state,moved:false};
       e.preventDefault();
       try{element.setPointerCapture(e.pointerId);}catch{}
       if(state==='collapsed'&&mode==='collapsed')timer=setTimeout(()=>{

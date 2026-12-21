@@ -1,5 +1,6 @@
 :root {
   color-scheme: light dark;
+  -webkit-text-size-adjust:100%;text-size-adjust:100%;
   --bg: #f3f4fa; --panel: #fff; --subtle: #f7f7fc; --ink: #1b2036; --muted: #555d77;
   --line: #e0e2ef; --accent: #543dbb; --accent-soft: #efeafa; --focus: #7a64e4;
   --good: #096348; --good-bg: #ddf5eb; --warn: #9c4505; --warn-bg: #fff0d6; --bad: #a82642;
@@ -23,6 +24,7 @@
 :root[data-theme=light] {color-scheme:light}
 * {box-sizing:border-box}
 [hidden] {display:none!important}
+#viewport-measure {position:fixed;inset:0 auto auto 0;width:100vw;height:100vh;height:100dvh;visibility:hidden;pointer-events:none;overflow:hidden}
 body {margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 button,input,textarea,select {font:inherit;color:inherit}
 button,select,input[type=checkbox],summary {cursor:pointer}
@@ -213,6 +215,7 @@ dialog{touch-action:pan-x pan-y}input,select,textarea{font-size:max(1rem,16px)}
 .streaming-options label{display:grid;gap:.3rem}
 #streaming-display-label {display:grid;gap:.3rem}
 .streaming-active,.streaming-active body{overflow:hidden;overscroll-behavior:none}
+html.streaming-active body{position:fixed;inset:0}
 .streaming-active #content{max-width:none;padding:0}
 .streaming-active #streaming-screen > .page-title,.streaming-active #banner{display:none}
 #streaming-stage {
@@ -221,31 +224,29 @@ dialog{touch-action:pan-x pan-y}input,select,textarea{font-size:max(1rem,16px)}
   background:#000;color:#fff;overflow:hidden;overscroll-behavior:none;touch-action:none;
 }
 #streaming-stage:is(.streaming-immersive,:fullscreen,:-webkit-full-screen) {
-  position:fixed;inset:var(--streaming-top,0px) auto auto var(--streaming-left,0px);z-index:10;width:var(--streaming-width,100%);height:var(--streaming-height,100dvh);
+  position:fixed;inset:0 auto auto 0;z-index:10;width:var(--streaming-width,100%);height:var(--streaming-height,100dvh);
   max-width:none;max-height:none;margin:0;
 }
 #streaming-stage::backdrop {background:#000}
 .streaming-active:has(.streaming-immersive) .masthead,
 .streaming-active:has(.streaming-immersive) .skip {visibility:hidden}
-#streaming-viewer {
-  position:absolute;inset:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+/* Read the browser's current layout-relative safe edges in the viewport tracker. */
+:root {
+  --streaming-safe-top:env(safe-area-inset-top,0px);
+  --streaming-safe-bottom:env(safe-area-inset-bottom,0px);
+  --streaming-safe-left:env(safe-area-inset-left,0px);
+  --streaming-safe-right:env(safe-area-inset-right,0px);
 }
-#streaming-stage:is(.streaming-immersive,:fullscreen,:-webkit-full-screen) #streaming-viewer {
-  /* The media surface fills the visible viewport. Interactive overlays retain their safe-area insets. */
-  inset:0;
+#streaming-viewer {
+  position:absolute;inset:var(--streaming-area-top,0px) var(--streaming-area-right,0px)
+    var(--streaming-area-bottom,0px) var(--streaming-area-left,0px);
 }
 .streaming-stream{display:block;width:100%;height:100%;border:0;background:#000;touch-action:none}
 #streaming-controls-shield {position:absolute;inset:0;z-index:2;touch-action:none}
 #streaming-controls-area {
-  --controls-safe-top:0px;
   position:absolute;z-index:3;pointer-events:none;
-  top:calc(var(--streaming-overlay-top,0px) + var(--controls-safe-top));
-  left:calc(var(--streaming-overlay-left,0px) + env(safe-area-inset-left));
-  right:calc(var(--streaming-overlay-right,0px) + env(safe-area-inset-right));
-  height:max(0px,calc(var(--streaming-overlay-height,100%) - var(--controls-safe-top) - env(safe-area-inset-bottom)));
-}
-#streaming-stage:is(.streaming-immersive,:fullscreen,:-webkit-full-screen) #streaming-controls-area {
-  --controls-safe-top:env(safe-area-inset-top);
+  top:var(--streaming-overlay-top,0px);left:var(--streaming-overlay-left,0px);
+  right:var(--streaming-overlay-right,0px);height:var(--streaming-overlay-height,100%);
 }
 .streaming-float-button {
   position:absolute;left:var(--control-x);top:var(--control-y);width:44px;height:44px;
@@ -262,7 +263,7 @@ dialog{touch-action:pan-x pan-y}input,select,textarea{font-size:max(1rem,16px)}
 .streaming-control-panel {
   background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:10px;
   box-shadow:0 8px 24px #0007;touch-action:pan-y;overscroll-behavior:contain;
-  max-height:max(36px,calc(var(--streaming-overlay-height,100dvh) - var(--controls-safe-top) - env(safe-area-inset-bottom) - 8px));overflow:auto;
+  max-height:max(36px,calc(var(--streaming-overlay-height,100dvh) - 8px));overflow:auto;
 }
 .streaming-control-panel h2 {font-size:1rem}
 .streaming-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-block:10px}
@@ -279,8 +280,8 @@ dialog{touch-action:pan-x pan-y}input,select,textarea{font-size:max(1rem,16px)}
 .streaming-control-panel .toolbar {gap:.4rem}
 .streaming-control-panel .streaming-options {grid-template-columns:repeat(3,minmax(0,1fr))}
 .streaming-live-status {
-  position:absolute;z-index:1;bottom:max(8px,env(safe-area-inset-bottom));left:50%;
-  transform:translateX(-50%);max-width:90%;width:max-content;margin:0;padding:4px 10px;
+  position:absolute;z-index:1;bottom:calc(var(--streaming-overlay-bottom,0px) + 8px);left:calc(var(--streaming-overlay-left,0px) + var(--streaming-overlay-width,100%)/2);
+  transform:translateX(-50%);max-width:calc(var(--streaming-overlay-width,100%) - 16px);width:max-content;margin:0;padding:4px 10px;
   color:#fff;background:#121220d9;border-radius:8px;font-size:.81rem;pointer-events:none;
 }
 .streaming-live-status:empty {display:none}
@@ -311,20 +312,20 @@ dialog{touch-action:pan-x pan-y}input,select,textarea{font-size:max(1rem,16px)}
 #streaming-pan:active {cursor:grabbing}
 #streaming-move[data-active=true] {border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 #streaming-statistics {
-  position:absolute;z-index:1;right:calc(env(safe-area-inset-right) + 52px);
-  top:calc(var(--streaming-overlay-top,0px) + env(safe-area-inset-top) + 8px);
-  max-width:min(23rem,calc(100% - 112px));
-  max-height:calc(var(--streaming-overlay-height,100%) - env(safe-area-inset-top) - 16px);
+  position:absolute;z-index:1;right:calc(var(--streaming-overlay-right,0px) + 52px);
+  top:calc(var(--streaming-overlay-top,0px) + 8px);
+  max-width:min(23rem,calc(var(--streaming-overlay-width,100%) - 112px));
+  max-height:calc(var(--streaming-overlay-height,100%) - 16px);
   overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;overscroll-behavior:contain;
   margin:0;padding:.6rem .75rem;border-radius:.65rem;background:#111b2ce8;color:#fff;
   font:clamp(.65rem,2.4vw,.8rem)/1.35 ui-monospace,monospace;
 }
 #streaming-stage:has(#streaming-controls-area[data-view=bar][data-edge=top]:not([data-asleep])) #streaming-statistics {
-  top:calc(var(--streaming-overlay-top,0px) + env(safe-area-inset-top) + var(--statistics-bar-offset,68px));
-  max-height:calc(var(--streaming-overlay-height,100%) - env(safe-area-inset-top) - var(--statistics-bar-offset,68px) - 8px);
+  top:calc(var(--streaming-overlay-top,0px) + var(--statistics-bar-offset,68px));
+  max-height:calc(var(--streaming-overlay-height,100%) - var(--statistics-bar-offset,68px) - 8px);
 }
 #streaming-stage:has(#streaming-controls-area[data-view=bar][data-edge=right]:not([data-asleep])) #streaming-statistics {
-  right:calc(env(safe-area-inset-right) + var(--statistics-bar-offset,68px));
+  right:calc(var(--streaming-overlay-right,0px) + var(--statistics-bar-offset,68px));
 }
 
 .file-row {
@@ -354,21 +355,25 @@ dialog{touch-action:pan-x pan-y}input,select,textarea{font-size:max(1rem,16px)}
 .remote-input-page {
   --surface-height:calc(var(--input-height,100dvh) - var(--header) - env(safe-area-inset-top) - max(8px,env(safe-area-inset-bottom)) - 8px);
   display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;
-  height:max(185px,var(--surface-height));max-width:1000px;margin-inline:auto;
+  height:var(--surface-height);max-width:1000px;margin-inline:auto;min-height:0;min-width:0;
 }
 .remote-input-bar {display:grid;gap:2px}
 .remote-input-bar h1 {font-size:clamp(1rem,3vw,1.3rem);margin:0}
 .remote-input-bar p {margin:0}
-.remote-input-controls {display:grid;grid-template-rows:minmax(56px,1fr) auto auto;gap:7px;min-width:0;min-height:0}
-.remote-input-tools {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 10px}
+.remote-input-controls {display:grid;grid-template-rows:minmax(0,1fr) auto auto;gap:7px;min-width:0;min-height:0}
+.remote-input-tools {display:grid;grid-template-columns:1fr;gap:5px;min-width:0;align-content:center}
+.remote-pointer-tools {display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.remote-keyboard-modes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0}
+.remote-keyboard-modes .btn {min-width:0;white-space:normal;gap:5px}
 .remote-input-tools .btn,.remote-pointer-settings > summary {min-height:44px}
 .remote-pointer-settings {position:relative;margin:0;padding:0;border:0;background:transparent}
 .remote-pointer-settings > summary {
-  display:flex;align-items:center;margin:0;padding:0 .7rem;border:1px solid var(--line);border-radius:11px;
+  display:grid;place-items:center;width:44px;margin:0;padding:0;border:1px solid var(--line);border-radius:11px;
   background:var(--panel);cursor:pointer;font-size:.875rem;
 }
+.remote-pointer-settings[open]>summary {color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
 .remote-input-sensitivity {
-  position:absolute;bottom:calc(100% + 6px);right:0;z-index:2;
+  position:absolute;bottom:calc(100% + 6px);left:0;z-index:2;
   width:min(240px,calc(100vw - 42px));padding:10px 12px;
   display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
 }
@@ -427,7 +432,7 @@ dialog{touch-action:pan-x pan-y}input,select,textarea{font-size:max(1rem,16px)}
 .remote-input-page.compact-input :is(.btn,.remote-pointer-settings>summary) {padding-inline:7px;font-size:.79rem}
 .remote-input-page:has(.remote-device-keyboard:focus) {height:var(--surface-height)}
 .remote-input-page.compact-input:has(.remote-device-keyboard:focus) .remote-input-bar,
-.remote-input-page.compact-input:has(.remote-device-keyboard:focus) .remote-input-tools>.toolbar {display:none}
+.remote-input-page.compact-input:has(.remote-device-keyboard:focus) .remote-input-tools>.remote-pointer-tools {display:none}
 .remote-input-page.compact-input:has(.remote-device-keyboard:focus) {grid-template-rows:minmax(0,1fr)}
 .remote-input-page.compact-input:has(.remote-device-keyboard:focus) .remote-input-controls {grid-template-rows:minmax(0,1fr) auto}
 .remote-input-tools [data-mouse] {
@@ -499,7 +504,7 @@ html.streaming-active,html.streaming-active body,.streaming-active :is(#content,
 }
 .remote-input-bar:has(#open-virtual-pad) {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
 .remote-input-bar:has(#open-virtual-pad)>.spread {flex:1 1 auto;gap:6px}
-.remote-input-bar .pad-buttons .btn {font-size:.84rem}
+.remote-input-bar .pad-buttons .btn {min-height:44px;padding:0}
 button.quick-link {font:inherit;text-align:start;cursor:pointer}
 html:has(.pad-screen[open]) {overflow:hidden;overscroll-behavior:none}
 dialog.pad-screen {
@@ -521,7 +526,8 @@ dialog.pad-screen {
   touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;container-type:size;
 }
 .pad-overlay {
-  top:max(5px,env(safe-area-inset-top));z-index:1;pointer-events:none;opacity:var(--pad-opacity,.72);
+  inset:calc(var(--streaming-overlay-top,0px) + 5px) calc(var(--streaming-overlay-right,0px) + 5px)
+    calc(var(--streaming-overlay-bottom,0px) + 5px) calc(var(--streaming-overlay-left,0px) + 5px);z-index:1;pointer-events:none;opacity:var(--pad-opacity,.72);
   --panel:#151821ac;--ink:#fff;--line:#ffffffa8;--accent:#674bdc;--accent-soft:#382f55bb;
   transition:opacity .18s ease;
 }
@@ -658,17 +664,23 @@ dialog.stick-calibration {max-width:36rem;padding:1rem;border:1px solid var(--li
 #streaming-virtual-note{margin-top:-.45rem}
 #streaming-start{width:100%}
 .streaming-actions .btn{min-height:44px;overflow-wrap:anywhere}
-@media(orientation:landscape) and (min-width:640px) and (max-height:640px){
+@media(orientation:landscape) and (max-height:640px){
  .remote-input-controls:has(.remote-virtual-keyboard[hidden]){
-  grid-template-columns:minmax(0,1fr) minmax(13rem,34%);grid-template-rows:minmax(0,1fr)
+  grid-template-columns:minmax(0,1fr) minmax(150px,34%);grid-template-rows:minmax(0,1fr)
  }
  .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-input-tools{
-  position:relative;align-content:safe center;justify-content:center;min-height:0
+  position:relative;align-content:center;min-height:0
  }
+ .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-keyboard-modes{grid-template-columns:1fr}
+ .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-pointer-tools{justify-content:center}
  .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-pointer-settings{position:static}
  .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-input-sensitivity{
-  right:calc(100% + .75rem);bottom:50%;transform:translateY(50%)
+  left:auto;right:calc(100% + 6px);bottom:50%;transform:translateY(50%)
  }
+}
+@media (orientation:landscape) and (max-height:320px){
+ .remote-input-controls:has(.remote-virtual-keyboard[hidden]){grid-template-columns:minmax(0,1fr) minmax(240px,40%)}
+ .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-keyboard-modes{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
 #file-transfer-panel output{overflow-wrap:anywhere}
@@ -790,20 +802,18 @@ dialog:not(.pad-screen):not(#action-search-dialog) {
 #quick-picker {width:min(26rem,92vw);margin:auto}
 #quick-picker[open] {display:grid;gap:12px}
 #quick-picker select {width:100%;min-width:0}
-.remote-input-tools [data-phone-paste] {min-width:44px;padding-inline:10px}
 .remote-input-tools [aria-live] {flex-basis:100%}
 .pad-surface .pad-k19 svg{width:55%;height:55%}
 .pad-k19 svg path{stroke-width:3.2}
 .streaming-active #content {padding:0}
 @media (orientation:portrait) and (max-width:480px){
-  .remote-keyboard-modes:has([data-phone-paste]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;width:100%}
   .remote-keyboard-modes .btn{min-width:0;padding-inline:6px;gap:4px;white-space:normal}
   .remote-keyboard-modes .icon{width:18px;height:18px}
 }
 #streaming-stage.streaming-moving .pad-overlay,
 #streaming-stage.streaming-moving .pad-overlay .pad-key{visibility:hidden;pointer-events:none}
 #streaming-stage.streaming-moving #streaming-pan{z-index:2}
-#streaming-poor {z-index:2;top:calc(var(--streaming-overlay-top,0px) + 8px + env(safe-area-inset-top))}
+#streaming-poor {z-index:2;top:calc(var(--streaming-overlay-top,0px) + 8px);left:calc(var(--streaming-overlay-left,0px) + var(--streaming-overlay-width,100%)/2);max-width:var(--streaming-overlay-width,100%);white-space:normal}
 #streaming-poor[data-severity=red]{background:#8c2638;color:#fff}
 
 /* One floating surface. Its positions are clamped within the existing safe-area box. */
@@ -894,7 +904,7 @@ dialog.floating-editor[open]{width:min(42rem,calc(100vw - 20px));grid-template-r
 #streaming-settings-content>label:first-child{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
 #streaming-controls #streaming-settings-content>label:first-child{position:sticky;top:56px;background:var(--panel);z-index:1;padding-block:4px}
 .floating-quick-grid button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
-dialog.streaming-clipboard-dialog{max-height:calc(var(--streaming-overlay-height,100dvh) - 16px);width:min(34rem,calc(100vw - 20px));top:max(8px,env(safe-area-inset-top));bottom:auto}
+dialog.streaming-clipboard-dialog{max-height:calc(var(--streaming-overlay-height,100dvh) - 16px);width:min(34rem,calc(var(--streaming-overlay-width,100vw) - 16px));top:calc(var(--streaming-overlay-viewport-top,0px) + 8px);left:calc(var(--streaming-overlay-viewport-left,0px) + var(--streaming-overlay-width,100vw)/2);right:auto;bottom:auto;margin:0;transform:translateX(-50%)}
 .streaming-clipboard-dialog textarea{min-height:96px;font-size:16px}
 
 /* Keep the streamed desktop and its transient controls free of browser
@@ -987,3 +997,102 @@ dialog.floating-editor,.floating-editor-body,.floating-preview-area{touch-action
 .floating-editor :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea){font-size:max(16px,1rem)}
 .floating-editor button{touch-action:manipulation}
 .floating-editor input[type=range]{touch-action:pan-y}
+
+/* Streaming display area settings use CSS pixels, with a proportional viewport preview. */
+#streaming-area-custom{display:grid;gap:6px;min-width:0}
+.display-area-margin{display:grid;grid-template-columns:minmax(3.5rem,auto) minmax(0,1fr) 4.5rem;gap:8px;align-items:center}
+.display-area-margin input[type=range]{width:100%;min-width:0;padding:0;touch-action:pan-x}
+.display-area-margin input[type=number]{width:100%;min-width:0;padding-inline:5px}
+.display-area-preview{display:grid;justify-items:center;gap:4px;min-width:0}
+#streaming-area-preview{--area-preview-height:112px;position:relative;max-width:100%;border:1px solid var(--line);border-radius:8px;background:var(--line);overflow:hidden}
+#streaming-area-preview>div{position:absolute;background:var(--accent);border-radius:3px}
+
+.function-bar[data-compact]{overflow:auto;touch-action:pan-x}
+.function-bar[data-compact][data-orientation=vertical]{touch-action:pan-y}
+.function-bar[data-compact] .function-bar-items{flex-shrink:0;overflow:visible}
+#streaming-stage dialog.floating-editor[open]{
+  max-width:calc(var(--streaming-overlay-width,100vw) - 16px);
+  max-height:calc(var(--streaming-overlay-height,100dvh) - 16px);
+  position:fixed;inset:auto;margin:0;
+  left:calc(var(--streaming-overlay-viewport-left,0px) + var(--streaming-overlay-width,100vw)/2);
+  top:calc(var(--streaming-overlay-viewport-top,0px) + var(--streaming-overlay-height,100dvh)/2);
+  transform:translate(-50%,-50%);
+}
+#streaming-area-custom{container-type:inline-size}
+@container (max-width:220px){
+  .display-area-margin{grid-template-columns:minmax(0,1fr) 4.5rem;gap:4px}
+  .display-area-margin input[type=range]{grid-column:1/-1;grid-row:2}
+}
+
+/* Standalone input owns the visible viewport. Its touchpad gets the remaining
+   space after the actual header and controls have been laid out. */
+html.remote-input-active,html.remote-input-active body {overflow:hidden;overscroll-behavior:none}
+.remote-input-active body {position:fixed;top:var(--input-top,0px);left:var(--input-left,0px);
+  width:var(--input-width,100%);height:var(--input-height,100dvh);display:flex;flex-direction:column}
+.remote-input-active .masthead {flex:none;height:calc(var(--header) + var(--input-safe-top,0px));
+  padding-top:var(--input-safe-top,0px);padding-inline:max(10px,var(--input-safe-left,0px)) max(10px,var(--input-safe-right,0px))}
+.remote-input-active .shell {min-height:0;flex:1;display:flex}
+.remote-input-active #content {display:flex;flex-direction:column;min-height:0}
+.remote-input-active #view {flex:1;min-height:0;display:flex;flex-direction:column}
+.remote-input-active .remote-input-page {height:auto;flex:1;width:100%;min-height:0}
+.remote-input-active #banner {position:absolute;left:50%;bottom:max(8px,var(--input-safe-bottom,0px));transform:translateX(-50%);z-index:4;width:min(90%,30rem);pointer-events:none}
+.remote-input-active #connection-note {padding:4px 8px;margin-bottom:4px}
+.remote-input-bar>.spread {min-width:0}
+.remote-input-bar .toolbar {gap:5px}
+.remote-input-page .icon-only {padding:0;min-width:44px;width:44px}
+.remote-input-page .remote-keyboard-modes .btn {font-size:.84rem;padding-inline:5px}
+.remote-input-page .remote-pointer-settings > summary {height:44px}
+.remote-input-page .remote-input-sensitivity {gap:4px}
+.input-clipboard-menu[open] {display:grid;gap:6px;width:min(14rem,calc(100% - 24px));overflow:auto;padding:10px;color:var(--ink)}
+.remote-input-active #view :is(.input-clipboard-menu,.streaming-clipboard-dialog)[open] {
+  --dialog-width:calc(var(--input-width,100vw) - var(--input-safe-left,0px) - var(--input-safe-right,0px));
+  --dialog-height:calc(var(--input-height,100dvh) - var(--input-safe-top,0px) - var(--input-safe-bottom,0px));
+  position:fixed;inset:auto;margin:0;
+  left:calc(var(--input-left,0px) + var(--input-safe-left,0px) + var(--dialog-width)/2);
+  top:calc(var(--input-top,0px) + var(--input-safe-top,0px) + var(--dialog-height)/2);
+  transform:translate(-50%,-50%);max-width:calc(var(--dialog-width) - 16px);max-height:calc(var(--dialog-height) - 16px);
+}
+.remote-input-active #view .streaming-clipboard-dialog[open] {width:min(34rem,calc(var(--dialog-width) - 16px))}
+.input-clipboard-menu::backdrop {background:#08091644}
+.input-clipboard-menu .btn {justify-content:flex-start}
+
+/* Compact regular pages on short viewports, without shrinking touch input,
+   the virtual gamepad or the live streaming overlays. */
+@media (orientation:landscape) and (max-height:500px){
+  html:not(.streaming-active) {--header:54px}
+  html:not(.streaming-active) :is(.masthead,#content,dialog.preferences,#quick-editor) {font-size:14px;line-height:1.35}
+  .masthead {gap:6px}
+  .masthead .brand {font-size:1rem;gap:7px}
+  .masthead .brand img {width:32px;height:32px;border-radius:9px}
+  html:not(.streaming-active) #content:not(:has(.remote-input-page)) {padding-block:10px max(12px,env(safe-area-inset-bottom))}
+  html:not(.streaming-active) #view h1 {font-size:1.65rem;letter-spacing:-.04em}
+  html:not(.streaming-active) #view h2 {font-size:1.05rem}
+  html:not(.streaming-active) #view :is(.stack,.grid,.toolbar) {gap:7px}
+  html:not(.streaming-active) #view .card:not(.pad-screen,.pad-editor) {padding:10px;border-radius:12px}
+  html:not(.streaming-active) #view .item {padding:6px 0;gap:5px}
+  html:not(.streaming-active) #view details:not(.remote-pointer-settings,.action-category) {padding:6px 9px}
+  html:not(.streaming-active) #view details[open]>summary {margin-bottom:5px}
+  html:not(.streaming-active) #view :is(.btn,select,input:not([type=checkbox],[type=range]),.check) {min-height:40px;padding-block:5px}
+  html:not(.streaming-active) #view :is(select,input:not([type=checkbox],[type=range]),textarea) {font-size:16px}
+  html:not(.streaming-active) #view .field {gap:3px}
+  html:not(.streaming-active) #view .action-category>summary {min-height:40px;padding-block:5px}
+  html:not(.streaming-active) #streaming-settings-content,
+  html:not(.streaming-active) #streaming-settings-content [data-stream-section],
+  html:not(.streaming-active) #streaming-virtual-options {gap:5px}
+  html:not(.streaming-active) #streaming-area-preview {--area-preview-height:72px}
+  html:not(.streaming-active) :is(dialog.preferences,#quick-editor):not(.pad-editor,.pad-screen,.floating-editor) {padding:10px;gap:6px;max-height:calc(100dvh - max(12px,env(safe-area-inset-top)) - max(12px,env(safe-area-inset-bottom)))}
+  #quick-editor .quick-scroll {padding:2px}
+  #quick-editor .quick-scroll summary {min-height:36px;padding:4px 0}
+  #quick-editor .quick-order-row {gap:5px}
+  .remote-input-active #view .remote-input-bar h1 {font-size:1rem}
+  .remote-input-page {gap:5px}
+  .remote-input-active #content {padding-block:4px max(4px,env(safe-area-inset-bottom))}
+  .remote-input-page .remote-touchpad-help {display:none}
+}
+
+.remote-input-active #content {padding-inline:max(10px,var(--input-safe-left,0px)) max(10px,var(--input-safe-right,0px));
+  padding-bottom:max(4px,var(--input-safe-bottom,0px))}
+
+@media (orientation:landscape) and (max-height:500px){
+ dialog.preferences[aria-label="Dashboard layout"]> .toolbar:last-child{position:sticky;bottom:0;background:var(--bg);padding-block:5px}
+}

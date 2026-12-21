@@ -23,6 +23,17 @@ class StaticHandler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def do_GET(self):
+        if self.path == '/bcm-streaming/geometry-fixture.html':
+            body = b'<!doctype html><div id="root"><video class="video-stream"></video><div id="input"></div></div>'
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        super().do_GET()
+
 
 def wait_for(predicate, seconds=17):
     deadline = time.monotonic() + seconds
@@ -90,7 +101,7 @@ def main():
         page.set_child(view)
         page.present()
 
-        def run(script):
+        def run(script, seconds=17):
             result = []
             def complete(widget, reply):
                 try:
@@ -99,7 +110,7 @@ def main():
                 except GLib.Error as error:
                     result.append(error)
             view.call_async_javascript_function(script, -1, None, None, None, None, complete)
-            wait_for(lambda: result)
+            wait_for(lambda: result, seconds=seconds)
             if isinstance(result[0], Exception):
                 raise result[0]
             return result[0]
@@ -1409,16 +1420,26 @@ def main():
             playbackState({packets:10,samples:480,time:1},{packets:30,samples:480,time:2}) === 'stalled' &&
             playbackState({packets:10,samples:480,time:1},{packets:10,samples:480,time:1}) === 'waiting';
         """) == 'true'
-        assert run("""
+        # The offline shell tests stopped the original server. Reopen its
+        # origin only for the same-origin viewer frame geometry fixture.
+        geometry_http = ThreadingHTTPServer(('127.0.0.1', http.server_port),
+                                            partial(StaticHandler, directory=directory))
+        threading.Thread(target=geometry_http.serve_forever, daemon=True).start()
+        try:
+            assert run("""
           const build=document.querySelector('[name=bcm-remote-build]').content;
           const {streamingPage,icon}=await import('./ui.js?b='+build);
-          const {trackStreamingViewport,trackStreamingControls,exitStreamingFullscreen,toggleStreamingFullscreen}=await import('./streaming-viewer.js?b='+build);
+          const {trackStreamingViewport,trackStreamingControls,exitStreamingFullscreen,toggleStreamingFullscreen,attachStreamingViewer,streamingPan,virtualDisplayDimensions}=await import('./streaming-viewer.js?b='+build);
           const element=streamingPage({});document.body.append(element);
           const stage=element.querySelector('#streaming-stage'),viewer=stage.querySelector('#streaming-viewer');
           const area=stage.querySelector('#streaming-controls-area'),trigger=stage.querySelector('#streaming-controls-toggle');
           const bar=stage.querySelector('#streaming-function-bar');
           const life=new AbortController();stage.hidden=false;stage.classList.add('streaming-immersive');
+          let preference={mode:'safe'};
           const root=document.documentElement,viewport=new EventTarget(),layout={width:390,height:844};
+          const measure=document.getElementById('viewport-measure');
+          const dynamic=(width,height)=>{measure.style.width=width+'px';measure.style.height=height+'px';};
+          dynamic(390,824);
           const portrait={width:390,height:824,offsetTop:20,offsetLeft:0,scale:1};
           const landscape={width:844,height:390,offsetTop:0,offsetLeft:0,scale:1};
           Object.assign(viewport,portrait);
@@ -1433,15 +1454,15 @@ def main():
           const same=(a,b)=>a.every((value,i)=>close(value,b[i]));
           const fit=(expected,label)=>{
             const a=rect(stage),b=rect(viewer),bounds=area.getBoundingClientRect();
-            if(!same(a,expected)||!same(a,b))throw Error(label+': '+JSON.stringify({stage:a,viewer:b,expected}));
+            if(!same(b,expected)||b[0]<a[0]-1||b[1]<a[1]-1||b[0]+b[3]>a[0]+a[3]+1||b[1]+b[2]>a[1]+a[2]+1)throw Error(label+': '+JSON.stringify({stage:a,viewer:b,expected}));
             const visible=bar.hidden?trigger:bar,r=visible.getBoundingClientRect();
             if(r.left<bounds.left-1||r.right>bounds.right+1||r.top<bounds.top-1||r.bottom>bounds.bottom+1||getComputedStyle(visible).visibility!=='visible')
               throw Error(label+': floating controls outside the usable viewport');
           };
-          const orient=(width,height)=>{Object.assign(layout,{width,height});window.dispatchEvent(new Event('orientationchange'));};
+          const orient=(width,height)=>{Object.assign(layout,{width,height});dynamic(width,height);window.dispatchEvent(new Event('orientationchange'));};
           try{
             const controls=trackStreamingControls(stage,life.signal,{icon,preferences:{positions:{portrait:{collapsed:{x:0,y:.8},bar:{x:0,y:.5}},landscape:{collapsed:{x:1,y:.2},bar:{x:1,y:.5}}}}});
-            trackStreamingViewport(stage,life.signal,()=>{});fit([20,0,390,824],'Initial portrait');
+            trackStreamingViewport(stage,life.signal,()=>{},()=>preference);fit([20,0,390,824],'Initial portrait');
             const first=rect(trigger);
             for(let cycle=0;cycle<2;cycle++){
               // Layout rotates before VisualViewport; the previous dimensions cannot fit.
@@ -1452,18 +1473,91 @@ def main():
               area.dataset.asleep='';orient(390,844);await settle();fit([0,0,390,844],'Early portrait');
               // A delayed update beyond the original 160 ms check may have no event.
               await delay(300);Object.assign(viewport,portrait,{offsetTop:120,offsetLeft:75});
-              await delay(550);fit([20,0,390,824],'Late portrait');
+              dynamic(390,824);await settle();fit([20,0,390,824],'Late portrait');
               if(!same(first,rect(trigger)))throw Error('Portrait position changed after rotation');
             }
+            const change=(mode,portrait={},landscape={})=>{
+              preference={mode,portrait,landscape};stage.dispatchEvent(new Event('streaming-area-change'));
+            };
+            const expectViewer=(expected,label)=>{
+              if(!same(rect(viewer),expected))throw Error(label+': '+JSON.stringify(rect(viewer)));
+            };
+            root.style.setProperty('--streaming-safe-top','20px');
+            root.style.setProperty('--streaming-safe-bottom','34px');
+            change('safe');expectViewer([20,0,390,790],'Safe Area excludes only remaining unsafe edges');
+            change('full');expectViewer([20,0,390,824],'Full Screen');
+            if(!same(rect(area),[20,0,390,790]))throw Error('Full Screen control protection');
+            change('custom',{bottom:80},{left:60,right:20});
+            expectViewer([20,0,390,744],'Bottom-only margin');
+            const [w,h]=virtualDisplayDimensions({...stage.streamingArea.usable,dpr:3},[1280,720],'auto',true);
+            if(w!==1128||h!==2160)throw Error('Match Device did not use the shortened rectangle');
+            const iframe=document.createElement('iframe');iframe.className='streaming-stream';iframe.src='/bcm-streaming/geometry-fixture.html';
+            await new Promise((resolve,reject)=>{
+              const timeout=setTimeout(()=>reject(Error('Viewer geometry fixture did not load')),10000);
+              iframe.addEventListener('load',()=>{clearTimeout(timeout);resolve();},{once:true});viewer.append(iframe);
+            });
+            const doc=iframe.contentDocument;
+            const video=doc.querySelector('video');
+            Object.defineProperties(video,{videoWidth:{value:w},videoHeight:{value:h}});
+            const viewerLife=new AbortController();
+            life.signal.addEventListener('abort',()=>viewerLife.abort(),{once:true});
+            attachStreamingViewer(iframe,{stage,controls,signal:viewerLife.signal,keyboardState:()=>{}});
+            const pan=streamingPan(stage,viewerLife.signal,controls);pan.attach(iframe,viewerLife.signal);
+            // Same-origin input coordinates are local to the inset iframe.
+            const testCoordinates=zoom=>{
+              const frameBounds=iframe.getBoundingClientRect(),r=video.getBoundingClientRect();
+              if(!same(rect(video),[744*(1-zoom)/2,390*(1-zoom)/2,390*zoom,744*zoom]))
+                throw Error('Transformed media rectangle does not match the inset frame: '+JSON.stringify({zoom,video:rect(video),frame:rect(iframe),viewer:rect(viewer),style:doc.defaultView.getComputedStyle(video).cssText}));
+              const scale=Math.min(r.width/w,r.height/h);
+              const left=r.left+(r.width-w*scale)/2,top=r.top+(r.height-h*scale)/2;
+              for(const [dx,dy] of [[-90,-160],[0,0],[90,160]]){
+                const parentX=195+dx,parentY=20+372+dy;
+                const mappedX=(parentX-frameBounds.left-left)/(w*scale),mappedY=(parentY-frameBounds.top-top)/(h*scale);
+                const expectedScale=Math.min(390/w,744/h)*zoom;
+                if(Math.abs(mappedX-(.5+dx/(w*expectedScale)))>1e-6||
+                   Math.abs(mappedY-(.5+dy/(h*expectedScale)))>1e-6)throw Error('Inset/zoom input coordinates');
+              }
+              if(doc.defaultView.getComputedStyle(video).objectFit!=='contain'||!same(rect(iframe),rect(viewer)))throw Error('Video fit: '+JSON.stringify([rect(iframe),rect(viewer),rect(video)]));
+            };
+            testCoordinates(1);pan.zoomIn();testCoordinates(1.25);
+            viewerLife.abort();iframe.remove();
+            // Layout and cutout rotate independently. Custom margins ignore
+            // the reported safe margins, while controls remain in both areas.
+            orient(844,390);Object.assign(viewport,landscape);
+            root.style.setProperty('--streaming-safe-top','0px');
+            root.style.setProperty('--streaming-safe-bottom','21px');
+            root.style.setProperty('--streaming-safe-left','52px');
+            root.style.setProperty('--streaming-safe-right','52px');
+            viewport.dispatchEvent(new Event('resize'));await settle();
+            expectViewer([0,60,764,390],'Independent landscape margins');
+            if(!same(rect(area),[0,60,732,369]))throw Error('Landscape controls intersection');
+            orient(390,844);Object.assign(viewport,portrait);dynamic(390,824);
+            root.style.setProperty('--streaming-safe-top','20px');
+            root.style.setProperty('--streaming-safe-bottom','34px');
+            root.style.removeProperty('--streaming-safe-left');root.style.removeProperty('--streaming-safe-right');
+            viewport.dispatchEvent(new Event('resize'));await settle();
+            expectViewer([20,0,390,744],'Return to custom portrait');
+            root.style.removeProperty('--streaming-safe-top');root.style.removeProperty('--streaming-safe-bottom');
+            change('safe');fit([20,0,390,824],'Reset Safe Area');
             // Valid visual offsets and zoomed dimensions must still be respected.
             Object.assign(viewport,{width:320,height:680,offsetTop:70,offsetLeft:25,scale:1.2});
             viewport.dispatchEvent(new Event('resize'));await settle();fit([70,25,320,680],'Scaled viewport');
             Object.assign(viewport,portrait);viewport.dispatchEvent(new Event('resize'));await settle();
-            const originalRect=rect(stage);
+            const originalRect=rect(viewer);
             stage.classList.add('streaming-keyboard-open');Object.assign(viewport,{width:320,height:400,offsetTop:80,offsetLeft:30});
             viewport.dispatchEvent(new Event('resize'));await settle();
-            if(!same(rect(stage),originalRect)||!same(rect(area),[80,30,320,400]))throw Error('Keyboard moved video or clipped controls');
-            stage.classList.remove('streaming-keyboard-open');Object.assign(viewport,portrait);
+            if(!same(rect(viewer),originalRect)||!same(rect(area),[80,30,320,400]))throw Error('Keyboard moved video or clipped controls');
+            // Android can resize the layout viewport itself without changing
+            // the device orientation or the unoccluded media rectangle.
+            layout.height=360;dynamic(390,360);Object.assign(viewport,{width:390,height:360,offsetTop:0,offsetLeft:0});
+            viewport.dispatchEvent(new Event('resize'));await settle();
+            if(!same(rect(viewer),originalRect)||!same(rect(area),[20,0,390,340]))throw Error('Content-resizing keyboard changed media');
+            layout.height=844;dynamic(390,824);Object.assign(viewport,{width:320,height:400,offsetTop:80,offsetLeft:30});
+            viewport.dispatchEvent(new Event('resize'));await settle();
+            stage.classList.remove('streaming-keyboard-open');
+            stage.dispatchEvent(new Event('keyboard-visibility'));await settle();
+            if(!same(rect(viewer),originalRect)||!stage.streamingArea.keyboard)throw Error('Early keyboard dismissal resized media');
+            Object.assign(viewport,portrait);
             stage.dispatchEvent(new Event('keyboard-visibility'));await settle();fit([20,0,390,824],'Keyboard exit');
             controls.update({defaultInterface:'bar',positions:{portrait:{bar:{x:0,y:.5}},landscape:{bar:{x:1,y:.5}}}});
             trigger.click();
@@ -1485,15 +1579,22 @@ def main():
             // A browser without VisualViewport uses its layout viewport.
             Object.defineProperty(window,'visualViewport',{configurable:true,value:undefined});
             const fallback=new AbortController();stage.classList.add('streaming-immersive');
-            try{trackStreamingViewport(stage,fallback.signal,()=>{});fit([0,0,390,824],'Layout fallback');}
+            try{
+              trackStreamingControls(stage,fallback.signal,{icon});
+              trackStreamingViewport(stage,fallback.signal,()=>{});fit([0,0,390,824],'Layout fallback');
+            }
             finally{fallback.abort();}
             return true;
           }finally{
-            life.abort();element.remove();delete root.clientWidth;delete root.clientHeight;
+            life.abort();element.remove();delete root.clientWidth;delete root.clientHeight;measure.style.removeProperty('width');measure.style.removeProperty('height');
+            for(const side of ['top','bottom','left','right'])root.style.removeProperty('--streaming-safe-'+side);
             if(original)Object.defineProperty(window,'visualViewport',original);else delete window.visualViewport;
             if(fullscreen)Object.defineProperty(document,'fullscreenElement',fullscreen);else delete document.fullscreenElement;
           }
-        """) == 'true'
+            """, seconds=40) == 'true'
+        finally:
+            geometry_http.shutdown()
+            geometry_http.server_close()
         assert run("""
           const build=document.querySelector('[name=bcm-remote-build]').content;
           const {streamingPage,streamingSettingsMode,icon}=await import('./ui.js?b='+build);
@@ -1911,7 +2012,7 @@ def main():
           native.value='É';
           native.dispatchEvent(new InputEvent('input'));
           page.querySelector('[data-mode="system"]').click();
-          const right=[...page.querySelectorAll('button')].find(button=>button.textContent==='Right click');right.click();
+          const right=page.querySelector('[aria-label="Right click"]');right.click();
           const gestureOK=sent.some(event=>event.type==='move'&&event.dx===14&&event.dy===5)&&
             sent.some(event=>event.type==='move'&&event.dx===42&&event.dy===15)&&
             sent.some(event=>event.type==='move'&&event.dx===7&&event.dy===3)&&
@@ -1987,7 +2088,7 @@ def main():
           const storage=await import('./storage.js?b='+document.querySelector('meta[name="bcm-remote-build"]').content);
           return await storage.getSetting('pointer-sensitivity:'+(await storage.pcs())[0].id);
         """) == '2.25')
-        for width,height,theme in [(390,760,'light'),(760,390,'dark'),(960,720,'light')]:
+        for width,height,theme in [(390,760,'light'),(760,390,'dark'),(568,320,'light'),(844,280,'dark'),(960,720,'light')]:
             page.set_default_size(width,height)
             # WebKit can expose the new window dimensions one frame before the
             # visualViewport resize event updates the input surface.
@@ -2001,12 +2102,21 @@ def main():
               await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
               const slider=document.querySelector('#remote-input-sensitivity');
               const controls=['remote-touchpad','remote-input-keyboard-toggle','remote-input-device-toggle'];
+              for(const button of document.querySelectorAll('.remote-input-page button:not([hidden])')){{
+                if(!button.getClientRects().length)continue;
+                const r=button.getBoundingClientRect();
+                if(!button.closest('.remote-input-sensitivity')&&(r.left<-1||r.top<-1||r.right>innerWidth+1||r.bottom>innerHeight+1))
+                  throw Error('Input control clipped: '+(button.ariaLabel||button.textContent));
+              }}
               return JSON.stringify({{width:innerWidth,height:innerHeight,value:slider.value,
                 sliderWidth:slider.offsetWidth,scrollWidth:document.documentElement.scrollWidth,
+                scrollHeight:document.documentElement.scrollHeight,padWidth:document.getElementById('remote-touchpad').offsetWidth,
+                padHeight:document.getElementById('remote-touchpad').offsetHeight,
                 bottom:controls.map(id=>document.getElementById(id).getBoundingClientRect().bottom)}});
             """))
             assert bounds['value']=='2.25' and bounds['sliderWidth']>150, bounds
-            assert bounds['scrollWidth']<=width and max(bounds['bottom'])<=height, bounds
+            assert bounds['scrollWidth']<=width and bounds['scrollHeight']<=height and max(bounds['bottom'])<=height, bounds
+            assert bounds['padWidth']>100 and bounds['padHeight']>60, bounds
         if os.name == 'posix' and os.environ.get('GDK_BACKEND') == 'x11' and shutil.which('xdotool'):
             wait_for(lambda: run('return innerWidth >= 940 && innerHeight >= 690') == 'true')
             gi.require_version('GdkX11','4.0')

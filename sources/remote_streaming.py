@@ -2498,10 +2498,8 @@ class Sessions:
                     try:
                         if not active(HOST_UNIT):
                             raise ValueError('Sunshine closed before the display switch.')
-                        self.layout.change_virtual(lease_id,current['virtual'])
+                        current['realign'] = self.layout.change_virtual(lease_id,current['virtual']) is not False
                         current['exclusive'] = True
-                        # Sunshine snapshots the desktop offsets when opening KWin capture.
-                        current['realign'] = True
                     except remote_layout.LIFECYCLE_ERRORS:
                         self.end()
                         raise

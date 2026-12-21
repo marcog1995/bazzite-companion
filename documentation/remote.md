@@ -78,11 +78,11 @@ Only registered, fixed actions and aliases are available. Choose an existing var
 
 Check the JSON **error** message. HTTP 403 indicates an invalid credential, origin or permission. HTTP 409 can indicate a busy, changed, disabled or repeated action. HTTP 422 indicates a rejected request. HTTP 429 means wait before retrying. Requests are limited to 60 per minute per peer with a shared cap.
 
-## Now Playing
+## Media Controls
 
 Enable **System Audio** in Manager Settings and give the paired device **Control** permission. Start a compatible media player in the same Linux user session. Remote uses the MPRIS interface shared with the existing media shortcuts. Check that the player exposes media controls if it does not appear. Game Mode works only when the player is reachable on the session bus.
 
-[Dashboard controls](remote_app.md#now-playing) show **Application volume** for players with writable volume or **System volume** for the default output. System volume affects all applications on that output. The same [System Volume control](remote_app.md#system-volume) is available in **Actions → Audio** and as an optional full row in **Quick Access**, even without a media player. Quick Access groups main section menus, action categories and dedicated controls in its editor. Audio Output, Microphone and Select Display open selectors on the Dashboard. Individual executable actions are available in Favorites and Actions. Remote accepts embedded PNG or JPEG artwork and selected public thumbnail paths on i.scdn.co and i.ytimg.com. The browser requests those thumbnails directly without credentials. Local files, redirects and other URLs are excluded. Browser privacy settings may hide thumbnails.
+[Dashboard controls](remote_app.md#media-controls) show **Application volume** for players with writable volume or **System volume** for the default output. System volume affects all applications on that output. The same [System Volume control](remote_app.md#system-volume) is available in **Actions → Audio** and as an optional full row in **Quick Access**, even without a media player. Quick Access groups main section menus, action categories and dedicated controls in its editor. Audio Output, Microphone and Select Display open selectors on the Dashboard. Individual executable actions are available in Favorites and Actions. Remote accepts embedded PNG or JPEG artwork and selected public thumbnail paths on i.scdn.co and i.ytimg.com. The browser requests those thumbnails directly without credentials. Local files, redirects and other URLs are excluded. Browser privacy settings may hide thumbnails.
 
 ## Pair and install the app on your device
 

@@ -362,6 +362,31 @@ class RemoteStreamingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             streaming.virtual_dimensions('5120x2880',False,None)
 
+    def test_virtual_isolation_keeps_transport_for_unchanged_capture_geometry(self):
+        self.config['managed'] = True
+        manager = self.sessions.layout = Mock()
+        peer = '192.168.10.3'
+        self.enterContext(patch.object(streaming,'unit_state',return_value='inactive'))
+        self.enterContext(patch.object(streaming.kwin_virtual,'supported',return_value=True))
+        self.enterContext(patch.object(streaming,'_log_marker',return_value=None))
+        manager.open_virtual.return_value = dict(id='Virtual-unique',virtual=True,refresh=60,mode='1280x720@60')
+        manager.change_virtual.return_value = False
+        streaming.capture_log.return_value = ("[kwingrab] Screencasting output name Virtual-unique position "
+                                              "[pipewire] Streaming display 'Virtual-unique'")
+        options = dict(self.preset,virtualDisplay=True,configuration='adaptive',automaticResolution=False,
+                       virtualResolution='720p',turnOffMonitors=True)
+        result,_ = self.sessions.begin('device',peer,options)
+        self.sessions.current['resource'] = 'webrtc'
+        report = {}
+        self.sessions.refresh('device',result['lease'],video=[result['inputId'],*self.sessions.current['dimensions']],report=report)
+        self.assertTrue(report['exclusive'])
+        self.assertFalse(report['realign'])
+        self.assertEqual(self.sessions.current['resource'],'webrtc')
+        self.assertEqual(self.sessions.current['inputId'],result['inputId'])
+        manager.change_virtual.assert_called_once_with(result['lease'],result['display'])
+        streaming.start_host.assert_called_once()
+        self.sessions.current['resource'] = None
+
     def test_independent_virtual_mode_and_generation_preserve_capture(self):
         self.config['managed'] = True
         manager = self.sessions.layout = Mock()

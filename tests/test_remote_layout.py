@@ -98,6 +98,32 @@ class LayoutTests(unittest.TestCase):
                     controller.select_physical('DP-2',set(original),lambda:None)
                 self.assertTrue(journal.exists())
 
+    def test_virtual_isolation_realigns_only_when_capture_geometry_changes(self):
+        name = 'Virtual-BCMfixture'
+        controller = layout.Layout(None, lambda: 'wayland')
+        for position, physical_position, expected in (
+                ([0,0], [0,0], False), ([1920,0], [0,0], True), ([0,0], [3840,0], True)):
+            with self.subTest(position=position, physical=physical_position), tempfile.TemporaryDirectory(dir=Path.home()) as work:
+                journal = Path(work)/'journal'
+                original = {'DP-1': output([1920,1080,60], physical_position, 1, modeId='1')}
+                before = {**original, name: output([2560,1440,60], position, 2, modeId='2')}
+                record = dict(version=4, session='lease', virtual='BCMfixture', original=original, planned=original)
+                layout.write_journal(journal, record)
+                after = deepcopy(before)
+                after['DP-1'].update(enabled=False, priority=0)
+                after[name].update(position=[0,0], priority=1)
+                modes = {'DP-1': {'1':[1920,1080,60]}, name: {'2':[2560,1440,60]}}
+                with (patch.object(layout,'journal_path',return_value=journal),
+                      patch.object(layout.kwin_virtual,'alive',return_value=True),
+                      patch.object(controller,'snapshot',return_value=({},before,modes)),
+                      patch.object(controller,'settled',return_value=({},after,modes)),
+                      patch.object(controller,'invoke') as invoke):
+                    self.assertIs(controller.change_virtual('lease',{'id':name}), expected)
+                    self.assertEqual(layout.access.read(journal,{})['original'], original)
+                    self.assertIn('output.DP-1.disable',invoke.call_args.args[1])
+                    self.assertIs(controller.change_virtual('lease',{'id':name}), False)
+                    invoke.assert_called_once()
+
     def test_virtual_refresh_requires_the_effective_fractional_mode(self):
         controller=layout.Layout(None,lambda:'wayland')
         name='Virtual-BCMfixture'

@@ -554,7 +554,7 @@ class Layout:
             physical = {k:v for k,v in state.items() if k!=name}
             if dimensions is None:
                 if record.get('exclusive'):
-                    return
+                    return False
                 if not original_is_active(physical,record['original']):
                     raise ValueError('The monitor layout changed before capture.')
                 target = deepcopy(state)
@@ -566,8 +566,17 @@ class Layout:
                 if access.read(journal_path(),{})!=record:
                     raise ValueError('Could not save monitor recovery data.')
                 self.invoke(env,changes(state,target,modes),lock_fd)
-                self.settled(env,target)
-                return
+                _,after,_ = self.settled(env,target)
+                # Sunshine's KWin/PipeWire backend snapshots the output
+                # origin and full physical/logical desktop bounds. Reuse its
+                # input geometry only if neither can have changed.
+                width,height = after[name]['mode'][:2]
+                contained = all(not entry['enabled'] or (entry['mode'] and
+                    entry['scale'] == 1 and entry['rotation'] == 'none' and
+                    0 <= entry['position'][0] <= width-entry['mode'][0] and
+                    0 <= entry['position'][1] <= height-entry['mode'][1])
+                    for entry in physical.values())
+                return row['position'] != after[name]['position'] or not contained
             after = self._virtual_mode(env,name,dimensions,refresh,state,modes,lock_fd)
             if not verified_layout({k:v for k,v in after.items() if k!=name},physical,
                                    equivalent_modes=True):

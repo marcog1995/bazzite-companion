@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.4.1
+
+- Derive the streaming picture, interactive overlays and Match Device estimate from the current viewport. Apply Full Screen, Safe Area and independent portrait and landscape Custom margins once, including after rotations and fullscreen changes.
+- Resolve fullscreen geometry before requesting a virtual output, avoid replacements for identical aligned modes, and realign after physical monitor isolation only when the captured output position or desktop bounds can change. Retain the verified video and display recovery safeguards.
+- Compact Remote pages, forms and editors on short landscape screens while retaining touch targets. Make standalone Remote Input fit the available viewport with a flexible touchpad and accessible icon controls.
+- Rename the playback panel to Media Controls and retain existing Dashboard layout preferences. Keep separate BC Keyboard and Device Keyboard buttons in Remote Input. Add Copy and Paste menus for PC clipboard shortcuts and scoped cross-device text exchange.
+
 ## 1.4.0
 
 - Restore the live viewer after repeated portrait and landscape rotations, browser resizing and fullscreen transitions. Reconcile delayed viewport measurements, keep video centered and return floating controls to the usable safe area at their saved orientation-specific positions.
