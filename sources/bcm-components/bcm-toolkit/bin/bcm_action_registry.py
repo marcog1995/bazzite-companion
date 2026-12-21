@@ -22,7 +22,7 @@ PREFERENCES = CONF/'action-aliases.json'
 SAFE_PROFILE = re.compile(r'[A-Za-z](?:[A-Za-z0-9 _-]{0,39}[A-Za-z0-9_-])?\Z')
 SAFE_CUSTOM = re.compile(r'user-[a-z][a-z0-9-]{1,40}\Z')
 SAFE_FILE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,100}\Z')
-SAFE_ALIAS = re.compile(r'[A-Za-z][A-Za-z0-9]{0,70}\Z')
+SAFE_ALIAS = re.compile(r'[A-Za-z][A-Za-z0-9-]{0,70}\Z')
 SAFE_OUTPUT = re.compile(r'[A-Za-z0-9_-]+\Z')
 
 # All arguments are fixed literal argv entries. Additional actions are added
@@ -230,38 +230,95 @@ def target_catalog(profiles=None, actions=None, outputs=()):
 def _registry(profiles=None, actions=None, preferences=None):
     targets=available_targets(profiles,actions)
     settings=load_preferences() if preferences is None else preferences
-    # Validate structure and alias syntax before using settings supplied by UI.
     if not isinstance(settings,dict) or not isinstance(settings.get('overrides'),dict) or not isinstance(settings.get('extra'),dict):
         raise ValueError('Invalid alias settings')
     entries={};origin={};seen={}
-    def insert(alias,target,description):
-        if not isinstance(alias,str) or not SAFE_ALIAS.fullmatch(alias):raise ValueError('Alias must be one word: letters and digits only')
+    def insert(alias,target):
+        if not isinstance(alias,str) or not SAFE_ALIAS.fullmatch(alias):
+            raise ValueError('Alias must start with a letter and contain only letters, digits or hyphens')
         key=alias.casefold()
         if key in seen:
             raise ValueError('Alias collision: '+alias+' and '+seen[key]+' refer to different entries')
-        desc=target_descriptor(target,profiles,actions)
+        desc=targets.get(target) or _hdr_target(target)
+        if not desc:
+            raise ValueError('Unknown action target: '+target)
         seen[key]=alias;entries[alias]=desc;origin[alias]=target
-    for target in targets:
-        # Action targets removed by the user may leave dormant preferences; do not
-        # let them create unusable commands or prevent deleting a display profile.
-        override=settings['overrides'].get(target,default_alias(target))
-        if override: insert(override,target,'default')
+    overrides=settings['overrides']
+    for target,alias in overrides.items():
+        if target in targets and alias:
+            insert(alias,target)
     for alias,target in settings['extra'].items():
         if target not in targets and not _hdr_target(target):
             continue
         if target in origin.values():
             raise ValueError('Only one alias can be assigned to each action: '+target)
-        insert(alias,target,'additional')
+        insert(alias,target)
+    reserved={name.casefold() for target,name in overrides.items() if target not in targets and name}
+    reserved.update(name.casefold() for name,target in settings['extra'].items() if target not in targets and not _hdr_target(target))
+    local_names={path.name.casefold() for path in BIN.iterdir() if not _owned_link(path.name)} if BIN.is_dir() else set()
+    # Existing implicit aliases remain stable. New ones are generated in a
+    # deterministic order after explicitly assigned names have been reserved.
+    pending=sorted((target for target in targets if target not in overrides and target not in origin.values()),
+                   key=lambda target:(not bool(legacy_default_alias(target)),target.casefold()))
+    automation_targets={target:targets[target][2] for target in pending
+                        if len(targets[target])==4 and targets[target][:2]==('custom','bcm-automation.py')}
+    records={}
+    if automation_targets:
+        try:
+            records=_read_json(CONF/'automations.json',{})
+        except (OSError,ValueError):
+            pass
+        if not isinstance(records,dict):
+            records={}
+    for target in pending:
+        label=None
+        row=records.get(automation_targets.get(target))
+        if isinstance(row,dict) and isinstance(row.get('name'),str):
+            label=row['name']
+            if row.get('kind')=='launch' and not label.lower().startswith('launch '):
+                label='Launch '+label
+        base=default_alias(target,label)
+        alias=base
+        index=1
+        while (alias.casefold() in seen or alias.casefold() in reserved or alias.casefold() in local_names
+               or ((external:=shutil.which(alias)) and Path(external).resolve()!=DISPATCHER.resolve())):
+            index+=1
+            suffix='-'+str(index)
+            alias=base[:71-len(suffix)].rstrip('-')+suffix
+        insert(alias,target)
     return entries,origin
 
 
-def default_alias(target):
+def legacy_default_alias(target):
     if target.startswith('builtin:'):
         name=target.split(':',1)[1]
         return name if name in DEFAULT_BUILTIN_ALIASES else ''
     if target.startswith('profile:'):
         return short_name(target[8:])
     return ''
+
+
+def default_alias(target,label=None):
+    if legacy:=legacy_default_alias(target):
+        return legacy
+    kind,name=target.split(':',1)
+    if kind=='builtin':
+        name=re.sub(r'(?<=[a-z0-9])(?=[A-Z])','-',name)
+    elif kind=='custom':
+        if label:
+            name=label
+        else:
+            name=name.removeprefix('user-')
+            if name.startswith('bcm-'):
+                name=re.sub(r'-[a-f0-9]{8}-[a-f0-9]{6}$','',name.removeprefix('bcm-'))
+    elif kind=='profile-preview':
+        name='preview-'+name
+    elif kind=='profile-show':
+        name='show-'+name
+    else:
+        return ''
+    alias=re.sub(r'[^a-z0-9]+','-',name.lower()).strip('-')[:60].rstrip('-')
+    return alias if alias and alias[0].isalpha() else 'action-'+(alias or 'command')
 
 
 def _owned_link(alias):
@@ -297,10 +354,23 @@ def validate_aliases(profiles=None,actions=None, *, check_files=True, preference
 
 
 def sync_aliases(profiles=None,actions=None,preferences=None):
-    entries=validate_aliases(profiles,actions,preferences=preferences)
+    settings=load_preferences() if preferences is None else json.loads(json.dumps(preferences))
+    entries=validate_aliases(profiles,actions,preferences=settings)
+    _,origin=_registry(profiles,actions,settings)
+    for alias,target in origin.items():
+        if not target.startswith('hdr:') and target not in settings['overrides'] and target not in settings['extra'].values():
+            settings['overrides'][target]=alias
     if not DISPATCHER.is_file() or not os.access(DISPATCHER,os.X_OK):
         return {'installed':False,'message':'Install Toolkit commands to enable SSH aliases.','count':len(entries)}
     BIN.mkdir(parents=True,exist_ok=True);CONF.mkdir(parents=True,exist_ok=True)
+    # Store only once, preserving explicitly disabled aliases and user edits.
+    if settings!=load_preferences():
+        temp=PREFERENCES.with_name('.action-aliases-'+str(os.getpid())+'.tmp')
+        try:
+            temp.write_text(json.dumps(settings,indent=2)+'\n',encoding='utf-8')
+            temp.chmod(0o600)
+            os.replace(temp,PREFERENCES)
+        finally:temp.unlink(missing_ok=True)
     existing=_previous_aliases();created=[]
     try:
         for alias in entries:

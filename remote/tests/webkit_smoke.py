@@ -380,7 +380,7 @@ def main():
         run("""
           document.querySelector('.quick').closest('.card').querySelector('button').click();
           const quick = document.querySelector('dialog[aria-label="Edit Quick Access"]');
-          quick.querySelector('button[aria-label="Move Keyboard Shortcuts Menu up"]').click();
+          quick.querySelector('button[aria-label="Move Keyboard Shortcuts up"]').click();
           const clipboard = quick.querySelector('[data-quick-choice="clipboard"] input');
           clipboard.click();
           const keys=()=>[...quick.querySelectorAll('[data-quick-order]')].map(row=>row.dataset.quickOrder);
@@ -393,7 +393,7 @@ def main():
           [...quick.querySelectorAll('button')].find(button=>button.textContent==='Save').click();
           return true;
         """)
-        wait_for(lambda: run("return document.querySelector('.quick a').textContent") == 'Keyboard Shortcuts Menu')
+        wait_for(lambda: run("return document.querySelector('.quick a').textContent") == 'Keyboard Shortcuts')
         assert run("return !document.querySelector('.quick a[href=\"#clipboard\"]')") == 'true'
         assert run("""const store=await import('./storage.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
           return (await store.pcs()).find(pc=>pc.id==='alpha').quickAccess[0]""") == 'keyboard'
@@ -1095,6 +1095,9 @@ def main():
           const quick=document.getElementById('quick-editor');
           quick.querySelector('[data-quick-choice="category:power"] input').click();
           quick.querySelector('[data-quick-choice="microphone"] input').click();
+          const displayChoice=quick.querySelector('[data-quick-choice="display-profile"] input');
+          if(!displayChoice)throw Error('Missing Select Display quick control');
+          if(!displayChoice.checked)displayChoice.click();
           const save=quick.querySelector('.primary');
           save.click();save.click();
           return true;
@@ -1118,6 +1121,14 @@ def main():
                             str(Path(os.environ['BCM_TEST_SCREENSHOTS'])/'quick-picker.png')],check=True)
         run("document.querySelector('#quick-picker .primary').click();return true;")
         wait_for(lambda:run("return window.microphoneSelection==='fixture_mic'&&!document.querySelector('#quick-picker')")=='true')
+        run("""[...document.querySelectorAll('.quick button')].find(button=>button.textContent==='Select Display').click();return true;""")
+        wait_for(lambda:run("return !!document.querySelector('#quick-picker optgroup[label=\"Individual Displays\"]')")=='true')
+        assert run("""return !!document.querySelector('#quick-picker optgroup[label="Display Profiles"]') &&
+          !!document.querySelector('#quick-picker option[value="display:card0-DP-1"]');""")=='true'
+        run("""window.confirm=()=>true;
+          const choice=document.querySelector('#quick-picker select');choice.value='display:card0-DP-1';
+          choice.dispatchEvent(new Event('change'));document.querySelector('#quick-picker .primary').click();return true;""")
+        wait_for(lambda:run("return window.displaySelection==='card0-DP-1'&&!document.querySelector('#quick-picker')")=='true')
         run("""document.querySelector('.quick a[href="#actions/power"]').click();return true;""")
         wait_for(lambda:run("return !!document.querySelector('[data-action-category=power][open]')")=='true')
         assert run("return !window.lastAction && document.querySelectorAll('[data-action-category]').length===1")=='true'
@@ -1400,6 +1411,91 @@ def main():
         """) == 'true'
         assert run("""
           const build=document.querySelector('[name=bcm-remote-build]').content;
+          const {streamingPage,icon}=await import('./ui.js?b='+build);
+          const {trackStreamingViewport,trackStreamingControls,exitStreamingFullscreen,toggleStreamingFullscreen}=await import('./streaming-viewer.js?b='+build);
+          const element=streamingPage({});document.body.append(element);
+          const stage=element.querySelector('#streaming-stage'),viewer=stage.querySelector('#streaming-viewer');
+          const area=stage.querySelector('#streaming-controls-area'),trigger=stage.querySelector('#streaming-controls-toggle');
+          const bar=stage.querySelector('#streaming-function-bar');
+          const life=new AbortController();stage.hidden=false;stage.classList.add('streaming-immersive');
+          const root=document.documentElement,viewport=new EventTarget(),layout={width:390,height:844};
+          const portrait={width:390,height:824,offsetTop:20,offsetLeft:0,scale:1};
+          const landscape={width:844,height:390,offsetTop:0,offsetLeft:0,scale:1};
+          Object.assign(viewport,portrait);
+          const original=Object.getOwnPropertyDescriptor(window,'visualViewport');
+          const fullscreen=Object.getOwnPropertyDescriptor(document,'fullscreenElement');
+          Object.defineProperty(window,'visualViewport',{configurable:true,value:viewport});
+          Object.defineProperties(root,{clientWidth:{configurable:true,get:()=>layout.width},clientHeight:{configurable:true,get:()=>layout.height}});
+          const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+          const settle=()=>delay(220);
+          const close=(a,b)=>Math.abs(a-b)<1;
+          const rect=element=>{const {top,left,width,height}=element.getBoundingClientRect();return [top,left,width,height];};
+          const same=(a,b)=>a.every((value,i)=>close(value,b[i]));
+          const fit=(expected,label)=>{
+            const a=rect(stage),b=rect(viewer),bounds=area.getBoundingClientRect();
+            if(!same(a,expected)||!same(a,b))throw Error(label+': '+JSON.stringify({stage:a,viewer:b,expected}));
+            const visible=bar.hidden?trigger:bar,r=visible.getBoundingClientRect();
+            if(r.left<bounds.left-1||r.right>bounds.right+1||r.top<bounds.top-1||r.bottom>bounds.bottom+1||getComputedStyle(visible).visibility!=='visible')
+              throw Error(label+': floating controls outside the usable viewport');
+          };
+          const orient=(width,height)=>{Object.assign(layout,{width,height});window.dispatchEvent(new Event('orientationchange'));};
+          try{
+            const controls=trackStreamingControls(stage,life.signal,{icon,preferences:{positions:{portrait:{collapsed:{x:0,y:.8},bar:{x:0,y:.5}},landscape:{collapsed:{x:1,y:.2},bar:{x:1,y:.5}}}}});
+            trackStreamingViewport(stage,life.signal,()=>{});fit([20,0,390,824],'Initial portrait');
+            const first=rect(trigger);
+            for(let cycle=0;cycle<2;cycle++){
+              // Layout rotates before VisualViewport; the previous dimensions cannot fit.
+              area.dataset.asleep='';orient(844,390);await settle();fit([0,0,844,390],'Early landscape');
+              Object.assign(viewport,landscape);viewport.dispatchEvent(new Event('resize'));await settle();
+              fit([0,0,844,390],'Settled landscape');
+              if(trigger.getBoundingClientRect().right<area.getBoundingClientRect().right-60)throw Error('Landscape edge lost');
+              area.dataset.asleep='';orient(390,844);await settle();fit([0,0,390,844],'Early portrait');
+              // A delayed update beyond the original 160 ms check may have no event.
+              await delay(300);Object.assign(viewport,portrait,{offsetTop:120,offsetLeft:75});
+              await delay(550);fit([20,0,390,824],'Late portrait');
+              if(!same(first,rect(trigger)))throw Error('Portrait position changed after rotation');
+            }
+            // Valid visual offsets and zoomed dimensions must still be respected.
+            Object.assign(viewport,{width:320,height:680,offsetTop:70,offsetLeft:25,scale:1.2});
+            viewport.dispatchEvent(new Event('resize'));await settle();fit([70,25,320,680],'Scaled viewport');
+            Object.assign(viewport,portrait);viewport.dispatchEvent(new Event('resize'));await settle();
+            const originalRect=rect(stage);
+            stage.classList.add('streaming-keyboard-open');Object.assign(viewport,{width:320,height:400,offsetTop:80,offsetLeft:30});
+            viewport.dispatchEvent(new Event('resize'));await settle();
+            if(!same(rect(stage),originalRect)||!same(rect(area),[80,30,320,400]))throw Error('Keyboard moved video or clipped controls');
+            stage.classList.remove('streaming-keyboard-open');Object.assign(viewport,portrait);
+            stage.dispatchEvent(new Event('keyboard-visibility'));await settle();fit([20,0,390,824],'Keyboard exit');
+            controls.update({defaultInterface:'bar',positions:{portrait:{bar:{x:0,y:.5}},landscape:{bar:{x:1,y:.5}}}});
+            trigger.click();
+            for(const [width,height] of [[820,1180],[1180,820],[1366,768],[640,480],[390,824]]){
+              Object.assign(viewport,{width,height,offsetTop:0,offsetLeft:0});orient(width,height);await settle();
+              fit([0,0,width,height],'Tablet or desktop resize');
+            }
+            // Test competing transitions and native fullscreen exit in the same session.
+            orient(824,390);orient(390,824);await delay(1050);fit([0,0,390,824],'Rapid reversal');
+            Object.defineProperty(document,'fullscreenElement',{configurable:true,value:stage});
+            document.dispatchEvent(new Event('fullscreenchange'));await settle();
+            Object.defineProperty(document,'fullscreenElement',{configurable:true,value:null});
+            document.dispatchEvent(new Event('fullscreenchange'));await settle();
+            if(stage.classList.contains('streaming-immersive'))throw Error('Native fullscreen exit');
+            stage.requestFullscreen=stage.webkitRequestFullscreen=stage.webkitRequestFullScreen=undefined;
+            toggleStreamingFullscreen(stage);await settle();fit([0,0,390,824],'Immersive fallback');
+            exitStreamingFullscreen(stage);life.abort();
+            if(stage.classList.contains('streaming-immersive')||stage.style.getPropertyValue('--streaming-height')||stage.style.getPropertyValue('--streaming-overlay-left'))throw Error('Stale fullscreen geometry');
+            // A browser without VisualViewport uses its layout viewport.
+            Object.defineProperty(window,'visualViewport',{configurable:true,value:undefined});
+            const fallback=new AbortController();stage.classList.add('streaming-immersive');
+            try{trackStreamingViewport(stage,fallback.signal,()=>{});fit([0,0,390,824],'Layout fallback');}
+            finally{fallback.abort();}
+            return true;
+          }finally{
+            life.abort();element.remove();delete root.clientWidth;delete root.clientHeight;
+            if(original)Object.defineProperty(window,'visualViewport',original);else delete window.visualViewport;
+            if(fullscreen)Object.defineProperty(document,'fullscreenElement',fullscreen);else delete document.fullscreenElement;
+          }
+        """) == 'true'
+        assert run("""
+          const build=document.querySelector('[name=bcm-remote-build]').content;
           const {streamingPage,streamingSettingsMode,icon}=await import('./ui.js?b='+build);
           const {trackStreamingControls,streamingPreferences,editFloatingPreferences}=await import('./streaming-controls.js?b='+build);
           const {streamingPan}=await import('./streaming-viewer.js?b='+build);
@@ -1416,6 +1512,18 @@ def main():
             throw Error('Runtime action exposed before streaming');
           if(!settings.querySelector('#streaming-gamepad').hidden||!settings.querySelector('#streaming-show-stats').hidden)
             throw Error('Runtime buttons exposed before streaming');
+          for(const kind of ['bar','quick']){
+            let saved=false;
+            editFloatingPreferences(document.body,kind,streamingPreferences(),()=>saved=true,icon);
+            const editor=document.body.querySelector('.floating-editor');
+            if(!editor?.open||document.activeElement.tagName==='SELECT'||
+                !getComputedStyle(editor).touchAction.includes('pan-y')||
+                parseFloat(getComputedStyle(editor.querySelector('select')).fontSize)<16)
+              throw Error('Pre-stream floating editor zoom protection or focus');
+            [...editor.querySelectorAll('button')].find(b=>b.textContent==='Cancel').click();
+            await new Promise(resolve=>setTimeout(resolve,30));
+            if(saved||editor.isConnected)throw Error('Pre-stream editor cancellation');
+          }
           streamingSettingsMode(settings,true);
           stage.querySelector('#streaming-active-quality').append(settings);
           const controller=new AbortController(),calls=[];
@@ -1540,6 +1648,17 @@ def main():
             const second=touchPad(preview,null,life.signal,false,preferences,true);
             if(!second.box(19).hidden||second.box(19).scale!==1.1||preview.style.getPropertyValue('--pad-opacity')!=='0.55')
               throw Error('QAM layout or opacity not shared');
+            const pad=document.createElement('div');pad.style.cssText=root.style.cssText;document.body.append(pad);
+            const reports=[],taps=[];
+            touchPad(pad,value=>reports.push(value),life.signal,false,{},true,()=>taps.push('qam'));
+            const send=(type,key,id)=>{const b=pad.querySelector('.pad-k'+key);const r=b.getBoundingClientRect();
+              b.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,pointerType:'touch',pointerId:id,button:0,clientX:r.left+r.width/2,clientY:r.top+r.height/2}));};
+            send('pointerdown',19,50);send('pointerup',19,50);send('pointerdown',19,51);send('pointerup',19,51);
+            send('pointerdown',19,52);send('pointercancel',19,52);
+            if(taps.length!==2||reports.some(value=>value&&(value.buttons&65537)))throw Error('QAM emitted Guide/A or duplicate activation');
+            send('pointerdown',0,53);send('pointerup',0,53);
+            send('pointerdown',16,54);send('pointerup',16,54);
+            if(!reports.some(value=>value?.buttons===1)||!reports.some(value=>value?.buttons===65536))throw Error('Ordinary A or Home was suppressed');
             return true;
           }finally{life.abort();root.remove();preview.remove();}
         """) == 'true'

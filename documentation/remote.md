@@ -4,7 +4,7 @@ Remote lets you manage a Bazzite PC from a phone, tablet or computer. Install th
 
 ## Install Remote and enable access
 
-1. In the KDE Manager, open **System Management → Install & Updates → Additional Interfaces**. Select **Remote**, then **Install or repair selection**. The package includes Remote Streaming, Remote Input, Clipboard and File Transfer.
+1. In the KDE Manager, open **System Management → Install & Updates → Manage Components**. Select **Remote** under Additional Interfaces, review the plan and choose **Install**. The package includes Remote Streaming, Remote Input, Clipboard and File Transfer.
 2. Open **Remote** from the Manager navigation. **Connection Status** shows the backend and each access method. **Dashboard** provides a compact summary. **Active** means the address responded successfully from the PC. A guest Wi-Fi, firewall or tailnet policy can still prevent a client from reaching it.
 3. Enable any combination of the following connections. Use **Disable** on an individual connection to close that access path. The Manager keeps its settings for reactivation. A fresh installation starts with all three access methods disabled.
 

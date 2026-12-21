@@ -544,7 +544,7 @@ export function calibrate(panel,preferences,signal) {
   load();
 }
 
-export function touchPad(root,send,signal,overlay=false,preferences={},qam=false) {
+export function touchPad(root,send,signal,overlay=false,preferences={},qam=false,onQam=()=>{}) {
   const touches = new Map();
   let timer, pending, hidden = false;
   root.classList.add('pad-surface');
@@ -589,8 +589,13 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
     send(state);
   }
   function up(event) {
+    const touch=touches.get(event.pointerId);
     if (!touches.delete(event.pointerId)) return;
     event.stopPropagation();
+    if(touch.index===19&&event.type==='pointerup'){
+      const {left,right,top,bottom}=touch.box;
+      if(event.clientX>=left&&event.clientX<=right&&event.clientY>=top&&event.clientY<=bottom)onQam();
+    }
     flush();
     scheduleHide();
   }
@@ -611,7 +616,7 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
       const x = (event.clientX-rect.left)/rect.width-.5, y = (event.clientY-rect.top)/rect.height-.5;
       const threshold = Math.max(.075,Math.hypot(x,y)*.4);
       touch.value = (Math.abs(x)>threshold ? 1<<(x<0?14:15) : 0) | (Math.abs(y)>threshold ? 1<<(y<0?12:13) : 0);
-    } else touch.value = index===19 ? (1<<16)|1 : 1<<index;
+    } else touch.value = index===19 ? 0 : 1<<index;
     if (event.type==='pointerdown' || (index>=12 && index<=15)) flush();
     else if (!pending) pending = requestAnimationFrame(flush);
   }

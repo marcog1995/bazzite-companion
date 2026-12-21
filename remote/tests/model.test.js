@@ -511,7 +511,7 @@ test('validates floating control preferences and preserves independent orientati
 });
 
 
-test('QAM emits ordered Guide and A edges exactly once',()=>{
+test('Intentional physical Guide+A emits ordered button edges exactly once',()=>{
   const neutral={buttons:0,axes:[0,0,0,0],triggers:[0,0]};
   const chord={...neutral,buttons:65537};
   assert.deepEqual(orderedPadStates(neutral,chord).map(report=>report.buttons),[65536,65537]);

@@ -90,13 +90,13 @@ Sequences allow 16 steps, up to 60 seconds per delay and two minutes of total de
 
 ### Reuse an app or routine
 
-Choose **Save as action** when saving an app or routine. Existing saved entries can be registered using the same button. Use the resulting action in Run Actions or Remote Favorites. Assign an alias in **Aliases & SSH** to use keyboard, controller, Decky and SSH workflows. The alias becomes the displayed action name. Saving a reviewed edit keeps existing assignments. Review dependent schedules, profiles and integration grants after changing the sequence. Deleting a saved app or routine removes its generated actions, alias and direct assignments, and pauses automation that uses it. External Integrations require a separate explicit grant. Remote users need the appropriate permissions.
+Choose **Save as action** when saving an app or routine. Existing saved entries can be registered using the same button. Use the resulting action in Run Actions or Remote Favorites. Review or edit the automatically assigned alias in **Aliases & SSH** to use keyboard, controller, Decky and SSH workflows. The alias becomes the displayed action name. Saving a reviewed edit keeps existing assignments. Review dependent schedules, profiles and integration grants after changing the sequence. Deleting a saved app or routine removes its generated actions, alias and direct assignments, and pauses automation that uses it. External Integrations require a separate explicit grant. Remote users need the appropriate permissions.
 
 ## Desktop & Appearance
 
 Under **System Management → Settings → Desktop & Appearance**, choose the theme, Dashboard metrics, desktop alerts and startup behavior. Enabled services start independently. Login startup controls only the Manager window. Save changes. **PC Status** reads supported Linux counters every two seconds while visible. Manager and Remote share recent samples. CPU utilization needs two samples. Storage shows used and total space plus free space. Some graphics drivers and sleeping GPUs do not expose live metrics.
 
-**Currently Playing** appears for a recognized running Steam game. Detection checks the Steam ID and a tracked process against the game folder. For Proton, it checks the mapped Windows executable and launch arguments. The duration is the process age. Unsupported launches and ambiguous sessions can leave this panel hidden. Artwork uses available local Steam headers only.
+**Currently Playing** checks Steam's active game processes, including supported non-Steam shortcuts, even when the game started before Manager opened. It verifies the executable or game-session evidence and uses local Steam headers and custom grid artwork where available. The duration is the process age. Unsupported launches and ambiguous sessions can leave this panel hidden.
 
 ### System tray and startup
 

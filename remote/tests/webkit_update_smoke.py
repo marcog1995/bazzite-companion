@@ -468,6 +468,16 @@ def exercise_pads(web,fixture):
             wait_for(lambda:web.js("return !history.state?.virtualPad")=='true')
         web.js("document.querySelector('#open-virtual-pad').click();return true;")
         wait_for(lambda:web.js("return padEvents.at(-1)?.type")== 'gamepad')
+        # A transient session probe must neutralize the existing controller
+        # without sending gamepad-close or replacing the input transport.
+        web.js("window.padTransitionStart=padEvents.length;window.padTransitionConnections=padConnections;return true")
+        fixture.session='transition'
+        web.js("window.dispatchEvent(new Event('pageshow'));return true")
+        wait_for(lambda:web.js("return document.querySelector('.pad-head').textContent.includes('Waiting for the PC session')")=='true')
+        fixture.session='wayland'
+        web.js("window.dispatchEvent(new Event('pageshow'));return true")
+        wait_for(lambda:web.js("return !document.querySelector('.pad-head').textContent.includes('Waiting for the PC session')")=='true')
+        assert web.js("return padConnections===padTransitionConnections && !padEvents.slice(padTransitionStart).some(e=>e.type==='gamepad-close'||e.type==='release')")=='true'
         events = web.js("""
           const keys=Array.from({length:19},(_,i)=>document.querySelector(".pad-screen .pad-k"+i));
           const box=el=>el.getBoundingClientRect();

@@ -412,6 +412,21 @@ def composition_target(wayland):
     return None
 
 
+def focused_game_app():
+    try:
+        display = game_display()
+        selected = composition_target(display) if display else None
+        if selected:
+            value = successful('env','LC_ALL=C','xprop','-display',selected[0]['display'],'-root',
+                               'GAMESCOPE_FOCUSED_APP',timeout=1)
+            match = re.search(r'GAMESCOPE_FOCUSED_APP\(CARDINAL\) = (\d+)',value)
+            if match:
+                return int(match[1])
+    except (OSError,ValueError,subprocess.SubprocessError):
+        pass
+    return None
+
+
 def set_composition(display, value):
     successful('xprop','-display',display,'-root','-f',COMPOSITION,'32c','-set',
                COMPOSITION,value,timeout=2)
@@ -2452,7 +2467,7 @@ class Sessions:
                 'virtualSize':virtual_size if virtual else None,
                 'inputId':input_id},token
 
-    def insert_text(self, device, client, lease_id, insert, *, input_id=None, remote=None):
+    def authorized_input(self, device, client, lease_id, insert, *, input_id=None, remote=None):
         with self.lock:
             current = self.current
             if (not current or current['device'] != device or current['client'] != client
@@ -2463,8 +2478,10 @@ class Sessions:
                     or session_kind() != current['mode']):
                 raise PermissionError
             if current['mode'] not in ('wayland','game'):
-                raise ValueError('Text insertion requires KDE Wayland or a supported Game Mode session.')
+                raise ValueError('Input requires KDE Wayland or a supported Game Mode session.')
             return insert()
+
+    insert_text = authorized_input
 
     def refresh(self, device, lease_id, *, remote=None, report=None, video=None, input_id=None):
         with self.lock:

@@ -52,7 +52,7 @@ ROUTES = {
     'GET': {'status', 'snapshot', 'audio', 'audio-outputs', 'displays', 'connected-displays', 'changes',
             'streaming-displays', 'aliases', 'host-info', 'wake-on-lan', 'files', 'catalog', 'sleep-timer'},
     'POST': {'pc-status','automation','notifications','integrations','pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-microphone', 'select-display',
-             'streaming-start', 'streaming-refresh', 'streaming-stop', 'streaming-recover', 'streaming-keep-layout', 'streaming-text', 'aliases-update', 'profile-exchange',
+             'streaming-start', 'streaming-refresh', 'streaming-stop', 'streaming-recover', 'streaming-keep-layout', 'streaming-text', 'streaming-qam', 'aliases-update', 'profile-exchange',
              'file-upload', 'file-ticket', 'file-decline', 'diagnostics', 'action-preview', 'display-preview', 'display-audio-test','keyboard-defaults','sleep-timer','media'},
 }
 ROUTE_PROVIDERS = {
@@ -70,7 +70,7 @@ ROUTE_FEATURES = {
     'file-ticket':'file-transfer','file-decline':'file-transfer',
     'streaming-displays':'remote-streaming','streaming-start':'remote-streaming',
     'streaming-refresh':'remote-streaming','streaming-stop':'remote-streaming',
-    'streaming-recover':'remote-streaming','streaming-keep-layout':'remote-streaming','streaming-text':'remote-streaming',
+    'streaming-recover':'remote-streaming','streaming-keep-layout':'remote-streaming','streaming-text':'remote-streaming','streaming-qam':'remote-streaming',
     'media':'system-audio','audio':'system-audio','select-audio-output':'system-audio','select-microphone':'system-audio',
     'displays':'display-hdr','connected-displays':'display-hdr','select-display':'display-hdr',
     'apply-display':'display-hdr','display-preview':'display-hdr','display-audio-test':'display-hdr',
@@ -689,6 +689,13 @@ class RemoteHandler(BaseHTTPRequestHandler):
                         break
                     if event.get('type') == 'keepalive':
                         self._websocket_send(1,b'{"type":"heartbeat"}')
+                    elif event['type'] == 'qam':
+                        # Use the same host context as streaming QAM. The
+                        # transient uinput worker and its device stay alive.
+                        try:
+                            remote_input.send_qam()
+                        except (ValueError,OSError,RuntimeError,ImportError,subprocess.SubprocessError):
+                            self._websocket_send(1,b'{"type":"qam-unavailable"}')
                     else:
                         worker.send(event)
                 except remote_input.TextUnavailable:
@@ -840,7 +847,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                     if 'control' not in scopes:
                         raise PermissionError
                     import pc_status
-                    return self.send(200,pc_status.sample(data.get('metrics') is True,data.get('game') is True))
+                    return self.send(200,pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey')))
                 import automation
                 if not automation.SCOPES.issubset(scopes):
                     raise PermissionError
@@ -935,8 +942,14 @@ class RemoteHandler(BaseHTTPRequestHandler):
                     kind = access.mode(config)
                     flags = '; Secure' if kind != 'http' else ''
                     result['textAvailable'] = has_scripts(bcm.BIN,'clipboard') and result.get('textMode') in ('wayland','game')
+                    result['qamAvailable'] = result.get('textMode')=='game' and remote_input.socket_available()
                     return self.send(200,result,extra={'Set-Cookie':
                         f'{capture.cookie_name(kind)}={cookie}; Path=/bcm-streaming/; HttpOnly; SameSite=Strict{flags}'})
+                if route == 'streaming-qam':
+                    if not isinstance(data.get('inputId'),str):
+                        raise PermissionError
+                    return self.send(200,self.server.streaming.authorized_input(device,self.media_peer(),data.get('lease'),
+                        remote_input.send_qam,input_id=data['inputId'],remote=config))
                 if route == 'streaming-text':
                     live = 'edits' in data
                     if live and not isinstance(data.get('inputId'),str):
@@ -974,7 +987,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return self.send(409, {'error': 'Configuration changed. Read the latest revision.'})
         except (ValueError, KeyError, TypeError, RecursionError, RuntimeError) as error:
             message = str(error)[:350] if route in {'sync', 'select-audio-output', 'select-microphone', 'apply-display', 'select-display',
-                'streaming-start','streaming-stop','streaming-recover','streaming-keep-layout','streaming-text','aliases-update','profile-exchange','action-preview','display-preview',
+                'streaming-start','streaming-stop','streaming-recover','streaming-keep-layout','streaming-text','streaming-qam','aliases-update','profile-exchange','action-preview','display-preview',
                 'display-audio-test'} and isinstance(error, ValueError) else 'Manager rejected the request. Check the action, session and configuration.'
             return self.send(422, {'error': message})
         except (OSError, HTTPException):
@@ -1505,6 +1518,10 @@ def main():
     signal.signal(signal.SIGTERM,lambda *_:stopping.set())
     with bcm.controller_config_lock():
         sync.recover()
+        try:
+            bcm.ALIASES.sync_aliases()
+        except (OSError,ValueError):
+            pass
     runtime = Listeners()
     session = runtime.application.streaming
     events = runtime.application.changes

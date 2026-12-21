@@ -61,6 +61,43 @@ class LayoutTests(unittest.TestCase):
                 self.assertFalse(path.exists())
                 invoke.assert_not_called()
 
+    def test_direct_physical_selection_stages_and_verifies_before_disabling(self):
+        controller=layout.Layout(None,lambda:'wayland')
+        original=deepcopy(self.current)
+        original['DP-2'].update(enabled=False,priority=0)
+        staged=deepcopy(original)
+        staged['DP-2'].update(enabled=True,position=[3840,0])
+        layout.order_outputs(staged,original)
+        target=deepcopy(staged)
+        target['DP-2'].update(priority=1,position=[0,0],mirror='')
+        for name in ('DP-1','HDMI-A-1'):
+            target[name].update(enabled=False,priority=0,mirror='')
+        with tempfile.TemporaryDirectory(dir=Path.home()) as work:
+            journal=Path(work)/'journal'
+            with (patch.object(layout,'journal_path',return_value=journal),
+                  patch.object(layout,'boot_identity',return_value='boot'),
+                  patch.object(layout,'compositor_identity',return_value='comp'),
+                  patch.object(controller,'snapshot',return_value=({},original,self.modes)),
+                  patch.object(controller,'settled',side_effect=[({},original,self.modes),({},staged,self.modes),({},target,self.modes)]),
+                  patch.object(controller,'invoke') as invoke):
+                controller.select_physical('DP-2',set(original),lambda:None)
+                first,second=[call.args[1] for call in invoke.call_args_list]
+                self.assertIn('output.DP-2.enable',first)
+                self.assertFalse(any(arg.endswith('.disable') for arg in first))
+                self.assertIn('output.DP-1.disable',second)
+                self.assertIn('output.HDMI-A-1.disable',second)
+                self.assertFalse(journal.exists())
+            with (patch.object(layout,'journal_path',return_value=journal),
+                  patch.object(layout,'boot_identity',return_value='boot'),
+                  patch.object(layout,'compositor_identity',return_value='comp'),
+                  patch.object(controller,'snapshot',return_value=({},original,self.modes)),
+                  patch.object(controller,'settled',return_value=({},original,self.modes)),
+                  patch.object(controller,'invoke',side_effect=ValueError('Rejected')),
+                  patch.object(controller,'_restore',return_value=False)):
+                with self.assertRaisesRegex(ValueError,'saved for recovery'):
+                    controller.select_physical('DP-2',set(original),lambda:None)
+                self.assertTrue(journal.exists())
+
     def test_virtual_refresh_requires_the_effective_fractional_mode(self):
         controller=layout.Layout(None,lambda:'wayland')
         name='Virtual-BCMfixture'

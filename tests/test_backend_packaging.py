@@ -702,6 +702,7 @@ for code in (0, 7):
             http.update_job_token = job['jobToken']
         assert finished.wait(5)
     report = manager.manager_update_status(http)
+    assert manager.component_job_status(job['jobToken'])['success'] == (code == 0)
     assert report['success'] == (code == 0)
     assert report['exitCode'] == code and report['output'] == 'update-output\\n'
     assert stopped.is_set() == (code == 0)
@@ -716,5 +717,16 @@ for code in (0, 7):
             manager.restart_installed_manager(http,dedicated_window=True)
     http.update_report['expires'] = 0
     assert manager.manager_update_status(http) == {}
+
+finished=threading.Event()
+results=[]
+def closed_launcher(command,**options):
+    return start(['bash','-c','exit 0'],**options)
+with patch.object(manager.shutil,'which',return_value='/fixture/konsole'), \
+     patch.object(manager.subprocess,'Popen',side_effect=closed_launcher), \
+     patch.object(manager,'_maintenance_still_running',return_value=False):
+    manager.terminal(script,'Cancelled install',on_completion=lambda status:(results.append(status),finished.set()))
+    assert finished.wait(6)
+assert results[0]['cancelled'] and not results[0]['success']
 ''', str(payload),
         ], check=True)

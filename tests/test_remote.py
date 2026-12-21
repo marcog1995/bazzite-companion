@@ -255,8 +255,8 @@ class RemoteTests(unittest.TestCase):
                 incoming.close()
                 if revoke:
                     self.access.revoke(device)
-                if event is not None:
-                    payload=json.dumps(event,separators=(',',':')).encode()
+                for value in (event if isinstance(event,list) else [event] if event is not None else []):
+                    payload=json.dumps(value,separators=(',',':')).encode()
                     mask=b'abcd'
                     client.sendall(bytes((0x81,0x80|len(payload)))+mask+
                                    bytes(value^mask[index%4] for index,value in enumerate(payload)))
@@ -349,6 +349,21 @@ class RemoteTests(unittest.TestCase):
                 self.assertIn(b'101 Switching Protocols',response)
                 self.assertEqual(workers[0].events,expected)
                 self.assertTrue(workers[0].closed)
+
+    def test_standalone_qam_leaves_the_authorized_input_worker_alive(self):
+        import remote_input
+        port=self.start_https()
+        auth,_=self.pair(port,**{'remote-input':True,'configuration':False})
+        neutral={'type':'gamepad','buttons':0,'axes':[0,0,0,0],'triggers':[0,0]}
+        pressed={**neutral,'buttons':1}
+        events=[neutral,{'type':'qam'},pressed,{'type':'qam'},neutral]
+        with patch.object(remote_input,'send_qam',side_effect=[{'ok':True},ValueError('Menu unavailable')]) as qam:
+            response,workers=self.run_input_websocket(auth,event=events)
+        self.assertIn(b'101 Switching Protocols',response)
+        self.assertEqual(len(workers),1)
+        self.assertEqual(workers[0].events,[neutral,pressed,neutral])
+        self.assertTrue(workers[0].closed)
+        self.assertEqual(qam.call_count,2)
 
     def test_remote_input_websocket_scope_events_and_revocation(self):
         port=self.start_https()
@@ -2181,8 +2196,12 @@ class RemoteTests(unittest.TestCase):
         original_layout = {'canSelect':True,'message':'','connected':[old,new]}
         enabled_layout = {'canSelect':True,'message':'','connected':[old,{**new,'enabled':True}]}
         final = {'canSelect':True,'message':'','connected':[{**old,'enabled':False,'primary':False},selected]}
-        with patch.object(self.manager,'connected_displays',side_effect=[original_layout,enabled_layout,
-                   enabled_layout,final]), patch.object(self.manager,'script_check',return_value={'code':0}) as shell:
+        import remote_streaming as capture
+        import remote_layout
+        with (patch.object(capture,'require_capture_idle'),patch.object(capture,'session_kind',return_value='x11'),
+              patch.object(remote_layout,'journal_path',return_value=self.manager.CONF/'fixture-recovery.json'),
+              patch.object(self.manager,'connected_displays',side_effect=[original_layout,original_layout,enabled_layout,
+                   enabled_layout,final]), patch.object(self.manager,'script_check',return_value={'code':0}) as shell):
             for name in SCRIPTS['displays']:
                 (self.manager.BIN/name).touch()
             port = self.start_https()

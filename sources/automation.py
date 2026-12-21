@@ -266,7 +266,10 @@ def register(row,records):
                 raise ValueError('The installed automation script has changed.')
         else:
             token = signature(row)
-            slug = re.sub('[^a-z0-9]+','-',row['name'].lower()).strip('-')[:20]
+            label = row['name']
+            if row.get('kind')=='launch' and not label.lower().startswith('launch '):
+                label = 'Launch '+label
+            slug = re.sub('[^a-z0-9]+','-',label.lower()).strip('-')[:20]
             slug = 'bcm-'+(slug or 'action')+'-'+row['id'][:8]+'-'+token[:6]
             bcm.import_custom_action(slug,wrapper.name,base64.b64encode(WRAPPER).decode(),[row['id'],token])
             tokens = {'user-'+slug:token}

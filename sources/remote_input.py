@@ -204,6 +204,8 @@ def event_arguments(event):
     if kind == 'gamepad':
         pad_values(event)
         return None
+    if kind == 'qam' and set(event) == {'type'}:
+        return None
     if kind == 'gamepad-close' and set(event) == {'type'}:
         return None
     if kind == 'move' and set(event) == {'type','dx','dy'}:
@@ -244,6 +246,43 @@ def event_arguments(event):
     if kind == 'release' and set(event) == {'type'}:
         return None
     raise ValueError('Unsupported input event.')
+
+
+def qam_keys(focused_app=None):
+    """Steam's own menu shortcuts: a single keyboard chord, no controller buttons."""
+    keys = ('LEFTCTRL','2') if focused_app == 769 else ('LEFTCTRL','LEFTSHIFT','TAB')
+    codes = [KEYS[key] for key in keys]
+    return [*(f'{code}:1' for code in codes),*(f'{code}:0' for code in reversed(codes))]
+
+
+def send_qam():
+    import remote_streaming
+    if remote_streaming.session_kind() != 'game' or not socket_available():
+        raise ValueError('Quick Access Menu requires Steam Game Mode and the host input service.')
+    import bcm_paths
+    with (bcm_paths.runtime_dir()/'bcm-qam.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError('Quick Access Menu input is already being sent.') from exc
+        focused = remote_streaming.focused_game_app()
+        env = dict(os.environ,YDOTOOL_SOCKET=str(SOCKET))
+        executable=shutil.which('ydotool')
+        keys=qam_keys(focused)
+        try:
+            subprocess.run([executable,'key','--key-delay','0',*keys],
+                           env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                           check=True,timeout=2)
+        except (OSError,subprocess.SubprocessError) as error:
+            # Release only the keys this fixed command may have injected.
+            try:
+                subprocess.run([executable,'key','--key-delay','0',*(key for key in keys if key.endswith(':0'))],
+                               env=env,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                               check=False,timeout=1)
+            except (OSError,subprocess.SubprocessError):
+                pass
+            raise ValueError('Steam Quick Access Menu input could not be sent.') from error
+    return {'ok':True}
 
 
 def socket_available():
@@ -356,6 +395,8 @@ def _run_session():
                 raise ValueError('Mouse button already held.')
             elif event['type'] == 'gamepad':
                 pad.apply(pad_values(event))
+            elif event['type'] == 'qam':
+                raise ValueError('Quick Access Menu requires the authorized Remote handler.')
             elif event['type'] in ('gamepad-close','release'):
                 pad.close()
                 if event['type'] == 'release':

@@ -85,18 +85,37 @@ function closeMobileMenu() {
 let standalone, inputPads, inputStopped = false;
 function bindInputPads() {
   const session = remoteInputSession;
-  if (standalone?.editing || !session || session.state!=='Connected' || !state().gamepadReady) {
+  const runtime = state();
+  if (standalone?.editing || !session || session.state!=='Connected' ||
+      (!runtime.gamepadReady&&!runtime.gamepadTransition)) {
     inputPads?.lifetime.abort();
     inputPads = null;
     standalone?.pad?.reset();
     return;
   }
-  if (inputPads) return;
+  if (runtime.gamepadTransition) {
+    // A session probe may be temporarily inconclusive. Release held input
+    // without destroying the controller owned by the still-authorized socket.
+    if(inputPads&&!inputPads.paused){
+      inputPads.send.editing(true);
+      inputPads.paused=true;
+      standalone?.pad?.reset();
+    }
+    return;
+  }
+  if (inputPads) {
+    if(inputPads.paused){
+      inputPads.paused=false;
+      inputPads.send.editing(false);
+      standalone?.pad?.reset();
+    }
+    return;
+  }
   const lifetime = new AbortController();
   const send = gamepads(value => session.send(value ? {type:'gamepad',...value} : {type:'gamepad-close'}),
     lifetime.signal,{congested:()=>session.socket?.bufferedAmount>0,
       warning:message=>updateRemoteInputUI(session.state,message)});
-  inputPads = {lifetime,send};
+  inputPads = {lifetime,send,paused:false};
   standalone?.pad?.reset();
 }
 
@@ -257,14 +276,15 @@ function openPad() {
   if (!canOpenPad()) return;
   const {bar,surface,lifetime,message}=padDialog(false);
   bar.append(message,padExit(lifetime.signal));
-  standalone.pad = touchPad(surface,state=>inputPads?.send(state),lifetime.signal,false,state().padPreference,state().session==='game');
+  standalone.pad = touchPad(surface,state=>inputPads?.send(state),lifetime.signal,false,state().padPreference,state().session==='game',()=>{if(!remoteInputSession?.send({type:'qam'}))show('Quick Access Menu could not be sent.');});
   if (!standalone.keepInput) startRemoteInput();
   else updateRemoteInputUI(remoteInputSession.state,remoteInputSession.message);
 }
 
 function updateRemoteInputUI(inputState,message='') {
-  if (standalone && !standalone.editing) standalone.message.textContent = inputState==='Connected' && !message.startsWith('This browser')
-    ? '' : message || inputState;
+  if (standalone && !standalone.editing) standalone.message.textContent =
+    inputState==='Connected'&&state().gamepadTransition?'Waiting for the PC session…':
+    inputState==='Connected'&&(!message||message==='Connected securely to this PC.')?'':message||inputState;
   const badge=document.getElementById('remote-input-status');
   if (!badge) return;
   badge.textContent=inputState;
@@ -356,15 +376,18 @@ function learnHost(pc, data, recoveryGeneration) {
   if (typeof data.gamepadReady === 'boolean') {
     // Drop held state before input can reach a different graphical session.
     if (runtime.session && data.session && data.session!==runtime.session && pc.id===selected) {
-      inputPads?.lifetime.abort();
-      inputPads = null;
+      if(inputPads&&!inputPads.paused){
+        inputPads.send.editing(true);
+        inputPads.paused=true;
+      }
       standalone?.pad?.reset();
     }
-    runtime.gamepadReady = data.gamepadReady && !['transition','unavailable'].includes(data.session);
+    runtime.gamepadTransition = data.gamepadReady && ['transition','unavailable'].includes(data.session??runtime.session);
+    runtime.gamepadReady = data.gamepadReady && !runtime.gamepadTransition;
     if (pc.id===selected) {
       if ((!data.gamepadReady || data.remoteInputReady===false) && standalone && !standalone.editing) closePad();
       else if (!runtime.gamepadReady && standalone && !standalone.editing) standalone.message.textContent='Waiting for the PC session…';
-      else if (standalone && remoteInputSession && !inputPads)
+      else if (standalone && remoteInputSession && (!inputPads||inputPads.paused))
         updateRemoteInputUI(remoteInputSession.state,remoteInputSession.message);
       bindInputPads();
     }
@@ -724,7 +747,10 @@ function setStreamPad(stream) {
   const surface = node('div',{class:'pad-overlay'});
   document.getElementById('streaming-stage').append(surface);
   stream.padLife = new AbortController();
-  stream.pad = touchPad(surface,stream.padSend,stream.padLife.signal,true,state(stream.pc.id).padPreference,stream.game);
+  stream.pad = touchPad(surface,stream.padSend,stream.padLife.signal,true,state(stream.pc.id).padPreference,stream.game&&stream.qamAvailable,()=>{
+    if(stream!==activeStream||!stream.ready)return;
+    void request(stream.pc,'streaming-qam',{lease:stream.lease,inputId:stream.inputId}).catch(error=>streamNotice(error.message));
+  });
 
 }
 
@@ -1173,6 +1199,7 @@ async function openStreaming(stream, options) {
   stream.decoderStall=0;
   qualityField('measurements').hidden = true;
   stream.game = result.textMode === 'game';
+  stream.qamAvailable = result.qamAvailable === true;
   stream.display = result.display;
   stream.captureNotice = result.captureNotice || '';
   stream.textAvailable = result.textAvailable === true;
@@ -2512,9 +2539,11 @@ const handlers = {
   audioInventory: pc=>request(pc,'audio'),
   selectAudio: safe((id,pcId)=>selectAudioDevice('select-audio-output',id,pcId)),
   selectMicrophone: safe((id,pcId)=>selectAudioDevice('select-microphone',id,pcId)),
-  selectDisplay: safe(async id => {
-    const done = completionNotice({returnToTop:true});
+  displayInventory: pc=>request(pc,'connected-displays'),
+  selectDisplay: safe(async (id,pcId) => {
+    const done = completionNotice({returnToTop:!pcId});
     const pc = current();
+    if(!pc||pcId&&pc.id!==pcId)throw Error('The selected PC changed.');
     const local = state(pc.id);
     if (local.selectingDisplay || local.scanningDisplays) return;
     local.selectingDisplay = true;
@@ -2522,6 +2551,8 @@ const handlers = {
     try {
       local.connected = await online('select-display', {id});
       done('Display selection verified.');
+      scheduleRefresh(pc.id);
+      return true;
     } catch (error) {
       local.selectingDisplay = false;
       await refreshConnected(pc);

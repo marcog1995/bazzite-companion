@@ -202,7 +202,7 @@ function quickPages(pages,pc,state) {
   pages=Object.fromEntries(Object.entries(pages).map(([id,entry])=>[id,{...entry,
     group:entry.category?'Action Categories':entry.dialog?'Quick Controls':'Application Menus',
     name:entry.category?(entry.name==='Displays'?'Display':entry.name.replace(/ Actions$/i,''))+' Actions':entry.dialog?(id==='virtual-pad'?'Virtual Gamepad':entry.name):
-      (id==='displays'?'Display':id==='keyboard'?'Keyboard Shortcuts':entry.name)+' Menu'}]));
+      (id==='displays'?'Display':id==='keyboard'?'Keyboard Shortcuts':entry.name)}]));
   if(pc?.scopes.includes('automation'))pages.launcher={name:'Apps & Automation Actions',icon:'actions',category:'launcher',group:'Action Categories'};
   if(pc&&audioControlsAvailable(pc,state)){
     pages['audio-output']={name:'Audio Output',icon:'audio',picker:true,group:'Quick Controls'};
@@ -615,18 +615,42 @@ async function quickPicker(pc,state,h,key,name){
     node('h2',{},name),content,button('Cancel',()=>dialog.close()));
   showDialog(dialog);
   try {
-    const data=key==='display-profile'?null:await h.audioInventory(pc);
+    if(key==='display-profile'){
+      const data=await h.displayInventory(pc);
+      if(!dialog.isConnected)return;
+      const profiles=Object.keys(pc.draft?.displays||{}).filter(name=>canApplyDisplay(pc,state,name));
+      const displays=(data.connected||[]).filter(display=>data.canSelect&&display.output);
+      const choice=node('select',{'aria-label':name},node('option',{value:''},'Choose a display or profile'));
+      if(profiles.length)choice.append(node('optgroup',{label:'Display Profiles'},profiles.map(profile=>node('option',{value:'profile:'+profile},profile))));
+      if(displays.length)choice.append(node('optgroup',{label:'Individual Displays'},displays.map(display=>
+        node('option',{value:'display:'+display.id},[display.label||display.name,display.label&&display.name,display.mode,display.enabled?'Active':'Inactive'].filter(Boolean).join(' · ')))));
+      if(!profiles.length&&!displays.length){content.replaceChildren(notice(data.message||'No selectable displays or saved profiles.'));return;}
+      const apply=button('Apply',async ()=>{
+        const value=choice.value;
+        if(!value)return;
+        if(value.startsWith('display:')&&!confirm('Use only this physical display? Other physical displays will be disabled.'))return;
+        apply.disabled=true;
+        try{
+          const ok=await (value.startsWith('profile:')?h.apply(value.slice(8),pc.id):h.selectDisplay(value.slice(8),pc.id));
+          if(ok)dialog.close();
+          else content.append(notice('Could not apply the selection. Check the connection and try again.'));
+        }finally{apply.disabled=!choice.value;}
+      },{kind:'primary',disabled:true});
+      choice.onchange=()=>apply.disabled=!choice.value;
+      content.replaceChildren(choice,apply);
+      if(data.message)content.append(notice(data.message));
+      return;
+    }
+    const data=await h.audioInventory(pc);
     if(!dialog.isConnected)return;
-    const items=key==='display-profile'?Object.keys(pc.draft?.displays||{}).filter(name=>canApplyDisplay(pc,state,name)).map(name=>[name,name]):
-      key==='audio-output'?(data.inventory?.outputs||[]).filter(output=>output.available).map(output=>[output.id,output.label]):
+    const items=key==='audio-output'?(data.inventory?.outputs||[]).filter(output=>output.available).map(output=>[output.id,output.label]):
       (data.microphones||[]).map(source=>[source.id,source.label]);
     if(!items.length){content.replaceChildren(notice('No available choices.'));return;}
     const choice=select(items,key==='audio-output'?data.inventory?.current?.id:data?.microphone,{'aria-label':name});
     const apply=button('Apply',async ()=>{
       apply.disabled=true;
       try{
-        const result=await (key==='display-profile'?h.apply(choice.value,pc.id):
-          key==='audio-output'?h.selectAudio(choice.value,pc.id):h.selectMicrophone(choice.value,pc.id));
+        const result=await (key==='audio-output'?h.selectAudio(choice.value,pc.id):h.selectMicrophone(choice.value,pc.id));
         if(result)dialog.close();
         else content.append(notice('Could not apply the selection. Check the connection and try again.'));
       }finally{apply.disabled=false;}

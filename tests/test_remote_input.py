@@ -30,7 +30,7 @@ class RemoteInputTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 remote_input.event_arguments({**event,**invalid})
 
-    def test_virtual_pad_quick_access_chord_guide_before_a(self):
+    def test_intentional_physical_guide_a_chord_preserves_edges(self):
         reader, writer = os.pipe()
         self.addCleanup(os.close,reader)
         pad = remote_input.VirtualPad()
@@ -44,6 +44,27 @@ class RemoteInputTests(unittest.TestCase):
         released = list(struct.iter_unpack('llHHi',os.read(reader,4096)))
         self.assertEqual([event[2:] for event in released],[(1,304,0),(0,0,0),(1,316,0),(0,0,0)])
 
+
+    def test_qam_uses_only_the_steam_keyboard_command(self):
+        import bcm_paths,remote_streaming
+        with tempfile.TemporaryDirectory() as work, \
+                patch.object(bcm_paths,'runtime_dir',return_value=Path(work)), \
+                patch.object(remote_streaming,'session_kind',return_value='game'), \
+                patch.object(remote_streaming,'focused_game_app',side_effect=[769,42]), \
+                patch.object(remote_input,'socket_available',return_value=True), \
+                patch.object(remote_input.shutil,'which',return_value='/fixture/ydotool'), \
+                patch.object(remote_input.subprocess,'run') as command:
+            self.assertIsNone(remote_input.event_arguments({'type':'qam'}))
+            with self.assertRaises(ValueError):
+                remote_input.event_arguments({'type':'qam','keys':['A']})
+            self.assertEqual(remote_input.send_qam(),{'ok':True})
+            self.assertEqual(remote_input.send_qam(),{'ok':True})
+            self.assertEqual([call.args[0][4:] for call in command.call_args_list],
+                             [['29:1','3:1','3:0','29:0'],
+                              ['29:1','42:1','15:1','15:0','42:0','29:0']])
+        with patch.object(remote_streaming,'session_kind',return_value='wayland'):
+            with self.assertRaises(ValueError):
+                remote_input.send_qam()
 
     def test_virtual_pad_preserves_small_and_full_axis_reports(self):
         # Exercise the actual Linux event serializer without injecting into a live session.

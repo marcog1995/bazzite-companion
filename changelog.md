@@ -1,8 +1,21 @@
 # Release notes
 
+## 1.4.0
+
+- Restore the live viewer after repeated portrait and landscape rotations, browser resizing and fullscreen transitions. Reconcile delayed viewport measurements, keep video centered and return floating controls to the usable safe area at their saved orientation-specific positions.
+- Keep standalone Virtual Pad QAM execution in the authorized Remote handler and retain the virtual controller during transient desktop-session observations. Improve detection of games running in Game Mode using verified Gamescope window, Steam metadata and process evidence.
+- Include the Manager installation wizard, component health and dependency review, shared desktop notifications, tray preferences and portable configuration restoration developed in 1.3.3–1.3.5.
+- Include live Dashboard hardware and game status, direct audio and display controls, saved app actions, routines and scheduled or event-triggered automation, and the guided HTTPS and integration setup improvements from those milestones.
+- Include Virtual Display for KDE Plasma Wayland, independent host and stream quality settings, verified capture recovery, persistent floating control layouts, client zoom and pan, scoped clipboard operations and the shared virtual gamepad. See the 1.3.5, 1.3.4 and 1.3.3 entries for the individual development milestones.
+
 ## 1.3.5
 
-- Organize Quick Access into section menus, action categories and dedicated controls while retaining saved Dashboard order and all interactive tools. Use a shared virtual pad layout including the Game Mode QAM control and ordered Guide+A reports.
+- Guide first installation through component selection, dependency review, progress and completion. Show installed component states and group maintenance and removal operations separately. Track cancelled external terminal operations and preserve active package transactions.
+- Reveal user-created or expanded Manager content, balance Dashboard utilization and telemetry, and improve shared Steam game identification and local artwork lookup.
+- Assign missing action aliases automatically while retaining existing names. Simplify application navigation labels in Quick Access and offer direct physical display selection alongside saved profiles with verified recovery safeguards.
+- Route virtual gamepad QAM through Steam keyboard shortcuts instead of synthetic controller Guide+A input in both authorized contexts. Keep floating editor zoom protection active before streaming.
+
+- Organize Quick Access into section menus, action categories and dedicated controls while retaining saved Dashboard order and all interactive tools. Use a shared virtual pad layout including the Game Mode QAM control and separate Home and Quick Access input.
 - Add a default floating interface, edge-aware automatic Function Bar orientation, independent command libraries and five-second control hiding that stays isolated from gamepad input. Keep Statistics visible until toggled and show Reset View only when the view changes.
 - Preserve video geometry when the software keyboard opens, improve the editor previews, prevent unintended form-focus zoom and distinguish touchscreen, pointing-device and cursor settings.
 - Respect the pinned viewer's 2160-pixel height limit in Match Device, report failed connection attempts and verify requested virtual output refresh rates independently from streaming FPS.

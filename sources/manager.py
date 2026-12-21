@@ -1304,7 +1304,9 @@ def response_state():
         setup_pending = bool(components.get('bcm-remote') and remote_acme.setup_draft().get('requested'))
     except (OSError,ValueError):
         setup_pending = False
+    import decky_installer
     return {'version':APP_VERSION,'versionLabel':APP_VERSION_LABEL,'application':app_state,
+            'deckyLoader':bool(decky_installer.installed_loader()),
             'installedCoreVersion':core_ver,
             'httpsSetupPending':setup_pending,
             'canSelfUpdate':can_self_update,
@@ -1372,11 +1374,28 @@ def connected_displays():
     return result
 
 
+@release_manager.installation_lock()
 def select_display(device_id):
+    import remote_streaming as capture
+    import remote_layout
     display = BIN/'display-ssh'
     if not display.is_file():
         raise ValueError('Install Display Profiles in the Manager.')
+    capture.require_capture_idle()
+    if remote_layout.journal_path().exists():
+        raise ValueError('Resolve display recovery before switching displays.')
+    live = connected_displays()
+    target = next((row for row in live['connected'] if row['id']==device_id and row.get('output')),None)
+    if not live['canSelect'] or not target:
+        raise ValueError(live['message'] or 'This display is no longer available for selection.')
+    if capture.session_kind()=='wayland':
+        physical = {row['output'] for row in live['connected'] if row.get('output')}
+        remote_layout.Layout(None,capture.session_kind).select_physical(target['output'],physical,capture.require_capture_idle)
+        return connected_displays()
     def apply(args):
+        capture.require_capture_idle()
+        if remote_layout.journal_path().exists():
+            raise ValueError('Display recovery is pending.')
         result = script_check([str(display),*args], 8)
         if result['code']:
             raise ValueError('KDE rejected the layout change.')
@@ -1888,7 +1907,7 @@ def register_custom_action(slug,filename,args=None,category='custom'):
     ALIASES.validate_aliases(actions=data)
     backup=backup_atomic(custom_actions_path(),data)
     result=ALIASES.sync_aliases(actions=data)
-    return {'message':'Custom action registered. Assign an alias to make it available to controller, keyboard and SSH. '+result['message'],
+    return {'message':'Custom action registered with an automatically assigned alias. '+result['message'],
             'backup':backup,'actions':data['actions']}
 
 
@@ -2643,10 +2662,43 @@ _COMPONENT_JOB_LOCK = threading.Lock()
 
 
 def _prune_component_jobs(now):
-    for token, (path, created) in list(_COMPONENT_JOBS.items()):
-        if now - created > 3600:
+    for token, job in list(_COMPONENT_JOBS.items()):
+        if 'result' in job:
+            if now-job['finished']>120:
+                del _COMPONENT_JOBS[token]
+            continue
+        if (now-job['created']>3600 and job['process'].poll() is not None
+                and (job['path'].exists() or not _terminal_child_alive(job['path']))):
             del _COMPONENT_JOBS[token]
-            shutil.rmtree(path.parent, ignore_errors=True)
+            shutil.rmtree(job['path'].parent,ignore_errors=True)
+
+
+def _terminal_child_alive(path):
+    try:
+        pid,start = path.with_name('started').read_text(encoding='ascii').split()
+        if not pid.isdecimal() or not start.isdecimal():
+            return False
+        fields=(Path('/proc')/pid/'stat').read_text().rsplit(')',1)[1].split()
+        return fields[0]!='Z' and fields[19]==start
+    except (OSError,ValueError,IndexError):
+        return False
+
+
+def _maintenance_still_running():
+    # A cancelled terminal must not interrupt another already running package
+    # transaction or allow a retry to race the installation lock.
+    try:
+        with release_manager.installation_lock():
+            pass
+    except ValueError:
+        return True
+    if not shutil.which('rpm-ostree'):
+        return False
+    try:
+        result=subprocess.run(['rpm-ostree','status','--json'],capture_output=True,timeout=3,check=True)
+        return bool(json.loads(result.stdout).get('transaction'))
+    except (OSError,ValueError,subprocess.SubprocessError):
+        return False
 
 
 def safe_operation_output(output):
@@ -2673,49 +2725,74 @@ def component_job_status(token, *, peek=False, process_exit=None):
         job=_COMPONENT_JOBS.get(token)
         if job is None:
             raise ValueError('Installation job not found or expired')
-        path,_=job
+        if 'result' in job:
+            return dict(job['result'])
+        path=job['path']
+        output=_job_output(path)
         if peek:
-            return {'finished':False,'output':_job_output(path)}
+            return {'finished':False,'output':output}
         if path.exists():
             try:
                 code=int(path.read_text(encoding='ascii').strip())
             except (OSError,ValueError):
                 raise ValueError('Invalid job completion status')
-        elif process_exit is not None:
-            code=process_exit or 1
         else:
-            return {'finished':False,'output':_job_output(path)}
-        output=_job_output(path)
-        _COMPONENT_JOBS.pop(token,None)
+            exit_code=job['process'].poll() if process_exit is None else process_exit
+            if _terminal_child_alive(path) or (exit_code is None and not path.with_name('started').exists()):
+                return {'finished':False,'output':output}
+            if not path.with_name('started').exists():
+                # Allow a detached Konsole to start the actual child. This is
+                # only a launch handshake, never an authentication timeout.
+                closed=job.setdefault('launcherExited',time.monotonic())
+                if time.monotonic()-closed<2:
+                    return {'finished':False,'output':output}
+            code=exit_code if exit_code not in (None,0) else 129
+        abandoned=not path.exists()
+        cancelled=code in (129,130,143,-1,-2,-15) or bool(code and re.search(
+            r'(?im)^(?:sudo: (?:a password is required|no password was provided|authentication failure)|.*authentication (?:was )?cancell?ed)',output))
+        if (cancelled or abandoned) and _maintenance_still_running():
+            return {'finished':False,'cancelling':True,'output':output+'\nWaiting for the running package operation to finish safely.'}
+        result={'finished':True,'success':code==0,'cancelled':cancelled,'exitCode':code,'output':output}
+        job.update(result=result,finished=time.monotonic())
         shutil.rmtree(path.parent,ignore_errors=True)
     with _SERVICE_CACHE_LOCK:
         _SERVICE_CACHE.clear()
-    return {'finished':True,'success':code==0,'exitCode':code,'output':output}
+    return result
 
 
 def terminal(script, title, *, track_completion=False, on_completion=None):
     konsole=shutil.which('konsole')
     if not konsole:raise ValueError('Konsole is required to display authentication prompts. Open KDE Plasma.')
+    tracked=track_completion or on_completion is not None
     token=None
     jobdir=None
     options=['--hold']
     command=['bash',str(script)]
-    if track_completion or on_completion is not None:
+    if tracked:
+        with _COMPONENT_JOB_LOCK:
+            _prune_component_jobs(time.monotonic())
+            if sum('result' not in job for job in _COMPONENT_JOBS.values())>=48:
+                raise ValueError('Too many active terminal operations. Finish an operation before retrying.')
         token=secrets.token_hex(16)
         jobdir=Path(tempfile.mkdtemp(prefix='bcm-component-job-'))
         jobdir.chmod(0o700)
         status_path=jobdir/'exit-status'
-        options=['--separate'] if on_completion is not None else []
-        # Keep terminal input for confirmation and sudo. Publish the status
-        # atomically after tee has drained the installer's output.
-        body = r'''
+        options=['--separate']
+        # The real shell publishes its process identity independently of
+        # Konsole's launcher, then its exit status after the output drains.
+        body = r"""
 trap 'code=$?; printf "%s\n" "$code" > "$2/.exit-status" && mv -- "$2/.exit-status" "$2/exit-status"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
-PYTHONUNBUFFERED=1 bash "$1" 2>&1 | tee "$2/output"
-exit "${PIPESTATUS[0]}"
-'''
+owner=$BASHPID
+printf "%s %s\n" "$owner" "$(awk '{print $22}' "/proc/$owner/stat")" > "$2/.started"
+mv -- "$2/.started" "$2/started"
+PYTHONUNBUFFERED=1 bash "$1" 2>&1 | tee >(sed -u -E 's#https://login\.tailscale\.com/[^[:space:]]+#[Tailscale authorization link]#g' > "$2/output")
+code=${PIPESTATUS[0]}
+wait
+exit "$code"
+"""
         command=['bash','-c',body,'bash',str(script),str(jobdir)]
     try:
         process=subprocess.Popen([konsole,*options,'-p','tabtitle='+title,'-e',*command],
@@ -2726,27 +2803,22 @@ exit "${PIPESTATUS[0]}"
         raise
     if token:
         with _COMPONENT_JOB_LOCK:
-            now=time.monotonic()
-            _prune_component_jobs(now)
-            # Keep request bookkeeping bounded if a client never polls status.
-            while len(_COMPONENT_JOBS)>=48:
-                oldest=min(_COMPONENT_JOBS,key=lambda key:_COMPONENT_JOBS[key][1])
-                path,_=_COMPONENT_JOBS.pop(oldest)
-                shutil.rmtree(path.parent,ignore_errors=True)
-            _COMPONENT_JOBS[token]=(status_path,now)
+            _COMPONENT_JOBS[token]={'path':status_path,'created':time.monotonic(),'process':process}
     if on_completion is not None:
         def finish():
-            exit_code=process.wait()
-            try:
-                result=component_job_status(token,process_exit=exit_code)
-            except ValueError as exc:
-                result={'finished':True,'success':False,'exitCode':exit_code or 1,'output':str(exc)}
-            on_completion(result)
+            while True:
+                try:
+                    result=component_job_status(token)
+                except ValueError as exc:
+                    result={'finished':True,'success':False,'exitCode':1,'output':str(exc)}
+                if result['finished']:
+                    on_completion(result)
+                    return
+                time.sleep(.25)
         threading.Thread(target=finish,daemon=True).start()
     message = ('Konsole opened for any prompts. The result will appear in Install & Updates.'
                if token else 'Konsole opened. Follow the prompts and review the result there.')
-    return {'message':message,
-            **({'jobToken':token} if token else {})}
+    return {'message':message,**({'jobToken':token} if token else {})}
 
 
 def install_preview(components,choice):
@@ -2762,7 +2834,8 @@ def preview_steps(steps, controller):
     out=script_check(args,22)
     if out['code']:
         raise ValueError('Installation preview failed: '+out['output'])
-    report.append('=== SELECTED MODULES AND REQUIRED DEPENDENCIES ===\n'+out['output'])
+    core_output=out['output']
+    report.append('=== SELECTED MODULES AND REQUIRED DEPENDENCIES ===\n'+core_output)
     if controller!='none':
         p=selected_installer(controller)
         test=script_check(['bash',str(p),'--dry-run'],18)
@@ -2775,7 +2848,19 @@ def preview_steps(steps, controller):
             raise ValueError('Decky plugin preflight failed: '+test['output'])
         report.append('=== DECKY PLUGIN ===\n'+test['output'])
     report.append('System Features are included. Unselected optional components and saved settings are kept.')
-    return {'components':steps,'controller':controller,'output':'\n\n'.join(report)}
+    packages=[]
+    for line in core_output.splitlines():
+        # The dry-run is already the authoritative dependency plan.
+        if line.startswith(('Missing system packages:', 'System packages scheduled for removal and to be restored:')):
+            packages.extend(name.strip() for name in line.split(':',1)[1].split(',') if name.strip()!='(none)')
+    services=[]
+    for key,label in (('bcm-remote','Remote backend'),('controller-runtime','Controller input'),
+                      ('keyboard','Keyboard shortcuts'),('ssh','SSH commands'),
+                      ('remote-streaming','Sunshine on demand'),('decky','Decky plugin integration')):
+        if key in steps:
+            services.append(label)
+    return {'components':steps,'controller':controller,'dependencies':sorted(set(packages)),
+            'services':services,'output':'\n\n'.join(report)}
 
 
 def install_start(components,choice,confirm,preferred=None):
@@ -2938,7 +3023,7 @@ def restart_all_managed_services():
     helper=SERVICE_MAINTENANCE
     if not helper.is_file():raise ValueError('Service maintenance helper missing')
     return terminal_action([sys.executable,str(helper),'--restart-managed'],
-                           'Restart Bazzite Companion services')
+                           'Restart Bazzite Companion services',track_completion=True)
 
 
 def selective_remove_preview(components,choice):
@@ -4043,7 +4128,7 @@ def _catalog_command_tokens(command):
         pass
     elif first.startswith('/') and len(parts)>0 and Path(first).resolve().parent==BIN.resolve():
         parts[0]=str(BIN/Path(first).name)
-    elif re.fullmatch(r'[A-Za-z][A-Za-z0-9]{0,70}',first) and len(parts)==1:
+    elif re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,70}',first) and len(parts)==1:
         if first not in ALIASES.validate_aliases(check_files=False):
             raise ValueError('Unknown alias. Choose an available action alias.')
         parts[0]=str(BIN/first)
@@ -4607,7 +4692,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/manager/settings':out=manager_preferences.save(data)
             elif path=='/api/pc-status':
                 import pc_status
-                out=pc_status.sample(data.get('metrics') is True,data.get('game') is True)
+                out=pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'))
             elif path=='/api/automation':
                 import automation
                 out=automation.manage(data)
@@ -4805,6 +4890,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path=='/api/install/start':out=install_start(data['components'],data['choice'],data.get('confirmed'),data.get('preferredController'))
             elif path=='/api/install/all':out=install_all(data.get('confirmed') is True)
             elif path=='/api/launcher/install':out=install_kde_launcher()
+            elif path=='/api/launcher/refresh':out=release_manager.refresh_kde_menu()
             elif path=='/api/update/self':out=start_self_update(self.server,data.get('confirmed'))
             elif path=='/api/update/start':out=start_release_update(self.server,data.get('token'),data.get('confirmed'))
             elif path=='/api/diagnose':out=diagnose()
@@ -5299,6 +5385,11 @@ def serve(no_browser=False, port=0, restart_fd=-1, force_browser=False, page='')
     http.update_report=inherit_update_report()
     http.restart_after_shutdown=False
     http.stop_requested=False
+    try:
+        with controller_config_lock():
+            ALIASES.sync_aliases()
+    except (OSError,ValueError):
+        pass
     try:
         reconcile_after_reboot()
     except (OSError, ValueError, subprocess.SubprocessError):

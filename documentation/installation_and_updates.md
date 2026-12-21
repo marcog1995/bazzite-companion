@@ -3,15 +3,16 @@
 ## Install
 
 1. Extract the release ZIP and open the single Manager `.pyz` at its top level in KDE Plasma. You can also open the separately distributed Manager `.pyz` directly.
-2. Open **System Management → Install & Updates**. System Features are required. Leave the optional boxes clear for the core installation or choose the interfaces and input methods you want.
-3. Review **Preview install**, then choose **Install Application**. This installs Manager, its KDE launcher, System Features and your selection. Follow the prompts in Konsole and check the **Operation Log**. Setup includes permission to run power commands and restart the display manager.
-4. Open Manager from the KDE application menu. To add components later, select them and choose **Install or repair selection**. Successful logs close after 20 seconds. Review errors and warnings before retrying.
+2. Open **System Management → Install & Updates** and select **Install Application**. The welcome step explains the required System Features and KDE application.
+3. Choose optional components. **Select All** selects compatible options and **Clear Optional Selection** installs only the required features. Decky Plugin requires Decky Loader. Review the selected components, dependencies and services before starting.
+4. Select **Install**, follow the prompts in Konsole and check the completion summary. Expand the operation log for details. Administrator authentication may be required for packages, power commands and display manager recovery.
+5. Open Manager from the KDE application menu. **Components** shows installed, missing or partially installed features. Use **Manage Components** to add features or repair incomplete installations. Changing optional choices leaves installed components intact.
 
-**Install All** adds every compatible option. The preview explains unavailable prerequisites, such as a missing Decky Loader. **Clear selection** clears the optional boxes. Leaving a box clear keeps any existing installation.
+**Maintenance & Repair** contains System Features repair, KDE menu refresh and refresh of the installed Manager. **Manager & Updates** shows the running and installed versions and offers manual ZIP/PYZ installation. **Uninstall & Cleanup** contains explicit removal choices and cleanup confirmations.
 
-Use **Check and repair System Features** to restore missing core resources. Select an optional component to check it as well. Repairs skip healthy modules. If a package is already staged, restart Bazzite to activate it. The Manager rechecks dependencies and managed services after boot.
+Closing Konsole during an unfinished authentication prompt cancels the operation. If a package transaction is already running, Manager waits for safe completion and checks the actual installation state before allowing another attempt. Successful logs close after 20 seconds unless warnings require attention. If a package is staged, restart Bazzite at a convenient time to activate it.
 
-The installer checks the entire selection before applying changes. If an installation step fails, it stops and restores the previous component files and service settings. Check the operation log for errors encountered during restoration.
+The installer checks the entire selection before applying changes. If an installation step fails, it stops and restores the previous component files and service settings. Review the completion summary for skipped, cancelled or failed components and retry when ready.
 
 - **System Features** installs local Clipboard, System Audio, Display & HDR, power, session, Steam, system controls and display manager recovery together. Enable or disable individual features in **System Management → Settings**. Bazzite Companion keeps their settings and dependencies.
 - **Additional Interfaces** offers **Remote** and the **Decky Plugin** separately. Remote includes [Remote Streaming](remote_streaming.md), [Remote Input](remote_input.md), [File Transfer](remote.md#file-transfer) and remote Clipboard. Decky requires an existing Decky Loader.

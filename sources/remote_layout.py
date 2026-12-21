@@ -688,6 +688,62 @@ class Layout:
             self.settled(env)
             return self._retire('current layout accepted')
 
+    def select_physical(self, name, physical_names, capture_idle):
+        """Switch a physical output while preserving a recoverable original layout."""
+        with discovery.display_operation_lock() as lock_fd:
+            capture_idle()
+            path = journal_path()
+            if path.exists() or self.session() != 'wayland':
+                raise ValueError('Resolve display recovery and open KDE Wayland before switching displays.')
+            env,_,_ = self.snapshot()
+            _,before,modes = self.settled(env)
+            if name not in before or name not in physical_names or any(
+                    row['enabled'] and output not in physical_names for output,row in before.items()):
+                raise ValueError('The selected physical layout cannot be addressed safely.')
+            if not any(row['enabled'] for row in before.values()):
+                raise ValueError('KDE did not report an active display.')
+            staged = deepcopy(before)
+            selected = staged[name]
+            if not selected['enabled']:
+                edges=[]
+                for row in before.values():
+                    if row['enabled'] and row['mode']:
+                        width=row['mode'][1 if row['rotation'] in ('left','right') else 0]
+                        edges.append(row['position'][0]+math.ceil(width/row['scale']))
+                selected.update(enabled=True,mirror='',position=[max(edges,default=0),0])
+            if not selected['mode']:
+                if not modes[name]:
+                    raise ValueError('The selected display has no usable mode.')
+                selected['modeId'],selected['mode'] = next(iter(modes[name].items()))
+            order_outputs(staged,before)
+            target = deepcopy(staged)
+            target[name].update(priority=1,position=[0,0],mirror='')
+            for other in physical_names-{name}:
+                if other in target:
+                    target[other].update(enabled=False,priority=0,mirror='')
+            argv = changes(before,staged,modes)
+            if not argv and verified_layout(before,target,equivalent_modes=True):
+                return
+            record = {'version':4,'session':uuid.uuid4().hex,'boot':boot_identity(),
+                      'compositor':compositor_identity(env),'original':before,'planned':staged}
+            write_journal(path,record)
+            if access.read(path,{})!=record:
+                raise ValueError('Could not verify the saved display snapshot.')
+            try:
+                self.invoke(env,argv,lock_fd)
+                _,current,modes = self.settled(env,staged)
+                if not current[name]['enabled'] or not current[name]['mode']:
+                    raise ValueError('KDE did not activate the selected display.')
+                record['planned']=target
+                write_journal(path,record)
+                self.invoke(env,changes(current,target,modes),lock_fd)
+                self.settled(env,target)
+                self._retire('user-selected physical display verified')
+            except LIFECYCLE_ERRORS as error:
+                if not self._restore(capture_idle,lock_fd,reset_attempts=True):
+                    raise ValueError('Display selection failed. The original layout is saved for recovery.') from error
+                raise ValueError('Display selection failed. The previous working layout was restored.') from error
+
     def apply_profile(self, profile, positions, capture_idle):
         with discovery.display_operation_lock() as lock_fd:
             capture_idle()

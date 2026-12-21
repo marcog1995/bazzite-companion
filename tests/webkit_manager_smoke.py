@@ -1036,6 +1036,19 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return document.querySelector('#dependencyInventory').textContent.includes('Sunshine')") == 'true')
     assert run("return document.querySelector('#dependencyInventory').textContent.includes('Missing (required)') && document.querySelector('#dependencyInventory').textContent.includes('Installed') && document.querySelector('#dependencyInventory').textContent.includes('Optional')") == 'true'
     assert run("return document.querySelector('#dependencyInventory [data-dependency=sunshine]').dataset.status === 'missing' && document.querySelector('#dependencyInventory [data-dependency=python3]').dataset.status === 'installed' && document.querySelector('#dependencyInventory [data-dependency=ethtool]').dataset.status === 'not-required'") == 'true'
+    assert run("""const container=document.createElement('div');
+      container.style.cssText='position:fixed;top:10px;left:10px;width:220px;height:110px;overflow:auto;z-index:9999';
+      const gap=document.createElement('div');gap.style.height='300px';
+      const field=document.createElement('input');container.append(gap,field);document.body.append(container);
+      try{
+        revealContext(field,{focus:true});
+        const revealed=()=>document.activeElement===field&&container.scrollTop>=200&&field.getBoundingClientRect().bottom<=container.getBoundingClientRect().bottom+1;
+        const deadline=performance.now()+2000;
+        while(!revealed()&&performance.now()<deadline)await new Promise(resolve=>setTimeout(resolve,40));
+        if(!revealed())throw Error('Context reveal: '+JSON.stringify({active:document.activeElement?.id,scroll:container.scrollTop,field:field.getBoundingClientRect().bottom,bottom:container.getBoundingClientRect().bottom}));
+        const offset=container.scrollTop;revealContext(field,{focus:true});
+        await new Promise(resolve=>setTimeout(resolve,200));return Math.abs(container.scrollTop-offset)<2;
+      }finally{container.remove();}""") == 'true'
     assert run("return !!document.querySelector('#dependencyServices') && !!document.querySelector('#managedServices')") == 'true'
     assert run("""const later=window.setTimeout,log=$('operationResult');
       const pending=[];
@@ -1103,13 +1116,21 @@ def exercise(html, origin, width):
     leave = "document.querySelector('[data-tab=overview]').click();return true;"
     run("document.querySelector('[data-tab=install]').click();return true;")
     assert run("return !document.querySelector('#install [data-package]:checked')") == 'true'
-    assert run('''return !!document.querySelector('[data-installed="system-features"]') &&
-        !document.querySelector('[data-package="system-features"]') &&
-        document.querySelectorAll('#install [data-package]').length===5 &&
-        !document.querySelector('#installNow').disabled && selectedComponents().length===0 &&
-        document.querySelector('#selectedUninstallNow').disabled;''') == 'true'
-    run("document.querySelector('[data-package=decky]').click();document.querySelector('#clearPackages').click();return true;")
-    assert run("return !document.querySelector('#installPreview').disabled && selectedComponents().length===0") == 'true'
+    assert run("""return !!document.querySelector('#componentInventory [data-installed="system-features"]') &&
+        !document.querySelector('#componentInventory input[type=checkbox]') &&
+        document.querySelectorAll('#installWizard [data-package]').length===5 &&
+        !document.querySelector('#installWizard').open &&
+        document.querySelector('#selectedUninstallNow').disabled;""") == 'true'
+    assert run("""document.querySelector('#manageComponents').click();
+        const wizard=document.querySelector('#installWizard');
+        if(!wizard.open)throw Error('Component wizard did not open');
+        if(!wizard.querySelector('[data-wizard-step="1"]').hidden)document.querySelector('#wizardNext').click();
+        if(wizard.querySelector('[data-wizard-step="2"]').hidden)throw Error('Missing optional step');
+        document.querySelector('#installAll').click();
+        document.querySelector('#clearPackages').click();
+        if(selectedComponents().length)throw Error('Optional selection changed installed state');
+        document.querySelector('#wizardCancel').click();return !wizard.open;
+    """) == 'true'
     assert run('''const routes={overview:['overview','overview'],dashboard:['overview','overview'],
       'bcm-remote':['bcm-remote','remote-connections'],remote:['bcm-remote','remote-connections'],
       connections:['bcm-remote','remote-connections'],'paired-devices':['bcm-remote','remote-paired'],
@@ -1930,8 +1951,8 @@ def exercise(html, origin, width):
     assert run('''document.querySelector('[data-tab=install]').click();
       const card=document.querySelector('#managerInstallCard');
       const ok=!!card && !!document.querySelector('#runningVersion') && !!document.querySelector('#installedAppVersion') &&
-        document.querySelector('#installKdeLauncher').textContent==='Install Application' && !document.querySelector('#refreshKdeMenu') &&
-        !!card.querySelector('#selfUpdateNow') && !!card.querySelector('#chooseManagerUpdate') &&
+        document.querySelector('#installKdeLauncher').textContent==='Install Application' && document.querySelector('#refreshKdeMenu').closest('details') &&
+        !!document.querySelector('#maintenancePanel #selfUpdateNow') && !!card.querySelector('#chooseManagerUpdate') &&
         !!card.querySelector('#applyManagerUpdate');
       document.querySelector('[data-tab=manager-settings]').click();
       return ok && !document.querySelector('#resetPanel').open;''') == 'true'
@@ -2381,11 +2402,14 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return !document.querySelector('[data-tab=clipboard]').hidden") == 'true')
     for section, selector in (('manager-settings', '#managerTheme'), ('screens', '#screenSelect')):
         assert run(f"""
-          tab('{section}');
+          if(!tab('{section}'))throw Error('Unable to open {section}');
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
           const field=document.querySelector('{selector}');
           field.dispatchEvent(new PointerEvent('pointerdown', {{bubbles:true, pointerType:'mouse'}}));
           field.focus({{preventScroll:true}});
-          return document.activeElement===field && getComputedStyle(field).outlineStyle==='none';
+          if(document.activeElement!==field||getComputedStyle(field).outlineStyle!=='none')
+            throw Error('Pointer focus: '+JSON.stringify({{active:document.activeElement?.id,tab:currentTab,outline:getComputedStyle(field).outlineStyle,visible:field.getClientRects().length}}));
+          return true;
         """) == 'true', selector
         assert run(f"""
           const field=document.querySelector('{selector}');

@@ -263,7 +263,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     a.execute_registered(argv[1:])
             choices = a.remote_integrations.registry(['control','custom'],automation=True)
-            registered = next(r for r in choices.values() if r['name']=='App' and r['wrapper'])
+            registered = next(r for r in choices.values() if r['name']=='launch-app' and r['wrapper'])
             self.assertTrue(registered['wrapper'])
             self.assertNotIn(registered['id'],a.choices(a.store(),None,'routine'))
             backup = self.backup.export_backup(self.manager)
@@ -301,7 +301,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             def catalog():
                 return next(e for g in bcm.ssh_command_catalog()['groups'] if g['id']=='custom' for e in g['entries'] if e['customAction']==name)
             original = catalog()
-            self.assertEqual(original['name'],'Half-Life 2')
+            self.assertEqual(original['name'],'launch-half-life-2')
             prefs = bcm.ALIASES.load_preferences()
             prefs['overrides']['custom:'+name]='PlayHalfLife'
             bcm.save_alias_settings(prefs)
@@ -505,6 +505,80 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.assertIn('book.pdf',notify.call_args.args[0])
             self.assertEqual(notify.call_args.args[1],'clipboard')
 
+    def test_missing_action_aliases_are_assigned_once_and_collisions_are_safe(self):
+        registry=self.manager.ALIASES
+        actions={'user-volume-up':'fixture.sh','user-other':'fixture.sh',
+                 'user-bcm-browser-abcd1234-abcdef':{'script':'bcm-automation.py','args':['abcd1234','a'*64]}}
+        (self.cfg/'automations.json').write_text(json.dumps({'abcd1234':{'name':'Web Browser','kind':'launch'}}))
+        prefs={'version':1,'overrides':{'builtin:VolumeUp':'MyVolume',
+                 'builtin:BluetoothStatus':'','custom:user-other':'volume-up'},'extra':{}}
+        registry.PREFERENCES.write_text(json.dumps(prefs))
+        registry.sync_aliases(profiles={},actions=actions)
+        saved=registry.load_preferences()
+        self.assertEqual(saved['overrides']['builtin:VolumeUp'],'MyVolume')
+        self.assertEqual(saved['overrides']['builtin:BluetoothStatus'],'')
+        self.assertEqual(saved['overrides']['custom:user-volume-up'],'volume-up-2')
+        self.assertEqual(saved['overrides']['builtin:DisplayStatus'],'display-status')
+        self.assertEqual(saved['overrides']['custom:user-bcm-browser-abcd1234-abcdef'],'launch-web-browser')
+        self.assertTrue((registry.BIN/'volume-up-2').is_symlink())
+        before=registry.PREFERENCES.read_bytes()
+        registry.sync_aliases(profiles={},actions=actions)
+        self.assertEqual(registry.PREFERENCES.read_bytes(),before)
+        self.assertEqual(registry._registry({},actions)[1]['volume-up-2'],'custom:user-volume-up')
+
+    def test_non_steam_shortcut_and_custom_artwork(self):
+        import base64
+        import struct
+        import zlib
+        import pc_status as pc
+        root=self.home/'steam'
+        cfg=root/'userdata/12/config'
+        grid=cfg/'grid'
+        grid.mkdir(parents=True)
+        app='3140848474'
+        def field(key,value):
+            return b'\x01'+key.encode()+b'\0'+value.encode()+b'\0'
+        raw=(b'\0shortcuts\0\x000\0\x02appid\0'+int(app).to_bytes(4,'little')+
+             field('AppName','Fixture emulator')+field('Exe','/usr/bin/emulator')+b'\x08\x08\x08')
+        (cfg/'shortcuts.vdf').write_bytes(raw)
+        def chunk(name,data):
+            return struct.pack('>I',len(data))+name+data+struct.pack('>I',zlib.crc32(name+data))
+        png=(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',200,100,8,2,0,0,0))+
+             chunk(b'IDAT',zlib.compress((b'\0'+bytes(600))*100))+chunk(b'IEND',b''))
+        (grid/(app+'.png')).write_bytes(png)
+        with patch.object(pc,'steam_roots',return_value=[root]):
+            self.assertEqual(pc.shortcuts()[app],('Fixture emulator','/usr/bin/emulator'))
+            self.assertEqual(pc.artwork(app),'data:image/png;base64,'+base64.b64encode(png).decode())
+            (grid/(app+'.png')).unlink()
+            (grid/(app+'.png')).symlink_to(self.home/'unrelated.png')
+            (self.home/'unrelated.png').write_bytes(png)
+            self.assertEqual(pc.artwork(app),'')
+
+    def test_game_mode_window_evidence_with_runtime_container(self):
+        import pc_status as pc
+        import remote_streaming as capture
+        folder=self.home/'game'
+        folder.mkdir()
+        proc=self.home/'42'
+        proc.mkdir()
+        exe=self.home/'runtime-launcher'
+        exe.touch()
+        (proc/'exe').symlink_to(exe)
+        (proc/'stat').write_text('42 (game) S '+'0 '*20)
+        props='GAMESCOPE_FOCUSABLE_APPS(CARDINAL) = 769, 42\nGAMESCOPE_FOCUSED_APP_GFX(CARDINAL) = 769'
+        with patch.object(pc,'PROC',self.home),patch.object(pc,'games',return_value=[('42','Game',folder)]), \
+             patch.object(pc,'tracked',return_value={'42':{'42'}}),patch.object(pc,'steam_roots',return_value=[]), \
+             patch.object(capture,'game_display',return_value=self.home/'gamescope-0'), \
+             patch.object(capture,'session_kind',return_value='game'), \
+             patch.object(capture,'composition_target',return_value=({'display':':9'},'0')), \
+             patch.object(capture,'successful',return_value=props) as query:
+            self.assertEqual(pc.playing(False)['id'],'42')
+            query.return_value='GAMESCOPE_FOCUSABLE_APPS(CARDINAL) = 769'
+            self.assertIsNone(pc.playing(False))
+            query.return_value=props
+            with patch.object(pc,'tracked',return_value={}):
+                self.assertIsNone(pc.playing(False))
+
     def test_game_identity_and_sample_reuse(self):
         import pc_status as pc
         game = self.home/'library'
@@ -518,6 +592,11 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         with patch.object(pc,'PROC',self.home),patch.object(pc,'games',return_value=[('42','Game',game)]), \
                 patch.object(pc,'tracked',return_value={'42':{'5'}}),patch.object(pc,'artwork',return_value=None):
             self.assertEqual(pc.playing()['name'],'Game')
+            with patch.object(pc,'tracked',return_value={}),patch.object(pc,'steam_roots',return_value=[self.home]):
+                self.assertEqual(pc.playing()['id'],'42')
+            self.assertEqual(pc.steam_id(str((3140848474<<32)|0x02000000)),'3140848474')
+            self.assertEqual(pc.steam_id('-1154118822'),'3140848474')
+
             wine = self.home/'wine64-preloader'
             wine.touch()
             (pid/'exe').unlink()

@@ -452,7 +452,10 @@ export function trackStreamingControls(stage,signal,options={}){
     if(event.target===stage||event.target.closest('#streaming-viewer,#streaming-pan'))reveal();
   });
   document.addEventListener('close',armIdle,{capture:true,signal});
-  listen(stage,'streaming-viewport',position);
+  listen(stage,'streaming-viewport',()=>{
+    position();
+    if(!stage.classList.contains('streaming-keyboard-open')&&!stage.hasAttribute('data-manual-keyboard'))reveal();
+  });
   listen(document,'visibilitychange',()=>{if(document.hidden){cancelPresses();interactions.clear();clearTimeout(idleTimer);}else armIdle();});
   listen(window,'blur',()=>queueMicrotask(()=>{if(!document.hasFocus()){cancelPresses();interactions.clear();armIdle();}}));
   listen(document,'keydown',e=>{

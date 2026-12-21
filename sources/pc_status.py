@@ -9,6 +9,7 @@ import re
 import shutil
 import shlex
 import subprocess
+import struct
 import time
 
 import bcm_paths
@@ -136,8 +137,98 @@ def games(app_ids=None):
                 yield app,name[:128],directory.resolve()
 
 
+def steam_id(value):
+    """Normalize native, signed shortcut and Steam shortcut game identifiers."""
+    try:
+        number = int(value)
+    except (TypeError,ValueError):
+        return None
+    if -2**31 <= number < 0:
+        number &= 0xffffffff
+    if 2**32 <= number < 2**64 and number & 0xffffffff == 0x02000000:
+        number >>= 32
+    return str(number) if 0 < number < 2**32 else None
+
+
+def steam_users(root):
+    # Prefer the last signed-in Steam account. Account ids are local metadata.
+    login = text(root/'config/loginusers.vdf',65536)
+    active = [str(int(key)&0xffffffff) for key,body in re.findall(r'"(\d{17})"\s*\{([^{}]{1,4096})\}',login)
+              if re.search(r'"MostRecent"\s+"1"',body)]
+    users = [p for p in (root/'userdata').glob('[0-9]*') if p.name.isdecimal() and p.is_dir()]
+    return sorted(users,key=lambda p:(p.name not in active,p.name))[:16]
+
+
+def binary_vdf(raw):
+    """Read bounded Steam shortcuts metadata, without invoking launch commands."""
+    offset=0
+    def take(count):
+        nonlocal offset
+        if offset+count>len(raw):
+            raise ValueError('Truncated Steam shortcuts')
+        value=raw[offset:offset+count]
+        offset+=count
+        return value
+    def string():
+        nonlocal offset
+        end=raw.find(b'\0',offset)
+        if end<0 or end-offset>32768:
+            raise ValueError('Invalid Steam shortcut string')
+        value=raw[offset:end].decode(errors='replace')
+        offset=end+1
+        return value
+    def mapping(depth):
+        if depth>8:
+            raise ValueError('Steam shortcut nesting limit')
+        data={}
+        while offset<len(raw):
+            kind=take(1)[0]
+            if kind==8:
+                return data
+            key=string().casefold()
+            if kind==0:
+                value=mapping(depth+1)
+            elif kind==1:
+                value=string()
+            elif kind in (2,3,4,6):
+                value=int.from_bytes(take(4),'little')
+            elif kind in (7,10):
+                value=int.from_bytes(take(8),'little')
+            else:
+                raise ValueError('Unsupported Steam shortcut field')
+            data[key]=value
+        raise ValueError('Incomplete Steam shortcut document')
+    return mapping(0)
+
+
+def shortcuts():
+    rows={}
+    for root in sorted(set(steam_roots())):
+        for user in steam_users(root):
+            path=user/'config/shortcuts.vdf'
+            try:
+                with path.open('rb') as source:
+                    raw=source.read(2*1024*1024+1)
+                if len(raw)>2*1024*1024:
+                    continue
+                entries=binary_vdf(raw).get('shortcuts',{})
+                if not isinstance(entries,dict):
+                    continue
+                for item in entries.values():
+                    if not isinstance(item,dict):
+                        continue
+                    app=steam_id(item.get('appid'))
+                    name=item.get('appname')
+                    exe=item.get('exe')
+                    if app and isinstance(name,str) and name and isinstance(exe,str) and exe:
+                        rows.setdefault(app,(name[:128],exe))
+            except (OSError,ValueError):
+                continue
+    return rows
+
+
 def tracked():
-    # Steam logs add/remove records across native and container launches.
+    # Steam logs native app ids and 64-bit game ids for non-Steam shortcuts.
     processes = {}
     for root in set(steam_roots()):
         log = root/'logs/gameprocess_log.txt'
@@ -145,11 +236,14 @@ def tracked():
             continue
         try:
             with log.open('rb') as src:
-                src.seek(max(0,os.fstat(src.fileno()).st_size-131072))
-                tail = src.read(131072).decode(errors='replace')
+                src.seek(max(0,os.fstat(src.fileno()).st_size-262144))
+                tail = src.read(262144).decode(errors='replace')
         except OSError:
             continue
-        for app,op,pid in re.findall(r'AppID (\d{1,10}) (adding|no longer tracking) PID (\d{1,8})\b',tail):
+        for raw,op,pid in re.findall(r'AppID (-?\d{1,20}) (adding|no longer tracking) PID (\d{1,8})\b',tail):
+            app=steam_id(raw)
+            if not app:
+                continue
             group = processes.setdefault(app,set())
             if op=='adding':
                 group.add(pid)
@@ -157,24 +251,72 @@ def tracked():
                 group.discard(pid)
     for scope in (SYS/'fs/cgroup/user.slice'/('user-'+str(os.getuid())+'.slice')).glob('user@*.service/app.slice/*steam*app*scope'):
         found = re.search(r'app(?:id)?[-_]?(\d+)',scope.name,re.I)
-        if not found:
-            continue
-        processes.setdefault(found[1],set()).update(text(scope/'cgroup.procs',8192).split()[:128])
+        if found and (app:=steam_id(found[1])):
+            processes.setdefault(app,set()).update(text(scope/'cgroup.procs',8192).split()[:128])
     return processes
 
 
+def image_dimensions(data):
+    if data.startswith(b'\x89PNG\r\n\x1a\n') and data[12:16]==b'IHDR' and len(data)>=24:
+        return 'png',*struct.unpack('>II',data[16:24])
+    if data.startswith(b'\xff\xd8'):
+        index=2
+        while index+4<len(data) and data[index]==255:
+            marker=data[index+1]
+            length=int.from_bytes(data[index+2:index+4],'big')
+            if length<2 or index+2+length>len(data):
+                break
+            if marker in (0xc0,0xc1,0xc2,0xc3) and length>=7:
+                height,width=struct.unpack('>HH',data[index+5:index+9])
+                return 'jpeg',width,height
+            index+=2+length
+    return None
+
+
 def artwork(app):
-    for root in set(steam_roots()):
-        cache = root/'appcache/librarycache'
-        for path in (cache/(app+'_header.jpg'),cache/app/'header.jpg'):
+    if steam_id(app)!=app:
+        return ''
+    best=None
+    for root in sorted(set(steam_roots())):
+        cache=root/'appcache/librarycache'
+        custom=[path for user in steam_users(root) for path in
+                sorted((user/'config/grid').glob(app+'*'))[:32]
+                if re.fullmatch(re.escape(app)+r'(?:p|_hero)?\.(?:jpg|jpeg|png)',path.name,re.I)]
+        candidates=custom+[cache/(app+'_header.jpg'),cache/app/'header.jpg',
+                           cache/app/'library_600x900.jpg',cache/(app+'_library_600x900.jpg')]
+        candidates.extend(sorted((cache/app).glob('*.jpg'))[:64])
+        candidates.extend(sorted((cache/app).glob('*.png'))[:32])
+        for path in candidates:
             try:
-                if path.is_file() and path.resolve()==path and path.stat().st_size<=100000:
-                    with path.open('rb') as src:
-                        raw = src.read(100001)
-                    if len(raw)<=100000 and raw.startswith(b'\xff\xd8\xff') and raw.endswith(b'\xff\xd9'):
-                        return 'data:image/jpeg;base64,'+base64.b64encode(raw).decode()
+                if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(root) or path.stat().st_size>512*1024:
+                    continue
+                with path.open('rb') as src:
+                    data=src.read(512*1024+1)
+                info=image_dimensions(data)
+                if len(data)>512*1024 or not info:
+                    continue
+                mime,w,h=info
+                if not 100<=w<=4096 or not 64<=h<=4096:
+                    continue
+                ratio=w/h
+                if path in custom:
+                    score=0 if 1.5<=ratio<=3 else 1
+                elif path.name.endswith('header.jpg'):
+                    score=2
+                elif 1.5<=ratio<=3:
+                    score=3
+                elif .45<=ratio<=.85:
+                    score=4
+                else:
+                    continue
+                if best is None or score<best[0]:
+                    best=(score,mime,data)
+                if score==0:
+                    break
             except OSError:
                 continue
+    if best:
+        return 'data:image/'+best[1]+';base64,'+base64.b64encode(best[2]).decode()
     return ''
 
 
@@ -196,41 +338,134 @@ def _game_binary(process,exe,folder):
     return ''
 
 
-def playing():
-    matches = {}
-    live = {app:pids for app,pids in tracked().items() if any((PROC/pid).exists() for pid in pids)}
-    if not live:
-        return None
-    library = {key:(name,folder) for key,name,folder in games(live)}
-    for app,pids in live.items():
-        if app not in library:
-            continue
-        name,folder = library[app]
-        for pid in sorted(pids)[:128]:
-            try:
-                process = PROC/pid
-                exe = (process/'exe').resolve(strict=True)
-                if process.stat().st_uid!=os.getuid():
-                    continue
-                env = text(process/'environ',65536).split('\0')
-                if 'SteamAppId='+app not in env:
-                    continue
-                binary = _game_binary(process,exe,folder)
-                if not binary or re.search('helper|launcher|crash|server|updater|unins|setup|anticheat',binary,re.I):
-                    continue
-                start = int(text(process/'stat',2048).rsplit(')',1)[1].split()[19])/os.sysconf('SC_CLK_TCK')
-                matches[app] = dict(id=app,name=name,minutes=max(matches.get(app,{}).get('minutes',0),int((time.clock_gettime(time.CLOCK_BOOTTIME)-start)/60)))
-            except (OSError,ValueError,IndexError):
+def process_apps(process):
+    try:
+        if process.stat().st_uid!=os.getuid():
+            return set()
+    except OSError:
+        return set()
+    env=text(process/'environ',65536).split('\0')
+    return {app for value in env if value.startswith(('SteamAppId=','SteamGameId=','STEAM_COMPAT_APP_ID='))
+            if (app:=steam_id(value.split('=',1)[1])) and app not in ('769','7')}
+
+
+def game_mode_apps():
+    """Read the running-window app IDs from the verified Gamescope XWayland.
+
+    Focusable apps survive Steam menu focus changes. An app still needs Steam
+    catalog and live process evidence before it can become Currently Playing.
+    """
+    import remote_streaming
+    try:
+        display = remote_streaming.game_display()
+        if not display or remote_streaming.session_kind() != 'game':
+            return set(), None
+        target = remote_streaming.composition_target(display)
+        if not target:
+            return set(), None
+        output = remote_streaming.successful('env','LC_ALL=C','xprop','-display',target[0]['display'],'-root',
+                                              'GAMESCOPE_FOCUSABLE_APPS','GAMESCOPE_FOCUSED_APP_GFX',timeout=2)
+        apps = set()
+        focus = None
+        for line in output.splitlines():
+            key,sep,values = line.partition('(CARDINAL) =')
+            if not sep or not re.fullmatch(r'\s*(?:\d{1,10}(?:,\s*\d{1,10})*)?\s*',values):
                 continue
+            ids = [app for raw in values.split(',') if (app:=steam_id(raw)) and app not in ('7','769')]
+            if key=='GAMESCOPE_FOCUSABLE_APPS':
+                apps.update(ids[:128])
+            elif key=='GAMESCOPE_FOCUSED_APP_GFX' and len(ids)==1:
+                focus=ids[0]
+        return apps, focus
+    except (OSError,ValueError,subprocess.SubprocessError):
+        return set(), None
+
+
+def playing(include_art=True):
+    matches={}
+    live={app:{pid for pid in pids if str(pid).isdecimal() and (PROC/pid).exists()} for app,pids in tracked().items()}
+    live={app:pids for app,pids in live.items() if pids}
+    shortcut_catalog=None
+    window_apps, graphics_focus=game_mode_apps()
+    focused=None
+    def match(candidates):
+        nonlocal shortcut_catalog,focused
+        library={key:(name,folder) for key,name,folder in games(candidates)}
+        if set(candidates)-library.keys() and shortcut_catalog is None:
+            shortcut_catalog=shortcuts()
+        for app,pids in candidates.items():
+            shortcut=(shortcut_catalog or {}).get(app)
+            if app not in library and not shortcut:
+                continue
+            name=library[app][0] if app in library else shortcut[0]
+            for pid in sorted(pids)[:128]:
+                try:
+                    process=PROC/pid
+                    # Steam runtime containers can expose a Wine/launcher
+                    # executable outside the host game folder. A verified
+                    # Gamescope game window plus live Steam tracking is stronger
+                    # evidence than that executable's filesystem path.
+                    window_match=app in window_apps and process.stat().st_uid==os.getuid()
+                    if not window_match and app not in process_apps(process):
+                        continue
+                    if window_match:
+                        binary=None
+                    elif app in library:
+                        exe=(process/'exe').resolve(strict=True)
+                        binary=_game_binary(process,exe,library[app][1])
+                    else:
+                        exe=(process/'exe').resolve(strict=True)
+                        try:
+                            target=shlex.split(shortcut[1])[0]
+                        except (ValueError,IndexError):
+                            target=''
+                        binary=exe.name if target and Path(target).name==exe.name else ''
+                        if not binary and exe.name not in ('bash','sh','flatpak','steam','steamwebhelper','bwrap','pressure-vessel'):
+                            if focused is None:
+                                import remote_streaming
+                                focused=remote_streaming.focused_game_app() or 0
+                            if str(focused)==app:
+                                binary=exe.name
+                    if not window_match and (not binary or re.search('helper|launcher|crash|server|updater|unins|setup|anticheat',binary,re.I)):
+                        continue
+                    fields=text(process/'stat',2048).rsplit(')',1)[1].split()
+                    if fields[0] in ('Z','X'):
+                        continue
+                    start=int(fields[19])/os.sysconf('SC_CLK_TCK')
+                    minutes=max(0,int((time.clock_gettime(time.CLOCK_BOOTTIME)-start)/60))
+                    matches[app]=dict(id=app,name=name,minutes=max(matches.get(app,{}).get('minutes',0),minutes))
+                except (OSError,ValueError,IndexError):
+                    continue
+    match(live)
+    if not matches and steam_roots():
+        # Logs can rotate while a game is already running. A bounded fallback
+        # on demand uses inherited Steam identity plus the same executable checks.
+        candidates={}
+        for process in list(PROC.glob('[0-9]*'))[:2048]:
+            if not process.name.isdecimal():
+                continue
+            for app in process_apps(process):
+                candidates.setdefault(app,set()).add(process.name)
+        if candidates:
+            match(candidates)
     if len(matches)>1:
-        return {'ambiguous':True}
-    game = next(iter(matches.values()),None)
-    if game:
-        game['art'] = artwork(game['id'])
+        if graphics_focus in matches:
+            matches={graphics_focus:matches[graphics_focus]}
+        elif focused is None:
+            import remote_streaming
+            focused=remote_streaming.focused_game_app() or 0
+        if len(matches)>1:
+            if str(focused) in matches:
+                matches={str(focused):matches[str(focused)]}
+            else:
+                return {'ambiguous':True}
+    game=next(iter(matches.values()),None)
+    if game and include_art:
+        game['art']=artwork(game['id'])
     return game
 
 
-def sample(metrics=True,game=False):
+def sample(metrics=True,game=False,art_key=None):
     runtime = bcm_paths.runtime_dir()
     with os.fdopen(os.open(runtime/'bcm-pc-status.json',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600),'r+') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
@@ -247,13 +482,27 @@ def sample(metrics=True,game=False):
             data['sampled'] = now
             changed = True
         if game and now-data.get('checked',-15)>=3.9:
-            data.update(game=playing(),checked=now)
+            current=playing(False)
+            if current and current.get('id'):
+                previous=data.get('game') or {}
+                art_age=now-data.get('artChecked',-600)
+                if previous.get('id')==current['id'] and art_age<(300 if previous.get('art') else 60):
+                    current['art']=previous.get('art','')
+                    current['artKey']=previous.get('artKey','')
+                else:
+                    current['art']=artwork(current['id'])
+                    current['artKey']=hashlib.sha256(current['art'].encode()).hexdigest() if current['art'] else ''
+                    data['artChecked']=now
+            data.update(game=current,checked=now)
             changed = True
         if changed:
             lock.seek(0)
             json.dump(data,lock)
             lock.truncate()
-        return {'rows':data.get('rows',[]) if metrics else [],'game':data.get('game') if game else None}
+        current=data.get('game') if game else None
+        if current and art_key and current.get('artKey')==art_key:
+            current={key:value for key,value in current.items() if key!='art'}
+        return {'rows':data.get('rows',[]) if metrics else [],'game':current}
 
 
 def _steam_shortcut(item):

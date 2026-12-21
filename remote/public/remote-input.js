@@ -100,6 +100,8 @@ export class RemoteInputSession {
             this.startHeartbeat(socket);
             this.update('Connected','Connected securely to this PC.');
             resolve();
+          } else if (message.type === 'qam-unavailable') {
+            this.update('Connected','Quick Access Menu requires Steam Game Mode and the configured Steam keyboard shortcut.');
           } else if (message.type === 'text-unavailable') {
             this.update('Connected','Some text could not be typed with the active Gamescope keyboard layout.');
             document.querySelector('.remote-input-page')?.dispatchEvent(new Event('input-text-rejected'));

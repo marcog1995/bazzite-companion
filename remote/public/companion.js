@@ -91,6 +91,7 @@ globalThis.bcmCompanion = (()=>{
       panel.replaceChildren(el(desktop?'h3':'h2',title),node);
       if(!panel.isConnected)root.append(panel);
     }
+    let artKey='',artData='';
     const tick=async()=>{
       if(version!==generation || !root.isConnected)return;
       const prefs=preferences();
@@ -104,35 +105,46 @@ globalThis.bcmCompanion = (()=>{
       const enabled=visible('status')&&selection.length>0;
       if(!enabled&&!visible('game'))return;
       try{
-        const data=await request({metrics:enabled,game:visible('game')});
+        const data=await request({metrics:enabled,game:visible('game'),artKey});
         if(version!==generation||!root.isConnected)return;
-        const summary=box('metric-grid');
-        for(const row of data.rows.filter(r=>selection.includes(r.group))){
-          const block=stack(el('small',row.name),el('strong',row.value+(row.percent!=null&&!row.value.endsWith('%')?' · '+row.percent+'%':'')));
-          if(row.percent!=null){
-            const meter=el('progress');
-            meter.max=100;
-            meter.value=row.percent;
-            meter.setAttribute('aria-label',row.name);
-            block.append(meter);
+        const summary=box('metric-sections');
+        const rows=data.rows.filter(row=>selection.includes(row.group));
+        for(const [name,metrics] of [['Utilization',rows.filter(row=>row.percent!=null)],
+          ['Telemetry',rows.filter(row=>row.percent==null)]]){
+          if(!metrics.length)continue;
+          const values=box('metric-grid');
+          for(const row of metrics){
+            const block=stack(el('small',row.name),el('strong',row.value+(row.percent!=null&&!row.value.endsWith('%')?' · '+row.percent+'%':'')));
+            if(row.percent!=null){
+              const meter=el('progress');
+              meter.max=100;
+              meter.value=row.percent;
+              meter.setAttribute('aria-label',row.name);
+              block.append(meter);
+            }
+            values.append(block);
           }
-          summary.append(block);
+          summary.append(box('metric-section',el('small',name),values));
         }
         paint('status','PC Status',enabled&&summary.childElementCount?summary:null);
         const game=visible('game')?data.game:null;
-        const gameKey=JSON.stringify([game?.name,game?.minutes,game?.art]);
+        if(!game?.id){artKey='';artData='';}
+        else if(Object.hasOwn(game,'art')){artKey=game.artKey||'';artData=game.art||'';}
+        if(game&&artKey===game.artKey)game.art=artData;
+        const gameKey=JSON.stringify([game?.id,game?.name,game?.minutes,game?.artKey||game?.art]);
         if(gameKey!==lastGame || game&&!panels.game?.isConnected){
           lastGame=gameKey;
           const previous=panels.game?.querySelector('img');
           const info=game?.name&&line(stack(el('strong',game.name),el('small','Steam · '+game.minutes+' min')));
-          if(info&&game.art?.startsWith('data:image/jpeg;base64,')){
+          if(info&&/^data:image\/(?:jpeg|png);base64,/.test(game.art||'')){
             if(previous?.artSource===game.art)info.prepend(previous);
             else {
               const art=el('img');
               art.width=112;art.alt='';art.artSource=game.art;
               try {
-                const bytes=Uint8Array.from(atob(game.art.slice('data:image/jpeg;base64,'.length)),c=>c.charCodeAt(0));
-                const url=URL.createObjectURL(new Blob([bytes],{type:'image/jpeg'}));
+                const [header,encoded]=game.art.split(',',2);
+                const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+                const url=URL.createObjectURL(new Blob([bytes],{type:header.slice(5,-7)}));
                 art.onload=()=>URL.revokeObjectURL(url);
                 art.onerror=()=>{URL.revokeObjectURL(url);art.remove();};
                 art.src=url;
@@ -316,6 +328,7 @@ globalThis.bcmCompanion = (()=>{
         }));
       };
       page.replaceChildren(el('h3',(item.id?'Edit ':'New ')+({routine:'routine',schedule:'scheduled action',profile:'automatic profile'})[kind]),field('Name',name));
+      if(manager)page.dispatchEvent(new CustomEvent('bcm-reveal',{bubbles:true,detail:{focus:true}}));
       const repeat=select([['once','Once'],['daily','Daily'],['weekly','Weekly']],item.repeat);
       const date=input('date',item.date);
       const clock=input('time',item.time);
@@ -352,7 +365,7 @@ globalThis.bcmCompanion = (()=>{
         event.onchange();
       }
       page.append(sequence);
-      if(kind==='routine')page.append(line(button('Add step',()=>{if(steps.length<16){steps.push({id:'',delay:0});draw();}})));
+      if(kind==='routine')page.append(line(button('Add step',()=>{if(steps.length<16){steps.push({id:'',delay:0});draw();if(manager)sequence.lastElementChild?.dispatchEvent(new CustomEvent('bcm-reveal',{bubbles:true,detail:{focus:true}}));}})));
       else page.append(enabled);
       draw();
       page.append(line(button(kind==='routine'?'Save as action':'Save',()=>{

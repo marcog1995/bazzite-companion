@@ -17,7 +17,10 @@ function fullscreenElement() {
 }
 
 function immersive(stage, enabled) {
-  stage.classList.toggle('streaming-immersive',enabled);
+  if(stage.classList.contains('streaming-immersive')!==enabled){
+    stage.classList.toggle('streaming-immersive',enabled);
+    stage.dispatchEvent(new Event('streaming-mode-change'));
+  }
   updateFullscreenLabel(stage);
 }
 
@@ -47,20 +50,16 @@ export function toggleStreamingFullscreen(stage) {
   immersive(stage,true);
   const enter = (document.fullscreenEnabled !== false && stage.requestFullscreen) ||
     (document.webkitFullscreenEnabled !== false && (stage.webkitRequestFullscreen || stage.webkitRequestFullScreen));
-  const fallback = () => {
-    if (stage.isConnected && !stage.hidden && fullscreenElement() !== stage) immersive(stage,true);
-  };
-  if (!enter) {
-    fallback();
-    return;
-  }
+  if (!enter) return;
   try {
     const result = enter.call(stage);
-    if (result?.then) result.catch(fallback);
-    else setTimeout(fallback,300);
-  } catch {
-    fallback();
-  }
+    // The fallback is already active. A delayed result must not reopen an
+    // immersive viewer the user has since closed.
+    if (result?.then) result.then(()=>{
+      if(stage.hidden||!stage.isConnected||!stage.classList.contains('streaming-immersive'))
+        exitStreamingFullscreen(stage);
+    }).catch(()=>{});
+  } catch { /* The browser can decline fullscreen; keep the visible viewport. */ }
 }
 
 export function trackStreamingViewport(stage, signal, keyboardDismissed) {
@@ -68,40 +67,64 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed) {
   const keyboard = navigator.virtualKeyboard;
   const previous = keyboard?.overlaysContent;
   if (typeof previous === 'boolean') keyboard.overlaysContent = true;
-  let fullHeight = 0, fullWidth=0, lastWidth = 0, covered = false, frame, settle, geometry;
+  let fullHeight = 0, fullWidth=0, fullTop=0, fullLeft=0, lastWidth = 0, covered = false, frame, geometry;
+  let settle = [];
+  const setGeometry = (name,value) => {
+    const key='--streaming-'+name, pixels=value+'px';
+    if(stage.style.getPropertyValue(key)!==pixels)stage.style.setProperty(key,pixels);
+  };
   const update = () => {
-    const width = document.documentElement.clientWidth;
-    const layoutHeight = document.documentElement.clientHeight;
-    const visibleHeight = viewport?.height || layoutHeight;
-    const visibleTop = viewport?.offsetTop || 0;
+    const width = document.documentElement.clientWidth || innerWidth;
+    const layoutHeight = document.documentElement.clientHeight || innerHeight;
+    let visibleHeight = viewport?.height || layoutHeight;
+    let visibleWidth = viewport?.width || width;
+    // Rotation and fullscreen can update the layout viewport before the
+    // visual viewport. An old rectangle cannot fit the new layout. Use the
+    // current layout until the visual viewport reports coherent dimensions.
+    if (!(viewport?.scale > 0 && viewport.scale < 1) &&
+        (visibleWidth > width+1 || visibleHeight > layoutHeight+1)) {
+      visibleWidth=width;visibleHeight=layoutHeight;
+    }
+    const visibleTop = Math.min(Math.max(0,viewport?.offsetTop || 0),Math.max(0,layoutHeight-visibleHeight));
+    const visibleLeft = Math.min(Math.max(0,viewport?.offsetLeft || 0),Math.max(0,width-visibleWidth));
     const orientationChanged = Math.abs(width-lastWidth) > 40;
     const active = stage.classList.contains('streaming-keyboard-open')||stage.hasAttribute('data-manual-keyboard');
     const overlayHeight = keyboard?.boundingRect?.height || 0;
     if (!active || !fullHeight) {
       fullHeight = visibleHeight;
-      fullWidth=width;
+      fullWidth=visibleWidth;
+      fullTop=visibleTop;
+      fullLeft=visibleLeft;
       covered = false;
     } else if (orientationChanged) {
       // On resize-content browsers the layout height may already exclude the
       // keyboard. The previous width approximates the new unoccluded height.
       const resizedLayout = covered && !overlayHeight && layoutHeight <= visibleHeight+1;
       fullHeight = Math.max(layoutHeight,visibleHeight,resizedLayout ? lastWidth : 0);
-      fullWidth=width;
+      fullWidth=visibleWidth;
+      fullTop=fullLeft=0;
     }
     lastWidth = width;
     if (active && (overlayHeight > 0 || fullHeight-visibleHeight > 75)) covered = true;
     else if (active && covered && !orientationChanged && visibleHeight >= fullHeight-42) {
       covered = false;
       keyboardDismissed();
-      fullHeight = visibleHeight;
+      fullHeight=visibleHeight;fullWidth=visibleWidth;fullTop=visibleTop;fullLeft=visibleLeft;
     }
-    const stageTop = stage.getBoundingClientRect().top;
-    stage.style.setProperty('--streaming-width',Math.round(fullWidth||width)+'px');
-    stage.style.setProperty('--streaming-height', Math.round(fullHeight) + 'px');
-    stage.style.setProperty('--streaming-overlay-top', Math.max(0,visibleTop-stageTop) + 'px');
-    const overlay=Math.max(0,Math.round(visibleTop+visibleHeight-overlayHeight-Math.max(stageTop,visibleTop)));
-    stage.style.setProperty('--streaming-overlay-height',overlay+'px');
-    const next=[width,Math.round(fullHeight),overlay,Math.round(visibleTop-stageTop),active,stage.clientHeight].join(':');
+    setGeometry('width',fullWidth||width);
+    setGeometry('height',fullHeight);
+    setGeometry('top',fullTop);
+    setGeometry('left',fullLeft);
+    const bounds = stage.getBoundingClientRect();
+    const top=Math.max(0,visibleTop-bounds.top);
+    const left=Math.max(0,visibleLeft-bounds.left);
+    const right=Math.max(0,bounds.right-visibleLeft-visibleWidth);
+    const overlay=Math.max(0,Math.min(bounds.bottom,visibleTop+visibleHeight-overlayHeight)-bounds.top-top);
+    setGeometry('overlay-top',top);
+    setGeometry('overlay-left',left);
+    setGeometry('overlay-right',right);
+    setGeometry('overlay-height',overlay);
+    const next=[bounds.width,bounds.height,bounds.top,bounds.left,top,left,right,overlay,active].join(':');
     if(next!==geometry){geometry=next;stage.dispatchEvent(new Event('streaming-viewport'));}
   };
   const resize = () => {
@@ -110,8 +133,11 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed) {
   };
   const rotate = () => {
     resize();
-    clearTimeout(settle);
-    settle = setTimeout(resize,160);
+    // Browser chrome, safe areas and viewport dimensions can settle in
+    // different frames, including without a final resize event. Each check
+    // reads live geometry. A newer transition cancels the previous checks.
+    settle.forEach(clearTimeout);
+    settle = [160,400,1000].map(delay=>setTimeout(resize,delay));
   };
   let nativeFull=false;
   const full = () => {
@@ -119,18 +145,23 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed) {
     if(nativeFull&&!entered)immersive(stage,false);
     nativeFull=entered;updateFullscreenLabel(stage);rotate();
   };
-  viewport?.addEventListener('resize',resize,{signal});
+  viewport?.addEventListener('resize',rotate,{signal});
   viewport?.addEventListener('scroll',resize,{signal});
-  window.addEventListener('resize',resize,{signal});
+  window.addEventListener('resize',rotate,{signal});
   window.addEventListener('orientationchange',rotate,{signal});
   keyboard?.addEventListener('geometrychange',resize,{signal});
   document.addEventListener('fullscreenchange',full,{signal});
   document.addEventListener('webkitfullscreenchange',full,{signal});
+  window.addEventListener('pageshow',rotate,{signal});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)rotate();},{signal});
+  stage.addEventListener('streaming-mode-change',rotate,{signal});
   stage.addEventListener('keyboard-visibility',resize,{signal});
   signal.addEventListener('abort',() => {
     if (typeof previous === 'boolean') keyboard.overlaysContent = previous;
     cancelAnimationFrame(frame);
-    clearTimeout(settle);
+    settle.forEach(clearTimeout);
+    for(const name of ['width','height','top','left','overlay-top','overlay-left','overlay-right','overlay-height'])
+      stage.style.removeProperty('--streaming-'+name);
   },{once:true});
   update();
 }
