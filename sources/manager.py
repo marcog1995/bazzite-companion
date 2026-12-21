@@ -19,7 +19,7 @@ from pathlib import Path
 
 import bcm_paths
 from components import (COMPONENTS, CONTROLLER_RUNTIME, SCRIPTS, FEATURES, FEATURE_FOR_COMPONENT,
-                        PACKAGE_CHOICES, PACKAGE_REQUIREMENTS, SYSTEM_FEATURES, has_scripts, installation_changes, repair_inventory)
+                        PACKAGE_CHOICES, PACKAGE_REGISTRY, PACKAGE_REQUIREMENTS, SYSTEM_FEATURES, has_scripts, installation_changes, repair_inventory)
 import re
 import secrets
 import shlex
@@ -75,12 +75,7 @@ SYSTEM_UNITS = frozenset((*HOST_SYSTEM_UNITS, *MANAGED_SYSTEM_UNITS))
 SYSTEM_UNIT_DIR = Path('/etc/systemd/system')
 BASE = Path(__file__).resolve().parent / 'BCM-Components'
 COMPONENT_LABELS = {
-    'system-features': 'System Features',
-    'bcm-remote': 'Remote',
-    'decky': 'Decky Plugin',
-    'input-controller': 'Controller Input',
-    'input-keyboard': 'Keyboard Shortcuts',
-    'input-ssh': 'SSH Commands',
+    **{key: info['label'] for key, info in PACKAGE_REGISTRY.items()},
     'controller-runtime': 'Controller Input',
     'clipboard': 'Clipboard',
     'audio': 'Audio',
@@ -1282,7 +1277,10 @@ def response_state():
             state = 'disabled'
         else:
             state = 'installed'
+        package_info = PACKAGE_REGISTRY[package]
         package_states[package] = {
+            **{key: package_info[key] for key in ('label', 'group', 'description')},
+            'required': package == 'system-features',
             'installed': present,
             'partial': bool(set(detected).intersection(PACKAGE_CHOICES[package])) and not present,
             'enabled': present and all(feature_states.get(FEATURE_FOR_COMPONENT.get(module, ''), {}).get('enabled')

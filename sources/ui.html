@@ -152,8 +152,6 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .component-choice em{grid-column:2;justify-self:start;color:var(--muted);font-style:normal;font-size:.76rem;overflow-wrap:anywhere}
 .component-choice:has(:checked){border-color:var(--accent);background:var(--accent-soft)}
 .component-choice:focus-within{outline:2px solid var(--focus);outline-offset:1px}
-.panel[data-install-group]>.topline{flex-wrap:wrap}
-.panel[data-install-group]>.topline h3{margin:0}
 
 .layout-preview{margin:15px 0;padding:14px;border:1px solid var(--border);background:var(--panel2);border-radius:11px}
 .layout-output{touch-action:none;cursor:grab}.layout-output:focus rect{stroke:var(--accent);stroke-width:5}
@@ -222,8 +220,7 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .package-grid .component-grid {grid-template-columns:minmax(0,1fr)}
 .package-grid h3 {margin:0}
 .package-actions .topline .controls {margin:0}
-.package-removal {border-top:1px solid var(--border);padding-top:.6rem;margin-top:.7rem}
-.package-removal summary,#remoteFeatureSettingsPanel summary {font-weight:650}
+#remoteFeatureSettingsPanel summary {font-weight:650}
 #remotePanel,.display-editor,#controllerMappings,.permission-grid,#remoteDevices,.transfer-module {
   display:grid;gap:var(--gap);min-width:0;align-items:start;
 }
@@ -697,7 +694,7 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .keycap-plus{margin:0 .12rem;color:var(--muted)}
 /* Keep edits and status visible as the content pane changes width. */
 @container (min-width:1200px){#dashboardSummary{grid-template-columns:repeat(3,minmax(0,1fr))}}
-#install>.core-package,#install>h3,#install>.package-removal,#dashboardDetails{grid-column:1/-1}
+#install>.core-package,#install>h3,#dashboardDetails{grid-column:1/-1}
 #install>h3{margin:.5rem 0 0}
 .remote-connection{border-inline-start:4px solid var(--border)}
 .remote-connection[data-configured=no] [data-connection-state]:not(.success){color:var(--warn);background:var(--warn-bg)}
@@ -741,6 +738,7 @@ meter{width:5rem;max-width:100%;margin-inline-start:.35rem}
 .install-wizard #wizardHeading:focus{outline:none}
 .install-wizard .wizard-body{overflow:auto;min-height:0;padding:2px;overscroll-behavior:contain}
 .install-wizard .wizard-footer{padding-top:12px;border-top:1px solid var(--border);justify-content:flex-end}
+.install-wizard #componentSelectionNote{margin:0 auto 0 0;flex:1;min-width:12rem}
 .install-wizard .package-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));margin-top:12px}
 .install-wizard .package-grid h3{font-size:1rem;margin-bottom:8px}
 .install-wizard .wizard-body section>p:first-child{margin-top:0}
@@ -1346,13 +1344,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </details>
 </details>
 <h3>Uninstall &amp; Cleanup</h3>
-<details class="package-removal details-card" id="removeComponentsPanel"><summary>Remove optional components</summary>
- <p class="mini-note">Select installed optional components to remove. Saved settings, mappings and pairing are kept.</p>
- <div id="removalChoices" class="component-grid"></div>
- <div class="controls"><button class="btn" id="selectedUninstallPreview" disabled>Preview removal</button><button class="btn warning" id="selectedUninstallNow" disabled>Remove selection</button></div>
- <pre id="selectedUninstallLog" hidden></pre>
-</details>
-<dialog id="installWizard" class="panel install-wizard" aria-label="Bazzite Companion installation">
+<dialog id="installWizard" class="panel install-wizard" aria-labelledby="wizardHeading">
  <header><h3 id="wizardHeading" tabindex="-1">Welcome</h3><p id="wizardStepLabel" class="mini-note"></p><p id="wizardError" class="error" role="alert" hidden></p></header>
  <div class="wizard-body">
   <section data-wizard-step="1">
@@ -1360,28 +1352,19 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
    <p>Manage your PC, displays, audio and system actions from one application. System Features and the KDE application are required. Additional interfaces and input methods are optional.</p>
   </section>
   <section data-wizard-step="2" hidden>
-   <p>Choose additional functionality. You can continue with System Features only and add components later. Installed components remain installed.</p>
-   <div class="notice"><strong>System Features · Required</strong><p>Audio, Clipboard, displays, Steam, session and power controls are included automatically.</p></div>
-   <div class="controls"><button class="btn" id="installAll" type="button">Select All</button><button class="btn" id="clearPackages" type="button">Clear Optional Selection</button></div>
-<div class="package-grid">
-<div data-install-group="interfaces"><h3>Additional Interfaces · Optional</h3>
-<div class="component-grid">
-<label class="component-choice"><input type="checkbox" data-package="bcm-remote"><span><strong>Remote</strong><small>Use Remote Streaming, Remote Input, Clipboard and File Transfer from another device.</small></span><em data-installed="bcm-remote">Not installed</em></label>
-<label class="component-choice"><input type="checkbox" data-package="decky"><span><strong>Decky Plugin</strong><small>Manage controller shortcuts from Steam Game Mode. Requires an existing Decky Loader.</small></span><em data-installed="decky">Not installed</em></label>
-</div></div>
-<div data-install-group="inputs"><h3>Input Methods · Optional</h3>
-<div class="component-grid">
-<label class="component-choice"><input type="checkbox" data-package="input-controller"><span><strong>Controller Input</strong><small>Use supported controllers to trigger configured Bazzite Companion actions.</small></span><em data-installed="input-controller">Not installed</em></label>
-<label class="component-choice"><input type="checkbox" data-package="input-keyboard"><span><strong>Keyboard Shortcuts</strong><small>Run configured Bazzite Companion actions with keyboard shortcuts.</small></span><em data-installed="input-keyboard">Not installed</em></label>
-<label class="component-choice"><input type="checkbox" data-package="input-ssh"><span><strong>SSH Commands</strong><small>Run registered Bazzite Companion commands from an SSH client.</small></span><em data-installed="input-ssh">Not installed</em></label>
-</div></div>
-</div>
-   <p id="componentSelectionNote" class="mini-note" role="status"></p>
+   <div id="componentMode" class="method-selector" role="group" aria-label="Component operation" hidden>
+    <button class="method-option" type="button" data-component-mode="install" aria-pressed="true">Install</button>
+    <button class="method-option" type="button" data-component-mode="remove" aria-pressed="false">Remove</button>
+   </div>
+   <p id="componentOperationDescription"></p>
+   <div class="notice" id="requiredPackage"></div>
+   <div class="controls"><button class="btn" id="installAll" type="button">Select All</button><button class="btn" id="clearPackages" type="button">Clear Selection</button></div>
+   <div class="package-grid" id="optionalPackages"></div>
   </section>
   <section data-wizard-step="3" hidden>
    <ul id="wizardReview"></ul>
-   <p>System Features include power and display manager recovery authorization. Konsole may ask for administrator authentication. Optional services and network interfaces follow the selected components and existing settings.</p>
-   <details class="details-card"><summary>Dependencies and installation plan</summary><pre id="installLog" hidden></pre></details>
+   <p id="wizardReviewDescription"></p>
+   <details class="details-card"><summary id="wizardPlanLabel">Operation plan</summary><pre id="installLog" hidden></pre></details>
   </section>
   <section data-wizard-step="4" hidden>
    <p id="wizardProgress" role="status">Preparing the installation…</p>
@@ -1393,7 +1376,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
    <p id="wizardResultMessage" role="status"></p>
   </section>
  </div>
- <footer class="controls wizard-footer"><button class="btn" id="wizardBack" type="button">Back</button><button class="btn" id="wizardCancel" type="button">Cancel</button><button class="btn primary" id="wizardNext" type="button">Continue</button><button class="btn primary" id="installPreview" type="button" hidden>Review</button><button class="btn primary" id="installNow" type="button" hidden>Install</button><button class="btn primary" id="wizardDone" type="button" hidden>Done</button><button class="btn" id="wizardRetry" type="button" hidden>Retry</button></footer>
+ <footer class="controls wizard-footer"><p id="componentSelectionNote" class="mini-note" role="status" hidden></p><button class="btn" id="wizardBack" type="button">Back</button><button class="btn" id="wizardCancel" type="button">Cancel</button><button class="btn primary" id="wizardNext" type="button">Continue</button><button class="btn primary" id="installPreview" type="button" hidden>Review</button><button class="btn primary" id="installNow" type="button" hidden>Install</button><button class="btn primary" id="wizardDone" type="button" hidden>Done</button><button class="btn" id="wizardRetry" type="button" hidden>Retry</button></footer>
 </dialog>
 <section class="panel cleanup-recovery" id="cleanupRecoveryPanel" hidden>
  <h3>Cleanup incomplete</h3>
@@ -1968,22 +1951,19 @@ function updateNavigation(state){
 }
 
 let installDraftEpoch=0;
-let selectedRemovalToken=null;
-let selectedRemovalComponents=null;
 // Leaving Install & Updates discards only unsubmitted choices and previews.
 // Installed components, running services and saved settings are not modified.
 function resetInstallDraft(){
   installDraftEpoch++;
-  document.querySelectorAll('#install [data-package]').forEach(input=>{input.checked=false});
+  if(!wizard.open)clearComponentSelection();
   selectionState();
-  for(const id of ['installLog','managerUpdatePreview','resetLog','selectedUninstallLog']){
+  for(const id of ['installLog','managerUpdatePreview','resetLog']){
     const el=$(id);el.textContent='';el.hidden=true;
   }
   $('managerUpdateZip').value='';
   pendingManagerRelease=null;
   $('applyManagerUpdate').disabled=true;
   resetToken=null;cleanupMode=null;
-  selectedRemovalToken=null;selectedRemovalComponents=null;
   $('resetConfirmArea').hidden=true;
   $('resetWord').value='';
   $('resetCheck').checked=false;
@@ -3958,65 +3938,96 @@ async function watchComponentOperation(result,label,{announce=true,refresh=true,
 }
 function watchOperation(result,label){void watchComponentOperation(result,label).catch(e=>notify(e.message,true));}
 let installedPackages={};
-function selectedComponents(){return [...document.querySelectorAll('#installWizard [data-package]:checked')].map(x=>x.dataset.package)}
-function selectedRemoval(){return [...document.querySelectorAll('[data-remove-package]:checked')].map(x=>x.dataset.removePackage)}
-function controllerChoice(){return 'none'}
-function packageLabel(id){const input=document.querySelector('[data-package="'+CSS.escape(id)+'"]');return input?.closest('label').querySelector('strong').textContent||'System Features'}
-function selectedPackageLabels(){return selectedRemoval().map(packageLabel)}
-let wizardStep=1,wizardFresh=false,wizardPlan=null,wizardRequest=null,wizardBusy=false,componentInventoryKey='';
+function selectedComponents(){return [...wizard.querySelectorAll('[data-package]:checked:not(:disabled)')].map(x=>x.dataset.package)}
+function packageLabel(id){return installedPackages[id]?.label||id}
+let wizardStep=1,wizardFresh=false,wizardRepair=false,wizardMode='install',wizardPlan=null,wizardRequest=null;
+let wizardBusy=false,wizardLoading=false,wizardPlanning=false,wizardGeneration=0,componentInventoryKey='';
+let wizardResultsSuccessful=false;
 const wizard=$('installWizard');
 function packageStatus(id){
  const info=installedPackages[id];
  if(info?.partial)return 'Partially installed · Repair available';
  if(!info?.installed)return id==='decky'&&lastState?.deckyLoader===false?'Missing requirement · Decky Loader':'Not installed';
- return info.stateLabel||(info.missing?.length?'Installed · Needs attention':'Installed');
+ const detail=info.stateLabel|| (info.missing?.length?'Needs attention':'Installed');
+ return detail==='Installed'?detail:'Installed · '+detail;
 }
 function packageHealthy(id){const info=installedPackages[id];return info?.installed&&!info.partial&&(!info.health||['healthy','disabled'].includes(info.health))}
+function packagePresent(id){const info=installedPackages[id];return !!(info?.installed||info?.partial)}
+function packageNeedsInstall(id){
+ const info=installedPackages[id];
+ return !info?.installed||info.partial||['missing-dependencies','failed','pending-removal'].includes(info.health);
+}
+function packageEligible(id){
+ if(installedPackages[id]?.required)return false;
+ return wizardMode==='remove'?packagePresent(id):packageNeedsInstall(id)&&!(id==='decky'&&lastState?.deckyLoader===false);
+}
 function selectionState(){
  const selected=selectedComponents();
- $('clearPackages').disabled=!selected.length||wizardBusy;
- $('selectedUninstallPreview').disabled=$('selectedUninstallNow').disabled=!selectedRemoval().length;
- $('componentSelectionNote').textContent=selected.length?
-  selected.length+(selected.length===1?' optional component selected':' optional components selected'):'System Features only, plus existing components.';
+ const pending=wizardBusy||wizardLoading||wizardPlanning;
+ wizard.querySelectorAll('[data-component-mode]').forEach(control=>control.disabled=pending);
+ $('clearPackages').disabled=!selected.length||pending;
+ $('installAll').disabled=pending||!wizard.querySelector('[data-package]:not(:disabled):not(:checked)');
+ $('installPreview').disabled=pending||(!selected.length&&!wizardFresh&&!wizardRepair);
+ $('componentSelectionNote').textContent=wizardLoading?'Checking installed components…':selected.length?
+  selected.length+(selected.length===1?' optional component selected':' optional components selected'):
+  wizardFresh||wizardRepair?'System Features only, plus existing components.':'Select optional components to '+wizardMode+'.';
 }
 function renderComponentInventory(){
- const inventory=$('componentInventory'),removal=$('removalChoices');
- const checked=new Set(selectedRemoval());
- const choices=[...document.querySelectorAll('#installWizard [data-package]')];
- const rows=[['system-features','System Features','Required'],...choices.map(input=>{
-  const label=input.closest('label');
-  return [input.dataset.package,label.querySelector('strong').textContent,label.querySelector('small').textContent];
- })];
- const key=JSON.stringify(rows.map(([id])=>[id,packageStatus(id),packageHealthy(id),!!installedPackages[id]?.partial,!!installedPackages[id]?.installed]));
+ const inventory=$('componentInventory');
+ const entries=Object.entries(installedPackages);
+ const key=JSON.stringify([entries,lastState?.deckyLoader]);
  if(key!==componentInventoryKey){
- componentInventoryKey=key;
- inventory.innerHTML=rows.map(([id,label,description])=>'<div class="component-inventory-row"><div><strong>'+esc(label)+'</strong><small>'+esc(description)+'</small></div><span data-installed="'+esc(id)+'" class="badge '+(packageHealthy(id)?'success':'neutral')+'">'+esc(packageStatus(id))+'</span></div>').join('');
- removal.innerHTML=choices.filter(input=>installedPackages[input.dataset.package]?.installed||installedPackages[input.dataset.package]?.partial)
-  .map(input=>'<label class="component-choice"><input type="checkbox" data-remove-package="'+esc(input.dataset.package)+'"'+(checked.has(input.dataset.package)?' checked':'')+'><span><strong>'+esc(packageLabel(input.dataset.package))+'</strong></span></label>').join('')||'<p class="mini-note">No optional components are installed.</p>';
+  componentInventoryKey=key;
+  inventory.innerHTML=entries.map(([id,info])=>'<div class="component-inventory-row"><div><strong>'+esc(info.label)+'</strong><small>'+esc(info.required?'Required':info.description)+'</small></div><span data-installed="'+esc(id)+'" class="badge '+(packageHealthy(id)?'success':'neutral')+'">'+esc(packageStatus(id))+'</span></div>').join('');
+  const checked=new Set(selectedComponents());
+  const required=entries.find(([,info])=>info.required);
+  $('requiredPackage').innerHTML=required?'<div class="topline"><strong>'+esc(required[1].label)+' · Required</strong><span class="badge '+(packageHealthy(required[0])?'success':'neutral')+'">'+esc(packageStatus(required[0]))+'</span></div><p>'+esc(required[1].description)+'</p>':'';
+  const groups=new Map();
+  for(const [id,info] of entries){
+   if(info.required)continue;
+   if(!groups.has(info.group))groups.set(info.group,[]);
+   groups.get(info.group).push('<label class="component-choice"><input type="checkbox" data-package="'+esc(id)+'"'+(checked.has(id)?' checked':'')+'><span><strong>'+esc(info.label)+'</strong><small>'+esc(info.description)+'</small></span><em data-installed="'+esc(id)+'">'+esc(packageStatus(id))+'</em></label>');
+  }
+  $('optionalPackages').innerHTML=[...groups].map(([group,rows])=>'<div><h3>'+esc(group)+' · Optional</h3><div class="component-grid">'+rows.join('')+'</div></div>').join('');
  }
- for(const input of choices){
+ for(const input of wizard.querySelectorAll('[data-package]')){
   const id=input.dataset.package;
-  input.disabled=wizardBusy||packageHealthy(id)||(id==='decky'&&lastState?.deckyLoader===false);
-  if(input.disabled&&!wizardBusy)input.checked=false;
+  input.disabled=!packageEligible(id)||wizardBusy||wizardLoading||wizardPlanning;
+  if(!packageEligible(id))input.checked=false;
   input.closest('label').querySelector('em').textContent=packageStatus(id);
  }
  selectionState();
 }
-function clearRemovalPreview(){
- installDraftEpoch++;
- selectedRemovalToken=null;selectedRemovalComponents=null;
- $('selectedUninstallLog').hidden=true;
- selectionState();
+function clearComponentSelection(){wizard.querySelectorAll('[data-package]').forEach(input=>input.checked=false)}
+function setComponentMode(mode){
+ wizardMode=mode;wizardPlan=null;wizardRequest=null;
+ clearComponentSelection();
+ $('componentMode').hidden=wizardFresh||wizardRepair;
+ for(const control of wizard.querySelectorAll('[data-component-mode]'))control.setAttribute('aria-pressed',String(control.dataset.componentMode===mode));
+ $('componentOperationDescription').textContent=wizardFresh?'Choose additional functionality. You can continue with System Features only and add components later.':wizardRepair?'Choose optional components to repair alongside System Features.':mode==='remove'?'Select installed optional components to remove. Saved settings, mappings and pairing are kept.':'Select optional components to install or repair. Existing components remain installed.';
+ $('installPreview').textContent=wizardFresh||wizardRepair?'Review':mode==='remove'?'Remove Selected':'Install Selected';
+ $('installPreview').className='btn '+(mode==='remove'?'warning':'primary');
+ $('installNow').textContent=mode==='remove'?'Confirm Removal':wizardFresh||wizardRepair?'Install':'Install Selected';
+ $('installNow').className='btn '+(mode==='remove'?'warning':'primary');
+ renderComponentInventory();
 }
-$('removalChoices').onchange=clearRemovalPreview;
-document.querySelectorAll('[data-package]').forEach(el=>el.addEventListener('change',selectionState));
-$('clearPackages').onclick=()=>{wizard.querySelectorAll('[data-package]').forEach(input=>input.checked=false);selectionState()};
+$('componentMode').onclick=event=>{
+ const control=event.target.closest('[data-component-mode]');
+ if(control&&!wizardPlanning&&!wizardLoading&&!wizardBusy&&control.dataset.componentMode!==wizardMode){
+  setComponentMode(control.dataset.componentMode);$('wizardError').hidden=true;
+ }
+};
+$('optionalPackages').onchange=selectionState;
+$('clearPackages').onclick=()=>{clearComponentSelection();selectionState()};
 $('installAll').onclick=()=>{wizard.querySelectorAll('[data-package]:not([disabled])').forEach(input=>input.checked=true);selectionState()};
 function wizardShow(step){
  wizardStep=step;
  for(const panel of wizard.querySelectorAll('[data-wizard-step]'))panel.hidden=Number(panel.dataset.wizardStep)!==step;
- $('wizardHeading').textContent=['','Welcome','Optional components','Review','Installation','Completion'][step];
- $('wizardStepLabel').textContent='Step '+step+' of 5';
+ const removal=wizardMode==='remove';
+ $('wizardHeading').textContent=['','Welcome',wizardFresh?'Optional components':wizardRepair?'Repair components':'Manage Components',removal?'Confirm component removal':'Review installation',removal?'Removing components':'Installation','Completion'][step];
+ $('wizardStepLabel').textContent=wizardFresh?'Step '+step+' of 5':'';
+ $('wizardStepLabel').hidden=!wizardFresh;
+ $('componentSelectionNote').hidden=step!==2;
  $('wizardBack').hidden=step<=(wizardFresh?1:2)||step>=4;
  $('wizardError').hidden=true;
  $('wizardCancel').hidden=step>=4;
@@ -4028,49 +4039,71 @@ function wizardShow(step){
  wizard.querySelector('.wizard-body').scrollTop=0;
  $('wizardHeading').focus({preventScroll:true});
 }
-let wizardResultsSuccessful=false;
-function openInstallWizard(fresh,repair=false){
- if(wizardBusy){if(!wizard.open)wizard.showModal();return;}
- wizardFresh=fresh;wizardPlan=null;wizardRequest=null;wizardResultsSuccessful=false;
- wizard.querySelectorAll('[data-package]').forEach(input=>input.checked=false);
- renderComponentInventory();
- if(repair)wizard.querySelectorAll('[data-package]').forEach(input=>{input.checked=false});
- wizard.showModal();wizardShow(fresh?1:2);
+async function openInstallWizard(fresh,repair=false){
+ if(wizardBusy||wizard.open)return;
+ const generation=++wizardGeneration;
+ wizardFresh=fresh;wizardRepair=repair;wizardResultsSuccessful=false;wizardPlanning=false;wizardLoading=true;
+ setComponentMode('install');wizard.showModal();wizardShow(fresh?1:2);
+ try{
+  const state=await loadState();
+  if(generation!==wizardGeneration)return;
+  wizardFresh=!!fresh||!state.application?.installed;
+  wizardLoading=false;
+  setComponentMode('install');wizardShow(wizardFresh?1:2);
+ }catch(error){
+  if(generation!==wizardGeneration)return;
+  $('wizardError').hidden=false;$('wizardError').textContent=error.message;
+  $('componentSelectionNote').textContent='Component status is unavailable. Reopen to retry.';
+ }
 }
 $('installKdeLauncher').onclick=()=>openInstallWizard(true);
-$('manageComponents').onclick=()=>openInstallWizard(!lastState?.application?.installed);
-$('repairCore').onclick=()=>openInstallWizard(!lastState?.application?.installed,true);
+$('manageComponents').onclick=()=>openInstallWizard(false);
+$('repairCore').onclick=()=>openInstallWizard(false,true);
 $('refreshKdeMenu').onclick=()=>run(async()=>{const result=await api('/api/launcher/refresh',{});notify(result.message,!result.refreshed);await loadState()});
 $('wizardNext').onclick=()=>wizardShow(2);
 $('wizardBack').onclick=()=>wizardShow(Math.max(wizardFresh?1:2,wizardStep-1));
 $('wizardCancel').onclick=()=>wizard.close();
 $('wizardDone').onclick=()=>wizard.close();
-$('wizardRetry').onclick=()=>{wizardBusy=false;renderComponentInventory();wizardShow(2)};
+$('wizardRetry').onclick=()=>{clearComponentSelection();renderComponentInventory();wizardShow(2)};
 wizard.addEventListener('cancel',event=>{if(wizardBusy)event.preventDefault()});
+wizard.addEventListener('close',()=>{
+ wizardGeneration++;wizardPlanning=false;wizardLoading=false;clearComponentSelection();
+ void loadState().catch(error=>notify(error.message,true));
+});
 $('installPreview').onclick=()=>run(async()=>{
- if(wizardBusy)return;
- const request={components:selectedComponents(),choice:controllerChoice(),preferredController};
- $('installPreview').disabled=true;
+ if(wizardBusy||wizardLoading||wizardPlanning)return;
+ const generation=wizardGeneration,removal=wizardMode==='remove';
+ const request={components:selectedComponents(),choice:'none',preferredController};
+ if(!request.components.length&&!wizardFresh&&!wizardRepair)return;
+ wizardPlanning=true;renderComponentInventory();
  try{
-  const plan=await api('/api/install/preview',request);
-  if(!wizard.open||wizardStep!==2)return;
+  const plan=await api(removal?'/api/install/uninstall/preview':'/api/install/preview',request);
+  if(generation!==wizardGeneration||!wizard.open||wizardStep!==2)return;
   wizardRequest=request;wizardPlan=plan;
-  $('wizardReview').innerHTML=['System Features (required)',...(wizardFresh?['Manager and KDE integration']:[]),...request.components.map(packageLabel),
+  const labels=removal?request.components.map(packageLabel):['System Features (required)',...(wizardFresh?['Manager and KDE integration']:[]),...request.components.map(packageLabel),
     plan.dependencies?.length?'System packages: '+plan.dependencies.join(', '):'No additional system packages reported',
-    plan.services?.length?'Services and integrations: '+plan.services.join(', '):'Existing service configuration preserved'].map(label=>'<li>'+esc(label)+'</li>').join('');
+    plan.services?.length?'Services and integrations: '+plan.services.join(', '):'Existing service configuration preserved'];
+  $('wizardReview').innerHTML=labels.map(label=>'<li>'+esc(label)+'</li>').join('');
+  $('wizardReviewDescription').textContent=removal?'The selected optional components and their owned resources will be removed. Their functions will be unavailable until reinstalled. Saved settings, shared dependencies and the KDE application will be kept.':'System Features include power and display manager recovery authorization. Konsole may ask for administrator authentication. Optional services and network interfaces follow the selected components and existing settings.';
+  $('wizardPlanLabel').textContent=removal?'Removal details and dependencies':'Dependencies and installation plan';
   output('installLog',plan.output);
+  $('installLog').closest('details').open=removal;
   wizardShow(3);
- }catch(error){$('wizardError').hidden=false;$('wizardError').textContent=error.message;}finally{$('installPreview').disabled=false}
+ }catch(error){if(generation===wizardGeneration){$('wizardError').hidden=false;$('wizardError').textContent=error.message;}}
+ finally{if(generation===wizardGeneration){wizardPlanning=false;renderComponentInventory();}}
 });
 $('installNow').onclick=()=>run(async()=>{
  if(!wizardPlan||wizardBusy)return;
+ const removal=wizardMode==='remove',label=removal?'Removal':'Installation';
  wizardBusy=true;wizardResultsSuccessful=false;wizardShow(4);
- let result={success:true},before=Object.fromEntries(['system-features',...wizardRequest.components].map(id=>[id,packageHealthy(id)]));
+ const ids=removal?wizardRequest.components:['system-features',...wizardRequest.components];
+ let result={success:true},before=Object.fromEntries(ids.map(id=>[id,packageHealthy(id)])),stateVerified=false;
+ $('wizardProgress').textContent='Preparing '+label.toLowerCase()+'…';$('wizardLog').textContent='';
  try{
-  if(wizardPlan.components.length){
-   const job=await api('/api/install/start',{...wizardRequest,confirmed:true});
+  if(removal||wizardPlan.components.length){
+   const job=await api(removal?'/api/install/uninstall/start':'/api/install/start',{...wizardRequest,confirmed:true,...(removal?{removalToken:wizardPlan.removalToken}:{})});
    if(job.jobToken){
-    result=await watchComponentOperation(job,'Installation',{announce:false,refresh:false,progress:status=>{
+    result=await watchComponentOperation(job,label,{announce:false,refresh:false,progress:status=>{
      $('wizardProgress').textContent=status.cancelling?'Waiting for the package transaction to finish safely…':(status.output||'').trim().split('\n').at(-1)?.slice(0,200)||'Working in Konsole…';
      $('wizardLog').textContent=status.output||job.message;
     }});
@@ -4082,40 +4115,20 @@ $('installNow').onclick=()=>run(async()=>{
   }
  }catch(error){result={success:false,output:error.message};}
  finally{
-  try{await loadState()}catch(error){result={...result,success:false,output:error.message}}
-  wizardBusy=false;
-  renderComponentInventory();
-  wizardResultsSuccessful=!!result?.success&&(!wizardFresh||!!lastState?.application?.installed);
-  $('wizardResultTitle').textContent=result?.cancelled?'Installation cancelled':wizardResultsSuccessful?'Installation completed':'Installation needs attention';
-  $('wizardResults').innerHTML=['system-features',...wizardRequest.components].map(id=>{
-   const status=packageStatus(id);
-   const detail=before[id]&&packageHealthy(id)?'Already installed · Skipped':packageHealthy(id)?'Installed':result?.cancelled?'Cancelled · '+status:result?.success?status:'Failed · '+status;
-   return '<div class="component-inventory-row"><strong>'+esc(packageLabel(id))+'</strong><span class="badge '+(packageHealthy(id)?'success':'neutral')+'">'+esc(detail)+'</span></div>';
-  }).join('')+(wizardFresh?'<p>Manager: '+esc(lastState?.application?.installed?'Installed':'Not installed')+'</p>':'');
-  $('wizardResultMessage').textContent=result?.cancelled?'The operation was cancelled. Review the current installation and retry when ready.':wizardResultsSuccessful?'Review any pending reboot or setup in System Management.':(result?.output||'Review the operation log and retry the remaining components.').slice(-650);
+  try{await loadState();stateVerified=true}catch(error){result={...result,success:false,output:error.message}}
+  wizardBusy=false;clearComponentSelection();renderComponentInventory();
+  wizardResultsSuccessful=stateVerified&&!!result?.success&&(!wizardFresh||!!lastState?.application?.installed)&&
+   ids.every(id=>removal?!packagePresent(id):!packageNeedsInstall(id));
+  $('wizardResultTitle').textContent=result?.cancelled?label+' cancelled':wizardResultsSuccessful?label+' completed':label+' needs attention';
+  $('wizardResults').innerHTML=ids.map(id=>{
+   const status=packageStatus(id),done=stateVerified&&(removal?!packagePresent(id):!packageNeedsInstall(id));
+   const detail=!stateVerified?'Status unavailable':removal?(done?'Removed':(result?.cancelled?'Cancelled · ':'Removal incomplete · ')+status):
+    before[id]&&done?'Already installed · Skipped':done?status:result?.cancelled?'Cancelled · '+status:result?.success?status:'Failed · '+status;
+   return '<div class="component-inventory-row"><strong>'+esc(packageLabel(id))+'</strong><span class="badge '+(done?'success':'neutral')+'">'+esc(detail)+'</span></div>';
+  }).join('')+(wizardFresh?'<p>Manager: '+esc(stateVerified?(lastState?.application?.installed?'Installed':'Not installed'):'Status unavailable')+'</p>':'');
+  $('wizardResultMessage').textContent=result?.cancelled?'The operation was cancelled. Review the current installation and retry when ready.':wizardResultsSuccessful?(removal?'The current component list has been refreshed.':'Review any pending reboot or setup in System Management.'):(result?.success?'The current installation still needs attention. Review the component results and retry when ready.':result?.output||'Review the operation log and retry the remaining components.').slice(-650);
   wizardShow(5);
  }
-});
-$('selectedUninstallPreview').onclick=()=>run(async()=>{
- const epoch=installDraftEpoch;
- const components=selectedRemoval(),choice=controllerChoice();
- selectedRemovalToken=null;selectedRemovalComponents=null;selectionState();
- const result=await api('/api/install/uninstall/preview',{components,choice});
- if(epoch!==installDraftEpoch||currentTab!=='install')return;
- selectedRemovalToken=result.removalToken;selectedRemovalComponents=result.components;
- output('selectedUninstallLog',result.output);selectionState();
- revealContext($('selectedUninstallLog'),{initial:true});
- notify('Removal preview ready. No components have been changed.');
-});
-$('selectedUninstallNow').onclick=()=>run(async()=>{
- const components=selectedRemoval(),choice=controllerChoice();
- const selection=[...components].sort();
- if(!selection.length)throw Error('Select components to uninstall.');
- const token=selectedRemovalToken&&JSON.stringify(selection)===JSON.stringify(selectedRemovalComponents)?selectedRemovalToken:null;
- if(!confirm('Uninstall the selected components?\n\n'+selectedPackageLabels().join(', ')+'\n\nSaved settings and the KDE application will remain.'))return;
- const result=await api('/api/install/uninstall/start',{components,choice,removalToken:token,confirmed:true});
- selectedRemovalToken=null;selectedRemovalComponents=null;selectionState();
- notify(result.message);watchOperation(result,'Removal');
 });
 selectionState();
 async function prepareApplication(request,plan,installManager){
@@ -5906,7 +5919,6 @@ let cleanupMode=null;
 async function previewCleanup(mode){
   const epoch=installDraftEpoch;
   resetToken=null;cleanupMode=null;
-  selectedRemovalToken=null;selectedRemovalComponents=null;
   $('resetConfirmArea').hidden=true;$('resetWord').value='';$('resetCheck').checked=false;
   const removeDependencies=mode==='complete'&&$('removeDependencies').checked;
   const r=await api('/api/reset/preview',{mode,removeDependencies});
@@ -5947,7 +5959,6 @@ $('resetNow').onclick=()=>run(async()=>{
   const mode=cleanupMode;
   const r=await api('/api/reset/start',{resetToken,mode,confirmation:phrase,confirmed:true,removeDependencies:mode==='complete'&&$('removeDependencies').checked});
   resetToken=null;cleanupMode=null;
-  selectedRemovalToken=null;selectedRemovalComponents=null;
   selectionState();
   notify(r.message);$('resetConfirmArea').hidden=true;
   output('resetLog','Follow any administrator prompts in Konsole. The operation log will appear above when cleanup finishes.');

@@ -30,7 +30,7 @@ Only the portable Manager is needed to open **Dashboard**, **System Management**
 | SSH | OpenSSH access and command aliases in compatible remote shells. | Enable the features used by your commands. |
 | Decky Plugin | Manage controller shortcuts in Game Mode. | Includes the controller runtime. Decky Loader is shared and installed independently. |
 
-Use **System Management → Install & Updates → Manage Components → Review** to see needed packages. The installer stages missing supported packages and tells you if a Bazzite reboot is needed. Install Decky Loader separately to use the optional plugin.
+Use **System Management → Install & Updates → Manage Components → Install** and select optional components. **Install Selected** opens the plan showing needed packages. The installer stages missing supported packages and tells you if a Bazzite reboot is needed. Install Decky Loader separately to use the optional plugin.
 
 The desktop window uses Qt 6 WebEngine through PySide6 or PyQt6, or GTK 4 with WebKitGTK 6 through PyGObject. If neither embedded engine is available, the Manager tries a Chromium-family app window. Use `--browser` to open the Manager in your regular browser.
 

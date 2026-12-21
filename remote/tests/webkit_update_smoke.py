@@ -387,7 +387,7 @@ def exercise_pads(web,fixture):
                     if(page.querySelector('#remote-input-keyboard-toggle').textContent!=='BC Keyboard'||page.querySelector('#remote-input-device-toggle').textContent!=='Device Keyboard')return false;
                     for(const kind of ['copy','paste']){
                       const before=pad.getBoundingClientRect();
-                      page.querySelector('.remote-pointer-tools [data-input-clipboard='+kind+']').click();
+                      page.querySelector('.remote-clipboard-tools [data-input-clipboard='+kind+']').click();
                       const menu=page.querySelector('.input-clipboard-menu[open]'),r=menu.getBoundingClientRect();
                       const safe=getComputedStyle(document.documentElement);
                       const edge=side=>parseFloat(safe.getPropertyValue('--input-safe-'+side))||0;
@@ -403,18 +403,18 @@ def exercise_pads(web,fixture):
                 Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
                   write:async items=>{deviceClipboard=await (await items[0].getType('text/plain')).text();},
                   writeText:async text=>{deviceClipboard=text;},readText:async()=>deviceClipboard}});
-                document.querySelector('.remote-pointer-tools [data-input-clipboard=copy]').click();
+                document.querySelector('.remote-clipboard-tools [data-input-clipboard=copy]').click();
                 document.querySelector('.input-clipboard-menu[open] button:last-child').click();return true;
             """)=='true'
             wait_for(lambda:web.js("return deviceClipboard==='NEW CONTENT'")=='true')
             assert fixture.clipboard_requests[-1]['operation']=='copy-selection-read'
             web.js("""deviceClipboard='device paste';
-                document.querySelector('.remote-pointer-tools [data-input-clipboard=paste]').click();
+                document.querySelector('.remote-clipboard-tools [data-input-clipboard=paste]').click();
                 document.querySelector('.input-clipboard-menu[open] button:last-child').click();return true""")
             wait_for(lambda:fixture.clipboard_requests[-1].get('operation')=='insert-plain')
             assert fixture.clipboard_requests[-1]['text']=='device paste'
             web.js("""navigator.clipboard.readText=async()=>{throw Error('Denied')};
-                document.querySelector('.remote-pointer-tools [data-input-clipboard=paste]').click();
+                document.querySelector('.remote-clipboard-tools [data-input-clipboard=paste]').click();
                 document.querySelector('.input-clipboard-menu[open] button:last-child').click();return true""")
             wait_for(lambda:web.js("return !!document.querySelector('.streaming-clipboard-dialog[open]')")=='true')
             web.js("document.querySelector('.streaming-clipboard-dialog button:last-child').click();delete navigator.clipboard;return true")

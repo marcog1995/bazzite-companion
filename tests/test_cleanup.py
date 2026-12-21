@@ -482,6 +482,45 @@ assert not state.exists()
             with self.assertRaisesRegex(ValueError, 'required'):
                 selective_uninstall.removal_plan({module})
 
+    def test_selective_optional_removal_keeps_shared_and_unselected_resources(self):
+        import selective_uninstall as removal
+        config = self.home/'config'
+        share = self.home/'share'
+        binary = share/'bin'
+        config.mkdir()
+        binary.mkdir(parents=True)
+        controller = binary/'controller-shortcuts-config'
+        controller.write_text('owned controller script')
+        clipboard = binary/'clipboard-ssh'
+        clipboard.write_text('owned clipboard script')
+        saved = config/'controller-mappings.json'
+        saved.write_text('saved mappings')
+        current = {'controllers', 'decky', 'clipboard', 'audio', 'bcm-remote', 'remote-input', 'ssh'}
+        manifest = config/'components.json'
+        manifest.write_text(json.dumps({'components': sorted(current), 'files': {
+            str(controller): removal.digest(controller), str(clipboard): removal.digest(clipboard)}}))
+        with (patch.multiple(removal, HOME=self.home, CONF=config, SHARE=share, BIN=binary,
+                             USER_UNITS=self.home/'user-units', SYS_UNITS=self.home/'system-units'),
+              patch.object(removal, 'installed', return_value=current),
+              patch.object(removal.os, 'geteuid', return_value=1000),
+              patch.object(removal, 'execute', return_value=True) as execute,
+              patch.object(removal.wake_on_controller, 'cleanup'),
+              patch.object(removal.controller_bt_audio, 'cleanup'),
+              patch.object(removal.decky_installer, 'remove_plugin') as remove_plugin):
+            with self.assertRaisesRegex(ValueError, 'required by decky'):
+                removal.removal_plan({'controllers'})
+            plan = removal.removal_plan({'decky', 'controllers'})
+            self.assertEqual(set(plan['remaining']), current-{'decky', 'controllers'})
+            self.assertEqual(removal.remove_locked(plan), 0)
+            remove_plugin.assert_called_once_with(self.home)
+            self.assertFalse(any('plugin_loader.service' in call.args for call in execute.call_args_list))
+        self.assertFalse(controller.exists())
+        self.assertEqual(clipboard.read_text(), 'owned clipboard script')
+        self.assertEqual(saved.read_text(), 'saved mappings')
+        result = json.loads(manifest.read_text())
+        self.assertEqual(set(result['components']), current-{'decky', 'controllers'})
+        self.assertEqual(set(result['files']), {str(clipboard)})
+
     def test_install_all_includes_missing_and_repairable_components(self):
         manager = self.manager_module()
         import decky_installer

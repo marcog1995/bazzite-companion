@@ -214,8 +214,11 @@ dialog{touch-action:pan-x pan-y}input,select,textarea{font-size:max(1rem,16px)}
 .streaming-options[hidden],#streaming-screen [hidden]{display:none}
 .streaming-options label{display:grid;gap:.3rem}
 #streaming-display-label {display:grid;gap:.3rem}
-.streaming-active,.streaming-active body{overflow:hidden;overscroll-behavior:none}
-html.streaming-active body{position:fixed;inset:0}
+.streaming-active,.streaming-active body{height:100%;overflow:hidden;overscroll-behavior:none;overflow-anchor:none}
+/* Keep a real document viewport during browser chrome changes. A fixed body
+   leaves the document zero-height and can acquire a stale root scroll offset. */
+html.streaming-active body{position:relative;overflow:clip}
+.streaming-active #viewport-measure{position:absolute;contain:strict}
 .streaming-active #content{max-width:none;padding:0}
 .streaming-active #streaming-screen > .page-title,.streaming-active #banner{display:none}
 #streaming-stage {
@@ -224,9 +227,10 @@ html.streaming-active body{position:fixed;inset:0}
   background:#000;color:#fff;overflow:hidden;overscroll-behavior:none;touch-action:none;
 }
 #streaming-stage:is(.streaming-immersive,:fullscreen,:-webkit-full-screen) {
-  position:fixed;inset:0 auto auto 0;z-index:10;width:var(--streaming-width,100%);height:var(--streaming-height,100dvh);
+  position:absolute;inset:0 auto auto 0;z-index:10;width:var(--streaming-width,100%);height:var(--streaming-height,100dvh);
   max-width:none;max-height:none;margin:0;
 }
+#streaming-stage:is(:fullscreen,:-webkit-full-screen){position:fixed}
 #streaming-stage::backdrop {background:#000}
 .streaming-active:has(.streaming-immersive) .masthead,
 .streaming-active:has(.streaming-immersive) .skip {visibility:hidden}
@@ -348,29 +352,33 @@ html.streaming-active body{position:fixed;inset:0}
 .file-preview-body iframe {width:100%;height:min(58dvh,38rem);border:1px solid var(--line);border-radius:8px}
 
 .remote-input-page,.clipboard-page,.file-transfer-page {min-width:0}
-#content:has(.remote-input-page) {
-  padding-block:8px max(8px,env(safe-area-inset-bottom));
-  padding-inline:max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right));
-}
 .remote-input-page {
-  --surface-height:calc(var(--input-height,100dvh) - var(--header) - env(safe-area-inset-top) - max(8px,env(safe-area-inset-bottom)) - 8px);
-  display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;
-  height:var(--surface-height);max-width:1000px;margin-inline:auto;min-height:0;min-width:0;
+  display:grid;gap:6px;min-width:0;min-height:0;
+  grid-template-columns:repeat(10,minmax(0,1fr));
+  grid-template-rows:auto minmax(0,1fr) auto auto;
 }
-.remote-input-bar {display:grid;gap:2px}
+.remote-input-bar {grid-column:1/7;grid-row:1;align-self:center;min-width:0}
+.remote-input-heading {display:flex;flex-wrap:wrap;align-items:center;gap:3px 9px}
 .remote-input-bar h1 {font-size:clamp(1rem,3vw,1.3rem);margin:0}
-.remote-input-bar p {margin:0}
-.remote-input-controls {display:grid;grid-template-rows:minmax(0,1fr) auto auto;gap:7px;min-width:0;min-height:0}
-.remote-input-tools {display:grid;grid-template-columns:1fr;gap:5px;min-width:0;align-content:center}
-.remote-pointer-tools {display:flex;flex-wrap:wrap;align-items:center;gap:5px}
-.remote-keyboard-modes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0}
-.remote-keyboard-modes .btn {min-width:0;white-space:normal;gap:5px}
-.remote-input-tools .btn,.remote-pointer-settings > summary {min-height:44px}
-.remote-pointer-settings {position:relative;margin:0;padding:0;border:0;background:transparent}
+.remote-input-bar p {margin:0;font-size:.75rem;line-height:1.25;overflow-wrap:anywhere}
+#remote-input-status {padding:0;min-height:0;background:transparent;gap:5px;font-size:.78rem;line-height:1.3}
+.remote-input-actions {grid-column:7/-1;grid-row:1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;align-self:center}
+.remote-input-actions:has(#remote-input-connect:not([hidden])) {grid-column:6/-1;grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}
+.remote-input-actions #remote-input-connect {grid-column:1/-1;font-size:.8rem;padding:4px}
+.remote-input-page:has(#remote-input-connect:not([hidden])) .remote-input-bar {grid-column:1/6}
+.remote-input-page #remote-touchpad {grid-column:1/-1;grid-row:2}
+.remote-pointer-tools,.remote-clipboard-tools {display:grid;gap:6px;min-width:0}
+.remote-pointer-tools {grid-column:1/7;grid-row:3;grid-template-columns:repeat(3,minmax(0,1fr));position:relative}
+.remote-clipboard-tools {grid-column:7/-1;grid-row:3;grid-template-columns:repeat(2,minmax(0,1fr))}
+.remote-keyboard-modes {display:contents}
+.remote-input-page #remote-input-keyboard-toggle {grid-column:1/6;grid-row:4}
+.remote-input-page #remote-input-device-toggle {grid-column:6/-1;grid-row:4}
+.remote-pointer-settings {position:static;margin:0;padding:0;border:0;background:transparent;min-width:0}
 .remote-pointer-settings > summary {
-  display:grid;place-items:center;width:44px;margin:0;padding:0;border:1px solid var(--line);border-radius:11px;
-  background:var(--panel);cursor:pointer;font-size:.875rem;
+  display:grid;place-items:center;width:100%;margin:0;padding:0;border:1px solid var(--line);border-radius:11px;
+  background:var(--panel);cursor:pointer;font-size:.875rem;min-height:44px;height:100%;list-style:none;
 }
+.remote-pointer-settings > summary::-webkit-details-marker {display:none}
 .remote-pointer-settings[open]>summary {color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
 .remote-input-sensitivity {
   position:absolute;bottom:calc(100% + 6px);left:0;z-index:2;
@@ -407,55 +415,105 @@ html.streaming-active body{position:fixed;inset:0}
 .remote-touchpad-label {font-size:1.1rem;font-weight:720;pointer-events:none}
 .remote-touchpad-help {font-size:.86rem;color:var(--muted);pointer-events:none}
 .remote-touchpad:focus-visible {outline:3px solid var(--focus);outline-offset:3px}
-.remote-virtual-keyboard {
-  min-width:0;min-height:0;max-height:min(350px,calc(var(--surface-height) * .46));
-  padding:7px;gap:6px;overflow:auto;overscroll-behavior:contain;
+.remote-input-page .remote-virtual-keyboard {
+  grid-column:1/-1;grid-row:5;min-width:0;min-height:0;
+  display:grid;grid-template-rows:auto auto minmax(0,1fr);
+  padding:6px;gap:4px;box-shadow:none;container-type:inline-size;
 }
-.remote-virtual-keyboard h2 {font-size:.92rem;margin:0}
-.remote-keyboard-groups,.remote-keyboard-modes {display:flex;flex-wrap:wrap;gap:7px}
-.remote-keyboard-groups [aria-pressed=true],.remote-keyboard-modes [aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
-.remote-keyboard-body {min-width:0}
-.remote-key-group {display:grid;gap:7px;min-width:0;overflow-x:auto;overscroll-behavior-inline:contain;padding:2px}
-.remote-key-row {display:flex;gap:5px;min-width:0}
-.remote-key {flex:1 1 0;min-width:0;min-height:44px;padding:5px 3px;border:1px solid var(--line);border-radius:8px;
-  background:var(--subtle);color:var(--ink);font-size:clamp(.65rem,2.4vw,.88rem);font-weight:620;line-height:1.1;
-  touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.remote-input-page:has(.remote-virtual-keyboard:not([hidden])) {
+  grid-template-rows:auto minmax(0,1fr) auto auto minmax(0,min(392px,60%));
+}
+.remote-keyboard-header {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,115px) auto auto;align-items:center;gap:4px;min-width:0}
+.remote-keyboard-header h2 {display:flex;align-items:center;gap:4px;font-size:.9rem;margin:0;min-width:0}
+@container (max-width:330px) {
+  .remote-keyboard-header {grid-template-columns:minmax(0,1fr) auto auto}
+  .remote-keyboard-header .remote-keyboard-groups {grid-column:1/-1;grid-row:2}
+}
+.remote-input-page .remote-keyboard-groups {width:100%;min-width:0;min-height:36px;padding:4px 8px;font-size:16px}
+.remote-input-page .remote-keyboard-body {min-width:0;min-height:0;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:1px}
+.remote-key-group {display:grid;gap:3px;min-width:0;padding:1px}
+.remote-key-row {display:flex;gap:3px;min-width:0}
+.remote-key {flex:1 1 0;min-width:0;min-height:36px;padding:3px 1px;border:1px solid var(--line);border-radius:8px;
+  background:var(--subtle);color:var(--ink);font-size:.78rem;font-weight:620;line-height:1.1;
+  overflow-wrap:anywhere;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .remote-key.wide {flex-grow:1.65}
-.remote-key:is(:hover,[aria-pressed=true]) {background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.remote-key:is(:hover,[aria-pressed=true]),.remote-keyboard-modes [aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.remote-key:focus-visible {outline-offset:-3px}
 .remote-modifiers .remote-key {font-weight:730}
-.remote-shortcut-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:7px}
+.remote-shortcut-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:4px}
 .remote-shortcut-grid .btn {min-width:0;white-space:normal}
 .remote-input-page button,.pad-screen button {-webkit-tap-highlight-color:transparent}
-.remote-input-page.compact-input .remote-touchpad-help {display:none}
-.remote-input-page.compact-input .remote-input-tools {gap:3px}
-.remote-input-page.compact-input :is(.toolbar,.remote-keyboard-modes) {gap:4px}
-.remote-input-page.compact-input :is(.btn,.remote-pointer-settings>summary) {padding-inline:7px;font-size:.79rem}
-.remote-input-page:has(.remote-device-keyboard:focus) {height:var(--surface-height)}
-.remote-input-page.compact-input:has(.remote-device-keyboard:focus) .remote-input-bar,
-.remote-input-page.compact-input:has(.remote-device-keyboard:focus) .remote-input-tools>.remote-pointer-tools {display:none}
-.remote-input-page.compact-input:has(.remote-device-keyboard:focus) {grid-template-rows:minmax(0,1fr)}
-.remote-input-page.compact-input:has(.remote-device-keyboard:focus) .remote-input-controls {grid-template-rows:minmax(0,1fr) auto}
-.remote-input-tools [data-mouse] {
-  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
-}
-.remote-input-tools [data-mouse].held {background:var(--accent);color:white}
+.remote-input-page [data-mouse] {touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.remote-input-page [data-mouse] svg path[fill=currentColor] {fill:var(--accent)}
+.remote-input-page [data-mouse].held {background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.remote-input-page #remote-input-disconnect {color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,var(--subtle));border-color:color-mix(in srgb,var(--bad) 25%,var(--line))}
+#remote-input-disconnect svg {fill:currentColor;stroke:none}
+.remote-input-page :is(.remote-input-actions,.remote-pointer-tools,.remote-clipboard-tools) .icon {width:23px;height:23px}
+.remote-input-page #open-virtual-pad .icon {width:28px;height:28px}
 .remote-input-page .remote-device-keyboard {
-  position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:50%;width:2px;height:20px;min-height:0;
+  position:fixed;top:calc(var(--input-top,0px) + max(4px,var(--input-safe-top,0px)));left:calc(var(--input-left,0px) + var(--input-width,100vw)/2);width:2px;height:20px;min-height:0;
   font:16px/20px system-ui;opacity:0;pointer-events:none;resize:none;padding:0;border:0;overflow:hidden;
 }
-.remote-input-page:has(.remote-device-keyboard:focus) #remote-input-device-toggle {
-  border-color:var(--accent);background:var(--accent-soft);color:var(--accent);
+.remote-input-page #dismiss-device-keyboard {display:none}
+.remote-input-page .remote-input-actions .btn,.remote-input-page :is(.remote-pointer-tools,.remote-clipboard-tools) .btn {width:100%;min-width:0;padding:0}
+.remote-input-page .remote-keyboard-modes .btn {min-width:0;padding:4px;gap:5px;font-size:.84rem;white-space:nowrap}
+.remote-input-page .remote-keyboard-modes .icon {width:18px;height:18px}
+.remote-input-page.unavailable-input {grid-template-rows:auto minmax(0,1fr)}
+
+/* The layout orientation follows the unoccluded viewport, including while a
+   native keyboard resizes the visual viewport or the layout viewport. */
+.remote-input-page.input-landscape {
+  grid-template-columns:minmax(0,1fr) minmax(190px,33%);
+  grid-template-rows:auto repeat(4,minmax(0,1fr));
 }
-@media(orientation:landscape) and (max-height:640px) {
-  .remote-input-controls:has(.remote-virtual-keyboard:not([hidden])) {
-    grid-template-columns:minmax(0,1fr) minmax(245px,1fr);grid-template-rows:minmax(48px,1fr) auto;
-  }
-  .remote-virtual-keyboard {grid-column:2;grid-row:1/3;max-height:none}
+.input-landscape .remote-input-bar,.remote-input-page.input-landscape:has(#remote-input-connect:not([hidden])) .remote-input-bar {grid-column:1;grid-row:1;align-self:start;padding-top:4px}
+.remote-input-page.input-landscape #remote-touchpad {grid-column:1;grid-row:2/6}
+.input-landscape .remote-input-actions,.remote-input-page.input-landscape .remote-input-actions:has(#remote-input-connect:not([hidden])) {grid-column:2;grid-row:1;align-self:stretch}
+.input-landscape .remote-pointer-tools {grid-column:2;grid-row:2}
+.input-landscape .remote-clipboard-tools {grid-column:2;grid-row:3}
+.remote-input-page.input-landscape #remote-input-keyboard-toggle {grid-column:2;grid-row:4}
+.remote-input-page.input-landscape #remote-input-device-toggle {grid-column:2;grid-row:5}
+.input-landscape .remote-input-sensitivity {left:auto;right:calc(100% + 6px);bottom:50%;transform:translateY(50%)}
+.input-landscape:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) .remote-input-sensitivity {left:0;right:auto;bottom:calc(100% + 6px);transform:none}
+.remote-input-page.input-landscape:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) {
+  grid-template-columns:repeat(10,minmax(0,1fr)) minmax(0,14fr);
+  grid-template-rows:auto auto minmax(0,1fr) auto auto;
 }
-@media(max-width:420px) {
-  .remote-input-tools .btn {padding-inline:.6rem;font-size:.8rem}
-  .remote-key-row {gap:3px}
-  .remote-key {padding-inline:1px;font-size:.68rem}
+.input-landscape:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) .remote-input-bar {grid-column:1/11;grid-row:1}
+.input-landscape:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) .remote-input-actions {grid-column:1/11;grid-row:2}
+.remote-input-page.input-landscape:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) #remote-touchpad {grid-column:1/11;grid-row:3}
+.input-landscape:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) .remote-pointer-tools {grid-column:1/7;grid-row:4}
+.input-landscape:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) .remote-clipboard-tools {grid-column:7/11;grid-row:4}
+.remote-input-page.input-landscape:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) #remote-input-keyboard-toggle {grid-column:1/6;grid-row:5}
+.remote-input-page.input-landscape:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) #remote-input-device-toggle {grid-column:6/11;grid-row:5}
+.remote-input-page.input-landscape .remote-virtual-keyboard {grid-column:11;grid-row:1/-1}
+.remote-input-page.input-landscape .remote-key {min-height:34px;font-size:.85rem}
+.remote-input-page.input-landscape .remote-keyboard-modes .btn {font-size:.84rem}
+.remote-input-page.input-landscape.input-narrow:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) {grid-template-rows:auto auto minmax(0,1fr) auto auto auto}
+.remote-input-page.input-landscape.input-narrow:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) #remote-input-keyboard-toggle {grid-column:1/11;grid-row:5}
+.remote-input-page.input-landscape.input-narrow:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) #remote-input-device-toggle {grid-column:1/11;grid-row:6}
+.remote-input-page.input-short .remote-touchpad-help,.remote-input-page.input-narrow:has(.remote-virtual-keyboard:not([hidden])) .remote-touchpad-help {display:none}
+.remote-input-page.input-short {gap:4px}
+.remote-input-page.input-short :is(.remote-input-actions,.remote-pointer-tools,.remote-clipboard-tools) {gap:4px}
+.remote-input-page.input-short .remote-pointer-settings>summary {min-height:40px}
+.remote-input-page.input-short :is(.remote-input-actions,.remote-pointer-tools,.remote-clipboard-tools,.remote-keyboard-modes) .btn {min-height:40px}
+.remote-input-page.input-landscape.input-native-compact {grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:minmax(0,1fr) auto}
+.remote-input-page.input-native-compact :is(.remote-input-bar,.remote-input-actions,.remote-virtual-keyboard) {display:none}
+.remote-input-page.input-landscape.input-native-compact .remote-touchpad-help {display:none}
+.remote-input-page.input-native-compact:not(.input-landscape) {grid-template-rows:minmax(0,1fr) auto auto}
+.remote-input-page.input-native-compact:not(.input-landscape) #remote-touchpad {grid-row:1}
+.remote-input-page.input-native-compact:not(.input-landscape) :is(.remote-pointer-tools,.remote-clipboard-tools) {grid-row:2}
+.remote-input-page.input-native-compact:not(.input-landscape) :is(#remote-input-keyboard-toggle,#remote-input-device-toggle) {grid-row:3}
+.remote-input-page.input-landscape.input-native-compact #remote-touchpad {grid-column:1/-1;grid-row:1}
+.remote-input-page.input-landscape.input-native-compact .remote-pointer-tools {grid-column:1/4;grid-row:2}
+.remote-input-page.input-landscape.input-native-compact .remote-clipboard-tools {grid-column:4/6;grid-row:2}
+.remote-input-page.input-landscape.input-native-compact .remote-keyboard-modes .btn {display:none}
+.remote-input-page.input-landscape.input-native-compact #dismiss-device-keyboard {display:inline-flex;grid-column:6;grid-row:2;width:100%;min-width:0;padding:0;color:var(--accent)}
+.remote-input-page.input-native-compact .remote-input-sensitivity {left:0;right:auto;bottom:calc(100% + 4px);transform:none}
+@media(max-width:360px) {
+  .remote-input-bar {grid-column:1/6}
+  .remote-input-actions {grid-column:6/-1}
+  .remote-input-page .remote-keyboard-modes .btn {gap:3px;font-size:.8rem}
 }
 
 .action-category {padding:0}
@@ -502,9 +560,6 @@ html.streaming-active,html.streaming-active body,.streaming-active :is(#content,
 @media (max-width:380px) {
   .pad-buttons .btn {padding-inline:.4rem;font-size:.81rem}
 }
-.remote-input-bar:has(#open-virtual-pad) {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px}
-.remote-input-bar:has(#open-virtual-pad)>.spread {flex:1 1 auto;gap:6px}
-.remote-input-bar .pad-buttons .btn {min-height:44px;padding:0}
 button.quick-link {font:inherit;text-align:start;cursor:pointer}
 html:has(.pad-screen[open]) {overflow:hidden;overscroll-behavior:none}
 dialog.pad-screen {
@@ -664,25 +719,6 @@ dialog.stick-calibration {max-width:36rem;padding:1rem;border:1px solid var(--li
 #streaming-virtual-note{margin-top:-.45rem}
 #streaming-start{width:100%}
 .streaming-actions .btn{min-height:44px;overflow-wrap:anywhere}
-@media(orientation:landscape) and (max-height:640px){
- .remote-input-controls:has(.remote-virtual-keyboard[hidden]){
-  grid-template-columns:minmax(0,1fr) minmax(150px,34%);grid-template-rows:minmax(0,1fr)
- }
- .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-input-tools{
-  position:relative;align-content:center;min-height:0
- }
- .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-keyboard-modes{grid-template-columns:1fr}
- .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-pointer-tools{justify-content:center}
- .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-pointer-settings{position:static}
- .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-input-sensitivity{
-  left:auto;right:calc(100% + 6px);bottom:50%;transform:translateY(50%)
- }
-}
-@media (orientation:landscape) and (max-height:320px){
- .remote-input-controls:has(.remote-virtual-keyboard[hidden]){grid-template-columns:minmax(0,1fr) minmax(240px,40%)}
- .remote-input-controls:has(.remote-virtual-keyboard[hidden]) .remote-keyboard-modes{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-
 #file-transfer-panel output{overflow-wrap:anywhere}
 #file-transfer-panel .card>.stack{max-height:50dvh;overflow:auto;min-width:0}
 @media(min-width:52rem){
@@ -802,14 +838,9 @@ dialog:not(.pad-screen):not(#action-search-dialog) {
 #quick-picker {width:min(26rem,92vw);margin:auto}
 #quick-picker[open] {display:grid;gap:12px}
 #quick-picker select {width:100%;min-width:0}
-.remote-input-tools [aria-live] {flex-basis:100%}
 .pad-surface .pad-k19 svg{width:55%;height:55%}
 .pad-k19 svg path{stroke-width:3.2}
 .streaming-active #content {padding:0}
-@media (orientation:portrait) and (max-width:480px){
-  .remote-keyboard-modes .btn{min-width:0;padding-inline:6px;gap:4px;white-space:normal}
-  .remote-keyboard-modes .icon{width:18px;height:18px}
-}
 #streaming-stage.streaming-moving .pad-overlay,
 #streaming-stage.streaming-moving .pad-overlay .pad-key{visibility:hidden;pointer-events:none}
 #streaming-stage.streaming-moving #streaming-pan{z-index:2}
@@ -1034,15 +1065,18 @@ html.remote-input-active,html.remote-input-active body {overflow:hidden;overscro
 .remote-input-active .shell {min-height:0;flex:1;display:flex}
 .remote-input-active #content {display:flex;flex-direction:column;min-height:0}
 .remote-input-active #view {flex:1;min-height:0;display:flex;flex-direction:column}
-.remote-input-active .remote-input-page {height:auto;flex:1;width:100%;min-height:0}
+.remote-input-active .remote-input-page {flex:1;width:100%;min-height:0;position:relative}
 .remote-input-active #banner {position:absolute;left:50%;bottom:max(8px,var(--input-safe-bottom,0px));transform:translateX(-50%);z-index:4;width:min(90%,30rem);pointer-events:none}
 .remote-input-active #connection-note {padding:4px 8px;margin-bottom:4px}
-.remote-input-bar>.spread {min-width:0}
-.remote-input-bar .toolbar {gap:5px}
 .remote-input-page .icon-only {padding:0;min-width:44px;width:44px}
-.remote-input-page .remote-keyboard-modes .btn {font-size:.84rem;padding-inline:5px}
-.remote-input-page .remote-pointer-settings > summary {height:44px}
-.remote-input-page .remote-input-sensitivity {gap:4px}
+.remote-input-active:has(.input-hide-header) .masthead {display:none}
+.remote-input-active:has(.input-hide-header) .shell {padding-inline-start:0}
+.remote-input-active:has(.input-hide-header) #content {padding-top:max(4px,var(--input-safe-top,0px))}
+.remote-input-active #content {max-width:none;padding-top:6px}
+.remote-input-active #view .remote-virtual-keyboard {padding:6px;gap:4px}
+.remote-input-active #view .remote-keyboard-groups {min-height:36px;padding-block:4px}
+.remote-input-active #view .remote-keyboard-header h2 {font-size:.9rem}
+.remote-input-active #view .remote-input-bar h1 {font-size:clamp(1rem,3vw,1.3rem)}
 .input-clipboard-menu[open] {display:grid;gap:6px;width:min(14rem,calc(100% - 24px));overflow:auto;padding:10px;color:var(--ink)}
 .remote-input-active #view :is(.input-clipboard-menu,.streaming-clipboard-dialog)[open] {
   --dialog-width:calc(var(--input-width,100vw) - var(--input-safe-left,0px) - var(--input-safe-right,0px));
@@ -1084,10 +1118,6 @@ html.remote-input-active,html.remote-input-active body {overflow:hidden;overscro
   #quick-editor .quick-scroll {padding:2px}
   #quick-editor .quick-scroll summary {min-height:36px;padding:4px 0}
   #quick-editor .quick-order-row {gap:5px}
-  .remote-input-active #view .remote-input-bar h1 {font-size:1rem}
-  .remote-input-page {gap:5px}
-  .remote-input-active #content {padding-block:4px max(4px,env(safe-area-inset-bottom))}
-  .remote-input-page .remote-touchpad-help {display:none}
 }
 
 .remote-input-active #content {padding-inline:max(10px,var(--input-safe-left,0px)) max(10px,var(--input-safe-right,0px));
@@ -1096,3 +1126,43 @@ html.remote-input-active,html.remote-input-active body {overflow:hidden;overscro
 @media (orientation:landscape) and (max-height:500px){
  dialog.preferences[aria-label="Dashboard layout"]> .toolbar:last-child{position:sticky;bottom:0;background:var(--bg);padding-block:5px}
 }
+
+.remote-input-active #view .remote-input-page :is(.remote-pointer-tools,.remote-clipboard-tools,.remote-input-actions,.remote-keyboard-modes) .btn {min-height:44px;padding-block:0}
+.remote-input-active #view .remote-input-page.input-short :is(.remote-pointer-tools,.remote-clipboard-tools,.remote-input-actions,.remote-keyboard-modes) .btn {min-height:40px}
+.remote-input-active #view .remote-input-page .remote-keyboard-header .btn {min-height:36px;width:36px;min-width:36px;padding:0}
+.remote-input-active #view .remote-input-page .remote-pointer-settings {margin:0}
+
+.remote-input-page.input-native-tiny.input-landscape {grid-template-columns:minmax(0,1fr) repeat(3,minmax(44px,12%));grid-template-rows:repeat(2,minmax(0,1fr))}
+.remote-input-page.input-native-tiny.input-landscape #remote-touchpad {grid-column:1;grid-row:1/3}
+.remote-input-page.input-native-tiny.input-landscape .remote-pointer-tools {grid-column:2/-1;grid-row:1}
+.remote-input-page.input-native-tiny.input-landscape .remote-clipboard-tools {grid-column:2/4;grid-row:2}
+.remote-input-page.input-native-tiny.input-landscape #dismiss-device-keyboard {grid-column:4;grid-row:2}
+.remote-input-page.input-native-tiny .remote-input-sensitivity {top:0;bottom:auto;left:auto;right:calc(100% + 6px)}
+.remote-input-active #view .remote-input-page.input-cramped:not(.input-native-compact) :is(.remote-input-actions,.remote-pointer-tools,.remote-clipboard-tools,.remote-keyboard-modes) .btn,
+.remote-input-page.input-cramped:not(.input-native-compact) .remote-pointer-settings>summary {min-height:36px}
+
+.remote-input-page :is(.remote-input-actions,.remote-pointer-tools,.remote-clipboard-tools) .icon-only,
+.remote-input-page #dismiss-device-keyboard {height:auto;align-self:stretch}
+
+.remote-input-page.input-landscape .remote-input-actions:has(#remote-input-connect:not([hidden])) {grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none}
+.remote-input-page.input-landscape .remote-input-actions:has(#open-virtual-pad):has(#remote-input-connect:not([hidden])) {grid-template-columns:1fr 1fr 2fr}
+.remote-input-page.input-landscape .remote-input-actions #remote-input-connect {grid-column:auto}
+.remote-input-page.input-landscape.input-cramped:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) {grid-template-rows:auto minmax(0,1fr) auto auto}
+.remote-input-page.input-landscape.input-cramped:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) :is(.remote-input-bar,#remote-input-keyboard-toggle) {display:none}
+.remote-input-page.input-landscape.input-cramped:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) .remote-input-actions {grid-column:1/11;grid-row:1}
+.remote-input-page.input-landscape.input-cramped:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) #remote-touchpad {grid-row:2}
+.remote-input-page.input-landscape.input-cramped:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) :is(.remote-pointer-tools,.remote-clipboard-tools) {grid-row:3}
+.remote-input-page.input-landscape.input-cramped:not(.input-native-compact):has(.remote-virtual-keyboard:not([hidden])) #remote-input-device-toggle {grid-column:1/11;grid-row:4}
+
+/* Keep navigation accessible on short landscape windows. Use four control
+   rows only when five rows and the compact masthead cannot both fit. */
+.remote-input-active:has(.input-landscape.input-short:not(.input-hide-header)) {--header:44px}
+.remote-input-active:has(.input-landscape.input-short:not(.input-hide-header)) .masthead :is(.btn,#search-actions,#mobile-menu summary) {min-height:36px;height:36px;padding-block:0}
+.remote-input-active:has(.input-landscape.input-short:not(.input-hide-header)) .masthead :is(#search-actions,#mobile-menu summary) {width:36px;min-width:36px}
+.remote-input-page.input-landscape.input-tight-grid {grid-template-columns:minmax(0,1fr) repeat(2,minmax(0,max(min(132px,34%),22%)));grid-template-rows:auto repeat(3,minmax(0,1fr))}
+.remote-input-page.input-landscape.input-tight-grid #remote-touchpad {grid-row:2/5}
+.remote-input-page.input-landscape.input-tight-grid :is(.remote-input-actions,.remote-pointer-tools,.remote-clipboard-tools),
+.remote-input-page.input-landscape.input-tight-grid .remote-input-actions:has(#remote-input-connect:not([hidden])) {grid-column:2/4}
+.remote-input-page.input-landscape.input-tight-grid #remote-input-keyboard-toggle {grid-column:2;grid-row:4}
+.remote-input-page.input-landscape.input-tight-grid #remote-input-device-toggle {grid-column:3;grid-row:4}
+.remote-input-page.input-landscape.input-tight-grid .remote-keyboard-modes .btn {font-size:.77rem;gap:3px;padding-inline:2px}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
 import {standardPad,mergePads,streamingSink,stickAxes,padDefaults,orderedPadStates} from '../public/gamepad.js';
-import {clampView, playbackState, connectionQuality, videoEnded, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle} from '../public/streaming-viewer.js';
+import {clampView, playbackState, connectionQuality, videoEnded, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle, captureViewportRectangle} from '../public/streaming-viewer.js';
 import {streamingPreferences,defaultQuick,defaultBar,nearestBarEdge} from '../public/streaming-controls.js';
 import {referencePDF} from '../public/pdf.js';
 import '../public/display-layout.js';
@@ -45,6 +45,53 @@ test('settled CSS viewport rejects stale visual geometry regardless of rotation 
   const keyboard={...visualPortrait,height:360,offsetTop:80};
   assert.deepEqual(viewportRectangle(portrait,keyboard,portrait,true),rect(0,80,390,360));
   assert.deepEqual(viewportRectangle(portrait,{...keyboard,scale:2,width:195},portrait),rect(0,80,195,360));
+});
+
+test('stream capture never replaces a coherent smaller visual viewport with a stale larger CSS measurement',()=>{
+  const rect=(left,top,width,height)=>({left,top,width,height,right:left+width,bottom:top+height});
+  const portrait=rect(0,0,402,874),landscape=rect(0,0,874,402);
+  const visible={width:402,height:812,offsetTop:62,offsetLeft:0,scale:1};
+  const safe={top:62,bottom:34,left:0,right:0};
+  const expected=rect(0,62,402,812);
+  assert.deepEqual(captureViewportRectangle(portrait,visible,portrait),expected);
+  assert.deepEqual(captureViewportRectangle(portrait,{...visible,height:874,offsetTop:62},{width:402,height:812}),rect(0,0,402,812));
+  assert.deepEqual(captureViewportRectangle(portrait,{...visible,height:874,offsetTop:0},rect(0,62,402,812)),rect(0,0,402,812));
+  assert.deepEqual(captureViewportRectangle(portrait,visible,rect(0,0,402,800)),expected);
+  assert.deepEqual(captureViewportRectangle(portrait,null,rect(0,62,402,812)),rect(0,0,402,812));
+  assert.deepEqual(streamingDisplayArea(expected,portrait,safe,{mode:'full'}).usable,expected);
+  assert.deepEqual(streamingDisplayArea(expected,portrait,safe,{mode:'safe'}).usable,rect(0,62,402,778));
+  const custom={mode:'custom',portrait:{bottom:25},landscape:{left:32}};
+  assert.deepEqual(streamingDisplayArea(expected,portrait,safe,custom).usable,rect(0,62,402,787));
+  // When the status bar has already been excluded from the layout viewport,
+  // an offset that would extend beyond it must be discarded.
+  assert.deepEqual(captureViewportRectangle(rect(0,0,402,812),visible,portrait),rect(0,0,402,812));
+  // Inconsistent rotation reports fall back to one complete CSS rectangle.
+  assert.deepEqual(captureViewportRectangle(portrait,{...visible,width:874,height:402},portrait),portrait);
+  assert.deepEqual(captureViewportRectangle(landscape,visible,landscape),landscape);
+  assert.deepEqual(captureViewportRectangle(portrait,visible,portrait),expected);
+  assert.deepEqual(captureViewportRectangle(portrait,{...visible,width:300,height:350,offsetTop:100,scale:1.5},portrait),rect(0,100,300,350));
+  assert.deepEqual(captureViewportRectangle(portrait,{...visible,height:320},portrait,true),rect(0,62,402,320));
+});
+
+test('physical iPhone portrait return keeps the full safe area when the CSS probe reports the root scroll offset',()=>{
+  const rect=(left,top,width,height)=>({left,top,width,height,right:left+width,bottom:top+height});
+  const landscape=rect(0,0,874,402),portrait=rect(0,0,402,812);
+  const ready={width:402,height:812,offsetTop:0,offsetLeft:0,pageTop:0,scale:1};
+  const shifted={...ready,offsetTop:62,pageTop:62};
+  const displacedProbe=rect(0,-62,402,812);
+  const safe={top:0,bottom:34,left:0,right:0};
+  const landscapeSafe={top:0,bottom:20,left:62,right:62};
+  for(const prefs of [{mode:'full'},{mode:'safe'},{mode:'custom',portrait:{top:8,bottom:25},landscape:{left:50,right:50}}]){
+    const initial=streamingDisplayArea(captureViewportRectangle(portrait,ready,portrait),portrait,safe,prefs);
+    const rotated=streamingDisplayArea(captureViewportRectangle(landscape,{width:874,height:402,scale:1},landscape),landscape,landscapeSafe,prefs);
+    const returned=streamingDisplayArea(captureViewportRectangle(portrait,shifted,displacedProbe),portrait,safe,prefs);
+    assert.deepEqual(returned,initial);
+    assert.equal(rotated.orientation,'landscape');
+    assert.deepEqual(virtualDisplayDimensions({...returned.usable,dpr:3},[1280,720],'auto',true),
+      virtualDisplayDimensions({...initial.usable,dpr:3},[1280,720],'auto',true));
+  }
+  assert.deepEqual(streamingDisplayArea(captureViewportRectangle(portrait,shifted,displacedProbe),portrait,safe,{mode:'safe'}).usable,
+    rect(0,0,402,778));
 });
 
 test('Match Device sizes the usable rectangle with the existing encoder alignment and limits',()=>{

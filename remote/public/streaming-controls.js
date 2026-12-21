@@ -203,6 +203,15 @@ export function trackStreamingControls(stage,signal,options={}){
     asleep=false;delete area.dataset.asleep;armIdle();
     return hidden;
   }
+  function cancelDrag(){
+    if(!press)return;
+    const cancelled=press;
+    prefs.positions[cancelled.orientation][cancelled.state]=cancelled.previous;
+    clearTimeout(timer);cancelAnimationFrame(dragFrame);dragFrame=0;
+    press=null;pointOverride=null;skipClick=true;
+    interactions.delete(cancelled.id);
+    try{if(cancelled.element.hasPointerCapture?.(cancelled.id))cancelled.element.releasePointerCapture(cancelled.id);}catch{}
+  }
   function position(){
     const bounds=area.getBoundingClientRect(),{width,height}=bounds;
     if(!width||!height)return;
@@ -212,13 +221,8 @@ export function trackStreamingControls(stage,signal,options={}){
       element.style.top=limit(y,8,Math.max(8,height-h-8))+'px';
     };
     const nextOrientation=currentOrientation();
-    if(press&&(nextOrientation!==press.orientation||Math.abs(width-press.bounds.width)>1||Math.abs(height-press.bounds.height)>1)){
-      const cancelled=press;
-      prefs.positions[cancelled.orientation][cancelled.state]=cancelled.previous;
-      clearTimeout(timer);press=null;pointOverride=null;skipClick=true;
-      interactions.delete(cancelled.id);
-      if(cancelled.element.hasPointerCapture?.(cancelled.id))cancelled.element.releasePointerCapture(cancelled.id);
-    }
+    if(press&&(nextOrientation!==press.orientation||['left','top','width','height'].some(key=>
+      Math.abs(bounds[key]-press.bounds[key])>1)))cancelDrag();
     orientation=nextOrientation;
     const p=pointOverride||prefs.positions[orientation].bar;
     if(edgeOrientation!==orientation){barEdge=null;edgeOrientation=orientation;}
@@ -463,15 +467,15 @@ export function trackStreamingControls(stage,signal,options={}){
     position();
     if(!stage.classList.contains('streaming-keyboard-open')&&!stage.hasAttribute('data-manual-keyboard'))reveal();
   });
-  listen(document,'visibilitychange',()=>{if(document.hidden){cancelPresses();interactions.clear();clearTimeout(idleTimer);}else armIdle();});
-  listen(window,'blur',()=>queueMicrotask(()=>{if(!document.hasFocus()){cancelPresses();interactions.clear();armIdle();}}));
+  listen(document,'visibilitychange',()=>{if(document.hidden){cancelPresses();cancelDrag();interactions.clear();clearTimeout(idleTimer);}else armIdle();});
+  listen(window,'blur',()=>queueMicrotask(()=>{if(!document.hasFocus()){cancelPresses();cancelDrag();interactions.clear();armIdle();}}));
   listen(document,'keydown',e=>{
     if(e.key==='Escape'&&close(true)){e.preventDefault();return;}
     if(e.code==='F10'&&e.ctrlKey&&e.shiftKey){e.preventDefault();if(!e.repeat)toggle();}
   });
   const observer=new ResizeObserver(position);
   observer.observe(area);observer.observe(menu);observer.observe(bar);observer.observe(settings);observer.observe(secondary);
-  signal.addEventListener('abort',()=>{cancelAnimationFrame(dragFrame);clearTimeout(idleTimer);cancelPresses();renderLife?.abort();observer.disconnect();modal='';show('collapsed');},{once:true});
+  signal.addEventListener('abort',()=>{cancelAnimationFrame(dragFrame);clearTimeout(idleTimer);cancelPresses();cancelDrag();renderLife?.abort();observer.disconnect();modal='';show('collapsed');},{once:true});
   render();show('collapsed');
   return {close,toggle,reveal,collapse:()=>{modal='';show('collapsed');},openSettings,refresh,update(value){const next=streamingPreferences(value);const changed=JSON.stringify([prefs.quick,prefs.bar,prefs.orientation,prefs.size,prefs.opacity])!==JSON.stringify([next.quick,next.bar,next.orientation,next.size,next.opacity]);prefs=next;if(changed){barEdge=null;render();}else position();},get mode(){return mode;},get settingsOpen(){return modal==='settings';}};
 }

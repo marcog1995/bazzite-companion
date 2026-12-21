@@ -559,8 +559,8 @@ async function loadCaptureDisplays(pc) {
 
 function setStreamingTheme(active) {
   if (document.documentElement.classList.contains('streaming-active') === active) return;
-  if(active)window.scrollTo(0,0);
   document.documentElement.classList.toggle('streaming-active',active);
+  if(active)window.scrollTo(0,0);
   for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
     if (active) {
       meta.dataset.normal = meta.content;
@@ -793,7 +793,7 @@ function displayAreaGeometry(preference=displayAreaPrefs()){
   // The live tracker retains the unoccluded geometry during keyboard entry.
   const saved=activeStream&&stage?.streamingArea;
   if(saved)return streamingDisplayArea(saved.bounds,saved.layout,saved.insets,preference,saved.orientation);
-  const {layout,visible,insets}=readStreamingViewport(document.activeElement?.matches('#streaming-area-custom input[type=number]'));
+  const {layout,visible,insets}=readStreamingViewport(document.activeElement?.matches('#streaming-area-custom input[type=number]'),true);
   if(document.activeElement?.matches('#streaming-area-custom input[type=number]')&&stage?.setupArea?.orientation===(layout.width>layout.height?'landscape':'portrait')&&stage.setupArea.layout.width===layout.width){
     const area=stage.setupArea;
     return streamingDisplayArea(area.bounds,area.layout,area.insets,preference,area.orientation);
@@ -1292,6 +1292,7 @@ async function openStreaming(stream, options) {
   stream.viewer?.abort();
   stream.viewer = new AbortController();
   for(const id of ['lock-mouse','send-keycode'])qualityField(id).hidden=true;
+  const stage=qualityField('stage');
   const frame = stream.frame = node('iframe',{class:'streaming-stream',title:'Remote Streaming viewer',src:result.path,
     allow:'autoplay; fullscreen; gamepad', allowfullscreen:''});
   stream.lastHeartbeat = Date.now();
@@ -1301,6 +1302,12 @@ async function openStreaming(stream, options) {
     if (stream !== activeStream || stream.frame !== frame) return;
     const signal = stream.viewer.signal;
     const inputId = stream.inputId;
+    const viewerGeometry=event=>{
+      if(event.target.localName==='video'&&stream===activeStream&&stream.frame===frame)
+        stage.dispatchEvent(new Event('streaming-viewer-change'));
+    };
+    for(const type of ['loadedmetadata','loadeddata','resize','playing'])
+      frame.contentDocument.addEventListener(type,viewerGeometry,{capture:true,signal});
     if(options.virtualDisplay&&options.turnOffMonitors!==false&&!stream.exclusive){
       const doc=frame.contentDocument;
       // A decoded frame notification can establish isolation readiness sooner
@@ -1350,8 +1357,10 @@ async function openStreaming(stream, options) {
     });
     stream.pan.attach(frame,signal);
     stream.audio.attach(frame,signal);
+    stage.dispatchEvent(new Event('streaming-viewer-change'));
   },{once:true});
   document.getElementById('streaming-viewer').append(frame);
+  stage.dispatchEvent(new Event('streaming-viewer-change'));
   showDisplayConfiguration();
   void loadCaptureDisplays(stream.pc);
   streamingStatus = 'Connecting to the stream…';
@@ -1525,6 +1534,7 @@ async function changeStreaming(kind,rollback) {
     if (stream !== activeStream) return;
     stream.viewer?.abort();
     stream.frame.remove();
+    qualityField('stage').dispatchEvent(new Event('streaming-viewer-change'));
     try {
       stream.opening = openStreaming(stream,{...options,replaceLease:stream.lease,replaceInputId:stream.inputId});
       await stream.opening;
@@ -2897,6 +2907,8 @@ async function load() {
          qualityField('stage').setupArea?.layout.width!==document.documentElement.clientWidth))renderDisplayArea();
   };
   watchStreamingViewport(resizeInactiveViews);
+  document.addEventListener('input-layout-change',()=>requestAnimationFrame(sizeInputSurface));
+  navigator.virtualKeyboard?.addEventListener('geometrychange',sizeInputSurface);
   wideNavigation.addEventListener('change',closeMobileMenu);
   document.addEventListener('click', event => { if (!menu.contains(event.target)) closeMobileMenu(); });
   document.addEventListener('keydown', event => {
@@ -2962,13 +2974,53 @@ async function load() {
   await foreground();
 }
 
+// Keep the full viewport height for each observed orientation. Some browsers
+// resize only VisualViewport for the keyboard, while others resize the layout.
+let inputViewport;
 function sizeInputSurface() {
   const surface = document.querySelector('#view > .remote-input-page');
   const root=document.documentElement;
   if(surface&&!root.classList.contains('remote-input-active'))window.scrollTo(0,0);
   root.classList.toggle('remote-input-active',!!surface);
-  if (!surface) return;
-  const {visible,layout,insets}=readStreamingViewport(surface.querySelector('textarea:focus,input[type=number]:focus')!==null);
+  if (!surface) { inputViewport=undefined; return; }
+  if(inputViewport?.surface!==surface)inputViewport={surface,fullHeights:new Map(),covered:false};
+  const geometry=inputViewport;
+  const native=surface.querySelector('#remote-device-keyboard');
+  const focused=document.activeElement===native;
+  const editing=focused||geometry.covered||surface.querySelector('dialog[open] :is(textarea,input):focus')!==null;
+  let {visible,layout,insets}=readStreamingViewport(editing,true);
+  const zoomed=Math.abs((window.visualViewport?.scale||1)-1)>.01;
+  // A stale portrait visual rectangle may arrive just after landscape layout
+  // changes (and vice versa). Wait for a width-compatible keyboard report.
+  if(!zoomed&&Math.abs(visible.width-layout.width)>2)
+    visible=readStreamingViewport(false,true).visible;
+  const width=Math.round(layout.width),rotated=geometry.width!==width;
+  const keyboardBounds=navigator.virtualKeyboard?.boundingRect;
+  const overlay=focused&&keyboardBounds?.height>0;
+  if(overlay){
+    const bottom=Math.max(visible.top,Math.min(visible.bottom,keyboardBounds.top));
+    visible={...visible,bottom,height:bottom-visible.top};
+  }
+  let fullHeight=geometry.fullHeights.get(width)||layout.height;
+  if(focused&&rotated&&geometry.covered&&!geometry.fullHeights.has(width)){
+    // On a rotation that also resizes the layout, use the screen only when
+    // its width matches the new layout. Subsequent full measurements replace it.
+    const screenWidth=screen.width,screenHeight=screen.height;
+    if(Math.abs(screenWidth-width)<4)fullHeight=Math.max(fullHeight,screenHeight);
+  }
+  const visualLoss=Math.min(layout.height,fullHeight)-visible.height;
+  const displayResize=focused&&!rotated&&matchMedia('(any-pointer:coarse)').matches&&fullHeight-visible.height>75;
+  const remainsCovered=!focused&&geometry.covered&&!rotated&&fullHeight-visible.height>42;
+  const covered=Boolean(overlay||remainsCovered||focused&&!zoomed&&(visualLoss>75||displayResize||
+    geometry.covered&&!rotated&&fullHeight-visible.height>42||rotated&&geometry.covered&&fullHeight-visible.height>75));
+  if(!zoomed&&!covered&&(!focused||!geometry.covered||!rotated)){
+    fullHeight=visible.height;
+    geometry.fullHeights.set(width,fullHeight);
+  }else if(covered)geometry.fullHeights.set(width,fullHeight);
+  const dismissed=focused&&geometry.covered&&!covered&&!rotated&&!zoomed;
+  geometry.covered=covered;geometry.width=width;
+  if(dismissed)surface.dispatchEvent(new Event('input-keyboard-dismissed'));
+  if(!editing&&!zoomed&&(window.scrollX||window.scrollY||document.scrollingElement?.scrollTop))window.scrollTo(0,0);
   const safe=streamingDisplayArea(visible,layout,insets).usable;
   for(const [side,value] of Object.entries({top:safe.top-visible.top,left:safe.left-visible.left,right:visible.right-safe.right,bottom:visible.bottom-safe.bottom}))
     root.style.setProperty('--input-safe-'+side,Math.max(0,value)+'px');
@@ -2977,7 +3029,19 @@ function sizeInputSurface() {
   root.style.setProperty('--input-top',visible.top+'px');
   root.style.setProperty('--input-left',visible.left+'px');
   surface.style.setProperty('--input-height',Math.floor(visible.height)+'px');
-  surface.classList.toggle('compact-input',visible.height<370);
+  const landscape=width>fullHeight;
+  const bcOpen=surface.querySelector('.remote-virtual-keyboard:not([hidden])')!==null;
+  const nativeCompact=covered&&safe.height<(landscape?330:430);
+  surface.classList.toggle('input-landscape',landscape);
+  surface.classList.toggle('input-narrow',safe.width<700);
+  surface.classList.toggle('input-short',safe.height<340);
+  surface.classList.toggle('input-native-compact',nativeCompact);
+  surface.classList.toggle('input-native-tiny',nativeCompact&&landscape&&safe.height<155);
+  surface.classList.toggle('input-cramped',landscape&&safe.height<235);
+  const tightGrid=landscape&&!bcOpen&&!nativeCompact&&safe.height<270&&safe.width>=370;
+  surface.classList.toggle('input-tight-grid',tightGrid);
+  surface.classList.toggle('input-hide-header',nativeCompact||bcOpen&&safe.height<(landscape?540:620)||
+    landscape&&safe.height<270&&!tightGrid);
 }
 
 // Chrome can signal eligibility while IndexedDB is still opening. Allow its

@@ -102,11 +102,40 @@ export function viewportRectangle(layout,viewport,dynamic,occluded=false){
   return rectangle(left,top,visibleWidth,visibleHeight);
 }
 
-export function readStreamingViewport(occluded=false){
+// A coherent visual viewport is the visible rectangle, even when a CSS
+// dynamic viewport still reports the larger layout from before browser UI
+// appeared. Never borrow dimensions from one report and offsets from another.
+export function captureViewportRectangle(layout,viewport,dynamic,occluded=false){
+  const orientation=(width,height)=>Math.sign(width-height);
+  const current=orientation(layout.width,layout.height);
+  const fallback=dynamic&&orientation(dynamic.width,dynamic.height)===current?dynamic:null;
+  // The CSS probe measures viewport dimensions. Its client rectangle origin
+  // can move with the document scroll while browser chrome is changing.
+  const measured=fallback?intersect(layout,rectangle(layout.left,layout.top,
+    fallback.width,fallback.height)):layout;
+  const css=measured.width&&measured.height?measured:layout;
+  if(!viewport)return css;
+  if(occluded||Math.abs((viewport.scale||1)-1)>.01)return viewportRectangle(layout,viewport,dynamic,occluded);
+  const coherent=viewport.width>0&&viewport.height>0&&viewport.width<=layout.width+1&&
+    viewport.height<=layout.height+1&&orientation(viewport.width,viewport.height)===current;
+  if(coherent){
+    const visual=viewportRectangle(layout,viewport,null,false);
+    // Use a smaller CSS rectangle only if it lies within the coherent visual
+    // rectangle. Different origins must not subtract browser-reserved space twice.
+    if(css.left>=visual.left&&css.top>=visual.top&&css.right<=visual.right&&css.bottom<=visual.bottom&&
+        (css.width<visual.width-1||css.height<visual.height-1))return css;
+    return visual;
+  }
+  // During rotation the old visual rectangle can belong to the other axis.
+  // Use one complete current CSS rectangle, without its obsolete offsets.
+  return css;
+}
+
+export function readStreamingViewport(occluded=false,capture=false){
   const root=document.documentElement;
   const layout=rectangle(0,0,root.clientWidth||innerWidth,root.clientHeight||innerHeight);
   const dynamic=CSS.supports('height','100dvh')?document.getElementById('viewport-measure')?.getBoundingClientRect():null;
-  const visible=viewportRectangle(layout,window.visualViewport,dynamic,occluded);
+  const visible=(capture?captureViewportRectangle:viewportRectangle)(layout,window.visualViewport,dynamic,occluded);
   const style=getComputedStyle(root);
   const insets=Object.fromEntries(areaSides.map(side=>[side,Math.max(0,parseFloat(style.getPropertyValue('--streaming-safe-'+side))||0)]));
   return {layout,visible,insets};
@@ -184,7 +213,7 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
   const previous = keyboard?.overlaysContent;
   if (typeof previous === 'boolean') keyboard.overlaysContent = true;
   let fullHeight = 0, fullWidth=0, fullTop=0, fullLeft=0, covered = false, geometry, fullLayout, fullInsets;
-  let keyboardRelease=0, keyboardTimer;
+  let keyboardRelease=0, keyboardTimer, correctedScroll;
   const setGeometry = (name,value) => {
     const key='--streaming-'+name, pixels=value+'px';
     if(stage.style.getPropertyValue(key)!==pixels)stage.style.setProperty(key,pixels);
@@ -194,7 +223,7 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
     const numericFocused=stage.contains(document.activeElement)&&document.activeElement?.matches('input[type=number]');
     const keyboardBounds=keyboard?.boundingRect;
     const overlayHeight=keyboardBounds?.height||0;
-    const measured=readStreamingViewport(nativeKeyboard||numericFocused||covered||overlayHeight>0);
+    const measured=readStreamingViewport(nativeKeyboard||numericFocused||covered||overlayHeight>0,true);
     const {layout,insets}=measured;
     const {width,height:layoutHeight}=layout;
     let visible=measured.visible;
@@ -213,7 +242,24 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
       keyboardRelease=0;clearTimeout(keyboardTimer);
     }
     const active=requested||closing&&Date.now()<keyboardRelease;
-    if(!active&&covered)visible=readStreamingViewport().visible;
+    // Streaming owns a non-scrolling document. WebKit can nevertheless
+    // scroll the root when the system bar returns after a rotation. Restore
+    // the correct origin once per observed nonzero scroll/layout state.
+    // Leave keyboard occlusion and intentional browser zoom alone.
+    const zoomed=Math.abs((window.visualViewport?.scale||1)-1)>.01;
+    const scroller=document.scrollingElement;
+    const scrollLeft=scroller?.scrollLeft||window.scrollX,scrollTop=scroller?.scrollTop||window.scrollY;
+    if(!active&&!zoomed&&(scrollLeft||scrollTop)){
+      const scrollState=[scrollLeft,scrollTop,width,layoutHeight,insets.top,insets.bottom].join(':');
+      if(correctedScroll!==scrollState){
+        correctedScroll=scrollState;
+        if(scroller&&(scroller.scrollLeft||scroller.scrollTop)){
+          if(scrollLeft)scroller.scrollLeft=0;
+          if(scrollTop)scroller.scrollTop=0;
+        }else window.scrollTo(0,0);
+      }
+    }else correctedScroll=null;
+    if(!active&&covered)visible=readStreamingViewport(false,true).visible;
     const {width:visibleWidth,height:visibleHeight,top:visibleTop,left:visibleLeft}=visible;
     if (!active || !fullHeight) {
       fullHeight = visibleHeight;
@@ -239,9 +285,13 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
     }
     setGeometry('width',fullLayout.width);
     setGeometry('height',fullLayout.height);
-    const bounds = stage.getBoundingClientRect();
     const available=rectangle(fullLeft,fullTop,fullWidth,fullHeight);
     const immersive=stage.classList.contains('streaming-immersive')||fullscreenElement()===stage;
+    const rendered=stage.getBoundingClientRect();
+    // The immersive stage is anchored at the layout origin. CSS child
+    // offsets are local to it; subtracting a scrolled client rectangle here
+    // moves the painted viewer and overlay even when their parent is at 0.
+    const bounds=immersive?fullLayout:rendered;
     const base=immersive?available:intersect(bounds,available);
     const area=streamingDisplayArea(base,fullLayout,fullInsets,preference());
     const visibleBottom=overlayHeight?Math.min(visible.bottom,keyboardBounds.top):visible.bottom;
@@ -259,7 +309,7 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
     setGeometry('overlay-width',controls.width);
     setGeometry('overlay-viewport-left',controls.left);
     setGeometry('overlay-viewport-top',controls.top);
-    const next=[bounds.width,bounds.height,bounds.top,bounds.left,area.orientation,area.usable.left,area.usable.top,area.usable.width,area.usable.height,
+    const next=[rendered.width,rendered.height,rendered.top,rendered.left,area.orientation,area.usable.left,area.usable.top,area.usable.width,area.usable.height,
       controls.left,controls.top,controls.width,controls.height,active].join(':');
     if(next!==geometry){geometry=next;stage.dispatchEvent(new Event('streaming-viewport'));}
   };
@@ -275,12 +325,19 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
   document.addEventListener('webkitfullscreenchange',full,{signal});
   stage.addEventListener('streaming-mode-change',()=>{update();resize();},{signal});
   stage.addEventListener('streaming-area-change',update,{signal});
+  // The viewer is replaced after the host's mode change. Its insertion and
+  // first layout may move the containing block without a viewport resize.
+  stage.addEventListener('streaming-viewer-change',resize,{signal});
+  window.addEventListener('scroll',resize,{signal,passive:true});
+  const stageObserver=new ResizeObserver(resize);
+  stageObserver.observe(stage);
   stage.addEventListener('keyboard-visibility',resize,{signal});
   stage.addEventListener('focusin',resize,{signal});
   stage.addEventListener('focusout',resize,{signal});
   signal.addEventListener('abort',() => {
     if (typeof previous === 'boolean') keyboard.overlaysContent = previous;
     clearTimeout(keyboardTimer);
+    stageObserver.disconnect();
     delete stage.streamingArea;
     for(const name of ['width','height','area-top','area-left','area-right','area-bottom','overlay-top','overlay-left','overlay-right','overlay-height','overlay-bottom','overlay-width','overlay-viewport-left','overlay-viewport-top'])
       stage.style.removeProperty('--streaming-'+name);

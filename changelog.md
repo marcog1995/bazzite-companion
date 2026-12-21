@@ -1,5 +1,16 @@
 # Release notes
 
+## 1.4.3
+
+- Refine standalone Remote Input with clear gamepad, edit, Stop and mouse icons, a compact connection indicator, balanced portrait controls and a dedicated landscape control grid.
+- Keep BC Keyboard and Device Keyboard directly accessible. Use one compact BC Keyboard category selector, more visible keys, and an adaptive native keyboard layout that preserves usable touchpad and pointer controls above the keyboard.
+- Unify optional component installation, repair and selective removal under Manage Components. Show current installation status, clear selections when changing operation, review removal dependencies and report the refreshed result while keeping first-run installation and Cleanup & Restore separate.
+
+## 1.4.2
+
+- Correct streaming viewport placement when system bars return after rotating a phone in an installed web app. Keep the document's layout in flow, restore unexpected root scroll, and calculate the viewer's local geometry from viewport dimensions instead of a scrolled measurement element. This keeps Match Device sizing, safe and custom margins, the full picture and floating-control hit targets aligned.
+- Simplify streaming settings by removing the temporary geometry recorder and its dedicated connection section. Keep Statistics and Retry video available under Video & Quality.
+
 ## 1.4.1
 
 - Derive the streaming picture, interactive overlays and Match Device estimate from the current viewport. Apply Full Screen, Safe Area and independent portrait and landscape Custom margins once, including after rotations and fullscreen changes.

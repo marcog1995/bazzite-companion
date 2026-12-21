@@ -16,14 +16,34 @@ CONTROLLER_RUNTIME = 'controller-runtime'
 # still stages each module independently so ownership, repair and rollback stay
 # precise.
 SYSTEM_FEATURES = ('clipboard', 'audio', 'displays', 'session', 'steam', 'power', 'system', 'display-manager')
-PACKAGE_CHOICES = {
-    'system-features': SYSTEM_FEATURES,
-    'bcm-remote': ('bcm-remote', 'remote-streaming', 'remote-input'),
-    'decky': ('decky',),
-    'input-controller': (CONTROLLER_RUNTIME,),
-    'input-keyboard': ('keyboard',),
-    'input-ssh': ('ssh',),
+PACKAGE_REGISTRY = {
+    'system-features': {
+        'modules': SYSTEM_FEATURES, 'label': 'System Features', 'group': 'System Features',
+        'description': 'Audio, Clipboard, displays, Steam, session and power controls are included automatically.',
+    },
+    'bcm-remote': {
+        'modules': ('bcm-remote', 'remote-streaming', 'remote-input'),
+        'label': 'Remote', 'group': 'Additional Interfaces',
+        'description': 'Use Remote Streaming, Remote Input, Clipboard and File Transfer from another device.',
+    },
+    'decky': {
+        'modules': ('decky',), 'label': 'Decky Plugin', 'group': 'Additional Interfaces',
+        'description': 'Manage controller shortcuts from Steam Game Mode. Requires an existing Decky Loader.',
+    },
+    'input-controller': {
+        'modules': (CONTROLLER_RUNTIME,), 'label': 'Controller Input', 'group': 'Input Methods',
+        'description': 'Use supported controllers to trigger configured Bazzite Companion actions.',
+    },
+    'input-keyboard': {
+        'modules': ('keyboard',), 'label': 'Keyboard Shortcuts', 'group': 'Input Methods',
+        'description': 'Run configured Bazzite Companion actions with keyboard shortcuts.',
+    },
+    'input-ssh': {
+        'modules': ('ssh',), 'label': 'SSH Commands', 'group': 'Input Methods',
+        'description': 'Run registered Bazzite Companion commands from an SSH client.',
+    },
 }
+PACKAGE_CHOICES = {package: info['modules'] for package, info in PACKAGE_REGISTRY.items()}
 # Installation requirements include shared implementation modules, while the
 # package choice above remains the ownership boundary used by selective
 # removal. A shared module is retained if another selected package still uses

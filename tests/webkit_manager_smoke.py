@@ -1,5 +1,7 @@
 """Render the shared Manager page in WebKit with isolated API responses."""
 from io import BytesIO
+import json
+import runpy
 import os
 from pathlib import Path
 import re
@@ -16,6 +18,12 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'remote/tests'))
 from webkit_smoke import wait_for, GLib, Gtk, WebKit
 
 
+PACKAGE_REGISTRY = runpy.run_path(str(Path(__file__).resolve().parents[1]/'sources/components.py'))['PACKAGE_REGISTRY']
+PACKAGE_FIXTURE = {key:dict(**{name: info[name] for name in ('label','group','description')},
+                            required=key=='system-features',installed=key!='decky',
+                            health='healthy' if key!='decky' else 'not-installed')
+                   for key,info in PACKAGE_REGISTRY.items()}
+
 FIXTURE = """
 <script>
 window.__pageErrors = [];
@@ -30,6 +38,9 @@ let clipboardActive = true;
 let fixtureModules = {'bcm-remote':true,audio:true,clipboard:true,displays:true,keyboard:true,ssh:true};
 let fixtureControllers = true;
 let fixtureTransfer = true;
+let fixtureApplication = true;
+let fixturePackages = __PACKAGE_FIXTURE__;
+let fixtureDeckyLoader = true;
 let fixtureDownAlias = '';
 let retainSeconds = 604800;
 let activity = [];
@@ -455,14 +466,14 @@ window.fetch = async (path, opts = {}) => {
   }
   if (path === '/api/state') return Response.json({
     installed:{core:true,controllers:fixtureControllers}, components:fixtureModules, fileTransfer:fixtureTransfer,
-    application:{installed:true}, interfaces:{'bcm-remote':serviceActive?'Running':'Disabled'},
+    application:{installed:fixtureApplication}, deckyLoader:fixtureDeckyLoader, interfaces:{'bcm-remote':serviceActive?'Running':'Disabled'},
     componentState:{
       'bcm-remote':{installed:true,enabled:serviceActive,desired:serviceActive,health:'healthy'},
       clipboard:{installed:true,enabled:clipboardActive,desired:clipboardActive,health:'healthy'},
       'remote-input':{installed:true,enabled:serviceActive,desired:true,health:'healthy'},
       'system-power':{installed:true,enabled:true,desired:true,health:'healthy'},
     },
-    packages:{'bcm-remote':{installed:true,enabled:serviceActive}},
+    packages:fixturePackages,
     services:{managed:[],dependencies:[]}, dependencies:{},
     systemDependencies:{
       summary:{installedRequired:1,missingRequired:1,optional:1,optionalMissing:0,optionalAvailable:0,notRequired:1,pendingInstall:0,pendingRemoval:0},
@@ -613,7 +624,7 @@ window.fetch = async (path, opts = {}) => {
   return Response.json({});
 };
 </script>
-"""
+""".replace("__PACKAGE_FIXTURE__",json.dumps(PACKAGE_FIXTURE))
 
 
 def browser_script(view):
@@ -1096,10 +1107,10 @@ def exercise(html, origin, width):
     assert run('''const expanded=['screenAudioPanel','remotePairDevice','remoteFeatureSettingsPanel'];
       const collapsed=['remoteAutomatic','remoteAdvanced','remoteStreamingDiagnosticsDetails','remoteStreamingCodecs',
         'remoteStreamingQuality','remoteStreamingEncoderTuning','wakeAdvanced','controllerTestDetails',
-        'actionCommandDetails','fileStoragePanel','package-removal','resetPanel','diagnosticRawDetails',
+        'actionCommandDetails','fileStoragePanel','resetPanel','diagnosticRawDetails',
         'bugReportDetails','detectedOtherDevices'];
       return expanded.every(id=>document.getElementById(id).open) &&
-        collapsed.every(id=>{const el=id==='package-removal'?document.querySelector('.package-removal'):document.getElementById(id);return el&&el.tagName==='DETAILS'&&!el.open;});''') == 'true'
+        collapsed.every(id=>{const el=document.getElementById(id);return el&&el.tagName==='DETAILS'&&!el.open;});''') == 'true'
     assert run("return document.querySelector('[data-tab=steam]').textContent.trim()") == 'Run Actions'
     assert run("return document.querySelector('#actions > .page-heading h2').textContent === 'Actions' && !document.querySelector('#steam h2') && !document.querySelector('#steam .page-heading')") == 'true'
     assert run("return !!document.querySelector('#steam #sleepTimerPanel') && !!document.querySelector('#steam #actionTestCommand')") == 'true'
@@ -1120,9 +1131,10 @@ def exercise(html, origin, width):
         !document.querySelector('#componentInventory input[type=checkbox]') &&
         document.querySelectorAll('#installWizard [data-package]').length===5 &&
         !document.querySelector('#installWizard').open &&
-        document.querySelector('#selectedUninstallNow').disabled;""") == 'true'
-    assert run("""document.querySelector('#manageComponents').click();
-        const wizard=document.querySelector('#installWizard');
+        !document.querySelector('#removeComponentsPanel');""") == 'true'
+    run("document.querySelector('#manageComponents').click();return true;")
+    wait_for(lambda: run("return wizard.open&&!wizardLoading") == 'true')
+    assert run("""const wizard=document.querySelector('#installWizard');
         if(!wizard.open)throw Error('Component wizard did not open');
         if(!wizard.querySelector('[data-wizard-step="1"]').hidden)document.querySelector('#wizardNext').click();
         if(wizard.querySelector('[data-wizard-step="2"]').hidden)throw Error('Missing optional step');

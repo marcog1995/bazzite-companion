@@ -12,9 +12,13 @@ Select the **Remote Input** permission when pairing a new device. Existing devic
 
 Open **Remote Input** to connect automatically. Tap to click, drag with one finger to move the pointer or scroll vertically with two fingers. To drag, hold **Left click** or **Right click** while moving another finger on the touchpad. Release the button to drop. Open **Pointer** and use **Pointer sensitivity** to choose a multiplier from 0.5× to 3×. It applies as you move the slider. The chosen value stays with this paired PC in the current browser or installed app, including after reconnects and app updates.
 
-The touchpad fills the available space in portrait and landscape. Use either keyboard button directly and tap it again to dismiss the keyboard.
+The touchpad fills the available space. Portrait puts evenly sized mouse and Clipboard controls below it, with both keyboard buttons on the next row. Landscape puts the gamepad, edit and Stop controls alongside the mouse, Clipboard and keyboard controls in a dedicated grid to the right of the touchpad. The status dot shows the connection state. The red square stops input.
 
-- **BC Keyboard** is Remote’s built-in keyboard. It enters letters, numbers and punctuation. Open **Symbols** for more characters. Select Shift, Ctrl, Alt, AltGr or Super and a key to send a physical combination using the PC layout. The modifiers clear after use.
+Open either keyboard directly. **BC Keyboard** appears below the touchpad in portrait and beside it in landscape. Use the category selector for Main, Symbols, Navigation, Function, Numpad, Media and Linux / KDE. Tap the Clipboard icon for Paste choices and the X to close. On very short screens, scroll within the keyboard to reach additional keys. The touchpad stays available.
+
+When the native device keyboard occupies screen space, Remote adjusts to the remaining visible viewport. On short landscape screens, the touchpad, mouse and Clipboard controls remain accessible with a dedicated X to dismiss the keyboard. In portrait, tap **Device Keyboard** again or dismiss it using the device's keyboard control. The full layout returns when the keyboard closes.
+
+- **BC Keyboard** is Remote’s built-in keyboard. It enters letters, numbers and punctuation. Choose **Symbols** in the category selector for more characters. Select Shift, Ctrl, Alt, AltGr or Super and a key to send a physical combination using the PC layout. The modifiers clear after use.
 - **Device Keyboard** uses the native keyboard, suggestions and dictation available on your device. Committed text is sent through the same authenticated input session. Text typed while disconnected is not replayed after reconnection.
 
 The Copy and Paste icons open two choices each. Use **Copy on PC** and **Paste on PC** for the focused PC application. Use **Copy to Device** for a newly copied PC selection and **Paste from Device** for text on your device. Cross-device clipboard transfers require the Clipboard feature and permission. If the browser denies direct clipboard access, Remote provides a manual text dialog.

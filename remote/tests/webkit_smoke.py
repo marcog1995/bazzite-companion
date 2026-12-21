@@ -1609,7 +1609,7 @@ def main():
           const shield=stage.querySelector('#streaming-controls-shield'),panel=stage.querySelector('#streaming-controls');
           const settings=element.querySelector('#streaming-settings-content');
           const settingsPicker=element.querySelector('#streaming-settings-section');
-          if([...settingsPicker.options].map(e=>e.value).join(',')!=='display,video,mouse,gamepad,floating,diagnostics')
+          if([...settingsPicker.options].map(e=>e.value).join(',')!=='display,video,mouse,gamepad,floating')
             throw Error('Runtime action exposed before streaming');
           if(!settings.querySelector('#streaming-gamepad').hidden||!settings.querySelector('#streaming-show-stats').hidden)
             throw Error('Runtime buttons exposed before streaming');
@@ -1663,7 +1663,7 @@ def main():
             menu.querySelector('[data-command=settings]').click();
             if(panel.hidden||shield.hidden||visible()!==0)throw Error('Settings overlay');
             if([...settings.querySelectorAll('[data-stream-section]')].map(e=>e.dataset.streamSection).join(',')!==
-                'display,video,mouse,keyboard,gamepad,floating,view,audio,diagnostics')throw Error('Settings section order');
+                'display,video,mouse,keyboard,gamepad,floating,view,audio')throw Error('Settings section order');
             control.close();
             for(const position of [{x:0,y:0},{x:1,y:0},{x:0,y:1},{x:1,y:1}]){
               const prefs=streamingPreferences(saved);
@@ -1995,7 +1995,8 @@ def main():
           page.querySelector('[aria-label="Ctrl"]').click();page.querySelector('[aria-label="C"]').click();
           page.querySelector('[aria-label="Super"]').click();page.querySelector('[aria-label="E"]').click();
           page.querySelector('[aria-label="AltGr"]').click();page.querySelector('[aria-label="E"]').click();
-          [...page.querySelectorAll('.remote-keyboard-groups button')].find(button=>button.textContent==='Symbols').click();
+          const category=page.querySelector('.remote-keyboard-groups');
+          category.value='Symbols';category.dispatchEvent(new Event('change'));
           page.querySelector('[data-character="?"]').click();
           page.querySelector('[aria-label="Ctrl"]').click();
           page.querySelector('[data-mode="device"]').click();

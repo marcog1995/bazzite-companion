@@ -86,13 +86,13 @@ After saving, choose **Yes** to remove only the offered copy from the queue, or 
 
 ## Remote Input
 
-The touchpad fills the available viewport. On short landscape screens, the controls sit alongside it. The mouse, pointer and pad icons have accessible names and tooltips.
+The touchpad fills the available viewport. In portrait, the mouse and Clipboard controls share one full-width row and both keyboard buttons share the next. In landscape, the gamepad, mouse, Clipboard and keyboard controls form a grid beside the touchpad. The mouse, pointer and pad icons have accessible names and tooltips.
 
 Open **Remote Input** to connect automatically. **Stop input** keeps the connection off until you select **Connect to PC**, open the pad or leave and reopen Remote Input.
 
 - **Touchpad** — Drag to move, tap to click or use two fingers to scroll. To drag a window or select text, hold **Left click** and move another finger on the touchpad. Lift the button finger to drop. **Right click** works the same way. **Pointer** adjusts touchpad sensitivity.
-- **BC Keyboard** — Use **Symbols**, navigation, function and media keys. Tap a modifier and a key for a physical shortcut using the PC layout. Select **Close keyboard** when finished.
-- **Device Keyboard** — Focus a text field on the PC, then tap **Device Keyboard** to type using the phone or tablet. Tap it again to dismiss. Some games accept physical keys only. Tap **Copy** or **Paste** for PC and device clipboard choices. **Copy on PC** copies the current selection on the PC and **Paste on PC** pastes the PC clipboard. **Copy to Device** transfers a freshly copied PC selection and **Paste from Device** inserts device text into the focused PC application. Cross-device operations require Clipboard permission and an active Clipboard feature. Allow browser clipboard access when prompted, or use the manual text dialog if access is unavailable.
+- **BC Keyboard** — Open the compact category selector for Main, Symbols, Navigation, Function, Numpad, Media and Linux / KDE. Tap a modifier and a key for a physical shortcut using the PC layout. Tap the X when finished. The keyboard appears below the touchpad in portrait and beside it in landscape.
+- **Device Keyboard** — Focus a text field on the PC, then tap **Device Keyboard** to type using the phone or tablet. Tap it again or use the keyboard dismissal control. Remote adjusts the controls to the remaining visible space when the device keyboard appears, including a compact touchpad and mouse and Clipboard controls in short landscape viewports. Some games accept physical keys only. Tap **Copy** or **Paste** for PC and device clipboard choices. **Copy on PC** copies the current selection on the PC and **Paste on PC** pastes the PC clipboard. **Copy to Device** transfers a freshly copied PC selection and **Paste from Device** inserts device text into the focused PC application. Cross-device operations require Clipboard permission and an active Clipboard feature. Allow browser clipboard access when prompted, or use the manual text dialog if access is unavailable.
 
 ### Virtual Pad
 
@@ -110,7 +110,7 @@ For a physical controller, connect it to your device and press a button while th
 
 ## Remote Streaming
 
-Choose **Display** and **Video & Quality**, then select **Start Streaming**. Before streaming, the settings picker shows configuration and setup diagnostics. Open Settings from the floating controls during playback to access keyboard, clipboard, view, audio and live diagnostics. Physical Display uses Current Configuration by default. Display resolution and refresh rate belong to the PC, while stream resolution, FPS and bitrate belong to the video. Automatic bitrate recommends a target. Choose Match Display, a preset or supported custom video dimensions. Apply and Restart explicitly reconnects video when needed.
+Choose **Display** and **Video & Quality**, then select **Start Streaming**. Before streaming, the settings picker shows configuration options. Open Settings from the floating controls during playback to access keyboard, clipboard, view and audio. Statistics and video recovery are available in Video & Quality. Physical Display uses Current Configuration by default. Display resolution and refresh rate belong to the PC, while stream resolution, FPS and bitrate belong to the video. Automatic bitrate recommends a target. Choose Match Display, a preset or supported custom video dimensions. Apply and Restart explicitly reconnects video when needed.
 
 **Display Area** determines where the picture fits on your device.
 
@@ -132,7 +132,7 @@ Tap the circular floating button for the default control interface, Quick Menu o
 
 **Keyboard & Clipboard** opens or hides the device keyboard. Focus the PC field first. Copy, Cut and Paste are PC keyboard shortcuts. Tap Copy or Paste for the menu of clipboard choices beside its button. Paste from Device sends approved phone text for insertion; Copy to Device copies the current PC selection and transfers the verified new text. Cross-device transfers require Clipboard permission and browser access. Where a fresh copy cannot be verified, Remote reports an error. If browser access is denied, use the offered manual text box. Toolbar interaction preserves the device keyboard focus where supported. Tap a modifier on the Function Bar to arm it for one combination, hold to lock it and tap again to release. Select the default control interface in Floating Controls. The Function Bar can align automatically with the nearest edge. Both surfaces have their own editable command lists. The floating button and Function Bar hide after five seconds of inactivity. Touch the streaming surface to reveal them. Playing with the virtual gamepad keeps the controls hidden.
 
-**Connection & Diagnostics** shows available video statistics and recovery status. Amber indicates sustained connection degradation and red indicates severe problems or interrupted video. The app tries bounded recovery. A longer interruption or closed app allows the host lease to expire. Select Disconnect and confirm to stop immediately. If KDE recovery is pending, choose Retry Display Recovery or Keep Current Display Layout.
+**Video & Quality** shows available video statistics and recovery status. Amber indicates sustained connection degradation and red indicates severe problems or interrupted video. The app tries bounded recovery. A longer interruption or closed app allows the host lease to expire. Select Disconnect and confirm to stop immediately. If KDE recovery is pending, choose Retry Display Recovery or Keep Current Display Layout.
 
 
 ## Settings

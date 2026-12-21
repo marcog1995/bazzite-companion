@@ -4,11 +4,11 @@
 
 1. Extract the release ZIP and open the single Manager `.pyz` at its top level in KDE Plasma. You can also open the separately distributed Manager `.pyz` directly.
 2. Open **System Management → Install & Updates** and select **Install Application**. The welcome step explains the required System Features and KDE application.
-3. Choose optional components. **Select All** selects compatible options and **Clear Optional Selection** installs only the required features. Decky Plugin requires Decky Loader. Review the selected components, dependencies and services before starting.
+3. Choose optional components. **Select All** selects compatible options and **Clear Selection** installs only the required features. Decky Plugin requires Decky Loader. Review the selected components, dependencies and services before starting.
 4. Select **Install**, follow the prompts in Konsole and check the completion summary. Expand the operation log for details. Administrator authentication may be required for packages, power commands and display manager recovery.
-5. Open Manager from the KDE application menu. **Components** shows installed, missing or partially installed features. Use **Manage Components** to add features or repair incomplete installations. Changing optional choices leaves installed components intact.
+5. Open Manager from the KDE application menu. **Components** shows installed, missing or partially installed features. Use **Manage Components** to install, repair or selectively remove optional components. It opens in **Install** mode with an empty selection.
 
-**Maintenance & Repair** contains System Features repair, KDE menu refresh and refresh of the installed Manager. **Manager & Updates** shows the running and installed versions and offers manual ZIP/PYZ installation. **Uninstall & Cleanup** contains explicit removal choices and cleanup confirmations.
+**Maintenance & Repair** contains System Features repair, KDE menu refresh and refresh of the installed Manager. **Manager & Updates** shows the running and installed versions and offers manual ZIP/PYZ installation. **Uninstall & Cleanup** contains **Cleanup & Restore**, with complete application removal and reset options.
 
 Closing Konsole during an unfinished authentication prompt cancels the operation. If a package transaction is already running, Manager waits for safe completion and checks the actual installation state before allowing another attempt. Successful logs close after 20 seconds unless warnings require attention. If a package is staged, restart Bazzite at a convenient time to activate it.
 
@@ -38,7 +38,11 @@ Remote applies the new web app automatically when it is safe to reload. Keep usi
 
 ## Remove
 
-Select optional components and expand **Remove selected packages** under **Maintenance & Cleanup**. To turn off individual System Features, use **Settings**. Use **Preview removal** to review the plan, then choose **Remove selection**. Shortcuts for removed features become available again after reinstallation. Removing Remote preserves saved pairings, certificates and file transfers. Selective removal keeps package dependencies in place. Complete Cleanup can remove verified Bazzite Companion owned RPM layers.
+Open **System Management → Install & Updates → Manage Components**. In **Install** mode, select missing or repairable optional components, choose **Install Selected**, review the dependencies and confirm installation. In **Remove** mode, select installed optional components, choose **Remove Selected**, review the selected components and removal details, and choose **Confirm Removal**.
+
+**Select All** and **Clear Selection** affect eligible components for the current operation. Switching modes clears the selection. System Features are required. Use **System Management → Settings** to turn individual features off. If a selected component is needed by another installed component, the removal review explains the dependency. For example, Controller Input is required by Decky Plugin. Review the current installation after any cancellation or incomplete operation.
+
+Shortcuts for removed features become available again after reinstallation. Removing Remote preserves saved pairings, certificates and file transfers. Selective removal keeps shared package dependencies in place. Complete Cleanup can remove verified Bazzite Companion owned RPM layers.
 
 Under **System Management → Install & Updates → Cleanup & Restore**, choose **Uninstall Manager** to remove installed components and keep profiles, pairings, certificates and copied custom actions. Use **Complete Cleanup** to also erase those files and Bazzite Companion's pending transfer copies and settings. The files you sent or saved in your receive folder remain in place. Reconnect any unavailable receive volume if cleanup reports a tracked incomplete file there. **Preview Component Reset** keeps the KDE application available and removes its installed components and settings.
 
