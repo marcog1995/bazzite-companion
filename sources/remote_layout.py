@@ -274,7 +274,7 @@ def matches(field, actual, expected):
     return actual == expected
 
 
-def restore_fields(current, original, applied, *, verified=True):
+def restore_fields(current, original, applied, *, verified=True, owned_only=False):
     """Keep edits made during streaming, and retain obligations for missing displays."""
     fields = {}
     visible = any(row['enabled'] for row in current.values())
@@ -291,6 +291,15 @@ def restore_fields(current, original, applied, *, verified=True):
         for field in FIELDS:
             value = old.get(field)
             if value is None:
+                continue
+            if owned_only:
+                # Isolation owns its observed delta. Keep settings changed
+                # independently while outputs were disabled.
+                reenable = reactivate and (field=='enabled' or
+                                           field in ('mode','modeId') and present.get('mode') is None)
+                if reenable or (field in temporary and not matches(field,value,temporary[field])
+                                and matches(field,present.get(field),temporary[field])):
+                    selected[field] = value
                 continue
             if reactivate or (not matches(field,present.get(field),value) and
                               (not verified or matches(field,present.get(field),temporary.get(field)))):
@@ -345,6 +354,73 @@ def verified_layout(observed, target, *, restoring=False, equivalent_modes=False
             for field in (FIELDS if expected['enabled'] or restoring else ('enabled','mirror'))
             if not (field == 'modeId' and equivalent_modes) and expected.get(field) is not None)
         for name,expected in target.items())
+
+
+def same_outputs(before, after):
+    return before.keys() == after.keys() and all(output_matches(row,after[name]) for name,row in before.items())
+
+
+def saved_kwin_setups(env):
+    """Read KWin's topology history before an output is added or removed.
+
+    EDID-less virtual outputs can reuse an older saved entry despite a fresh
+    connector name. Only retain the topology fields that KWin may replay.
+    """
+    path = Path(env.get('XDG_CONFIG_HOME') or Path.home()/'.config')/'kwinoutputconfig.json'
+    try:
+        with path.open('rb') as stream:
+            data = stream.read(4*1024*1024+1)
+        if len(data)>4*1024*1024:
+            return []
+        sections = {section['name']:section['data'] for section in json.loads(data)}
+        outputs = sections['outputs']
+        names = {row['uuid']:row['connectorName'] for row in outputs
+                 if isinstance(row,dict) and isinstance(row.get('uuid'),str) and isinstance(row.get('connectorName'),str)}
+        result = []
+        for setup in sections['setups']:
+            try:
+                rows = {}
+                for entry in setup['outputs']:
+                    index = entry['outputIndex']
+                    if type(index) is not int or not 0<=index<len(outputs):
+                        raise ValueError
+                    name = outputs[index]['connectorName']
+                    position = entry['position']
+                    source = entry.get('replicationSource','')
+                    if (name in rows or not NAME.fullmatch(name) or source and source not in names
+                            or type(entry['enabled']) is not bool or type(entry['priority']) is not int
+                            or any(type(position[axis]) is not int for axis in ('x','y'))):
+                        raise ValueError
+                    rows[name] = dict(enabled=entry['enabled'],position=[position['x'],position['y']],
+                                      priority=entry['priority'],mirror=names.get(source,''))
+                result.append(rows)
+            except (ValueError,TypeError,KeyError,AttributeError):
+                continue
+        return result
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        return []
+
+
+def saved_setup_matches(setups, observed, *, added=None, previous=None):
+    """Recognize a known topology replay, without accepting unrelated edits."""
+    if not isinstance(setups,list):
+        return False
+    for setup in setups:
+        if not isinstance(setup,dict):
+            continue
+        extra = setup.keys()-observed.keys()
+        if added:
+            if len(extra)!=1 or not next(iter(extra)).startswith('Virtual-'):
+                continue
+        elif extra:
+            continue
+        if not observed.keys()<=setup.keys():
+            continue
+        target = {name:{**setup[name],'mirror':added if setup[name]['mirror'] in extra else setup[name]['mirror']}
+                  for name in observed}
+        if verified_layout(observed,target) and (previous is None or not verified_layout(previous,target)):
+            return True
+    return False
 
 
 def original_is_active(current, original):
@@ -502,26 +578,49 @@ class Layout:
 
     def open_virtual(self, session, dimensions, refresh=60, scale=1):
         with discovery.display_operation_lock() as lock_fd:
+            if not journal_path().exists() and self.virtual_socket is not None and not kwin_virtual.alive(self.virtual_socket):
+                self.virtual_socket.close()
+                self.virtual_socket = None
             if self.session()!='wayland' or journal_path().exists() or self.virtual_socket is not None:
                 raise ValueError('Virtual Display requires an idle Plasma Wayland desktop.')
             env,_,_ = self.snapshot()
-            _,before,_ = self.settled(env)
+            _,before,_ = self.settled(env,restoring=True)
+            if any(re.fullmatch(r'Virtual-BCM[0-9a-f]{12}',name) for name in before):
+                raise ValueError('Waiting for KDE to remove the previous temporary display.')
             if not any(row['enabled'] and not name.startswith('Virtual-') for name,row in before.items()):
                 raise ValueError('Keep a physical display active for recovery.')
             label = 'BCM'+uuid.uuid4().hex[:12]
+            setups = saved_kwin_setups(env)
             record = dict(version=4,session=session,boot=boot_identity(),compositor=compositor_identity(env),
-                          original=before,planned=before,virtual=label)
+                          original=before,planned=before,virtual=label,virtualPhase='creating')
             write_journal(journal_path(),record)
             if access.read(journal_path(),{})!=record:
                 raise ValueError('Could not verify the saved streaming display snapshot.')
             self.virtual_socket = kwin_virtual.connect(env)
+            _,latest,_ = self.snapshot(env)
+            if not verified_layout(latest,before,restoring=True,equivalent_modes=True):
+                raise ValueError('The desktop layout changed while preparing Virtual Display. Try again.')
             kwin_virtual.create(self.virtual_socket,label,*dimensions)
-            _,after,modes = self.settled(env)
+            _,after,modes = self.settled(env,restoring=True)
             added = after.keys()-before.keys()
             physical = {k:v for k,v in after.items() if k in before}
-            if len(added)!=1 or not verified_layout(physical,before,restoring=True,equivalent_modes=True):
+            if len(added)!=1 or not same_outputs(before,physical):
                 raise ValueError('KDE changed the physical layout. Virtual Display was cancelled.')
             name, = added
+            if not name.endswith(label) or not kwin_virtual.alive(self.virtual_socket):
+                raise ValueError('KDE did not provide the requested virtual display.')
+            if not verified_layout(physical,before,restoring=True,equivalent_modes=True):
+                replayed = saved_setup_matches(setups,physical,added=name,previous=before)
+                display_log(session,'physical layout before virtual output creation',before)
+                display_log(session,'KWin replayed a saved virtual setup' if replayed else 'unexpected physical layout after virtual output creation',physical)
+                if not replayed:
+                    raise ValueError('KDE changed the physical layout. Virtual Display was cancelled.')
+                # The output appeared with the former saved topology. Restore the
+                # current physical-only layout while the new output exists.
+                record['applied'] = physical
+                record['setupAttempted'] = True
+                write_journal(journal_path(),record)
+                after,modes = self._reconcile_virtual_physical(env,name,after,modes,before,lock_fd)
             row = after[name]
             # KWin can remember the previous virtual mode across different names.
             if name.endswith(label) and row['enabled'] and (tuple(row['mode'][:2])!=dimensions
@@ -535,8 +634,131 @@ class Layout:
                     or not matches('scale',row['scale'],scale) or row['rotation']!='none' or tuple(row['mode'][:2])!=dimensions
                     or abs(row['mode'][2]-refresh)>1 or not kwin_virtual.alive(self.virtual_socket)):
                 raise ValueError('KDE did not provide the requested virtual display.')
+            record.pop('applied',None)
+            record.pop('setupAttempted',None)
+            record['virtualPhase'] = 'extended'
+            write_journal(journal_path(),record)
             return dict(id=name,label='Virtual Display',mode='%dx%d@%g'%tuple(row['mode']),
                         virtual=True,refresh=row['mode'][2],scale=row['scale'])
+
+    def _reconcile_virtual_physical(self, env, name, state, modes, desired, lock_fd):
+        # Re-read immediately before writing. A different topology or another
+        # change since KWin's replay belongs to a different display operation.
+        _,live,modes = self.snapshot(env)
+        if not verified_layout(live,state,restoring=True,equivalent_modes=True):
+            raise ValueError('The desktop layout changed during Virtual Display setup. Try again.')
+        if not same_outputs(desired,{key:row for key,row in live.items() if key!=name}):
+            raise ValueError('The physical display connections changed during Virtual Display setup.')
+        target = self._physical_target(live,modes,desired)
+        if name is not None:
+            # Place our output outside the restored desktop. The stored
+            # virtual-inclusive setup may have placed it beside an old layout.
+            active = [row for row in desired.values() if row['enabled']]
+            right = max(row['position'][0]+math.ceil(row['mode'][1 if row['rotation'] in ('left','right') else 0]/row['scale'])
+                        for row in active)
+            target[name].update(position=[right,min(row['position'][1] for row in active)],priority=999)
+            order_outputs(target,live)
+        self.invoke(env,changes(live,target,modes),lock_fd)
+        _,after,modes = self.settled(env,restoring=True)
+        physical = {key:row for key,row in after.items() if key!=name}
+        if not verified_layout(physical,desired,restoring=True,equivalent_modes=True):
+            raise ValueError('KDE did not restore the current physical layout.')
+        return after,modes
+
+    def _physical_target(self, live, modes, desired):
+        target = deepcopy(live)
+        for name,row in desired.items():
+            entry = deepcopy(row)
+            if entry['mode'] is not None:
+                key = mode_id(modes[name],entry['mode'],preferred=live[name].get('modeId'))
+                if key is None:
+                    raise ValueError('A physical display mode is no longer available.')
+                entry['modeId'] = key
+            target[name] = entry
+        return target
+
+    def _finish_virtual(self, record, env, current, modes, lock_fd, *, desired=None, reset_attempts=False,
+                        reconcile_only=False):
+        """Release our output and retain a verified physical-only layout."""
+        label = record['virtual']
+        generation = [boot_identity(),compositor_identity(env)]
+        released_here = self.virtual_socket is not None
+        if self.virtual_socket is not None:
+            if not self.working_physical(current):
+                raise ValueError('Reconnect or enable a physical display before removing the virtual display.')
+            if desired is None and record.get('releaseTarget') is not None:
+                desired = {name:row for name,row in current.items() if not name.endswith(label)}
+            if desired is not None:
+                desired = deepcopy(desired)
+                for row in desired.values():
+                    if row['mirror'] not in desired:
+                        row['mirror'] = ''
+                # Save the usable layout before removing the output. KWin can
+                # replay its older physical-only setup on removal as well.
+                record.update(releaseTarget=desired,releaseGeneration=generation,
+                              releaseSetups=[setup for setup in saved_kwin_setups(env) if setup.keys()==desired.keys()])
+                write_journal(journal_path(),record)
+            _,latest,_ = self.snapshot(env)
+            if not verified_layout(latest,current,restoring=True,equivalent_modes=True):
+                raise ValueError('The desktop layout changed while releasing Virtual Display. Try again.')
+            self.release_virtual(env)
+            _,current,modes = self.settled(env,restoring=True)
+        if any(name.endswith(label) for name in current):
+            raise ValueError('Waiting for KDE to remove the virtual display.')
+        if not any(row['enabled'] and row.get('mode') and not name.startswith('Virtual-') for name,row in current.items()):
+            raise ValueError('Waiting for a working physical display.')
+        desired = record.get('releaseTarget') if record.get('releaseGeneration')==generation else None
+        if desired and not valid_snapshot(desired):
+            raise ValueError('The saved physical display layout is invalid.')
+        if desired and not verified_layout(current,desired,restoring=True,equivalent_modes=True):
+            if record.get('exclusive') and missing_active_outputs(current,desired):
+                raise ValueError('A physical display is unavailable. The saved layout is retained.')
+            if same_outputs(desired,current) and (
+                    verified_layout(current,record['original'],restoring=True,equivalent_modes=True)
+                    or saved_setup_matches(record.get('releaseSetups',[]),current,previous=desired)
+                    or record.get('releaseAttempted')):
+                if not released_here and not record.get('releaseAttempted') and not reset_attempts:
+                    return self._retire('the physical desktop was already active after virtual display removal')
+                if reconcile_only:
+                    return False
+                if record.get('releaseAttempted') and not reset_attempts:
+                    # Preserve a later, independently changed physical layout.
+                    replay = record['releaseAttempted']
+                    unchanged = same_outputs(replay,current) and all(any(matches(field,row.get(field),candidate[name].get(field))
+                                        for candidate in (replay,desired))
+                                    for name,row in current.items() for field in FIELDS if field!='modeId')
+                    if unchanged:
+                        raise RecoveryBudgetExhausted('Display recovery stopped after an unverified correction.')
+                    return self._retire('the physical layout changed after virtual display removal')
+                record['releaseAttempted'] = current
+                write_journal(journal_path(),record)
+                self._reconcile_virtual_physical(env,None,current,modes,desired,lock_fd)
+        return self._retire('the physical layout was verified after virtual display removal')
+
+    def _restore_extended_virtual(self, record, env, lock_fd, *, reset_attempts=False,reconcile_only=False):
+        _,current,modes = self.settled(env,restoring=True)
+        name = next((name for name in current if name.endswith(record['virtual'])),None)
+        physical = {key:row for key,row in current.items() if key!=name}
+        desired = None
+        if self.virtual_socket is not None:
+            if record.get('virtualPhase')=='extended' or 'virtualPhase' not in record:
+                desired = physical
+            elif record.get('applied') is not None and same_outputs(record['original'],physical):
+                # Only the observed KWin replay was ours to undo during setup.
+                if verified_layout(physical,record['applied'],restoring=True,equivalent_modes=True):
+                    desired = record['original']
+            if not self.working_physical(current) and name and (
+                    reset_attempts or desired is record['original']) and same_outputs(record['original'],physical):
+                if reconcile_only:
+                    return False
+                if record.get('setupAttempted') and not reset_attempts:
+                    raise RecoveryBudgetExhausted('Display recovery stopped after an unverified setup correction.')
+                record['setupAttempted'] = True
+                write_journal(journal_path(),record)
+                current,modes = self._reconcile_virtual_physical(env,name,current,modes,record['original'],lock_fd)
+                desired = record['original']
+        return self._finish_virtual(record,env,current,modes,lock_fd,desired=desired,reset_attempts=reset_attempts,
+                                    reconcile_only=reconcile_only)
 
     def change_virtual(self, session, display, dimensions=None, refresh=60, scale=1):
         """Resize only our screen, or isolate it after the viewer confirms video."""
@@ -561,12 +783,15 @@ class Layout:
                 target[name].update(priority=1,position=[0,0])
                 for key in physical:
                     target[key].update(enabled=False,priority=0,mirror='')
-                record.update(exclusive=name,planned=target,extended=row)
+                record.update(exclusive=name,planned=target,extended=row,virtualPhase='isolating')
+                record.pop('applied',None)
                 write_journal(journal_path(),record)
                 if access.read(journal_path(),{})!=record:
                     raise ValueError('Could not save monitor recovery data.')
                 self.invoke(env,changes(state,target,modes),lock_fd)
                 _,after,_ = self.settled(env,target)
+                record.update(applied=after,virtualPhase='isolated')
+                write_journal(journal_path(),record)
                 # Sunshine's KWin/PipeWire backend snapshots the output
                 # origin and full physical/logical desktop bounds. Reuse its
                 # input geometry only if neither can have changed.
@@ -699,7 +924,9 @@ class Layout:
                 raise ValueError('Open a KDE Wayland desktop to verify the current layout.')
             env,_,_ = self.snapshot()
             self.release_virtual(env)
-            self.settled(env)
+            _,current,_ = self.settled(env,restoring=True)
+            if any(re.fullmatch(r'Virtual-BCM[0-9a-f]{12}',name) for name in current):
+                raise ValueError('Waiting for KDE to remove the virtual display.')
             return self._retire('current layout accepted')
 
     def select_physical(self, name, physical_names, capture_idle):
@@ -769,9 +996,22 @@ class Layout:
             target = profile_plan(before,modes,profile,positions,legacy_ids=True)
             legacy_ids = any(str(settings.get('mode','')).isdecimal() for settings in profile['outputs'].values())
             changed = not verified_layout(before,target,equivalent_modes=not legacy_ids)
+            observed = before
             if changed:
                 self.invoke(env,changes(before,target,modes),lock_fd)
-                self.settled(env,target)
+                _,observed,_ = self.settled(env,target)
+            record = access.read(journal_path(),{}) if any(
+                re.fullmatch(r'Virtual-BCM[0-9a-f]{12}',name) for name in observed) else {}
+            label = record.get('virtual')
+            if label and any(name.endswith(label) for name in observed):
+                physical = {name:row for name,row in observed.items() if not name.endswith(label)}
+                if not self.working_physical(physical):
+                    raise ValueError('Keep a physical display active for recovery.')
+                record.update(virtualPhase='extended',releaseTarget=physical,
+                              releaseGeneration=[boot_identity(),compositor_identity(env)])
+                record.pop('releaseAttempted',None)
+                write_journal(journal_path(),record)
+                return changed
             self._retire('user-selected display profile verified')
             return changed
 
@@ -791,7 +1031,7 @@ class Layout:
             if not isinstance(record['virtual'],str) or not re.fullmatch(r'BCM[0-9a-f]{12}',record['virtual']):
                 raise ValueError('Invalid virtual display recovery record.')
             if not record.get('exclusive'):
-                self.release_virtual(env)
+                return self._restore_extended_virtual(record,env,lock_fd,reset_attempts=reset_attempts,reconcile_only=reconcile_only)
             _,current,modes = self.settled(env,restoring=True)
         else:
             _,current,modes = self.settled(env)
@@ -805,6 +1045,18 @@ class Layout:
         if record['version'] < 3:
             normalize_legacy(record,current,modes)
         original = record['original']
+        generation = [boot_identity(),compositor_identity(env)]
+        if exclusive and record.get('releaseTarget') and record.get('releaseGeneration')==generation:
+            return self._finish_virtual(record,env,current,modes,lock_fd,reset_attempts=reset_attempts,
+                                        reconcile_only=reconcile_only)
+        if (exclusive and record.get('virtualPhase')=='isolated' and self.virtual_socket is not None
+                and exclusive in current and record.get('applied') and 'restore' not in record):
+            physical = {name:row for name,row in current.items() if name!=exclusive}
+            if same_outputs(original,physical) and self.working_physical(physical):
+                # All physical outputs were verified disabled at isolation.
+                # A subsequent enabled physical layout belongs to KDE/user.
+                return self._finish_virtual(record,env,current,modes,lock_fd,desired=physical,
+                                            reset_attempts=reset_attempts,reconcile_only=reconcile_only)
         if original_is_active(current,original):
             if self.virtual_socket is not None:
                 self.release_virtual(env)
@@ -812,15 +1064,21 @@ class Layout:
                 if not original_is_active(current,original):
                     raise ValueError('Waiting for KDE to verify the layout after virtual display removal.')
             return self._retire('the original layout was already active')
+        boot = boot_identity()
+        compositor = compositor_identity(env)
+        restarted = bool((boot and record.get('boot') != boot) or
+                         (compositor and record.get('compositor') and record['compositor'] != compositor))
+        if (exclusive and restarted and exclusive not in current and self.working_physical(current)
+                and not missing_active_outputs(current,original)
+                and all(current[name]['enabled'] for name,row in original.items() if row['enabled'])):
+            # KWin restored visible physical outputs on the new login. Keep
+            # the user/compositor's current modes and layout.
+            return self._retire('the physical desktop was already restored on the new login')
         if reconcile_only:
             return False
         if reset_attempts:
             record['attempts'] = {}
             write_journal(path,record)
-        boot = boot_identity()
-        compositor = compositor_identity(env)
-        restarted = bool((boot and record.get('boot') != boot) or
-                         (compositor and record.get('compositor') and record['compositor'] != compositor))
         if restarted and not reset_attempts:
             missing = missing_active_outputs(current,original)
             unexpected = {name for name,row in current.items() if row['enabled'] and
@@ -835,8 +1093,11 @@ class Layout:
             # original is the user's intent until an explicit, verified profile
             # change supersedes it. Start one bounded budget per boot.
             record.update(recoveryGeneration=generation,attempts={})
-        if fields is None or new_recovery_session or reset_attempts:
-            if restarted or reset_attempts:
+        if fields is None or new_recovery_session or reset_attempts or exclusive:
+            if exclusive:
+                fields = restore_fields(current,original,record.get('applied') or record.get('planned',{}),
+                                        verified=True,owned_only=True)
+            elif restarted or reset_attempts:
                 fields = {name:known_fields(row) for name,row in original.items()
                           if row['enabled'] or (name in current and output_matches(row,current[name]))}
             else:
@@ -903,11 +1164,9 @@ class Layout:
                and not matches(field,observed[name][field],value)
                for name,restore in fields.items() for field,value in restore.items()):
             raise ValueError('Newly available display settings need another verification pass.')
-        if exclusive and self.virtual_socket is not None:
-            self.release_virtual(env)
-            _,observed,_ = self.settled(env,restoring=True)
-        if exclusive and (exclusive in observed or not original_is_active(observed,original)):
-            raise ValueError('Waiting for KDE to confirm the original monitor layout.')
+        if exclusive:
+            desired = {name:row for name,row in observed.items() if name!=exclusive}
+            return self._finish_virtual(record,env,observed,modes,lock_fd,desired=desired,reset_attempts=reset_attempts)
         self._retire('saved display properties verified')
         display_log(session,'KDE configuration verified (physical signal not tested)',observed)
         return True

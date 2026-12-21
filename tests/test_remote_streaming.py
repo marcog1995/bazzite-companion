@@ -363,6 +363,32 @@ class RemoteStreamingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             streaming.virtual_dimensions('5120x2880',False,None)
 
+    def test_virtual_start_reconciles_a_stale_journal_before_new_lease(self):
+        self.config['managed'] = True
+        manager = self.sessions.layout = Mock()
+        self.enterContext(patch.object(streaming,'unit_state',return_value='inactive'))
+        self.enterContext(patch.object(streaming.kwin_virtual,'supported',return_value=True))
+        self.enterContext(patch.object(streaming,'_log_marker',return_value=None))
+        manager.open_virtual.return_value = dict(id='Virtual-unique',virtual=True,refresh=60,mode='1280x720@60')
+        streaming.capture_log.return_value = ("[kwingrab] Screencasting output name Virtual-unique position "
+                                              "[pipewire] Streaming display 'Virtual-unique'")
+        journal=streaming.remote_layout.journal_path()
+        journal.touch()
+        options=dict(self.preset,virtualDisplay=True,automaticResolution=False,turnOffMonitors=False)
+        manager.restore.return_value=False
+        with self.assertRaisesRegex(ValueError,'Resolve display recovery'):
+            self.sessions.begin('device','192.168.10.3',options)
+        manager.open_virtual.assert_not_called()
+        manager.restore.assert_called_once_with(streaming.require_capture_idle,reconcile_only=True)
+        def reconcile(*args,**kwargs):
+            journal.unlink()
+            return True
+        manager.restore.side_effect=reconcile
+        result,_=self.sessions.begin('device','192.168.10.3',options)
+        self.assertEqual(result['virtualSize'],(1280,720))
+        manager.open_virtual.assert_called_once_with(result['lease'],(1280,720),60,1)
+        self.assertFalse(journal.exists())
+
     def test_virtual_isolation_keeps_transport_for_unchanged_capture_geometry(self):
         self.config['managed'] = True
         manager = self.sessions.layout = Mock()

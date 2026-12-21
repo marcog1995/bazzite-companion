@@ -2219,10 +2219,11 @@ class Sessions:
                 and access.active_config(lease.get('remote',self.remote)) and installed()
                 and streaming_enabled())
 
-    def recover_layout(self, *, force=False, event=None, capture_stopped=False, reset_attempts=False):
+    def recover_layout(self, *, force=False, event=None, capture_stopped=False, reset_attempts=False,reconcile_only=False):
         if not remote_layout.journal_path().exists():
             self.recovery_due = self.recovery_failures = 0
             self.recovery_budget_blocked = False
+            self.recovery_phase = 'clear'
             return True
         if not self.layout or self.current:
             return False
@@ -2247,6 +2248,8 @@ class Sessions:
             release_capture = require_capture_idle if capture_stopped or previously_blocked else stop
             if reset_attempts:
                 complete = self.layout.retry_restore(release_capture)
+            elif reconcile_only:
+                complete = self.layout.restore(release_capture,reconcile_only=True)
             else:
                 complete = self.layout.restore(release_capture)
             self.recovery_phase = 'clear' if complete else 'pending'
@@ -2338,6 +2341,9 @@ class Sessions:
                 if current and self.authorized(current) and time.monotonic() < current['deadline']:
                     raise ValueError('Another approved device is already using Remote Streaming.')
                 self.end()
+                if virtual and not output and remote_layout.journal_path().exists() and self.layout:
+                    with release.installation_lock():
+                        self.recover_layout(force=True,capture_stopped=True,reconcile_only=True)
                 if virtual and (output or remote_layout.journal_path().exists()):
                     raise ValueError('Resolve display recovery before starting Virtual Display.')
                 if remote_layout.journal_path().exists():

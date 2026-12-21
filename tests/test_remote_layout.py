@@ -1,11 +1,12 @@
 """Regression coverage for temporary display configuration and recovery."""
 from copy import deepcopy
 from importlib import import_module
+import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import ANY, patch
+from unittest.mock import ANY, Mock, patch
 
 def output(mode,position,priority,**values):
     return {'enabled':True,'mode':mode,'position':position,'scale':1,'rotation':'none',
@@ -35,7 +36,7 @@ class LayoutTests(unittest.TestCase):
 
     def test_virtual_display_releases_only_after_capture_and_physical_checks(self):
         controller = layout.Layout(None,lambda:'wayland')
-        with tempfile.TemporaryDirectory() as work:
+        with tempfile.TemporaryDirectory(dir=Path.home()) as work:
             path = Path(work)/'journal'
             path.touch()
             original = deepcopy(self.current)
@@ -60,6 +61,323 @@ class LayoutTests(unittest.TestCase):
                 sock.close.assert_called_once()
                 self.assertFalse(path.exists())
                 invoke.assert_not_called()
+
+    def test_virtual_start_reconciles_saved_kwin_setup_against_each_fresh_baseline(self):
+        controller=layout.Layout(None,lambda:'wayland')
+        baseline=deepcopy(self.current)
+        baseline['HDMI-A-1']['mirror']=''
+        baseline['HDMI-A-1']['position']=baseline['DP-1']['position'][:]
+        for name,row in baseline.items():
+            row['modeId']=layout.mode_id(self.modes[name],row['mode'])
+        old=deepcopy(baseline)
+        old['HDMI-A-1']['mirror']='DP-1'
+        saved={**old,'Virtual-BCM111111111111':output([1280,720,60],[3840,0],4)}
+        live=deepcopy(baseline)
+        modes=deepcopy(self.modes)
+        sock=Mock()
+
+        def snapshot(*_):
+            return {},deepcopy(live),deepcopy(modes)
+
+        def create(_,label,width,height):
+            name='Virtual-'+label
+            live.clear()
+            live.update(deepcopy(old))
+            live[name]=output([width,height,60],[3840,0],4,modeId='virtual')
+            modes[name]={'virtual':[width,height,60]}
+
+        def correct(_,argv,__):
+            self.assertIn('output.HDMI-A-1.mirror.none',argv)
+            self.assertFalse(any(arg.endswith('.disable') for arg in argv))
+            live.update(deepcopy(baseline))
+
+        def close():
+            live.clear()
+            live.update(deepcopy(baseline))
+
+        sock.close.side_effect=close
+        with tempfile.TemporaryDirectory(dir=Path.home()) as work:
+            path=Path(work)/'journal'
+            with (patch.object(layout,'journal_path',return_value=path),
+                  patch.object(controller,'snapshot',side_effect=snapshot),
+                  patch.object(layout.time,'sleep'),
+                  patch.object(layout,'saved_kwin_setups',return_value=[saved]),
+                  patch.object(layout.kwin_virtual,'connect',return_value=sock),
+                  patch.object(layout.kwin_virtual,'create',side_effect=create),
+                  patch.object(layout.kwin_virtual,'alive',return_value=True),
+                  patch.object(controller,'invoke',side_effect=correct) as invoke):
+                invoke.side_effect=ValueError('KDE rejected the layout')
+                with self.assertRaisesRegex(ValueError,'KDE rejected'):
+                    controller.open_virtual('failed',(1280,720))
+                self.assertEqual(layout.access.read(path,{})['applied'],old)
+                self.assertTrue(controller.restore())
+                self.assertFalse(path.exists())
+                invoke.side_effect=correct
+                for position in ([1080,290],[200,100]):
+                    baseline['DP-1']['position']=position
+                    baseline['DP-1']['scale']=1.5
+                    baseline['HDMI-A-1']['position']=position
+                    live.update(deepcopy(baseline))
+                    result=controller.open_virtual('lease',(1280,720))
+                    journal=layout.access.read(path,{})
+                    self.assertEqual(journal['original'],baseline)
+                    self.assertEqual(journal['virtualPhase'],'extended')
+                    self.assertTrue(layout.verified_layout({k:v for k,v in live.items() if k!=result['id']},baseline,
+                                                          restoring=True,equivalent_modes=True))
+                    self.assertTrue(controller.restore())
+                    self.assertFalse(path.exists())
+                    self.assertIsNone(controller.virtual_socket)
+                self.assertEqual(invoke.call_count,3)
+                self.assertEqual(sock.close.call_count,3)
+
+    def test_kwin_saved_topology_uses_output_indices_and_mirror_uuids(self):
+        baseline=deepcopy(self.current)
+        baseline['HDMI-A-1']['mirror']=''
+        baseline['HDMI-A-1']['position']=baseline['DP-1']['position'][:]
+        old=deepcopy(baseline)
+        old['HDMI-A-1']['mirror']='DP-1'
+        old['Virtual-BCM111111111111']=output([1280,720,60],[3840,0],4)
+        ids={name:'uuid-'+str(index) for index,name in enumerate(old)}
+        outputs=[dict(connectorName=name,uuid=ids[name]) for name in old]
+        setups=[{'outputs':[dict(outputIndex=index,enabled=row['enabled'],priority=row['priority'],
+                                 position=dict(zip(('x','y'),row['position'])),
+                                 replicationSource=ids.get(row['mirror'],'')) for index,row in enumerate(old.values())]}]
+        with tempfile.TemporaryDirectory() as work:
+            path=Path(work)/'kwinoutputconfig.json'
+            path.write_text(json.dumps([{'name':'outputs','data':outputs},{'name':'setups','data':setups}]))
+            saved=layout.saved_kwin_setups({'XDG_CONFIG_HOME':work})
+        observed={name:row for name,row in old.items() if name in baseline}
+        self.assertTrue(layout.saved_setup_matches(saved,observed,added='Virtual-BCM222222222222',previous=baseline))
+        observed['DP-2']['position']=[100,200]
+        self.assertFalse(layout.saved_setup_matches(saved,observed,added='Virtual-BCM222222222222',previous=baseline))
+
+    def test_physical_change_before_virtual_creation_is_never_rolled_back(self):
+        controller=layout.Layout(None,lambda:'wayland')
+        original=deepcopy(self.current)
+        current=deepcopy(original)
+        sock=Mock()
+        def snapshot(*_):
+            return {},deepcopy(current),self.modes
+        def connect(_):
+            current['DP-1']['scale']=1.5
+            return sock
+        with tempfile.TemporaryDirectory(dir=Path.home()) as work:
+            path=Path(work)/'journal'
+            with (patch.object(layout,'journal_path',return_value=path),
+                  patch.object(controller,'snapshot',side_effect=snapshot),
+                  patch.object(layout.time,'sleep'),
+                  patch.object(layout,'saved_kwin_setups',return_value=[]),
+                  patch.object(layout.kwin_virtual,'connect',side_effect=connect),
+                  patch.object(layout.kwin_virtual,'create') as create,
+                  patch.object(controller,'invoke') as invoke):
+                with self.assertRaisesRegex(ValueError,'changed while preparing'):
+                    controller.open_virtual('race',(1280,720))
+                create.assert_not_called()
+                self.assertTrue(controller.restore())
+                self.assertEqual(current['DP-1']['scale'],1.5)
+                self.assertFalse(path.exists())
+                invoke.assert_not_called()
+
+    def test_failed_virtual_start_preserves_external_layout_and_allows_next_attempt(self):
+        controller=layout.Layout(None,lambda:'wayland')
+        baseline=deepcopy(self.current)
+        live=deepcopy(baseline)
+        modes=deepcopy(self.modes)
+        sock=Mock()
+        def snapshot(*_):
+            return {},deepcopy(live),deepcopy(modes)
+        def create(_,label,width,height):
+            name='Virtual-'+label
+            live[name]=output([width,height,60],[3840,0],4,modeId='virtual')
+            modes[name]={'virtual':[width,height,60]}
+            if baseline['DP-1']['scale']==1:
+                # This does not match any pre-existing KWin setup.
+                live['DP-1']['position']=[100,200]
+        def close():
+            live.clear()
+            live.update(deepcopy(baseline))
+        sock.close.side_effect=close
+        with tempfile.TemporaryDirectory(dir=Path.home()) as work:
+            path=Path(work)/'journal'
+            with (patch.object(layout,'journal_path',return_value=path),
+                  patch.object(controller,'snapshot',side_effect=snapshot),
+                  patch.object(layout.time,'sleep'),
+                  patch.object(layout,'saved_kwin_setups',return_value=[]),
+                  patch.object(layout.kwin_virtual,'connect',return_value=sock),
+                  patch.object(layout.kwin_virtual,'create',side_effect=create),
+                  patch.object(layout.kwin_virtual,'alive',return_value=True),
+                  patch.object(controller,'invoke') as invoke):
+                with self.assertRaisesRegex(ValueError,'KDE changed the physical layout'):
+                    controller.open_virtual('failed',(1280,720))
+                # A profile selected outside streaming is now the physical-only setup.
+                baseline['DP-1']['scale']=1.75
+                baseline['DP-1']['position']=[500,100]
+                self.assertTrue(controller.restore())
+                self.assertFalse(path.exists())
+                self.assertIsNone(controller.virtual_socket)
+                controller.open_virtual('next',(1280,720))
+                self.assertEqual(layout.access.read(path,{})['original'],baseline)
+                self.assertTrue(controller.restore())
+                invoke.assert_not_called()
+
+    def test_virtual_removal_preserves_an_external_edit_even_if_kwin_replays_old_layout(self):
+        controller=layout.Layout(None,lambda:'wayland')
+        original=deepcopy(self.current)
+        for name,row in original.items():
+            row['modeId']=layout.mode_id(self.modes[name],row['mode'])
+        desired=deepcopy(original)
+        desired['DP-1'].update(scale=1.5,position=[1200,0])
+        name='Virtual-BCM123456789abc'
+        live={**deepcopy(desired),name:output([1280,720,60],[3840,0],4,modeId='v')}
+        modes={**self.modes,name:{'v':[1280,720,60]}}
+        def snapshot(*_):
+            return {},deepcopy(live),modes
+        def close():
+            live.clear()
+            live.update(deepcopy(original))
+        def correction(_,argv,__):
+            self.assertIn('output.DP-1.scale.1.5',argv)
+            self.assertIn('output.DP-1.position.1200,0',argv)
+            live.update(deepcopy(desired))
+        controller.virtual_socket=Mock(close=Mock(side_effect=close))
+        with tempfile.TemporaryDirectory(dir=Path.home()) as work:
+            path=Path(work)/'journal'
+            layout.write_journal(path,dict(version=4,session='lease',original=original,planned=original,
+                                          virtual='BCM123456789abc',virtualPhase='extended'))
+            with (patch.object(layout,'journal_path',return_value=path),
+                  patch.object(controller,'snapshot',side_effect=snapshot),
+                  patch.object(layout.time,'sleep'),
+                  patch.object(layout,'saved_kwin_setups',return_value=[]),
+                  patch.object(controller,'invoke',side_effect=correction) as invoke):
+                self.assertTrue(controller.restore())
+                self.assertEqual(live,desired)
+                self.assertFalse(path.exists())
+                invoke.assert_called_once()
+
+    def test_isolated_virtual_removal_keeps_a_reenabled_physical_layout(self):
+        controller=layout.Layout(None,lambda:'wayland')
+        original=deepcopy(self.current)
+        for key,row in original.items():
+            row['modeId']=layout.mode_id(self.modes[key],row['mode'])
+        name='Virtual-BCM123456789abc'
+        isolated={**deepcopy(original),name:output([1280,720,60],[0,0],1,modeId='v')}
+        for key in original:
+            isolated[key].update(enabled=False,priority=0,mirror='')
+        desired={key:deepcopy(isolated[key]) for key in original}
+        desired['DP-2'].update(enabled=True,priority=1,scale=1.5,position=[0,0])
+        live={**deepcopy(desired),name:deepcopy(isolated[name])}
+        modes={**self.modes,name:{'v':[1280,720,60]}}
+        def snapshot(*_):
+            return {},deepcopy(live),modes
+        def close():
+            live.clear()
+            live.update(deepcopy(original))
+        def correct(_,argv,__):
+            self.assertIn('output.DP-1.disable',argv)
+            self.assertIn('output.DP-2.scale.1.5',argv)
+            live.update(deepcopy(desired))
+        controller.virtual_socket=Mock(close=Mock(side_effect=close))
+        with tempfile.TemporaryDirectory(dir=Path.home()) as work:
+            path=Path(work)/'journal'
+            layout.write_journal(path,dict(version=4,session='lease',original=original,planned=isolated,
+                                          applied=isolated,virtual='BCM123456789abc',exclusive=name,virtualPhase='isolated'))
+            with (patch.object(layout,'journal_path',return_value=path),
+                  patch.object(controller,'snapshot',side_effect=snapshot),
+                  patch.object(layout.time,'sleep'),
+                  patch.object(layout,'saved_kwin_setups',return_value=[]),
+                  patch.object(controller,'invoke',side_effect=correct) as invoke):
+                self.assertTrue(controller.restore())
+                self.assertFalse(path.exists())
+                self.assertEqual(live,desired)
+                invoke.assert_called_once()
+
+    def test_isolated_virtual_removal_restores_owned_disables_before_releasing_output(self):
+        controller=layout.Layout(None,lambda:'wayland')
+        original=deepcopy(self.current)
+        name='Virtual-BCM123456789abc'
+        for key,row in original.items():
+            row['modeId']=layout.mode_id(self.modes[key],row['mode'])
+        extended=output([1280,720,60],[3840,0],4,modeId='v')
+        isolated={**deepcopy(original),name:{**extended,'position':[0,0],'priority':1}}
+        for key in original:
+            isolated[key].update(enabled=False,priority=0,mirror='')
+        live=deepcopy(isolated)
+        modes={**self.modes,name:{'v':[1280,720,60]}}
+        def snapshot(*_):
+            return {},deepcopy(live),modes
+        def restore(_,argv,__):
+            self.assertTrue(all('output.'+key+'.enable' in argv for key in original))
+            live.update(deepcopy(original))
+            live[name]=deepcopy(extended)
+        def close():
+            self.assertTrue(all(live[key]['enabled'] for key in original))
+            del live[name]
+        controller.virtual_socket=Mock(close=Mock(side_effect=close))
+        with tempfile.TemporaryDirectory(dir=Path.home()) as work:
+            path=Path(work)/'journal'
+            layout.write_journal(path,dict(version=4,session='lease',boot=layout.boot_identity(),original=original,
+                                          planned=isolated,applied=isolated,extended=extended,virtual='BCM123456789abc',
+                                          exclusive=name,virtualPhase='isolated'))
+            with (patch.object(layout,'journal_path',return_value=path),
+                  patch.object(controller,'snapshot',side_effect=snapshot),
+                  patch.object(layout.time,'sleep'),
+                  patch.object(layout,'saved_kwin_setups',return_value=[]),
+                  patch.object(controller,'invoke',side_effect=restore) as invoke):
+                self.assertTrue(controller.restore())
+                self.assertFalse(path.exists())
+                self.assertEqual(live,original)
+                invoke.assert_called_once()
+
+    def test_failed_release_correction_keeps_budget_and_accepts_subsequent_external_edit(self):
+        controller=layout.Layout(None,lambda:'wayland')
+        original=deepcopy(self.current)
+        desired=deepcopy(original)
+        desired['DP-1']['scale']=1.5
+        current=deepcopy(original)
+        with tempfile.TemporaryDirectory(dir=Path.home()) as work:
+            path=Path(work)/'journal'
+            generation=[layout.boot_identity(),'']
+            layout.write_journal(path,dict(version=4,virtual='BCM123456789abc',virtualPhase='extended',
+                                          original=original,planned=original,releaseTarget=desired,
+                                          releaseGeneration=generation,releaseAttempted=original))
+            with (patch.object(layout,'journal_path',return_value=path),
+                  patch.object(controller,'snapshot',return_value=({},current,self.modes)),
+                  patch.object(controller,'settled',return_value=({},current,self.modes)),
+                  patch.object(controller,'invoke') as invoke):
+                for _ in range(2):
+                    with self.assertRaises(layout.RecoveryBudgetExhausted):
+                        controller.restore()
+                current['DP-1']['scale']=2
+                self.assertTrue(controller.restore())
+                self.assertFalse(path.exists())
+                invoke.assert_not_called()
+
+    def test_reboot_retires_stale_virtual_journal_without_overwriting_new_physical_configuration(self):
+        original=deepcopy(self.current)
+        current=deepcopy(original)
+        current['DP-1'].update(scale=1.5,position=[864,0])
+        name='Virtual-BCM123456789abc'
+        isolated={**deepcopy(original),name:output([1280,720,60],[0,0],1)}
+        for key in original:
+            isolated[key].update(enabled=False,priority=0,mirror='')
+        for record in (
+                dict(version=4,virtual='BCM123456789abc',original=original,planned=original),
+                dict(version=4,virtual='BCM123456789abc',original=original,planned=original,
+                     virtualPhase='extended',releaseTarget=original,releaseGeneration=['old','old']),
+                dict(version=4,virtual='BCM123456789abc',original=original,planned=isolated,applied=isolated,
+                     virtualPhase='isolated',exclusive=name)):
+            with self.subTest(record=record.get('virtualPhase')), tempfile.TemporaryDirectory(dir=Path.home()) as work:
+                path=Path(work)/'journal'
+                layout.write_journal(path,{**record,'boot':'old-boot','compositor':'old-session'})
+                controller=layout.Layout(None,lambda:'wayland')
+                with (patch.object(layout,'journal_path',return_value=path),
+                      patch.object(layout,'boot_identity',return_value='new-boot'),
+                      patch.object(controller,'snapshot',return_value=({},current,self.modes)),
+                      patch.object(controller,'settled',return_value=({},current,self.modes)),
+                      patch.object(controller,'invoke') as invoke):
+                    self.assertTrue(controller.restore())
+                    self.assertFalse(path.exists())
+                    invoke.assert_not_called()
 
     def test_direct_physical_selection_stages_and_verifies_before_disabling(self):
         controller=layout.Layout(None,lambda:'wayland')

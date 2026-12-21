@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.4.6
+
+- Fix Virtual Display startup after KDE physical layout changes by recognizing KWin's saved temporary-screen topology and restoring the freshly verified physical layout before capture. Preserve external display edits and clear obsolete recovery records without replaying outdated settings.
+
 ## 1.4.5
 
 - Add Virtual Display scale from 50–300% with presets and logical desktop resolution. Apply scale changes through an explicit restart and retain the applied scale through automatic rotation.
