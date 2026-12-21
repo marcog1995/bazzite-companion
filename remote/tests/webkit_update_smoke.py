@@ -393,6 +393,11 @@ def exercise_pads(web,fixture):
                       const edge=side=>parseFloat(safe.getPropertyValue('--input-safe-'+side))||0;
                       if(r.left<edge('left')||r.top<edge('top')||r.right>innerWidth-edge('right')||r.bottom>innerHeight-edge('bottom')||menu.querySelectorAll('button').length!==2)throw Error('Clipboard menu clipped');
                       if(!['left','top','width','height'].every(key=>pad.getBoundingClientRect()[key]===before[key]))throw Error('Clipboard menu shifted touchpad');
+                      const {icon}=await import('./ui.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+                      const [local,device]=menu.querySelectorAll('button');
+                      if(local.textContent!==(kind==='copy'?'Copy':'Paste')||device.textContent!==(kind==='copy'?'Copy to Device':'Paste from Device')||
+                         local.querySelector('svg').outerHTML!==icon('displays').outerHTML||device.querySelector('svg').outerHTML!==icon('remote-input').outerHTML)
+                        throw Error('Clipboard labels or icons changed');
                       menu.querySelector('button').click();
                       if(menu.open)throw Error('Clipboard menu remained open');
                     }
@@ -1219,6 +1224,11 @@ def run(legacy=None):
             wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
             web.js("""const margin=document.getElementById('streaming-area-left');margin.value='64';
                 margin.dispatchEvent(new Event('input'));margin.dispatchEvent(new Event('change'));return true""")
+            assert web.js("""await new Promise(resolve=>setTimeout(resolve,900));
+                const a=document.getElementById('streaming-stage').getBoundingClientRect(),b=document.getElementById('streaming-viewer').getBoundingClientRect();
+                return Math.abs(b.left-a.left)<1 && document.getElementById('streaming-area-left').value==='64'""")== 'true'
+            assert len(fixture.virtual_requests)==3, 'Unapplied Display Area changed the virtual output'
+            web.js("document.getElementById('streaming-apply-display').click();return true")
             play(4)
             assert web.js("""const a=document.getElementById('streaming-stage').getBoundingClientRect(),b=document.getElementById('streaming-viewer').getBoundingClientRect();
                 return Math.abs(b.left-a.left-64)<1 && Math.abs(b.right-a.right)<1""")=='true'
@@ -1243,6 +1253,9 @@ def run(legacy=None):
             play(7)
             assert fixture.virtual_requests[-1]['virtualResolution']=='1080p'
             wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
+            assert web.js("""const a=document.getElementById('streaming-stage').getBoundingClientRect(),b=document.getElementById('streaming-viewer').getBoundingClientRect();
+                const storage=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+                return Math.abs(b.left-a.left-64)<1 && (await storage.getSetting('streaming-layout:fixture')).area.landscape.left===64;""")=='true'
             web.js("window.confirm=()=>true;document.getElementById('streaming-settings-close').click();document.getElementById('streaming-controls-toggle').click();document.querySelector('[data-command=disconnect]').click();return true")
             wait_for(lambda:web.js("return !document.querySelector('iframe.streaming-stream')")=='true')
             fixture.virtual_requests.clear()

@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.4.4
+
+- Open standalone Remote Streaming on Display when entering the configuration page or returning from a stream. Keep section navigation independent of saved settings.
+- Treat live Display Area edits as pending until Apply and Restart, including independent portrait and landscape margins. Keep the applied geometry through rotation, automatic capture replacement and settings dismissal.
+- Simplify Copy and Paste labels in standalone Remote Input clipboard menus while retaining the existing icons and clipboard actions.
+
 ## 1.4.3
 
 - Refine standalone Remote Input with clear gamepad, edit, Stop and mouse icons, a compact connection indicator, balanced portrait controls and a dedicated landscape control grid.

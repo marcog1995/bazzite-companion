@@ -269,11 +269,10 @@ export function streamingSettingsMode(content,active){
   streamingInputNotes(content);
   const picker=content.querySelector('#streaming-settings-section');
   if(picker.dataset.live===String(active))return;
-  const previous=picker.value;
   const choices=[...content.querySelectorAll('[data-stream-section]')].map(section=>[section.dataset.streamSection,section.dataset.streamLabel])
     .filter(([id])=>active||!['keyboard','view','audio'].includes(id));
   picker.replaceChildren(...choices.map(([id,label])=>node('option',{value:id},label)));
-  picker.value=choices.some(([id])=>id===previous)?previous:'display';
+  picker.value='display';
   picker.dataset.live=String(active);
   picker.dispatchEvent(new Event('change'));
   for(const id of ['gamepad','show-stats','retry-video','apply-display','apply-quality','live-display-note'])
@@ -353,7 +352,7 @@ export function streamingPage(h) {
       node('label',{class:'field',id:'streaming-display-label'},'Physical Display',
         select([['','Automatic (primary display)']],'',{id:'streaming-display',onchange:h.display})),
       button('Apply and Restart',h.quality,{id:'streaming-apply-display'}),
-      node('p',{id:'streaming-live-display-note',class:'small muted'},'Display Area updates immediately. Match Device follows the usable area. Apply a new resolution explicitly. Display source and monitor power choices take effect on the next stream.')]],
+      node('p',{id:'streaming-live-display-note',class:'small muted'},'Display Area and resolution changes apply when you select Apply and Restart. Match Device follows the applied area. Display source and monitor power choices take effect on the next stream.')]],
     ['video','Video & Quality',[quality,node('p',{id:'streaming-quality-note',class:'small muted'}),
       button('Statistics',()=>h.command?.('stats'),{id:'streaming-show-stats'}),
       button('Retry video',h.retryVideo,{id:'streaming-retry-video'}),
@@ -1859,7 +1858,7 @@ export function remoteInputPage(pc,state,h) {
       dialog.close();
       action();
     },{symbol,disabled});
-    const local=choose(copy?'Copy on PC':'Paste on PC','displays',()=>send({type:'key',keys:['LEFTCTRL',copy?'C':'V']}));
+    const local=choose(copy?'Copy':'Paste','displays',()=>send({type:'key',keys:['LEFTCTRL',copy?'C':'V']}));
     const device=choose(copy?'Copy to Device':'Paste from Device','remote-input',()=>h.inputClipboard?.(kind+'-device',page),!clipboardAllowed);
     dialog.append(local,device);
     anchor.setAttribute('aria-expanded','true');

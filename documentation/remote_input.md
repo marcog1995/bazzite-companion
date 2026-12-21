@@ -21,7 +21,7 @@ When the native device keyboard occupies screen space, Remote adjusts to the rem
 - **BC Keyboard** is Remote’s built-in keyboard. It enters letters, numbers and punctuation. Choose **Symbols** in the category selector for more characters. Select Shift, Ctrl, Alt, AltGr or Super and a key to send a physical combination using the PC layout. The modifiers clear after use.
 - **Device Keyboard** uses the native keyboard, suggestions and dictation available on your device. Committed text is sent through the same authenticated input session. Text typed while disconnected is not replayed after reconnection.
 
-The Copy and Paste icons open two choices each. Use **Copy on PC** and **Paste on PC** for the focused PC application. Use **Copy to Device** for a newly copied PC selection and **Paste from Device** for text on your device. Cross-device clipboard transfers require the Clipboard feature and permission. If the browser denies direct clipboard access, Remote provides a manual text dialog.
+The Copy and Paste icons open two choices each. Use **Copy** and **Paste** for the focused PC application. Use **Copy to Device** for a newly copied PC selection and **Paste from Device** for text on your device. Cross-device clipboard transfers require the Clipboard feature and permission. If the browser denies direct clipboard access, Remote provides a manual text dialog.
 
 Switch keyboards without reconnecting. Select **Stop input** to disconnect and **Connect to PC** to resume. Leaving the page ends the session.
 

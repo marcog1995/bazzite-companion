@@ -725,7 +725,10 @@ function stopStreaming(message = '') {
     }
   }
   updateStreaming();
-  if(stream&&qualityField('area-mode'))renderDisplayArea();
+  if(stream&&qualityField('area-mode')){
+    renderDisplayArea();
+    window.scrollTo(0,0);
+  }
   updates.changed();
 }
 
@@ -787,7 +790,17 @@ function qualityPreference() {
 
 const presetPixels = {'720p':[1280,720],'1080p':[1920,1080],'1440p':[2560,1440],'4k':[3840,2160]};
 
-const displayAreaPrefs=()=>displayAreaPreference(state().layoutPreference?.area);
+const displayAreaPrefs=()=>displayAreaPreference(activeStream?.pendingArea??activeStream?.area??state().layoutPreference?.area);
+function saveDisplayArea(pc,area){
+  const runtime=state(pc.id);
+  runtime.layoutPreference={...runtime.layoutPreference,area};
+  void putSetting('streaming-layout:'+pc.id,runtime.layoutPreference).catch(()=>streamNotice('Unable to save the display area on this device.'));
+}
+function applyStreamArea(stream,area){
+  if(equal(stream.area,area))return;
+  stream.area=area;
+  qualityField('stage').dispatchEvent(new Event('streaming-area-change'));
+}
 function displayAreaGeometry(preference=displayAreaPrefs()){
   const stage=qualityField('stage');
   // The live tracker retains the unoccluded geometry during keyboard entry.
@@ -851,9 +864,8 @@ function selectDisplayArea(side,value,commit=true){
   if(side==='reset')preference[geometry.orientation]=displayAreaPreference()[geometry.orientation];
   else if(side)preference[geometry.orientation]=customMargins(geometry.bounds,{...geometry.custom,[side]:value},side);
   if(commit){
-    state().layoutPreference={...state().layoutPreference,area:preference};
-    void putSetting('streaming-layout:'+pc.id,state().layoutPreference).catch(()=>streamNotice('Unable to save the display area on this device.'));
-    qualityField('stage').dispatchEvent(new Event('streaming-area-change'));
+    if(activeStream)activeStream.pendingArea=preference;
+    else saveDisplayArea(pc,preference);
   }
   renderDisplayArea(preference);
 }
@@ -1401,7 +1413,7 @@ function virtualTarget(options,viewport=options.viewport){
   const size=presetPixels[options.virtualResolution]||options.virtualResolution.split('x').map(Number);
   return virtualDisplayDimensions(viewport,size,options.orientation,options.automaticResolution).join('x');
 }
-const virtualRequestViewport=options=>areaViewport(displayAreaGeometry(),options.automaticResolution);
+const virtualRequestViewport=(options,area=activeStream?.area)=>areaViewport(displayAreaGeometry(area),options.automaticResolution);
 
 async function startStreaming() {
   const pc = current();
@@ -1417,7 +1429,7 @@ async function startStreaming() {
   const options = {...quality,display:virtualDisplay?'':qualityField('display').value,configuration,profile,
     viewport:streamingViewport(virtualDisplay),reuseCapture:true,...(virtualDisplay ? virtualOptions() : {})};
   const stage = document.getElementById('streaming-stage');
-  const stream = {pc,viewport:new AbortController(),statsVisible:false};
+  const stream = {pc,viewport:new AbortController(),statsVisible:false,area:displayAreaPrefs()};
   qualityField('statistics').hidden=true;
   activeStream = stream;
   updates.changed();
@@ -1434,7 +1446,7 @@ async function startStreaming() {
       section:showStreamSection,notice:streamNotice,
     });
     stream.pan = streamingPan(stage,stream.viewport.signal,stream.controls);
-    trackStreamingViewport(stage,stream.viewport.signal,closeStreamingKeyboard,displayAreaPrefs);
+    trackStreamingViewport(stage,stream.viewport.signal,closeStreamingKeyboard,()=>stream.area);
     stage.addEventListener('streaming-viewport',()=>{
       if(!document.activeElement?.matches('#streaming-area-custom input[type=number]')||
           qualityField('area-orientation').dataset.orientation!==stage.streamingArea?.orientation)renderDisplayArea();
@@ -1488,8 +1500,8 @@ function recoverStreaming(stream,detail){
   if(stream.pendingGeometryRollback){
     const previous=stream.pendingGeometryRollback;
     stream.pendingGeometryRollback=null;
-    const viewport=virtualRequestViewport(previous);
-    stream.failedGeometry=virtualTarget(previous,viewport);
+    const viewport=virtualRequestViewport(previous.options,previous.area);
+    stream.failedGeometry=virtualTarget(previous.options,viewport);
     stream.rollbackNotice=detail+' The previous display mode was restored.';
     void changeStreaming('rollback',previous);
     return;
@@ -1510,17 +1522,22 @@ async function changeStreaming(kind,rollback) {
   let applied=false;
   const stream = activeStream;
   if (!stream?.options || (!stream.ready&&!['recover','rollback'].includes(kind)) || stream.switching) return;
-  const previous = stream.options;
+  const previous = stream.options,previousArea=stream.area,pendingArea=stream.pendingArea;
+  const area=kind==='rollback'?rollback.area:kind==='quality'?displayAreaPrefs():previousArea;
+  const areaChanged=!equal(previousArea,area);
   const quality = kind==='quality' && streamingQuality();
   if (kind==='quality' && !quality) return;
-  const options = kind==='rollback'?{...rollback}:kind === 'display' ? {...previous,display:document.getElementById('streaming-display').value} :
+  const options = kind==='rollback'?{...rollback.options}:kind === 'display' ? {...previous,display:document.getElementById('streaming-display').value} :
     {...previous,...quality,...(kind==='quality'&&!previous.virtualDisplay?{display:qualityField('display').value}: {})};
   if (previous.virtualDisplay) {
     if (kind==='quality') Object.assign(options,virtualOptions(),{turnOffMonitors:previous.turnOffMonitors});
-    if(kind!=='rollback')options.viewport = virtualRequestViewport(options);
+    if(kind!=='rollback')options.viewport = virtualRequestViewport(options,area);
   }
-  if (!['recover','align','rollback'].includes(kind) && equal(previous,options)) {
-    if (kind==='quality') rememberStreamingQuality();
+  if (!['recover','align','rollback'].includes(kind) && !areaChanged && equal(previous,options)) {
+    if (kind==='quality'){
+      delete stream.pendingArea;
+      rememberStreamingQuality();
+    }
     return;
   }
   stream.switching = true;
@@ -1534,16 +1551,24 @@ async function changeStreaming(kind,rollback) {
     if (stream !== activeStream) return;
     stream.viewer?.abort();
     stream.frame.remove();
+    applyStreamArea(stream,area);
     qualityField('stage').dispatchEvent(new Event('streaming-viewer-change'));
     try {
       stream.opening = openStreaming(stream,{...options,replaceLease:stream.lease,replaceInputId:stream.inputId});
       await stream.opening;
       applied=true;
-      if(previous.virtualDisplay&&['quality','resize'].includes(kind))stream.pendingGeometryRollback=previous;
-      if (kind === 'quality' && stream === activeStream) rememberStreamingQuality();
+      if(stream!==activeStream)return;
+      if(previous.virtualDisplay&&['quality','resize'].includes(kind))stream.pendingGeometryRollback={options:previous,area:previousArea};
+      if(areaChanged)saveDisplayArea(stream.pc,area);
+      if(kind==='quality'){
+        if(stream.pendingArea===pendingArea)delete stream.pendingArea;
+        rememberStreamingQuality();
+      }
     } catch (error) {
       if (stream !== activeStream) return;
       if (['align','recover','rollback'].includes(kind)) throw error;
+      applyStreamArea(stream,previousArea);
+      if(kind==='quality'&&stream.pendingArea===pendingArea)delete stream.pendingArea;
       stream.opening = openStreaming(stream,{...previous,replaceLease:stream.lease,replaceInputId:stream.inputId});
       await stream.opening;
       if (stream !== activeStream) return;

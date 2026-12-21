@@ -60,6 +60,22 @@ def run(previous=None):
                     document.getElementById('streaming-show-stats').closest('[data-stream-section]').dataset.streamSection==='video'&&
                     document.getElementById('streaming-retry-video').closest('[data-stream-section]').dataset.streamSection==='video';
             """)=='true'
+            def section_is(name):
+                return web.js(f"""const picker=document.getElementById('streaming-settings-section');
+                    const sections=[...document.querySelectorAll('[data-stream-section]')].filter(s=>!s.hidden);
+                    return picker.value==='{name}'&&sections.length===1&&sections[0].dataset.streamSection==='{name}';""")== 'true'
+
+            def select_section(name):
+                web.js(f"const picker=document.getElementById('streaming-settings-section');picker.value='{name}';picker.dispatchEvent(new Event('change'));return true")
+
+            assert section_is('display')
+            select_section('video')
+            web.js("window.dispatchEvent(new Event('pageshow'));return true")
+            assert section_is('video')
+            web.page('#dashboard','Dashboard')
+            web.page('#streaming','Remote Streaming')
+            wait_for(lambda:web.js("return !document.getElementById('streaming-start').disabled")=='true')
+            assert section_is('display')
             web.js("""
                 const set=(id,value)=>{const field=document.getElementById('streaming-'+id);field.value=value;field.dispatchEvent(new Event('change'));};
                 set('virtual','virtual');set('virtual-size','auto');set('orientation','auto');set('area-mode','safe');set('size','display');
@@ -154,6 +170,7 @@ def run(previous=None):
                     trigger.click();const button=document.querySelector('#streaming-shortcuts [data-command=disconnect]');
                     if(!button||button.closest('[hidden]'))throw Error('Floating button did not open its menu');button.click();return true""")=='true'
                 wait_for(lambda:web.js("return !document.querySelector('iframe.streaming-stream') && !document.getElementById('streaming-start').disabled")=='true')
+                assert section_is('display') and web.js('return scrollY===0')=='true'
 
             start(True)
             direct=geometry()
@@ -219,6 +236,106 @@ def run(previous=None):
                 return ![...picker.options].some(option=>option.value==='diagnostics')&&
                     !document.querySelector('[id^=streaming-geometry-]');
             """)=='true'
+            # The editor and the active viewer must use different preferences.
+            # Set up distinct applied margins before starting the next stream.
+            def set_field(id,value):
+                web.js(f"const field=document.getElementById('streaming-{id}');field.value={json.dumps(str(value))};field.dispatchEvent(new Event('change'));return true")
+
+            def open_settings():
+                web.js("document.getElementById('streaming-controls-toggle').click();document.querySelector('#streaming-shortcuts [data-command=settings]').click();return true")
+                assert web.js("return !document.getElementById('streaming-controls').hidden")=='true'
+
+            def applied_edges(left,bottom):
+                assert web.js(f"""const stage=document.getElementById('streaming-stage'),area=stage.streamingArea;
+                    const frame=stage.querySelector('iframe'),r=frame.getBoundingClientRect();
+                    return area.usable.left-area.bounds.left==={left}&&area.bounds.bottom-area.usable.bottom==={bottom}&&
+                        Math.abs(r.left-area.usable.left)<1&&Math.abs(r.bottom-area.usable.bottom)<1;""")== 'true'
+
+            def saved_margins(portrait,landscape):
+                wait_for(lambda:web.js(f"""const storage=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+                    const {{area}}=await storage.getSetting('streaming-layout:fixture');
+                    return area.mode==='custom'&&area.portrait.bottom==={portrait}&&area.landscape.left==={landscape};""")== 'true')
+
+            def no_replacement(count):
+                web.js("await new Promise(resolve=>setTimeout(resolve,900));return true")
+                assert len(fixture.virtual_requests)==count
+
+            orient(True,phone=True)
+            set_field('area-mode','custom');set_field('area-bottom-number',80)
+            orient(False,phone=True)
+            set_field('area-left-number',64)
+            start(True,phone=True)
+            applied_edges(0,80)
+            saved_margins(80,64)
+            open_settings()
+            select_section('display')
+            count=len(fixture.virtual_requests)
+            for mode in ('full','safe','custom'):
+                set_field('area-mode',mode)
+                applied_edges(0,80)
+            set_field('area-bottom-number',120)
+            no_replacement(count)
+            applied_edges(0,80)
+            saved_margins(80,64)
+            web.js("document.getElementById('streaming-settings-close').click();return true")
+            open_settings()
+            assert web.js("return document.getElementById('streaming-area-bottom-number').value==='120'")=='true'
+            rotate(False,phone=True)
+            applied_edges(64,0)
+            set_field('area-left-number',96)
+            no_replacement(len(fixture.virtual_requests))
+            applied_edges(64,0)
+            rotate(True,phone=True)
+            applied_edges(0,80)
+            assert web.js("return document.getElementById('streaming-area-bottom-number').value==='120'")=='true'
+            saved_margins(80,64)
+            count=len(fixture.virtual_requests)+1
+            web.js("document.getElementById('streaming-apply-display').click();return true")
+            play(count)
+            applied_edges(0,120)
+            saved_margins(120,96)
+            rotate(False,phone=True)
+            applied_edges(96,0)
+            open_settings()
+            set_field('area-mode','full')
+            select_section('audio')
+            web.js("window.dispatchEvent(new Event('pageshow'));return true")
+            assert section_is('audio')
+            web.js("document.getElementById('streaming-settings-close').click();return true")
+            applied_edges(96,0)
+            stop()
+            assert section_is('display')
+            assert web.js("return document.getElementById('streaming-area-mode').value==='custom'")=='true'
+            saved_margins(120,96)
+            # Physical capture has no virtual mode change. An area-only edit
+            # must nevertheless use Apply and Restart, including from Video & Quality.
+            set_field('virtual','physical');set_field('size','720p')
+            fixture.virtual_requests.clear()
+            fixture.replaced.set()
+            orient(True,phone=True)
+            count=fixture.counts['bcm/v1/streaming-start']
+            web.js("document.getElementById('streaming-start').click();return true")
+            def play_physical(count):
+                wait_for(lambda:fixture.counts['bcm/v1/streaming-start']>=count)
+                wait_for(lambda:web.js("""const v=document.querySelector('iframe.streaming-stream')?.contentDocument?.querySelector('video');
+                    if(!v||v.dataset.played)return false;
+                    v.dataset.played='1';Object.defineProperties(v,{readyState:{value:2},videoWidth:{value:1280},videoHeight:{value:720},
+                        paused:{value:false},currentTime:{get:()=>Date.now()/1000}});return true;""")=='true')
+                wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
+            play_physical(count+1)
+            applied_edges(0,120)
+            open_settings()
+            set_field('area-bottom-number',60)
+            web.js("await new Promise(resolve=>setTimeout(resolve,900));return true")
+            assert fixture.counts['bcm/v1/streaming-start']==count+1
+            applied_edges(0,120)
+            select_section('video')
+            web.js("document.getElementById('streaming-apply-quality').click();return true")
+            play_physical(count+2)
+            applied_edges(0,60)
+            saved_margins(60,96)
+            stop()
+            print('Display navigation resets on entry and exit. Pending area survives rotation and dismissal, applies only on explicit restart, and is discarded on exit. Physical and virtual capture checked.')
             web.window.close()
 
 
