@@ -496,6 +496,7 @@ function showDisplayConfiguration() {
     qualityField('orientation').value=preference.orientation||'auto';
     qualityField('isolate').checked=preference.isolate??!!preference.virtualDisplay;
     qualityField('virtual-refresh').value=String(preference.virtualRefresh||60);
+    qualityField('virtual-scale').value=String(virtualScale(preference.virtualScale));
   }
   qualityField('virtual-custom').hidden=qualityField('virtual-size').value!=='custom';
   renderDisplayArea();
@@ -510,6 +511,22 @@ function showDisplayConfiguration() {
     selector.value === 'adaptive' && (recovering || (layouts && !layouts.adaptive))
     ? 'Temporary display changes are unavailable. Adaptive Streaming will use the current layout.'
     : '';
+}
+
+function virtualScale(value){
+  return Number.isInteger(value)&&value>=50&&value<=300&&value%5===0?value:100;
+}
+function saveVirtualScale(pc,scale){
+  const runtime=state(pc.id);
+  if(runtime.layoutPreference?.virtualScale===scale)return;
+  runtime.layoutPreference={...runtime.layoutPreference,virtualScale:scale};
+  void putSetting('streaming-layout:'+pc.id,runtime.layoutPreference).catch(()=>streamNotice('Unable to save the virtual display scale.'));
+}
+function selectVirtualScale(value){
+  const scale=Math.min(300,Math.max(50,5*Math.round(value/5)));
+  qualityField('virtual-scale').value=String(scale);
+  if(!activeStream&&current())saveVirtualScale(current(),scale);
+  renderDisplayArea();
 }
 
 function selectDisplayConfiguration() {
@@ -623,6 +640,7 @@ function updateStreaming() {
   page.querySelector('#streaming-apply-quality').disabled = pending;
   page.querySelector('#streaming-apply-quality').hidden = !active;
   qualityField('apply-display').hidden=!active;qualityField('apply-display').disabled=pending;
+  qualityField('scale-settings').disabled=pending;
   page.querySelector('#streaming-live-status').textContent = pending ? description : stream?.inputNotice || (active && streamingStatus !== 'Streaming' ? streamingStatus : '');
   stream?.controls?.refresh();
   qualityField('show-stats').setAttribute('aria-pressed',String(!!stream?.statsVisible));
@@ -726,6 +744,7 @@ function stopStreaming(message = '') {
   }
   updateStreaming();
   if(stream&&qualityField('area-mode')){
+    qualityField('virtual-scale').value=String(virtualScale(state().layoutPreference?.virtualScale));
     renderDisplayArea();
     window.scrollTo(0,0);
   }
@@ -852,8 +871,16 @@ function renderDisplayArea(preference=displayAreaPrefs(),geometry=displayAreaGeo
   }
   qualityField('area-size').textContent=Math.round(usable.width)+' × '+Math.round(usable.height)+' CSS px';
   const applied=activeStream?.display?.virtual?activeStream.display.mode:'';
+  const dimensions=virtualPreview(geometry);
+  const scale=Number(qualityField('virtual-scale').value);
+  const logical=(pixels,factor)=>pixels.map(side=>Math.round(side/factor)).join(' × ');
+  qualityField('virtual-scale-value').textContent=scale+'%';
   qualityField('virtual-resolution').textContent=(qualityField('virtual-size').value==='auto'?'Estimated display resolution · ':'Selected display resolution · ')+
-    virtualPreview(geometry).join(' × ')+(applied?' · Active '+applied.replace('x',' × ').replace('@',' at ')+' Hz':'');
+    dimensions.join(' × ')+(applied?' · Active '+applied.replace('x',' × ').replace('@',' at ')+' Hz':'');
+  const actual=activeStream?.options?.virtualDisplay&&activeStream.virtualSize;
+  const activeScale=activeStream?.display?.scale||virtualScale(activeStream?.options?.virtualScale)/100;
+  qualityField('logical-resolution').textContent='Logical desktop · '+logical(dimensions,scale/100)+
+    (actual?' · Active '+logical(actual,activeScale)+' at '+Math.round(activeScale*100)+'%':'');
 }
 function selectDisplayArea(side,value,commit=true){
   const pc=current();
@@ -1048,6 +1075,7 @@ async function keepStreaming(stream) {
       if(stream.options.virtualDisplay&&stream.exclusive&&stream.frame.inert&&!standalone)stream.frame.inert=false;
       stream.ready = true;
       stream.pendingGeometryRollback=null;
+      if(stream.options.virtualDisplay)saveVirtualScale(stream.pc,virtualScale(stream.options.virtualScale));
       if(stream.rollbackNotice){streamNotice(stream.rollbackNotice);stream.rollbackNotice='';}
       applyViewerModes(stream);
       stream.playbackDeadline = Date.now()+30_000;
@@ -1099,6 +1127,7 @@ function saveStreamUI(value){
   qualityField('default-interface').value=state().streamUI.defaultInterface;
   qualityField('mouse-mode').value=state().streamUI.mouseMode;
   qualityField('touch-mode').value=state().streamUI.touchMode;
+  qualityField('pointer-offset').value=state().streamUI.pointerOffset;
   streamingInputNotes(qualityField('settings-content'));
   applyViewerModes(activeStream);
   document.getElementById('streaming-stage')?.dispatchEvent(new Event('cursor-preference'));
@@ -1361,6 +1390,7 @@ async function openStreaming(stream, options) {
       controls:stream.controls,stage:document.getElementById('streaming-stage'),
       blockTouch:()=>!!stream.padEnabled,
       cursor:()=>state(stream.pc.id).streamUI?.cursor,
+      touchPreferences:()=>state(stream.pc.id).streamUI,
       inputChanged:()=>stream.controls?.refresh?.(),
       canType:() => stream.ready && stream.textAvailable && !!inputId,
       send:edits => request(stream.pc,'streaming-text',{lease:stream.lease,inputId,edits},fetch,signal),
@@ -1407,7 +1437,8 @@ function virtualOptions(){
   return {virtualDisplay:true,automaticResolution:size==='auto',
     virtualResolution:size==='custom'?qualityField('virtual-width').value+'x'+qualityField('virtual-height').value:
       size==='auto'?'720p':size,orientation:qualityField('orientation').value,
-    turnOffMonitors:qualityField('isolate').checked,virtualRefresh:Number(qualityField('virtual-refresh').value)};
+    turnOffMonitors:qualityField('isolate').checked,virtualRefresh:Number(qualityField('virtual-refresh').value),
+    virtualScale:Number(qualityField('virtual-scale').value)};
 }
 function virtualTarget(options,viewport=options.viewport){
   const size=presetPixels[options.virtualResolution]||options.virtualResolution.split('x').map(Number);
@@ -1558,6 +1589,10 @@ async function changeStreaming(kind,rollback) {
       await stream.opening;
       applied=true;
       if(stream!==activeStream)return;
+      if(kind==='rollback'&&options.virtualDisplay){
+        qualityField('virtual-scale').value=String(virtualScale(options.virtualScale));
+        renderDisplayArea();
+      }
       if(previous.virtualDisplay&&['quality','resize'].includes(kind))stream.pendingGeometryRollback={options:previous,area:previousArea};
       if(areaChanged)saveDisplayArea(stream.pc,area);
       if(kind==='quality'){
@@ -1573,6 +1608,8 @@ async function changeStreaming(kind,rollback) {
       await stream.opening;
       if (stream !== activeStream) return;
       showStreamingQuality(state().qualityPreference);
+      if(kind==='quality'&&previous.virtualDisplay)qualityField('virtual-scale').value=String(virtualScale(previous.virtualScale));
+      renderDisplayArea();
       qualityField('cursor').value=streamingPreferences(state().streamUI).cursor;
       qualityField('long-press').value=streamingPreferences(state().streamUI).hold;
       qualityField('default-interface').value=streamingPreferences(state().streamUI).defaultInterface;
@@ -1789,6 +1826,7 @@ function draw(force = false) {
         fullscreen:streamingFullscreen,configuration:selectDisplayConfiguration,displayArea:selectDisplayArea,display:()=>{},
         command:streamCommand,editFloating:editStreamFloating,retryVideo:()=>{if(activeStream)recoverStreaming(activeStream,'Video recovery requested.');},
         cursor:value=>saveStreamUI({...state().streamUI,cursor:value}),
+        scale:selectVirtualScale,
         inputMode:(key,value)=>saveStreamUI({...state().streamUI,[key]:value}),
         longPress:value=>saveStreamUI({...state().streamUI,hold:value}),
         defaultInterface:value=>saveStreamUI({...state().streamUI,defaultInterface:value}),
@@ -1823,6 +1861,7 @@ function draw(force = false) {
       qualityField('default-interface').value=streamingPreferences(state().streamUI).defaultInterface;
       qualityField('mouse-mode').value=streamingPreferences(state().streamUI).mouseMode;
       qualityField('touch-mode').value=streamingPreferences(state().streamUI).touchMode;
+      qualityField('pointer-offset').value=streamingPreferences(state().streamUI).pointerOffset;
       streamingInputNotes(qualityField('settings-content'));
       showDisplayConfiguration();
       renderCaptureDisplays();
@@ -2108,6 +2147,10 @@ async function pair(fields) {
         pendingPush:undefined,wakeOnLan:undefined,lastSync:undefined} : {})});
     invitation = null;
     selected = saved.id;
+    if(!state(saved.id).streamUI){
+      state(saved.id).streamUI=streamingPreferences();
+      await putSetting('streaming-ui:'+saved.id,state(saved.id).streamUI).catch(()=>{});
+    }
     await putSetting('selected', saved.id);
     if (!launch) go('dashboard');
     draw(true);
@@ -2902,12 +2945,14 @@ async function load() {
       state(pc.id).pointerSensitivity,state(pc.id).padPreference,state(pc.id).streamUI] = await Promise.all([
       setting('streaming:'+pc.id),setting('streaming-layout:'+pc.id),setting('streaming-quality:'+pc.id),
       setting('connection-mode:'+pc.id),setting('pointer-sensitivity:'+pc.id),setting('pad-layout:'+pc.id),setting('streaming-ui:'+pc.id)]);
-    if(!state(pc.id).streamUI){
+    const runtime=state(pc.id),hadStreamUI=!!runtime.streamUI;
+    if(!hadStreamUI){
       try{const old=JSON.parse(localStorage.getItem('bcm-stream-tools-position'));if(Number.isFinite(old?.x)&&Number.isFinite(old?.y))
-        state(pc.id).streamUI={positions:{[deviceOrientation()]:{collapsed:{x:old.x,y:old.y}}}};}catch{}
+        runtime.streamUI={positions:{[deviceOrientation()]:{collapsed:{x:old.x,y:old.y}}}};}catch{}
+      if(runtime.layoutPreference||runtime.qualityPreference)runtime.streamUI??={};
     }
-    state(pc.id).streamUI=streamingPreferences(state(pc.id).streamUI);
-    const runtime=state(pc.id);
+    runtime.streamUI=streamingPreferences(runtime.streamUI);
+    if(!hadStreamUI)await putSetting('streaming-ui:'+pc.id,runtime.streamUI).catch(()=>{});
     if(runtime.layoutPreference?.virtualDisplay&&!runtime.layoutPreference.virtualSize){
       const quality=runtime.qualityPreference||{};
       runtime.layoutPreference={...runtime.layoutPreference,virtualSize:quality.size&&quality.size!=='display'?quality.size:'720p',

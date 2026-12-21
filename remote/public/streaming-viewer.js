@@ -493,7 +493,7 @@ export function attachStreamingViewer(frame, handlers) {
     const selection=doc.getSelection();
     if(selection&&!selection.isCollapsed&&!editable(selection.anchorNode?.parentElement))selection.removeAllRanges();
   },{capture:true,signal:handlers.signal});
-  const input=viewerInput(frame,handlers.signal,()=>handlers.inputChanged?.(),handlers.blockTouch);
+  const input=viewerInput(frame,handlers.signal,()=>handlers.inputChanged?.(),handlers.blockTouch,handlers.touchPreferences);
   const cursor=()=>doc.documentElement.classList.toggle('bcm-browser-pointer',handlers.cursor?.()==='browser');
   cursor();
   handlers.stage?.addEventListener('cursor-preference',cursor,{signal:handlers.signal});
@@ -587,7 +587,11 @@ export function attachStreamingViewer(frame, handlers) {
         // controls even with the pad enabled, while remaining blocked as input.
         handlers.revealPad?.();
         handlers.controls.reveal?.();
-        if (handlers.controls.close()) overlayPointers.add(event.pointerId);
+        if (handlers.controls.close()){
+          overlayPointers.add(event.pointerId);
+          if(event.pointerType==='touch'&&handlers.touchPreferences?.()?.touchMode==='directPointer')
+            input.suppressDirectTouch();
+        }
       }
       const blocked=event.pointerType==='touch'&&blockTouch();
       if (!blocked&&!overlayPointers.has(event.pointerId)) return;

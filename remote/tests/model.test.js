@@ -5,6 +5,7 @@ import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateCon
 import {standardPad,mergePads,streamingSink,stickAxes,padDefaults,orderedPadStates} from '../public/gamepad.js';
 import {clampView, playbackState, connectionQuality, videoEnded, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle, captureViewportRectangle} from '../public/streaming-viewer.js';
 import {streamingPreferences,defaultQuick,defaultBar,nearestBarEdge} from '../public/streaming-controls.js';
+import {directPointerGesture,directPointerPosition} from '../public/streaming-input.js';
 import {referencePDF} from '../public/pdf.js';
 import '../public/display-layout.js';
 
@@ -609,6 +610,79 @@ test('validates floating control preferences and preserves independent orientati
 
 });
 
+
+test('Direct Pointer defaults, saved modes and CSS pixel offset',()=>{
+  assert.equal(streamingPreferences().touchMode,'directPointer');
+  assert.equal(streamingPreferences({}).touchMode,'mouseRelative');
+  for(const touchMode of ['touch','mouseRelative','localCursor','pointAndDrag','directPointer'])
+    assert.equal(streamingPreferences({touchMode}).touchMode,touchMode);
+  assert.equal(streamingPreferences().pointerOffset,24);
+  assert.equal(streamingPreferences({pointerOffset:0}).pointerOffset,0);
+  assert.equal(streamingPreferences({pointerOffset:61}).pointerOffset,60);
+  for(const rect of [{left:0,top:25,right:380,bottom:750,width:380,height:725},
+    {left:-200,top:-200,right:540,bottom:900,width:740,height:1100}]){
+    const viewportHeight=780,top=Math.max(0,rect.top),bottom=Math.min(viewportHeight,rect.bottom);
+    const point=y=>({clientX:180,clientY:y});
+    assert.deepEqual(directPointerPosition(point(350),rect,24,viewportHeight),[180,326]);
+    assert.deepEqual(directPointerPosition(point(350),rect,0,viewportHeight),[180,350]);
+    assert.deepEqual(directPointerPosition(point(top),rect,24,viewportHeight),[180,top]);
+    assert.deepEqual(directPointerPosition(point(bottom),rect,24,viewportHeight),[180,bottom]);
+    let previous=top;
+    for(let y=top;y<=bottom;y++){
+      const mapped=directPointerPosition(point(y),rect,60,viewportHeight)[1];
+      assert.ok(mapped>=previous&&mapped<=y);
+      previous=mapped;
+    }
+  }
+});
+
+test('Direct Pointer gestures click, drag, scroll and cancel without stuck buttons',()=>{
+  const events=[];
+  const gesture=directPointerGesture({
+    move:p=>{events.push(['move',p.clientX,p.clientY]);return true;},
+    button:(down,code)=>events.push([down?'down':'up',code]),
+    scroll:(x,y)=>events.push(['scroll',x,y]),resetScroll:()=>{}
+  });
+  const point=(identifier,clientX,clientY=100)=>({identifier,clientX,clientY});
+  const a=point(1,100),b=point(2,120);
+  const event=(type,time,changedTouches,touches=changedTouches)=>gesture.handle(type,{touches,changedTouches},time);
+  const buttons=()=>events.filter(e=>['down','up'].includes(e[0]));
+  const tap=(time)=>{event('touchstart',time,[a]);event('touchend',time+60,[a],[]);};
+  event('touchstart',0,[a]);
+  assert.deepEqual(events,[['move',100,100]]);
+  event('touchmove',50,[point(1,150)]);
+  event('touchend',100,[point(1,150)],[]);
+  assert.deepEqual(buttons(),[]);
+  events.length=0;
+  tap(200);tap(350);
+  assert.deepEqual(buttons(),[['down',0],['up',0],['down',0],['up',0]]);
+  events.length=0;
+  event('touchstart',500,[a]);event('touchmove',900,[point(1,150)]);
+  assert.deepEqual(events,[['move',100,100],['down',0],['move',150,100]]);
+  event('touchend',950,[point(1,150)],[]);
+  assert.deepEqual(buttons(),[['down',0],['up',0]]);
+  events.length=0;
+  event('touchstart',1000,[a,b]);event('touchend',1060,[a],[b]);event('touchend',1100,[b],[]);
+  assert.deepEqual(buttons(),[['down',2],['up',2]]);
+  events.length=0;
+  event('touchstart',1200,[a]);event('touchstart',1250,[b],[a,b]);
+  const next=[point(1,100,130),point(2,120,130)];
+  event('touchmove',1300,next);event('touchend',1350,next,[]);
+  assert.ok(events.some(e=>e[0]==='scroll'&&e[2]===30));
+  assert.deepEqual(buttons(),[]);
+  events.length=0;
+  event('touchstart',1400,[a]);event('touchmove',1800,[point(1,155)]);
+  gesture.cancel();
+  event('touchend',1850,[point(1,155)],[]);
+  assert.deepEqual(buttons(),[['down',0],['up',0]]);
+  events.length=0;
+  event('touchstart',1900,[a]);event('touchmove',1950,[point(1,110)]);
+  event('touchmove',2400,[point(1,150)]);event('touchend',2450,[point(1,150)],[]);
+  assert.deepEqual(buttons(),[]);
+  events.length=0;
+  event('touchstart',2500,[a]);event('touchend',2900,[a],[]);
+  assert.deepEqual(buttons(),[]);
+});
 
 test('Intentional physical Guide+A emits ordered button edges exactly once',()=>{
   const neutral={buttons:0,axes:[0,0,0,0],triggers:[0,0]};

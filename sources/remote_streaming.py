@@ -2296,6 +2296,9 @@ class Sessions:
         virtual_refresh = options.get('virtualRefresh',60)
         if virtual and (type(virtual_refresh) is not int or virtual_refresh not in (60,90,120,144,165)):
             raise ValueError('Choose a supported virtual display refresh rate.')
+        virtual_scale = options.get('virtualScale',100)
+        if virtual and (type(virtual_scale) is not int or not 50 <= virtual_scale <= 300 or virtual_scale % 5):
+            raise ValueError('Choose a virtual display scale from 50% to 300% in 5% steps.')
         replacement = options.get('replaceLease')
         isolate = options.get('turnOffMonitors',True)
         reuse = options.get('reuseCapture',False)
@@ -2368,7 +2371,9 @@ class Sessions:
                     reused_capture = False
                     if replacement is not None:
                         current['restarting'] = True
-                        resizing = virtual and (virtual_size!=current.get('virtualSize',current['dimensions']) or virtual_refresh!=current.get('virtualRefresh',60) or current.get('modePending'))
+                        resizing = virtual and (virtual_size!=current.get('virtualSize',current['dimensions'])
+                            or virtual_refresh!=current.get('virtualRefresh',60)
+                            or virtual_scale!=current.get('virtualScale',100) or current.get('modePending'))
                         same_target = virtual or targeted[0] == current.get('display')
                         if reuse and same_target and not current.get('realign') and active(BRIDGE_UNIT) and (not config['managed'] or active(HOST_UNIT)):
                             # Reuse the pinned bridge and managed host only after its old
@@ -2387,9 +2392,9 @@ class Sessions:
                             current['resource'] = None
                         if resizing:
                             current['modePending'] = True
-                            targeted = self.layout.change_virtual(lease_id,current['virtual'],virtual_size,virtual_refresh),[],''
+                            targeted = self.layout.change_virtual(lease_id,current['virtual'],virtual_size,virtual_refresh,virtual_scale/100),[],''
                     elif virtual:
-                        targeted = self.layout.open_virtual(lease_id,dimensions,virtual_refresh),[],''
+                        targeted = self.layout.open_virtual(lease_id,dimensions,virtual_refresh,virtual_scale/100),[],''
                     elif self.layout and mode != 'game' and selection != 'current':
                         if selection != 'current' and mode == 'wayland' and not config.get('managed'):
                             if selection == 'profile':
@@ -2401,7 +2406,7 @@ class Sessions:
                         targeted = self.capture_target('',mode)
                     display,alternatives,notice = targeted
                     if virtual:
-                        layout_notice = f"Virtual Display · {display['mode']} Hz · SDR"
+                        layout_notice = f"Virtual Display · {display['mode']} Hz · {virtual_scale}% scale · SDR"
                     if not display and mode == 'wayland' and selection != 'current' and remote_layout.journal_path().exists():
                         raise ValueError('Sunshine could not identify an output in the temporary KDE layout.')
                     if config.get('managed'):
@@ -2448,6 +2453,7 @@ class Sessions:
             input_id = secrets.token_urlsafe(18)
             self.current = {'virtual':display if virtual else None,'virtualSize':virtual_size if virtual else None,
                             'display':display,'isolate':isolate,'virtualRefresh':virtual_refresh if virtual else None,
+                            'virtualScale':virtual_scale if virtual else None,
                             'exclusive':bool(replacement and current.get('exclusive')),'device':device,'digest':approved['digest'],'token':token,'client':client,'id':lease_id,
                             'deadline':time.monotonic()+LEASE_SECONDS,'mode':mode,'quality':preset,'config':config,
                             'dimensions':dimensions,'resource':None,'probeUntil':time.monotonic()+35,'layoutNotice':layout_notice,'inputId':input_id,'remote':remote}

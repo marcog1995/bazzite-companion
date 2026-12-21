@@ -246,23 +246,32 @@ export function chrome(route, streaming, pc, state) {
 }
 
 const streamingModeNotes={
-  'touch-mode':{mouseRelative:'Slide your finger to move the PC pointer, like a trackpad.',
-    touch:'Send touch input at the corresponding position on the PC.',
-    localCursor:'Move a local pointer and send its position when clicking.',
-    pointAndDrag:'Tap a point or drag directly on the PC desktop.'},
-  'mouse-mode':{follow:'Move the PC pointer to the corresponding position in the video.',
-    relative:'Send relative mouse movement, suitable for games.',
-    localCursor:'Move a local pointer and send its position when clicking.',
-    pointAndDrag:'Position the PC pointer on click and move it while dragging.'},
-  cursor:{auto:'Use the cursor included in the PC capture, when available.',
-    browser:'Show the browser pointer alongside the captured video.'}
+  'touch-mode':{
+    directPointer:'One finger moves the PC pointer directly. Tap for left-click, double-tap for double-click, hold then slide to drag. Two-finger tap right-clicks; two-finger slide scrolls.',
+    mouseRelative:'Slide to move the PC pointer like a trackpad. Tap to click, quick double-tap and hold or hold then slide to drag. Hold or two-finger tap for right-click; two-finger slide scrolls.',
+    touch:'Send native touch contacts to the PC. Tap, swipe and use multiple fingers as supported by the host application.',
+    localCursor:'Slide to move a client-side cursor and the PC pointer together. Use the same tap, drag, right-click and scroll gestures as Trackpad.',
+    pointAndDrag:'Tap to place the PC pointer and click; slide to drag immediately. Two-finger tap right-clicks; two-finger slide scrolls.'},
+  'mouse-mode':{
+    follow:'Move the PC pointer to the matching video position. Click, drag and scroll normally.',
+    relative:'Send relative mouse movement. Click, drag and scroll normally; use Lock Mouse for continuous movement in games.',
+    localCursor:'Move a client-side cursor and the PC pointer together. Click, drag and scroll normally.',
+    pointAndDrag:'Click to position the PC pointer; move with a button held to drag. Scroll normally.'},
+  cursor:{auto:'Hide the browser pointer and use the cursor included in the PC capture, when available.',
+    browser:'Show the browser pointer over the video. The captured PC cursor may also be visible.'}
 };
 export function streamingInputNotes(content){
   for(const [id,notes] of Object.entries(streamingModeNotes)){
     const field=content.querySelector('#streaming-'+id);
     const note=content.querySelector('#streaming-'+id+'-note');
-    if(field&&note)note.textContent=notes[field.value]||'';
+    if(field&&note){
+      note.textContent=notes[field.value]||'';
+      if(id==='touch-mode'&&['mouseRelative','localCursor','pointAndDrag'].includes(field.value))
+        note.textContent+=' Three-finger swipe opens or closes the keyboard.';
+    }
   }
+  content.querySelector('#streaming-pointer-offset-settings').hidden=content.querySelector('#streaming-touch-mode').value!=='directPointer';
+  content.querySelector('#streaming-pointer-offset-value').textContent=content.querySelector('#streaming-pointer-offset').value+' CSS px';
 }
 
 export function streamingSettingsMode(content,active){
@@ -342,6 +351,16 @@ export function streamingPage(h) {
         field('Orientation',select([['auto','Automatic'],['landscape','Landscape'],['portrait','Portrait']],'auto',
           {id:'streaming-orientation',onchange:h.configuration})),
         node('p',{id:'streaming-virtual-resolution',class:'small muted'}),
+        node('fieldset',{class:'stack',id:'streaming-scale-settings'},node('legend',{},'Scale'),
+          node('div',{class:'streaming-range-row'},
+            button('−',()=>h.scale?.(Number(document.getElementById('streaming-virtual-scale').value)-5),{'aria-label':'Decrease scale'}),
+            input('100',{id:'streaming-virtual-scale',type:'range',min:50,max:300,step:5,'aria-label':'Virtual Display scale',
+              oninput:event=>h.scale?.(Number(event.target.value))}),
+            button('+',()=>h.scale?.(Number(document.getElementById('streaming-virtual-scale').value)+5),{'aria-label':'Increase scale'}),
+            node('output',{id:'streaming-virtual-scale-value',for:'streaming-virtual-scale'},'100%')),
+          row(...[100,125,150,175,200].map(value=>button(value+'%',()=>h.scale?.(value)))),
+          node('p',{id:'streaming-logical-resolution',class:'small muted'}),
+          notice('Adjusts the KDE desktop scale on the temporary display.')),
         field('Display Refresh Rate',select([60,90,120,144,165].map(hz=>[String(hz),hz+' Hz']),'60',{id:'streaming-virtual-refresh',onchange:h.configuration})),
         notice('KWin validates the requested output mode. Stream FPS is independent.'),
         node('label',{class:'check'},node('input',{id:'streaming-isolate',type:'checkbox',checked:false,onchange:h.configuration}),
@@ -352,21 +371,27 @@ export function streamingPage(h) {
       node('label',{class:'field',id:'streaming-display-label'},'Physical Display',
         select([['','Automatic (primary display)']],'',{id:'streaming-display',onchange:h.display})),
       button('Apply and Restart',h.quality,{id:'streaming-apply-display'}),
-      node('p',{id:'streaming-live-display-note',class:'small muted'},'Display Area and resolution changes apply when you select Apply and Restart. Match Device follows the applied area. Display source and monitor power choices take effect on the next stream.')]],
+      node('p',{id:'streaming-live-display-note',class:'small muted'},'Display Area, resolution and scale changes apply when you select Apply and Restart. Match Device follows the applied area. Display source and monitor power choices take effect on the next stream.')]],
     ['video','Video & Quality',[quality,node('p',{id:'streaming-quality-note',class:'small muted'}),
       button('Statistics',()=>h.command?.('stats'),{id:'streaming-show-stats'}),
       button('Retry video',h.retryVideo,{id:'streaming-retry-video'}),
       node('p',{id:'streaming-settings-status',class:'small',role:'status'}),
       node('p',{id:'streaming-diagnostic-values',class:'small',role:'status'})]],
     ['mouse','Mouse & Touch',[
-      field('Touchscreen',select([['mouseRelative','Trackpad'],['touch','Direct Touch'],['localCursor','Local cursor'],['pointAndDrag','Point and Drag']],'mouseRelative',
+      field('Touchscreen',select([['directPointer','Direct Pointer'],['mouseRelative','Trackpad'],['touch','Direct Touch'],['localCursor','Local cursor'],['pointAndDrag','Point and Drag']],'directPointer',
         {id:'streaming-touch-mode',onchange:event=>h.inputMode?.('touchMode',event.target.value)})),
       node('p',{id:'streaming-touch-mode-note',class:'small muted'}),
-      field('Mouse & Trackpad',select([['follow','Absolute Pointer'],['relative','Relative Mouse'],['localCursor','Local cursor'],['pointAndDrag','Point and Drag']],'follow',
+      node('div',{id:'streaming-pointer-offset-settings',class:'stack'},
+        field('Pointer Offset',input('24',{id:'streaming-pointer-offset',type:'range',min:0,max:60,step:2,
+          oninput:event=>h.inputMode?.('pointerOffset',Number(event.target.value))})),
+        row(node('output',{id:'streaming-pointer-offset-value',for:'streaming-pointer-offset'},'24 CSS px'),
+          button('Reset',()=>h.inputMode?.('pointerOffset',24),{'aria-label':'Reset Pointer Offset'})),
+        notice('Position the PC pointer above your finger. The offset decreases near the visible edges.')),
+      field('Physical Mouse & Trackpad',select([['follow','Absolute Pointer'],['relative','Relative Mouse'],['localCursor','Local cursor'],['pointAndDrag','Point and Drag']],'follow',
         {id:'streaming-mouse-mode',onchange:event=>h.inputMode?.('mouseMode',event.target.value)})),
       node('p',{id:'streaming-mouse-mode-note',class:'small muted'}),
       button('Lock Mouse',null,{id:'streaming-lock-mouse',hidden:true}),
-      field('Cursor',select([['auto','Host cursor'],['browser','Show browser pointer']],'auto',
+      field('Cursor Appearance',select([['auto','Host cursor'],['browser','Show browser pointer']],'auto',
         {id:'streaming-cursor',onchange:event=>h.cursor?.(event.target.value)})),
       node('p',{id:'streaming-cursor-note',class:'small muted'})]],
     ['keyboard','Keyboard & Clipboard',[button('Keyboard',h.keyboard,{id:'streaming-keyboard',symbol:'keyboard'}),

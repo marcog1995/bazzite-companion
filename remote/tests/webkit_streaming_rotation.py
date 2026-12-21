@@ -172,8 +172,45 @@ def run(previous=None):
                 wait_for(lambda:web.js("return !document.querySelector('iframe.streaming-stream') && !document.getElementById('streaming-start').disabled")=='true')
                 assert section_is('display') and web.js('return scrollY===0')=='true'
 
+            assert web.js("""const mode=document.getElementById('streaming-touch-mode'),offset=document.getElementById('streaming-pointer-offset');
+                if(mode.value!=='mouseRelative'||!document.getElementById('streaming-pointer-offset-settings').hidden)throw Error('Legacy mode changed');
+                mode.value='directPointer';mode.dispatchEvent(new Event('change'));
+                if(document.getElementById('streaming-pointer-offset-settings').hidden||offset.value!=='24')throw Error('Missing Direct Pointer offset');
+                offset.value=0;offset.dispatchEvent(new Event('input'));
+                if(document.getElementById('streaming-pointer-offset-value').textContent!=='0 CSS px')throw Error('Offset indicator');
+                document.querySelector('[aria-label="Reset Pointer Offset"]').click();
+                const scale=document.getElementById('streaming-virtual-scale');
+                return offset.value==='24'&&scale.value==='100'&&scale.min==='50'&&scale.max==='300'&&scale.step==='5';
+            """)=='true'
             start(True)
             direct=geometry()
+            # Exercise the actual iframe handler with a simulated pinned input engine.
+            assert web.js("""const frame=document.querySelector('iframe.streaming-stream'),doc=frame.contentDocument,surface=doc.getElementById('input');
+                const calls=[],rect=()=>new frame.contentWindow.DOMRect(0,0,frame.clientWidth,frame.clientHeight);
+                const engine={connected:true,controlStream:{},sendMousePositionClientCoordinates:(x,y,r)=>calls.push(['move',x,y]),
+                    sendMouseButton:(down,button)=>calls.push([down?'down':'up',button]),sendAccumulatedScroll:(x,y)=>calls.push(['scroll',x,y])};
+                frame.contentWindow.app={stream:{getInput:()=>engine},getStreamRect:rect};
+                const point=(id,x,y)=>({identifier:id,clientX:x,clientY:y});
+                const touch=(type,changedTouches,touches=changedTouches)=>{
+                    const e=new frame.contentWindow.Event(type,{bubbles:true,cancelable:true});
+                    Object.defineProperties(e,{changedTouches:{value:changedTouches},touches:{value:touches}});
+                    surface.dispatchEvent(e);if(!e.defaultPrevented)throw Error('Direct touch reached legacy handler');
+                };
+                const a=point(1,100,150),b=point(1,100,200);
+                touch('touchstart',[a]);
+                if(JSON.stringify(calls)!==JSON.stringify([['move',100,126]]))throw Error('Initial pointer offset');
+                touch('touchmove',[b]);touch('touchend',[b],[]);
+                if(calls.some(c=>c[0]!=='move'))throw Error('Slide produced a click');
+                const bottom=point(1,100,frame.clientHeight);
+                touch('touchstart',[bottom]);touch('touchend',[bottom],[]);
+                if(calls.at(-3)[2]!==frame.clientHeight||calls.at(-2)[0]!=='down'||calls.at(-1)[0]!=='up')throw Error('Bottom edge unreachable');
+                calls.length=0;touch('touchstart',[a]);await new Promise(r=>setTimeout(r,400));
+                touch('touchmove',[b]);doc.dispatchEvent(new frame.contentWindow.Event('pointercancel'));
+                if(!calls.some(c=>c[0]==='down')||calls.at(-1)[0]!=='up')throw Error('Cancelled drag retained button');
+                touch('touchend',[b],[]);
+                delete frame.contentWindow.app;
+                return true;
+            """)=='true'
             # A change in the control rectangle's origin alone must cancel
             # the drag. Otherwise the next tap is interpreted in stale coordinates.
             assert web.js("""const stage=document.getElementById('streaming-stage'),trigger=document.getElementById('streaming-controls-toggle');
@@ -241,6 +278,14 @@ def run(previous=None):
             def set_field(id,value):
                 web.js(f"const field=document.getElementById('streaming-{id}');field.value={json.dumps(str(value))};field.dispatchEvent(new Event('change'));return true")
 
+            def set_scale(value):
+                web.js(f"const field=document.getElementById('streaming-virtual-scale');field.value='{value}';field.dispatchEvent(new Event('input'));return true")
+                assert web.js(f"return document.getElementById('streaming-virtual-scale-value').textContent==='{value}%'")=='true'
+
+            def saved_scale(value):
+                wait_for(lambda:web.js(f"""const storage=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+                    return (await storage.getSetting('streaming-layout:fixture')).virtualScale==={value};""")=='true')
+
             def open_settings():
                 web.js("document.getElementById('streaming-controls-toggle').click();document.querySelector('#streaming-shortcuts [data-command=settings]').click();return true")
                 assert web.js("return !document.getElementById('streaming-controls').hidden")=='true'
@@ -264,7 +309,10 @@ def run(previous=None):
             set_field('area-mode','custom');set_field('area-bottom-number',80)
             orient(False,phone=True)
             set_field('area-left-number',64)
+            set_scale(125)
+            saved_scale(125)
             start(True,phone=True)
+            assert fixture.virtual_requests[-1]['virtualScale']==125
             applied_edges(0,80)
             saved_margins(80,64)
             open_settings()
@@ -274,6 +322,9 @@ def run(previous=None):
                 set_field('area-mode',mode)
                 applied_edges(0,80)
             set_field('area-bottom-number',120)
+            set_scale(175)
+            assert web.js("return document.getElementById('streaming-logical-resolution').textContent.includes('Active ')")=='true'
+            saved_scale(125)
             no_replacement(count)
             applied_edges(0,80)
             saved_margins(80,64)
@@ -281,23 +332,30 @@ def run(previous=None):
             open_settings()
             assert web.js("return document.getElementById('streaming-area-bottom-number').value==='120'")=='true'
             rotate(False,phone=True)
+            assert fixture.virtual_requests[-1]['virtualScale']==125
             applied_edges(64,0)
             set_field('area-left-number',96)
             no_replacement(len(fixture.virtual_requests))
             applied_edges(64,0)
             rotate(True,phone=True)
+            assert fixture.virtual_requests[-1]['virtualScale']==125
+            assert web.js("return document.getElementById('streaming-virtual-scale').value==='175'")=='true'
             applied_edges(0,80)
             assert web.js("return document.getElementById('streaming-area-bottom-number').value==='120'")=='true'
             saved_margins(80,64)
             count=len(fixture.virtual_requests)+1
             web.js("document.getElementById('streaming-apply-display').click();return true")
             play(count)
+            assert fixture.virtual_requests[-1]['virtualScale']==175
+            saved_scale(175)
             applied_edges(0,120)
             saved_margins(120,96)
             rotate(False,phone=True)
+            assert fixture.virtual_requests[-1]['virtualScale']==175
             applied_edges(96,0)
             open_settings()
             set_field('area-mode','full')
+            set_scale(200)
             select_section('audio')
             web.js("window.dispatchEvent(new Event('pageshow'));return true")
             assert section_is('audio')
@@ -307,9 +365,27 @@ def run(previous=None):
             assert section_is('display')
             assert web.js("return document.getElementById('streaming-area-mode').value==='custom'")=='true'
             saved_margins(120,96)
+            saved_scale(175)
+            assert web.js("return document.getElementById('streaming-virtual-scale').value==='175'")=='true'
+            # A fixed mode uses the same scale editor and scale-only restart.
+            set_field('virtual-size','1080p');set_field('orientation','portrait')
+            start(True,phone=True)
+            assert fixture.virtual_sizes[-1]==(1080,1920) and fixture.virtual_requests[-1]['virtualScale']==175
+            open_settings()
+            set_scale(150)
+            assert web.js("return document.getElementById('streaming-logical-resolution').textContent.startsWith('Logical desktop · 720 × 1280')")=='true'
+            count=len(fixture.virtual_requests)
+            no_replacement(count)
+            web.js("document.getElementById('streaming-apply-display').click();return true")
+            play(count+1)
+            assert fixture.virtual_sizes[-1]==(1080,1920) and fixture.virtual_requests[-1]['virtualScale']==150
+            saved_scale(150)
+            assert web.js("return document.getElementById('streaming-logical-resolution').textContent.includes('Active 720 × 1280 at 150%')")=='true'
+            stop()
             # Physical capture has no virtual mode change. An area-only edit
             # must nevertheless use Apply and Restart, including from Video & Quality.
             set_field('virtual','physical');set_field('size','720p')
+            assert web.js("return document.getElementById('streaming-virtual-details').hidden")=='true'
             fixture.virtual_requests.clear()
             fixture.replaced.set()
             orient(True,phone=True)
@@ -335,6 +411,7 @@ def run(previous=None):
             applied_edges(0,60)
             saved_margins(60,96)
             stop()
+            print('Virtual scale is applied only by explicit restart, retained across rotations, and saved separately from pending edits.')
             print('Display navigation resets on entry and exit. Pending area survives rotation and dismissal, applies only on explicit restart, and is discarded on exit. Physical and virtual capture checked.')
             web.window.close()
 

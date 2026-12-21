@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 def output(mode,position,priority,**values):
     return {'enabled':True,'mode':mode,'position':position,'scale':1,'rotation':'none',
@@ -142,6 +142,38 @@ class LayoutTests(unittest.TestCase):
               patch.object(controller,'settled',side_effect=[({},before,advertised),({},before,advertised)])):
             with self.assertRaisesRegex(ValueError,'did not confirm'):
                 controller._virtual_mode({},name,(992,2160),120,before,modes,None)
+
+    def test_virtual_scale_changes_only_the_owned_output_and_checks_readback(self):
+        controller=layout.Layout(None,lambda:'wayland')
+        name='Virtual-BCMfixture'
+        physical=deepcopy(self.current)
+        physical['DP-1']['scale']=1.5
+        before={**physical,name:output([1920,1080,60],[4000,0],4,modeId='7')}
+        modes={**self.modes,name:{'7':[1920,1080,60]}}
+        with tempfile.TemporaryDirectory(dir=Path.home()) as work:
+            journal=Path(work)/'journal'
+            record=dict(version=4,session='lease',virtual='BCMfixture',original=physical,planned=physical)
+            layout.write_journal(journal,record)
+            with (patch.object(layout,'journal_path',return_value=journal),
+                  patch.object(layout.kwin_virtual,'alive',return_value=True),
+                  patch.object(controller,'snapshot',return_value=({},before,modes)),
+                  patch.object(controller,'invoke') as invoke):
+                for scale in (.5,1.25,1.75,3):
+                    after=deepcopy(before)
+                    after[name]['scale']=scale
+                    with patch.object(controller,'settled',return_value=({},after,modes)):
+                        display=controller.change_virtual('lease',{'id':name},(1920,1080),60,scale)
+                    self.assertEqual(display['scale'],scale)
+                    invoke.assert_called_with({},[f'output.{name}.scale.{scale:g}'],ANY)
+                    self.assertEqual(layout.access.read(journal,{}),record)
+                with patch.object(controller,'settled',return_value=({},before,modes)):
+                    with self.assertRaisesRegex(ValueError,'scale'):
+                        controller.change_virtual('lease',{'id':name},(1920,1080),60,1.25)
+                after[name]['scale']=1.25
+                after['DP-1']['scale']=1
+                with patch.object(controller,'settled',return_value=({},after,modes)):
+                    with self.assertRaisesRegex(ValueError,'physical layout'):
+                        controller.change_virtual('lease',{'id':name},(1920,1080),60,1.25)
 
     def fail_capture_shutdown(self):
         raise TimeoutError

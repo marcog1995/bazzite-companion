@@ -500,7 +500,7 @@ class Layout:
             result['profiles'].append(name)
         return result
 
-    def open_virtual(self, session, dimensions, refresh=60):
+    def open_virtual(self, session, dimensions, refresh=60, scale=1):
         with discovery.display_operation_lock() as lock_fd:
             if self.session()!='wayland' or journal_path().exists() or self.virtual_socket is not None:
                 raise ValueError('Virtual Display requires an idle Plasma Wayland desktop.')
@@ -525,20 +525,20 @@ class Layout:
             row = after[name]
             # KWin can remember the previous virtual mode across different names.
             if name.endswith(label) and row['enabled'] and (tuple(row['mode'][:2])!=dimensions
-                    or abs(row['mode'][2]-refresh)>1):
-                after = self._virtual_mode(env,name,dimensions,refresh,after,modes,lock_fd)
+                    or abs(row['mode'][2]-refresh)>1 or not matches('scale',row['scale'],scale)):
+                after = self._virtual_mode(env,name,dimensions,refresh,after,modes,lock_fd,scale)
                 row = after[name]
                 if not verified_layout({k:v for k,v in after.items() if k!=name},before,
                                        restoring=True,equivalent_modes=True):
                     raise ValueError('KDE changed the physical layout.')
             if (not name.endswith(label) or not row['enabled'] or row['mirror'] or row['hdr'] or row['wcg']
-                    or row['scale']!=1 or row['rotation']!='none' or tuple(row['mode'][:2])!=dimensions
+                    or not matches('scale',row['scale'],scale) or row['rotation']!='none' or tuple(row['mode'][:2])!=dimensions
                     or abs(row['mode'][2]-refresh)>1 or not kwin_virtual.alive(self.virtual_socket)):
                 raise ValueError('KDE did not provide the requested virtual display.')
             return dict(id=name,label='Virtual Display',mode='%dx%d@%g'%tuple(row['mode']),
-                        virtual=True,refresh=row['mode'][2])
+                        virtual=True,refresh=row['mode'][2],scale=row['scale'])
 
-    def change_virtual(self, session, display, dimensions=None, refresh=60):
+    def change_virtual(self, session, display, dimensions=None, refresh=60, scale=1):
         """Resize only our screen, or isolate it after the viewer confirms video."""
         with discovery.display_operation_lock() as lock_fd:
             record = access.read(journal_path(),{})
@@ -571,20 +571,20 @@ class Layout:
                 # origin and full physical/logical desktop bounds. Reuse its
                 # input geometry only if neither can have changed.
                 width,height = after[name]['mode'][:2]
-                contained = all(not entry['enabled'] or (entry['mode'] and
+                contained = row['scale']==1 and all(not entry['enabled'] or (entry['mode'] and
                     entry['scale'] == 1 and entry['rotation'] == 'none' and
                     0 <= entry['position'][0] <= width-entry['mode'][0] and
                     0 <= entry['position'][1] <= height-entry['mode'][1])
                     for entry in physical.values())
                 return row['position'] != after[name]['position'] or not contained
-            after = self._virtual_mode(env,name,dimensions,refresh,state,modes,lock_fd)
+            after = self._virtual_mode(env,name,dimensions,refresh,state,modes,lock_fd,scale)
             if not verified_layout({k:v for k,v in after.items() if k!=name},physical,
-                                   equivalent_modes=True):
+                                   restoring=True,equivalent_modes=True):
                 raise ValueError('KDE changed the physical layout.')
             row=after[name]
-            return dict(display,mode='%dx%d@%g'%tuple(row['mode']),refresh=row['mode'][2])
+            return dict(display,mode='%dx%d@%g'%tuple(row['mode']),refresh=row['mode'][2],scale=row['scale'])
 
-    def _virtual_mode(self, env, name, dimensions, refresh, state, modes, lock_fd):
+    def _virtual_mode(self, env, name, dimensions, refresh, state, modes, lock_fd, scale=1):
         width,height = dimensions
         prefix = 'output.'+name+'.'
         key = mode_id(modes[name],[width,height,refresh],tolerance=1)
@@ -596,13 +596,18 @@ class Layout:
             key = mode_id(modes.get(name,{}),[width,height,refresh],tolerance=1)
         if not key:
             raise ValueError('KDE could not provide this virtual display mode.')
+        commands = []
         if state[name]['modeId']!=key:
-            self.invoke(env,[prefix+'mode.'+key],lock_fd)
+            commands.append(prefix+'mode.'+key)
+        if not matches('scale',state[name]['scale'],scale):
+            commands.append(prefix+f'scale.{scale:g}')
+        if commands:
+            self.invoke(env,commands,lock_fd)
         _,after,_ = self.settled(env)
         row = after.get(name)
         if (not row or not row['enabled'] or tuple(row['mode'][:2])!=dimensions
-                or abs(row['mode'][2]-refresh)>1):
-            raise ValueError('KDE did not confirm the requested virtual display mode.')
+                or abs(row['mode'][2]-refresh)>1 or not matches('scale',row['scale'],scale)):
+            raise ValueError('KDE did not confirm the requested virtual display mode and scale.')
         return after
 
     def working_physical(self, current):

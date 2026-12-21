@@ -163,7 +163,8 @@ class Fixture:
                         fixture.virtual_sizes.append((w,h))
                         return self.reply({'path':'/bcm-streaming/stream.html?fixture=1','lease':'fixture',
                             'inputId':str(len(fixture.virtual_requests)),'negotiated':{'width':w,'height':h},
-                            'textAvailable':True,'textMode':'wayland','virtualSize':[w,h]})
+                            'textAvailable':True,'textMode':'wayland','virtualSize':[w,h],
+                            'display':{'id':'Virtual-fixture','virtual':True,'mode':f'{w}x{h}@60','scale':body.get('virtualScale',100)/100}})
                     if body.get('replaceLease'):
                         fixture.request = body
                         fixture.replacing.set()

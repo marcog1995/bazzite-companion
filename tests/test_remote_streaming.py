@@ -311,7 +311,8 @@ class RemoteStreamingTests(unittest.TestCase):
             with patch.object(streaming,'session_kind',return_value=mode), self.assertRaises(ValueError):
                 self.sessions.begin('device','192.168.10.3',options)
         self.config['managed'] = True
-        for extra in ({'configuration':'profile'},{'virtualDisplay':'true'},{'display':'custom'}):
+        for extra in ({'configuration':'profile'},{'virtualDisplay':'true'},{'display':'custom'},
+                      *({'virtualScale':value} for value in (True,49,301,126,125.0,'125'))):
             with self.assertRaises(ValueError):
                 self.sessions.begin('device','192.168.10.3',{**options,**extra})
         self.sessions.layout.open_virtual.assert_not_called()
@@ -348,11 +349,11 @@ class RemoteStreamingTests(unittest.TestCase):
         self.sessions.current['resource'] = None
         options.update(replaceLease=result['lease'],bitrate=8500)
         self.sessions.begin('device',peer,options)
-        manager.open_virtual.assert_called_once_with(result['lease'],(776,1688),60)
+        manager.open_virtual.assert_called_once_with(result['lease'],(776,1688),60,1)
         manager.change_virtual.return_value = manager.open_virtual.return_value
         options.update(automaticResolution=False,resolution='1080p')
         changed,_ = self.sessions.begin('device',peer,options)
-        manager.change_virtual.assert_called_with(result['lease'],result['display'],(1920,1080),60)
+        manager.change_virtual.assert_called_with(result['lease'],result['display'],(1920,1080),60,1)
         self.assertIn('videoSizeCustom.width=1920',changed['path'])
         self.assertTrue(self.sessions.current['exclusive'])
         manager.apply.assert_not_called()
@@ -399,7 +400,7 @@ class RemoteStreamingTests(unittest.TestCase):
                        virtualResolution='1080p',orientation='portrait',turnOffMonitors=False,reuseCapture=True,virtualRefresh=120,
                        resolution='720p')
         initial,_ = self.sessions.begin('device','192.168.10.3',options)
-        manager.open_virtual.assert_called_once_with(initial['lease'],(1080,1920),120)
+        manager.open_virtual.assert_called_once_with(initial['lease'],(1080,1920),120,1)
         self.assertEqual(initial['negotiated']['width'],720)
         self.assertEqual(initial['negotiated']['height'],1280)
         self.sessions.current['resource']='webrtc/1'
@@ -437,7 +438,7 @@ class RemoteStreamingTests(unittest.TestCase):
         streaming.capture_log.return_value = ("[kwingrab] Screencasting output name Virtual-unique position "
                                               "[pipewire] Streaming display 'Virtual-unique'")
         options = dict(self.preset,virtualDisplay=True,automaticResolution=True,orientation='auto',
-                       virtualResolution='720p',turnOffMonitors=False,reuseCapture=True,resolution='display',
+                       virtualResolution='720p',turnOffMonitors=False,reuseCapture=True,resolution='display',virtualScale=175,
                        viewport=dict(width=360,height=640,screenWidth=360,screenHeight=640,dpr=2))
         first,_ = self.sessions.begin('device','192.168.10.3',options)
         self.sessions.current['resource']='webrtc/1'
@@ -454,7 +455,18 @@ class RemoteStreamingTests(unittest.TestCase):
         self.assertEqual(second['negotiated']['width'],1280)
         self.assertEqual(second['negotiated']['height'],720)
         self.assertEqual(second['lease'],first['lease'])
-        manager.open_virtual.assert_called_once()
+        manager.open_virtual.assert_called_once_with(first['lease'],(720,1280),60,1.75)
+        manager.change_virtual.assert_called_once_with(first['lease'],first['display'],(1280,720),60,1.75)
+        trace.clear()
+        self.sessions.current['resource']='webrtc/2'
+        with patch.object(self.sessions,'release_transport',side_effect=lambda current: current.update(resource=None)):
+            third,_ = self.sessions.begin('device','192.168.10.3',dict(options,replaceLease=second['lease'],
+                replaceInputId=second['inputId'],viewport=dict(width=640,height=360,screenWidth=640,screenHeight=360,dpr=2),
+                virtualScale=125))
+        self.assertEqual(trace,['capture stopped','resized','capture started'])
+        manager.change_virtual.assert_called_with(second['lease'],second['display'],(1280,720),60,1.25)
+        self.assertEqual(third['negotiated'],second['negotiated'])
+        self.assertEqual(self.sessions.current['virtualScale'],125)
         self.assertEqual(streaming.virtual_dimensions('1080p',False,options['viewport'],'auto'),(1080,1920))
         self.assertEqual(streaming.virtual_dimensions('1080p',False,options['viewport'],'landscape'),(1920,1080))
         high_dpr=dict(width=390,height=844,screenWidth=390,screenHeight=844,dpr=3)

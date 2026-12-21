@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.4.5
+
+- Add Virtual Display scale from 50–300% with presets and logical desktop resolution. Apply scale changes through an explicit restart and retain the applied scale through automatic rotation.
+- Add Direct Pointer touchscreen gestures with a configurable edge-aware pointer offset. Preserve existing touch and mouse modes and show their gesture reference in Mouse & Touch.
+
 ## 1.4.4
 
 - Open standalone Remote Streaming on Display when entering the configuration page or returning from a stream. Keep section navigation independent of saved settings.

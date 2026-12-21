@@ -1166,3 +1166,6 @@ html.remote-input-active,html.remote-input-active body {overflow:hidden;overscro
 .remote-input-page.input-landscape.input-tight-grid #remote-input-keyboard-toggle {grid-column:2;grid-row:4}
 .remote-input-page.input-landscape.input-tight-grid #remote-input-device-toggle {grid-column:3;grid-row:4}
 .remote-input-page.input-landscape.input-tight-grid .remote-keyboard-modes .btn {font-size:.77rem;gap:3px;padding-inline:2px}
+
+.streaming-range-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:.5rem;align-items:center}
+.streaming-range-row input[type=range],#streaming-pointer-offset{width:100%;min-width:0;padding:0;touch-action:pan-x}
