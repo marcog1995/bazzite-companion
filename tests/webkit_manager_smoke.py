@@ -2691,16 +2691,53 @@ runpy.run_path(sys.argv[0], run_name='test_bootstrap')['launch'](Path(sys.argv[0
         with patch.object(Path,'home',return_value=profile), patch.object(access,'ROOT',spool.base):
             spool.set_folder(inbox)
         wait_for(lambda: 'inbox' in run("return document.querySelector('#transferFolder').textContent"),seconds=5)
+
+        # A slow host status check must not delay live transfer notifications.
+        # Hold its real response until both pages have shown a saved file.
+        wait_for(lambda: run("return !liveRunning && !livePending.size && liveTimer===undefined") == 'true')
+        run("""
+          const original=api;
+          window.transferReads=0;
+          api=async (...args)=>{
+            const result=await original(...args);
+            if(args[0]==='/api/file-transfer')window.transferReads++;
+            if(args[0]==='/api/state')await new Promise(resolve=>window.releaseState=resolve);
+            return result;
+          };
+          queueLive(['*']);
+          return true;
+        """)
+        wait_for(lambda: run("return !!window.releaseState && liveRunning") == 'true')
+        previous_reads = 0
         for index, name, panel in (('1','From Remote.txt','transferActivity'),('2','New on Dashboard.txt','dashboardTransfers')):
-            with patch.object(Path,'home',return_value=profile), patch.object(access,'ROOT',spool.base):
-                spool.receive(index*32,'a'*32,name,7,BytesIO(b'fixture'),lambda: None)
+            page = 'clipboard' if index == '1' else 'overview'
             wait_for(lambda: run(f"""
-              const panel = document.getElementById('{panel}');
-              const row = panel.querySelector('[data-id="{index*32}"]');
-              return !!row && row.querySelector('small').textContent.includes('Saved on this PC');
-            """) == 'true',seconds=5)
-            assert run(f"""return document.querySelector('#{panel} [data-id="{index*32}"] strong').textContent""") == name
+              return currentTab==='{page}' && !transferRead && window.transferReads>{previous_reads};
+            """) == 'true')
+            key = index*32
+            with patch.object(Path,'home',return_value=profile), patch.object(access,'ROOT',spool.base):
+                result = spool.receive(key,'a'*32,name,7,BytesIO(b'fixture'),lambda: None)
+            assert result == {'state':'completed','name':name}, result
+            assert (inbox/name).read_bytes() == b'fixture'
+            assert any(row['id']==key and row['state']=='completed' for row in spool.activity()['recent'])
+            try:
+                wait_for(lambda: run(f"""
+                  const panel = document.getElementById('{panel}');
+                  const row = panel.querySelector('[data-id="{key}"]');
+                  return !!row && row.querySelector('small').textContent.includes('Saved on this PC');
+                """) == 'true',seconds=5)
+            except AssertionError as error:
+                detail = run(f"""
+                  return JSON.stringify({{page:currentTab,visible:!document.hidden,
+                    status:document.querySelector('#{panel} [data-id="{key}"] small')?.textContent,
+                    pending:[...livePending],liveRunning,transferRead:!!transferRead,
+                    reads:window.transferReads}});
+                """)
+                raise AssertionError(f'{name} saved on disk but {panel} did not show completion: {detail}') from error
+            assert run(f"""return document.querySelector('#{panel} [data-id="{key}"] strong').textContent""") == name
+            previous_reads = int(run("return window.transferReads"))
             run("document.querySelector('[data-tab=overview]').click();return true;")
+        run("window.releaseState();return true;")
     finally:
         window.destroy()
         manager.terminate()

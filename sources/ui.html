@@ -1903,12 +1903,14 @@ function powerControlsAvailable(state){
 }
 function updateNavigation(state){
  const components=state.components||{};
+ const transferWasAvailable=installedModules.fileTransfer;
  const controllers=Boolean(state.installed?.controllers);
  const actionModules=['audio','displays','power','session','steam','system','display-manager'];
  const testActions=actionModules.some(module=>components[module])||Boolean(state.customActions);
  const actions=testActions||Boolean(components.clipboard);
  installedModules={...components,controllers,actions,testActions,
   fileTransfer:state.fileTransfer===true,reference:controllers||Boolean(components.keyboard||components.ssh&&actions)};
+ if(installedModules.fileTransfer&&!transferWasAvailable)queueLiveTransfers();
  document.querySelectorAll('[data-module-panel]').forEach(panel=>{panel.hidden=!installedModules[panel.dataset.modulePanel]});
  sleepTimerAvailable=powerControlsAvailable(state);
  $('sleepTimerPanel').hidden=!sleepTimerAvailable;
@@ -6605,12 +6607,33 @@ $('guideContent').onclick=event=>{
 };
 const livePending=new Set(), deferredEditors=new Set();
 let liveTimer, liveWatch, liveCursor='', liveRunning=false;
+let liveTransferTimer, liveTransferRunning=false, liveTransferPending=false;
 const catalogKeys=['actions','action-aliases.json','ssh-aliases.json','custom-actions.json','components.json','component-state.json'];
+const transferKeys=['*','heartbeat','file-transfer-changes.json','file-transfer-progress.json',
+ 'components.json','component-state.json','remote-devices.json'];
 function editorIdle(view){
  return currentTab===view&&!changedSections.has(view)&&
   !document.activeElement?.closest('#'+view+' input,#'+view+' select,#'+view+' textarea');
 }
+function queueLiveTransfers(){
+ liveTransferPending=true;
+ if(document.hidden||liveTransferTimer!==undefined||liveTransferRunning)return;
+ liveTransferTimer=setTimeout(async()=>{
+  liveTransferTimer=undefined;
+  if(document.hidden)return;
+  liveTransferPending=false;
+  if(!installedModules.fileTransfer||!['clipboard','overview'].includes(currentTab))return;
+  liveTransferRunning=true;
+  try{await run(()=>refreshTransfers(true));}
+  finally{
+   liveTransferRunning=false;
+   if(liveTransferPending)queueLiveTransfers();
+  }
+ },180);
+}
 function queueLive(keys){
+ // File activity must stay responsive while unrelated host checks are pending.
+ if(keys.some(key=>transferKeys.includes(key)))queueLiveTransfers();
  keys.forEach(key=>livePending.add(key));
  if(document.hidden||liveTimer!==undefined||liveRunning)return;
  liveTimer=setTimeout(()=>{liveTimer=undefined;void flushLive();},180);
@@ -6658,7 +6681,6 @@ async function flushLive(){
  const services=has('services','version','components.json','component-state.json','remote-paused.json')||heartbeat;
  const catalog=has(...catalogKeys);
  const connections=has('remote-settings.json','remote-stream-layout.json','hardware','services')||heartbeat;
- const transfers=has('file-transfer-changes.json','file-transfer-progress.json','components.json','component-state.json','remote-devices.json')||heartbeat;
  if(has('components.json','component-state.json','version','actions','custom-actions.json')||
     (services&&(['overview','install','diagnostics','manager-settings'].includes(page)||lastState?.reboot?.required))||
     has('remote-settings.json','remote-paused.json'))tasks.push(loadState());
@@ -6666,7 +6688,6 @@ async function flushLive(){
  if(remotePage&&connections)tasks.push(refreshConnectionStatus());
  if((onRemotePage()||page==='overview'&&installedModules['bcm-remote'])&&(has('remote-devices.json','components.json')||heartbeat))
   tasks.push(refreshPairedDevices());
- if(installedModules.fileTransfer&&['clipboard','overview'].includes(page)&&transfers)tasks.push(refreshTransfers(!heartbeat));
  if(has('manager-ui.json'))tasks.push(loadManagerPreferences());
  if(page==='screens'){
   if(has('displays.json')||deferredEditors.has(page))tasks.push(loadLiveEditor(page,loadScreens));
@@ -6730,6 +6751,8 @@ document.addEventListener('visibilitychange',()=>{
   liveWatch=null;
   clearTimeout(liveTimer);
   liveTimer=undefined;
+  clearTimeout(liveTransferTimer);
+  liveTransferTimer=undefined;
  }else{
   queueLive(['*']);
   watchLocalChanges();

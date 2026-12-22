@@ -1,5 +1,13 @@
 # Bazzite Companion Experimental
 
+## 2026-12-22 · 1.4.7 Manager File Transfer CI
+
+- [x] Reproduce the reported five-second completion timeout by holding a real Manager state response. The file contents and completed backend record are correct, and the change feed delivers the completion key while the shared refresh waits for the unrelated request.
+- [x] Coalesce File Transfer refreshes separately from host checks, preserve an in-flight reread, and refresh after feature activation. Verify saved bytes, queue completion, filename and the existing status wording on both packaged views while a host status response is held. Preserve the five-second UI deadline and add a focused timeout diagnostic.
+- [x] Rebuild and verify the Experimental PYZ and ZIP at version 1.4.7, with the previous executable backed up outside Git.
+- [x] Pass ten consecutive focused packaged transfer runs with the initial independent refresh scheduler, then three consecutive complete Manager WebKitGTK runs with the final scheduler and deterministic regression on 4480 × 2560 Xvfb.
+- [ ] Verify the remote Experimental commit and CI result after publication.
+
 ## 2026-12-21 · 1.4.7 targeted Virtual Pad, Remote, streaming and Manager fixes
 
 - [x] Confirm the clean Experimental starting commit and canonical `origin/experimental` at `191bb845b9a2ce93272a935e117464f284496c8e`. Inspect the six provided references in Downloads/BCM (PNG versions of IMG_8287–IMG_8292) and the related source paths.
