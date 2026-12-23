@@ -20,6 +20,8 @@ The installer checks the entire selection before applying changes. If an install
 
 The installer resolves dependencies for each selection. Local and remote Clipboard share the host tools they use, and the same ydotool daemon can serve Clipboard and Remote Input. See [Component requirements](dependencies.md).
 
+After a successful first installation with Remote, the completion page offers **Start Remote Setup** or **Configure Later**. Guided Setup is a separate, optional configuration flow. Reopen it from Remote or the Dashboard reminder when ready. [Remote Guided Setup](remote.md#guided-setup)
+
 For Game Mode capture, installing or updating **Remote** on a supported Bazzite image stages the official Sunshine package if Bazzite Companion manages capture. Approve the package installation in the local terminal. Keep using Desktop Mode until the next regular boot. [Remote Streaming](remote_streaming.md)
 
 The restart notice lists pending packages and the capabilities they affect. **Active now** shows verified running input services and reachable Remote connections. An installed feature may still need configuration. For example, while `xclip` is staged, KDE Wayland can still read text through `wl-paste`.

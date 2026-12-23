@@ -21,12 +21,14 @@ def run(screenshots=None):
     wait_for(lambda:js("return !!document.querySelector('#componentInventory [data-installed=\"system-features\"]')")=='true')
     js('''
       window.componentCalls=[];window.operationOutcome='success';window.componentJob=null;
-      window.setInstalled=(id,present,partial=false)=>Object.assign(fixturePackages[id],{installed:present,partial,health:present?'healthy':'not-installed'});
+      window.setInstalled=(id,present,partial=false)=>{Object.assign(fixturePackages[id],{installed:present,partial,health:present?'healthy':'not-installed'});if(id==='bcm-remote')fixtureModules[id]=present;};
+      let setupChoices={connection:'',streaming:'ask',pairingSkipped:false,dismissed:false,remindAfter:0};
       setInstalled('bcm-remote',true);setInstalled('decky',true);setInstalled('input-controller',true);
       setInstalled('input-keyboard',false,true);setInstalled('input-ssh',false);
       const original=window.fetch;
       window.fetch=async(path,options={})=>{
         const body=JSON.parse(options.body||'{}');
+        if(path==='/api/manager/remote-setup'){if(options.body)setupChoices=body;return Response.json(setupChoices);}
         if(['/api/install/preview','/api/install/start','/api/install/uninstall/preview','/api/install/uninstall/start'].includes(path)){
           componentCalls.push({path,body});
           const removing=path.includes('/uninstall/');
@@ -139,14 +141,17 @@ def run(screenshots=None):
     open_dialog()
     assert js("return !document.querySelector('[data-package=input-ssh]').disabled && document.querySelector('[data-package=decky]').disabled")=='true'
     close_dialog()
-    js("fixtureApplication=false;await loadState();return true")
+    js("fixtureApplication=false;setInstalled('bcm-remote',false);await loadState();return true")
     click('#installKdeLauncher')
     wait_for(lambda:js('return wizard.open&&!wizardLoading&&wizardFresh&&wizardStep===1')=='true')
     click('#wizardNext')
     assert js("return $('componentMode').hidden && !$('installPreview').disabled && $('installPreview').textContent==='Review'")=='true'
-    review();apply()
-    assert js("return fixtureApplication && $('wizardResultTitle').textContent==='Installation completed' && !!$('resetPanel') && !$('removeComponentsPanel') && !window.__pageErrors.length")=='true'
-    close_dialog()
+    select('bcm-remote');review();apply()
+    assert js("return !$('wizardStartRemote').hidden && $('wizardDone').textContent==='Configure Later' && fixtureApplication && $('wizardResultTitle').textContent==='Installation completed' && !!$('resetPanel') && !$('removeComponentsPanel') && !window.__pageErrors.length")=='true'
+    click('#wizardStartRemote')
+    wait_for(lambda:js('return !wizard.open&&guidedDialog.open')=='true')
+    click('#guidedClose')
+    wait_for(lambda:js('return !guidedDialog.open&&guidedMounts.length===0')=='true')
     print('WebKitGTK verified component modes, single and multiple install/removal, dependency refusal, cancellation, partial results, fresh state and first-run installation.')
     window.destroy()
 

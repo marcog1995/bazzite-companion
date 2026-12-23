@@ -46,7 +46,7 @@ jobs:
         run: |
           # The job container blocks nested user namespaces. Keep these loopback
           # fixtures isolated as bcmtest inside the disposable container.
-          for suite in remote/tests/webkit_smoke.py remote/tests/webkit_update_smoke.py tests/webkit_manager_smoke.py; do
+          for suite in remote/tests/webkit_smoke.py remote/tests/webkit_update_smoke.py tests/webkit_manager_smoke.py tests/webkit_remote_guided_setup.py; do
             runuser -u bcmtest -- env -u WAYLAND_DISPLAY GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 \
               WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 GTK_A11Y=none \
               xvfb-run -a -s "-screen 0 4480x2560x24" dbus-run-session -- python3 -B "$suite"

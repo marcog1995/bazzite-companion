@@ -2,6 +2,17 @@
 
 Remote lets you manage a Bazzite PC from a phone, tablet or computer. Install the web interface on the PC, enable at least one connection and pair the device you will use.
 
+## Guided Setup
+
+After the first guided installation includes Remote, choose **Start Remote Setup** or **Configure Later**. You can reopen **Remote → Guided Setup** at any time. The wizard uses the same connection, Sunshine and pairing controls as the manual sections below.
+
+1. Choose Local HTTP for a trusted home network, Local HTTPS for a secure local connection with a certificate, or Tailscale HTTPS for a private tailnet connection from home or away. Enable the selected connection and follow any certificate or sign-in prompts.
+2. Decide whether to configure Sunshine for screen streaming. You can install or repair missing resources, enable streaming, or explicitly skip it. The rest of Remote can work before streaming is ready.
+3. Pair a device using an active connection and choose its permissions. Follow the on-screen instructions to install Remote from Safari on iPhone/iPad or Chrome on Android. Existing pairings are retained. You can skip this step or continue pairing while an independent component is awaiting a reboot.
+4. Review the current connection, backend, Sunshine and pairing results. If a staged package needs a reboot, choose **Restart PC** and confirm, or finish and reboot later.
+
+The Manager remembers your selected connection and optional choices in its private configuration directory. It checks the current resources and resumes from the first outstanding step when you reopen Guided Setup, including after updates and reboots. Invitation previews, pairing codes and credentials are temporary. Dashboard's Remote setup reminder reflects incomplete configuration. **Remind Me Later** postpones it for 24 hours, and **Don't Show Again** dismisses future setup reminders. Explicit skips and a manually configured Remote connection with an existing paired device also suppress reminders for optional setup.
+
 ## Install Remote and enable access
 
 1. In the KDE Manager, open **System Management → Install & Updates → Manage Components**. In **Install** mode, select **Remote** under Additional Interfaces, choose **Install Selected**, review the plan and confirm installation. The package includes Remote Streaming, Remote Input, Clipboard and File Transfer.

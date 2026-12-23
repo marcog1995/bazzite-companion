@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.4.8
+
+- Add optional Remote Guided Setup in the Manager with connection selection, Sunshine configuration, device pairing and a live summary. Offer it after guided installation, resume outstanding steps after reboot or updates, and provide dismissible Dashboard reminders based on saved choices and actual configuration.
+
 ## 1.4.7
 
 - Route standalone Virtual Pad navigation through Steam keyboard controls when Gamescope reports Steam menu focus over a game. Center the gameplay controller and release held navigation keys on route changes. Live Steam menu isolation depends on the compositor and Steam input handling.

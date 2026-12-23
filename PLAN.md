@@ -1,5 +1,14 @@
 # Bazzite Companion Experimental
 
+## 2026-12-23 · 1.4.8 Remote Guided Setup
+
+- [x] Add an optional four-step Remote wizard with the post-install handoff and permanent Remote entry. Reuse connection validation, certificate setup, Sunshine service management, installer plans, explicit activation and paired-device controls.
+- [x] Persist validated non-secret choices privately and derive resume and reminder behavior from live configuration, paired devices and scoped deployment state. Support optional skips, delayed and dismissed reminders, independent pairing during pending reboot and explicit restart confirmation.
+- [x] Update English Remote and installation guides, changelog and collaboration guidance.
+- [x] Pass 164 focused Python cases (Manager settings, Remote, backend packaging and host dependencies), the guided setup and component management WebKitGTK fixtures, and the complete Manager WebKitGTK smoke including its packaged File Transfer check. Verify the packaged setup API over two independent Manager starts with private persisted state. The guided fixture covers optional skips, pairing events, failure and retry choices, package staging, explicit reboot confirmation and manual compatibility.
+- [x] Increment the synchronized patch once to 1.4.8; build and validate the PYZ and Experimental ZIP, preserve 1.4.7 artifacts outside Git, and verify the packaged help entry point. PYZ SHA-256 `c4832a21a4ad93de9c76f7bb899f7e165ab3883e44e0e213e6cf6a7cfaa2b3bf`. Add the guided fixture to the existing CI browser suite.
+- [ ] Publish the scoped Experimental commit and verify its remote ref and CI. Physical phone pairing, live Sunshine capture and actual Bazzite reboot remain hardware acceptance checks.
+
 ## 2026-12-22 · 1.4.7 Manager File Transfer CI
 
 - [x] Reproduce the reported five-second completion timeout by holding a real Manager state response. The file contents and completed backend record are correct, and the change feed delivers the completion key while the shared refresh waits for the unrelated request.

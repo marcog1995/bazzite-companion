@@ -34,6 +34,21 @@ class ManagerSettingsTests(TestCase):
         self.assertEqual(preferences.window_size(400,300),((400,300),(400,300)))
         self.assertEqual(preferences.window_size(1920,1080),((860,600),(1320,860)))
 
+    def test_remote_guided_setup_persists_only_valid_choices(self):
+        defaults = preferences.remote_setup()
+        selected = {**defaults, 'connection':'https', 'streaming':'requested',
+                    'pairingSkipped':True, 'remindAfter':1700000000}
+        preferences.save_remote_setup(selected)
+        path = bcm_paths.config_dir()/'remote-guided-setup.json'
+        self.assertEqual(preferences.remote_setup(), selected)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        for invalid in ({**selected, 'token':'secret'}, {**selected, 'connection':'public'},
+                        {**selected, 'pairingSkipped':1}, {**selected, 'remindAfter':-1}):
+            with self.assertRaises(ValueError):
+                preferences.save_remote_setup(invalid)
+        self.assertEqual(preferences.remote_setup(), selected)
+        self.assertFalse((bcm_paths.config_dir()/'remote-settings.json').exists())
+
     def test_kde_startup_registration_and_session_gate(self):
         import desktop_tools
         import release_manager

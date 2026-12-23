@@ -4491,6 +4491,7 @@ class Handler(BaseHTTPRequestHandler):
                 manual = Path(__file__).with_name('guides.json')
                 data=json.loads(manual.read_text(encoding='utf-8'))
             elif path.path=='/api/manager/settings':data=manager_preferences.settings()
+            elif path.path=='/api/manager/remote-setup':data=manager_preferences.remote_setup()
             elif path.path=='/api/manager/services':
                 import service_maintenance
                 data={'services':[service_maintenance.unit_info(unit,HOME)
@@ -4515,6 +4516,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path.path=='/api/lan/remote/status':
                 data=connection_statuses()
                 if path.query == 'streaming=1':
+                    import remote_access
+                    try:
+                        data['devices']=remote_access.public_devices()
+                        data['guidedSetup']=manager_preferences.remote_setup()
+                    except (OSError,ValueError,TypeError):
+                        # Keep listener and service diagnostics available when setup records cannot be read.
+                        pass
                     import remote_streaming
                     data['streamingServices']=remote_streaming.service_status()
                     try:
@@ -4688,6 +4696,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('Confirm the component state change.')
                 out=set_component_activation(data.get('feature'),data.get('enabled'))
             elif path=='/api/manager/settings':out=manager_preferences.save(data)
+            elif path=='/api/manager/remote-setup':out=manager_preferences.save_remote_setup(data)
             elif path=='/api/pc-status':
                 import pc_status
                 out=pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'))

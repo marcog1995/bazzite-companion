@@ -734,14 +734,20 @@ meter{width:5rem;max-width:100%;margin-inline-start:.35rem}
 .install-wizard{width:min(780px,calc(100vw - 32px));max-height:calc(100vh - 32px);border:1px solid var(--border);background:var(--panel);color:var(--fg);padding:20px;border-radius:14px}
 .install-wizard[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:14px}
 .install-wizard::backdrop{background:#0009}
-.install-wizard #wizardHeading{font-size:1.55rem}
-.install-wizard #wizardHeading:focus{outline:none}
+.install-wizard #wizardHeading,.install-wizard #guidedHeading{font-size:1.55rem}
+.install-wizard #wizardHeading:focus,.install-wizard #guidedHeading:focus{outline:none}
 .install-wizard .wizard-body{overflow:auto;min-height:0;padding:2px;overscroll-behavior:contain}
 .install-wizard .wizard-footer{padding-top:12px;border-top:1px solid var(--border);justify-content:flex-end}
 .install-wizard #componentSelectionNote{margin:0 auto 0 0;flex:1;min-width:12rem}
 .install-wizard .package-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));margin-top:12px}
 .install-wizard .package-grid h3{font-size:1rem;margin-bottom:8px}
 .install-wizard .wizard-body section>p:first-child{margin-top:0}
+#guidedDialog .remote-connections{grid-template-columns:1fr}
+#guidedDialog [data-connection-action^="disable-"],#guidedDialog [data-connection-action="reconfigure-tailscale"],#guidedDialog #remoteStreamingStop{display:none}
+#guidedDialog .wizard-body{min-height:180px}
+#guidedDialog .wizard-footer{flex-wrap:wrap}
+#guidedDialog .remote-section{margin-top:8px}
+#guidedReminder .controls{flex-wrap:wrap}
 .component-inventory-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);min-width:0}
 .component-inventory-row:last-child{border-bottom:0}
 .component-inventory-row>div{display:grid;gap:3px;min-width:0}
@@ -782,6 +788,10 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  <div class="page-actions"><span class="chip" id="overviewMode">Local only · 127.0.0.1</span><button class="btn tiny" id="refreshState" type="button">Refresh status</button></div>
 </header>
 <div id="selfUpdateBanner" class="panel update-banner" hidden><div class="topline"><div><h3 style="margin:0 0 4px">Update available</h3><p class="mini-note" id="selfUpdateBannerText" style="margin:0">Update the permanent KDE application and all installed components to this version while keeping your settings.</p></div><button class="btn primary" id="overviewSelfUpdate" type="button">Update Installed Manager</button></div></div>
+<section class="panel" id="guidedReminder" hidden aria-live="polite">
+ <h3 id="guidedReminderTitle">Remote setup</h3><p class="mini-note" id="guidedReminderText"></p>
+ <div class="controls"><button class="btn primary" id="guidedReminderOpen" type="button">Set up Remote</button><button class="btn" id="guidedRemindLater" type="button">Remind Me Later</button><button class="btn" id="guidedDismiss" type="button">Don't Show Again</button></div>
+</section>
 <div id="dashboardWarnings" class="dashboard-warnings" role="status" aria-live="polite" hidden></div>
 <div id="pcPanels"></div>
 <div class="summary-grid" id="dashboardSummary">
@@ -826,7 +836,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 </div>
 </section>
 <section class="view" id="bcm-remote">
-<header class="page-heading"><div class="page-title"><h2>Remote</h2><p class="lead">Pair another device to use your PC’s actions, send files or stream its screen. You can enable multiple connection methods at once.</p></div><div class="page-actions"></div></header>
+<header class="page-heading"><div class="page-title"><h2>Remote</h2><p class="lead">Pair another device to use your PC’s actions, send files or stream its screen. You can enable multiple connection methods at once.</p></div><div class="page-actions"><button class="btn primary" id="guidedOpen" type="button" hidden>Guided Setup</button></div></header>
 <div class="subtabs" role="tablist" aria-label="Remote sections" data-subtab-bar="bcm-remote"></div>
 
 <div class="tab-panel" id="remote-connections" role="tabpanel" data-section="remote-connections" aria-labelledby="tab-remote-connections">
@@ -917,7 +927,7 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <div class="controls"><button class="btn tiny" type="button" id="remoteCopyLink" disabled>Copy link</button><button class="btn tiny" type="button" id="remoteCopyCode" disabled>Copy code</button></div>
 </div>
 </div></details>
-<section class="remote-section remote-device-panel">
+<section class="remote-section remote-device-panel" id="remoteDevicePanel">
  <h3>Paired devices</h3>
  <div id="remoteDevices"></div>
 </section>
@@ -1374,9 +1384,10 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
   <section data-wizard-step="5" hidden>
    <h3 id="wizardResultTitle">Installation completed</h3><div id="wizardResults"></div>
    <p id="wizardResultMessage" role="status"></p>
+   <p id="wizardRemoteOffer" hidden>Remote is installed. You can now configure access from your phone or tablet.</p>
   </section>
  </div>
- <footer class="controls wizard-footer"><p id="componentSelectionNote" class="mini-note" role="status" hidden></p><button class="btn" id="wizardBack" type="button">Back</button><button class="btn" id="wizardCancel" type="button">Cancel</button><button class="btn primary" id="wizardNext" type="button">Continue</button><button class="btn primary" id="installPreview" type="button" hidden>Review</button><button class="btn primary" id="installNow" type="button" hidden>Install</button><button class="btn primary" id="wizardDone" type="button" hidden>Done</button><button class="btn" id="wizardRetry" type="button" hidden>Retry</button></footer>
+ <footer class="controls wizard-footer"><p id="componentSelectionNote" class="mini-note" role="status" hidden></p><button class="btn" id="wizardBack" type="button">Back</button><button class="btn" id="wizardCancel" type="button">Cancel</button><button class="btn primary" id="wizardNext" type="button">Continue</button><button class="btn primary" id="installPreview" type="button" hidden>Review</button><button class="btn primary" id="installNow" type="button" hidden>Install</button><button class="btn primary" id="wizardStartRemote" type="button" hidden>Start Remote Setup</button><button class="btn primary" id="wizardDone" type="button" hidden>Done</button><button class="btn" id="wizardRetry" type="button" hidden>Retry</button></footer>
 </dialog>
 <section class="panel cleanup-recovery" id="cleanupRecoveryPanel" hidden>
  <h3>Cleanup incomplete</h3>
@@ -1498,6 +1509,40 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
  <article class="panel guide-body" id="guideContent" tabindex="-1">Loading the built-in guide…</article>
 </div>
 </section>
+<dialog id="guidedDialog" class="panel install-wizard" aria-labelledby="guidedHeading">
+ <header><h3 id="guidedHeading" tabindex="-1">Remote setup</h3><p id="guidedStepLabel" class="mini-note"></p><p id="guidedError" class="error" role="alert" hidden></p></header>
+ <div class="wizard-body">
+  <section data-guided-step="1">
+   <p>Choose how your device will connect. You can add other connections later under Remote.</p>
+   <label class="field">Connection method<select id="guidedConnection"><option value="http">Local HTTP — trusted home network</option><option value="https">Local HTTPS — certificate and DNS</option><option value="tailscale">Tailscale HTTPS — private access from anywhere</option></select></label>
+   <p id="guidedConnectionHint" class="mini-note"></p>
+   <button class="btn primary" id="guidedEnableRemote" type="button" hidden>Resume Remote service</button>
+   <div id="guidedConnectionControls"></div>
+   <p id="guidedConnectionResult" role="status" class="mini-note"></p>
+  </section>
+  <section data-guided-step="2" hidden>
+   <p>Sunshine lets you view and control your PC's screen. Remote actions, input and file transfer work independently. Streaming is optional.</p>
+   <p id="guidedStreamingStatus" role="status"></p>
+   <div class="controls"><button class="btn primary" id="guidedWantStreaming" type="button">Set up Sunshine</button><button class="btn primary" id="guidedRepairStreaming" type="button" hidden>Install or repair streaming</button><button class="btn" id="guidedEnableStreaming" type="button" hidden>Enable streaming</button><button class="btn" id="guidedSkipStreaming" type="button">Skip streaming</button></div>
+   <div id="guidedStreamingControls" hidden></div>
+  </section>
+  <section data-guided-step="3" hidden>
+   <p>Pair a phone, tablet or computer using an active connection. The invitation expires after five minutes. Existing paired devices keep their permissions.</p>
+   <p id="guidedPairStatus" role="status"></p>
+   <div id="guidedPairControls"></div>
+   <p class="mini-note"><strong>iPhone or iPad</strong> — Open the link in Safari, use Share, then Add to Home Screen. Open the installed app and pair it if asked.</p>
+   <p class="mini-note"><strong>Android</strong> — Open the link in Chrome, open the menu and choose Install app or Add to Home screen when offered. Open the app and pair it if asked.</p>
+   <p class="mini-note">If the installed app asks to pair again, create a new invitation. Local HTTP may offer only a Home Screen shortcut. HTTPS supports more browser features.</p>
+   <button class="btn" id="guidedSkipPairing" type="button">Skip pairing</button>
+  </section>
+  <section data-guided-step="4" hidden>
+   <p>Review the current setup. You can reopen Guided Setup at any time.</p>
+   <div id="guidedSummary" role="status"></div>
+   <p id="guidedSummaryNote" class="mini-note"></p>
+  </section>
+ </div>
+ <footer class="controls wizard-footer"><button class="btn" id="guidedBack" type="button">Back</button><button class="btn" id="guidedClose" type="button">Continue Later</button><button class="btn" id="guidedRefresh" type="button">Recheck status</button><button class="btn primary" id="guidedNext" type="button">Continue</button><button class="btn primary" id="guidedRestart" type="button" hidden>Restart PC</button></footer>
+</dialog>
 </main></div><div class="toast" id="toast"></div>
 <script>
 __DISPLAY_LAYOUT__
@@ -1622,7 +1667,7 @@ function resetDetailsForRoute(oldPage,oldTab,pageChanged){
   }
  }finally{detailsResetting=false;}
 }
-function notify(message,bad=false){let t=$('toast');t.textContent=message;t.className='toast'+(bad?' bad':'');t.style.display='block';clearTimeout(notify.h);notify.h=setTimeout(()=>t.style.display='none',5000)}
+function notify(message,bad=false){if(bad&&$('guidedDialog').open){$('guidedError').textContent=message;$('guidedError').hidden=false;}let t=$('toast');t.textContent=message;t.className='toast'+(bad?' bad':'');t.style.display='block';clearTimeout(notify.h);notify.h=setTimeout(()=>t.style.display='none',5000)}
 async function api(path,data,keepalive=false,signal){const opts={keepalive,signal,headers:{'X-Bazzite-Token':TOKEN}};if(data!==undefined){opts.method='POST';opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(data)}let res=await fetch(path,opts),r=await res.json();if(!res.ok)throw Error(r.error||'Request failed');return r}
 function revealContext(target,{focus=false,initial=false}={}){
  if(!target)return;
@@ -2370,6 +2415,7 @@ function renderDashboardRemote(live){
   $('overviewRemoteConnections').replaceChildren();
  }
  renderDashboardStreaming(live);
+ renderGuidedReminder();
  renderDashboardAlerts();
 }
 function renderDashboardAlerts(){
@@ -2464,6 +2510,10 @@ async function loadState(){
  renderRebootBanner(s);
  renderCleanupRecovery(s);
  renderDashboardAlerts();
+ $('guidedOpen').hidden=!s.components?.['bcm-remote'];
+ if($('guidedOpen').hidden&&guidedDialog.open)guidedDialog.close();
+ renderGuidedReminder();
+ renderGuidedSetup();
  if(currentTab==='diagnostics')renderDiagnostics();
  return s;
 }
@@ -2777,6 +2827,7 @@ async function refreshConnectionStatus(){
   if(live.backend)remoteConnection.backend=live.backend;
   if(live.installed!==undefined)remoteConnection.installed=live.installed;
   if(live.tailscale)remoteConnection.tailscale=live.tailscale;
+  if(guidedDialog.open&&live.streaming)Object.assign(remoteConnection.streaming,live.streaming);
   if(live.streamingServices)remoteConnection.streaming=Object.assign(remoteConnection.streaming||{},live.streamingServices);
   renderConnections();
   renderRemoteStreaming();
@@ -2841,6 +2892,7 @@ function renderConnections(){
  if(remoteInviteConnection&&!options.some(([kind])=>kind===remoteInviteConnection&&states[kind].address===remoteInviteAddress))clearRemoteInvite();
  $('remoteInvite').disabled=!picker.options.length||remoteInviteBusy;
  picker.disabled=!picker.options.length||remoteInviteBusy;
+ renderGuidedSetup();
 }
 $('remoteNetwork').onchange=renderConnections;
 $('remotePairConnection').onchange=()=>clearRemoteInvite();
@@ -2874,6 +2926,7 @@ $('remoteConnections').onclick=event=>{
  run(async()=>{
   const operation=button.dataset.connectionAction;
   const confirmed=operation==='reconfigure-tailscale';
+  if(guidedDialog.open&&operation==='connection-http'&&remoteConnection.status.http?.configured&&!confirm('Apply the selected network to your existing Local HTTP connection?'))return;
   if(confirmed&&!confirm('Sign this PC out of its current Tailscale account and start a new login? Other applications and connections using this tailnet may be interrupted. Local HTTP and Local HTTPS will stay available.'))return;
   remoteStatusGeneration++;
   remoteConnectionBusy=operation;
@@ -2892,7 +2945,11 @@ $('remoteConnections').onclick=event=>{
   }catch(error){output('remoteConnectionError',error.message);}
   finally{
    try{if(onRemotePage())await refreshRemote();}
-   finally{remoteConnectionBusy='';renderConnections();}
+   finally{
+    remoteConnectionBusy='';
+    try{if(guidedDialog.open)await loadState();}
+    finally{renderConnections();}
+   }
   }
  });
 };
@@ -3115,6 +3172,7 @@ async function refreshRemote(){
  $('remoteStreamingManaged').hidden=!streaming.managed;
  if(streaming.configured)$('remoteStreamingPort').value=streaming.sunshinePort;
  renderPairedDevices(devices,streaming);
+ renderGuidedSetup();
 }
 const scopeLabels={automation:'Manage automation',integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
  custom:'Custom actions',streaming:'Remote Streaming','file-transfer':'File Transfer','remote-input':'Remote Input'};
@@ -3574,6 +3632,7 @@ for(const [id,operation] of [['remoteStreamingSetup','streaming-configure'],['re
   const previousState=streamingServiceState(remoteConnection.streaming||{});
   remoteStreamingOperation=operation;
   remoteStreamingError='';
+  renderGuidedSetup();
   renderRemoteStreaming();
   try{
    const result=await api('/api/lan/remote',{operation,username:$('remoteStreamingUser').value,password:password.value,port:Number($('remoteStreamingPort').value)});
@@ -3586,11 +3645,12 @@ for(const [id,operation] of [['remoteStreamingSetup','streaming-configure'],['re
   }
   if(!onRemotePage())return;
   renderRemoteStreaming();
+  renderGuidedSetup();
   if(remoteStreamingError){notify(remoteStreamingError,true);return;}
   notify(operation==='streaming-stop'?'Streaming services stopped.':
    operation==='streaming-restart'?'Sunshine services verified.':
    previousState==='paired'?'Sunshine setup verified.':'Sunshine configured and paired.');
-  if(operation==='streaming-configure'&&remoteConnection.streaming.available&&remoteStreamingPermission()!=='ready'){
+  if(!guidedDialog.open&&operation==='streaming-configure'&&remoteConnection.streaming.available&&remoteStreamingPermission()!=='ready'){
    tab('remote-paired');
    const pairing=$('remotePairDevice');
    if(!pairing.open)resetPairPermissions();
@@ -3691,6 +3751,7 @@ $('remoteProvision').onclick=()=>run(async()=>{
   $('remoteDnsName').focus();
   throw Error('Enter your DNS name.');
  }
+ if(guidedDialog.open&&remoteConnection.status.https?.configured&&!confirm('Replace the existing Local HTTPS configuration with these certificate and DNS settings?'))return;
  const setup={operation:'provision',provider:$('remoteProvider').value,
       hostname:automaticHostname(),suffix:$('remoteSuffix').value,token:token.value,confirmed:$('remoteAgreement').checked,
       interface:$('remoteHttpsNetwork').value,manageDns:$('remoteManageDns').checked};
@@ -4036,6 +4097,9 @@ function wizardShow(step){
  $('wizardNext').hidden=step!==1;
  $('installPreview').hidden=step!==2;
  $('installNow').hidden=step!==3;
+ const remoteOffer=step===5&&wizardFresh&&wizardResultsSuccessful&&!!installedModules['bcm-remote'];
+ $('wizardRemoteOffer').hidden=$('wizardStartRemote').hidden=!remoteOffer;
+ $('wizardDone').textContent=remoteOffer?'Configure Later':'Done';
  $('wizardDone').hidden=step!==5;
  $('wizardRetry').hidden=step!==5||wizardResultsSuccessful;
  wizard.querySelector('.wizard-body').scrollTop=0;
@@ -4066,6 +4130,7 @@ $('wizardNext').onclick=()=>wizardShow(2);
 $('wizardBack').onclick=()=>wizardShow(Math.max(wizardFresh?1:2,wizardStep-1));
 $('wizardCancel').onclick=()=>wizard.close();
 $('wizardDone').onclick=()=>wizard.close();
+$('wizardStartRemote').onclick=()=>{wizard.close();run(openGuidedSetup);};
 $('wizardRetry').onclick=()=>{clearComponentSelection();renderComponentInventory();wizardShow(2)};
 wizard.addEventListener('cancel',event=>{if(wizardBusy)event.preventDefault()});
 wizard.addEventListener('close',()=>{
@@ -4146,6 +4211,284 @@ async function prepareApplication(request,plan,installManager){
   $('kdeInstallDetails').textContent=result.message;
  }
 }
+// Guided Remote setup reuses the actual connection, service and pairing editors.
+const guidedDialog=$('guidedDialog');
+let guidedState=null,guidedStep=1,guidedBusy=false,guidedPoll=0,guidedOpening=false;
+let guidedMounts=[],guidedInviteDevices=null,guidedWrite=Promise.resolve();
+const guidedDefaults={connection:'',streaming:'ask',pairingSkipped:false,dismissed:false,remindAfter:0};
+function guidedPreferences(live=lastDashboardRemote){return guidedState||live?.guidedSetup||guidedDefaults;}
+async function saveGuidedSetup(changes){
+ const write=guidedWrite.catch(()=>{}).then(async()=>{
+  guidedState=await api('/api/manager/remote-setup',{...guidedPreferences(),...changes});
+  renderGuidedSetup();renderGuidedReminder();
+ });
+ guidedWrite=write;
+ await write;
+}
+function guidedPaired(live){
+ const realms=new Set(Object.entries(live?.status||{}).filter(([,row])=>row.configured)
+  .map(([kind])=>kind==='http'?'http':'https'));
+ return (live?.devices||[]).filter(device=>realms.has(device.realm||'https'));
+}
+function guidedRestartReasons(prefs){
+ const staged=new Set(lastState?.reboot?.pendingInstall||[]);
+ const pending=(lastState?.systemDependencies?.entries||[]).filter(entry=>dependencyStateKey(entry)==='pending-install'||staged.has(entry.package));
+ const connection=[],streaming=[];
+ const certificatePending=guidedDialog.open?remoteSetupRequested&&remoteCertificateSupport?.state==='restart':lastState?.httpsSetupPending&&pending.some(entry=>entry.id==='lego');
+ if(prefs.connection==='https'&&certificatePending)connection.push('Certificate support needs a restart to activate Lego.');
+ if(prefs.connection==='tailscale'&&(staged.has('tailscale')||pending.some(entry=>entry.id==='tailscale')))connection.push('Tailscale needs a restart to activate the installed package.');
+ const connectionPackages=pending.filter(entry=>entry.id==='ip'||prefs.connection==='https'&&entry.id==='openssl');
+ if(prefs.connection&&connectionPackages.length)connection.push('Restart to activate '+connectionPackages.map(entry=>entry.name).join(', ')+' for Remote.');
+ if(prefs.streaming==='requested'){
+  const packages=pending.filter(entry=>entry.requirement==='required'&&(entry.features?.includes('remote-streaming')||entry.components?.includes('remote-streaming')));
+  if(packages.length)streaming.push('Restart to activate '+packages.map(entry=>entry.name).join(', ')+' for Remote Streaming.');
+  else if(staged.has('Sunshine'))streaming.push('Restart to activate native Sunshine capture for Remote Streaming.');
+ }
+ return {connection,streaming,all:[...connection,...streaming]};
+}
+function guidedStreamingConfigured(live){
+ const streaming=live?.streaming||{};
+ return streaming.configured===true&&streaming.paired!==false&&streaming.serviceState!=='error';
+}
+function guidedReminderAction(live,prefs){
+ if(!live?.installed||!Array.isArray(live.devices)||(!live.guidedSetup&&!guidedState)||prefs.dismissed||prefs.remindAfter>Date.now()/1000)return '';
+ if(guidedRestartReasons(prefs).all.length)return 'Restart Required';
+ const configured=Object.values(live.status||{}).some(row=>row.configured);
+ const devices=guidedPaired(live);
+ const streamingPending=prefs.streaming==='requested'&&(!guidedStreamingConfigured(live)||
+  (!prefs.pairingSkipped&&devices.length&&!devices.some(device=>device.scopes.includes('streaming'))));
+ if(configured&&(devices.length||prefs.pairingSkipped)&&!streamingPending)return '';
+ return prefs.connection?'Continue Remote Setup':'Set up Remote';
+}
+function renderGuidedReminder(){
+ const live=lastDashboardRemote,prefs=guidedPreferences(live);
+ const action=lastState?.components?.['bcm-remote']?guidedReminderAction(live,prefs):'';
+ $('guidedReminder').hidden=!action;
+ if(!action)return;
+ $('guidedReminderTitle').textContent=action==='Restart Required'?'Remote setup — restart required':'Remote setup';
+ $('guidedReminderOpen').textContent=action;
+ $('guidedReminderText').textContent=action==='Restart Required'?guidedRestartReasons(prefs).all.join(' '):
+  action==='Continue Remote Setup'?'Continue the remaining Remote setup steps when you are ready.':'Choose a connection and pair a device to start using Remote.';
+}
+function guidedOperationBusy(){
+ return guidedBusy||!!remoteConnectionBusy||remoteCertificateInstalling||!!remoteStreamingOperation||remoteInviteBusy;
+}
+function guidedMount(id,target){
+ const element=$(id),marker=document.createComment(id);
+ element.before(marker);$(target).append(element);
+ guidedMounts.push([element,marker]);
+}
+function guidedFirstStep(live,prefs){
+ const connection=live.status?.[prefs.connection];
+ if(!connection?.configured||!connection.enabled||connection.state==='Error'||prefs.connection==='https'&&remoteSetupRequested||live.compatible===false||lastState?.componentState?.['bcm-remote']?.desired===false)return 1;
+ if(prefs.streaming!=='skipped'&&(!guidedStreamingConfigured(live)||live.streaming.inputReady===false||live.streaming.captureIssue))return 2;
+ if(!prefs.pairingSkipped&&(!guidedPaired(live).length||prefs.streaming==='requested'&&
+  !guidedPaired(live).some(device=>device.scopes.includes('streaming'))))return 3;
+ return 4;
+}
+function guidedShow(step){
+ if(guidedStep===3&&step!==3){clearRemoteInvite();guidedInviteDevices=null;}
+ guidedStep=step;
+ for(const panel of guidedDialog.querySelectorAll('[data-guided-step]'))panel.hidden=Number(panel.dataset.guidedStep)!==step;
+ $('guidedHeading').textContent=['','Choose a connection','Remote Streaming','Pair a device','Setup summary'][step];
+ $('guidedStepLabel').textContent='Step '+step+' of 4';
+ $('guidedError').hidden=true;
+ if(step===3){
+  $('remotePairDevice').open=true;
+  const select=$('remotePairConnection');
+  if([...select.options].some(option=>option.value===guidedPreferences().connection))select.value=guidedPreferences().connection;
+  resetPairPermissions();
+ }
+ guidedDialog.querySelector('.wizard-body').scrollTop=0;
+ renderGuidedSetup();$('guidedHeading').focus({preventScroll:true});
+}
+function guidedStatusRow(label,state,detail){
+ const row=document.createElement('div');row.className='component-inventory-row';
+ const name=document.createElement('strong');name.textContent=label;
+ const status=document.createElement('div'),badge=document.createElement('span');
+ setBadge(badge,state,state==='Completed'?'success':state==='Failed'?'danger':state==='Restart required'?'warning':'neutral');
+ status.append(badge);
+ if(detail){const note=document.createElement('p');note.className='mini-note';note.textContent=detail;status.append(note);}
+ row.append(name,status);return row;
+}
+function renderGuidedSetup(){
+ if(!guidedDialog.open||!remoteConnection)return;
+ const live=remoteConnection,prefs=guidedPreferences(),kind=prefs.connection;
+ const connection=live.status?.[kind]||{},streaming=live.streaming||{};
+ const busy=guidedOperationBusy(),restarts=guidedRestartReasons(prefs);
+ const connectionRestart=restarts.connection.length>0,streamRestart=restarts.streaming.length>0;
+ const streamConfigured=guidedStreamingConfigured(live);
+ const streamReady=streamConfigured&&streamingServiceState(streaming)==='paired'&&streaming.inputReady!==false&&!streaming.captureIssue;
+ const devices=guidedPaired(live),streamPermission=devices.some(device=>device.scopes.includes('streaming'));
+ const error=$('remoteConnectionError');
+ const active=connection.state==='Active',anyActive=Object.values(live.status||{}).some(row=>row.state==='Active');
+ $('guidedConnection').value=kind;
+ $('guidedConnection').disabled=busy;
+ $('guidedEnableRemote').hidden=lastState?.componentState?.['bcm-remote']?.desired!==false;
+ $('guidedEnableRemote').disabled=busy;
+ $('guidedConnectionHint').textContent={
+  http:'Fastest setup. Use your own trusted Wi-Fi or Ethernet network. Traffic is unencrypted and secure browser features are limited.',
+  https:'Use a trusted certificate on your local network. DuckDNS and other supported DNS providers require an account and DNS API token. DNS-01 needs no router port forwarding. An existing certificate can also be used.',
+  tailscale:'Access the PC from home or away on your private tailnet. Sign in to Tailscale on the PC and client, allow MagicDNS and HTTPS Certificates if asked. Streaming needs a direct trusted UDP route.'
+ }[kind]||'';
+ for(const item of $('remoteConnections').querySelectorAll('[data-remote-connection]'))item.hidden=item.dataset.remoteConnection!==kind;
+ $('guidedConnectionResult').textContent=connectionRestart?restarts.connection.join(' '):
+  live.compatible===false?'Update the installed Manager from Install & Updates before configuring Remote.':
+  active?'Connection verified on this PC.':connection.configured?'Saved connection · '+connection.state+'. Recheck when the network is available. You can continue with other steps.':
+  'Enable the selected connection to use it. You can continue and finish this later.';
+ const requested=prefs.streaming==='requested';
+ $('guidedWantStreaming').hidden=requested||streamReady&&prefs.streaming!=='skipped';
+ $('guidedWantStreaming').disabled=busy;
+ $('guidedSkipStreaming').disabled=busy;
+ $('guidedSkipStreaming').hidden=prefs.streaming==='skipped';
+ $('guidedStreamingControls').hidden=!requested||!streaming.installed;
+ const needsRepair=!streaming.installed||['missing-dependencies','failed','pending-removal'].includes(lastState?.componentState?.['remote-streaming']?.health);
+ $('guidedRepairStreaming').hidden=!requested||!needsRepair||streamRestart;
+ $('guidedRepairStreaming').disabled=busy;
+ $('guidedEnableStreaming').hidden=!requested||lastState?.componentState?.['remote-streaming']?.desired!==false;
+ $('guidedEnableStreaming').disabled=busy;
+ $('guidedStreamingStatus').textContent=streamRestart?restarts.streaming.join(' ')+(streaming.installed?' Sunshine can also be configured for the current desktop when available.':''):
+  remoteStreamingOperation?'Checking Sunshine. Follow any screen capture prompts on this PC.':
+  remoteStreamingError?remoteStreamingError:streamReady?'Sunshine is configured and paired. '+(streaming.bridgeActive||streaming.managedSunshineActive?'Streaming services are running.':'Capture starts on demand.')+
+  (streamPermission?' A paired device has streaming permission.':' Allow Remote Streaming when pairing a device or grant permission to an existing device.'):prefs.streaming==='skipped'?'Streaming skipped. You can set it up later.':
+  [streaming.serviceMessage||(!streaming.installed?'Sunshine or its bridge needs installation.':'Sunshine needs setup.'),
+   streaming.inputReady===false&&streaming.installed?'Host input access needs attention. Repair Remote dependencies or check Diagnostics.':'',streaming.captureIssue].filter(Boolean).join(' ');
+ $('guidedPairStatus').textContent=devices.length?`${devices.length} paired device${devices.length===1?'':'s'} available.`+
+  (requested&&streamConfigured&&!streamPermission?' Enable Remote Streaming for a paired device below, or pair a new device with that permission.':''):
+  prefs.pairingSkipped?'Pairing skipped. You can pair a device later.':anyActive?'Create a pairing invitation and open it on your device.':'Pairing is pending until a connection is active. You can continue and pair later.';
+ if(guidedInviteDevices&&devices.some(device=>!guidedInviteDevices.has(device.id))){
+  guidedInviteDevices=null;clearRemoteInvite();$('guidedPairStatus').textContent='Device paired successfully. '+$('guidedPairStatus').textContent;
+ }
+ $('guidedSkipPairing').hidden=prefs.pairingSkipped||devices.length>0;
+ $('guidedSkipPairing').disabled=busy;
+ const connectionState=connectionRestart?'Restart required':active?'Completed':connection.state==='Error'||!error.hidden||kind==='https'&&remoteCertificateError?'Failed':'Pending';
+ const serviceState=live.backend==='active'?'Completed':live.backend==='failed'?'Failed':'Pending';
+ const streamingState=streamRestart?'Restart required':streamReady?'Completed':prefs.streaming==='skipped'?'Skipped':
+  remoteStreamingError||streamingServiceState(streaming)==='error'?'Failed':'Pending';
+ const pairState=devices.length&&(prefs.streaming!=='requested'||!streamConfigured||streamPermission)?'Completed':prefs.pairingSkipped?'Skipped':'Pending';
+ if(guidedStep===4){
+  $('guidedSummary').replaceChildren(guidedStatusRow(connectionLabels[kind],connectionState,connection.address||connection.message||connection.state),
+   guidedStatusRow('Remote backend',serviceState,live.backend==='active'?'Running':live.backend||'Status unavailable'),
+   guidedStatusRow('Sunshine',streamingState,$('guidedStreamingStatus').textContent),
+   guidedStatusRow('Device pairing',pairState,$('guidedPairStatus').textContent));
+  $('guidedSummaryNote').textContent=restarts.all.length?restarts.all.join(' ')+' You can restart now or finish and return later.':
+   [connectionState,serviceState,streamingState,pairState].some(state=>state==='Pending'||state==='Failed')?'Remaining steps can be resumed later.':'Your setup choices have been saved.';
+ }
+ $('guidedBack').disabled=busy||guidedStep===1;
+ $('guidedClose').disabled=busy;
+ $('guidedRefresh').disabled=busy;
+ $('guidedNext').disabled=busy||guidedStep===2&&prefs.streaming==='ask'&&!streamReady;
+ $('guidedNext').textContent=guidedStep===4?'Finish':'Continue';
+ $('guidedRestart').hidden=guidedStep!==4||!restarts.all.length;
+ $('guidedRestart').disabled=busy;
+}
+async function refreshGuidedSetup(){
+ await loadState();await refreshRemote();await watchRemoteSetup();
+ renderGuidedSetup();
+}
+async function guidedAction(action){
+ if(guidedOperationBusy())return;
+ guidedBusy=true;$('guidedError').hidden=true;renderGuidedSetup();
+ try{await action();}catch(error){$('guidedError').textContent=error.message;$('guidedError').hidden=false;}
+ finally{guidedBusy=false;renderGuidedSetup();}
+}
+async function openGuidedSetup(){
+ if(guidedOpening||guidedDialog.open||guidedMounts.length||!installedModules['bcm-remote'])return;
+ guidedOpening=true;
+ try{
+  if(!tab('remote-connections'))return;
+  await refreshRemote();
+  if(!remoteConnection?.installed)return;
+  await guidedWrite.catch(()=>{});
+  guidedState=await api('/api/manager/remote-setup');
+  if(!guidedState.connection){
+   const routes=Object.entries(remoteConnection.status);
+   const choice=routes.find(([,row])=>row.state==='Active')||routes.find(([,row])=>row.configured);
+   await saveGuidedSetup({connection:choice?.[0]||'http'});
+  }
+  clearRemoteInvite();
+  guidedMount('remoteConnections','guidedConnectionControls');
+  guidedMount('remoteConnectionError','guidedConnectionControls');
+  guidedMount('remoteStreamingServices','guidedStreamingControls');
+  guidedMount('remotePairDevice','guidedPairControls');
+  guidedMount('remoteDevicePanel','guidedPairControls');
+  $('remoteStreamingServices').open=true;
+  guidedDialog.showModal();
+  if(guidedState.connection==='http')$('remoteNetwork').closest('details').open=true;
+  guidedShow(guidedFirstStep(remoteConnection,guidedState));
+  // The change feed normally observes pairing immediately. Recheck while this step is open.
+  const poll=async()=>{
+   if(!guidedDialog.open)return;
+   try{if(guidedStep===3&&!guidedOperationBusy()&&!document.hidden)await refreshPairedDevices();}catch(_){}
+   if(guidedDialog.open)guidedPoll=setTimeout(poll,2500);
+  };
+  guidedPoll=setTimeout(poll,2500);
+ }finally{guidedOpening=false;}
+}
+$('guidedOpen').onclick=$('guidedReminderOpen').onclick=()=>run(openGuidedSetup);
+$('guidedRemindLater').onclick=()=>run(()=>saveGuidedSetup({remindAfter:Math.floor(Date.now()/1000)+86400}));
+$('guidedDismiss').onclick=()=>run(()=>saveGuidedSetup({dismissed:true}));
+$('guidedConnection').onchange=event=>{
+ const connection=event.target.value;
+ return guidedAction(async()=>{
+ $('remoteConnectionError').hidden=true;
+ await saveGuidedSetup({connection});
+ if(guidedState.connection==='http')$('remoteNetwork').closest('details').open=true;
+ });
+};
+$('guidedWantStreaming').onclick=()=>guidedAction(()=>saveGuidedSetup({streaming:'requested'}));
+$('guidedSkipStreaming').onclick=()=>guidedAction(async()=>{await saveGuidedSetup({streaming:'skipped'});guidedShow(3);});
+$('guidedSkipPairing').onclick=()=>guidedAction(async()=>{await saveGuidedSetup({pairingSkipped:true});guidedShow(4);});
+$('guidedRepairStreaming').onclick=()=>guidedAction(async()=>{
+ const request={components:['bcm-remote'],choice:'none',preferredController};
+ const plan=await api('/api/install/preview',request);
+ if(!plan.components.length)throw Error('No package repair is needed. Recheck Sunshine setup or review System Management → Diagnostics.');
+ if(!confirm('Install or repair Remote and its required streaming resources?'+(plan.dependencies?.length?' System packages: '+plan.dependencies.join(', '):'')))return;
+ const button=$('guidedRepairStreaming');
+ button.textContent='Working — follow Konsole prompts…';
+ try{await prepareApplication(request,plan,false);}
+ finally{button.textContent='Install or repair streaming';await refreshGuidedSetup();}
+});
+$('guidedEnableRemote').onclick=()=>guidedAction(async()=>{
+ if(!confirm('Resume the Remote service using the saved settings?'))return;
+ await api('/api/components/activation',{feature:'bcm-remote',enabled:true,confirmed:true});
+ await refreshGuidedSetup();
+});
+$('guidedEnableStreaming').onclick=()=>guidedAction(async()=>{
+ if(!confirm('Enable Remote Streaming?'))return;
+ await api('/api/components/activation',{feature:'remote-streaming',enabled:true,confirmed:true});
+ await refreshGuidedSetup();
+});
+$('guidedRefresh').onclick=()=>guidedAction(refreshGuidedSetup);
+$('guidedBack').onclick=()=>guidedShow(guidedStep-1);
+$('guidedNext').onclick=()=>guidedAction(async()=>{
+ if(guidedStep===4){guidedDialog.close();return;}
+ guidedShow(guidedStep+1);
+});
+$('guidedClose').onclick=()=>guidedDialog.close();
+$('guidedRestart').onclick=()=>guidedAction(async()=>{
+ if(confirm('Restart this PC now to finish the pending Remote setup? Save open work first.'))await api('/api/system/reboot',{confirmed:true});
+});
+guidedDialog.addEventListener('click',event=>{
+ const button=event.target.closest('button');
+ if(button&&!button.disabled)$('guidedError').hidden=true;
+},true);
+guidedDialog.addEventListener('cancel',event=>{if(guidedOperationBusy())event.preventDefault();});
+guidedDialog.addEventListener('close',()=>{
+ clearTimeout(guidedPoll);guidedInviteDevices=null;clearRemoteInvite();
+ $('remoteDnsToken').value=$('remoteStreamingPassword').value='';$('remoteAgreement').checked=false;updateRemoteProvisionButton();
+ for(const [element,marker] of guidedMounts)marker.replaceWith(element);
+ guidedMounts=[];
+ for(const item of $('remoteConnections').querySelectorAll('[data-remote-connection]'))item.hidden=false;
+ renderGuidedReminder();
+});
+$('remoteInvite').addEventListener('click',()=>{
+ if(guidedDialog.open&&!$('remoteInvite').disabled){
+  guidedInviteDevices=new Set(guidedPaired(remoteConnection).map(device=>device.id));
+  if(guidedPreferences().pairingSkipped)run(()=>saveGuidedSetup({pairingSkipped:false}));
+ }
+},true);
+
 let pendingManagerRelease=null;
 let updateRefreshTimer=null;
 
@@ -6658,12 +7001,15 @@ async function refreshPairedDevices(){
   }));
   if(!result.devices.length)view.textContent='No paired devices.';
  }
+ if(lastDashboardRemote)lastDashboardRemote.devices=result.devices;
+ renderGuidedReminder();
  if(!remoteConnection||!onRemotePage())return;
  remoteConnection.devices=result.devices;
  remoteConnection.fileTransfer=result.fileTransfer;
  $('remoteFileScope').hidden=!result.fileTransfer;
  renderPairedDevices(result.devices,remoteConnection.streaming);
  renderRemoteStreaming();
+ renderGuidedSetup();
 }
 function loadLiveEditor(section,loader){
  if(!editorIdle(section)){deferredEditors.add(section);return;}
