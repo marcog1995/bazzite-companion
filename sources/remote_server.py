@@ -22,9 +22,18 @@ import time
 import release_manager
 from urllib.parse import urlsplit, parse_qs, quote
 
+import bcm_log
 import file_transfer as transfers
-import manager as bcm
-from components import has_scripts
+import config_transaction
+import manager_catalog
+import manager_components
+import manager_core as core
+import manager_diagnostics
+import manager_displays
+import manager_profiles
+import manager_wake
+import wake_on_lan
+from components import FEATURE_FOR_COMPONENT, FEATURES, has_scripts
 import remote_access as access
 import remote_acme
 import remote_media
@@ -44,6 +53,9 @@ STATIC = access.STATIC
 VERSIONED_STATIC = re.compile(r'^(?:b|v)=[a-f0-9]{16}$')
 IMMUTABLE_STATIC_TYPES = ('text/javascript', 'text/css', 'image/png')
 MAX_RATE_PEERS = 64
+# Long polls hold a request. Leave room for other devices when one is busy.
+MAX_REQUESTS = 24
+MAX_PEER_REQUESTS = 12
 RENEWAL_INITIAL_DELAY = 45
 RENEWAL_POLL_SECONDS = 15 * 60
 RENEWAL_INTERVAL_SECONDS = 12 * 60 * 60
@@ -54,6 +66,14 @@ ROUTES = {
     'POST': {'pc-status','automation','notifications','integrations','pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-microphone', 'select-display',
              'streaming-start', 'streaming-refresh', 'streaming-stop', 'streaming-recover', 'streaming-keep-layout', 'streaming-text', 'streaming-qam', 'aliases-update', 'profile-exchange',
              'file-upload', 'file-ticket', 'file-decline', 'diagnostics', 'action-preview', 'display-preview', 'display-audio-test','keyboard-defaults','sleep-timer','media'},
+}
+# Scope needed before a route looks at its input. Other routes check their own.
+ROUTE_SCOPES = {
+    **dict.fromkeys(('snapshot','sync','displays','audio-outputs','connected-displays'),'configuration'),
+    **dict.fromkeys(('media','audio','select-audio-output','select-microphone','select-display','apply-display',
+                     'display-preview','display-audio-test','sleep-timer'),'control'),
+    'clipboard': 'clipboard',
+    **dict.fromkeys(('files','file-upload','file-ticket','file-decline'),transfers.SCOPE),
 }
 ROUTE_PROVIDERS = {
     'media': ('audio',), 'audio': ('audio',), 'audio-outputs': ('audio','displays'),
@@ -87,35 +107,35 @@ def action_entry(action, scopes):
         if 'clipboard' not in scopes:
             raise PermissionError
         component = 'remote-clipboard'
-    if not bcm.component_enabled(component):
+    if not manager_components.component_enabled(component):
         raise PermissionError
     return entry
 
 
 def media_enabled():
-    return bcm.component_enabled('system-audio', {'audio':has_scripts(bcm.BIN,'audio')})
+    return manager_components.component_enabled('system-audio', {'audio':has_scripts(core.BIN,'audio')})
 
 
 def component_enablement(components):
     import component_state
 
-    disabled = set(component_state.read(bcm.HOME)['disabled'])
-    return {key:bcm.component_enabled(key, components, disabled)
-            for key in (*bcm.FEATURES, *bcm.FEATURE_FOR_COMPONENT)}
+    disabled = set(component_state.read(core.HOME)['disabled'])
+    return {key:manager_components.component_enabled(key, components, disabled)
+            for key in (*FEATURES, *FEATURE_FOR_COMPONENT)}
 
 
 def scoped_groups(scopes, groups):
     """Expose commands only to devices authorized to use their kind of action."""
     import component_state
 
-    installed = bcm.installed_components()
-    disabled = set(component_state.read(bcm.HOME)['disabled'])
+    installed = manager_components.installed_components()
+    disabled = set(component_state.read(core.HOME)['disabled'])
     availability = {}
 
     def available(component):
         if component not in availability:
             feature = 'remote-clipboard' if component == 'clipboard' else component
-            availability[component] = bcm.component_enabled(feature,installed,disabled)
+            availability[component] = manager_components.component_enabled(feature,installed,disabled)
         return availability[component]
 
     for group in groups:
@@ -129,9 +149,11 @@ def scoped_groups(scopes, groups):
 
 class RemoteApplication:
     def __init__(self):
-        self.streaming = capture.Sessions({},bcm.connected_displays,remote_layout.Layout(bcm.SCREENS,capture.session_kind))
+        self.streaming = capture.Sessions({},manager_displays.connected_displays,remote_layout.Layout(core.SCREENS,capture.session_kind))
         self.attempts = {'pair':{},'auth':{},'automation':{},'management':{},'push':{},'companion':{}}
-        self.slots = threading.BoundedSemaphore(12)
+        self.slots = threading.BoundedSemaphore(MAX_REQUESTS)
+        self.peers = {}
+        self.peer_lock = threading.Lock()
         self.action_gate = threading.BoundedSemaphore(1)
         self.session_lock = threading.Lock()
         self.transfers = transfers.Transfers()
@@ -207,7 +229,29 @@ class RemoteServer(ThreadingHTTPServer):
             pass
         finally:
             self.shutdown_request(request)
+            self.release_peer(client_address[0])
             self.slots.release()
+
+    def acquire_peer(self, address):
+        # Tailscale Serve proxies every device through loopback.
+        if address == '127.0.0.1':
+            return True
+        with self.application.peer_lock:
+            active = self.application.peers.get(address, 0)
+            if active >= MAX_PEER_REQUESTS:
+                return False
+            self.application.peers[address] = active + 1
+            return True
+
+    def release_peer(self, address):
+        if address == '127.0.0.1':
+            return
+        with self.application.peer_lock:
+            active = self.application.peers.get(address, 0) - 1
+            if active > 0:
+                self.application.peers[address] = active
+            else:
+                self.application.peers.pop(address, None)
 
     def process_request(self,request,client_address):
         config = self.config
@@ -217,9 +261,14 @@ class RemoteServer(ThreadingHTTPServer):
                 or not self.slots.acquire(blocking=False)):
             self.shutdown_request(request)
             return
+        if not self.acquire_peer(client_address[0]):
+            self.slots.release()
+            self.shutdown_request(request)
+            return
         try:
             super().process_request(request,client_address)
         except Exception:
+            self.release_peer(client_address[0])
             self.slots.release()
             raise
 
@@ -257,7 +306,7 @@ class RemoteServer(ThreadingHTTPServer):
 
 
 def audio_read(*args):
-    result = bcm.script_check(args, 3)
+    result = core.script_check(args, 3)
     return result['output'].strip() if result['code'] == 0 else None
 
 
@@ -274,7 +323,7 @@ def media_audio(action=None, value=None):
             args = ['volume-mute']
         else:
             raise ValueError('Invalid audio control')
-        result = bcm.script_check([str(bcm.BIN/'audio-control'), *args], 5)
+        result = core.script_check([str(core.BIN/'audio-control'), *args], 5)
         if result['code']:
             raise ValueError('System audio control failed')
         return
@@ -287,7 +336,7 @@ def media_audio(action=None, value=None):
 
 def audio():
     return {'output': audio_read('pactl', 'get-default-sink'), **output_levels(),
-            'inventory': bcm.screen_audio_outputs(), 'microphones': bcm.DISPLAY_AUDIO.microphone_inventory(), 'microphone': audio_read('pactl', 'get-default-source'),
+            'inventory': manager_displays.screen_audio_outputs(), 'microphones': core.DISPLAY_AUDIO.microphone_inventory(), 'microphone': audio_read('pactl', 'get-default-source'),
             'micMute': audio_read('pactl', 'get-source-mute', '@DEFAULT_SOURCE@'),
             'media': audio_read('playerctl', 'status')}
 
@@ -300,8 +349,8 @@ _clipboard_lock = threading.Lock()
 
 
 def clipboard(data, *, plain=False):
-    command = bcm.BIN / 'clipboard-ssh'
-    if not has_scripts(bcm.BIN,'clipboard'):
+    command = core.BIN / 'clipboard-ssh'
+    if not has_scripts(core.BIN,'clipboard'):
         raise ClipboardError('Install the Clipboard component in the Manager.')
     operation = data.get('operation')
     read = operation == 'read' or (operation == 'copy-selection-read' and not plain)
@@ -366,12 +415,18 @@ def clipboard(data, *, plain=False):
     raise ClipboardError(failure)
 
 
+def start_registered(argv):
+    import automation
+    return automation.start_registered(argv)
+
+
 def run_action(data, scopes):
     action = data.get('action')
     entry = action_entry(action,scopes)
     if entry['confirm'] and data.get('confirmation') != entry['confirm']:
         raise ValueError('Explicit confirmation required')
-    result = bcm.run_test_action(action, '', True, data.get('confirmation'))
+    result = manager_catalog.run_test_action(action, '', True, data.get('confirmation'),
+                                             registered=start_registered)
     return {'message': result['message']} if entry['custom'] else result
 
 
@@ -610,9 +665,9 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return self.send(403,{'error':'Remote Input access denied'})
         if remote_input.SCOPE not in scopes:
             return self.send(403,{'error':'Remote Input access denied'})
-        if not bcm.component_enabled('remote-input'):
+        if not manager_components.component_enabled('remote-input'):
             return self.send(409,{'error':'Remote Input is disabled in Manager Settings.'})
-        if not has_scripts(bcm.BIN,'remote-input'):
+        if not has_scripts(core.BIN,'remote-input'):
             return self.send(409,{'error':'Install the Remote Input component in the Manager.'})
         if not remote_input.socket_available():
             return self.send(503,{'error':'Remote Input is unavailable. Check the ydotool input service.'})
@@ -621,7 +676,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return self.send(409,{'error':'Another device is controlling Remote Input.'})
         worker = None
         try:
-            worker = remote_input.InputWorker(bcm.BIN)
+            worker = remote_input.InputWorker(core.BIN)
             accept = base64.b64encode(hashlib.sha1(
                 (keys[0]+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode('ascii')).digest()).decode('ascii')
             self.wfile.write(('HTTP/1.1 101 Switching Protocols\r\n'
@@ -672,7 +727,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                     event = json.loads(payload.decode('utf-8'),parse_constant=lambda _value: (_ for _ in ()).throw(ValueError()))
                     remote_input.event_arguments(event)
                     import component_state
-                    if not component_state.enabled('remote-input', bcm.HOME):
+                    if not component_state.enabled('remote-input', core.HOME):
                         self._websocket_close(1008)
                         break
                     now = time.monotonic()
@@ -718,7 +773,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
 
     def _remote_input_still_authorized(self,device,token,config):
         if (self.server.finished.is_set() or not access.active_config(config) or
-                not remote_input.available(bcm.BIN) or not bcm.component_enabled('remote-input')):
+                not remote_input.available(core.BIN) or not manager_components.component_enabled('remote-input')):
             return False
         try:
             key,scopes = access.authorize(f'Bearer {device}.{token}',mode=access.mode(config))
@@ -736,7 +791,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
         origin = self.headers.get_all('Origin') or []
         config = self.server.config
         if (not access.active_config(config) or not capture.local_app(config)
-                or not bcm.component_enabled('remote-streaming')
+                or not manager_components.component_enabled('remote-streaming')
                 or not self.path.startswith(capture.PREFIX) or not self.host_allowed()
                 or (origin and origin != [self.request_origin()])
                 or self.headers.get('Sec-Fetch-Site', 'same-origin') != 'same-origin'
@@ -783,7 +838,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 if set(data)-{'requestId'}:
                     raise ValueError
                 data['action'] = target[1]
-            if not access.active_config(config) or not bcm.component_enabled('bcm-remote',{'bcm-remote':access.addon_installed()}):
+            if not access.active_config(config) or not manager_components.component_enabled('bcm-remote',{'bcm-remote':access.addon_installed()}):
                 return self.send(409,{'error':'Remote is disabled.'})
             if not self.server.action_gate.acquire(blocking=False):
                 return self.send(409,{'error':'Another action is running.'})
@@ -824,14 +879,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if not access.active_config(config):
                 return self.send(503, {'error': 'Remote is disabled or restarting'})
             if route == 'pair':
-                if not self.server.rate('pair', 8, 60, self.rate_peer()):
-                    return self.send(429, {'error': 'Wait before pairing again'})
-                data = self.content()
-                try:
-                    result = access.redeem(data.get('code'), data.get('deviceName'), config)
-                except access.ExpiredInvitation:
-                    return self.send(410,{'error':'This pairing invitation expired. Create a new code in the Manager.'})
-                return self.send(200, {**result, 'protocol': 1, 'manager': bcm.APP_VERSION})
+                return self._pair(config)
             try:
                 device, scopes = access.authorize(self.headers.get('Authorization', ''),mode=access.mode(config))
             except PermissionError:
@@ -841,133 +889,24 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if route in ('status','snapshot','changes') and hasattr(self.server.application,'visits'):
                 self.server.application.visits.visit(device)
             if route in ('pc-status','automation'):
-                if not self.server.rate('companion',48,60,device):
-                    return self.send(429,{'error':'Wait before retrying.'})
-                data = self.content()
-                if route=='pc-status':
-                    if 'control' not in scopes:
-                        raise PermissionError
-                    import pc_status
-                    return self.send(200,pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey')))
-                import automation
-                if not automation.SCOPES.issubset(scopes):
-                    raise PermissionError
-                return self.send(200,automation.manage(data,device))
-            if route in {'snapshot','sync','displays','audio-outputs','connected-displays'} and 'configuration' not in scopes:
+                return self._companion(route,device,scopes)
+            if route in ROUTE_SCOPES and ROUTE_SCOPES[route] not in scopes:
                 raise PermissionError
-            if route in {'media','audio','select-audio-output','select-microphone','select-display','apply-display','display-preview',
-                         'display-audio-test'} and 'control' not in scopes:
-                raise PermissionError
-            if route == 'clipboard' and 'clipboard' not in scopes:
-                raise PermissionError
-            if route == 'sleep-timer' and 'control' not in scopes:
-                raise PermissionError
-            if route in {'files', 'file-upload', 'file-ticket', 'file-decline'} and transfers.SCOPE not in scopes:
-                raise PermissionError
-            if route in ROUTE_PROVIDERS and not any(has_scripts(bcm.BIN,name) for name in ROUTE_PROVIDERS[route]):
+            if route in ROUTE_PROVIDERS and not any(has_scripts(core.BIN,name) for name in ROUTE_PROVIDERS[route]):
                 return self.send(409, {'error':'Install the required component in the Manager.'})
             feature=ROUTE_FEATURES.get(route)
-            if feature and not bcm.component_enabled(feature):
+            if feature and not manager_components.component_enabled(feature):
                 return self.send(409, {'error':'This feature is disabled in Manager Settings.'})
             if route in {'files', 'file-upload', 'file-ticket', 'file-decline'}:
                 return self.file_request(route, device)
             if route in ('notifications','integrations'):
-                if (access.mode(config)=='http' or config['origin']!=config['endpoint']
-                        or self.headers.get_all('Origin')!=[config['endpoint']]):
-                    raise PermissionError
-                data = self.content()
-                if not self.server.rate('management',24,60,device):
-                    return self.send(429,{'error':'Wait before retrying.'})
-                if route=='integrations':
-                    if not integrations.ADMIN.issubset(scopes):
-                        raise PermissionError
-                    result = integrations.manage(data,device,config['endpoint'])
-                else:
-                    if data.get('op') in ('save','test') and not remote_push.available():
-                        return self.send(409,{'error':'Web Push requires python3-cryptography on the PC.'})
-                    if data.get('op')=='test' and not self.server.rate('push',3,60,device):
-                        return self.send(429,{'error':'Wait before sending another test.'})
-                    try:
-                        result = remote_push.manage(device,data,config['endpoint'])
-                    except (ValueError,HTTPException,OSError):
-                        return self.send(422,{'error':'Check the browser subscription, push provider and internet connection.'})
-                return self.send(200,result)
+                return self._managed(route,device,scopes)
             if route == 'media':
                 return self.send(200, self.server.application.media.command(self.content()))
             if route == 'streaming-displays':
-                streaming = capture.status(self.server.config,diagnostics=False)
-                if 'streaming' not in scopes or not streaming['available']:
-                    raise PermissionError
-                session = self.server.streaming
-                changes = getattr(self.server,'changes',None)
-                cursor = changes.cursor if changes else None
-                with session.lock:
-                    mode = capture.session_kind()
-                    config = capture.settings()
-                    layouts = None
-                    if not session.current:
-                        if mode == 'wayland' and config.get('managed'):
-                            layouts = session.layout.options(probe_virtual=capture.virtual_supported(config,mode))
-                        else:
-                            layouts = {'adaptive':False,'profiles':[]}
-                    result = {'displays':capture.display_options(session.inventory),'layouts':layouts,'cursor':cursor,
-                              'session':mode,'captureIssue':capture.stream_session_issue(mode,config),
-                              'recoveryPending':session.layout_pending(),
-                              'displayRecovery':session.recovery_status(mode)}
-                return self.send(200,result)
+                return self._streaming_displays(scopes)
             if route.startswith('streaming-'):
-                data = self.content()
-                if 'streaming' not in scopes or not capture.local_app(self.server.config):
-                    raise PermissionError
-                if route in {'streaming-recover','streaming-keep-layout'}:
-                    if not self.server.action_gate.acquire(blocking=False):
-                        raise ValueError('Another action is running.')
-                    try:
-                        if route == 'streaming-keep-layout':
-                            if data.get('confirmed') is not True:
-                                raise ValueError('Confirm that the current display layout should be kept.')
-                            self.server.streaming.keep_current_layout()
-                        else:
-                            self.server.streaming.retry_layout_recovery()
-                    finally:
-                        self.server.action_gate.release()
-                    return self.send(200,{'active':False,'recoveryPending':self.server.streaming.layout_pending(),
-                                          'displayRecovery':self.server.streaming.recovery_status()})
-                if route == 'streaming-start':
-                    if not self.server.action_gate.acquire(blocking=False):
-                        raise ValueError('Another action is running.')
-                    try:
-                        result, cookie = self.server.streaming.begin(device,self.media_peer(),data,remote=config)
-                    finally:
-                        self.server.action_gate.release()
-                    kind = access.mode(config)
-                    flags = '; Secure' if kind != 'http' else ''
-                    result['textAvailable'] = has_scripts(bcm.BIN,'clipboard') and result.get('textMode') in ('wayland','game')
-                    result['qamAvailable'] = result.get('textMode')=='game' and remote_input.socket_available()
-                    return self.send(200,result,extra={'Set-Cookie':
-                        f'{capture.cookie_name(kind)}={cookie}; Path=/bcm-streaming/; HttpOnly; SameSite=Strict{flags}'})
-                if route == 'streaming-qam':
-                    if not isinstance(data.get('inputId'),str):
-                        raise PermissionError
-                    return self.send(200,self.server.streaming.authorized_input(device,self.media_peer(),data.get('lease'),
-                        remote_input.send_qam,input_id=data['inputId'],remote=config))
-                if route == 'streaming-text':
-                    live = 'edits' in data
-                    if live and not isinstance(data.get('inputId'),str):
-                        raise PermissionError
-                    payload = {'operation':'live-edits','edits':data['edits']} if live else {
-                        'operation':'insert','text':data.get('text')}
-                    result = self.server.streaming.insert_text(device,self.media_peer(),data.get('lease'),
-                        lambda: clipboard(payload,plain=True),input_id=data.get('inputId'),remote=config)
-                    return self.send(200,result)
-                if route == 'streaming-refresh':
-                    report = {}
-                    active = self.server.streaming.refresh(device,data.get('lease'),remote=config,report=report,video=data.get('video'),input_id=data.get('inputId'))
-                    changes = getattr(self.server,'changes',None)
-                    return self.send(200,{**report,'active':active,'cursor':changes.cursor if changes else None})
-                else:
-                    self.server.streaming.end(device,data.get('lease'),remote=config,input_id=data.get('inputId'))
-                    return self.send(200,{'active':False,'recoveryPending':self.server.streaming.layout_pending()})
+                return self._streaming(route,device,scopes)
             if self.command == 'GET':
                 result = self.read_route(route, scopes, device)
             elif route == 'sync':
@@ -991,15 +930,140 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 'streaming-start','streaming-stop','streaming-recover','streaming-keep-layout','streaming-text','streaming-qam','aliases-update','profile-exchange','action-preview','display-preview',
                 'display-audio-test'} and isinstance(error, ValueError) else 'Manager rejected the request. Check the action, session and configuration.'
             return self.send(422, {'error': message})
-        except (OSError, HTTPException):
+        except (OSError, HTTPException) as error:
+            bcm_log.record('remote-api',route,error)
             return self.send(503, {'error': 'The Manager could not access a required resource'})
         if route in {'snapshot', 'sync'} and self.headers.get('Accept') != FAVORITES_ACCEPT:
             result['configuration'] = {key:value for key,value in result['configuration'].items() if key != 'favorites'}
         return self.send(200, result)
 
+    def _pair(self, config):
+        if not self.server.rate('pair', 8, 60, self.rate_peer()):
+            return self.send(429, {'error': 'Wait before pairing again'})
+        data = self.content()
+        try:
+            result = access.redeem(data.get('code'), data.get('deviceName'), config)
+        except access.ExpiredInvitation:
+            return self.send(410,{'error':'This pairing invitation expired. Create a new code in the Manager.'})
+        return self.send(200, {**result, 'protocol': 1, 'manager': core.APP_VERSION})
+
+    def _companion(self, route, device, scopes):
+        if not self.server.rate('companion',48,60,device):
+            return self.send(429,{'error':'Wait before retrying.'})
+        data = self.content()
+        if route=='pc-status':
+            if 'control' not in scopes:
+                raise PermissionError
+            import pc_status
+            return self.send(200,pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey')))
+        import automation
+        if not automation.SCOPES.issubset(scopes):
+            raise PermissionError
+        return self.send(200,automation.manage(data,device))
+
+    def _managed(self, route, device, scopes):
+        config = self.server.config
+        if (access.mode(config)=='http' or config['origin']!=config['endpoint']
+                or self.headers.get_all('Origin')!=[config['endpoint']]):
+            raise PermissionError
+        data = self.content()
+        if not self.server.rate('management',24,60,device):
+            return self.send(429,{'error':'Wait before retrying.'})
+        if route=='integrations':
+            if not integrations.ADMIN.issubset(scopes):
+                raise PermissionError
+            result = integrations.manage(data,device,config['endpoint'])
+        else:
+            if data.get('op') in ('save','test') and not remote_push.available():
+                return self.send(409,{'error':'Web Push requires python3-cryptography on the PC.'})
+            if data.get('op')=='test' and not self.server.rate('push',3,60,device):
+                return self.send(429,{'error':'Wait before sending another test.'})
+            try:
+                result = remote_push.manage(device,data,config['endpoint'])
+            except (ValueError,HTTPException,OSError):
+                return self.send(422,{'error':'Check the browser subscription, push provider and internet connection.'})
+        return self.send(200,result)
+
+    def _streaming_displays(self, scopes):
+        streaming = capture.status(self.server.config,diagnostics=False)
+        if 'streaming' not in scopes or not streaming['available']:
+            raise PermissionError
+        session = self.server.streaming
+        changes = getattr(self.server,'changes',None)
+        cursor = changes.cursor if changes else None
+        with session.lock:
+            mode = capture.session_kind()
+            config = capture.settings()
+            layouts = None
+            if not session.current:
+                if mode == 'wayland' and config.get('managed'):
+                    layouts = session.layout.options(probe_virtual=capture.virtual_supported(config,mode))
+                else:
+                    layouts = {'adaptive':False,'profiles':[]}
+            result = {'displays':capture.display_options(session.inventory),'layouts':layouts,'cursor':cursor,
+                      'session':mode,'captureIssue':capture.stream_session_issue(mode,config),
+                      'recoveryPending':session.layout_pending(),
+                      'displayRecovery':session.recovery_status(mode)}
+        return self.send(200,result)
+
+    def _streaming(self, route, device, scopes):
+        config = self.server.config
+        data = self.content()
+        if 'streaming' not in scopes or not capture.local_app(self.server.config):
+            raise PermissionError
+        if route in {'streaming-recover','streaming-keep-layout'}:
+            if not self.server.action_gate.acquire(blocking=False):
+                raise ValueError('Another action is running.')
+            try:
+                if route == 'streaming-keep-layout':
+                    if data.get('confirmed') is not True:
+                        raise ValueError('Confirm that the current display layout should be kept.')
+                    self.server.streaming.keep_current_layout()
+                else:
+                    self.server.streaming.retry_layout_recovery()
+            finally:
+                self.server.action_gate.release()
+            return self.send(200,{'active':False,'recoveryPending':self.server.streaming.layout_pending(),
+                                  'displayRecovery':self.server.streaming.recovery_status()})
+        if route == 'streaming-start':
+            if not self.server.action_gate.acquire(blocking=False):
+                raise ValueError('Another action is running.')
+            try:
+                result, cookie = self.server.streaming.begin(device,self.media_peer(),data,remote=config)
+            finally:
+                self.server.action_gate.release()
+            kind = access.mode(config)
+            flags = '; Secure' if kind != 'http' else ''
+            result['textAvailable'] = has_scripts(core.BIN,'clipboard') and result.get('textMode') in ('wayland','game')
+            result['qamAvailable'] = result.get('textMode')=='game' and remote_input.socket_available()
+            return self.send(200,result,extra={'Set-Cookie':
+                f'{capture.cookie_name(kind)}={cookie}; Path=/bcm-streaming/; HttpOnly; SameSite=Strict{flags}'})
+        if route == 'streaming-qam':
+            if not isinstance(data.get('inputId'),str):
+                raise PermissionError
+            return self.send(200,self.server.streaming.authorized_input(device,self.media_peer(),data.get('lease'),
+                remote_input.send_qam,input_id=data['inputId'],remote=config))
+        if route == 'streaming-text':
+            live = 'edits' in data
+            if live and not isinstance(data.get('inputId'),str):
+                raise PermissionError
+            payload = {'operation':'live-edits','edits':data['edits']} if live else {
+                'operation':'insert','text':data.get('text')}
+            result = self.server.streaming.insert_text(device,self.media_peer(),data.get('lease'),
+                lambda: clipboard(payload,plain=True),input_id=data.get('inputId'),remote=config)
+            return self.send(200,result)
+        if route == 'streaming-refresh':
+            report = {}
+            active = self.server.streaming.refresh(device,data.get('lease'),remote=config,report=report,video=data.get('video'),input_id=data.get('inputId'))
+            changes = getattr(self.server,'changes',None)
+            return self.send(200,{**report,'active':active,'cursor':changes.cursor if changes else None})
+        else:
+            self.server.streaming.end(device,data.get('lease'),remote=config,input_id=data.get('inputId'))
+            return self.send(200,{'active':False,'recoveryPending':self.server.streaming.layout_pending()})
+
     def verify_transfer(self, device):
         if (self.server.finished.is_set() or not access.active_config(self.server.config)
-                or not transfers.authorized(device) or not bcm.component_enabled('file-transfer')):
+                or not transfers.authorized(device) or not manager_components.component_enabled('file-transfer')):
             raise PermissionError
 
     def file_request(self, route, device):
@@ -1119,7 +1183,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
     def host_state(self, scopes, device=None, components=None):
         files = transfers.SCOPE in scopes
         if components is None:
-            components = {**bcm.installed_components(),'controllers':bcm.installed_universal()}
+            components = {**manager_components.installed_components(),'controllers':core.installed_universal()}
         enabled = component_enablement(components)
         files=files and enabled['file-transfer']
         session = capture.session_kind()
@@ -1128,7 +1192,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
         state = {'scopes':scopes, 'fileTransfer':files, 'components':components,'componentEnabled':enabled,
                 'gamepadReady':bool(remote_input.SCOPE in scopes and enabled['remote-input']
                                       and components.get('remote-input') and remote_input.pad_available()),
-                'remoteInputReady':bool(components.get('remote-input') and enabled['remote-input'] and remote_input.available(bcm.BIN)),
+                'remoteInputReady':bool(components.get('remote-input') and enabled['remote-input'] and remote_input.available(core.BIN)),
                 'clipboard':'clipboard' in scopes and components['clipboard'] and enabled['remote-clipboard'],
                 'incomingCount':self.server.application.transfers.count(device) if files else 0, 'mode':access.mode(self.server.config),'session':session,
                 'streaming':streaming and capture.status(self.server.config)['available'],
@@ -1136,7 +1200,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
         state['secureTools'] = access.mode(self.server.config)!='http' and self.server.config['origin']==self.server.config['endpoint']
         state['nowPlaying'] = bool('control' in scopes and enabled.get('system-audio') and getattr(self.server, 'changes', None))
         if {'control', 'configuration'}.intersection(scopes):
-            controller_status = wake_on_controller.controller_status(home=bcm.HOME)
+            controller_status = wake_on_controller.controller_status(home=core.HOME)
             state['controllerDevices'] = controller_status['devices']
             state['controllerBatteries'] = controller_status['batteries']
         return state
@@ -1160,7 +1224,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 mode = query.get('volume', [''])[0]
                 options = dict(volume=mode in ('only', 'both'), players=mode != 'only')
                 media.start(**options)
-            cursor = changes.wait(since, media, revision, self.request)
+            cursor = changes.wait(since, media, revision, self.request, owner=device)
             if cursor is None:
                 raise ValueError('Change notifications are busy.')
             snapshot = media.snapshot(**options) if media else None
@@ -1173,12 +1237,12 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 result['media'] = snapshot
             return result
         if route == 'status':
-            result = {'protocol': 1, 'manager': bcm.APP_VERSION, 'scopes': scopes,
+            result = {'protocol': 1, 'manager': core.APP_VERSION, 'scopes': scopes,
                       **self.host_state(scopes, device),
                       'features': ['clipboard-send','clipboard-paste','clipboard-insert','display-audio','remote-input'],
                       'cursor':cursor, **sync.version_info(device)}
             if 'control' in scopes:
-                timer = bcm.sleep_timer_status()
+                timer = manager_wake.sleep_timer_status()
                 result['sleepTimer'] = timer.get('deadline') if timer.get('active') else None
             return result
         if route == 'snapshot':
@@ -1194,35 +1258,35 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 result.update({key:catalog[key] for key in ('selectable','targets','supported','minHoldMs')})
             return result
         if route == 'displays':
-            return bcm.detect_displays()
+            return manager_displays.detect_displays()
         if route == 'connected-displays':
-            return bcm.connected_displays()
+            return manager_displays.connected_displays()
         if route == 'aliases':
             return self.aliases(scopes)
         if route == 'wake-on-lan':
             if 'configuration' not in scopes:
                 raise PermissionError
-            return bcm.wake_on_lan.public_inventory(home=bcm.HOME)
+            return wake_on_lan.public_inventory(home=core.HOME)
         if route == 'sleep-timer':
             if 'control' not in scopes:
                 raise PermissionError
-            return bcm.sleep_timer_status()
+            return manager_wake.sleep_timer_status()
         if route == 'host-info':
             if 'configuration' not in scopes:
                 raise PermissionError
-            components = bcm.installed_components()
-            controllers = bcm.installed_universal()
+            components = manager_components.installed_components()
+            controllers = core.installed_universal()
             https_config = access.connection('https')
             certificate = remote_acme.renewal_status(https_config) if https_config else None
-            controller_status = wake_on_controller.controller_status(home=bcm.HOME)
+            controller_status = wake_on_controller.controller_status(home=core.HOME)
             return {'components':components, 'controllers':controllers,
-                    'componentEnabled':component_enablement(components), 'services':bcm.visible_services(),
-                    'controllerWake':bcm.wake_inventory() if controllers else {},
+                    'componentEnabled':component_enablement(components), 'services':core.visible_services(),
+                    'controllerWake':manager_wake.wake_inventory() if controllers else {},
                     'controllerDevices':controller_status['devices'],
                     'controllerBatteries':controller_status['batteries'],
                     'httpsCertificate':certificate}
         if route == 'audio-outputs':
-            return bcm.screen_audio_outputs()
+            return manager_displays.screen_audio_outputs()
         if 'control' not in scopes:
             raise PermissionError
         return audio()
@@ -1230,7 +1294,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
     def aliases(self, scopes):
         if 'configuration' not in scopes:
             raise PermissionError
-        data = bcm.get_aliases()
+        data = manager_catalog.get_aliases()
         return {'revision':sync.revision(data['preferences']),
                 'targets':[{'id':row['target'],'label':row['label'],'aliases':row['aliases'],
                             'defaultAlias':row['defaultAlias'],'category':row['category']}
@@ -1243,39 +1307,39 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if route == 'keyboard-defaults':
                 if 'configuration' not in scopes:
                     raise PermissionError
-                return bcm.restore_default_keyboard(data.get('confirmed'))
+                return manager_profiles.restore_default_keyboard(data.get('confirmed'))
             if route == 'diagnostics':
                 if 'control' not in scopes:
                     raise PermissionError
-                return bcm.diagnose()
+                return manager_diagnostics.diagnose()
             if route == 'sleep-timer':
                 if 'control' not in scopes:
                     raise PermissionError
                 if data.get('cancel') is True:
-                    return bcm.cancel_sleep_timer()
-                return bcm.start_sleep_timer(data.get('minutes'))
+                    return manager_wake.cancel_sleep_timer()
+                return manager_wake.start_sleep_timer(data.get('minutes'))
             if route == 'action-preview':
                 action_entry(data.get('action'),scopes)
-                return bcm.preview_test_action(data['action'])
+                return manager_catalog.preview_test_action(data['action'])
             if route in ('display-preview','display-audio-test'):
                 if 'control' not in scopes:
                     raise PermissionError
-                with bcm.controller_config_lock():
+                with core.controller_config_lock():
                     if route == 'display-preview':
-                        return bcm.screen_preview(data.get('name'))
-                    return bcm.screen_test_audio(data.get('name'))
+                        return manager_displays.screen_preview(data.get('name'))
+                    return manager_displays.screen_test_audio(data.get('name'))
             if route == 'profile-exchange':
                 if 'configuration' not in scopes:
                     raise PermissionError
                 if 'document' in data:
-                    return bcm.import_portable_profile(data.get('section'),data['document'])
-                return bcm.export_portable_profile(data.get('section'))
+                    return manager_profiles.import_portable_profile(data.get('section'),data['document'])
+                return manager_profiles.export_portable_profile(data.get('section'))
             if route == 'aliases-update':
-                with bcm.controller_config_lock():
+                with core.controller_config_lock():
                     aliases = self.aliases(scopes)
                     if aliases['revision'] != data.get('revision'):
                         raise ValueError('Aliases changed on the PC. Load the latest aliases before saving.')
-                    current = bcm.ALIASES.load_preferences()
+                    current = core.ALIASES.load_preferences()
                     changes = data.get('changes')
                     known = {row['id']:row for row in aliases['targets']}
                     if not isinstance(changes,dict) or not changes.keys() <= known.keys():
@@ -1291,7 +1355,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                                 current['extra'][name] = target
                         else:
                             current['overrides'][target] = name
-                    bcm.save_alias_settings(current)
+                    manager_catalog.save_alias_settings(current)
                     return self.aliases(scopes)
             if route == 'clipboard':
                 if 'clipboard' not in scopes:
@@ -1300,22 +1364,22 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if route == 'select-display':
                 if 'control' not in scopes:
                     raise PermissionError
-                with bcm.controller_config_lock():
-                    return bcm.select_display(data.get('id'))
+                with core.controller_config_lock():
+                    return manager_displays.select_display(data.get('id'))
             if route == 'select-microphone':
                 if 'control' not in scopes:
                     raise PermissionError
-                return bcm.DISPLAY_AUDIO.select_microphone(data.get('id'))
+                return core.DISPLAY_AUDIO.select_microphone(data.get('id'))
             if route == 'select-audio-output':
                 if 'control' not in scopes:
                     raise PermissionError
-                return bcm.DISPLAY_AUDIO.select_output(data.get('id'))
-            with bcm.controller_config_lock():
-                sync.recover()
+                return core.DISPLAY_AUDIO.select_output(data.get('id'))
+            with core.controller_config_lock():
+                config_transaction.recover()
                 if route == 'custom-details':
                     if 'custom' not in scopes:
                         raise PermissionError
-                    for group in bcm.ssh_command_catalog()['groups']:
+                    for group in manager_catalog.ssh_command_catalog()['groups']:
                         if group['id'] != 'custom':
                             continue
                         for item in group['entries']:
@@ -1327,10 +1391,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
                         raise PermissionError
                     name = data.get('name')
                     if 'profile' in data:
-                        profiles = sync.display_profiles(bcm.get_screens()['doc'])
+                        profiles = sync.display_profiles(manager_displays.get_screens()['doc'])
                         if not isinstance(name, str) or profiles.get(name) != data['profile']:
                             raise ValueError('This display profile changed on the PC. Sync and review it before applying.')
-                    result = bcm.apply_screen(name, data.get('confirmed') is True)
+                    result = manager_displays.apply_screen(name, data.get('confirmed') is True)
                     if result['exit']:
                         raise ValueError('The display mode could not be applied')
                     return result
@@ -1517,12 +1581,12 @@ def main():
         raise SystemExit('Run Remote as the desktop user.')
     stopping = threading.Event()
     signal.signal(signal.SIGTERM,lambda *_:stopping.set())
-    with bcm.controller_config_lock():
-        sync.recover()
+    with core.controller_config_lock():
+        config_transaction.recover()
         try:
-            bcm.ALIASES.sync_aliases()
-        except (OSError,ValueError):
-            pass
+            core.ALIASES.sync_aliases()
+        except (OSError,ValueError) as error:
+            bcm_log.record('remote','alias-sync-failed',error)
     runtime = Listeners()
     session = runtime.application.streaming
     events = runtime.application.changes
@@ -1537,14 +1601,14 @@ def main():
                 if time.monotonic() >= next_cleanup:
                     next_cleanup = time.monotonic() + 60
                     runtime.application.transfers.cleanup()
-            except (OSError,ValueError,TypeError,KeyError):
+            except (OSError,ValueError,TypeError,KeyError) as error:
                 # A pending configuration write or network change can recover.
-                pass
+                bcm_log.record('remote','reconcile-failed',error)
             try:
                 runtime.triggers.tick(runtime.application)
                 runtime.notifications.tick(runtime)
-            except (OSError,ValueError,TypeError,KeyError):
-                pass
+            except (OSError,ValueError,TypeError,KeyError) as error:
+                bcm_log.record('remote','triggers-failed',error)
             try:
                 with session.lock:
                     if session.current is None and capture.composition_path().exists() and time.monotonic() >= composition_retry:
@@ -1554,8 +1618,8 @@ def main():
                     session.recover_layout(event=events.hotplug_cursor if events else None)
                     if session.current is None and capture.audio_recovery_path().exists():
                         capture.restore_audio_output()
-            except (OSError,ValueError,TypeError,KeyError):
-                pass
+            except (OSError,ValueError,TypeError,KeyError) as error:
+                bcm_log.record('remote','recovery-failed',error)
             stopping.wait(2)
     finally:
         runtime.close()

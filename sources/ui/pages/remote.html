@@ -1,0 +1,208 @@
+<section class="view" id="bcm-remote">
+<header class="page-heading"><div class="page-title"><h2>Remote</h2><p class="lead">Pair another device to use your PC’s actions, send files or stream its screen. You can enable multiple connection methods at once.</p></div><div class="page-actions"><button class="btn primary" id="guidedOpen" type="button" hidden>Guided Setup</button></div></header>
+<div class="subtabs" role="tablist" aria-label="Remote sections" data-subtab-bar="bcm-remote"></div>
+
+<div class="tab-panel" id="remote-connections" role="tabpanel" data-section="remote-connections" aria-labelledby="tab-remote-connections">
+<div class="panel" id="remotePanel">
+<div class="header-bar"><h3>Connection Status</h3></div>
+<p class="mini-note" id="remoteConnectionState" role="status"></p>
+<div class="notice" id="remoteInstallNotice" hidden>Install Remote under Additional Interfaces.</div>
+<div class="remote-connections" id="remoteConnections">
+ <article class="remote-connection" data-remote-connection="http">
+  <div class="topline"><h4>Local HTTP</h4><span class="chip" data-connection-state>Checking</span></div>
+  <code class="filename" data-connection-address hidden></code><p class="mini-note" data-connection-detail hidden></p>
+  <p class="mini-note">Connect over trusted Wi-Fi without certificate setup. Traffic is unencrypted and some browser features require HTTPS.</p>
+<details><summary>Network settings</summary>  <label class="field">Local network<select id="remoteNetwork"></select></label>
+</details>
+  <div class="controls"><button class="btn tiny primary" data-connection-action="connection-http">Enable</button><button class="btn tiny" data-connection-action="disable-http">Disable</button></div>
+ </article>
+ <article class="remote-connection remote-connection-https" data-remote-connection="https">
+  <div class="topline"><h4>Local HTTPS</h4><span class="chip" data-connection-state>Checking</span></div>
+  <code class="filename" data-connection-address hidden></code><p class="mini-note" data-connection-detail hidden></p>
+  <p class="mini-note">Use trusted HTTPS for notifications and external integrations. Local HTTPS keeps access on your network.</p>
+  <div class="controls"><button class="btn tiny primary" id="remoteConfigureHttps" type="button" disabled>Set up</button><button class="btn tiny primary" data-connection-action="connection-https" hidden>Enable</button><button class="btn tiny" data-connection-action="disable-https" hidden>Disable</button><button class="btn tiny" id="remoteCancelHttps" type="button" hidden>Cancel setup</button></div>
+  <div class="notice" id="remoteDependency" hidden><span id="remoteDependencyStatus" role="status"></span></div>
+  <details id="remoteAutomatic" class="remote-section remote-inline-details" hidden>
+  <summary>Certificate &amp; DNS setup</summary>
+  <div class="remote-section-content">
+  <div class="grid2">
+  <label class="field">Local network<select id="remoteHttpsNetwork"></select></label>
+  <label class="field">DNS provider<select id="remoteProvider"></select></label>
+  <label class="field" id="remoteSuffixField" hidden>DNS suffix<select id="remoteSuffix"></select></label>
+  <label class="field"><span id="remoteDnsLabel">DuckDNS subdomain</span><input id="remoteDnsName" spellcheck="false" autocapitalize="off" autocomplete="off"></label>
+  <label class="field">DNS API token<input id="remoteDnsToken" type="password" autocomplete="off" spellcheck="false"></label>
+  </div>
+  <label class="remote-consent"><input type="checkbox" id="remoteManageDns" checked> Publish the selected private IPv4 address through the DNS provider.</label>
+  <p class="mini-note">The Manager uses DNS-01 to issue and renew the certificate. If you already manage the DNS record, clear this option. Some routers block public DNS answers containing private addresses.</p>
+  <p class="mini-note" id="remoteGenerated" hidden>HTTPS address <code id="remoteGeneratedUrl"></code></p>
+  <p class="mini-note" id="remoteDnsPreviewError" role="status" hidden>Could not check the DNS name. Edit the name to retry.</p>
+  <div class="controls"><a id="remoteAgreementLink" href="https://letsencrypt.org/repository/#let-s-encrypt-subscriber-agreement" rel="noopener noreferrer" target="_blank">Read the Let’s Encrypt Subscriber Agreement</a></div>
+  <label class="remote-consent"><input type="checkbox" id="remoteAgreement"> I accept the Let’s Encrypt Subscriber Agreement.</label>
+  <div class="controls"><button class="btn primary" type="button" id="remoteProvision" disabled>Set up HTTPS</button></div>
+  <p class="mini-note" role="status" id="remoteProvisionStatus"></p>
+  </div></details>
+  <details id="remoteAdvanced" class="remote-section remote-inline-details">
+  <summary>Advanced settings</summary><div class="remote-section-content">
+  <ul id="remoteSetupHints" class="mini-note" hidden></ul>
+  <div class="grid2">
+  <label class="field">PC name<input id="remoteName" maxlength="64" placeholder="Bazzite PC"></label>
+  <label class="field">LAN IPv4 bind address<input id="remoteBind" spellcheck="false" placeholder="Private IPv4 address of this PC"></label>
+  <label class="field">HTTPS API origin<input id="remoteEndpoint" spellcheck="false"></label>
+  <label class="field">Remote app URL<input id="remoteApp" spellcheck="false"></label>
+  <label class="field">Certificate chain path<input id="remoteCertificate" spellcheck="false"></label>
+  <label class="field">Private key path<input id="remoteKey" spellcheck="false"></label>
+  <label class="field">App directory (same-origin only)<input id="remoteStaticDirectory" spellcheck="false"></label>
+  </div>
+  <div class="controls"><button class="btn" type="button" id="remoteEnable">Apply manual HTTPS settings</button></div>
+  </div></details>
+ </article>
+ <article class="remote-connection" data-remote-connection="tailscale">
+  <div class="topline"><h4>Tailscale HTTPS</h4><span class="chip" data-connection-state>Checking</span></div>
+  <code class="filename" data-connection-address hidden></code><p class="mini-note" data-connection-detail hidden></p>
+  <p class="mini-note">Use Tailscale Serve over your private tailnet with a trusted HTTPS certificate. Local listeners stay independent.</p>
+  <div class="controls"><button class="btn tiny primary" data-connection-action="connection-tailscale">Set up Tailscale HTTPS</button><button class="btn tiny" data-connection-action="disable-tailscale">Disable</button><button class="btn tiny" data-connection-action="reconfigure-tailscale">Reconfigure Tailscale</button></div>
+  <p class="mini-note"><a id="remoteTailnetDns" href="https://login.tailscale.com/admin/dns" target="_blank" rel="noopener noreferrer" hidden>Tailnet DNS settings</a></p>
+ </article>
+</div>
+<p class="notice" id="remoteConnectionError" role="status" hidden></p>
+</div>
+</div>
+
+<div class="tab-panel" id="remote-paired" role="tabpanel" data-section="remote-paired" aria-labelledby="tab-remote-paired">
+<div class="remote-paired-layout">
+<details class="remote-section remote-pair-panel" id="remotePairDevice" open><summary>Pair Device</summary><div class="remote-section-content">
+<label class="field">Connection<select id="remotePairConnection"></select></label>
+<p class="mini-note">Choose what this device may do. On HTTPS and Tailscale all available permissions start selected. The device gains access after it completes pairing.</p>
+<p class="alertbox" id="remoteHttpPairWarning" hidden>Local HTTP is not encrypted. Permissions that type on the PC, run scripts, stream or move files start unselected. Use Local HTTPS or Tailscale for full remote control.</p>
+<div class="permission-grid">
+ <label><input id="remoteConfiguration" type="checkbox" checked><span><strong>Shared settings</strong><small>View and edit mappings, profiles, aliases and favorites.</small></span></label>
+ <label><input id="remoteControl" type="checkbox" checked><span><strong>PC actions</strong><small>Run actions such as changing volume or switching modes.</small></span></label>
+ <label id="remoteClipboardScope"><input id="remoteClipboard" type="checkbox" checked><span><strong>Clipboard</strong><small>Read or send text and type it on the PC.</small></span></label>
+ <label><input id="remoteCustom" type="checkbox" checked><span><strong>Custom actions</strong><small>Run registered scripts when PC actions are also allowed.</small></span></label>
+ <label id="remoteStreamingScope" hidden><input id="remoteStreaming" type="checkbox" checked><span><strong>Remote Streaming</strong><small>See, hear and control the PC.</small></span></label>
+ <label id="remoteFileScope" hidden><input id="remoteFiles" type="checkbox" checked><span><strong>File Transfer</strong><small>Save files directly to your PC and receive files it sends to this device.</small></span></label>
+ <label id="remoteInputScope" hidden><input id="remoteInput" type="checkbox" checked><span><strong>Remote Input</strong><small>Move the PC pointer and send keyboard input from this device.</small></span></label>
+</div>
+<div class="controls"><button class="btn" id="remoteInvite">Create pairing QR and code</button></div>
+<p class="mini-note" id="remoteStatus" role="status"></p><canvas id="remoteQr" hidden aria-label="One-time pairing QR code"></canvas>
+<div id="remoteInviteField" hidden>
+<label class="field">Pairing link<input id="remoteLink" readonly spellcheck="false" autocomplete="off"></label>
+<label class="field">Pairing code<input id="remoteCode" readonly spellcheck="false" autocomplete="off"></label>
+<div class="controls"><button class="btn tiny" type="button" id="remoteCopyLink" disabled>Copy link</button><button class="btn tiny" type="button" id="remoteCopyCode" disabled>Copy code</button></div>
+</div>
+</div></details>
+<section class="remote-section remote-device-panel" id="remoteDevicePanel">
+ <h3>Paired devices</h3>
+ <div id="remoteDevices"></div>
+</section>
+</div>
+</div>
+
+<div class="tab-panel" id="remote-wake" role="tabpanel" data-section="remote-wake" aria-labelledby="tab-remote-wake">
+<template id="lanWakePosition"></template>
+<div class="panel" id="lanWakePanel">
+ <div class="header-bar"><h3>Wake-on-LAN (Ethernet)</h3><button class="btn tiny" type="button" id="lanWakeRefresh">Refresh Adapters</button></div>
+ <p class="mini-note">Let your router or a Wake-on-LAN app wake this PC over wired Ethernet. Copy the network adapter’s MAC address to identify the PC in that app. This works independently of the Remote client app.</p>
+ <div id="lanWakeDiagnostics" role="status"></div>
+ <div id="lanWakeAdapters" class="wake-devices" aria-live="polite"></div>
+ <p class="mini-note" id="lanWakeMessage" role="status" hidden></p>
+</div>
+</div>
+
+<div class="tab-panel" id="remote-integrations" role="tabpanel" data-section="remote-integrations" aria-labelledby="tab-remote-integrations">
+<section class="panel"><div id="integrationWizard"></div></section>
+</div>
+<div class="tab-panel" id="remote-streaming" role="tabpanel" data-section="remote-streaming" aria-labelledby="tab-remote-streaming">
+<section id="remoteStreamingConfig" class="panel remote-streaming-panel" hidden>
+ <p id="remoteStreamingStatus" role="status"></p>
+<section class="streaming-section" id="remoteStreamingConfiguration">
+ <div class="streaming-section-head"><h3>Streaming Configuration</h3><span class="mini-note">Changes apply when a new streaming session starts</span></div>
+ <p class="mini-note" id="remoteStreamingExternalNote" hidden>These controls apply only to Bazzite Companion's managed Sunshine profile. Existing Sunshine installations keep their own configuration.</p>
+ <div id="remoteStreamingManagedSettings" hidden>
+  <div class="grid2 streaming-core-grid">
+   <label class="field">Video encoder<select id="remoteStreamingEncoder"><option value="auto">Automatic (recommended)</option><option value="nvenc">NVIDIA NVENC</option><option value="vaapi">VAAPI</option><option value="vulkan">Vulkan</option><option value="software">Software (CPU — compatibility fallback)</option></select></label>
+   <label class="field">Graphics adapter<select id="remoteStreamingAdapter"><option value="auto">Automatic (recommended)</option></select></label>
+   <label class="field">Capture method<select id="remoteStreamingCapture"><option value="auto">Automatic (recommended)</option><option value="kms">KMS (DRM)</option><option value="kwin">KWin ScreenCast</option><option value="x11">X11</option><option value="wlr">wlroots</option><option value="portal">XDG Portal</option><option value="nvfbc">NvFBC</option></select></label>
+  </div>
+  <p class="mini-note" id="remoteStreamingEncoderHint" hidden></p>
+  <div class="notice streaming-warnings" id="remoteStreamingWarnings" role="status" hidden></div>
+  <details class="streaming-group" id="remoteStreamingCodecs"><summary>Codecs &amp; HDR</summary><div class="streaming-group-body">
+   <p class="mini-note" id="remoteStreamingH264Note">H.264 is always available, including with Software (CPU).</p>
+   <div class="grid2">
+    <label class="field">HEVC mode<select id="remoteStreamingHevcMode"><option value="0">Automatic (advertise when supported)</option><option value="1">Disabled</option><option value="2">Advertise HEVC Main (8-bit)</option><option value="3">Advertise HEVC Main and Main10 (HDR)</option></select></label>
+    <label class="field">AV1 mode<select id="remoteStreamingAv1Mode"><option value="0">Automatic (advertise when supported)</option><option value="1">Disabled</option><option value="2">Advertise AV1 Main (8-bit)</option><option value="3">Advertise AV1 Main and Main10 (HDR)</option></select></label>
+   </div>
+   <p class="mini-note" id="remoteStreamingHdrNote">HDR depends on the client, codec and active session. Linux Sunshine advertises 10-bit HEVC/AV1 through these modes; Remote requests SDR.</p>
+  </div></details>
+  <details class="streaming-group" id="remoteStreamingQuality"><summary>Quality &amp; Performance</summary><div class="streaming-group-body">
+   <div class="grid2">
+    <label class="field">Quantization parameter (QP)<input id="remoteStreamingQp" type="number" min="0" max="51" step="1" value="28"></label>
+    <label class="field">Minimum CPU threads<input id="remoteStreamingMinThreads" type="number" min="1" max="256" step="1" value="2"></label>
+    <label class="field">FEC percentage<input id="remoteStreamingFec" type="number" min="1" max="255" step="1" value="20"></label>
+    <label class="field">LAN encryption<select id="remoteStreamingLanEncryption"><option value="0">Disabled (default)</option><option value="1">Enabled for supported clients</option><option value="2">Required for all clients</option></select></label>
+   </div>
+  </div></details>
+  <details class="streaming-group" id="remoteStreamingEncoderTuning"><summary>Encoder-Specific Tuning</summary><div class="streaming-group-body">
+   <p class="mini-note">Only settings for the selected or automatically resolved Linux Sunshine encoder are shown. Unsupported choices still show a compatibility warning.</p>
+   <p class="mini-note" id="remoteStreamingTuningNote" role="status"></p>
+   <div class="tuning-group" data-encoder-tuning="nvenc" hidden>
+    <div class="grid2">
+     <label class="field">NVENC preset<select id="remoteStreamingNvencPreset"><option value="1">P1 (fastest, default)</option><option value="2">P2</option><option value="3">P3</option><option value="4">P4</option><option value="5">P5</option><option value="6">P6</option><option value="7">P7 (slowest)</option></select></label>
+     <label class="field">NVENC two-pass<select id="remoteStreamingNvencTwopass"><option value="disabled">Disabled</option><option value="quarter_res">Quarter resolution (default)</option><option value="full_res">Full resolution</option></select></label>
+     <label class="field">NVENC VBV increase (%)<input id="remoteStreamingNvencVbv" type="number" min="0" max="400" step="1" value="0"></label>
+     <label class="check"><input id="remoteStreamingNvencSpatialAq" type="checkbox"> NVENC spatial AQ</label>
+     <label class="check"><input id="remoteStreamingNvencCavlc" type="checkbox"> NVENC H.264 CAVLC</label>
+    </div>
+   </div>
+   <div class="tuning-group" data-encoder-tuning="vaapi" hidden>
+    <div class="grid2">
+     <label class="field">VAAPI quality<select id="remoteStreamingVaapiQuality"><option value="auto">Automatic (default)</option><option value="speed">speed</option><option value="balanced">balanced</option><option value="quality">quality</option></select></label>
+     <label class="field">VAAPI rate control<select id="remoteStreamingVaapiRc"><option value="auto">Automatic (default)</option><option value="avbr">avbr</option><option value="vbr">vbr</option><option value="cbr">cbr</option><option value="cqp">cqp</option><option value="icq">icq</option><option value="qvbr">qvbr</option></select></label>
+     <label class="check"><input id="remoteStreamingVaapiBlbrc" type="checkbox"> VAAPI block-level bitrate control</label>
+     <label class="check"><input id="remoteStreamingVaapiStrict" type="checkbox"> VAAPI strict frame bitrate limits (AMD H.264/HEVC)</label>
+    </div>
+   </div>
+   <div class="tuning-group" data-encoder-tuning="vulkan" hidden>
+    <div class="grid2">
+     <label class="field">Vulkan tuning<select id="remoteStreamingVkTune"><option value="auto">Automatic</option><option value="hq">High Quality (hq)</option><option value="ll">Low Latency (ll, default)</option><option value="ull">Ultra Low Latency (ull)</option></select></label>
+     <label class="field">Vulkan rate control<select id="remoteStreamingVkRcMode"><option value="auto">Automatic</option><option value="cqp">CQP</option><option value="cbr">CBR (default)</option><option value="vbr">VBR</option></select></label>
+    </div>
+   </div>
+   <div class="tuning-group" data-encoder-tuning="software" hidden>
+    <div class="grid2">
+     <label class="field">Software preset<select id="remoteStreamingSwPreset"><option value="ultrafast">ultrafast</option><option value="superfast">superfast (default)</option><option value="veryfast">veryfast</option><option value="faster">faster</option><option value="fast">fast</option><option value="medium">medium</option><option value="slow">slow</option><option value="slower">slower</option><option value="veryslow">veryslow</option></select></label>
+     <label class="field">Software tune<select id="remoteStreamingSwTune"><option value="film">film</option><option value="animation">animation</option><option value="grain">grain</option><option value="stillimage">stillimage</option><option value="fastdecode">fastdecode</option><option value="zerolatency">zerolatency (default)</option></select></label>
+    </div>
+   </div>
+  </div></details>
+  <div class="controls streaming-save-controls"><button class="btn primary" id="remoteStreamingSave" type="button">Save Settings</button><button class="btn" id="remoteStreamingDefaults" type="button">Restore Recommended Defaults</button></div>
+  <p class="mini-note" id="remoteStreamingSaveStatus" role="status"></p>
+  <p class="mini-note" id="remoteStreamingSessionNote">Changes apply to each new streaming session. For Virtual Display in Remote, use managed Sunshine with Automatic or KWin capture on KDE Plasma Wayland.</p>
+ </div>
+</section>
+<details class="streaming-section" id="remoteStreamingCompatibility">
+ <summary>Hardware & compatibility</summary>
+ <div class="streaming-compat-grid">
+  <div class="streaming-compat-card"><span class="field-label">Detected &amp; runtime status</span><div class="streaming-compat-list" id="remoteStreamingHardware" role="status"></div></div>
+  <div class="streaming-compat-card"><span class="field-label">Recommended configuration</span><p class="mini-note" id="remoteStreamingRecommended"></p><p class="mini-note" id="remoteStreamingManaged">Keep the local KDE session open while the Manager checks screen capture and available video encoders.</p></div>
+ </div>
+ <details class="streaming-group" id="remoteStreamingDiagnosticsDetails"><summary>Hardware detection &amp; diagnostics</summary><div class="streaming-group-body">
+  <div class="mini-note" id="remoteStreamingDiagnostics"></div>
+  <div class="mini-note" id="remoteStreamingRenderNodes"></div>
+ </div></details>
+</details>
+<details class="streaming-section" id="remoteStreamingServices" open>
+ <summary>Sunshine Service Management</summary>
+ <p class="mini-note" id="remoteStreamingServiceNote">Managed Sunshine pairing is automatic and needs no PIN screen. Sunshine service pairing is separate from pairing a phone or tablet under Paired Devices. Recheck services after changing Sunshine or capture; stopping ends active streaming and restores the display layout while keeping saved settings.</p>
+ <p class="mini-note" id="remoteStreamingServiceStatus" role="status"></p>
+ <div class="grid2" id="remoteStreamingExisting">
+  <label class="field">Existing Sunshine username<input id="remoteStreamingUser" maxlength="128" autocomplete="off"></label>
+  <label class="field">Existing Sunshine password<input id="remoteStreamingPassword" type="password" maxlength="256" autocomplete="off"></label>
+  <label class="field">Sunshine HTTP port<input id="remoteStreamingPort" type="number" min="1025" max="65534" value="47989"></label>
+ </div>
+ <div class="controls"><button class="btn primary" id="remoteStreamingSetup">Configure &amp; Pair Sunshine</button><button class="btn" id="remoteStreamingRestart">Recheck services</button><button class="btn warning" id="remoteStreamingStop">Stop streaming services</button></div>
+</details>
+</section>
+</div>
+</section>
+

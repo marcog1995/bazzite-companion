@@ -1,0 +1,143 @@
+function keyOptions(selected){let keys='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');for(let i=1;i<=12;i++)keys.push('F'+i);const chosen=String(selected||'').toUpperCase();return keys.map(k=>`<option ${k===chosen?'selected':''}>${k}</option>`).join('')}
+function shortcutModifiers(binding){return ['CTRL','ALT','SHIFT'].filter(m=>(binding.modifiers||[]).includes(m));}
+function shortcutKeycapsHTML(binding){
+ const mods=shortcutModifiers(binding).map(m=>m==='CTRL'?'Ctrl':m==='ALT'?'Alt':'Shift');
+ const key=String(binding.key||'').toUpperCase();
+ return [...mods,key].filter(Boolean).map(part=>`<kbd class="keycap">${esc(part)}</kbd>`).join('<span class="key-plus">+</span>');
+}
+function rowShortcutValues(row){
+ const get=key=>row.querySelector(`[data-f="${key}"]`);
+ return {name:get('name')?.value.trim()||'',key:get('key')?.value||'',action:get('action')?.value||'',enabled:Boolean(get('enabled')?.checked),modifiers:[...row.querySelectorAll('[data-mod]')].filter(e=>e.checked).map(e=>e.dataset.mod)};
+}
+function updateShortcutRowSummary(row){
+ const values=rowShortcutValues(row);
+ const name=row.querySelector('[data-shortcut-name]');if(name)name.textContent=values.name||actionLabel(values.action);
+ const action=row.querySelector('[data-shortcut-action]');if(action)action.textContent=actionLabel(values.action);
+ const keycaps=row.querySelector('[data-keycaps]');if(keycaps)keycaps.innerHTML=shortcutKeycapsHTML(values);
+ const state=row.querySelector('[data-enabled-state]');if(state){state.textContent=values.enabled?'Enabled':'Disabled';state.className='badge '+(values.enabled?'success':'neutral');}
+}
+let shortcutRecorder=null;
+function shortcutRecordingStatus(row,text){const status=row?.querySelector('[data-krecord-status]');if(status)status.textContent=text;}
+function stopShortcutRecording(statusText=''){
+ if(!shortcutRecorder)return;
+ const {row,handler}=shortcutRecorder;
+ document.removeEventListener('keydown',handler,true);
+ shortcutRecorder=null;
+ if(row?.isConnected){
+  row.classList.remove('recording');row.removeAttribute('data-recording');
+  const button=row.querySelector('[data-krecord]');
+  if(button){button.textContent='Record Shortcut';button.setAttribute('aria-pressed','false');}
+  shortcutRecordingStatus(row,statusText||'Press the button, then press a letter or F1–F12 with at least two modifiers. Escape cancels.');
+ }
+}
+function shortcutComboKey(values){return String(values.key||'').toUpperCase()+'|'+shortcutModifiers(values).slice().sort().join('+');}
+function startShortcutRecording(index){
+ if(shortcutRecorder){if(shortcutRecorder.rowIndex===index){stopShortcutRecording('');return;}stopShortcutRecording('');}
+ const row=document.querySelector('#keyboardRows [data-krow="'+index+'"]');if(!row||!keyboard)return;
+ row.open=true;
+ const button=row.querySelector('[data-krecord]');
+ if(button){button.textContent='Press keys… (Esc to cancel)';button.setAttribute('aria-pressed','true');}
+ row.classList.add('recording');row.dataset.recording='true';
+ shortcutRecordingStatus(row,'Recording… press a letter or F1–F12 with at least two modifiers. Escape cancels.');
+ const handler=event=>{
+  if(!shortcutRecorder||shortcutRecorder.rowIndex!==index)return;
+  event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
+  if(event.key==='Escape'){stopShortcutRecording('');return;}
+  if(['Control','Alt','Shift','Meta','OS','AltGraph','CapsLock','Tab'].includes(event.key))return;
+  const code=String(event.code||'');
+  const codeMatch=/^Key([A-Z])$/.exec(code);
+  const codeKey=codeMatch?codeMatch[1]:(/^F([1-9]|1[0-2])$/.test(code)?code:'');
+  const raw=String(event.key||'').toUpperCase();
+  const key=codeKey||(/^[A-Z]$/.test(raw)?raw:(/^F([1-9]|1[0-2])$/.test(raw)?raw:''));
+  if(!key){shortcutRecordingStatus(row,'Use a letter (A–Z) or F1–F12. Escape cancels.');return;}
+  const modifiers=[];
+  if(event.ctrlKey)modifiers.push('CTRL');
+  if(event.altKey)modifiers.push('ALT');
+  if(event.shiftKey)modifiers.push('SHIFT');
+  if(modifiers.length<2){shortcutRecordingStatus(row,'Use at least two of Ctrl, Alt or Shift. Escape cancels.');return;}
+  const combo=key+'|'+modifiers.slice().sort().join('+');
+  const conflict=[...document.querySelectorAll('#keyboardRows [data-krow]')]
+   .filter(other=>Number(other.dataset.krow)!==index)
+   .map(other=>({row:other,values:rowShortcutValues(other)}))
+   .find(item=>shortcutComboKey(item.values)===combo);
+  if(conflict){
+   const conflictName=conflict.values.name||actionLabel(conflict.values.action)||'another shortcut';
+   shortcutRecordingStatus(row,'That combination is already assigned to '+conflictName+'. Press another combination or Escape to cancel.');
+   return;
+  }
+  const keyField=row.querySelector('[data-f="key"]');if(keyField)keyField.value=key;
+  row.querySelectorAll('[data-mod]').forEach(box=>{box.checked=modifiers.includes(box.dataset.mod);});
+  changedSections.add('keyboard');
+  updateShortcutRowSummary(row);
+  const label=modifiers.map(m=>m==='CTRL'?'Ctrl':m==='ALT'?'Alt':'Shift').concat(key).join(' + ');
+  stopShortcutRecording('Recorded '+label+'. Select Save keyboard shortcuts to apply.');
+ };
+ shortcutRecorder={rowIndex:index,row,button,handler};
+ document.addEventListener('keydown',handler,true);
+ button?.focus({preventScroll:true});
+}
+function renderKeyboard(openRows){
+ if(shortcutRecorder)stopShortcutRecording('');
+ const open=openRows instanceof Set?openRows:new Set([...document.querySelectorAll('#keyboardRows [data-krow][open]')].map(row=>Number(row.dataset.krow)));
+ const actionOptions=aliasOptions().map(x=>x.id);
+ $('keyboardRows').innerHTML=keyboard.bindings.map((b,i)=>`<details class="shortcut-row controller-card" data-krow="${i}" data-details-key="keyboard-row:${esc(b.id||i)}" data-default-open="0" ${open.has(i)?'open':''}><summary><span class="shortcut-summary"><strong data-shortcut-name>${esc(b.name??b.id??'Shortcut')}</strong><small class="action-label" data-shortcut-action>${esc(actionLabel(b.action))}</small></span><span class="key-combo" data-keycaps>${shortcutKeycapsHTML(b)}</span><span class="badge ${b.enabled!==false?'success':'neutral'}" data-enabled-state>${b.enabled!==false?'Enabled':'Disabled'}</span></summary><div class="controller-card-body"><div class="grid2"><div class="field"><label>Shortcut name</label><input class="keyboard-name" data-f="name" aria-label="Shortcut name" maxlength="70" value="${esc(b.name??b.id??'Shortcut')}" placeholder="Shortcut name"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,actionOptions)}${actionOptions.map(a=>`<option value="${esc(a)}" ${a===b.action?'selected':''}>${esc(actionLabel(a))}</option>`).join('')}</select></div></div><div class="shortcut-recorder"><button class="btn tiny" type="button" data-krecord="${i}" aria-pressed="false">Record Shortcut</button><span class="mini-note" data-krecord-status role="status">Press the button, then press a letter or F1–F12 with at least two modifiers. Escape cancels.</span></div><div class="grid2"><div class="field"><label>Key</label><select data-f="key">${keyOptions(b.key)}</select></div><div class="field"><span class="field-label">Modifiers</span><div class="check-row">${['CTRL','ALT','SHIFT'].map(m=>`<label><input data-mod="${m}" type="checkbox" ${b.modifiers.includes(m)?'checked':''}> ${m==='CTRL'?'Ctrl':m==='ALT'?'Alt':'Shift'}</label>`).join('')}</div></div><label class="check"><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label></div><div class="controls"><button class="btn tiny warning" type="button" data-kdel="${i}">Remove shortcut</button></div></div></details>`).join('');
+ document.querySelectorAll('#keyboardRows [data-krow]').forEach((row,i)=>{
+  wireShortcutName(row,keyboard.bindings[i]);
+  row.querySelectorAll('input,select').forEach(field=>{field.addEventListener('input',()=>updateShortcutRowSummary(row));field.addEventListener('change',()=>updateShortcutRowSummary(row));});
+  row.querySelector('[data-kdel]')?.addEventListener('click',()=>{
+   stopShortcutRecording('');
+   readKeyboard();
+   const index=Number(row.dataset.krow);
+   const currentOpen=new Set([...document.querySelectorAll('#keyboardRows [data-krow][open]')].map(item=>Number(item.dataset.krow)));
+   keyboard.bindings.splice(index,1);changedSections.add('keyboard');
+   const adjusted=new Set([...currentOpen].filter(value=>value!==index).map(value=>value>index?value-1:value));
+   renderKeyboard(adjusted);
+  });
+  row.querySelector('[data-krecord]')?.addEventListener('click',()=>startShortcutRecording(Number(row.dataset.krow)));
+ });
+ applyDetailsState($('keyboardRows'));
+ filterMappings('keyboard');
+}
+function readKeyboard(){if(!keyboard)return;keyboard.bindings=[...document.querySelectorAll('#keyboardRows [data-krow]')].map((row,i)=>Object.assign(keyboard.bindings[i],rowShortcutValues(row)))}
+async function loadKeyboard(live=false){await loadAliasData();screens=(await api('/api/screens')).doc;customRegistry=await api('/api/actions');const r=await api('/api/hotkeys');if(live&&(shortcutRecorder||!editorIdle('keyboard'))){deferredEditors.add('keyboard');return;}if(shortcutRecorder)stopShortcutRecording('');keyboard=r.hotkeys;renderKeyboard();renderConflicts(r.conflicts||[])}
+function renderConflicts(xs){$('keyboardConflict').innerHTML=xs.length?`<div class="alertbox">Potential conflicts found in your KDE shortcut configuration:<ul>${xs.map(x=>`<li>${esc(x.combination)}: ${esc(x.line)}</li>`).join('')}</ul></div>`:'<p class="mini-note">No matching entries found in your local KDE shortcuts file. This does not rule out shortcuts from other software.</p>'}
+$('keyboardAdd').onclick=()=>run(async()=>{
+ const defaultAction=aliasOptions()[0];
+ if(!defaultAction)throw Error('Create an action alias before adding a shortcut.');
+ readKeyboard();
+ const binding={id:'shortcut-'+Date.now().toString(36),name:suggestedShortcutName(defaultAction),
+   key:'F10',modifiers:['CTRL','ALT'],action:defaultAction.id,enabled:true};
+ autoNamedShortcuts.add(binding);
+ keyboard.bindings.push(binding);changedSections.add('keyboard');
+ const open=new Set([...document.querySelectorAll('#keyboardRows [data-krow][open]')].map(item=>Number(item.dataset.krow)));
+ open.add(keyboard.bindings.length-1);
+ renderKeyboard(open);
+ filterMappings('keyboard',true);
+ revealContext($('keyboardRows').lastElementChild,{focus:true,initial:true});
+});
+$('keyboardSave').onclick=()=>run(async()=>{
+ readKeyboard();
+ const bindings=keyboard.bindings.slice();
+ const r=await api('/api/hotkeys/save',{hotkeys:keyboard});changedSections.delete('keyboard');
+ bindings.forEach(binding=>autoNamedShortcuts.delete(binding));
+ renderConflicts(r.conflicts||[]);
+ notify(r.message);
+});
+$('keyboardRestoreDefaults').onclick=()=>run(async()=>{if(!confirm('Restore the default keyboard shortcuts? All currently saved keyboard mappings will be replaced. Controller mappings, aliases and custom actions will be kept.'))return;const r=await api('/api/hotkeys/defaults',{confirmed:true});await loadKeyboard();notify(r.message)});
+
+const autoNamedShortcuts=new WeakSet();
+function suggestedShortcutName(action){return (action.label||action.alias).slice(0,70)}
+function wireShortcutName(row,binding){
+ const name=row.querySelector('[data-f="name"]');
+ const action=row.querySelector('[data-f="action"]');
+ if(!name||!action)return;
+ name.addEventListener('input',()=>{
+  if(name.value.trim())autoNamedShortcuts.delete(binding);
+  updateShortcutRowSummary(row);
+ });
+ action.addEventListener('change',()=>{
+  const selected=aliasOptions().find(option=>option.id===action.value);
+  if(selected&&autoNamedShortcuts.has(binding))name.value=suggestedShortcutName(selected);
+  updateShortcutRowSummary(row);
+ });
+}

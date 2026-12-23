@@ -723,6 +723,9 @@ dialog.stick-calibration {max-width:36rem;padding:1rem;border:1px solid var(--li
 .file-row>div:first-child{flex:1 1 12rem}
 .file-row>*{min-width:0;max-width:100%}
 .file-transfer-page progress{width:100%;accent-color:var(--accent)}
+#clipboard-panel>.toolbar>.btn{flex:1 1 13rem}
+#clipboard-panel>.toolbar>.btn[aria-label="Clear text"]{flex:0 0 auto}
+.endpoint-port{white-space:nowrap}
 #clipboard-text{min-height:clamp(7rem,24dvh,15rem)}
 #streaming-setup>.card{gap:.65rem}
 #streaming-layout-note:empty{display:none}

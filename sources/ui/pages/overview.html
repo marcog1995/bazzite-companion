@@ -1,0 +1,53 @@
+<section class="view visible" id="overview">
+<header class="page-heading">
+ <div class="page-title"><h2>Dashboard</h2><p class="lead">Overview of your Bazzite PC, installed components, services and remote connections.</p></div>
+ <div class="page-actions"><span class="chip" id="overviewMode">Local only · 127.0.0.1</span><button class="btn tiny" id="refreshState" type="button">Refresh status</button></div>
+</header>
+<div id="selfUpdateBanner" class="panel update-banner" hidden><div class="topline"><div><h3 style="margin:0 0 4px">Update available</h3><p class="mini-note" id="selfUpdateBannerText" style="margin:0">Update the permanent KDE application and all installed components to this version while keeping your settings.</p></div><button class="btn primary" id="overviewSelfUpdate" type="button">Update Installed Manager</button></div></div>
+<section class="panel" id="guidedReminder" hidden aria-live="polite">
+ <h3 id="guidedReminderTitle">Remote setup</h3><p class="mini-note" id="guidedReminderText"></p>
+ <div class="controls"><button class="btn primary" id="guidedReminderOpen" type="button">Set up Remote</button><button class="btn" id="guidedRemindLater" type="button">Remind Me Later</button><button class="btn" id="guidedDismiss" type="button">Don't Show Again</button></div>
+</section>
+<div id="dashboardWarnings" class="dashboard-warnings" role="status" aria-live="polite" hidden></div>
+<div id="pcPanels"></div>
+<div class="summary-grid" id="dashboardSummary">
+ <article class="panel summary-card" data-summary="manager">
+  <div class="summary-top"><h3>Manager</h3><span class="badge neutral" id="overviewManagerBadge">Checking</span></div>
+  <p class="summary-value" id="overviewAppStatus">Checking…</p>
+  <p class="summary-meta" id="overviewManagerVersion">Reading installed versions…</p>
+  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="install">Manage installation</button></div>
+ </article>
+ <article class="panel summary-card" data-summary="components">
+  <div class="summary-top"><h3>Installed components</h3><span class="badge primary" id="overviewComponentsBadge">Checking</span></div>
+  <p class="summary-value" id="dashboardComponentCount">Checking…</p>
+  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="install">Install &amp; Updates</button></div>
+ </article>
+ <article class="panel summary-card" data-module-panel="bcm-remote" data-summary="remote" hidden>
+  <div class="summary-top"><h3>Remote connection</h3><span class="badge neutral" id="overviewRemoteBadge">Checking</span></div>
+  <p class="summary-value" id="overviewRemoteStatus">Checking…</p>
+  <div id="overviewRemoteConnections" class="badge-row" role="status"></div>
+<details><summary>Paired devices <span id="dashboardDeviceBadge"></span></summary>  <div class="compact-list" id="dashboardDevices" aria-live="polite"></div>
+</details>  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="bcm-remote">Open Remote</button></div>
+ </article>
+ <article class="panel summary-card" data-summary="health">
+  <div class="summary-top"><h3>System health</h3><span class="badge neutral" id="dashboardDependencyBadge">Checking</span></div>
+  <p class="summary-value" id="dashboardDependencyValue">Checking…</p>
+  <div class="summary-top"><h3>Managed services</h3><span class="badge neutral" id="dashboardServicesBadge">Checking</span></div>
+  <p class="summary-value" id="dashboardManagedServices">Checking…</p>
+  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="diagnostics">Open Diagnostics</button></div>
+ </article>
+ <article class="panel summary-card" data-module-panel="bcm-remote" data-summary="streaming" hidden>
+  <div class="summary-top"><h3>Remote Streaming</h3><span class="badge neutral" id="dashboardStreamingBadge">Checking</span></div>
+  <p class="summary-value" id="dashboardStreamingStatus">Checking…</p>
+  <p class="summary-meta" id="dashboardStreamingSummary"></p>
+  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="remote-streaming">Manage streaming</button></div>
+ </article>
+ <article class="panel summary-card" data-module-panel="fileTransfer" data-summary="transfers" hidden>
+  <div class="summary-top"><h3>Recent file activity</h3><span class="badge neutral" id="dashboardTransfersBadge">Checking</span></div>
+  <p class="summary-value" id="dashboardTransferSummary">No recent transfers</p>
+  <p class="summary-meta" id="dashboardTransferMeta"></p>
+  <div class="compact-list" id="dashboardTransfers"></div>
+  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="clipboard">Open File Transfer</button><button class="btn tiny ghost" type="button" data-clear-activity>Clear Activity</button></div>
+ </article>
+</div>
+</section>

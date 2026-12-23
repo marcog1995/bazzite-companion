@@ -74,19 +74,24 @@ def main():
     invoked=Path(sys.argv[0]).name
     if invoked=='bcm-action':
         if len(sys.argv)==2 and sys.argv[1]=='--sync':
-            print(sync_aliases()['message']);return 0
+            print(sync_aliases()['message'])
+            return 0
         if len(sys.argv)==2 and sys.argv[1]=='--list':
-            for name in sorted(validate_aliases()):print(name)
+            for name in sorted(validate_aliases()):
+                print(name)
             return 0
         if len(sys.argv)==2 and sys.argv[1]=='--catalog-json':
             print(json.dumps(_catalog_json(), ensure_ascii=False, indent=2))
             return 0
         if len(sys.argv)==3 and sys.argv[1]=='--target':
-            try:argv=resolve_target(sys.argv[2])
+            try:
+                argv=resolve_target(sys.argv[2])
             except (ValueError,OSError) as exc:
-                print('Action error:',exc,file=sys.stderr);return 1
+                print('Action error:',exc,file=sys.stderr)
+                return 1
             if not Path(argv[0]).is_file():
-                print('Action component not installed:',argv[0],file=sys.stderr);return 1
+                print('Action component not installed:',argv[0],file=sys.stderr)
+                return 1
             os.execv(argv[0],argv)
         if len(sys.argv)<2:
             print('Usage: bcm-action <ActionName> | --list | --catalog-json | --sync',file=sys.stderr)
@@ -101,15 +106,19 @@ def main():
     if len(' '.join(extra).encode('utf-8'))>512*1024:
         print('Clipboard argument exceeds 512 KiB. Use SSH standard input for long text.',file=sys.stderr)
         return 2
-    try:argv=resolve_command(invoked)
+    try:
+        argv=resolve_command(invoked)
     except (ValueError,OSError) as e:
-        print('SSH action error:',e,file=sys.stderr);return 1
+        print('SSH action error:',e,file=sys.stderr)
+        return 1
     if not Path(argv[0]).is_file():
-        print('Action component not installed:',argv[0],file=sys.stderr);return 1
+        print('Action component not installed:',argv[0],file=sys.stderr)
+        return 1
     if extra:
         # -- forces leading-dash clipboard content to remain literal data.
         argv += ['--', *extra]
     os.execv(argv[0],argv)
 
 
-if __name__=='__main__':sys.exit(main())
+if __name__=='__main__':
+    sys.exit(main())

@@ -1,0 +1,80 @@
+"""Local API access: session token, one-time browser links and route tables."""
+from http.client import HTTPConnection
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+from build_release import SRC_DIR, build_pyz, current_version
+import manager_fixture
+
+sys.path.insert(0, str(SRC_DIR))
+import release_manager
+
+
+class ManagerHttpTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        work = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        payload = work/'payload'
+        release_manager.extract_payload(build_pyz(current_version(), work), payload)
+        cls.manager = manager_fixture.load_manager(payload)
+
+    def setUp(self):
+        self.enterContext(patch.object(Path, 'home', return_value=Path(self.enterContext(tempfile.TemporaryDirectory()))))
+        http = self.manager.manager_http
+        self.server = http.LocalServer(('127.0.0.1', 0), http.Handler)
+        self.server.secret = 'session-secret'
+        worker = threading.Thread(target=self.server.serve_forever, kwargs={'poll_interval':.02}, daemon=True)
+        worker.start()
+        self.addCleanup(worker.join)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def get(self, path, **headers):
+        connection = HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
+        self.addCleanup(connection.close)
+        connection.request('GET', path, headers={key.replace('_', '-'):value for key, value in headers.items()})
+        reply = connection.getresponse()
+        return reply.status, dict(reply.getheaders()), reply.read()
+
+    def test_browser_link_works_once_and_never_contains_the_token(self):
+        link = self.server.browser_url(f'http://127.0.0.1:{self.server.server_port}/?token=session-secret#guides')
+        self.assertNotIn('session-secret', link)
+        self.assertTrue(link.endswith('#guides'))
+        path = '/open' + link.split('/open')[1].partition('#')[0]
+        status, headers, _ = self.get(path)
+        self.assertEqual((status, headers['Location']), (303, '/'))
+        self.assertIn('HttpOnly; SameSite=Strict', headers['Set-Cookie'])
+        self.assertEqual(self.get(path)[0], 403)
+        cookie = headers['Set-Cookie'].partition(';')[0]
+        status, _, page = self.get('/', Cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertIn(b"const TOKEN='session-secret'", page)
+        # The cookie opens the page only. API calls still need the token header.
+        self.assertEqual(self.get('/api/hotkeys', Cookie=cookie)[0], 403)
+
+    def test_expired_links_foreign_hosts_and_wrong_cookies_are_refused(self):
+        with patch.object(self.manager.manager_http.time, 'monotonic', return_value=100):
+            link = self.server.browser_url('http://127.0.0.1/')
+        with patch.object(self.manager.manager_http.time, 'monotonic', return_value=161):
+            self.assertEqual(self.get('/open' + link.split('/open')[1])[0], 403)
+        self.assertEqual(self.get('/open?code=')[0], 403)
+        self.assertEqual(self.get('/')[0], 403)
+        name = f'bcm_manager_{self.server.server_port}'
+        self.assertEqual(self.get('/', Cookie=name+'=wrong')[0], 403)
+        self.assertEqual(self.get('/', Cookie=name+'=session-secret', Host='attacker.example')[0], 403)
+
+    def test_route_tables_are_callable_and_unknown_routes_are_reported(self):
+        routes = self.manager.manager_routes
+        for table in (routes.GET_ROUTES, routes.POST_ROUTES, routes.REMOTE_OPERATIONS):
+            self.assertTrue(all(callable(handler) for handler in table.values()))
+        self.assertEqual(self.get('/api/unknown', X_Bazzite_Token='session-secret')[0], 404)
+        with self.assertRaisesRegex(ValueError, 'Unknown Remote operation'):
+            routes.post_lan_remote(self.server, {'operation':['invite']})
+
+
+if __name__ == '__main__':
+    unittest.main()

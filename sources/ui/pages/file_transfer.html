@@ -1,0 +1,44 @@
+<section class="view" id="clipboard">
+
+<header class="page-heading"><div class="page-title"><h2>File Transfer</h2><p class="lead">Exchange files with paired devices.</p></div><div class="page-actions"></div></header>
+ <div class="transfer-module" id="managerFiles">
+  <p class="mini-note" id="transferAvailability">Checking File Transfer…</p>
+  <div class="transfer-send-receive">
+   <div class="panel transfer-send-panel">
+    <h4>Send Files</h4><p>Choose the files and a paired device. Your originals stay in place.</p>
+    <label class="field">Recipient<select id="transferRecipient"></select></label>
+    <div class="transfer-dropzone" id="transferDropzone" role="group" aria-label="Drag files here to send">
+     <strong>Drop files here</strong>
+     <span class="mini-note">Drag files from your file manager, or choose files from this PC.</span>
+     <button class="btn" id="transferChoose" type="button">Choose Files</button>
+    </div>
+    <div class="transfer-list" id="transferSelection"></div>
+    <div class="controls"><button class="btn primary" id="transferSend" disabled>Send Files</button></div>
+    <p class="mini-note" id="transferStatus" role="status"></p>
+   </div>
+   <div class="panel transfer-receive-panel">
+    <h4>Receive Files</h4><p>Files from authorized devices are saved here even when this window is closed.</p>
+    <p class="filename" id="transferFolder"></p><p class="error" id="transferFolderWarning" role="status" hidden></p>
+    <div class="controls"><button class="btn" id="transferDirectory">Choose Folder</button><button class="btn" id="transferOpen">Open Folder</button></div>
+   </div>
+  </div>
+  <div class="panel transfer-pending-panel"><h4>Active and Pending Transfers</h4><div class="transfer-list" id="transferPending"></div></div>
+  <div class="panel transfer-activity-panel"><div class="topline"><h4>Transfer Activity</h4><button class="btn tiny" data-clear-activity>Clear Activity</button></div>
+    <div class="transfer-list" id="transferActivity"></div>
+  </div>
+  <details class="details-card" data-module-panel="fileTransfer" id="fileStoragePanel">
+   <summary>Storage Settings</summary>
+   <div class="details-body">
+    <label class="field" for="transferRetention">Keep new file offers
+     <select id="transferRetention">
+      <option value="3600">1 hour</option><option value="86400">24 hours</option><option value="259200">3 days</option>
+      <option value="604800" selected>7 days</option><option value="2592000">30 days</option>
+     </select>
+    </label>
+    <p class="mini-note">This applies to copies attached to new offers. Existing offers keep their expiry.</p>
+    <p id="transferDiskUsage" class="mini-note"></p>
+    <div class="controls"><button class="btn warning" id="clearStaged" type="button">Clear Temporary Files</button></div>
+   </div>
+  </details>
+ </div></section>
+

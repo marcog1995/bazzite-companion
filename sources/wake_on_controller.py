@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 
 # Isolated Python (-I) omits the script directory from sys.path. Privileged
 # helper invocations from temporary staging directories, the installed backend
@@ -425,7 +426,6 @@ def _controller_battery_records(prepared):
         model_raw = _battery_read(folder / 'model_name')
         if not name_raw and device_path is not None:
             name_raw = _battery_read(device_path / 'name')
-        scope = _battery_read(folder / 'scope').casefold()
         kind = _battery_read(folder / 'type').casefold()
         if entry.name.casefold().startswith('bat') or (name_raw or '').casefold().startswith('bat'):
             continue
@@ -3196,81 +3196,30 @@ def inventory(host, home, *, uid=None, rescan=False):
     return result
 
 
-def _detect(host, home, *, uid=None, rescan=False, audio=True):
-    if uid is None:
-        uid = os.getuid()
-    records = bt_records(home) | usb_records(host)
-    known = known_targets(records, include_observed=True)
-    monitor = wake_monitor_settings(home)
-    known.update(classification_inventory(monitor) | registered_usb_inventory(monitor))
-    known.update(monitor.get('pairedDevices',{}))
-    test = monitor.get('test') or {}
-    if test.get('device'):
-        known.setdefault(test['id'],test['device'])
-    inputs = host.gamepad_inputs()
-    diagnostics = []
-    deps = native_dependencies()
-    bluez_available = False
-    try:
-        objects = host.bluez()
-        bluez_available = True
-        deps['BlueZ'] = True
-        devices, _ = host.bluetooth_targets(objects, bluetooth_addresses(inputs), known)
-    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        devices = {}
-        objects = {}
-        diagnostics.append('Bluetooth: Requires Configuration. BlueZ could not be queried on the system bus. ' + str(exc))
-    try:
-        adapters = host.adapter_wake_targets(objects)
-    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        adapters = {}
-        diagnostics.append('Bluetooth adapters: Unknown. The kernel wake policy could not be read. ' + str(exc))
-    try:
-        usb_devices = host.usb_targets(inputs,known,discover=True)
-        receiver_ids = Counter(item.serial_key or item.fingerprint or item.key
-                               for item in usb_devices.values() if item.connection == RECEIVER)
-        for receiver in list(usb_devices.values()):
-            if receiver.steam_role != 'receiver' or read_text(receiver.path/'idProduct') != '1304':
-                continue
-            for slot, node in triton_slots(host, home, receiver.path).items():
-                identity = receiver.serial_key or receiver.fingerprint or receiver.key
-                if receiver_ids[identity] > 1:
-                    # Identical descriptors cannot identify a controller across ports.
-                    identity = usb_device_instance(receiver) or receiver.key
-                key = device_key('usb', 'triton', identity, slot)
-                controller = Target(key, 'Steam Controller', 'Wireless', None, 'Unsupported',
-                                    'Configure wake on the wireless receiver.', present=True,
-                                    connected=True, path=receiver.path, automatic=CONTROLLER,
-                                    steam_role='controller', runtime_node=node)
-                usb_devices[key] = controller
-        with edit_wake_monitor(home) as monitor:
-            if rescan:
-                monitor.pop('removedDevices',None)
-            resolved, claimed = resolve_usb_targets(usb_devices,monitor,records=records)
-            known.update(registered_usb_inventory(monitor))
-        for key in claimed - resolved.keys():
-            known.pop(key,None)
-        devices.update(resolved)
-    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-        diagnostics.append('USB: Unknown. Linux USB devices could not be read. ' + str(exc))
-    removed = monitor.get('removedDevices',{})
-    removed_pairs = []
-    for key in tuple(devices):
-        target = devices[key]
-        if target.connection != 'Bluetooth' or key not in removed:
+def _usb_devices_with_slots(host, home, inputs, known):
+    """Add each live Steam Controller slot of a wireless receiver as its own device."""
+    usb_devices = host.usb_targets(inputs,known,discover=True)
+    receiver_ids = Counter(item.serial_key or item.fingerprint or item.key
+                           for item in usb_devices.values() if item.connection == RECEIVER)
+    for receiver in list(usb_devices.values()):
+        if receiver.steam_role != 'receiver' or read_text(receiver.path/'idProduct') != '1304':
             continue
-        if removed[key] == bluetooth_instance(target,inputs):
-            devices.pop(key)
-            known.pop(key,None)
-        else:
-            removed_pairs.append(key)
-    paired = {key:target.remembered() for key,target in devices.items()
-              if target.paired and target.connection == 'Bluetooth'}
-    if removed_pairs or any(monitor.get('pairedDevices',{}).get(key) != info for key,info in paired.items()):
-        with edit_wake_monitor(home) as monitor:
-            for key in removed_pairs:
-                monitor.get('removedDevices',{}).pop(key,None)
-            monitor.setdefault('pairedDevices',{}).update(paired)
+        for slot, node in triton_slots(host, home, receiver.path).items():
+            identity = receiver.serial_key or receiver.fingerprint or receiver.key
+            if receiver_ids[identity] > 1:
+                # Identical descriptors cannot identify a controller across ports.
+                identity = usb_device_instance(receiver) or receiver.key
+            key = device_key('usb', 'triton', identity, slot)
+            controller = Target(key, 'Steam Controller', 'Wireless', None, 'Unsupported',
+                                'Configure wake on the wireless receiver.', present=True,
+                                connected=True, path=receiver.path, automatic=CONTROLLER,
+                                steam_role='controller', runtime_node=node)
+            usb_devices[key] = controller
+    return usb_devices
+
+
+def _receiver_links(devices, adapters, known):
+    """Map wireless controllers to the receiver that carries them."""
     # Associate only interfaces on the same live USB parent. Retain the
     # association in the observation cache only for this plug-in instance.
     receivers = {}
@@ -3291,6 +3240,11 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
             instance = OBSERVED.get(key, {}).get('receiverInstance')
             if instance and instance in instances:
                 links[key] = instances[instance]
+    return links
+
+
+def _restore_standby_receivers(host, monitor, devices, adapters, known):
+    """Keep the rows of known receivers and add saved devices that are not present."""
     # A standby receiver may re-enumerate without gamepad interfaces. Retain its
     # row once known, using only the verified USB port, vendor and optional serial.
     # This display association never enters the resume evidence classifier.
@@ -3328,30 +3282,220 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
         if not key.startswith('hub-') and summary.get('usbReceiver') not in hub_receivers:
             targets = adapters if key.startswith('adapter-') else devices
             targets.setdefault(key, unavailable(key, summary))
-    counters = wake_event_counters(host)
-    classes = {key: classification(monitor, key, target.automatic) for key, target in devices.items()}
+    return hubs, restored_rows
+
+
+def _audio_inventory(host, devices, classes, objects):
+    """Find USB cards and Bluetooth devices for controllers that are present."""
     audio_cards = []
     audio_matches = {}
     audio_bt_devices = []
     audio_bt_matches = {}
-    if audio:
-        usb_audio_needed = any(
-            classes.get(key) == CONTROLLER and target.present and
-            target.connection != 'Bluetooth' and not str(key).startswith('bt-')
-            for key, target in devices.items())
-        bluetooth_audio_needed = any(
-            classes.get(key) == CONTROLLER and target.present and
-            (target.connection == 'Bluetooth' or str(key).startswith('bt-'))
-            for key, target in devices.items())
-        if usb_audio_needed:
-            audio_cards = [card for card in (_normalize_audio_card(raw) for raw in _audio_cards()) if card]
-            audio_matches = _correlate_controller_audio(host, devices, audio_cards)
-        if bluetooth_audio_needed:
-            try:
-                audio_bt_devices = controller_bt_audio.discover_devices(sysfs=host.sysfs)
-            except (OSError, ValueError):
-                audio_bt_devices = []
-            audio_bt_matches = _correlate_bluetooth_audio(devices, audio_bt_devices, objects)
+    usb_audio_needed = any(
+        classes.get(key) == CONTROLLER and target.present and
+        target.connection != 'Bluetooth' and not str(key).startswith('bt-')
+        for key, target in devices.items())
+    bluetooth_audio_needed = any(
+        classes.get(key) == CONTROLLER and target.present and
+        (target.connection == 'Bluetooth' or str(key).startswith('bt-'))
+        for key, target in devices.items())
+    if usb_audio_needed:
+        audio_cards = [card for card in (_normalize_audio_card(raw) for raw in _audio_cards()) if card]
+        audio_matches = _correlate_controller_audio(host, devices, audio_cards)
+    if bluetooth_audio_needed:
+        try:
+            audio_bt_devices = controller_bt_audio.discover_devices(sysfs=host.sysfs)
+        except (OSError, ValueError):
+            audio_bt_devices = []
+        audio_bt_matches = _correlate_bluetooth_audio(devices, audio_bt_devices, objects)
+    return audio_cards, audio_matches, audio_bt_devices, audio_bt_matches
+
+
+def _adapter_rows(adapters, records, counters, scans, uid):
+    adapter_rows = []
+    radios = {}
+    for target in sorted(adapters.values(), key=lambda item: (not item.present, item.location or '', item.key)):
+        row = target.public(records.get(target.hardware_key or target.key), uid)
+        row['canEnable'] = target.status == 'Disabled' and row['canToggle']
+        if target.path in counters:
+            row['diagnostic'] += ' Kernel event counter readable.'
+        scan = scans.get(target.adapter)
+        if scan:
+            row['canRestore'] = False
+            if scan.get('ticks') and scan['owner'] == uid and target.index is not None:
+                row['interval'] = scan['ticks'] * 5 // 8
+            elif not scan.get('ticks'):
+                row['diagnostic'] += ' Suspend scan timing is unavailable on this adapter.'
+        if target.adapter and target.index is not None:
+            radios[target.adapter] = row
+        adapter_rows.append(row)
+    return adapter_rows, radios
+
+
+def _device_row(target, view):
+    """Describe one controller or receiver for the Manager and Remote."""
+    row = target.public(view.records.get(target.hardware_key or target.key), view.uid)
+    if target.key in view.links:
+        row['receiverId'] = view.links[target.key]
+    if target.steam_role == 'receiver':
+        row['steamReceiver'] = True
+    selected = view.classes[target.key]
+    if selected != CONTROLLER:
+        row.update(state='Disabled', enabled=False, canToggle=False)
+        row['diagnostic'] = 'Classify as Controller to allow Wake on Controller.'
+    path = target.path
+    if target.connection == 'Bluetooth' and path is not None:
+        adapter = view.objects.get(str(path), {}).get(DEVICE, {}).get('Adapter', '')
+        path = view.host.adapter_transport(adapter)[0] if adapter else None
+    if path in view.counters:
+        row['diagnostic'] += ' Kernel event counter readable.'
+    hub = next((view.hubs[parent] for parent in path.parents if parent in view.hubs),None) if (
+        selected == CONTROLLER and target.connection != 'Wireless' and isinstance(path, Path)
+        and target.key.startswith('usb-') and target.value is None) else None
+    receiver = usb_receiver_key(target.usb) or view.known.get(target.key,{}).get('usbReceiver')
+    allowed = game_mode_enabled(view.monitor,target.key,selected,receiver)
+    hub_wake = None
+    wake_allowed = allows_controller_wake(view.monitor,target.key,receiver)
+    if hub and receiver and view.sleep['supported'] is True:
+        shared = not view.host.dedicated_usb_hub(hub.path,path)
+        control = hub.public(view.records.get(hub.key),view.uid)
+        hub_wake = {'id':hub.key, 'name':hub.name, 'location':hub.location,
+                    'hardwareId':device_key('usb',*target.usb), 'enabled':hub.value is True,
+                    'shared':shared, 'canChange':control['canToggle'],
+                    'requiresUpstream':hub.status == 'Requires Configuration'}
+        row.update(enabled=bool(hub.value and wake_allowed),
+                   canToggle=hub.value is True or control['canToggle'],
+                   canRestore=control['canRestore'] and not shared, managed=control['managed'])
+        if hub.value:
+            root = hub.path.name.startswith('usb')
+            row['state'] = ('Via USB root hub' if root else 'Via USB hub') if hub.status == 'Enabled' else hub.status
+            row['diagnostic'] = ('The USB root hub can report wake events. Verify whether this receiver wakes the PC.'
+                                 if root else 'Wake uses the shared USB hub.' if shared else
+                                 'Wake uses the dedicated USB hub.')
+            if not wake_allowed:
+                row['state'] = 'Disabled for this controller'
+                row['diagnostic'] += ' The hub may still wake the PC, but the Manager ignores this receiver.'
+            elif hub.status != 'Enabled':
+                row['diagnostic'] += ' ' + hub.note
+        else:
+            row['state'] = hub.status
+            row['diagnostic'] = hub.note
+    observed = view.observations.get(target.key)
+    alias = view.monitor.get('aliases',{}).get(target.key)
+    usb_model = (view.known[target.key]['usbModel'] if target.key in view.restored_rows else
+                 list(target.usb[2:4]) if target.usb else view.known.get(target.key,{}).get('usbModel'))
+    if not wake_allowed and selected == CONTROLLER:
+        row.update(state='Disabled for this controller',enabled=False)
+    if any(view.records.get(hardware,{}).get('owner') == view.uid for hardware in
+           view.monitor.get('usbDevices',{}).get(target.key,{}).get('hardware',[])):
+        row['canRestore'] = True
+    row.update(name=alias or target.name, originalName=target.name, alias=alias or '',
+               classification=selected, automaticClassification=target.automatic,
+               manualClassification=target.key in view.monitor.get('classifications',{}),
+               usbModel=usb_model,
+               canClassify=not target.key.startswith('usb-') or bool(target.usb) or
+                           target.key in view.monitor.get('classifications',{}),
+               lastReconnection=view.monitor.get('reconnections', {}).get(target.key),
+               wakeVerified=bool(observed), lastWake=observed, hubWake=hub_wake,
+               canTest=bool(selected == CONTROLLER and view.sleep['supported'] and target.present and wake_allowed and
+                            (target.status == 'Enabled' or (hub and hub.status == 'Enabled'))),
+               gameModeEnabled=allowed, usbReceiver=receiver, hardwareId=target.hardware_key,
+               hardwareEnabled=hub.value if hub else target.value,
+               requiresWakeConfirmation=bool(target.key.startswith('usb-') and target.path is not None and
+                   ((hub and hub.value is False and hub_wake and hub_wake['shared']) or
+                    view.host.upstream_status(target.path)[0])),
+               wakeDesired=view.monitor.get('wakeDesired',{}).get(target.key),
+               canRetry=selected == CONTROLLER and target.connection != 'Wireless',
+               instance=(bluetooth_instance(target,view.inputs) if target.connection == 'Bluetooth'
+                         else usb_device_instance(target) if target.path else None),
+               testStatus=view.test.get('status') if view.test.get('id') == target.key else None,
+               testKind=view.test.get('kind') if view.test.get('id') == target.key else None)
+    if view.audio:
+        row['audio'] = _controller_audio_state(
+            target.key, target, selected, view.audio_matches.get(target.key), view.monitor,
+            view.known.get(target.key), view.objects, view.audio_bt_matches.get(target.key))
+    if target.key in view.managed:
+        row.update(usesAdapter=True,canRestore=True)
+    if target.adapter and selected == CONTROLLER:
+        adapter = view.radios.get(target.adapter,{})
+        scan = view.scans.get(target.adapter,{})
+        if adapter.get('canEnable') and target.paired and target.value is not None:
+            row.update(canToggle=True,enabled=False,hardwareEnabled=False)
+        row['adapterSetup'] = bool(adapter.get('canEnable') or scan or
+                                   (adapter.get('enabled') and view.host.scan_available))
+        if not scan and row['adapterSetup'] and row['enabled'] and row['canToggle'] and adapter.get('state') == 'Enabled':
+            adapter.setdefault('setupControllers',[]).append(target.key)
+        if scan and scan['owner'] != view.uid:
+            row.update(canToggle=False,canRetry=False,adapterSetup=False)
+            row['diagnostic'] += ' Another desktop account manages wake on this adapter.'
+    return row
+
+
+def _detect(host, home, *, uid=None, rescan=False, audio=True):
+    if uid is None:
+        uid = os.getuid()
+    records = bt_records(home) | usb_records(host)
+    known = known_targets(records, include_observed=True)
+    monitor = wake_monitor_settings(home)
+    known.update(classification_inventory(monitor) | registered_usb_inventory(monitor))
+    known.update(monitor.get('pairedDevices',{}))
+    test = monitor.get('test') or {}
+    if test.get('device'):
+        known.setdefault(test['id'],test['device'])
+    inputs = host.gamepad_inputs()
+    diagnostics = []
+    deps = native_dependencies()
+    bluez_available = False
+    try:
+        objects = host.bluez()
+        bluez_available = True
+        deps['BlueZ'] = True
+        devices, _ = host.bluetooth_targets(objects, bluetooth_addresses(inputs), known)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        devices = {}
+        objects = {}
+        diagnostics.append('Bluetooth: Requires Configuration. BlueZ could not be queried on the system bus. ' + str(exc))
+    try:
+        adapters = host.adapter_wake_targets(objects)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        adapters = {}
+        diagnostics.append('Bluetooth adapters: Unknown. The kernel wake policy could not be read. ' + str(exc))
+    try:
+        usb_devices = _usb_devices_with_slots(host,home,inputs,known)
+        with edit_wake_monitor(home) as monitor:
+            if rescan:
+                monitor.pop('removedDevices',None)
+            resolved, claimed = resolve_usb_targets(usb_devices,monitor,records=records)
+            known.update(registered_usb_inventory(monitor))
+        for key in claimed - resolved.keys():
+            known.pop(key,None)
+        devices.update(resolved)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        diagnostics.append('USB: Unknown. Linux USB devices could not be read. ' + str(exc))
+    removed = monitor.get('removedDevices',{})
+    removed_pairs = []
+    for key in tuple(devices):
+        target = devices[key]
+        if target.connection != 'Bluetooth' or key not in removed:
+            continue
+        if removed[key] == bluetooth_instance(target,inputs):
+            devices.pop(key)
+            known.pop(key,None)
+        else:
+            removed_pairs.append(key)
+    paired = {key:target.remembered() for key,target in devices.items()
+              if target.paired and target.connection == 'Bluetooth'}
+    if removed_pairs or any(monitor.get('pairedDevices',{}).get(key) != info for key,info in paired.items()):
+        with edit_wake_monitor(home) as monitor:
+            for key in removed_pairs:
+                monitor.get('removedDevices',{}).pop(key,None)
+            monitor.setdefault('pairedDevices',{}).update(paired)
+    links = _receiver_links(devices,adapters,known)
+    hubs, restored_rows = _restore_standby_receivers(host,monitor,devices,adapters,known)
+    counters = wake_event_counters(host)
+    classes = {key: classification(monitor, key, target.automatic) for key, target in devices.items()}
+    audio_cards, audio_matches, audio_bt_devices, audio_bt_matches = (
+        _audio_inventory(host,devices,classes,objects) if audio else ([],{},[],{}))
     observations = monitor.get('observations', {})
     diagnostics.append(('Wake source evidence: ' + str(len(counters)) +
                         ' readable device event counters. ' if counters else 'Wake source evidence: no readable device event counters. ') +
@@ -3375,120 +3519,10 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
     packages = missing_packages(bluez_available=bluez_available, sysfs=host.sysfs, deployment=deployment)
     scans = scan_records(host)
     managed = {key for scan in scans.values() if scan['owner'] == uid for key in scan['members']}
-    adapter_rows = []
-    radios = {}
-    for target in sorted(adapters.values(), key=lambda item: (not item.present, item.location or '', item.key)):
-        row = target.public(records.get(target.hardware_key or target.key), uid)
-        row['canEnable'] = target.status == 'Disabled' and row['canToggle']
-        if target.path in counters:
-            row['diagnostic'] += ' Kernel event counter readable.'
-        scan = scans.get(target.adapter)
-        if scan:
-            row['canRestore'] = False
-            if scan.get('ticks') and scan['owner'] == uid and target.index is not None:
-                row['interval'] = scan['ticks'] * 5 // 8
-            elif not scan.get('ticks'):
-                row['diagnostic'] += ' Suspend scan timing is unavailable on this adapter.'
-        if target.adapter and target.index is not None:
-            radios[target.adapter] = row
-        adapter_rows.append(row)
-    device_rows = []
-    for target in sorted(devices.values(), key=lambda item: (not item.present, item.name.casefold(), item.key)):
-        row = target.public(records.get(target.hardware_key or target.key), uid)
-        if target.key in links:
-            row['receiverId'] = links[target.key]
-        if target.steam_role == 'receiver':
-            row['steamReceiver'] = True
-        selected = classes[target.key]
-        if selected != CONTROLLER:
-            row.update(state='Disabled', enabled=False, canToggle=False)
-            row['diagnostic'] = 'Classify as Controller to allow Wake on Controller.'
-        path = target.path
-        if target.connection == 'Bluetooth' and path is not None:
-            adapter = objects.get(str(path), {}).get(DEVICE, {}).get('Adapter', '')
-            path = host.adapter_transport(adapter)[0] if adapter else None
-        if path in counters:
-            row['diagnostic'] += ' Kernel event counter readable.'
-        hub = next((hubs[parent] for parent in path.parents if parent in hubs),None) if (
-            selected == CONTROLLER and target.connection != 'Wireless' and isinstance(path, Path)
-            and target.key.startswith('usb-') and target.value is None) else None
-        receiver = usb_receiver_key(target.usb) or known.get(target.key,{}).get('usbReceiver')
-        allowed = game_mode_enabled(monitor,target.key,selected,receiver)
-        hub_wake = None
-        wake_allowed = allows_controller_wake(monitor,target.key,receiver)
-        if hub and receiver and sleep['supported'] is True:
-            shared = not host.dedicated_usb_hub(hub.path,path)
-            control = hub.public(records.get(hub.key),uid)
-            hub_wake = {'id':hub.key, 'name':hub.name, 'location':hub.location,
-                        'hardwareId':device_key('usb',*target.usb), 'enabled':hub.value is True,
-                        'shared':shared, 'canChange':control['canToggle'],
-                        'requiresUpstream':hub.status == 'Requires Configuration'}
-            row.update(enabled=bool(hub.value and wake_allowed),
-                       canToggle=hub.value is True or control['canToggle'],
-                       canRestore=control['canRestore'] and not shared, managed=control['managed'])
-            if hub.value:
-                root = hub.path.name.startswith('usb')
-                row['state'] = ('Via USB root hub' if root else 'Via USB hub') if hub.status == 'Enabled' else hub.status
-                row['diagnostic'] = ('The USB root hub can report wake events. Verify whether this receiver wakes the PC.'
-                                     if root else 'Wake uses the shared USB hub.' if shared else
-                                     'Wake uses the dedicated USB hub.')
-                if not wake_allowed:
-                    row['state'] = 'Disabled for this controller'
-                    row['diagnostic'] += ' The hub may still wake the PC, but the Manager ignores this receiver.'
-                elif hub.status != 'Enabled':
-                    row['diagnostic'] += ' ' + hub.note
-            else:
-                row['state'] = hub.status
-                row['diagnostic'] = hub.note
-        observed = observations.get(target.key)
-        alias = monitor.get('aliases',{}).get(target.key)
-        usb_model = (known[target.key]['usbModel'] if target.key in restored_rows else
-                     list(target.usb[2:4]) if target.usb else known.get(target.key,{}).get('usbModel'))
-        if not wake_allowed and selected == CONTROLLER:
-            row.update(state='Disabled for this controller',enabled=False)
-        if any(records.get(hardware,{}).get('owner') == uid for hardware in
-               monitor.get('usbDevices',{}).get(target.key,{}).get('hardware',[])):
-            row['canRestore'] = True
-        row.update(name=alias or target.name, originalName=target.name, alias=alias or '',
-                   classification=selected, automaticClassification=target.automatic,
-                   manualClassification=target.key in monitor.get('classifications',{}),
-                   usbModel=usb_model,
-                   canClassify=not target.key.startswith('usb-') or bool(target.usb) or
-                               target.key in monitor.get('classifications',{}),
-                   lastReconnection=monitor.get('reconnections', {}).get(target.key),
-                   wakeVerified=bool(observed), lastWake=observed, hubWake=hub_wake,
-                   canTest=bool(selected == CONTROLLER and sleep['supported'] and target.present and wake_allowed and
-                                (target.status == 'Enabled' or (hub and hub.status == 'Enabled'))),
-                   gameModeEnabled=allowed, usbReceiver=receiver, hardwareId=target.hardware_key,
-                   hardwareEnabled=hub.value if hub else target.value,
-                   requiresWakeConfirmation=bool(target.key.startswith('usb-') and target.path is not None and
-                       ((hub and hub.value is False and hub_wake and hub_wake['shared']) or
-                        host.upstream_status(target.path)[0])),
-                   wakeDesired=monitor.get('wakeDesired',{}).get(target.key),
-                   canRetry=selected == CONTROLLER and target.connection != 'Wireless',
-                   instance=(bluetooth_instance(target,inputs) if target.connection == 'Bluetooth'
-                             else usb_device_instance(target) if target.path else None),
-                   testStatus=test.get('status') if test.get('id') == target.key else None,
-                   testKind=test.get('kind') if test.get('id') == target.key else None)
-        if audio:
-            row['audio'] = _controller_audio_state(
-                target.key, target, selected, audio_matches.get(target.key), monitor,
-                known.get(target.key), objects, audio_bt_matches.get(target.key))
-        if target.key in managed:
-            row.update(usesAdapter=True,canRestore=True)
-        if target.adapter and selected == CONTROLLER:
-            adapter = radios.get(target.adapter,{})
-            scan = scans.get(target.adapter,{})
-            if adapter.get('canEnable') and target.paired and target.value is not None:
-                row.update(canToggle=True,enabled=False,hardwareEnabled=False)
-            row['adapterSetup'] = bool(adapter.get('canEnable') or scan or
-                                       (adapter.get('enabled') and host.scan_available))
-            if not scan and row['adapterSetup'] and row['enabled'] and row['canToggle'] and adapter.get('state') == 'Enabled':
-                adapter.setdefault('setupControllers',[]).append(target.key)
-            if scan and scan['owner'] != uid:
-                row.update(canToggle=False,canRetry=False,adapterSetup=False)
-                row['diagnostic'] += ' Another desktop account manages wake on this adapter.'
-        device_rows.append(row)
+    adapter_rows, radios = _adapter_rows(adapters,records,counters,scans,uid)
+    view = SimpleNamespace(host=host, uid=uid, inputs=inputs, objects=objects, records=records, known=known, monitor=monitor, classes=classes, links=links, counters=counters, hubs=hubs, restored_rows=restored_rows, observations=observations, sleep=sleep, test=test, audio=audio, audio_matches=audio_matches, audio_bt_matches=audio_bt_matches, managed=managed, radios=radios, scans=scans)
+    device_rows = [_device_row(target,view) for target in sorted(
+        devices.values(), key=lambda item: (not item.present, item.name.casefold(), item.key))]
     result = {
         'devices': device_rows,
         'adapters': adapter_rows, 'sleep': sleep, 'diagnostics': diagnostics, 'dependencies': deps, 'packages': packages,

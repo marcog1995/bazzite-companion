@@ -1,0 +1,189 @@
+<section class="view" id="system">
+<header class="page-heading"><div class="page-title"><h2>System Management</h2><p class="lead">Install and maintain components, configure features and review diagnostics.</p></div><div class="page-actions"></div></header>
+<div class="subtabs" role="tablist" aria-label="System Management sections" data-subtab-bar="system"></div>
+<div class="tab-panel" id="install" role="tabpanel" data-section="install" aria-labelledby="tab-install">
+<section class="panel" id="managerInstallCard" aria-labelledby="managerInstallTitle">
+ <div class="panel-heading-inline"><h3 id="managerInstallTitle">Manager &amp; Updates</h3><p class="mini-note">Keep the permanent desktop application, KDE menu entry and installed components up to date without losing settings.</p></div>
+ <div class="install-summary-grid">
+  <div class="install-summary"><span class="field-label">Running version</span><strong id="runningVersion">Loading…</strong></div>
+  <div class="install-summary"><span class="field-label">Installed version</span><strong id="installedAppVersion">Checking…</strong></div>
+  <div class="install-summary"><span class="field-label">Installation status</span><span class="badge neutral" id="kdeLauncherState">Checking installation…</span></div>
+ </div>
+ <div class="controls"><span class="mini-note" id="releaseCheckStatus" role="status">Not checked yet.</span><button class="btn tiny" id="checkForUpdates" type="button">Check Now</button><button class="btn tiny" id="openReleasesPage" type="button" hidden>Open Releases Page</button></div>
+ <p class="mini-note" id="kdeInstallDetails"></p>
+ <div class="controls">
+  <button class="btn primary" id="installKdeLauncher" type="button" hidden>Install Application</button>
+  <button class="btn primary" id="managerUpdatePrimary" type="button" hidden>Update Installed Manager</button>
+ </div>
+ <div class="install-block">
+  <h4>Install or update from ZIP or PYZ</h4>
+  <p class="mini-note">Update from a release ZIP or PYZ. Installed components are updated and your settings are kept.</p>
+  <input type="file" id="managerUpdateZip" accept=".zip,.pyz,application/zip,application/octet-stream" hidden>
+  <div class="controls"><button class="btn" id="chooseManagerUpdate" type="button">Choose Release ZIP / PYZ…</button><button class="btn primary" id="applyManagerUpdate" type="button" disabled>Install Selected Update</button></div>
+  <pre id="managerUpdatePreview" hidden></pre>
+  <p class="mini-note">Follow any prompts in Konsole. Progress and the result appear in the Operation log.</p>
+ </div>
+</section>
+<section class="panel" id="componentInventoryPanel">
+ <div class="topline"><h3>Components</h3><button class="btn primary" id="manageComponents" type="button">Manage Components</button></div>
+ <div id="componentInventory"></div>
+</section>
+<details class="panel details-card" id="maintenancePanel">
+ <summary>Maintenance &amp; Repair</summary>
+ <p class="mini-note">Repair System Features or refresh the installed application and desktop integration. Existing settings remain available.</p>
+ <div class="controls">
+  <button class="btn" id="repairCore" type="button">Check and repair System Features</button>
+  <button class="btn" id="refreshKdeMenu" type="button">Refresh KDE menu</button>
+  <button class="btn" id="selfUpdateNow" type="button" hidden>Refresh Installed Manager</button>
+ </div>
+<details class="panel details-card" id="installDependencyPanel" aria-labelledby="installDependenciesTitle">
+ <summary><span id="installDependenciesTitle">System dependencies</span><span class="badge neutral" id="installDependencyBadge">Checking</span></summary>
+ <div id="installDependencyInventory">Checking dependencies…</div>
+</details>
+</details>
+<h3>Uninstall &amp; Cleanup</h3>
+<dialog id="installWizard" class="panel install-wizard" aria-labelledby="wizardHeading">
+ <header><h3 id="wizardHeading" tabindex="-1">Welcome</h3><p id="wizardStepLabel" class="mini-note"></p><p id="wizardError" class="error" role="alert" hidden></p></header>
+ <div class="wizard-body">
+  <section data-wizard-step="1">
+   <h3>Welcome to Bazzite Companion</h3>
+   <p>Manage your PC, displays, audio and system actions from one application. System Features and the KDE application are required. Additional interfaces and input methods are optional.</p>
+  </section>
+  <section data-wizard-step="2" hidden>
+   <div id="componentMode" class="method-selector" role="group" aria-label="Component operation" hidden>
+    <button class="method-option" type="button" data-component-mode="install" aria-pressed="true">Install</button>
+    <button class="method-option" type="button" data-component-mode="remove" aria-pressed="false">Remove</button>
+   </div>
+   <p id="componentOperationDescription"></p>
+   <div class="notice" id="requiredPackage"></div>
+   <div class="controls"><button class="btn" id="installAll" type="button">Select All</button><button class="btn" id="clearPackages" type="button">Clear Selection</button></div>
+   <div class="package-grid" id="optionalPackages"></div>
+  </section>
+  <section data-wizard-step="3" hidden>
+   <ul id="wizardReview"></ul>
+   <p id="wizardReviewDescription"></p>
+   <details class="details-card"><summary id="wizardPlanLabel">Operation plan</summary><pre id="installLog" hidden></pre></details>
+  </section>
+  <section data-wizard-step="4" hidden>
+   <p id="wizardProgress" role="status">Preparing the installation…</p>
+   <p>Follow prompts in Konsole. Close Konsole to cancel an unfinished authentication prompt. A running system package transaction will be allowed to finish safely.</p>
+   <details class="details-card"><summary>Detailed operation log</summary><pre id="wizardLog"></pre></details>
+  </section>
+  <section data-wizard-step="5" hidden>
+   <h3 id="wizardResultTitle">Installation completed</h3><div id="wizardResults"></div>
+   <p id="wizardResultMessage" role="status"></p>
+   <p id="wizardRemoteOffer" hidden>Remote is installed. You can now configure access from your phone or tablet.</p>
+  </section>
+ </div>
+ <footer class="controls wizard-footer"><p id="componentSelectionNote" class="mini-note" role="status" hidden></p><button class="btn" id="wizardBack" type="button">Back</button><button class="btn" id="wizardCancel" type="button">Cancel</button><button class="btn primary" id="wizardNext" type="button">Continue</button><button class="btn primary" id="installPreview" type="button" hidden>Review</button><button class="btn primary" id="installNow" type="button" hidden>Install</button><button class="btn primary" id="wizardStartRemote" type="button" hidden>Start Remote Setup</button><button class="btn primary" id="wizardDone" type="button" hidden>Done</button><button class="btn" id="wizardRetry" type="button" hidden>Retry</button></footer>
+</dialog>
+<section class="panel cleanup-recovery" id="cleanupRecoveryPanel" hidden>
+ <h3>Cleanup incomplete</h3>
+ <p id="cleanupRecoveryText"></p>
+ <ul id="cleanupRecoveryItems"></ul>
+ <p class="mini-note" id="cleanupRecoveryRetained"></p>
+ <div class="controls"><button class="btn warning" id="retryCleanup" type="button">Retry Cleanup</button></div>
+</section>
+<details class="details-card danger-details" id="resetPanel">
+ <summary>Cleanup &amp; Restore <span class="badge danger">Destructive</span></summary>
+ <div class="details-body">
+  <p><strong>Reset Components</strong> removes managed components and settings but keeps the KDE application.</p>
+  <p><strong>Uninstall Manager</strong> removes installed components and keeps settings and certificates for reinstallation. <strong>Complete Cleanup</strong> also removes saved profiles, pairing records, certificates and copied custom actions.</p>
+  <div class="controls"><button id="resetPreview" class="btn" type="button">Preview Component Reset</button><button id="uninstallPreview" class="btn" type="button">Uninstall Manager…</button><button id="completeCleanupPreview" class="btn warning" type="button">Complete Cleanup…</button><label class="check"><input id="removeDependencies" type="checkbox" checked> Remove Manager-installed dependencies with Complete Cleanup</label></div>
+  <pre id="resetLog" hidden></pre>
+  <div id="resetConfirmArea" class="confirm-dialog" hidden>
+   <p class="mini-note" id="cleanupDescription"></p>
+   <div class="field compact"><label for="resetWord" id="cleanupWordLabel">Confirmation phrase</label><input id="resetWord" autocomplete="off" spellcheck="false"></div>
+   <div class="controls"><label><input id="resetCheck" type="checkbox"> I understand the removal shown in the preview.</label></div>
+   <button id="resetNow" class="btn warning" type="button" disabled>Confirm Component Reset</button>
+  </div>
+ </div>
+</details>
+</div>
+<div class="tab-panel" id="manager-settings" role="tabpanel" data-section="manager-settings" aria-labelledby="tab-manager-settings">
+
+
+ <div class="topline settings-heading"><h3>Installed Components</h3><button class="btn tiny ghost" data-goto="install">Install &amp; Updates</button></div>
+ <div class="component-management">
+  <section class="panel"><h3>System Features</h3><div id="systemFeatureSettings" class="feature-list"></div></section>
+  <section class="panel"><h3>Additional Interfaces</h3><div id="interfaceSettings" class="feature-list"></div>
+    <details id="remoteFeatureSettingsPanel" open hidden><summary>Remote features</summary><div id="remoteFeatureSettings" class="feature-list"></div></details>
+  </section>
+  <section class="panel"><h3>Input Methods</h3><div id="inputMethodSettings" class="feature-list"></div></section>
+ </div>
+ <div class="settings-preferences">
+ <div class="panel"><h3>Desktop &amp; Appearance</h3>
+  <label class="field" for="managerTheme">Theme<select id="managerTheme"><option value="system">System Default</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  <div class="controls"><label><input id="startMaximized" type="checkbox" checked> Start maximized</label></div>
+  <div class="controls"><label><input id="updateCheck" type="checkbox" checked> Use GitHub to find new versions and check update files</label></div>
+  <button class="btn" id="resetAppearance">Reset Appearance</button>
+  <p class="mini-note">Enabled services start independently. The login option starts only the KDE interface.</p>
+  <div id="desktopTools"></div>
+ </div>
+ <details class="panel details-card"><summary>Configuration Backup</summary>
+  <p class="mini-note">Back up profiles, shortcuts, desktop settings, streaming preferences and automation. Review restored automations before enabling them. Device credentials and custom scripts stay on the original PC.</p>
+  <input type="file" id="configBackupFile" accept=".json,application/json" hidden>
+  <div class="controls">
+   <button class="btn" type="button" id="exportConfigBackup">Export Configuration Backup</button>
+   <button class="btn" type="button" id="chooseConfigBackup">Choose Backup File…</button>
+   <button class="btn warning" type="button" id="restoreConfigBackup" disabled>Restore Configuration</button>
+  </div>
+  <pre id="configBackupPreview" hidden></pre>
+ </details>
+ </div>
+ <template id="lanWakeFallback"></template>
+</div>
+<div class="tab-panel" id="diagnostics" role="tabpanel" data-section="diagnostics" aria-labelledby="tab-diagnostics">
+<div class="panel" id="diagnosticToolbar">
+ <div class="topline">
+  <div><h3>System checks</h3><p class="mini-note" id="diagnosticSummaryText">Dependency and service checks follow the live Manager state. Select Run Checks to verify host commands.</p></div>
+  <div class="controls"><button class="btn primary" id="runDiagnostic" type="button">Run Checks</button><button class="btn" id="refreshDiagnosticState" type="button">Refresh Services</button><button class="btn" id="exportSupportBundle" type="button">Export Support Bundle</button><button class="btn" id="openBugReport" type="button">Report a Bug</button></div>
+ </div>
+ <div class="badge-row" id="diagnosticCounts" role="status" aria-live="polite"></div>
+</div>
+<div id="diagnosticAlerts" class="dashboard-warnings" role="status" hidden></div>
+<div id="diagnosticCategories" class="diagnostic-categories"></div>
+<div class="details-stack" id="dashboardDetails">
+ <details class="details-card" id="dashboardManagerServices">
+  <summary>Manager services <span class="badge neutral" id="dashboardManagedServicesBadge">Checking</span></summary>
+  <div class="details-body">
+   <div id="managedServices">Checking systemd…</div>
+   <div class="controls"><button class="btn tiny warning" id="restartManagedServices" type="button" disabled>Restart managed services</button></div>
+  </div>
+ </details>
+ <details class="details-card dependency-panel" id="dashboardSystemDependencies">
+  <summary>System dependencies <span class="badge neutral" id="dashboardDependencyDetailsBadge">Checking</span></summary>
+  <div class="details-body">
+   <div id="dependencyInventory">Checking dependencies…</div>
+   <h5 class="service-subheading">Dependency services</h5>
+   <div id="dependencyServices">Checking systemd…</div>
+  </div>
+ </details>
+</div>
+<details class="details-card" id="diagnosticRawDetails">
+ <summary>Raw check output</summary>
+ <div class="details-body"><pre id="diagnosticLog" hidden></pre><p class="mini-note" id="diagnosticLogEmpty">Select Run Checks to load the detailed host output.</p></div>
+</details>
+<details class="details-card" id="bugReportDetails">
+ <summary>Report a Bug</summary>
+ <div class="details-body">
+  <p class="mini-note">Describe the problem and include only the sanitized system summary if useful. Never include passwords, tokens, keys, pairing links or other private data in a public issue.</p>
+  <div class="grid2">
+   <label class="field" for="bugArea">Area<select id="bugArea"><option value="Controllers &amp; Wake">Controllers &amp; Wake</option><option value="Bluetooth Controller Audio">Bluetooth Controller Audio</option><option value="Remote &amp; Pairing">Remote &amp; Pairing</option><option value="Remote Streaming">Remote Streaming</option><option value="Displays &amp; Audio">Displays &amp; Audio</option><option value="File Transfer">File Transfer</option><option value="Actions &amp; Shortcuts">Actions &amp; Shortcuts</option><option value="Install &amp; Updates">Install &amp; Updates</option><option value="Guides &amp; UI">Guides &amp; UI</option><option value="Other">Other</option></select></label>
+   <label class="field" for="bugTitle">Short summary<input id="bugTitle" type="text" maxlength="120" placeholder="Briefly describe what went wrong"></label>
+  </div>
+  <label class="field" for="bugSteps">Steps to reproduce<textarea id="bugSteps" rows="3" placeholder="List the actions that led to the problem"></textarea></label>
+  <label class="field" for="bugActual">Expected vs actual behavior<textarea id="bugActual" rows="3" placeholder="What did you expect, and what happened instead?"></textarea></label>
+  <div class="controls"><label><input id="bugIncludeSystem" type="checkbox" checked> Include sanitized system summary (version, OS, session, installed modules — no credentials, keys or home paths)</label></div>
+  <pre id="bugPreview" aria-label="Report Markdown preview"></pre>
+  <div class="controls">
+   <button class="btn primary" id="bugOpenGitHub" type="button">Open GitHub Issue</button>
+   <button class="btn" id="bugCopyReport" type="button">Copy Report</button>
+   <button class="btn" id="bugExportBundle" type="button">Export Support Bundle</button>
+  </div>
+ </div>
+</details>
+<div class="panel"><h3>Safety</h3><p>The KDE interface is local to this PC. Use Local HTTP on trusted networks. Install or update from trusted release ZIPs.</p></div>
+</div>
+</section>
+

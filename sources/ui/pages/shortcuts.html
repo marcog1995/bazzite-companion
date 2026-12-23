@@ -1,0 +1,49 @@
+<section class="view" id="shortcuts">
+<header class="page-heading"><div class="page-title"><h2>Shortcuts</h2><p class="lead">Edit controller mappings and keyboard shortcuts and build printable reference sheets.</p></div><div class="page-actions"></div></header>
+<div class="subtabs" role="tablist" aria-label="Shortcuts sections" data-subtab-bar="shortcuts"></div>
+<div class="tab-panel" id="controller-mappings" role="tabpanel" data-section="controller-mappings" aria-labelledby="tab-controller-mappings">
+<p class="notice" id="controllerMappingHelp">Install Controllers under Install &amp; Updates to configure shortcut mappings.</p>
+<div id="controllerMappings" hidden>
+<div class="panel">
+ <div class="controller-mapping-tools">
+  <label class="field" for="controllerSelect"><span class="field-label">Controller (used for editing mappings)</span><select id="controllerSelect" class="select-inline"><option value="steam">Steam Controller</option><option value="dualsense">DualSense</option><option value="dualshock4">DualShock 4</option><option value="xbox">Xbox</option></select></label>
+  <label class="field" for="controllerPreferred"><span class="field-label">Preferred Controller (default in Decky and quick selection)</span><select id="controllerPreferred" class="select-inline"><option value="steam">Steam Controller</option><option value="dualsense">DualSense</option><option value="dualshock4">DualShock 4</option><option value="xbox">Xbox</option></select></label>
+  <span id="controllerInstallStatus" class="chip"></span>
+ </div>
+ <p class="mini-note">The Controller selector chooses which mappings are shown and edited below. Preferred Controller only sets the default controller used in Decky and quick selection.</p>
+ <p class="mini-note">Open a mapping to edit its buttons, hold time and cooldown. Use Synchronize to copy equivalent mappings to the other controller types.</p>
+ <div class="mapping-filter controls"><input type="search" id="controllerSearch" placeholder="Search mappings" aria-label="Search controller mappings"><select id="controllerFilter" aria-label="Filter controller mappings"><option value="">All mappings</option><option value="on">Enabled</option><option value="off">Disabled</option></select><output id="controllerMatches"></output></div><div id="controllerRows" class="controller-mappings"></div>
+ <div id="controllerOverlapNote" role="status" hidden></div>
+ <div class="controls save-bar"><strong class="draft-note">Unsaved changes</strong><button class="btn" id="controllerAdd" type="button">Add mapping</button><button class="btn primary" id="controllerSave" type="button">Save controller mappings</button><button class="btn" id="controllerExport" type="button">Export all controllers</button><button class="btn" id="controllerImport" type="button">Import controllers</button><button class="btn warning" id="controllerRestoreDefaults" type="button">Restore default controller mappings</button><label class="mini-note"><input type="checkbox" id="controllerSync" checked> Synchronize mappings across controllers</label></div>
+ <p class="mini-note">Assign aliases from <strong>Aliases &amp; SSH</strong>. Import scripts under <strong>Custom Actions</strong>.</p>
+ <details class="details-card compact-details" id="controllerTestDetails">
+  <summary>Safe controller input test</summary>
+  <div class="details-body">
+   <div class="controls"><label>Seconds <input id="testSeconds" type="number" min="10" max="120" value="30" style="width:80px"></label><button class="btn" id="controllerTest" type="button">Open dry-run reader</button></div>
+   <p class="mini-note">The test only reports detected combinations. It does not run restart, power or other mapped actions.</p>
+  </div>
+ </details>
+</div>
+<div class="panel controller-reference-panel"><div class="topline"><h3 id="controllerPreviewTitle">Saved controller mappings</h3><button class="btn" id="controllerPdfPreview" type="button">Download PDF</button></div><p class="mini-note">Preview of saved, enabled mappings only. Save changes to update this preview and its PDF.</p><div id="controllerSinglePreview" class="reference-view" aria-live="polite"><p class="mini-note">Loading saved mappings…</p></div></div>
+</div>
+</div>
+<div class="tab-panel" id="keyboard" role="tabpanel" data-section="keyboard" aria-labelledby="tab-keyboard">
+<div class="panel"><div class="mapping-filter controls"><input type="search" id="keyboardSearch" placeholder="Search mappings" aria-label="Search keyboard mappings"><select id="keyboardFilter" aria-label="Filter keyboard mappings"><option value="">All mappings</option><option value="on">Enabled</option><option value="off">Disabled</option></select><output id="keyboardMatches"></output></div><div id="keyboardRows" class="shortcut-list"></div><div class="controls save-bar"><strong class="draft-note">Unsaved changes</strong><button class="btn" id="keyboardAdd" type="button">Add shortcut</button><button class="btn primary" id="keyboardSave" type="button">Save keyboard shortcuts</button><button class="btn" id="keyboardPdf" type="button">Download keyboard PDF</button><button class="btn" id="keyboardExport" type="button">Export keyboard</button><button class="btn" id="keyboardImport" type="button">Import keyboard</button><button class="btn warning" id="keyboardRestoreDefaults" type="button">Restore default keyboard shortcuts</button></div><div class="notice">For safety, each shortcut requires at least two modifiers (Ctrl, Alt or Shift). Conflicts with your personal KDE shortcuts are checked when their configuration file is accessible.</div><div id="keyboardConflict"></div></div>
+</div>
+<div class="tab-panel" id="reference" role="tabpanel" data-section="reference" aria-labelledby="tab-reference">
+<div class="panel">
+ <h3>PDF Export Sections</h3>
+ <p class="mini-note">Choose any combination of available sections for a single PDF. These checkboxes do not change the preview below.</p>
+ <div id="referenceSelection" class="check-row" role="group" aria-label="Sections to export"></div>
+ <div class="controls"><button class="btn" id="selectAllReference" type="button">Select all</button><button class="btn" id="clearReference" type="button">Clear selection</button><button class="btn" id="refreshReference" type="button">Refresh current mappings</button><button class="btn primary" id="downloadReferencePdf" type="button" disabled>Download selected PDF</button></div>
+ <p class="mini-note">Only enabled, saved shortcuts appear. The PDF contains the saved shortcuts and their controller button symbols. Unsaved edits do not appear.</p>
+</div>
+<div class="panel">
+ <div class="topline"><h3>Saved Mappings Preview</h3><span class="mini-note">One section at a time</span></div>
+ <p class="mini-note">Choose a saved section to preview. The preview is independent from the PDF export sections above.</p>
+ <div id="referencePreviewSelector" class="reference-preview-tabs" role="tablist" aria-label="Preview section"></div>
+ <div id="referencePreview" class="reference-view" role="tabpanel" aria-live="polite"><p class="mini-note">Loading saved mappings…</p></div>
+</div>
+</div>
+</section>
+

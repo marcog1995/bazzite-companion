@@ -72,7 +72,7 @@ def patched_opener(opener):
 class PinnedAssetToolTests(unittest.TestCase):
     def test_check_compares_pinned_and_latest_release_tags(self):
         pinned = tool.load_pinned()
-        paths = (tool.HOST_DEPENDENCIES, tool.REMOTE_STREAMING)
+        paths = (tool.HOST_DEPENDENCIES, tool.STREAMING_PROVIDER)
         before = {path:path.read_bytes() for path in paths}
         latest = {
             tool.SUNSHINE_REPO:'v' + pinned['sunshine_version'].removeprefix('v'),
@@ -114,9 +114,9 @@ class PinnedAssetToolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             host = work / 'host_dependencies.py'
-            stream = work / 'remote_streaming.py'
+            stream = work / 'streaming_provider.py'
             shutil.copyfile(tool.HOST_DEPENDENCIES, host)
-            shutil.copyfile(tool.REMOTE_STREAMING, stream)
+            shutil.copyfile(tool.STREAMING_PROVIDER, stream)
             original_host = host.read_text(encoding='utf-8')
             original_stream = stream.read_text(encoding='utf-8')
             pinned = tool.load_pinned(host, stream)
@@ -234,10 +234,10 @@ class PinnedAssetToolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             host = work / 'host_dependencies.py'
-            stream = work / 'remote_streaming.py'
+            stream = work / 'streaming_provider.py'
             shutil.copyfile(tool.HOST_DEPENDENCIES, host)
-            shutil.copyfile(tool.REMOTE_STREAMING, stream)
-            pinned = tool.load_pinned(host, stream)
+            shutil.copyfile(tool.STREAMING_PROVIDER, stream)
+            tool.load_pinned(host, stream)
             host.write_text(host.read_text(encoding='utf-8') + "SUNSHINE_VERSION = 'duplicate'\n",
                             encoding='utf-8')
             before = (host.read_bytes(), stream.read_bytes())

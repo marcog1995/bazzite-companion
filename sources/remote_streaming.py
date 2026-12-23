@@ -13,7 +13,6 @@ from pathlib import Path
 
 import bcm_paths
 import host_dependencies
-from host_dependencies import SUNSHINE_VERSION
 import platform
 import re
 import secrets
@@ -28,35 +27,18 @@ import tempfile
 import threading
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
-from urllib.request import ProxyHandler, build_opener
 
+from host_dependencies import PORTABLE, SUNSHINE_VERSION
 import release_manager as release
 import remote_access as access
 import remote_layout
 import kwin_virtual
+from streaming_provider import (APP_ID, ARTIFACT, ARTIFACTS, BRIDGE_ASSETS, BRIDGE_VERSION, EXTERNAL_UNITS, HOME,
+                                NATIVE, ROOT, SETTINGS, SUNSHINE_ASSETS, BRIDGE_CONFIG, active, command,
+                                download_verified, provider, settings)
 
-APP_ID = 'dev.lizardbyte.app.Sunshine'
-BRIDGE_VERSION = 'v3.0.2'
-BRIDGE_ASSETS = {
-    'x86_64': '4b6de5c1c35553e9d35bd67a3343ebd01f67d0a4216116c09b78b12adccc03df',
-    'aarch64': '0a358a0b44e42cd15a77d42c193c518f19d35e4423b77499745afd78f803ae73',
-}
-NATIVE = Path('/usr/bin/sunshine')
-SUNSHINE_ASSETS = {
-    'x86_64': '6f80297a853bcf8cda114ff131b5c0a8c9a4d96a2a9c3dee1f04c39c54206846',
-    'aarch64': 'd352134d9e6161ac1e3d7d1699fb0e5eff0a3460eee4d5cc131d52b04cb91152',
-}
-HOME = Path.home()
-ROOT = bcm_paths.streaming_dir(access.ROOT)
-SETTINGS = ROOT / 'settings.json'
-BRIDGE_CONFIG = ROOT / 'bridge.json'
-ARTIFACTS = bcm_paths.streaming_dir(bcm_paths.data_dir(HOME))
-ARTIFACT = ARTIFACTS / BRIDGE_VERSION
-PORTABLE = ARTIFACTS / ('sunshine-' + SUNSHINE_VERSION)
 HOST_UNIT = 'bcm-remote-sunshine.service'
 BRIDGE_UNIT = bcm_paths.REMOTE_STREAMING_UNIT
-EXTERNAL_UNITS = (f'app-{APP_ID}.service', 'sunshine.service', 'sunshine-kms.service',
-                  'homebrew.sunshine.service', 'homebrew.sunshine-beta.service')
 PREFIX = '/bcm-streaming/'
 WEBRTC = 'api/host/stream/webrtc'
 BRIDGE_PORT = 48765
@@ -130,10 +112,6 @@ STREAM = re.compile(WEBRTC + r'/[0-9]{1,10}')
 COOKIE_TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
 
 
-def command(*args, timeout=8):
-    return subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
-
-
 def successful(*args, timeout=20):
     try:
         result = command(*args, timeout=timeout)
@@ -144,13 +122,6 @@ def successful(*args, timeout=20):
     return result.stdout.strip()
 
 
-def active(unit):
-    try:
-        return command('systemctl', '--user', 'is-active', '--quiet', unit, timeout=3).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
 def start_unit(unit, argv, *, cwd=None, variables=()):
     if active(unit):
         return
@@ -159,10 +130,6 @@ def start_unit(unit, argv, *, cwd=None, variables=()):
     if cwd is not None:
         options.append('--working-directory='+str(cwd))
     successful('systemd-run', '--user', *options, '--', *map(str, argv))
-
-
-def settings():
-    return access.read(SETTINGS, {})
 
 
 def default_preferences():
@@ -502,44 +469,6 @@ def session_kind(*, require_plasma=False):
     if data.get('Type') in ('wayland', 'x11'):
         return data['Type']
     return 'unavailable'
-
-
-def flatpak_locations():
-    if not shutil.which('flatpak'):
-        return []
-    return [scope for scope in ('--user', '--system')
-            if command('flatpak', 'info', scope, APP_ID).returncode == 0]
-
-
-def provider():
-    flats = flatpak_locations()
-    native = shutil.which('sunshine')
-    units = [unit for unit in EXTERNAL_UNITS if active(unit)]
-    brew_units = [unit for unit in EXTERNAL_UNITS if unit.startswith('homebrew.') and
-                  command('systemctl','--user','cat',unit,timeout=3).returncode == 0]
-    if len(units) > 1 or len(flats) > 1 or (flats and (native or brew_units)):
-        raise ValueError('Multiple Sunshine installations or services were detected. Keep one active installation.')
-    if flats:
-        return 'flatpak', flats[0], units
-    if native or units or brew_units:
-        return 'native', native or '', units
-    return None, '', []
-
-
-def download_verified(url, target, sha, limit):
-    opener = build_opener(ProxyHandler({}))
-    with opener.open(url, timeout=25) as source, target.open('wb') as file:
-        if urlsplit(source.geturl()).scheme != 'https':
-            raise ValueError('Streaming component downloads require HTTPS.')
-        digest = hashlib.sha256()
-        while chunk := source.read(64 * 1024):
-            limit -= len(chunk)
-            if limit < 0:
-                raise ValueError('The streaming component download is too large.')
-            digest.update(chunk)
-            file.write(chunk)
-        if digest.hexdigest() != sha:
-            raise ValueError('The streaming component download checksum is invalid.')
 
 
 @contextmanager
@@ -1810,7 +1739,7 @@ def status(remote=None, *, diagnostics=False):
     config_error = ''
     try:
         config = settings()
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError):
         config = {}
         config_error = 'The saved Remote Streaming settings could not be read. Check the configuration and retry.'
     present = installed() if not config_error else False
@@ -2195,6 +2124,29 @@ def local_ice(body, peer, *, replace_mdns=False):
     return ''.join(output).encode()
 
 
+def stream_dimensions(options, preset, match_display, display, virtual_choice):
+    """Choose the transmitted size and return it with any limit notice."""
+    notice = ''
+    virtual = virtual_choice is not None
+    if virtual:
+        virtual_size,independent,automatic = virtual_choice
+        dimensions = virtual_size if match_display or not independent else display_dimensions(preset[0],display)
+    elif match_display:
+        if not display or not display.get('mode'):
+            raise ValueError('The capture display did not report its resolution. Choose a stream resolution.')
+        dimensions = native_display_dimensions(display)
+    else:
+        dimensions = display_dimensions(preset[0],display)
+    if dimensions[1]>2160:
+        if match_display or preset[0] in PRESETS or (virtual and not independent and automatic):
+            dimensions=bounded_stream_dimensions(dimensions)
+            notice = f" Stream limited to {dimensions[0]}×{dimensions[1]} by the viewer."
+        else:
+            raise ValueError('The current viewer supports stream heights up to 2160 pixels. Choose a lower Stream Resolution.')
+    quality(dict(options,resolution='%dx%d'%dimensions,fps=preset[1]))
+    return dimensions, notice
+
+
 class Sessions:
     """One short-lived viewing lease for the physical PC."""
 
@@ -2283,10 +2235,8 @@ class Sessions:
             return chosen,[], 'KDE has no available primary capture target. Using a compatible display.'
         return None,[], 'Sunshine uses its configured capture target on this session.'
 
-    def begin(self, device, client, options, *, remote=None):
-        remote = self.remote if remote is None else remote
-        if self.done.is_set() or not local_app(remote) or not allowed_peer(remote, client):
-            raise PermissionError
+    def start_options(self, options):
+        """Validate the display and capture choices of a start request."""
         match_display = options.get('resolution') == 'display'
         preset = quality(dict(options,resolution='720p') if match_display else options)
         selection = options.get('configuration','current')
@@ -2307,6 +2257,24 @@ class Sessions:
         reuse = options.get('reuseCapture',False)
         if type(isolate) is not bool or type(reuse) is not bool:
             raise ValueError('Invalid display or capture preference.')
+        return (match_display,preset,selection,output,virtual,virtual_refresh,virtual_scale,replacement,
+                isolate,reuse)
+
+    def verify_pairing(self, config, lease):
+        host = bridge_json(config,'GET','api/host?'+urlencode({'host_id':config['hostId']}))['host']
+        if not self.authorized(lease):
+            raise PermissionError
+        if host['paired'] != 'Paired':
+            raise ValueError('Approve the Sunshine pairing again in the Manager.')
+        if host['current_game'] not in (0,config['appId']):
+            raise ValueError('Sunshine is streaming a different application. Close that session first.')
+
+    def begin(self, device, client, options, *, remote=None):
+        remote = self.remote if remote is None else remote
+        if self.done.is_set() or not local_app(remote) or not allowed_peer(remote, client):
+            raise PermissionError
+        (match_display,preset,selection,output,virtual,virtual_refresh,virtual_scale,replacement,
+         isolate,reuse) = self.start_options(options)
         recovery_notice = ''
         with self.lock:
             approved = access.devices().get(device,{})
@@ -2421,29 +2389,14 @@ class Sessions:
                         display,fallback = start_capture(config,mode,display,alternatives)
                         notice = fallback or notice
                     if virtual:
-                        dimensions = virtual_size if match_display or not independent else display_dimensions(preset[0],display)
-                    elif match_display:
-                        if not display or not display.get('mode'):
-                            raise ValueError('The capture display did not report its resolution. Choose a stream resolution.')
-                        dimensions = native_display_dimensions(display)
+                        virtual_choice = virtual_size,independent,automatic
                     else:
-                        dimensions = display_dimensions(preset[0],display)
-                    if dimensions[1]>2160:
-                        if match_display or preset[0] in PRESETS or (virtual and not independent and automatic):
-                            dimensions=bounded_stream_dimensions(dimensions)
-                            layout_notice += f" Stream limited to {dimensions[0]}×{dimensions[1]} by the viewer."
-                        else:
-                            raise ValueError('The current viewer supports stream heights up to 2160 pixels. Choose a lower Stream Resolution.')
-                    quality(dict(options,resolution='%dx%d'%dimensions,fps=preset[1]))
+                        virtual_choice = None
+                    dimensions,limit_notice = stream_dimensions(options,preset,match_display,display,virtual_choice)
+                    layout_notice += limit_notice
                     desktop_entry(config)
                     start_bridge(config,remote['bind'])
-                    host = bridge_json(config,'GET','api/host?'+urlencode({'host_id':config['hostId']}))['host']
-                    if not self.authorized({'device':device,'digest':approved['digest'],'remote':remote}):
-                        raise PermissionError
-                    if host['paired'] != 'Paired':
-                        raise ValueError('Approve the Sunshine pairing again in the Manager.')
-                    if host['current_game'] not in (0,config['appId']):
-                        raise ValueError('Sunshine is streaming a different application. Close that session first.')
+                    self.verify_pairing(config,{'device':device,'digest':approved['digest'],'remote':remote})
                 except (*remote_layout.LIFECYCLE_ERRORS,HTTPException,KeyError,ValueError,PermissionError) as error:
                     print(f'Remote Streaming could not start {mode} capture: {_sanitize_detail(str(error))}',
                           file=sys.stderr, flush=True)

@@ -22,13 +22,32 @@ import time
 from steam_hid import schedule_action
 
 LOG=logging.getLogger('bcs-evdev')
-EV_KEY=1; EV_ABS=3; EV_SYN=0; SYN_DROPPED=3
-BTN_SOUTH=304; BTN_EAST=305; BTN_NORTH=307; BTN_WEST=308
-BTN_TL=310; BTN_TR=311; BTN_TL2=312; BTN_TR2=313; BTN_SELECT=314; BTN_START=315
-BTN_THUMBL=317; BTN_THUMBR=318  # Physical left/right stick presses (L3/R3)
-BTN_UP=544; BTN_DOWN=545; BTN_LEFT=546; BTN_RIGHT=547
-ABS_HAT0X=16; ABS_HAT0Y=17
-ABS_Z=2; ABS_RZ=5; ABS_GAS=9; ABS_BRAKE=10
+EV_KEY=1
+EV_ABS=3
+EV_SYN=0
+SYN_DROPPED=3
+BTN_SOUTH=304
+BTN_EAST=305
+BTN_NORTH=307
+BTN_WEST=308
+BTN_TL=310
+BTN_TR=311
+BTN_TL2=312
+BTN_TR2=313
+BTN_SELECT=314
+BTN_START=315
+BTN_THUMBL=317
+BTN_THUMBR=318  # Physical left/right stick presses (L3/R3)
+BTN_UP=544
+BTN_DOWN=545
+BTN_LEFT=546
+BTN_RIGHT=547
+ABS_HAT0X=16
+ABS_HAT0Y=17
+ABS_Z=2
+ABS_RZ=5
+ABS_GAS=9
+ABS_BRAKE=10
 EVENT=struct.Struct('llHHi')
 KEY_TO_NAME={BTN_SELECT:'MOD',BTN_START:'MENU',BTN_THUMBL:'L3',BTN_THUMBR:'R3',BTN_TL:'L1',BTN_TR:'R1',BTN_TL2:'L2',BTN_TR2:'R2',BTN_SOUTH:'A',BTN_EAST:'B',BTN_WEST:'X',BTN_NORTH:'Y',BTN_UP:'DPAD_UP',BTN_DOWN:'DPAD_DOWN',BTN_LEFT:'DPAD_LEFT',BTN_RIGHT:'DPAD_RIGHT'}
 XBOX_KEY_TO_NAME={**KEY_TO_NAME, BTN_NORTH:'X', BTN_WEST:'Y'}
@@ -57,8 +76,10 @@ DANGEROUS.update({
 
 
 def _read_hex(path):
-    try: return int(path.read_text().strip(),16)
-    except (ValueError,OSError): return 0
+    try:
+        return int(path.read_text().strip(),16)
+    except (ValueError,OSError):
+        return 0
 
 
 def identify(name, vendor, product=None, driver=None):
@@ -97,7 +118,8 @@ def _ioctl_abs(fd,axis):
     try:
         raw=fcntl.ioctl(fd, (2<<30)|(24<<16)|(ord('E')<<8)|(0x40+axis), bytes(24))
         val,mn,mx,*_=struct.unpack('iiiiii',raw)
-        if mx<=mn:return None
+        if mx<=mn:
+            return None
         return val,mn,mx
     except OSError:
         return None
@@ -107,16 +129,22 @@ def devices():
     out=[]
     for p in sorted(Path('/sys/class/input').glob('event*')):
         input_device=p/'device'
-        try: name=(input_device/'name').read_text().strip()
-        except OSError: continue
+        try:
+            name=(input_device/'name').read_text().strip()
+        except OSError:
+            continue
         # Client input must not trigger the host controller's command mappings.
         if name in ('BC', 'BCM Virtual Pad') and _read_hex(input_device/'id/bustype') == 6:
             continue
-        vendor=_read_hex(input_device/'id/vendor'); product=_read_hex(input_device/'id/product')
-        try: driver=Path(os.readlink(input_device/'device/driver')).name
-        except OSError: driver=None
+        vendor=_read_hex(input_device/'id/vendor')
+        product=_read_hex(input_device/'id/product')
+        try:
+            driver=Path(os.readlink(input_device/'device/driver')).name
+        except OSError:
+            driver=None
         kind=identify(name,vendor,product,driver)
-        if not kind:continue
+        if not kind:
+            continue
         node='/dev/input/'+p.name
         error=''
         try:
@@ -128,7 +156,9 @@ def devices():
             gamepad=(bits is None or {BTN_SELECT,BTN_TL,BTN_TR}<=bits)
             os.close(fd)
         except OSError as exc:
-            readable=False;gamepad=True;error=str(exc)
+            readable=False
+            gamepad=True
+            error=str(exc)
         out.append(dict(node=node,name=name,profile=kind,vendor=vendor,product=product,driver=driver,
                         readable=readable,gamepad=gamepad,error=error))
     return out
@@ -159,23 +189,30 @@ def load_config(path):
     for name,cmd in actions.items():
         if not isinstance(cmd,list) or not cmd or not isinstance(cmd[0],str) or not cmd[0].startswith('/'):
             raise ValueError(f'Invalid action command: {name}')
-        if not all(isinstance(x,str) and x for x in cmd):raise ValueError('Invalid action command')
+        if not all(isinstance(x,str) and x for x in cmd):
+            raise ValueError('Invalid action command')
     result={}
     for profile in ('dualsense','dualshock4','xbox'):
         bs=cfg['profiles'].get(profile)
-        if not isinstance(bs,list):raise ValueError('Missing profile: '+profile)
-        used=set(); lst=[]
+        if not isinstance(bs,list):
+            raise ValueError('Missing profile: '+profile)
+        used=set()
+        lst=[]
         for b in bs:
-            if not b.get('enabled',True): continue
+            if not b.get('enabled',True):
+                continue
             names=frozenset(b.get('buttons',[]))
             if len(names) not in (2,3) or not names<=ALLOWED :
                 raise ValueError(f'{profile}: choose two or three supported buttons')
-            action=b.get('action'); ms=b.get('hold_ms'); cool=b.get('cooldown_ms',1000)
+            action=b.get('action')
+            ms=b.get('hold_ms')
+            cool=b.get('cooldown_ms',1000)
             if action not in actions or not isinstance(ms,int) or not 100<=ms<=15000 or not isinstance(cool,int) or not 0<=cool<=60000:
                 raise ValueError(f'{profile}: invalid binding {action}')
             if ms < max(DANGEROUS.get(action,0)*1000, 1800 if isinstance(action,str) and action.startswith(('screen:', 'target:profile:', 'target:hdr:')) else 0, 2800 if action in ('session-plasma','session-game') else 0):
                 raise ValueError(f'{profile}: hold too short for {action}')
-            if names in used:raise ValueError(f'{profile}: duplicate button combination')
+            if names in used:
+                raise ValueError(f'{profile}: duplicate button combination')
             used.add(names)
             lst.append(dict(name=b.get('name',action),buttons=names,action=action,hold=ms/1000,cooldown=cool/1000))
         result[profile]=lst
@@ -190,36 +227,58 @@ class HoldEngine:
     configuration validation, so no ambiguous timing-dependent double action.
     """
     def __init__(self,bindings,callback,clock=time.monotonic):
-        self.bindings=bindings;self.callback=callback;self.clock=clock
-        self.held=frozenset();self.candidate=None;self.start=None
-        self.blocked=False;self.last={}
+        self.bindings=bindings
+        self.callback=callback
+        self.clock=clock
+        self.held=frozenset()
+        self.candidate=None
+        self.start=None
+        self.blocked=False
+        self.last={}
 
     def update(self,new,*,reset=False):
-        now=self.clock();new=frozenset(new)&ALLOWED
+        now=self.clock()
+        new=frozenset(new)&ALLOWED
         if reset:
-            self.held=new;self.candidate=None;self.start=None;self.blocked=bool(new)
+            self.held=new
+            self.candidate=None
+            self.start=None
+            self.blocked=bool(new)
             return
         if new==self.held:
-            self.tick();return
-        previous=self.held;self.held=new
-        if not new:
-            self.candidate=None;self.start=None;self.blocked=False
+            self.tick()
             return
-        if self.blocked:return
+        previous=self.held
+        self.held=new
+        if not new:
+            self.candidate=None
+            self.start=None
+            self.blocked=False
+            return
+        if self.blocked:
+            return
         # Releasing a button or changing an already completed chord cannot
         # start a new shortcut until the full combination has been released.
         if self.candidate is not None and not new.issuperset(previous):
-            self.blocked=True;self.candidate=None;self.start=None;return
+            self.blocked=True
+            self.candidate=None
+            self.start=None
+            return
         if any(b['buttons']==new for b in self.bindings):
-            self.candidate=new;self.start=now
+            self.candidate=new
+            self.start=now
         else:
-            self.candidate=None;self.start=None
+            self.candidate=None
+            self.start=None
         self.tick()
 
     def tick(self):
-        if self.blocked or self.candidate is None or self.start is None:return
-        if self.held != self.candidate:return
-        now=self.clock();elapsed=now-self.start
+        if self.blocked or self.candidate is None or self.start is None:
+            return
+        if self.held != self.candidate:
+            return
+        now=self.clock()
+        elapsed=now-self.start
         # A two-button chord that is contained in a three-button chord has
         # a minimum 650 ms decision window for the third button to arrive.
         # This never reduces the configured hold, especially for power actions.
@@ -227,7 +286,8 @@ class HoldEngine:
             self.candidate < b['buttons'] for b in self.bindings)
         ready=[b for b in self.bindings if b['buttons']==self.candidate and
                elapsed>=max(b['hold'],0.65 if shared_pair else 0.0)]
-        if not ready:return
+        if not ready:
+            return
         b=max(ready,key=lambda item:item['hold'])
         key=(b['action'],b['buttons'])
         self.blocked=True  # Never fire on release or while continuously held.
@@ -244,10 +304,16 @@ ReleaseEngine=HoldEngine
 
 class InputNode:
     def __init__(self,loop,device,bindings,callback,verbose=False):
-        self.loop=loop;self.device=device;self.fd=os.open(device['node'],os.O_RDONLY|os.O_NONBLOCK|os.O_CLOEXEC)
+        self.loop=loop
+        self.device=device
+        self.fd=os.open(device['node'],os.O_RDONLY|os.O_NONBLOCK|os.O_CLOEXEC)
         self.engine=HoldEngine(bindings,callback)
         self.keymap=input_keymap(device)
-        self.keys=set();self.axes={};self.abs_ranges={};self.buffer=bytearray();self.verbose=verbose
+        self.keys=set()
+        self.axes={}
+        self.abs_ranges={}
+        self.buffer=bytearray()
+        self.verbose=verbose
         for axis in (*ABS_TO_NAME, ABS_HAT0X, ABS_HAT0Y):
             info=_ioctl_abs(self.fd,axis)
             if info:
@@ -255,13 +321,16 @@ class InputNode:
                 self.abs_ranges[axis]=(mn,mx)
                 self.axes[axis]=self._axis_active(axis,val,False)
         snapshot=_ioctl_key(self.fd,self.keymap)
-        if snapshot is not None:self.keys=snapshot
+        if snapshot is not None:
+            self.keys=snapshot
         self.engine.update(self._held(),reset=True) # no activation on service startup
         loop.add_reader(self.fd,self._read)
     def _axis_active(self,axis,value,was):
-        if axis in (ABS_HAT0X,ABS_HAT0Y):return (1 if value>0 else -1 if value<0 else 0)
+        if axis in (ABS_HAT0X,ABS_HAT0Y):
+            return (1 if value>0 else -1 if value<0 else 0)
         limits=self.abs_ranges.get(axis)
-        if not limits:return value > 0
+        if not limits:
+            return value > 0
         mn,mx=limits
         ratio=max(0.0,min(1.0,(value-mn)/(mx-mn)))
         return ratio>=(0.45 if was else 0.70)
@@ -274,7 +343,8 @@ class InputNode:
         try:
             while True:
                 data=os.read(self.fd,EVENT.size*64)
-                if not data:raise OSError('device closed')
+                if not data:
+                    raise OSError('device closed')
                 self.buffer.extend(data)
                 while len(self.buffer)>=EVENT.size:
                     t=EVENT.unpack_from(self.buffer)
@@ -282,16 +352,21 @@ class InputNode:
                     typ,code,val=t[2],t[3],t[4]
                     if typ==EV_KEY and code in KEY_TO_NAME and val in (0,1):
                         label=self.keymap[code]
-                        if val:self.keys.add(label)
-                        else:self.keys.discard(label)
+                        if val:
+                            self.keys.add(label)
+                        else:
+                            self.keys.discard(label)
                         self.engine.update(self._held())
-                        if self.verbose:print(f"{self.device['profile']} {self.device['node']}: {self._held()}",flush=True)
+                        if self.verbose:
+                            print(f"{self.device['profile']} {self.device['node']}: {self._held()}",flush=True)
                     elif typ==EV_ABS and code in (*ABS_TO_NAME, ABS_HAT0X, ABS_HAT0Y):
                         old=self.axes.get(code,False)
                         cur=self._axis_active(code,val,old)
                         if cur!=old:
-                            self.axes[code]=cur;self.engine.update(self._held())
-                            if self.verbose:print(f"{self.device['profile']} {self.device['node']}: {self._held()}",flush=True)
+                            self.axes[code]=cur
+                            self.engine.update(self._held())
+                            if self.verbose:
+                                print(f"{self.device['profile']} {self.device['node']}: {self._held()}",flush=True)
                     elif typ==EV_SYN and code==SYN_DROPPED:
                         self.engine.cancel()
         except BlockingIOError:
@@ -307,12 +382,17 @@ class InputNode:
             self.engine.update(self._held())
     def close(self):
         fd,self.fd=self.fd,None
-        if fd is None:return
+        if fd is None:
+            return
         self.engine.cancel()
-        try:self.loop.remove_reader(fd)
-        except (OSError,ValueError):pass
-        try:os.close(fd)
-        except OSError:pass
+        try:
+            self.loop.remove_reader(fd)
+        except (OSError,ValueError):
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 def _is_usb_controller(device):
@@ -366,7 +446,10 @@ def reconcile_controller_audio(home=None, log=LOG):
 
 async def run(args):
     actions,configs=load_config(args.config)
-    loop=asyncio.get_running_loop(); opened={}; tasks=set(); lock=asyncio.Lock()
+    loop=asyncio.get_running_loop()
+    opened={}
+    tasks=set()
+    lock=asyncio.Lock()
     audio_state={'thread':None,'pending':False}
     def queue_audio_reconcile(devices):
         if not args.run or not any(
@@ -415,14 +498,17 @@ async def run(args):
         try:
             from steam_hid import device_info
             steam_present=any(x['readable'] for x in device_info())
-        except (OSError,ImportError):steam_present=False
+        except (OSError,ImportError):
+            steam_present=False
         desired={x['node']:x for x in found if x['gamepad'] and x['readable']
                  and not (steam_present and is_steam_input_virtual_xbox(x))}
         removed=[]
         for p,node in list(opened.items()):
             if p not in desired or node.fd is None:
                 removed.append(node.device)
-                node.close();del opened[p];LOG.info('Disconnected %s',p)
+                node.close()
+                del opened[p]
+                LOG.info('Disconnected %s',p)
         added=[]
         for p,info in desired.items():
             if p not in opened:
@@ -436,31 +522,41 @@ async def run(args):
     try:
         found,added,removed=scan()
         queue_audio_reconcile([*added,*removed])
-        if not found:LOG.warning('Waiting for a physical controller')
-        elif not opened:LOG.warning('Controllers detected but not readable: check /dev/input/event* permissions')
-        if args.monitor is not None:print(f'MONITOR {args.monitor}s: no actions executed',flush=True)
-        if args.preview is not None:print(f'SAFE TEST {args.preview}s: no actions executed',flush=True)
+        if not found:
+            LOG.warning('Waiting for a physical controller')
+        elif not opened:
+            LOG.warning('Controllers detected but not readable: check /dev/input/event* permissions')
+        if args.monitor is not None:
+            print(f'MONITOR {args.monitor}s: no actions executed',flush=True)
+        if args.preview is not None:
+            print(f'SAFE TEST {args.preview}s: no actions executed',flush=True)
         deadline=loop.time()+ (args.monitor or args.preview) if (args.monitor or args.preview) else None
         next_scan=loop.time()+2
         next_resync=0
         while deadline is None or loop.time()<deadline:
             delay=.08 if any(node.fd is not None for node in opened.values()) else next_scan-loop.time()
-            if deadline is not None:delay=min(delay,deadline-loop.time())
+            if deadline is not None:
+                delay=min(delay,deadline-loop.time())
             await asyncio.sleep(max(0,delay))
             now=loop.time()
             if now>=next_scan:
-                _found,added,removed=scan();next_scan=now+2
+                _found,added,removed=scan()
+                next_scan=now+2
                 queue_audio_reconcile([*added,*removed])
             if now>=next_resync:
                 for node in list(opened.values()):
-                    if node.fd is not None:node.resync()
+                    if node.fd is not None:
+                        node.resync()
                 next_resync=now+0.5
             for node in list(opened.values()):
                 node.engine.tick()
-        if deadline is not None:print('TEST COMPLETE',flush=True)
+        if deadline is not None:
+            print('TEST COMPLETE',flush=True)
     finally:
-        for node in list(opened.values()):node.close()
-        if tasks:await asyncio.gather(*tasks,return_exceptions=True)
+        for node in list(opened.values()):
+            node.close()
+        if tasks:
+            await asyncio.gather(*tasks,return_exceptions=True)
 
 
 def start_wake_switch():
@@ -493,26 +589,47 @@ def self_test():
     assert input_keymap(dict(profile='xbox',name='Xbox Wireless Controller',vendor=0x045e))[BTN_NORTH]=='X'
     assert input_keymap(dict(profile='xbox',name='Xbox Wireless Controller',vendor=0x045e))[BTN_WEST]=='Y'
     assert input_keymap(dict(profile='dualsense',name='DualSense',vendor=0x054c))[BTN_NORTH]=='Y'
-    t=[0.];f=[]
+    t=[0.]
+    f=[]
     bindings=[{'name':'audio','action':'target:builtin:AudioCycle','buttons':frozenset(['MOD','L1']),'hold':.18,'cooldown':1.2},
               {'name':'reboot','action':'target:builtin:PowerReboot','buttons':frozenset(['MOD','L2','R2']),'hold':3.5,'cooldown':0}]
     engine=HoldEngine(bindings,lambda a,n,dt:f.append(a),clock=lambda:t[0])
-    engine.update({'MOD'}); engine.update({'MOD','L1'});t[0]+=.179;engine.tick();assert f==[]
-    t[0]+=.002;engine.tick();assert f==['target:builtin:AudioCycle']
-    engine.tick();engine.update({'MOD'});engine.update(set());assert len(f)==1
-    engine.update({'MOD','L2'});engine.update({'MOD','L2','R2'});t[0]+=3.51;engine.tick()
-    assert f[-1]=='target:builtin:PowerReboot'
-    engine.update(set());assert len(f)==2
-    engine.update({'MOD','L1'});t[0]+=.22;engine.tick();assert len(f)==3
+    engine.update({'MOD'})
+    engine.update({'MOD','L1'})
+    t[0]+=.179
+    engine.tick()
+    assert f==[]
+    t[0]+=.002
+    engine.tick()
+    assert f==['target:builtin:AudioCycle']
+    engine.tick()
+    engine.update({'MOD'})
     engine.update(set())
-    engine.update({'MOD','L1'});t[0]+=.01;engine.update(set());assert len(f)==3
+    assert len(f)==1
+    engine.update({'MOD','L2'})
+    engine.update({'MOD','L2','R2'})
+    t[0]+=3.51
+    engine.tick()
+    assert f[-1]=='target:builtin:PowerReboot'
+    engine.update(set())
+    assert len(f)==2
+    engine.update({'MOD','L1'})
+    t[0]+=.22
+    engine.tick()
+    assert len(f)==3
+    engine.update(set())
+    engine.update({'MOD','L1'})
+    t[0]+=.01
+    engine.update(set())
+    assert len(f)==3
     print('SELF-TEST OK: Xbox face buttons, hold threshold, release lockout, cooldown')
 
 
 def main():
     ap=argparse.ArgumentParser(description='Bazzite Companion controller input (evdev)')
     opts=ap.add_mutually_exclusive_group(required=True)
-    for arg in ('run','devices','check','self-test'):opts.add_argument('--'+arg,action='store_true')
+    for arg in ('run','devices','check','self-test'):
+        opts.add_argument('--'+arg,action='store_true')
     opts.add_argument('--monitor',type=int,metavar='SECONDI')
     opts.add_argument('--preview',type=int,metavar='SECONDI')
     ap.add_argument('--summary',action='store_true',help='show only counts with --check')
@@ -522,20 +639,27 @@ def main():
     try:
         if args.devices:
             all_devices=devices()
-            if not all_devices:print('No DualSense or Xbox event devices identified. Check USB/Bluetooth connection and Linux driver.')
-            for d in all_devices:print(f"{d['profile']:9} {d['node']:20} {d['name']} "+('OK' if d['readable'] and d['gamepad'] else 'NOT AVAILABLE: '+(d['error'] or 'gamepad buttons not found on this event node')))
+            if not all_devices:
+                print('No DualSense or Xbox event devices identified. Check USB/Bluetooth connection and Linux driver.')
+            for d in all_devices:
+                print(f"{d['profile']:9} {d['node']:20} {d['name']} "+('OK' if d['readable'] and d['gamepad'] else 'NOT AVAILABLE: '+(d['error'] or 'gamepad buttons not found on this event node')))
         elif args.check:
             _,p=load_config(args.config)
             print('CONFIG OK: '+', '.join(f'{k}={len(v)} shortcuts' for k,v in p.items()))
             if not args.summary:
                 for k,v in p.items():
-                    for b in v:print(f"{k}: {'+'.join(sorted(b['buttons']))} ({b['hold']}s) -> {b['action']}")
-        elif args.self_test:self_test()
+                    for b in v:
+                        print(f"{k}: {'+'.join(sorted(b['buttons']))} ({b['hold']}s) -> {b['action']}")
+        elif args.self_test:
+            self_test()
         else:
             n=args.monitor or args.preview
-            if n is not None and not 1<=n<=3600:ap.error('Duration must be 1..3600 seconds')
+            if n is not None and not 1<=n<=3600:
+                ap.error('Duration must be 1..3600 seconds')
             asyncio.run(run(args))
     except (ValueError,OSError,json.JSONDecodeError) as exc:
-        print('ERROR: ',exc,file=sys.stderr);sys.exit(1)
+        print('ERROR: ',exc,file=sys.stderr)
+        sys.exit(1)
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    main()

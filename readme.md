@@ -9,26 +9,41 @@ Bazzite Companion is an independent community tool for managing, automating and 
 - **Wake on Controller and Wake on LAN** help compatible hardware wake from suspend. Configure per-controller wake and Game Mode preferences in the desktop app. [Wake on Controller](documentation/controllers.md#wake-on-controller) · [Wake on LAN](documentation/remote.md#wake-on-lan)
 - **Desktop Mode and Game Mode** support different sets of actions and display options. [Game Mode compatibility](documentation/GAMEMODE.md)
 
+![Manager Dashboard with sample data](documentation/images/manager_dashboard.png)
+
+The pictures use sample data. More: [Remote connections](documentation/images/manager_remote.png) · [Display profiles](documentation/images/manager_displays.png) · [Controller mappings](documentation/images/manager_shortcuts.png)
+
+## Requirements and feature status
+
+Bazzite Companion runs on Bazzite with KDE Plasma 6 and Python 3.11 or later. It is not tested on other distributions. Remote needs a current browser on the other device.
+
+| Feature | Status |
+| --- | --- |
+| Actions, audio, display profiles, keyboard and controller shortcuts, SSH commands | Ready for daily use |
+| Remote configuration, actions, clipboard and file transfer | Ready for daily use |
+| Remote Streaming, Remote Input, Virtual Pad | Experimental. Results depend on the GPU, network and client device |
+| Wake on Controller | Experimental. Depends on the controller, receiver and motherboard |
+
 ## Start in Desktop Mode
 
-1. Use the standalone `.pyz` or extract it from the supplied release ZIP. Open it as your desktop user, or run it with `python3` in Konsole. [Project on GitHub](https://github.com/marcog1995/bazzite-companion)
+1. Download the `.pyz` or the release ZIP from the [releases page](https://github.com/marcog1995/bazzite-companion/releases). Open it as your desktop user, or run it with `python3` in Konsole.
 2. Open **System Management → Install & Updates**. Select any optional interfaces and input methods, then choose **Install Application**. Follow the prompts in Konsole. Manager includes System Features and the KDE menu entry.
 3. You can add optional components later with **Install or repair selection**. Open **Actions → Aliases & SSH** to name an action, then assign it in the keyboard or controller editor.
 
 For an existing Bazzite Companion installation, open the new PYZ and choose **Update Installed Manager**. [Installation, updates and removal](documentation/installation_and_updates.md)
 
-[User guide](documentation/readme.md) · [Release notes](changelog.md)
+[Quick start](documentation/quick_start.md) · [User guide](documentation/readme.md) · [Release notes](changelog.md)
 
 ## Connections and maintenance
 
-Pair only trusted devices and grant the permissions they need. Local HTTP is unencrypted and intended for trusted networks. For browser capabilities such as offline access, use a trusted HTTPS address on the LAN or through optional private Tailscale Serve. Installation as a standalone web app depends on the device and browser. [Browser compatibility and pairing](documentation/remote.md#browser-compatibility)
+Pair only trusted devices and grant the permissions they need. Local HTTP is unencrypted and intended for trusted networks. New HTTP pairings start without the permissions that type on the PC, run scripts, stream or move files. [Security policy](SECURITY.md) For browser capabilities such as offline access, use a trusted HTTPS address on the LAN or through optional private Tailscale Serve. Installation as a standalone web app depends on the device and browser. [Browser compatibility and pairing](documentation/remote.md#browser-compatibility)
 
 The installer checks [component requirements](documentation/dependencies.md) and shares host tools where needed. Use **Install & Updates** for repair or removal. Ordinary uninstall keeps user settings. Review **Complete Cleanup** carefully before removing saved data. Decky Loader remains shared with other plugins.
 
 ## Build from source
 
-With Python 3 and ImageMagick installed, run `python3 build_release.py --experimental` from the experimental checkout. The build verifies both files, publishes the executable in the checkout and writes the ZIP to the parent directory. After success it removes superseded verified Bazzite Companion experimental packages from those output directories. Use `--zip-dir` to select an existing output directory outside the checkout. Use `python3 sources/__main__.py` to launch the current sources. [Development checks](documentation/maintenance.md#development-checks)
+With Python 3 and ImageMagick installed, run `python3 build_release.py --experimental` from the experimental checkout. The build verifies both files, publishes the executable in the checkout and writes the ZIP to the parent directory. After success it removes superseded verified Bazzite Companion experimental packages from those output directories. Use `--zip-dir` to select an existing output directory outside the checkout. Use `python3 sources/__main__.py` to launch the current sources. Equal sources and build tools produce byte-identical packages. [Development checks](documentation/maintenance.md#development-checks) · [Contributing](CONTRIBUTING.md)
 
 ## Credits
 
-Marco G. ([marcog1995](https://github.com/marcog1995)) and Alberto ([AlbiB97](https://github.com/AlbiB97)) contributed to the integrated desktop, networking and streaming tools. Decky Loader, Sunshine, Moonlight Web Stream, Bazzite and third-party libraries are maintained by their respective projects. Bazzite Companion is community maintained. See the component guides for licenses and source links.
+Marco G. ([marcog1995](https://github.com/marcog1995)) and Alberto ([AlbiB97](https://github.com/AlbiB97)) contributed to the integrated desktop, networking and streaming tools. Decky Loader, Sunshine, Moonlight Web Stream, Bazzite and third-party libraries are maintained by their respective projects. Bazzite Companion is community maintained. The project's own code uses the [MIT License](LICENSE). See the component guides for third-party licenses and source links.

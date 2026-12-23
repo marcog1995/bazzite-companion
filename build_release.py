@@ -13,6 +13,7 @@ import zipfile
 
 from remote.build import icon, site_files
 from guide_build import build_guides
+import ui_build
 
 HERE = Path(__file__).resolve().parent
 SRC_DIR = HERE / "sources"
@@ -22,7 +23,7 @@ RELEASE_DOCS = (
     "GAMEMODE", "action_aliases", "android_ssh", "remote", "remote_app", "configuration_files",
     "controllers", "custom_actions", "decky_loader", "dependencies", "desktop",
     "displays_and_audio", "installation_and_updates", "ios_ssh", "maintenance",
-    "readme", "remote_streaming", "remote_input",
+    "readme", "remote_streaming", "remote_input", "quick_start",
 )
 
 def bump_version(new_version: str) -> None:
@@ -59,21 +60,28 @@ def current_version() -> str:
     return release_metadata()["version"]
 
 
+def fixed_entry(name: str, mode: int = 0o100644) -> zipfile.ZipInfo:
+    """Give every archive member the same timestamp so equal sources build equal bytes."""
+    info = zipfile.ZipInfo(name)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = mode << 16
+    return info
+
+
 def build_pyz(version: str, output_dir: Path = HERE) -> Path:
     canonical_map = json.loads(MAP_FILE.read_text(encoding="utf-8"))
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         docs = ('readme.md', *(f'documentation/{name}.md' for name in RELEASE_DOCS), 'changelog.md')
         manual = build_guides(HERE, docs, version)
-        zf.writestr('guides.json',json.dumps(manual,ensure_ascii=False),compress_type=zipfile.ZIP_DEFLATED)
+        zf.writestr(fixed_entry('guides.json'),json.dumps(manual,ensure_ascii=False))
+        zf.writestr(fixed_entry('ui.html'),ui_build.assemble())
         for rel, arcname in sorted(canonical_map.items()):
             root = HERE if Path(rel).parts[0] in ("assets", "documentation") else SRC_DIR
             file_path = root / rel
             if not file_path.is_file() or file_path.is_symlink():
                 raise ValueError(f"Missing or unsafe release source: {rel}")
-            info = zipfile.ZipInfo(arcname)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = (0o100755 if file_path.suffix in ("", ".sh", ".py") else 0o100644) << 16
+            info = fixed_entry(arcname, 0o100755 if file_path.suffix in ("", ".sh", ".py") else 0o100644)
             data = file_path.read_bytes()
             if arcname == 'Decky/BazziteCompanionManager/dist/index.js':
                 from base64 import b64encode
@@ -82,13 +90,10 @@ def build_pyz(version: str, output_dir: Path = HERE) -> Path:
                 data = icon(256)
             zf.writestr(info, data)
         # Required by the installed 1.0.13 payload validator, never staged as a backend.
-        zf.writestr('remote_desktop.py', 'from remote_streaming import *  # compatibility for older launchers\n')
-        zf.writestr(zipfile.ZipInfo('assets/favicon.png'), icon(32), compress_type=zipfile.ZIP_DEFLATED)
+        zf.writestr(fixed_entry('remote_desktop.py'), 'from remote_streaming import *  # compatibility for older launchers\n')
+        zf.writestr(fixed_entry('assets/favicon.png'), icon(32))
         for name, data in site_files(version).items():
-            info = zipfile.ZipInfo('BCM-Remote/' + name)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o100644 << 16
-            zf.writestr(info, data)
+            zf.writestr(fixed_entry('BCM-Remote/' + name), data)
 
     pyz_bytes = SHEBANG + buf.getvalue()
     pyz_out = output_dir / f"bazzite-companion-{version}.pyz"
@@ -104,9 +109,7 @@ def build_release_zip(version: str, pyz_path: Path, output_dir: Path = HERE.pare
         def add(source: Path, name: str, mode: int = 0o100644) -> None:
             if not source.is_file() or source.is_symlink() or source.resolve() != source:
                 raise ValueError(f"Missing or unsafe release file: {source}")
-            info = zipfile.ZipInfo(name)
-            info.external_attr = mode << 16
-            zf.writestr(info, source.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+            zf.writestr(fixed_entry(name, mode), source.read_bytes())
 
         add(pyz_path, f"Bazzite-Companion-{version}.pyz", 0o100755)
         for name in ("readme.md", "changelog.md"):

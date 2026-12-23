@@ -23,7 +23,7 @@ def validate(data):
     result = {}
     for key,default in DEFAULT.items():
         value = data.get(key,default)
-        if type(value)!=type(default) or isinstance(value,list) and (len(value)>len(default) or any(v not in default for v in value)):
+        if type(value) is not type(default) or isinstance(value,list) and (len(value)>len(default) or any(v not in default for v in value)):
             raise ValueError('Check desktop preferences.')
         result[key] = value
     return result

@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'sources'))
 from build_release import build_pyz, current_version
+import manager_fixture
 import host_dependencies
 import release_manager
 import reset_tool
@@ -1602,67 +1603,65 @@ class WakeTests(unittest.TestCase):
         archive = build_pyz(current_version(), self.base)
         payload = self.base/'payload'
         release_manager.extract_payload(archive, payload)
-        spec = importlib.util.spec_from_file_location('desktop_wake_test', payload/'manager.py')
-        manager = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(manager)
+        manager = manager_fixture.load_manager(payload)
         path, key = self.bt_pair()
-        with patch.object(manager, 'HOME', self.home), patch.object(wake, 'Host', return_value=self.host), \
+        with patch.object(manager.core, 'HOME', self.home), patch.object(wake, 'Host', return_value=self.host), \
                 patch.object(release_manager, 'installation_lock', side_effect=nullcontext):
             with self.assertRaisesRegex(ValueError, 'valid wake operation'):
-                manager.wake_change(key, 'suspend')
+                manager.manager_wake.wake_change(key, 'suspend')
             with self.assertRaisesRegex(ValueError, 'unavailable'):
-                manager.wake_change('bt-' + '0'*32, 'enable')
-            manager.wake_change(key, 'enable')
+                manager.manager_wake.wake_change('bt-' + '0'*32, 'enable')
+            manager.manager_wake.wake_change(key, 'enable')
             self.assertTrue(self.host.bluez_value(path))
-            with patch.object(manager,'wake_reader_available',return_value=True), \
-                    patch.object(manager,'wake_switch_available',return_value=True), \
-                    patch.object(manager,'installed_backend_at_least',return_value=True), \
-                    patch.object(manager,'_fresh_status',return_value='active'), \
-                    patch.object(manager,'script_check',return_value={'code':0}) as service:
+            with patch.object(manager.manager_wake,'wake_reader_available',return_value=True), \
+                    patch.object(manager.manager_wake,'wake_switch_available',return_value=True), \
+                    patch.object(manager.core,'installed_backend_at_least',return_value=True), \
+                    patch.object(manager.core,'_fresh_status',return_value='active'), \
+                    patch.object(manager.core,'script_check',return_value={'code':0}) as service:
                 original = self.row('Bluetooth')['name']
-                manager.wake_device_action(key,'rename',name='  Living Room DS4  ')
+                manager.manager_wake.wake_device_action(key,'rename',name='  Living Room DS4  ')
                 self.assertEqual(self.row('Bluetooth')['name'],'Living Room DS4')
                 self.assertEqual(self.row('Bluetooth')['originalName'],original)
                 self.assertEqual(self.host.objects[path][wake.DEVICE]['Alias'],original)
                 with self.assertRaisesRegex(ValueError,'printable'):
-                    manager.wake_device_action(key,'rename',name='unsafe\nname')
-                manager.wake_device_action(key,'rename',name='')
+                    manager.manager_wake.wake_device_action(key,'rename',name='unsafe\nname')
+                manager.manager_wake.wake_device_action(key,'rename',name='')
                 self.assertEqual(self.row('Bluetooth')['name'],original)
-                manager.wake_device_action(key,'classify',name=wake.GENERIC)
+                manager.manager_wake.wake_device_action(key,'classify',name=wake.GENERIC)
                 self.assertEqual(self.row('Bluetooth')['classification'],wake.GENERIC)
                 self.assertFalse(wake.bluetooth_wake_peers(
                     self.host,self.host.objects,self.host.inputs,wake.wake_monitor_settings(self.home)))
                 self.host.objects[path][wake.DEVICE]['Connected'] = False
                 self.assertTrue(self.row('Bluetooth')['manualClassification'])
-                manager.wake_device_action(key,'classify',name='Automatic')
+                manager.manager_wake.wake_device_action(key,'classify',name='Automatic')
                 self.assertEqual(self.row('Bluetooth')['classification'],wake.CONTROLLER)
-                manager.wake_device_action(key,'session',False)
+                manager.manager_wake.wake_device_action(key,'session',False)
                 self.assertFalse(self.row('Bluetooth')['gameModeEnabled'])
-                manager.wake_device_action(key,'test')
+                manager.manager_wake.wake_device_action(key,'test')
                 self.assertEqual(self.row('Bluetooth')['testStatus'],'pending')
                 self.assertFalse(wake.switch_on_wake_path(self.home).is_file())
                 service.assert_called_once_with(
                     ['systemctl','--user','restart','bcm-controller-gamepads.service'],8)
             self.host.deny_bluetooth = True
-            with patch.object(manager, 'wake_terminal', return_value={'jobToken': 'stub'}) as launch:
-                self.assertEqual(manager.wake_change(key, 'disable'), {'jobToken': 'stub'})
+            with patch.object(manager.manager_wake, 'wake_terminal', return_value={'jobToken': 'stub'}) as launch:
+                self.assertEqual(manager.manager_wake.wake_change(key, 'disable'), {'jobToken': 'stub'})
             self.assertEqual(launch.call_args.args[0][-3:], ['--desktop-device', key, 'disable'])
             second = self.host.usb(2)
             self.host.adapter(1, second)
             adapter = next(row for row in self.adapter_rows() if row['canEnable'])
-            with patch.object(manager, 'wake_terminal', return_value={'jobToken': 'stub'}) as launch:
+            with patch.object(manager.manager_wake, 'wake_terminal', return_value={'jobToken': 'stub'}) as launch:
                 with self.assertRaisesRegex(ValueError, 'Confirm'):
-                    manager.wake_change(adapter['id'], 'enable')
+                    manager.manager_wake.wake_change(adapter['id'], 'enable')
                 launch.assert_not_called()
-                self.assertEqual(manager.wake_change(adapter['id'], 'enable', True), {'jobToken': 'stub'})
+                self.assertEqual(manager.manager_wake.wake_change(adapter['id'], 'enable', True), {'jobToken': 'stub'})
                 self.assertEqual(launch.call_args.args[0][-3:], ['--desktop-usb', adapter['id'], 'enable'])
             hub = self.host.usb(4,value='enabled')
             self.host.put(hub/'bDeviceClass','09')
             receiver = self.host.usb('4.3',hub=hub,value=None)
             self.host.input(receiver,1,'Wireless controller')
             row = self.row('USB')
-            with patch.object(manager,'wake_terminal') as launch:
-                result = manager.wake_change(row['id'],'disable')
+            with patch.object(manager.manager_wake,'wake_terminal') as launch:
+                result = manager.manager_wake.wake_change(row['id'],'disable')
                 self.assertIn('Hardware wake remains enabled',result['message'])
                 launch.assert_not_called()
             self.assertFalse(self.row('USB')['enabled'])
@@ -1901,7 +1900,7 @@ class ControllerBatteryTests(unittest.TestCase):
         adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
         pad = self.host.bluetooth(adapter, 1, appearance=0x03C4, allowed=False)
         keyboard = self.host.bluetooth(adapter, 2, appearance=0x03C1, allowed=False, connected=True)
-        headphone = self.host.bluetooth(adapter, 3, appearance=0, allowed=False)
+        self.host.bluetooth(adapter, 3, appearance=0, allowed=False)
         pad_address = self.host.objects[pad][wake.DEVICE]['Address']
         keyboard_address = self.host.objects[keyboard][wake.DEVICE]['Address']
         self.bt_battery('pad_battery', pad_address, scope='Device', type='Battery',
@@ -2004,8 +2003,8 @@ class ControllerBatteryTests(unittest.TestCase):
         self.assertEqual(status['batteries'], records)
 
     def test_ambiguous_identical_controller_names_keep_an_unassociated_fallback(self):
-        first = self.usb_controller(3, 'Twin Controller')
-        second = self.usb_controller(4, 'Twin Controller')
+        self.usb_controller(3, 'Twin Controller')
+        self.usb_controller(4, 'Twin Controller')
         self.supply('twin_battery', scope='Device', type='Battery', name='Twin Controller',
                     capacity=37, status='Discharging')
         records = self.records()
@@ -2617,24 +2616,22 @@ class ControllerAudioTests(unittest.TestCase):
         archive = build_pyz(current_version(), self.base)
         payload = self.base/'payload'
         release_manager.extract_payload(archive, payload)
-        spec = importlib.util.spec_from_file_location('desktop_audio_test', payload/'manager.py')
-        manager = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(manager)
+        manager = manager_fixture.load_manager(payload)
         self.add_controller(3, serial='SERIAL1234')
-        with patch.object(manager, 'HOME', self.home), \
+        with patch.object(manager.core, 'HOME', self.home), \
                 patch.object(wake, 'Host', return_value=self.host), \
                 patch.object(wake, '_run_pactl', side_effect=self.pactl):
-            key = next(row['id'] for row in manager.wake_inventory()['devices']
+            key = next(row['id'] for row in manager.manager_wake.wake_inventory()['devices']
                        if row['name'] == 'DualSense Wireless Controller')
-            self.assertTrue(manager.wake_inventory()['devices'][0]['audio']['available'])
-            result = manager.controller_audio_action(key, True)
+            self.assertTrue(manager.manager_wake.wake_inventory()['devices'][0]['audio']['available'])
+            result = manager.manager_wake.controller_audio_action(key, True)
             self.assertTrue(result['enabled'])
             self.assertEqual(self.default_sink, self.DEFAULT_SINK)
-            self.assertTrue(manager.wake_inventory()['devices'][0]['audio']['enabled'])
+            self.assertTrue(manager.manager_wake.wake_inventory()['devices'][0]['audio']['enabled'])
             with self.assertRaisesRegex(ValueError, 'whether to enable'):
-                manager.controller_audio_action(key, 'yes')
+                manager.manager_wake.controller_audio_action(key, 'yes')
             with self.assertRaisesRegex(ValueError, 'detected controller'):
-                manager.controller_audio_action('bad-key', True)
+                manager.manager_wake.controller_audio_action('bad-key', True)
 
     def test_reconcile_on_hotplug_applies_saved_preference_without_hijacking_default(self):
         path, card = self.add_controller(3, serial='SERIAL1234')

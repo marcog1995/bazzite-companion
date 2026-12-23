@@ -64,8 +64,16 @@ FEATURE_FOR_COMPONENT = {
     'remote-input': 'remote-input', 'remote-streaming': 'remote-streaming', 'keyboard': 'keyboard-shortcuts',
     'ssh': 'ssh-commands', CONTROLLER_RUNTIME: 'controller-input',
 }
+MANAGER_MODULES = (
+    'manager.py', 'manager_actions.py', 'manager_catalog.py', 'manager_components.py', 'manager_controllers.py',
+    'manager_core.py', 'manager_diagnostics.py', 'manager_displays.py', 'manager_files.py', 'manager_http.py',
+    'manager_install.py', 'manager_jobs.py', 'manager_keyboard.py', 'manager_profiles.py', 'manager_reference.py',
+    'manager_remote.py', 'manager_routes.py', 'manager_state.py', 'manager_updates.py', 'manager_wake.py', 'manager_window.py',
+    'config_transaction.py', 'streaming_provider.py', 'bcm_log.py', 'release_feed.py',
+)
 SHARED_BACKEND = (
-    'manager.py', 'kwin_virtual.py', 'automation.py', 'pc_status.py', 'desktop_tools.py', 'manager_preferences.py', 'bcm_paths.py', 'components.py', 'component_state.py',
+    *MANAGER_MODULES,
+    'kwin_virtual.py', 'automation.py', 'pc_status.py', 'desktop_tools.py', 'manager_preferences.py', 'bcm_paths.py', 'components.py', 'component_state.py',
     'config_backup.py', 'display_discovery.py', 'release_manager.py', 'release.json', 'update_install.py',
     'install_selected.py', 'file_transfer.py', 'remote_access.py', 'remote_acme.py', 'remote_media.py', 'remote_push.py', 'remote_integrations.py', 'remote_sync.py',
     'remote_server.py', 'remote_input.py', 'remote_streaming.py', 'remote_layout.py', 'remote_tailscale.py',

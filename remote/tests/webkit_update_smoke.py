@@ -1215,7 +1215,8 @@ def run(legacy=None):
             def play(count,wrong=False):
                 wait_for(lambda:len(fixture.virtual_requests)>=count)
                 w,h=fixture.virtual_sizes[count-1]
-                if wrong:w,h=h,w
+                if wrong:
+                    w,h=h,w
                 wait_for(lambda:web.js("""const v=document.querySelector('iframe.streaming-stream')?.contentDocument?.querySelector('video');
                     if(!v || v.dataset.played)return false;
                     v.dataset.played='1';

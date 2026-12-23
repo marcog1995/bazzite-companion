@@ -58,7 +58,8 @@ class RemoteStreamingTests(unittest.TestCase):
                 streaming.quality(dict(resolution=size,fps=fps,bitrate=rate))
 
     def test_legacy_activation_and_storage_survive_upgrade(self):
-        import component_state, bcm_paths
+        import component_state
+        import bcm_paths
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             path = component_state.state_path(root)
@@ -667,7 +668,6 @@ class RemoteStreamingTests(unittest.TestCase):
 
     def test_managed_encoder_launch_options_and_invalid_values(self):
         config = {**self.config,'managed':True,'nativeCapture':True,'kind':'portable'}
-        hardware = hardware_fixture()
         software_hardware = hardware_fixture(recommended='software')
         unknown_hardware = hardware_fixture(recommended='auto')
         with tempfile.TemporaryDirectory() as work:

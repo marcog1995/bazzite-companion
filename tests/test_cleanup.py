@@ -1,6 +1,5 @@
 """Isolated launcher, plugin ownership and cleanup regression checks."""
 
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -11,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from build_release import SRC_DIR, build_pyz, current_version
+import manager_fixture
 
 sys.path.insert(0,str(SRC_DIR))
 
@@ -20,6 +20,8 @@ import reset_tool
 
 
 class CleanupTests(unittest.TestCase):
+    manager = None
+
     @classmethod
     def setUpClass(cls):
         temp = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
@@ -28,18 +30,9 @@ class CleanupTests(unittest.TestCase):
         release.extract_payload(cls.payload, cls.payload_dir)
 
     def manager_module(self):
-        name = 'bcm_payload_manager'
-        if name in sys.modules:
-            return sys.modules[name]
-        spec = importlib.util.spec_from_file_location(name, str(self.payload_dir/'manager.py'))
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[name] = module
-        sys.path.insert(0, str(self.payload_dir))
-        try:
-            spec.loader.exec_module(module)
-        finally:
-            sys.path.remove(str(self.payload_dir))
-        return module
+        if self.manager is None:
+            type(self).manager = manager_fixture.load_manager(self.payload_dir)
+        return self.manager
 
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -186,18 +179,10 @@ class CleanupTests(unittest.TestCase):
         remove.assert_not_called()
 
     def _stage_payload(self, payload, staged):
-        previous = sys.modules.pop('manager', None)
-        sys.path.insert(0, str(payload))
-        try:
-            with patch.object(Path, 'home', return_value=staged.parent/'home'):
-                import manager as packaged_manager
-                staged.mkdir()
-                packaged_manager.stage_cleanup_modules(staged)
-        finally:
-            sys.path.remove(str(payload))
-            sys.modules.pop('manager', None)
-            if previous is not None:
-                sys.modules['manager'] = previous
+        with patch.object(Path, 'home', return_value=staged.parent/'home'):
+            packaged_manager = manager_fixture.load_manager(payload)
+            staged.mkdir()
+            packaged_manager.manager_install.stage_cleanup_modules(staged)
 
     def test_packaged_cleanup_modules_import_and_run_from_isolated_temporary_staging(self):
         with tempfile.TemporaryDirectory() as work:
@@ -313,15 +298,15 @@ assert not state.exists()
         manager = self.manager_module()
         reset_tool.write_recovery(self.home, mode='complete', failed=['Stop Bluetooth controller audio output'],
                                   retained=set(), remove_dependencies=True)
-        with patch.object(manager,'HOME',self.home), \
-             patch.object(manager,'reset_start',return_value={'message':'Retry started.'}) as start:
-            self.assertEqual(manager.reset_retry_start(True), {'message':'Retry started.'})
+        with patch.object(manager.core,'HOME',self.home), \
+             patch.object(manager.manager_install,'reset_start',return_value={'message':'Retry started.'}) as start:
+            self.assertEqual(manager.manager_install.reset_retry_start(True), {'message':'Retry started.'})
             start.assert_called_once_with('complete', True, True)
             with self.assertRaisesRegex(ValueError,'Confirm'):
-                manager.reset_retry_start(False)
+                manager.manager_install.reset_retry_start(False)
             reset_tool.clear_recovery(self.home)
             with self.assertRaisesRegex(ValueError,'No incomplete cleanup'):
-                manager.reset_retry_start(True)
+                manager.manager_install.reset_retry_start(True)
 
     def test_reboot_notice_uses_live_deployment_and_reports_affected_and_available(self):
         manager = self.manager_module()
@@ -347,7 +332,7 @@ assert not state.exists()
             'remote-streaming':{'installed':True,'state':'pending-install'},
         }
         with patch.object(Path,'home',return_value=self.home):
-            notice = manager._reboot_notice(report, snapshot, features)
+            notice = manager.manager_state._reboot_notice(report, snapshot, features)
         self.assertTrue(notice['required'])
         self.assertEqual(notice['pendingInstall'],['Sunshine','lego'])
         self.assertEqual(notice['affectedComponents'], ['Automatic Local HTTPS certificates', 'Native Sunshine capture'])
@@ -359,7 +344,7 @@ assert not state.exists()
                 'snapshotAvailable':True, 'components':['audio','displays','power']}):
             features['keyboard-shortcuts'] = {'installed':True, 'enabled':True, 'desired':True,
                                               'state':'configuration-required','health':'configuration-required'}
-            notice = manager._reboot_notice({'entries':[{
+            notice = manager.manager_state._reboot_notice({'entries':[{
                 'id':'xclip', 'package':'xclip', 'status':'pending-install'}]}, snapshot, features)
             self.assertEqual(notice['affectedComponents'], ['Game Mode and X11 clipboard reading'])
             self.assertFalse(notice['availableNow'])
@@ -371,12 +356,12 @@ assert not state.exists()
         home = self.home
         user_units = home/'.config/systemd/user'
         user_units.mkdir(parents=True)
-        for unit in (manager.bcm_paths.REMOTE_UNIT, manager.bcm_paths.STEAM_UNIT,
-                     manager.bcm_paths.GAMEPAD_UNIT):
+        for unit in (manager.core.bcm_paths.REMOTE_UNIT, manager.core.bcm_paths.STEAM_UNIT,
+                     manager.core.bcm_paths.GAMEPAD_UNIT):
             (user_units/unit).write_text('[Unit]\n')
         system_units = home/'etc-systemd'
         system_units.mkdir()
-        for unit in (manager.bcm_paths.YDOTOOL_UNIT, manager.KEYBOARD_UNITS[0]):
+        for unit in (manager.core.bcm_paths.YDOTOOL_UNIT, release.KEYBOARD_UNITS[0]):
             (system_units/unit).write_text('[Unit]\n')
         component_state.set_enabled('controller-input', False, home)
         host_dependencies.write_reboot_state(home, {
@@ -397,14 +382,14 @@ assert not state.exists()
         clean = {'available':True,'staged':False,
                  'booted':host_dependencies._empty_deployment_info(),
                  'next':host_dependencies._empty_deployment_info()}
-        with patch.object(manager,'HOME',home), \
+        with patch.object(manager.core,'HOME',home), \
              patch.object(Path,'home',return_value=home), \
-             patch.object(manager,'SYSTEM_UNIT_DIR',system_units), \
-             patch.object(manager.bcm_paths,'owns_unit',side_effect=lambda path: path.is_file()), \
-             patch.object(manager,'script_check',side_effect=fake_check), \
-             patch.object(manager,'installed_components',return_value={}), \
+             patch.object(manager.core,'SYSTEM_UNIT_DIR',system_units), \
+             patch.object(manager.core.bcm_paths,'owns_unit',side_effect=lambda path: path.is_file()), \
+             patch.object(manager.core,'script_check',side_effect=fake_check), \
+             patch.object(manager.manager_components,'installed_components',return_value={}), \
              patch.object(host_dependencies,'command_available',side_effect=lambda name: name=='ydotoold'):
-            outcome = manager.reconcile_after_reboot(snapshot=clean)
+            outcome = manager.manager_state.reconcile_after_reboot(snapshot=clean)
         self.assertTrue(outcome['performed'])
         self.assertTrue(outcome['dependenciesVerified'])
         self.assertIn(['systemctl','--user','start','bcm-remote.service'],calls)
@@ -425,10 +410,10 @@ assert not state.exists()
                    'booted':host_dependencies._empty_deployment_info(),
                    'next':host_dependencies._deployment_info({
                        'requested-packages':['lego'],'packages':['lego']})}
-        with patch.object(manager,'HOME',self.home), \
-             patch.object(manager,'script_check') as check, \
-             patch.object(manager,'installed_components',return_value={}):
-            outcome = manager.reconcile_after_reboot(snapshot=pending)
+        with patch.object(manager.core,'HOME',self.home), \
+             patch.object(manager.core,'script_check') as check, \
+             patch.object(manager.manager_components,'installed_components',return_value={}):
+            outcome = manager.manager_state.reconcile_after_reboot(snapshot=pending)
         self.assertFalse(outcome['performed'])
         self.assertTrue(outcome['pending'])
         check.assert_not_called()
@@ -438,12 +423,12 @@ assert not state.exists()
         from contextlib import nullcontext
         import install_selected
         manager = self.manager_module()
-        with (patch.dict(sys.modules, {'manager':manager}),
+        with (patch.dict(sys.modules, {'manager_install':manager.manager_install,'manager_core':manager.core}),
               patch.object(sys, 'argv', ['install_selected.py','--components','audio,steam']),
               patch.object(install_selected,'installation_lock',return_value=nullcontext()),
               patch.object(install_selected.os,'geteuid',return_value=1000),
               patch.object(install_selected,'install') as apply,
-              patch.object(manager,'plan_install',return_value=(['audio'],'none')) as plan):
+              patch.object(manager.manager_install,'plan_install',return_value=(['audio'],'none')) as plan):
             install_selected.main()
             apply.assert_called_once_with(['audio'],None)
             plan.return_value = (['audio','power'],'none')
@@ -466,10 +451,10 @@ assert not state.exists()
             if 'decky' in requested:
                 expected.add(CONTROLLER_RUNTIME)
             with (self.subTest(choices=requested),
-                  patch.object(manager, 'installed_components', return_value={}),
-                  patch.object(manager, 'installed_universal', return_value=False),
-                  patch.object(manager, 'component_health', return_value={})):
-                steps, reader = manager.plan_install(requested, 'none')
+                  patch.object(manager.manager_components, 'installed_components', return_value={}),
+                  patch.object(manager.core, 'installed_universal', return_value=False),
+                  patch.object(manager.manager_components, 'component_health', return_value={})):
+                steps, reader = manager.manager_install.plan_install(requested, 'none')
                 self.assertEqual(set(steps), expected)
                 self.assertEqual(reader == 'universal', CONTROLLER_RUNTIME in expected)
                 healthy = dict.fromkeys(expected, True)
@@ -525,28 +510,28 @@ assert not state.exists()
         manager = self.manager_module()
         import decky_installer
         import remote_streaming
-        with patch.object(manager,'HOME',self.home), \
-             patch.object(manager,'installed_components',return_value={}), \
-             patch.object(manager,'installed_universal',return_value=False), \
-             patch.object(manager,'component_health',return_value={
+        with patch.object(manager.core,'HOME',self.home), \
+             patch.object(manager.manager_components,'installed_components',return_value={}), \
+             patch.object(manager.core,'installed_universal',return_value=False), \
+             patch.object(manager.manager_components,'component_health',return_value={
                  'clipboard':{'state':'missing'}}), \
              patch.object(decky_installer,'installed_loader',return_value=False), \
              patch.object(remote_streaming,'preflight',return_value=(None,'',[])), \
-             patch.object(manager,'install_preview',side_effect=lambda components,controller: {
+             patch.object(manager.manager_install,'install_preview',side_effect=lambda components,controller: {
                  'components':components,'controller':controller,'output':'preview'}) as preview:
-            plan = manager.install_all(False)
+            plan = manager.manager_install.install_all(False)
         self.assertTrue({'system-features','bcm-remote','input-controller',
                          'input-keyboard','input-ssh'}.issubset(plan['components']))
         self.assertNotIn('decky',plan['components'])
         preview.assert_called_once()
-        with patch.object(manager,'HOME',self.home), \
-             patch.object(manager,'installed_components',return_value={
+        with patch.object(manager.core,'HOME',self.home), \
+             patch.object(manager.manager_components,'installed_components',return_value={
                  'bcm-remote':True,'clipboard':True,'audio':True,'displays':True,
                  'session':True,'steam':True,'power':True,'system':True,
                  'display-manager':True,'remote-streaming':True,'remote-input':True,
                  'keyboard':True,'ssh':True}), \
-             patch.object(manager,'installed_universal',return_value=False), \
-             patch.object(manager,'component_health',return_value={
+             patch.object(manager.core,'installed_universal',return_value=False), \
+             patch.object(manager.manager_components,'component_health',return_value={
                  'bcm-remote':{'state':'missing'},'clipboard':{'state':'installed'},
                  'system-audio':{'state':'installed'},'display-hdr':{'state':'installed'},
                  'system-session':{'state':'installed'},'steam-controls':{'state':'installed'},
@@ -556,9 +541,9 @@ assert not state.exists()
                  'ssh-commands':{'state':'installed'}}), \
              patch.object(decky_installer,'installed_loader',return_value=False), \
              patch.object(remote_streaming,'preflight',return_value=(None,'',[])), \
-             patch.object(manager,'install_preview',side_effect=lambda components,controller: {
+             patch.object(manager.manager_install,'install_preview',side_effect=lambda components,controller: {
                  'components':components,'controller':controller,'output':'preview'}):
-            repair = manager.install_all(False)
+            repair = manager.manager_install.install_all(False)
         self.assertIn('bcm-remote',repair['components'])
 
     def test_system_reboot_requires_confirmation_and_uses_safe_power_action(self):
@@ -568,14 +553,14 @@ assert not state.exists()
         power = bin_dir/'power-ssh'
         power.write_text('#!/bin/sh\nexit 0\n')
         power.chmod(0o700)
-        with patch.object(manager,'HOME',self.home), \
-             patch.object(manager,'BIN',bin_dir), \
-             patch.object(manager,'component_enabled',return_value=True), \
-             patch.object(manager.subprocess,'Popen') as popen:
+        with patch.object(manager.core,'HOME',self.home), \
+             patch.object(manager.core,'BIN',bin_dir), \
+             patch.object(manager.manager_components,'component_enabled',return_value=True), \
+             patch.object(manager.core.subprocess,'Popen') as popen:
             with self.assertRaisesRegex(ValueError,'Confirm'):
-                manager.system_reboot(False)
+                manager.manager_install.system_reboot(False)
             popen.assert_not_called()
-            result = manager.system_reboot(True)
+            result = manager.manager_install.system_reboot(True)
             popen.assert_called_once()
             self.assertEqual(popen.call_args.args[0],[str(power),'reboot'])
             self.assertEqual(result['message'],'Restart requested.')

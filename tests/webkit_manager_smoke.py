@@ -14,7 +14,9 @@ from threading import Thread
 from unittest.mock import patch
 from urllib.request import Request, urlopen
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'remote/tests'))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT),str(ROOT/'remote/tests')]
+import ui_build
 from webkit_smoke import wait_for, GLib, Gtk, WebKit
 
 
@@ -627,6 +629,17 @@ window.fetch = async (path, opts = {}) => {
 """.replace("__PACKAGE_FIXTURE__",json.dumps(PACKAGE_FIXTURE))
 
 
+def manager_page():
+    """Assemble the Manager page with the shared Remote modules, as the server does."""
+    shared = ROOT/'remote/public'
+    html = ui_build.assemble()
+    for placeholder, name in (('__DISPLAY_LAYOUT__','display-layout.js'),
+                              ('__COMPANION_TOOLS__','companion.js'),('__INTEGRATIONS__','integrations.js')):
+        html = html.replace(placeholder,(shared/name).read_text(encoding='utf-8'))
+    styles = (shared/'styles.css').read_text(encoding='utf-8')
+    return html.replace('/* SHARED_UI */',styles.split('/* Shared guide and setup components */')[1])
+
+
 def browser_script(view):
     def run(script):
         result = []
@@ -1231,7 +1244,15 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return currentTab") == 'overview')
     run(open_remote)
     assert run("return currentTab === 'remote-connections' && document.querySelector('#remoteConnections').textContent.includes('Local HTTP')") == 'true'
-    assert run("return [...document.querySelectorAll('#remotePairDevice input[type=checkbox]')].every(box=>box.checked)") == 'true'
+    # Local HTTP is not encrypted: sensitive permissions start off there and on for HTTPS.
+    sensitive = "['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput']"
+    pair_defaults = '''const select=document.querySelector('#remotePairConnection');
+      select.value=%r;select.dispatchEvent(new Event('change'));
+      return [...document.querySelectorAll('#remotePairDevice input[type=checkbox]')].every(box=>
+        box.checked===!('%s'==='http'&&'''+sensitive+'''.includes(box.id))) &&
+        document.querySelector('#remoteHttpPairWarning').hidden===('%s'!=='http');'''
+    for kind in ('http', 'https'):
+        assert run(pair_defaults % (kind, kind, kind)) == 'true', kind
     wait_for(lambda: run("return document.querySelector('#remoteInvite').disabled") == 'false')
     assert run("return document.querySelector('#remoteFileScope').hidden") == 'false'
     assert run('''const row=document.querySelector('#remoteDevices .device-card');
@@ -2401,17 +2422,23 @@ def exercise(html, origin, width):
       return true;
     """)
     wait_for(lambda: run("return currentTab") == 'overview')
-    assert run("""return ['clipboard','bcm-remote','screens','keyboard','controllers','aliases','reference','steam']
+    # Uninstalled pages stay in the menu, marked as not installed; their tabs are hidden.
+    assert run("""return ['bcm-remote','screens','controllers','clipboard'].every(id=>{
+        const item=document.querySelector('#mainNav [data-tab="'+id+'"]');
+        return !item.hidden && item.classList.contains('locked') && item.title.endsWith('Not installed');}) &&
+      ['keyboard','aliases','reference','steam']
       .every(id=>document.querySelector('[data-tab="'+id+'"]').hidden) &&
       document.querySelector('#dashboardTransfers').closest('.panel').hidden &&
       document.querySelector('#manager-settings #lanWakePanel') !== null;""") == 'true'
+    run("document.querySelector('#mainNav [data-tab=screens]').click();return true;")
+    wait_for(lambda: run("return currentTab") == 'install')
     run("""
       fixtureModules={'bcm-remote':true,audio:true,displays:true,clipboard:true,keyboard:true,ssh:true};
       fixtureControllers=true;fixtureTransfer=true;
       pushLocalChange(['components.json']);
       return true;
     """)
-    wait_for(lambda: run("return !document.querySelector('[data-tab=clipboard]').hidden") == 'true')
+    wait_for(lambda: run("return document.querySelector('#mainNav .locked') === null") == 'true')
     for section, selector in (('manager-settings', '#managerTheme'), ('screens', '#screenSelect')):
         assert run(f"""
           if(!tab('{section}'))throw Error('Unable to open {section}');
@@ -2800,11 +2827,7 @@ def exercise_fresh_aliases(html, origin):
 if __name__ == '__main__':
     Gtk.init()
     root = Path(__file__).resolve().parents[1]
-    html = (root/'sources/ui.html').read_text(encoding='utf-8').replace('__DISPLAY_LAYOUT__',
-        (root/'remote/public/display-layout.js').read_text(encoding='utf-8'))
-    html = html.replace('__COMPANION_TOOLS__',(root/'remote/public/companion.js').read_text())
-    html = html.replace('__INTEGRATIONS__',(root/'remote/public/integrations.js').read_text())
-    html = html.replace('/* SHARED_UI */',(root/'remote/public/styles.css').read_text().split('/* Shared guide and setup components */')[1])
+    html = manager_page()
     sys.path.insert(0,str(root))
     from build_release import build_pyz, current_version
 
@@ -2816,7 +2839,7 @@ if __name__ == '__main__':
         from release_manager import extract_payload
         extract_payload(pyz,payload)
         sys.path.insert(0,str(payload))
-        from manager import Handler, LocalServer
+        from manager_http import Handler, LocalServer
 
         class PreviewHandler(Handler):
             def do_POST(self):

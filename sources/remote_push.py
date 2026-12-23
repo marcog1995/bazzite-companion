@@ -12,6 +12,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
+import bcm_log
 import remote_access as access
 import desktop_tools
 
@@ -178,7 +179,7 @@ def manage(device, data, origin):
             selected = data.get('categories')
             level = data.get('threshold')
             if (not isinstance(selected,list) or any(c not in allowed for c in selected)
-                    or type(level)!=int or not 1<=level<=50):
+                    or type(level) is not int or not 1<=level<=50):
                 raise ValueError
             signing_key()
             if any(k!=device and d.get('push',{}).get('sub',{}).get('endpoint')==sub['endpoint']
@@ -248,7 +249,7 @@ def events(device, push, enabled, now, facts):
         low = set(state.get('low',[]))
         for row in facts['batteries']:
             capacity = row.get('capacity')
-            if (not row.get('deviceId') or type(capacity)!=int or not 0<=capacity<=100
+            if (not row.get('deviceId') or type(capacity) is not int or not 0<=capacity<=100
                     or row.get('connected') is False or row.get('receiver') or row.get('stale')):
                 continue
             key = access.digest(ascii(row['deviceId']))
@@ -337,12 +338,15 @@ class Notifications:
     def process(self, origins, warning, transfers):
         try:
             self.collect(origins,warning,transfers)
-        except Exception:
-            # Never include endpoint URLs or subscription data in tracebacks.
+        except Exception as error:
+            # Never include endpoint URLs or subscription data. The log keeps only the type.
+            bcm_log.record('remote','notifications-failed',error)
             self.next_check = time.monotonic()+30
 
     def collect(self, origins, warning, transfers):
-        import manager as bcm
+        import manager_components
+        import manager_core as core
+        import manager_wake
         import remote_streaming
         import wake_on_controller
         now = time.time()
@@ -359,20 +363,20 @@ class Notifications:
         needed.update(native)
         if not needed:
             return
-        installed = {'bcm-remote':access.addon_installed(),'power':bcm.has_scripts(bcm.BIN,'power')}
-        if not bcm.component_enabled('bcm-remote',installed):
+        installed = {'bcm-remote':access.addon_installed(),'power':core.has_scripts(core.BIN,'power')}
+        if not manager_components.component_enabled('bcm-remote',installed):
             return
         facts = dict(boot=boot(),warning=warning)
         if 'session' in needed and now>=self.session_check:
             self.session_check = now+30
             facts['session'] = {'game':'Game Mode','wayland':'Desktop Mode','x11':'Desktop Mode'}.get(
                 remote_streaming.session_kind())
-        if 'files' in needed and bcm.component_enabled('file-transfer',installed):
+        if 'files' in needed and manager_components.component_enabled('file-transfer',installed):
             facts['files'] = transfers.rows()
-        if 'battery' in needed and bcm.component_enabled('controller-input',installed):
-            facts['batteries'] = wake_on_controller.controller_status(home=bcm.HOME)['batteries']
-        if 'timer' in needed and bcm.component_enabled('power',installed) and bcm._sleep_timer_path().exists():
-            facts['deadline'] = bcm.sleep_timer_status()['deadline']
+        if 'battery' in needed and manager_components.component_enabled('controller-input',installed):
+            facts['batteries'] = wake_on_controller.controller_status(home=core.HOME)['batteries']
+        if 'timer' in needed and manager_components.component_enabled('power',installed) and manager_wake._sleep_timer_path().exists():
+            facts['deadline'] = manager_wake.sleep_timer_status()['deadline']
             if facts['deadline']:
                 self.next_check = min(self.next_check,time.monotonic()+max(5,facts['deadline']-now-60))
         if native:

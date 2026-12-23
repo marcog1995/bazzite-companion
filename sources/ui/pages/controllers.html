@@ -1,0 +1,55 @@
+<section class="view" id="controllers">
+<header class="page-heading"><div class="page-title"><h2>Controllers</h2><p class="lead">Identify devices and configure wake settings.</p></div><div class="page-actions"></div></header>
+<div class="subtabs" role="tablist" aria-label="Controllers sections" data-subtab-bar="controllers"></div>
+<div class="tab-panel" id="controller-devices" role="tabpanel" data-section="controller-devices" aria-labelledby="tab-controller-devices">
+<section class="panel" id="controllerDetected">
+ <div class="wake-tab-toolbar">
+  <div>
+   <div class="topline"><h3>Detected Controllers</h3><span id="detectedCount" class="chip" role="status">Checking devices…</span></div>
+   <p class="mini-note classification-note" id="detectedSummary">Devices Linux reports on this PC. Choose which detected devices are controllers. Changing a classification does not enable wake. Only devices classified as Controller appear under Wake on Controller and show controller batteries.</p>
+  </div>
+  <button class="btn tiny" type="button" id="detectedRefresh">Refresh Devices</button>
+ </div>
+ <div id="detectedDevices" class="device-list" aria-live="polite">
+  <div id="detectedControllerRows" class="device-list"><p class="mini-note">Looking for controllers…</p></div>
+  <details id="detectedOtherDevices" class="wake-other-devices" hidden>
+   <summary>Other Devices <span id="detectedOtherCount" class="mini-note"></span></summary>
+   <div id="detectedOtherRows" class="device-list"></div>
+  </details>
+ </div>
+</section>
+<div class="panel" id="controllerBatteryPanel" hidden><div class="topline"><h3>Unassociated Battery Readings</h3></div><p class="mini-note">These controller battery readings could not be reliably associated with a single detected controller. They are kept separate instead of being assigned to the wrong device.</p><div id="controllerBatteries" class="controls" role="status" aria-live="polite"></div></div>
+</div>
+<div class="tab-panel" id="controller-wake" role="tabpanel" data-section="controller-wake" aria-labelledby="tab-controller-wake">
+<section class="panel" id="controllerWake">
+ <div class="wake-tab-toolbar">
+  <div class="topline"><h3>Wake status</h3><span id="wakeCount" class="chip" role="status">Checking controllers…</span></div>
+  <button class="btn tiny" type="button" id="wakeRefresh">Refresh Devices</button>
+ </div>
+ <div class="wake-global-setting">
+  <label><input id="wakeGameMode" role="switch" type="checkbox" disabled> Switch to Game Mode after Wake</label>
+  <p class="mini-note" id="wakeGameModeStatus">Checking prerequisites…</p>
+  <p class="mini-note" id="wakeModeSummary"></p>
+ </div>
+ <p class="mini-note">Enable wake for the controllers you want to use. Bluetooth adapter wake is set up automatically where supported. Other paired devices with wake permission can also wake the PC.</p>
+ <div id="wakeDevices" class="wake-devices" aria-live="polite">
+  <div class="wake-table-head" aria-hidden="true"><span>Controller</span><span>Connection status</span><span>Enable Wake</span><span>Game Mode after Wake</span></div>
+  <div id="wakeControllerRows" class="wake-table"><p class="mini-note">Looking for controllers…</p></div>
+ </div>
+ <p class="mini-note" id="wakeMessage" role="status" hidden></p>
+ <details class="details-card compact-details" id="wakeAdvanced">
+  <summary>Advanced Wake Settings</summary>
+  <div class="details-body">
+   <button class="btn tiny wake-dependencies" type="button" id="wakeInstallDependencies" hidden>Install Missing Dependencies</button>
+   <div class="wake-adapters" id="wakeAdapters" hidden>
+    <h4>Bluetooth adapters</h4>
+    <div id="wakeAdapterRows" class="wake-devices"></div>
+   </div>
+   <p class="mini-note" id="wakeSleep"></p>
+   <div id="wakeDiagnostics" role="status"></div>
+  </div>
+ </details>
+</section>
+</div>
+</section>
+

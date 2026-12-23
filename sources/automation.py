@@ -4,20 +4,28 @@ import datetime as dt
 import fcntl
 import json
 import os
+from pathlib import Path
 import re
 import threading
 import time
 import uuid
 
+import bcm_log
 import bcm_paths
-import manager as bcm
+from config_transaction import refresh_changed_controller_readers, rollback_files, snapshot_files
+import manager_actions
+import manager_catalog
+import manager_components
+import manager_controllers
+import manager_core as core
+import manager_keyboard
 import pc_status
 import remote_access as access
 import remote_integrations
 import remote_layout
 import remote_streaming
 
-FILE = 'automations.json'
+FILE = remote_integrations.AUTOMATIONS
 SCOPES = {'control','custom','configuration','automation'}
 EVENTS = {'desktop':'Desktop Mode entered','game':'Game Mode entered',
           'audio+':'Audio device connected','audio-':'Audio device disconnected',
@@ -41,7 +49,7 @@ def store():
 def authority(owner):
     if owner:
         scopes = access.devices().get(owner,{}).get('scopes',[])
-        if not SCOPES.issubset(scopes) or not bcm.component_enabled('bcm-remote',{'bcm-remote':access.addon_installed()}):
+        if not SCOPES.issubset(scopes) or not manager_components.component_enabled('bcm-remote',{'bcm-remote':access.addon_installed()}):
             raise PermissionError
         return scopes
     return ['control','custom']
@@ -84,7 +92,7 @@ def schedule_fields(data):
     if repeat not in ('daily','weekly','once') or not isinstance(clock,str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',clock):
         raise ValueError('Choose a valid time.')
     days = data.get('days',[])
-    if not isinstance(days,list) or len(days)>7 or any(type(d)!=int or not 0<=d<=6 for d in days) or repeat=='weekly' and not days:
+    if not isinstance(days,list) or len(days)>7 or any(type(d) is not int or not 0<=d<=6 for d in days) or repeat=='weekly' and not days:
         raise ValueError('Select weekdays.')
     date = dt.date.fromisoformat(data['date']).isoformat() if repeat=='once' else ''
     return dict(repeat=repeat,date=date,days=days,time=clock)
@@ -95,7 +103,7 @@ def checked(data,records,owner,key):
     if kind not in KINDS or not isinstance(name,str) or not name.strip() or len(name)>64 or not name.isprintable():
         raise ValueError('Enter a name of up to 64 characters.')
     enabled = data.get('enabled',True)
-    if type(enabled)!=bool:
+    if type(enabled) is not bool:
         raise ValueError('Choose an activation state.')
     row = dict(id=key,owner=owner,kind=kind,name=name.strip(),revision=uuid.uuid4().hex,
                enabled=enabled,risk=False,steps=[])
@@ -137,7 +145,7 @@ def checked(data,records,owner,key):
         if not isinstance(step,dict) or set(step)-{'id','delay'}:
             raise ValueError('Invalid step.')
         delay = step.get('delay',0)
-        if type(delay)!=int or not 0<=delay<=60:
+        if type(delay) is not int or not 0<=delay<=60:
             raise ValueError('Delay must be 0–60 seconds.')
         item = available.get(step.get('id'))
         if not item or item['id']==key or item.get('wrapper'):
@@ -158,7 +166,7 @@ def checked(data,records,owner,key):
 def event_targets(event):
     if event.startswith('audio'):
         # Card presence is independent of the selected output and volume.
-        cards = bcm.DISPLAY_AUDIO._pactl_json(['list','cards'])
+        cards = core.DISPLAY_AUDIO._pactl_json(['list','cards'])
         result = {}
         for card in cards:
             name = card.get('name','')
@@ -168,7 +176,7 @@ def event_targets(event):
         return result
     if event.startswith('controller'):
         import wake_on_controller
-        known,_ = wake_on_controller.controller_sources(bcm.HOME)
+        known,_ = wake_on_controller.controller_sources(core.HOME)
         return {access.digest(ascii(key)):name for key,name in known.items()}
     if event in ('game+','game-'):
         return {key:name for key,name,_ in pc_status.games()}
@@ -224,7 +232,7 @@ def imported(entries):
         if not isinstance(steps,list) or len(steps)>16 or (kind=='launch')!= (len(steps)==0):
             raise ValueError('Invalid automation steps.')
         for step in steps:
-            if not isinstance(step,dict) or type(step.get('delay'))!=int or not 0<=step['delay']<=60:
+            if not isinstance(step,dict) or type(step.get('delay')) is not int or not 0<=step['delay']<=60:
                 raise ValueError('Invalid automation delay.')
             action = reference(step.get('id'),'[a-f0-9]{32}|[a-z]+-[a-f0-9]{12}')
             row['steps'].append(dict(id=action,name=label(step.get('name')),delay=step['delay'],binding=''))
@@ -238,9 +246,9 @@ def imported(entries):
 
 
 def registrations(key,actions=None):
-    actions = bcm.load_custom_actions() if actions is None else actions
+    actions = manager_actions.load_custom_actions() if actions is None else actions
     return {name:args[1] for name,entry in actions['actions'].items()
-            for filename,args in [bcm.custom_action_entry(entry)]
+            for filename,args in [manager_actions.custom_action_entry(entry)]
             if filename=='bcm-automation.py' and len(args)==2 and args[0]==key and re.fullmatch('[a-f0-9]{64}',args[1])}
 
 
@@ -248,20 +256,19 @@ def register(row,records):
     """Reuse the original executable references and authorize this reviewed revision."""
     if not (bcm_paths.data_dir()/'backend/automation.py').is_file():
         raise ValueError('Update the installed backend first.')
-    from config_backup import _snapshot_files, _rollback_files
-    originals = _snapshot_files([bcm.custom_actions_path(),access.ROOT/FILE])
-    wrapper = bcm.CUSTOM_BIN/'bcm-automation.py'
+    originals = snapshot_files([manager_actions.custom_actions_path(),access.ROOT/FILE])
+    wrapper = core.CUSTOM_BIN/'bcm-automation.py'
     existed = wrapper.exists()
     tokens = registrations(row['id'])
     try:
         if tokens:
             if not existed:
-                if bcm.CUSTOM_BIN.is_symlink() or wrapper.is_symlink():
+                if core.CUSTOM_BIN.is_symlink() or wrapper.is_symlink():
                     raise ValueError('Unsafe automation script path.')
-                bcm.CUSTOM_BIN.mkdir(mode=0o700,parents=True,exist_ok=True)
+                core.CUSTOM_BIN.mkdir(mode=0o700,parents=True,exist_ok=True)
                 with os.fdopen(os.open(wrapper,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o700),'wb') as out:
                     out.write(WRAPPER)
-            path = bcm.valid_custom_script(wrapper.name)
+            path = manager_actions.valid_custom_script(wrapper.name)
             if path.stat().st_size!=len(WRAPPER) or path.read_bytes()!=WRAPPER:
                 raise ValueError('The installed automation script has changed.')
         else:
@@ -271,69 +278,68 @@ def register(row,records):
                 label = 'Launch '+label
             slug = re.sub('[^a-z0-9]+','-',label.lower()).strip('-')[:20]
             slug = 'bcm-'+(slug or 'action')+'-'+row['id'][:8]+'-'+token[:6]
-            bcm.import_custom_action(slug,wrapper.name,base64.b64encode(WRAPPER).decode(),[row['id'],token])
+            manager_actions.import_custom_action(slug,wrapper.name,base64.b64encode(WRAPPER).decode(),[row['id'],token])
             tokens = {'user-'+slug:token}
         row['registration'] = sorted(set(tokens.values()))
         records[row['id']] = row
         access.write(access.ROOT/FILE,records)
     except Exception:
-        _rollback_files(originals)
+        rollback_files(originals)
         if not existed and wrapper.is_file() and not wrapper.is_symlink() and wrapper.read_bytes()==WRAPPER:
             wrapper.unlink()
-        bcm.ALIASES.sync_aliases()
+        core.ALIASES.sync_aliases()
         raise
     return {'message':row['name']+' saved as an action.'}
 
 
 def remove(row,records):
     """Remove generated actions and direct assignments, pausing dependent sequences."""
-    from config_backup import _snapshot_files, _rollback_files
     import shlex
-    actions = bcm.load_custom_actions()
+    actions = manager_actions.load_custom_actions()
     generated = registrations(row['id'],actions)
     targets = {'custom:'+name for name in generated}
     references = set(generated) | {'target:'+target for target in targets}
-    preferences = bcm.ALIASES.load_preferences()
-    _,aliases = bcm.ALIASES._registry(preferences=preferences)
+    preferences = core.ALIASES.load_preferences()
+    _,aliases = core.ALIASES._registry(preferences=preferences)
     action_ids = set()
     for name in generated:
-        filename,args = bcm.custom_action_entry(actions['actions'][name])
-        command = shlex.join([str(bcm.CUSTOM_BIN/filename),*args])
-        action_ids.add(bcm.catalog_action_id('custom',name,command))
+        filename,args = manager_actions.custom_action_entry(actions['actions'][name])
+        command = shlex.join([str(core.CUSTOM_BIN/filename),*args])
+        action_ids.add(manager_catalog.catalog_action_id('custom',name,command))
     for alias,target in aliases.items():
         if target in targets:
             command = '~/.local/share/bazzite-companion-manager/bin/'+alias
-            action_ids.add(bcm.catalog_action_id('aliases',alias,command))
+            action_ids.add(manager_catalog.catalog_action_id('aliases',alias,command))
     dependent = {row['id'],*action_ids}
     changed = []
-    paths = [access.ROOT/FILE,bcm.custom_actions_path(),bcm.ALIASES.PREFERENCES,
-             bcm.CONF/'hotkeys.json',bcm.CONF/'action-favorites.json',access.ROOT/remote_integrations.FILE,
-             *(bcm.controller_path(kind)[0] for kind in bcm.CONTROLLER_KINDS)]
+    paths = [access.ROOT/FILE,manager_actions.custom_actions_path(),core.ALIASES.PREFERENCES,
+             core.CONF/'hotkeys.json',core.CONF/'action-favorites.json',access.ROOT/remote_integrations.FILE,
+             *(core.controller_path(kind)[0] for kind in core.CONTROLLER_KINDS)]
     with access.pairing_lock():
-        originals = _snapshot_files(paths)
+        originals = snapshot_files(paths)
         try:
             if generated:
-                for kind in bcm.CONTROLLER_KINDS:
-                    bindings = bcm.controller_bindings(kind)
+                for kind in core.CONTROLLER_KINDS:
+                    bindings = manager_controllers.controller_bindings(kind)
                     remaining = [b for b in bindings if b['action'] not in references]
                     if remaining!=bindings:
-                        bcm.save_controller(kind,remaining,restart_reader=False)
+                        manager_controllers.save_controller(kind,remaining,restart_reader=False)
                         changed.append(kind)
-                hotkeys = bcm.get_hotkeys()
+                hotkeys = manager_keyboard.get_hotkeys()
                 remaining = [b for b in hotkeys['bindings'] if b['action'] not in references]
                 if remaining!=hotkeys['bindings']:
-                    bcm.save_hotkeys({**hotkeys,'bindings':remaining})
+                    manager_keyboard.save_hotkeys({**hotkeys,'bindings':remaining})
                 for name in generated:
                     del actions['actions'][name]
                 preferences['overrides'] = {k:v for k,v in preferences['overrides'].items() if k not in targets}
                 preferences['extra'] = {k:v for k,v in preferences['extra'].items() if v not in targets}
-                bcm.ALIASES.validate_aliases(actions=actions,preferences=preferences)
-                bcm.backup_atomic(bcm.custom_actions_path(),actions)
-                bcm.backup_atomic(bcm.ALIASES.PREFERENCES,preferences)
-                bcm.ALIASES.sync_aliases()
-                favorites = bcm.action_favorites()
+                core.ALIASES.validate_aliases(actions=actions,preferences=preferences)
+                core.backup_atomic(manager_actions.custom_actions_path(),actions)
+                core.backup_atomic(core.ALIASES.PREFERENCES,preferences)
+                core.ALIASES.sync_aliases()
+                favorites = manager_catalog.action_favorites()
                 if action_ids.intersection(favorites):
-                    bcm.save_action_favorites({k:v for k,v in favorites.items() if k not in action_ids})
+                    manager_catalog.save_action_favorites({k:v for k,v in favorites.items() if k not in action_ids})
                 path = access.ROOT/remote_integrations.FILE
                 if path.is_file():
                     grants = access.read(path,{})
@@ -354,18 +360,18 @@ def remove(row,records):
                     records[key].update(enabled=False,result='Referenced action removed')
             access.write(access.ROOT/FILE,records)
             if changed:
-                bcm.refresh_changed_controller_readers(changed)
+                refresh_changed_controller_readers(changed)
         except Exception:
-            _rollback_files(originals)
-            bcm.ALIASES.sync_aliases()
+            rollback_files(originals)
+            core.ALIASES.sync_aliases()
             if changed:
-                bcm.refresh_changed_controller_readers(changed,strict=False)
+                refresh_changed_controller_readers(changed,strict=False)
             raise
     message = row['name']+' deleted. Generated actions and assignments removed. Dependent automation paused.'
-    wrapper = bcm.CUSTOM_BIN/'bcm-automation.py'
-    if generated and not any(bcm.custom_action_entry(entry)[0]==wrapper.name for entry in actions['actions'].values()):
+    wrapper = core.CUSTOM_BIN/'bcm-automation.py'
+    if generated and not any(manager_actions.custom_action_entry(entry)[0]==wrapper.name for entry in actions['actions'].values()):
         try:
-            if (not bcm.CUSTOM_BIN.is_symlink() and not wrapper.is_symlink() and wrapper.is_file()
+            if (not core.CUSTOM_BIN.is_symlink() and not wrapper.is_symlink() and wrapper.is_file()
                     and wrapper.stat().st_size==len(WRAPPER) and wrapper.read_bytes()==WRAPPER):
                 wrapper.unlink()
         except OSError:
@@ -386,7 +392,7 @@ def manage(data,owner=None):
         if not pc_status.launch(data.get('app')):
             raise ValueError('The desktop could not open this app.')
         return {'message':'Launch requested.'}
-    with bcm.controller_config_lock():
+    with core.controller_config_lock():
         records = store()
         key = data.get('id')
         current = records.get(key)
@@ -408,7 +414,7 @@ def manage(data,owner=None):
             records[key] = row
         elif op=='list':
             options = choices(records,owner,'schedule')
-            actions = bcm.load_custom_actions()
+            actions = manager_actions.load_custom_actions()
             items = []
             for entry in records.values():
                 if owner and entry['owner']!=owner:
@@ -487,12 +493,12 @@ def perform(row,started,cancel,parent=None):
             perform(child,started,cancel,row)
         else:
             if item.get('safeAudio'):
-                bcm.run_test_action(item['id'],'',True,'')
+                manager_catalog.run_test_action(item['id'],'',True,'',registered=start_registered)
                 continue
             if remote_layout.journal_path().exists() or remote_streaming.audio_recovery_path().exists():
                 raise ValueError('Streaming recovery pending.')
             remote_streaming.require_capture_idle()
-            bcm.run_test_action(item['id'],'',True,'EXECUTE' if item['risk'] else '')
+            manager_catalog.run_test_action(item['id'],'',True,'EXECUTE' if item['risk'] else '',registered=start_registered)
 
 
 def execute(row,lock):
@@ -500,11 +506,12 @@ def execute(row,lock):
     try:
         row['_start'] = time.time()
         perform(row,time.monotonic(),bcm_paths.runtime_dir()/('bcm-stop-'+row['id']))
-    except Exception:
+    except Exception as error:
+        bcm_log.record('automation','run-failed',error)
         result = 'Stopped or failed. Check permissions, actions and streaming.'
     finally:
         lock.close()
-        with bcm.controller_config_lock():
+        with core.controller_config_lock():
             records = store()
             saved = records.get(row['id'])
             if saved and saved['revision']==row['revision']:
@@ -524,6 +531,14 @@ def submit(row,wait=False):
     if wait:
         return execute(row,lock)
     threading.Thread(target=execute,args=(row,lock),daemon=True,name='Action sequence').start()
+
+
+def start_registered(argv):
+    """Start a saved automation from its wrapper command without a second process."""
+    if Path(argv[0]).read_bytes()!=WRAPPER:
+        return False
+    execute_registered(argv[1:],wait=False)
+    return True
 
 
 def execute_registered(args,wait=True):
@@ -576,7 +591,8 @@ class Triggers:
     def process(self,app,records,now):
         try:
             self.check(app,records,now)
-        except Exception:
+        except Exception as error:
+            bcm_log.record('automation','trigger-check-failed',error)
             self.due = time.time()+10
 
     def check(self,app,records,now):
@@ -602,7 +618,7 @@ class Triggers:
         if events.intersection(('controller+','controller-')):
             import wake_on_controller
             try:
-                _,connected = wake_on_controller.controller_sources(bcm.HOME)
+                _,connected = wake_on_controller.controller_sources(core.HOME)
                 samples['controller'] = {access.digest(ascii(key)) for key in connected}
             except (OSError,ValueError,RuntimeError):
                 pass
@@ -638,7 +654,7 @@ class Triggers:
             elif row.get('next',0)>now:
                 self.due = min(self.due,row['next'])
                 continue
-            with bcm.controller_config_lock():
+            with core.controller_config_lock():
                 records_now = store()
                 current = records_now.get(row['id'])
                 if current!=row:
@@ -655,7 +671,7 @@ class Triggers:
                     row['_claim'] = now
                     submit(row)
                 except (PermissionError,ValueError,OSError):
-                    with bcm.controller_config_lock():
+                    with core.controller_config_lock():
                         saved = store()
                         if saved.get(row['id'])==current:
                             current['result']='Skipped · busy or unavailable'

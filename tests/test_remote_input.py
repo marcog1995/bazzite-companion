@@ -46,7 +46,8 @@ class RemoteInputTests(unittest.TestCase):
 
 
     def test_qam_uses_only_the_steam_keyboard_command(self):
-        import bcm_paths,remote_streaming
+        import bcm_paths
+        import remote_streaming
         with tempfile.TemporaryDirectory() as work, \
                 patch.object(bcm_paths,'runtime_dir',return_value=Path(work)), \
                 patch.object(remote_streaming,'session_kind',return_value='game'), \

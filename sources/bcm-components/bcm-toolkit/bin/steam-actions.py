@@ -40,7 +40,8 @@ def gamescope_services():
     try:
         result=call([cmd('systemctl'),'--user','list-units','--type=service',
                      '--state=active','--no-legend','--plain'],check=False,timeout=4)
-        if result.returncode:return []
+        if result.returncode:
+            return []
         matches=[]
         for line in result.stdout.decode(errors='replace').splitlines():
             unit=line.split()[0] if line.split() else ''
@@ -57,15 +58,19 @@ def gamescope_service():
 
 
 def gamescope_active():
-    if gamescope_service():return True
+    if gamescope_service():
+        return True
     for pid in Path('/proc').iterdir():
-        if not pid.name.isdecimal():continue
+        if not pid.name.isdecimal():
+            continue
         try:
-            if (pid/'status').read_text().split('Uid:',1)[1].split()[0]!=str(os.getuid()):continue
+            if (pid/'status').read_text().split('Uid:',1)[1].split()[0]!=str(os.getuid()):
+                continue
             b=(pid/'cmdline').read_bytes()[:1024].replace(b'\0',b' ')
             if b'gamescope-session-plus' in b or b'gamescope-session@' in b:
                 return True
-        except (OSError,IndexError):continue
+        except (OSError,IndexError):
+            continue
     return False
 
 
@@ -161,16 +166,20 @@ def focused_pid():
     if not xprop:
         return None
     displays = []
-    if os.environ.get('DISPLAY'): displays.append(os.environ['DISPLAY'])
+    if os.environ.get('DISPLAY'):
+        displays.append(os.environ['DISPLAY'])
     try:
         e = call([cmd('systemctl'),'--user','show-environment'], timeout=3)
         for ln in e.stdout.decode(errors='replace').splitlines():
-            if ln.startswith('DISPLAY='): displays.append(ln.split('=',1)[1])
-    except (RuntimeError,OSError,subprocess.TimeoutExpired,subprocess.CalledProcessError): pass
+            if ln.startswith('DISPLAY='):
+                displays.append(ln.split('=',1)[1])
+    except (RuntimeError,OSError,subprocess.TimeoutExpired,subprocess.CalledProcessError):
+        pass
     # Xwayland instances differ across hosts and sessions; scan current sockets.
     displays.extend(':'+p.name[1:] for p in sorted(Path('/tmp/.X11-unix').glob('X*')) if p.name[1:].isdigit())
     for display in list(dict.fromkeys(displays))[:12]:
-        env = os.environ.copy(); env["DISPLAY"] = display
+        env = os.environ.copy()
+        env["DISPLAY"] = display
         try:
             r = call([xprop, "-root", "_NET_ACTIVE_WINDOW"], check=False, env=env, timeout=2)
             m = re.search(rb"0x[0-9a-fA-F]+", r.stdout)
@@ -233,7 +242,8 @@ def restart_steam():
     # Restart the existing session unit; do not launch a second Steam instance.
     time.sleep(3)
     unit=gamescope_service()
-    if not unit:raise RuntimeError('No unambiguous active Gamescope user service found; restart cancelled')
+    if not unit:
+        raise RuntimeError('No unambiguous active Gamescope user service found; restart cancelled')
     call([cmd("systemctl"), "--user", "restart",unit], timeout=20)
     print("Steam restart requested through the Game Mode session service")
 
@@ -242,7 +252,8 @@ def restart_gamescope():
     if not gamescope_active():
         raise RuntimeError("No active Game Mode session found")
     unit=gamescope_service()
-    if not unit:raise RuntimeError('No unambiguous active Gamescope user service found; restart cancelled')
+    if not unit:
+        raise RuntimeError('No unambiguous active Gamescope user service found; restart cancelled')
     call([cmd("systemctl"), "--user", "restart",unit], timeout=20)
     print("Gamescope user service restart requested (Display Manager not restarted)")
 
@@ -264,35 +275,50 @@ def lock_screen():
     candidates=[]
     for line in result.stdout.decode(errors='replace').splitlines():
         words=line.split()
-        if not words:continue
+        if not words:
+            continue
         session=words[0]
-        if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',session):continue
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',session):
+            continue
         data=call([cmd('loginctl'),'show-session',session,
                    '-p','User','-p','Type','-p','Remote','-p','Active','-p','Class'],
                   timeout=4,check=False)
-        if data.returncode:continue
+        if data.returncode:
+            continue
         props=dict(ln.split('=',1) for ln in data.stdout.decode(errors='replace').splitlines() if '=' in ln)
         if (props.get('User')==str(os.getuid()) and props.get('Remote')=='no'
                 and props.get('Active')=='yes' and props.get('Type') in ('wayland','x11')
                 and props.get('Class') in ('user','user-light')):
             candidates.append(session)
-    if not candidates:raise RuntimeError('No active local graphical session found to lock (SSH session is not a screen)')
-    if len(candidates)>1:raise RuntimeError('Multiple active graphical sessions found; refusing to choose one arbitrarily')
+    if not candidates:
+        raise RuntimeError('No active local graphical session found to lock (SSH session is not a screen)')
+    if len(candidates)>1:
+        raise RuntimeError('Multiple active graphical sessions found; refusing to choose one arbitrarily')
     call([cmd('loginctl'),'lock-session',candidates[0]],timeout=6)
     print('Screen lock requested for local graphical session '+candidates[0])
 
 
 def execute(action):
-    if action == "copy": copy()
-    elif action == "paste": paste()
-    elif action == "screen-lock": lock_screen()
-    elif action == "force-quit-game": force_quit_game()
-    elif action == "refresh-steam-ui": refresh_ui()
-    elif action == "restart-steam": restart_steam()
-    elif action == "restart-gamescope": restart_gamescope()
-    elif action == "desktop-mode": desktop_mode()
-    elif action in ("poweroff", "reboot", "suspend"): power(action)
-    else: raise RuntimeError("Unknown action")
+    if action == "copy":
+        copy()
+    elif action == "paste":
+        paste()
+    elif action == "screen-lock":
+        lock_screen()
+    elif action == "force-quit-game":
+        force_quit_game()
+    elif action == "refresh-steam-ui":
+        refresh_ui()
+    elif action == "restart-steam":
+        restart_steam()
+    elif action == "restart-gamescope":
+        restart_gamescope()
+    elif action == "desktop-mode":
+        desktop_mode()
+    elif action in ("poweroff", "reboot", "suspend"):
+        power(action)
+    else:
+        raise RuntimeError("Unknown action")
 
 
 def main():

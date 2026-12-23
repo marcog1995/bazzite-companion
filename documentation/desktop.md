@@ -6,13 +6,15 @@ Use **Refresh status** after changing the installation in Konsole. **System Mana
 
 The sidebar groups nine pages: **Dashboard**; **Remote**, **Displays**, **Controllers** and **File Transfer**; **Actions** and **Shortcuts**; **System Management** and **Guides**. Returning from another page opens the default tab, or the first available tab if that feature is unavailable. Direct links open their target tab. Refreshing status keeps your current tab.
 
+A page whose component is not installed stays in the sidebar in a lighter color. Select it to open **Install & Updates**.
+
 The Manager starts maximized by default and follows the desktop light or dark preference. The sidebar highlights the current page. The native window normally keeps a minimum of 860 × 600 logical pixels, with a lower limit when the screen work area is smaller. Independent cards share a row when there is room. At smaller window widths the page uses fewer columns and keeps editors, display previews and logs readable. The **Operation Log** appears above the current page and can be dismissed.
 
 On **Displays**, select a monitor in the layout preview to edit its settings beside or below the preview. **Save profiles** stores edits. **Apply this layout** changes the active displays. Expand **Profile tools** to import, export, preview commands or delete the selected profile.
 
 ## Keyboard shortcuts
 
-Install keyboard support and the feature you want to control. In **Aliases & SSH**, give the target an alias. Open **Shortcuts → Keyboard**; shortcut rows stay compact with the name, action, keycaps and enabled state visible. Expand a row to edit it, choose a letter or F1–F12 with two or three of Ctrl, Alt and Shift, or select **Record Shortcut** and press the combination directly. Press Escape to cancel recording. Recording rejects combinations with fewer than two modifiers or a duplicate assignment, and while recording or editing it does not activate registered actions. Enable the shortcut and save. The listener reloads saved changes automatically. Check overlap warnings against KDE global shortcuts if another application also responds.
+Install keyboard support and the feature you want to control. In **Aliases & SSH**, give the target an alias. Open **Shortcuts → Keyboard**; shortcut rows stay compact with the name, action, keycaps and enabled state visible. Expand a row to edit it, choose a letter or F1–F12 with two or three of Ctrl, Alt and Shift, or select **Record Shortcut** and press the combination directly. Press Escape to cancel recording. Recording rejects combinations with fewer than two modifiers or a duplicate assignment, and while recording or editing it does not activate registered actions. Enable the shortcut and save. The listener reloads saved changes automatically. It runs as your user with access to the input devices, never as root. Check overlap warnings against KDE global shortcuts if another application also responds.
 
 Use **Export keyboard** to back up your shortcuts before restoring defaults.
 
@@ -49,7 +51,7 @@ Open **System Management → Settings** for installed features, appearance and c
 
 Settings groups System Features, Additional Interfaces and Input Methods. Each group shows what is installed and what is enabled. Disabling a feature keeps its configuration and blocks its operations across Bazzite Companion. Open **System Management → Install & Updates** from this group to install, repair or remove packages.
 
-Choose **System Default**, **Light**, or **Dark** under **Appearance**. The change applies immediately in the Manager. It keeps the KDE theme and Remote's appearance independent. Use **Start maximized** to choose how the native window opens. **Reset Appearance** restores these two preferences. KDE and the compositor decide where to place windows and native file dialogs.
+Choose **System Default**, **Light**, or **Dark** under **Appearance**. The change applies immediately in the Manager. It keeps the KDE theme and Remote's appearance independent. Use **Start maximized** to choose how the native window opens. **Reset Appearance** restores these two preferences. **Use GitHub to find new versions and check update files** controls the [version check](installation_and_updates.md#new-versions). KDE and the compositor decide where to place windows and native file dialogs.
 
 Use the switch beside Remote, Controller Input or Keyboard Shortcuts to pause or resume that feature. **Remote features** manages Remote Input, Remote Streaming, remote Clipboard and File Transfer independently. Remote closes capture and restores displays before stopping. Finish any active file transfers first. **System Management → Diagnostics** provides the detailed service and dependency status.
 

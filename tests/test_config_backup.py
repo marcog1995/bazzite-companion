@@ -54,10 +54,10 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         (self.bin_dir / 'bcm-action').chmod(0o755)
         bcm = self.manager
         for obj, values in (
-            (bcm, {'HOME': self.home, 'CONF': self.cfg, 'UNIVERSAL_CONF': self.cfg / 'controllers',
+            (bcm.core, {'HOME': self.home, 'CONF': self.cfg, 'UNIVERSAL_CONF': self.cfg / 'controllers',
                    'BIN': self.bin_dir, 'CUSTOM_BIN': self.custom_bin,
                    'PREFERRED_CONTROLLER_FILE': self.cfg / 'preferences.json'}),
-            (bcm.ALIASES, {'HOME': self.home, 'CONF': self.cfg, 'BIN': self.bin_dir,
+            (bcm.core.ALIASES, {'HOME': self.home, 'CONF': self.cfg, 'BIN': self.bin_dir,
                            'CUSTOM_BIN': self.custom_bin,
                            'MANIFEST': self.cfg / 'ssh-aliases.json',
                            'PREFERENCES': self.cfg / 'action-aliases.json',
@@ -68,10 +68,10 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         ):
             for key, value in values.items():
                 stack.enter_context(patch.object(obj, key, value))
-        stack.enter_context(patch.object(bcm.release_manager, 'runtime_dir', return_value=self.home))
-        stack.enter_context(patch.object(bcm, '_fresh_status', return_value='inactive'))
-        stack.enter_context(patch.object(bcm, 'status', return_value='inactive'))
-        stack.enter_context(patch.object(bcm, 'detect_displays', return_value={'displays': []}))
+        stack.enter_context(patch.object(bcm.core.release_manager, 'runtime_dir', return_value=self.home))
+        stack.enter_context(patch.object(bcm.core, '_fresh_status', return_value='inactive'))
+        stack.enter_context(patch.object(bcm.core, 'status', return_value='inactive'))
+        stack.enter_context(patch.object(bcm.manager_displays, 'detect_displays', return_value={'displays': []}))
 
     def test_export_excludes_credentials_and_roundtrips_full_configuration(self):
         bcm = self.manager
@@ -88,18 +88,18 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         script = self.custom_bin / 'demo.sh'
         script.write_text('#!/bin/sh\necho ok\n', encoding='utf-8')
         script.chmod(0o755)
-        bcm.register_custom_action('demo', 'demo.sh', ['--flag'], 'custom')
-        bcm.set_preferred_controller('dualsense')
-        bcm.save_action_favorites({'audio-0123456789ab': ''})
+        bcm.manager_actions.register_custom_action('demo', 'demo.sh', ['--flag'], 'custom')
+        bcm.manager_controllers.set_preferred_controller('dualsense')
+        bcm.manager_catalog.save_action_favorites({'audio-0123456789ab': ''})
         self.component_state.set_enabled('remote-input', False, self.home)
-        screens = bcm.get_screens()['doc']
+        screens = bcm.manager_displays.get_screens()['doc']
         screens['profiles']['Couch'] = {
             'description': 'Living room',
             'outputs': {'DP-1': {'enabled': True, 'mode': '1920x1080@60', 'position': '0,0', 'scale': 1}},
         }
-        bcm.save_screens(screens)
+        bcm.manager_displays.save_screens(screens)
 
-        exported = self.backup.export_backup(bcm)
+        exported = self.backup.export_backup()
         serialized = json.dumps(exported)
         self.assertEqual(exported['format'], self.backup.FORMAT)
         self.assertEqual(exported['schema'], self.backup.SCHEMA)
@@ -111,25 +111,25 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         self.assertEqual(exported['sections']['componentState']['disabled'], ['remote-input'])
 
         # Mutate local state, then preview and restore the exported backup.
-        bcm.set_preferred_controller('xbox')
-        bcm.save_action_favorites({})
+        bcm.manager_controllers.set_preferred_controller('xbox')
+        bcm.manager_catalog.save_action_favorites({})
         self.component_state.set_enabled('remote-input', True, self.home)
         screens['profiles'].pop('Couch')
-        bcm.save_screens(screens)
+        bcm.manager_displays.save_screens(screens)
 
-        preview = self.backup.preview_backup(bcm, exported)
+        preview = self.backup.preview_backup(exported)
         self.assertTrue(preview['ok'])
         self.assertTrue(any('reference information' in w for w in preview['warnings']))
         self.assertEqual(preview['counts']['customActions'], 1)
 
         with self.assertRaisesRegex(ValueError, 'Confirm'):
-            self.backup.restore_backup(bcm, exported, confirmed=False)
+            self.backup.restore_backup(exported, confirmed=False)
 
-        restored = self.backup.restore_backup(bcm, exported, confirmed=True)
+        restored = self.backup.restore_backup(exported, confirmed=True)
         self.assertIn('displays', restored['sections'])
-        self.assertIn('Couch', bcm.get_screens()['doc']['profiles'])
-        self.assertEqual(bcm.preferred_controller(), 'dualsense')
-        self.assertEqual(bcm.action_favorites(), {'audio-0123456789ab': ''})
+        self.assertIn('Couch', bcm.manager_displays.get_screens()['doc']['profiles'])
+        self.assertEqual(bcm.manager_controllers.preferred_controller(), 'dualsense')
+        self.assertEqual(bcm.manager_catalog.action_favorites(), {'audio-0123456789ab': ''})
         self.assertEqual(self.component_state.read(self.home)['disabled'], ['remote-input'])
 
     def test_preview_warns_on_missing_custom_script_and_rejects_sensitive_sections(self):
@@ -137,11 +137,11 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         script = self.custom_bin / 'missing-later.sh'
         script.write_text('#!/bin/sh\necho ok\n', encoding='utf-8')
         script.chmod(0o755)
-        bcm.register_custom_action('later', 'missing-later.sh', [], 'custom')
-        exported = self.backup.export_backup(bcm)
+        bcm.manager_actions.register_custom_action('later', 'missing-later.sh', [], 'custom')
+        exported = self.backup.export_backup()
         script.unlink()
 
-        preview = self.backup.preview_backup(bcm, exported)
+        preview = self.backup.preview_backup(exported)
         self.assertEqual(preview['counts']['customActions'], 0)
         self.assertEqual(preview['skippedCustomActions'], {'user-later': 'missing-later.sh'})
         self.assertTrue(any('missing-later.sh' in warning for warning in preview['warnings']))
@@ -149,16 +149,16 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         bad = deepcopy(exported)
         bad['sections']['devices'] = {}
         with self.assertRaisesRegex(ValueError, 'sensitive'):
-            self.backup.preview_backup(bcm, bad)
+            self.backup.preview_backup(bad)
 
     def test_restore_rolls_back_all_files_on_mid_transaction_error(self):
         bcm = self.manager
-        bcm.set_preferred_controller('steam')
-        bcm.save_action_favorites({'audio-abcdef012345': ''})
-        original_screens = bcm.get_screens()['doc']
-        original_favorites = bcm.action_favorites()
+        bcm.manager_controllers.set_preferred_controller('steam')
+        bcm.manager_catalog.save_action_favorites({'audio-abcdef012345': ''})
+        original_screens = bcm.manager_displays.get_screens()['doc']
+        original_favorites = bcm.manager_catalog.action_favorites()
 
-        candidate = self.backup.export_backup(bcm)
+        candidate = self.backup.export_backup()
         candidate['sections']['displays']['profiles']['RollbackTest'] = {
             'description': 'Should be rolled back',
             'outputs': {'DP-1': {'enabled': True, 'mode': '1920x1080@60', 'position': '0,0', 'scale': 1}},
@@ -166,13 +166,13 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         candidate['sections']['controllers']['preferredController'] = 'xbox'
         candidate['sections']['favorites'] = {'audio-0123456789ab': ''}
 
-        with patch.object(bcm, 'save_hotkeys', side_effect=OSError('Simulated disk failure')):
+        with patch.object(bcm.manager_keyboard, 'save_hotkeys', side_effect=OSError('Simulated disk failure')):
             with self.assertRaises(OSError):
-                self.backup.restore_backup(bcm, candidate, confirmed=True)
+                self.backup.restore_backup(candidate, confirmed=True)
 
-        self.assertEqual(bcm.get_screens()['doc'], original_screens)
-        self.assertEqual(bcm.preferred_controller(), 'steam')
-        self.assertEqual(bcm.action_favorites(), original_favorites)
+        self.assertEqual(bcm.manager_displays.get_screens()['doc'], original_screens)
+        self.assertEqual(bcm.manager_controllers.preferred_controller(), 'steam')
+        self.assertEqual(bcm.manager_catalog.action_favorites(), original_favorites)
 
     def test_support_bundle_redacts_secrets_and_private_paths(self):
         bcm = self.manager
@@ -185,16 +185,16 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             'DUCKDNS_TOKEN=abcd1234efgh5678\n'
             '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj\n-----END PRIVATE KEY-----\n'
         )
-        sanitized = bcm.sanitize_diagnostic_text(raw, home=self.home)
+        sanitized = bcm.manager_diagnostics.sanitize_diagnostic_text(raw, home=self.home)
         for leak in ('SecretTokenValue', 'SecretWsTokenValue', 'eyJjb2Rl', '0123456789abcdef',
                      'abcd1234efgh5678', 'MIIEvQIBADAN', str(self.home)):
             self.assertNotIn(leak, sanitized)
         self.assertIn('$HOME/secret.txt', sanitized)
         self.assertIn('[REDACTED PRIVATE KEY]', sanitized)
 
-        with patch.object(bcm, 'diagnose', return_value={'output': '=== System ===\n' + raw}), \
-             patch.object(bcm, 'script_check', return_value={'code': 0, 'output': 'token=my-secret-value-999'}):
-            bundle = bcm.support_bundle()
+        with patch.object(bcm.manager_diagnostics, 'diagnose', return_value={'output': '=== System ===\n' + raw}), \
+             patch.object(bcm.core, 'script_check', return_value={'code': 0, 'output': 'token=my-secret-value-999'}):
+            bundle = bcm.manager_diagnostics.support_bundle()
         self.assertTrue(bundle['filename'].startswith('bazzite-companion-diagnostics-'))
         self.assertNotIn('my-secret-value-999', bundle['content'])
         self.assertNotIn('SecretTokenValue', bundle['content'])
@@ -215,7 +215,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         data = dict(op='save',kind='routine',name='Evening',steps=[step,step])
         a.manage(data)
         row, = a.store().values()
-        with patch.object(a.bcm,'run_test_action') as run:
+        with patch.object(a.manager_catalog,'run_test_action') as run:
             self.assertTrue(a.submit(row,True))
             self.assertEqual(run.call_count,2)
             item['binding'] = 'changed'
@@ -229,10 +229,10 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             a.manage(data,'removed-device')
         self.access.write(self.cfg/'desktop-tools.json',{'metrics':['memory'],'notify':True})
-        backup = self.backup.export_backup(self.manager)
+        backup = self.backup.export_backup()
         a.manage(dict(op='remove',id=row['id']))
         (self.cfg/'desktop-tools.json').unlink()
-        self.backup.restore_backup(self.manager,backup,confirmed=True)
+        self.backup.restore_backup(backup,confirmed=True)
         restored = a.store()[row['id']]
         self.assertFalse(restored['enabled'])
         self.assertEqual(restored['steps'][0]['id'],item['id'])
@@ -254,8 +254,8 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             a.manage(dict(op='save',kind='launch',app=target['id'],name='App'))
             key, = a.store()
             a.manage(dict(op='register',id=key))
-            name, = self.manager.load_custom_actions()['actions']
-            argv = self.manager.custom_script_command(name)
+            name, = self.manager.manager_actions.load_custom_actions()['actions']
+            argv = self.manager.manager_actions.custom_script_command(name)
             with patch.object(a.pc_status,'launch',return_value=True) as launch:
                 a.execute_registered(argv[1:])
                 launch.assert_called_once_with(target['id'])
@@ -266,21 +266,21 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             registered = next(r for r in choices.values() if r['name']=='launch-app' and r['wrapper'])
             self.assertTrue(registered['wrapper'])
             self.assertNotIn(registered['id'],a.choices(a.store(),None,'routine'))
-            backup = self.backup.export_backup(self.manager)
+            backup = self.backup.export_backup()
             wrapper = self.custom_bin/'bcm-automation.py'
             wrapper.unlink()
-            self.manager.custom_actions_path().unlink()
-            self.assertFalse(self.backup.preview_backup(self.manager,backup)['skippedCustomActions'])
-            self.backup.restore_backup(self.manager,backup,confirmed=True)
+            self.manager.manager_actions.custom_actions_path().unlink()
+            self.assertFalse(self.backup.preview_backup(backup)['skippedCustomActions'])
+            self.backup.restore_backup(backup,confirmed=True)
             self.assertEqual(wrapper.read_bytes(),a.WRAPPER)
-            self.assertIn(name,self.manager.load_custom_actions()['actions'])
+            self.assertIn(name,self.manager.manager_actions.load_custom_actions()['actions'])
             self.assertFalse(a.store()[key]['enabled'])
             a.manage(dict(op='save',kind='launch',app=target['id'],name='App',id=key))
             with self.assertRaises(ValueError):
-                a.execute_registered(self.manager.custom_script_command(name)[1:])
+                a.execute_registered(self.manager.manager_actions.custom_script_command(name)[1:])
             a.manage(dict(op='register',id=key))
-            self.assertEqual(list(self.manager.load_custom_actions()['actions']),[name])
-            self.assertEqual(self.manager.custom_script_command(name),argv)
+            self.assertEqual(list(self.manager.manager_actions.load_custom_actions()['actions']),[name])
+            self.assertEqual(self.manager.manager_actions.custom_script_command(name),argv)
             self.assertIn(argv[-1],a.store()[key]['registration'])
 
     def test_save_register_edit_and_delete_preserve_action_identity(self):
@@ -293,47 +293,47 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         with patch.object(a.pc_status,'applications',return_value=[(target,'220')]):
             a.manage(app)
             key, = a.store()
-            name, = bcm.load_custom_actions()['actions']
+            name, = bcm.manager_actions.load_custom_actions()['actions']
             self.assertEqual(a.store()[key]['app'],target['id'])
             a.manage(dict(app,app=target['id']))
             self.assertEqual(list(a.store()),[key])
-            self.assertEqual(list(bcm.load_custom_actions()['actions']),[name])
+            self.assertEqual(list(bcm.manager_actions.load_custom_actions()['actions']),[name])
             def catalog():
-                return next(e for g in bcm.ssh_command_catalog()['groups'] if g['id']=='custom' for e in g['entries'] if e['customAction']==name)
+                return next(e for g in bcm.manager_catalog.ssh_command_catalog()['groups'] if g['id']=='custom' for e in g['entries'] if e['customAction']==name)
             original = catalog()
             self.assertEqual(original['name'],'launch-half-life-2')
-            prefs = bcm.ALIASES.load_preferences()
+            prefs = bcm.core.ALIASES.load_preferences()
             prefs['overrides']['custom:'+name]='PlayHalfLife'
-            bcm.save_alias_settings(prefs)
+            bcm.manager_catalog.save_alias_settings(prefs)
             named = catalog()
             self.assertEqual(named['name'],'PlayHalfLife')
             self.assertEqual(named['id'],original['id'])
-            self.assertEqual(bcm.resolve_test_action(named['id'])[1],bcm.custom_script_command(name))
-            bcm.save_action_favorites({named['id']:''})
-            hotkeys = bcm.get_hotkeys()
+            self.assertEqual(bcm.manager_catalog.resolve_test_action(named['id'])[1],bcm.manager_actions.custom_script_command(name))
+            bcm.manager_catalog.save_action_favorites({named['id']:''})
+            hotkeys = bcm.manager_keyboard.get_hotkeys()
             hotkeys['bindings'] = [dict(id='app',name='Play',key='A',modifiers=['CTRL','ALT'],
                                        action='target:custom:'+name,enabled=True)]
-            bcm.save_hotkeys(hotkeys)
-            bindings = bcm.controller_bindings('steam')
+            bcm.manager_keyboard.save_hotkeys(hotkeys)
+            bindings = bcm.manager_controllers.controller_bindings('steam')
             if bindings:
                 bindings[0]['action']='target:custom:'+name
-                bcm.save_controller('steam',bindings,restart_reader=False)
+                bcm.manager_controllers.save_controller('steam',bindings,restart_reader=False)
             routine = dict(op='save',kind='routine',name='Launch game',steps=[dict(id=key)],register=True,confirm=True)
             a.manage(routine)
             routine_id = next(k for k in a.store() if k!=key)
             a.manage(dict(app,id=key,app=target['id']))
             self.assertEqual(catalog()['id'],named['id'])
             self.assertEqual(a.store()[routine_id]['steps'][0]['binding'],a.signature(a.store()[key]))
-            self.assertEqual(len(bcm.load_custom_actions()['actions']),2)
+            self.assertEqual(len(bcm.manager_actions.load_custom_actions()['actions']),2)
             a.manage(dict(op='remove',id=key))
-            self.assertNotIn(name,bcm.load_custom_actions()['actions'])
-            self.assertFalse(bcm.get_hotkeys()['bindings'])
-            self.assertNotIn('target:custom:'+name,[b['action'] for b in bcm.controller_bindings('steam')])
-            self.assertFalse(bcm.action_favorites())
+            self.assertNotIn(name,bcm.manager_actions.load_custom_actions()['actions'])
+            self.assertFalse(bcm.manager_keyboard.get_hotkeys()['bindings'])
+            self.assertNotIn('target:custom:'+name,[b['action'] for b in bcm.manager_controllers.controller_bindings('steam')])
+            self.assertFalse(bcm.manager_catalog.action_favorites())
             self.assertFalse(a.store()[routine_id]['enabled'])
-            self.assertNotIn('custom:'+name,bcm.ALIASES.load_preferences()['overrides'])
+            self.assertNotIn('custom:'+name,bcm.core.ALIASES.load_preferences()['overrides'])
             a.manage(dict(op='remove',id=routine_id))
-            self.assertFalse(bcm.load_custom_actions()['actions'])
+            self.assertFalse(bcm.manager_actions.load_custom_actions()['actions'])
             self.assertFalse((self.custom_bin/'bcm-automation.py').exists())
 
     def test_controller_profiles_offer_disconnected_sources_and_trigger_on_edges(self):
@@ -362,12 +362,12 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         (self.custom_bin.parent/'backend/automation.py').touch()
         owner = 'phone'
         self.access.write(self.access.DEVICES,{owner:{'scopes':list(a.SCOPES)}})
-        with patch.object(a.bcm,'component_enabled',return_value=True), \
+        with patch.object(a.manager_components,'component_enabled',return_value=True), \
                 patch.object(a.pc_status,'applications',return_value=[(target,None)]):
             a.manage(dict(op='save',kind='launch',app=target['id'],name=target['name'],register=True),owner)
             key, = a.store()
-            action, = self.manager.load_custom_actions()['actions']
-            args = self.manager.custom_script_command(action)[1:]
+            action, = self.manager.manager_actions.load_custom_actions()['actions']
+            args = self.manager.manager_actions.custom_script_command(action)[1:]
             self.assertEqual(a.store()[key]['owner'],owner)
             self.access.write(self.access.DEVICES,{})
             with self.assertRaises(PermissionError):
@@ -407,30 +407,31 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 kde.launch.assert_not_called()
 
     def test_restore_installs_only_saved_packages_and_waits_for_reboot(self):
-        doc = self.backup.export_backup(self.manager)
+        doc = self.backup.export_backup()
         doc['sections']['inventory'] = dict(installed=['controller-runtime','ssh'],connections=['tailscale'])
-        preview = self.backup.preview_backup(self.manager,doc)
+        preview = self.backup.preview_backup(doc)
         self.assertEqual(preview['requirements']['components'],['bcm-remote','input-controller','input-ssh'])
         state = {'packages':{'system-features':dict(pendingInstall=['xclip'])}}
-        with patch.object(self.manager,'response_state',return_value=state),patch.object(self.backup,'restore_backup') as restore:
+        with patch.object(self.manager.manager_state,'response_state',return_value=state),patch.object(self.backup,'restore_backup') as restore:
             with self.assertRaisesRegex(ValueError,'Restart Bazzite'):
-                self.backup.restore_prepared(self.manager,doc,True)
+                self.backup.restore_prepared(doc,True)
             restore.assert_not_called()
 
     def test_reinstall_restores_services_and_keeps_https_private(self):
-        import remote_streaming,service_maintenance
-        backup = self.backup.export_backup(self.manager)
+        import remote_streaming
+        import service_maintenance
+        backup = self.backup.export_backup()
         backup['sections']['inventory'] = dict(installed=['bcm-remote','keyboard'],connections=['https','tailscale'],
                                               provider='duckdns',httpsHost='pc.example.test')
         backup['sections']['componentState'] = {'disabled':['keyboard-shortcuts']}
         backup['sections']['streaming'] = remote_streaming.default_preferences()
         ready = dict(installed=True,pendingInstall=[],pendingRemoval=[],missing=[])
         packages = dict.fromkeys(('system-features','bcm-remote','input-keyboard'),ready)
-        with patch.object(self.manager,'response_state',return_value=dict(packages=packages)), \
+        with patch.object(self.manager.manager_state,'response_state',return_value=dict(packages=packages)), \
                 patch.object(remote_streaming,'require_capture_idle') as idle, \
                 patch.object(remote_streaming,'settings',return_value={'managed':True}), \
                 patch.object(service_maintenance,'unit_info',return_value=dict(active='failed',enablement='disabled')):
-            result = self.backup.restore_prepared(self.manager,backup,True)
+            result = self.backup.restore_prepared(backup,True)
             idle.assert_called_once()
             self.assertTrue(result['configureStreaming'])
             self.assertEqual(result['activate'],{'bcm-remote':True,'keyboard-shortcuts':False})
@@ -472,7 +473,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         row, = a.store().values()
         trigger = a.Triggers()
         execute = a.submit
-        with patch.object(a,'submit',side_effect=lambda row:execute(row,True)),patch.object(a.bcm,'run_test_action') as run:
+        with patch.object(a,'submit',side_effect=lambda row:execute(row,True)),patch.object(a.manager_catalog,'run_test_action') as run:
             trigger.check(None,[deepcopy(row)],row['next'])
             trigger.check(None,[deepcopy(row)],row['next'])
             run.assert_called_once()
@@ -490,7 +491,8 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             submit.assert_called_once()
 
     def test_desktop_notices_without_push(self):
-        import remote_push,desktop_tools
+        import remote_push
+        import desktop_tools
         worker = remote_push.Notifications()
         enabled = {'pair','files'}
         facts = dict(boot='boot',files=[])
@@ -506,7 +508,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.assertEqual(notify.call_args.args[1],'clipboard')
 
     def test_missing_action_aliases_are_assigned_once_and_collisions_are_safe(self):
-        registry=self.manager.ALIASES
+        registry=self.manager.core.ALIASES
         actions={'user-volume-up':'fixture.sh','user-other':'fixture.sh',
                  'user-bcm-browser-abcd1234-abcdef':{'script':'bcm-automation.py','args':['abcd1234','a'*64]}}
         (self.cfg/'automations.json').write_text(json.dumps({'abcd1234':{'name':'Web Browser','kind':'launch'}}))

@@ -36,10 +36,12 @@ GENERIC_READER=BIN/'bcm-controller-gamepads.py'
 
 def choose(msg,options):
     print('\n'+msg)
-    for i, opt in enumerate(options,1):print(f' {i}. {opt}')
+    for i, opt in enumerate(options,1):
+        print(f' {i}. {opt}')
     while True:
         val=input('Number: ').strip()
-        if val.isdigit() and 1<=int(val)<=len(options):return int(val)-1
+        if val.isdigit() and 1<=int(val)<=len(options):
+            return int(val)-1
         print('Invalid number')
 
 
@@ -47,9 +49,12 @@ def ask(msg,default=None,required=False):
     while True:
         suffix=f' [{default}]' if default is not None else ''
         val=input(msg+suffix+': ').strip()
-        if val:return val
-        if default is not None:return str(default)
-        if not required:return ''
+        if val:
+            return val
+        if default is not None:
+            return str(default)
+        if not required:
+            return ''
         print('This field is required')
 
 
@@ -58,8 +63,10 @@ def yesno(msg,default=False):
 
 
 def active(unit):
-    try:return subprocess.run(['systemctl','--user','is-active','--quiet',unit],timeout=3).returncode==0
-    except (OSError,subprocess.TimeoutExpired):return False
+    try:
+        return subprocess.run(['systemctl','--user','is-active','--quiet',unit],timeout=3).returncode==0
+    except (OSError,subprocess.TimeoutExpired):
+        return False
 
 
 def steam_config():
@@ -70,12 +77,14 @@ def steam_config():
 
 def target(which):
     if which=='steam':
-        f,svc,reader=steam_config();return f,svc,reader,'bindings'
+        f,svc,reader=steam_config()
+        return f,svc,reader,'bindings'
     return BASE/'generic.json','bcm-controller-gamepads.service',GENERIC_READER,which
 
 
 def find_entries(doc,which):
-    if which=='steam':return doc['bindings']
+    if which=='steam':
+        return doc['bindings']
     return doc['profiles'][which]
 
 
@@ -86,9 +95,11 @@ def minimum_hold_ms(action):
 
 
 def validate_basic(doc,which):
-    if not isinstance(doc,dict) or not isinstance(doc.get('actions'),dict):raise ValueError('Missing actions')
+    if not isinstance(doc,dict) or not isinstance(doc.get('actions'),dict):
+        raise ValueError('Missing actions')
     entries=find_entries(doc,which)
-    if not isinstance(entries,list):raise ValueError('Missing shortcut list')
+    if not isinstance(entries,list):
+        raise ValueError('Missing shortcut list')
     allowed=set(STEAM_BUTTONS if which=='steam' else GENERIC_BUTTONS)
     unique=set()
     identities=set()
@@ -102,17 +113,22 @@ def validate_basic(doc,which):
         if len(buttons) not in (2,3) or len(buttons)!=len(set(buttons)) or not set(buttons)<=allowed:
             raise ValueError('Invalid buttons: '+str(buttons))
         name=item.get('action')
-        if name not in doc['actions']:raise ValueError('Unknown action: '+str(name))
+        if name not in doc['actions']:
+            raise ValueError('Unknown action: '+str(name))
         hold=item.get('hold_ms',0)
-        if type(hold) is not int or not 100<=hold<=15000:raise ValueError('Hold must be 100–15000 ms')
+        if type(hold) is not int or not 100<=hold<=15000:
+            raise ValueError('Hold must be 100–15000 ms')
         minimum=minimum_hold_ms(name)
-        if hold < minimum:raise ValueError(f'Hold too short for {name}: minimum {minimum}ms')
+        if hold < minimum:
+            raise ValueError(f'Hold too short for {name}: minimum {minimum}ms')
         # A physical chord can belong to only one action, regardless of hold.
         key=frozenset(buttons)
-        if key in unique:raise ValueError('Duplicate combination: '+str(buttons))
+        if key in unique:
+            raise ValueError('Duplicate combination: '+str(buttons))
         unique.add(key)
         cool=item.get('cooldown_ms',1000)
-        if type(cool) is not int or not 0<=cool<=60000:raise ValueError('Invalid cooldown')
+        if type(cool) is not int or not 0<=cool<=60000:
+            raise ValueError('Invalid cooldown')
     # Exact combinations must be unique. A two-button combination is allowed
     # to overlap with a three-button combination; the reader handles priority.
 
@@ -123,51 +139,66 @@ def validate_with_reader(doc,which,reader):
         raise RuntimeError('Reader is not yet installed: '+str(reader))
     # Validate temporary JSON using the exact same reader as the service.
     with tempfile.NamedTemporaryFile('w',suffix='.json',encoding='utf-8',delete=False) as fh:
-        name=fh.name; json.dump(doc,fh,ensure_ascii=False)
+        name=fh.name
+        json.dump(doc,fh,ensure_ascii=False)
     try:
         p=subprocess.run(['/usr/bin/python3',str(reader),'--check','--config',name],capture_output=True,text=True,timeout=15)
-        if p.returncode:raise ValueError('Reader validation failed:\n'+(p.stderr or p.stdout)[-1600:])
-    finally:os.unlink(name)
+        if p.returncode:
+            raise ValueError('Reader validation failed:\n'+(p.stderr or p.stdout)[-1600:])
+    finally:
+        os.unlink(name)
 
 
 def save(doc,path,svc,reader,which):
     validate_with_reader(doc,which,reader)
     stamp=time.strftime('%Y%m%d-%H%M%S')+'-'+str(os.getpid())
     backup=path.with_name(path.name+'.bak-'+stamp)
-    backup.write_bytes(path.read_bytes());os.chmod(backup,0o600)
+    backup.write_bytes(path.read_bytes())
+    os.chmod(backup,0o600)
     try:
         old_backups=sorted(path.parent.glob(path.name+'.bak-*'),key=lambda p:p.stat().st_mtime,reverse=True)
         for stale in old_backups[5:]:
-            if stale.is_file() and not stale.is_symlink():stale.unlink(missing_ok=True)
+            if stale.is_file() and not stale.is_symlink():
+                stale.unlink(missing_ok=True)
     except OSError:
         pass
     with tempfile.NamedTemporaryFile('w',suffix='.json',dir=path.parent,delete=False,encoding='utf-8') as fh:
-        tmp=fh.name;json.dump(doc,fh,indent=2,ensure_ascii=False);fh.write('\n')
-    os.chmod(tmp,0o600);os.replace(tmp,path)
+        tmp=fh.name
+        json.dump(doc,fh,indent=2,ensure_ascii=False)
+        fh.write('\n')
+    os.chmod(tmp,0o600)
+    os.replace(tmp,path)
     print('Backup:',backup)
     print('Saved:',path)
     if active(svc):
         p=subprocess.run(['systemctl','--user','restart',svc],capture_output=True,text=True)
         if p.returncode:
             print('WARNING: reader restart failed. Previous configuration restored.',file=sys.stderr)
-            path.write_bytes(backup.read_bytes());os.chmod(path,0o600)
+            path.write_bytes(backup.read_bytes())
+            os.chmod(path,0o600)
             subprocess.run(['systemctl','--user','restart',svc],capture_output=True)
             raise RuntimeError(p.stderr[-500:])
         print('Reader restarted:',svc)
-    else:print('Reader is inactive; configuration will be used at its next start.')
+    else:
+        print('Reader is inactive; configuration will be used at its next start.')
 
 
 def display_button(button, which):
-    if which=='dualsense' and button=='MOD':return 'CREATE'
-    if which=='dualshock4' and button=='MOD':return 'SHARE'
-    if which=='dualsense':return {'A':'✕ CROSS','B':'◯ CIRCLE','X':'□ SQUARE','Y':'△ TRIANGLE','MENU':'OPTIONS'}.get(button,button)
-    if which=='xbox':return {'MOD':'VIEW','L1':'LB','R1':'RB','L2':'LT','R2':'RT'}.get(button,button)
+    if which=='dualsense' and button=='MOD':
+        return 'CREATE'
+    if which=='dualshock4' and button=='MOD':
+        return 'SHARE'
+    if which=='dualsense':
+        return {'A':'✕ CROSS','B':'◯ CIRCLE','X':'□ SQUARE','Y':'△ TRIANGLE','MENU':'OPTIONS'}.get(button,button)
+    if which=='xbox':
+        return {'MOD':'VIEW','L1':'LB','R1':'RB','L2':'LT','R2':'RT'}.get(button,button)
     return button
 
 
 def normalize_button(button, which):
     b=button.strip().upper()
-    if which=='steam':return {'...':'QAM','•••':'QAM'}.get(b,b)
+    if which=='steam':
+        return {'...':'QAM','•••':'QAM'}.get(b,b)
     return {'CREATE':'MOD','SHARE':'MOD','VIEW':'MOD','LB':'L1','RB':'R1','LT':'L2','RT':'R2','CROSS':'A','CIRCLE':'B','SQUARE':'X','TRIANGLE':'Y'}.get(b,b)
 
 
@@ -181,16 +212,20 @@ def show(entries,which):
 def select_action(doc):
     names=list(doc['actions'])
     idx=choose('Choose action:',names+['Choose an imported custom action'])
-    if idx<len(names):return names[idx]
+    if idx<len(names):
+        return names[idx]
     slug=ask('Short action ID (e.g. lights)',required=True).lower().replace(' ','-')
-    if not re.fullmatch(r'[a-z][a-z0-9-]{1,40}',slug):raise ValueError('Invalid action ID')
+    if not re.fullmatch(r'[a-z][a-z0-9-]{1,40}',slug):
+        raise ValueError('Invalid action ID')
     key='user-'+slug
-    if key in doc['actions']:raise ValueError('Action already exists')
+    if key in doc['actions']:
+        raise ValueError('Action already exists')
     filename=ask('Executable script filename in ~/.local/share/bazzite-companion-manager/actions (e.g. lights.sh)',required=True)
     path=CUSTOM_BIN/filename
     if path.name!=filename or path.is_symlink() or not path.is_file() or not os.access(path,os.X_OK):
         raise ValueError('Script must exist in the dedicated actions directory and be executable')
-    if path.resolve().parent!=CUSTOM_BIN.resolve():raise ValueError('Script is outside the dedicated actions directory')
+    if path.resolve().parent!=CUSTOM_BIN.resolve():
+        raise ValueError('Script is outside the dedicated actions directory')
     doc['actions'][key]=[str(path)]
     print('Custom action:',key,'->',path)
     return key
@@ -203,7 +238,8 @@ def edit_binding(doc,which,original=None):
     while True:
         raw=ask('Buttons separated by +', ' + '.join(display_button(b,which) for b in current.get('buttons',[])) or None,required=True)
         bs=[normalize_button(b,which) for b in raw.split('+')]
-        if len(bs) in (2,3) and len(bs)==len(set(bs)) and set(bs)<=set(buttons_allowed):break
+        if len(bs) in (2,3) and len(bs)==len(set(bs)) and set(bs)<=set(buttons_allowed):
+            break
         print('Use only listed buttons, 2–3 buttons')
     action=select_action(doc) if not original or yesno('Change action?',False) else original['action']
     default_name=current.get('name',action)
@@ -226,23 +262,31 @@ def edit_binding(doc,which,original=None):
 
 
 def interactive():
-    if not sys.stdin.isatty():raise RuntimeError('Use an interactive terminal (Konsole or SSH with a TTY).')
+    if not sys.stdin.isatty():
+        raise RuntimeError('Use an interactive terminal (Konsole or SSH with a TTY).')
     while True:
         idx=choose('=== CONTROLLER SHORTCUTS EDITOR ===', ['Steam Controller','DualSense','DualShock 4','Xbox','Exit'])
-        if idx==4:return
+        if idx==4:
+            return
         which=['steam','dualsense','dualshock4','xbox'][idx]
         path,svc,reader,_=target(which)
-        if not path.exists():print('This controller profile is not installed:',path);continue
+        if not path.exists():
+            print('This controller profile is not installed:',path)
+            continue
         doc=json.loads(path.read_text(encoding='utf-8'))
         entries=find_entries(doc,which)
         while True:
             print('\nPROFILE:',which,'| file:',path)
             show(entries,which)
             action=choose('Action:', ['Add shortcut','Edit shortcut','Toggle enabled','Remove shortcut','Validate configuration','Physical input test (no actions)','Back'])
-            if action==6:break
+            if action==6:
+                break
             if action==4:
-                try:validate_with_reader(doc,which,reader);print('Configuration valid')
-                except (RuntimeError,ValueError) as exc:print('Error:',exc)
+                try:
+                    validate_with_reader(doc,which,reader)
+                    print('Configuration valid')
+                except (RuntimeError,ValueError) as exc:
+                    print('Error:',exc)
                 continue
             if action==5:
                 print('Safe dry-run (no actions executed):')
@@ -250,17 +294,23 @@ def interactive():
                 continue
             before=copy.deepcopy(doc)
             try:
-                if action==0:entries.append(edit_binding(doc,which))
+                if action==0:
+                    entries.append(edit_binding(doc,which))
                 elif action in (1,2,3):
                     i=choose('Choose shortcut:',[x.get('name',x['action']) for x in entries])
-                    if action==1:entries[i]=edit_binding(doc,which,entries[i])
-                    elif action==2:entries[i]['enabled']=not entries[i].get('enabled',True)
+                    if action==1:
+                        entries[i]=edit_binding(doc,which,entries[i])
+                    elif action==2:
+                        entries[i]['enabled']=not entries[i].get('enabled',True)
                     elif action==3:
-                        if not yesno('Confirm deletion?',False):continue
+                        if not yesno('Confirm deletion?',False):
+                            continue
                         entries.pop(i)
                 validate_with_reader(doc,which,reader)
                 if not yesno('Save changes?',True):
-                    doc=before;entries=find_entries(doc,which);continue
+                    doc=before
+                    entries=find_entries(doc,which)
+                    continue
                 save(doc,path,svc,reader,which)
             except (ValueError,RuntimeError,IndexError) as exc:
                 print('NOT SAVED:',exc)
@@ -270,7 +320,8 @@ def interactive():
 
 def main():
     if len(sys.argv)>1 and sys.argv[1] in ('--help','-h','guida'):
-        print('Usage: ~/.local/share/bazzite-companion-manager/bin/controller-shortcuts-config [--check]\nChoose a controller, then add or edit bindings and actions.\nCustom actions require an imported executable in the actions directory.\nThe editor backs up, validates and restarts only the active reader.');return
+        print('Usage: ~/.local/share/bazzite-companion-manager/bin/controller-shortcuts-config [--check]\nChoose a controller, then add or edit bindings and actions.\nCustom actions require an imported executable in the actions directory.\nThe editor backs up, validates and restarts only the active reader.')
+        return
     if len(sys.argv)>1 and sys.argv[1]=='--check':
         for which in ('steam','dualsense','dualshock4','xbox'):
             path,_,reader,_=target(which)
@@ -283,6 +334,8 @@ def main():
 
 
 if __name__=='__main__':
-    try:main()
+    try:
+        main()
     except (OSError,ValueError,RuntimeError,KeyboardInterrupt,json.JSONDecodeError) as exc:
-        print('ERROR:',exc,file=sys.stderr);sys.exit(1)
+        print('ERROR:',exc,file=sys.stderr)
+        sys.exit(1)

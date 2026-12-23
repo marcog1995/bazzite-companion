@@ -26,7 +26,7 @@ def _xdg_root(variable, default, home):
     return path if path.is_absolute() and path.is_relative_to(home) else default
 
 
-VERSION = '1.4.9'
+VERSION = '1.5.0'
 CHANNEL = 'stable'
 VERSION_LABEL = VERSION.removesuffix('.0') if VERSION.count('.') == 2 else VERSION
 APP_ID = bcm_paths.APP_ID
@@ -154,8 +154,10 @@ def release_channel(info):
 
 def check_entries(z, *, max_bytes=MAX_TOTAL_UNCOMPRESSED):
     members=z.infolist()
-    if len(members)>MAX_MEMBERS:raise ValueError('Release ZIP contains too many files')
-    names=set();total=0
+    if len(members)>MAX_MEMBERS:
+        raise ValueError('Release ZIP contains too many files')
+    names=set()
+    total=0
     for m in members:
         name=m.filename
         rel=PurePosixPath(name)
@@ -172,7 +174,8 @@ def check_entries(z, *, max_bytes=MAX_TOTAL_UNCOMPRESSED):
         if m.file_size>16*1024*1024 or (m.compress_size and m.file_size>m.compress_size*250):
             raise ValueError('Release ZIP contains an oversized or highly compressed file')
         total+=m.file_size
-        if total>max_bytes:raise ValueError('Release ZIP exceeds the unpacked-size limit')
+        if total>max_bytes:
+            raise ValueError('Release ZIP exceeds the unpacked-size limit')
     return names
 
 
@@ -212,6 +215,9 @@ def inspect_pyz(pyz):
                 required_content.update(('pc_status.py','desktop_tools.py','automation.py'))
             if version_tuple(version) >= (1,3,4):
                 required_content.add('kwin_virtual.py')
+            if version_tuple(version) >= (1,5,0):
+                from components import MANAGER_MODULES
+                required_content.update(MANAGER_MODULES)
             if not required_content.issubset(names):
                 raise ValueError('The application payload is missing required Manager or Decky files')
             plugin=json.loads(z.read('Decky/BazziteCompanionManager/package.json'))
@@ -308,7 +314,8 @@ def inspect_archive(path):
                 raise ValueError('Embedded application exceeds the size limit')
             with tempfile.TemporaryDirectory(prefix='bcm-inspect-') as temp:
                 app=Path(temp)/'release.pyz'
-                with z.open(member) as inp, app.open('wb') as out:shutil.copyfileobj(inp,out,128*1024)
+                with z.open(member) as inp, app.open('wb') as out:
+                    shutil.copyfileobj(inp,out,128*1024)
                 meta=inspect_pyz(app)
             slug = 'bazzite-companion' if version_tuple(meta['version']) >= (1,2,0) else bcm_paths.SLUG
             if member.lower()!=f'{slug}-{meta["version"]}.pyz':
@@ -321,7 +328,8 @@ def inspect_archive(path):
 def extract_app_from_archive(path,output):
     verified=inspect_archive(path)
     with zipfile.ZipFile(path) as z, Path(output).open('wb') as f:
-        with z.open(verified['member']) as source:shutil.copyfileobj(source,f,128*1024)
+        with z.open(verified['member']) as source:
+            shutil.copyfileobj(source,f,128*1024)
     if inspect_pyz(output)['sha256'] != verified['sha256']:
         raise ValueError('Release archive changed while extracting the application')
     return verified
@@ -332,10 +340,12 @@ def extract_payload(pyz,folder):
         check_entries(z)
         for member in z.infolist():
             target=Path(folder).joinpath(*PurePosixPath(member.filename).parts)
-            if member.is_dir():target.mkdir(parents=True,exist_ok=True)
+            if member.is_dir():
+                target.mkdir(parents=True,exist_ok=True)
             else:
                 target.parent.mkdir(parents=True,exist_ok=True)
-                with z.open(member) as src, target.open('wb') as dst:shutil.copyfileobj(src,dst,128*1024)
+                with z.open(member) as src, target.open('wb') as dst:
+                    shutil.copyfileobj(src,dst,128*1024)
 
 
 def check_update_version(candidate):
@@ -403,9 +413,12 @@ def desktop_executable():
 
 
 def installed_version():
-    if not APP_FILE.is_file() or APP_FILE.is_symlink():return None
-    try:return inspect_pyz(APP_FILE)['version']
-    except (ValueError,OSError):return None
+    if not APP_FILE.is_file() or APP_FILE.is_symlink():
+        return None
+    try:
+        return inspect_pyz(APP_FILE)['version']
+    except (ValueError,OSError):
+        return None
 
 
 def launcher_state():
@@ -487,10 +500,13 @@ def _atomic_bytes(dest,data,mode=0o644):
     fd,tmp=tempfile.mkstemp(prefix='.bcm-',dir=dest.parent)
     try:
         with os.fdopen(fd,'wb') as f:
-            f.write(data);f.flush();os.fsync(f.fileno())
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
         os.chmod(tmp,mode)
         os.replace(tmp,dest)
-    finally:Path(tmp).unlink(missing_ok=True)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
 
 
 def launcher_roots(home, *, system=False):
@@ -575,7 +591,9 @@ def launcher_artifacts(home, *, system=False):
                     not target.exists() and manager_desktop_id(target.name) and
                     target.parent in launcher_roots(home)):
                 desktop.append(path)
-        except FileNotFoundError:
+        except OSError:
+            # A link can point into a directory this account cannot read.
+            # It is not a Manager link, so cleanup continues without it.
             continue
     return desktop
 
@@ -642,7 +660,8 @@ def install_launcher(pyz):
         _atomic_bytes(APP_FILE,pyz.read_bytes(),0o755)
     else:
         APP_FILE.chmod(0o755)
-    with zipfile.ZipFile(APP_FILE) as z:icon=z.read('assets/bcm-icon.png')
+    with zipfile.ZipFile(APP_FILE) as z:
+        icon=z.read('assets/bcm-icon.png')
     icon_name,icon_path=icon_identity(icon)
     _atomic_bytes(icon_path,icon)
     # Escape field-code and shell-sensitive characters in desktop-entry arguments.

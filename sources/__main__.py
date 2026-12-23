@@ -70,8 +70,11 @@ def launch(app):
                 shutil.rmtree(old)
     except OSError:
         pass  # Cache maintenance never prevents launching the Manager.
-    # Use the system Python, without pip or application installation.
+    # Use the system Python, without pip or application installation. Every module
+    # must come from the extracted payload, which holds the bundled toolkit files.
+    sys.path.insert(0,str(dest))
     runpy.run_path(str(dest/'manager.py'),run_name='__main__')
 
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    main()

@@ -38,6 +38,21 @@ The complete update refreshes the KDE app and installed components, adds any mis
 
 Remote applies the new web app automatically when it is safe to reload. Keep using the same paired app and address. The update preserves paired devices, pending invitations, the receive folder, queued files and saved client preferences. [Automatic app updates](remote.md#automatic-app-updates)
 
+### New versions
+
+Once a day the Manager asks GitHub whether a newer release exists. It sends no information about your PC and downloads nothing. The Dashboard shows **Update available** with a button that opens the releases page. Use **Check Now** under **Manager & Updates** to check at once. Turn the check off with **Use GitHub to find new versions and check update files** in **System Management → Settings**.
+
+### Origin of an update file
+
+When you select a release file, the Manager compares it with the files published on GitHub. The preview shows the result and the SHA-256.
+
+- **Matches the file published on GitHub** — the file is the original.
+- **Differs from the one published on GitHub** — someone changed the file, or it is your own build. Download it again if you did not build it.
+- **Not on the GitHub releases page** — this version is not published. This is normal for a test build.
+- **Not compared** — GitHub could not be reached or the check is off in Settings.
+
+The Manager shows this information and lets you decide. It repeats it in the confirmation if the file is not the published one.
+
 ## Remove
 
 Open **System Management → Install & Updates → Manage Components**. In **Install** mode, select missing or repairable optional components, choose **Install Selected**, review the dependencies and confirm installation. In **Remove** mode, select installed optional components, choose **Remove Selected**, review the selected components and removal details, and choose **Confirm Removal**.

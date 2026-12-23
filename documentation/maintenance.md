@@ -7,7 +7,7 @@ If a restart is pending, check the affected capabilities on Dashboard. Wait for 
 - Use **Dashboard → Refresh status** to recheck installed components and service states.
 - Use **System Management → Diagnostics → Manager services → Restart managed services** to restart active or enabled Manager services and recover from systemd start-limit errors.
 - **System Management → Diagnostics** lists compact expandable categories in one full-width column. **Run Checks** inspects host commands, **Refresh Services** rereads live service state and **Export Support Bundle** saves the sanitized report. Failed and warning categories open automatically; successful categories and raw output stay collapsed. Host checks that have not been run are shown as **Not checked** rather than **No issues**.
-- Use **System Management → Diagnostics → Export Support Bundle** to save a sanitized diagnostics report (components, services, connection health and recent user service logs with credentials, keys and pairing links removed).
+- Use **System Management → Diagnostics → Export Support Bundle** to save a sanitized diagnostics report (components, services, connection health, recent user service logs and the private application log with credentials, keys and pairing links removed).
 - Use **System Management → Diagnostics → Report a Bug** to preview and copy a Markdown report or open a prefilled GitHub issue form with the selected area, a short summary, steps and expected behavior. Include the optional sanitized system summary only when useful, delete any private details, and attach an exported Support Bundle if more context is needed.
 - Use **System Management → Settings → Configuration Backup** to export, preview and restore display profiles, controller mappings, keyboard shortcuts, aliases, favorites, custom action metadata and feature states without touching paired devices, TLS certificates or DNS tokens.
 - Use **Restore default controller mappings**, **Restore default keyboard shortcuts** or **Restore default aliases** to restore that category after confirmation.
@@ -35,6 +35,7 @@ Review installation, removal and reset results in the global **Operation Log**. 
 | Permanent desktop app | `~/.local/opt/bazzite-companion-manager/Bazzite-Companion-Manager.pyz` | Both full removal modes remove the verified app bundle, KDE launcher and owned icon. |
 | User settings | `~/.config/bazzite-companion-manager` | Ordinary uninstall keeps profiles, mappings, pairings, ACME data and managed certificates. Complete Cleanup removes them after any required restore. |
 | Installed user data | `~/.local/share/bazzite-companion-manager` | Contains the shared backend, action and controller tools, web assets and pinned streaming downloads. Ordinary uninstall keeps user actions. Complete Cleanup removes the managed copies. |
+| Application log | `~/.cache/bazzite-companion-manager/companion.log` | Records unexpected errors: time, area, error type and code line. It never contains messages, typed text or addresses. It is limited to 256 KB plus one older file. |
 | Cache and state | `~/.cache/bazzite-companion-manager` and `~/.local/state/bazzite-companion-manager` | Cleanup removes the app cache and keeps any recovery record needed for an outstanding restore. Runtime locks belong to the desktop login session. |
 | Launcher and icon | `bazzite-companion-manager.desktop` and the matching icon in the user's data directory | Both full modes refresh the KDE application index. Existing unrelated desktop entries are preserved. |
 | User services | `bcm-remote.service`, `bcm-controller-steam.service`, `bcm-controller-gamepads.service` | Bazzite Companion stops and removes its installed units. Wake on Controller runs inside the existing gamepad reader. |
@@ -51,9 +52,10 @@ Review installation, removal and reset results in the global **Operation Log**. 
 Run `python3 tools/check_pinned_assets.py --check` from the repository root to compare pinned Sunshine and Moonlight Web Stream versions with the latest GitHub releases.
 Use `--sunshine <version>`, `--bridge <version>`, `--fedora <list>` and `--apply` to checksum and atomically refresh pinned SHA-256 values; without `--apply` it prints the ready-to-paste updates.
 
-Run the Python regression suite and Remote JavaScript tests from the repository root.
+Run the lint, Python regression suite and Remote JavaScript tests from the repository root.
 
 ```sh
+ruff check .
 python3 -m unittest discover -s tests
 node --test remote/tests/model.test.js
 ```
@@ -64,8 +66,14 @@ With the JavaScriptCore 6.0 bindings installed, `python3 remote/tests/jsc_model.
 python3 remote/build.py
 python3 remote/tests/webkit_smoke.py
 python3 remote/tests/webkit_update_smoke.py
+python3 remote/tests/webkit_input_layout.py
+python3 remote/tests/webkit_streaming_rotation.py
 python3 tests/webkit_manager_smoke.py
+python3 tests/webkit_components_management.py
+python3 tests/webkit_remote_guided_setup.py
 ```
+
+The Manager page is split into `sources/ui/`. `ui_build.py` joins the files, and the build stores the result as `ui.html` in the package. Two builds of equal sources with the same tools have the same SHA-256.
 
 `remote/dist/site` is generated from `remote/public` and the shared Remote guide. The release builder packages the same sources directly.
 

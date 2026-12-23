@@ -1,0 +1,297 @@
+"""Wake on Controller, Wake on LAN and the sleep timer."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import bcm_paths
+import manager_components
+import manager_core as core
+import manager_jobs
+import release_manager
+import wake_on_controller
+import wake_on_lan
+
+
+def lan_wake_change(profile, action):
+    if not isinstance(profile, str) or not wake_on_lan.UUID.fullmatch(profile):
+        raise ValueError('Choose an active Ethernet profile.')
+    if action not in ('enable', 'restore'):
+        raise ValueError('Choose a valid Wake-on-LAN operation.')
+    adapter = next((row for row in wake_on_lan.inventory(core.HOME)['adapters'] if row['id'] == profile), None)
+    if not adapter or not adapter['canEnable' if action == 'enable' else 'canRestore']:
+        raise ValueError('This Wake-on-LAN setting is unavailable. Refresh the Ethernet connections and try again.')
+    result = manager_jobs.terminal_action([sys.executable, str(core.LAN_WAKE_HELPER), action, profile],
+                             'Wake-on-LAN', track_completion=True)
+    return {**result, 'message': 'Complete any authorization prompts in Konsole.'}
+
+
+def wake_inventory(*, rescan=False):
+    inventory = wake_on_controller.inventory(wake_on_controller.Host(), core.HOME, rescan=rescan)
+    path = wake_on_controller.switch_on_wake_path(core.HOME)
+    status_path = wake_on_controller.switch_diagnostic(core.HOME)
+    last = ''
+    if status_path.is_file() and not status_path.is_symlink():
+        try:
+            with status_path.open(encoding='utf-8',errors='replace') as status_file:
+                last = status_file.read(450).strip()
+        except OSError:
+            pass
+    inventory['sessionSwitch'] = {'enabled':path.is_file(), 'available':wake_switch_available(),
+                                  'canTest':wake_reader_available(),
+                                  'last':last}
+    return inventory
+
+
+SLEEP_TIMER_DELAYS = (15, 30, 60, 90, 120)
+SLEEP_TIMER_UNIT = 'bcm-sleep-timer.service'
+SLEEP_TIMER_WORKER = (
+    'import subprocess, sys, time\n'
+    'time.sleep(int(sys.argv[1]))\n'
+    'subprocess.run(sys.argv[2:], check=False)\n'
+)
+
+
+def _sleep_timer_path():
+    return core.CONF/'sleep-timer.json'
+
+
+def _sleep_timer_unit_active():
+    result = core.script_check(['systemctl','--user','is-active',SLEEP_TIMER_UNIT],4)
+    return result['code'] == 0 and result['output'].strip() == 'active'
+
+
+def _power_suspend_command():
+    action = core.ALIASES.BUILTIN.get('PowerSuspend')
+    if not action or action[0] != 'power-ssh' or action[1] != 'suspend':
+        raise ValueError('The suspend action is unavailable.')
+    return [str(core.BIN/action[0]), *action[1:]]
+
+
+def sleep_timer_status():
+    path = _sleep_timer_path()
+    inactive = {'active':False, 'deadline':None, 'minutes':None}
+    if path.is_symlink():
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return inactive
+    if not path.is_file():
+        return inactive
+    deadline = minutes = None
+    active = False
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        if isinstance(data,dict):
+            deadline = data.get('deadline')
+            minutes = data.get('minutes')
+            active = (isinstance(deadline,(int,float)) and not isinstance(deadline,bool)
+                      and time.time() < deadline < 10**12
+                      and isinstance(minutes,int) and not isinstance(minutes,bool)
+                      and minutes in SLEEP_TIMER_DELAYS)
+    except (OSError, ValueError, TypeError):
+        active = False
+    if active and _sleep_timer_unit_active():
+        return {'active':True, 'deadline':deadline, 'minutes':minutes}
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return inactive
+
+
+def start_sleep_timer(minutes):
+    if isinstance(minutes,bool) or not isinstance(minutes,int) or minutes not in SLEEP_TIMER_DELAYS:
+        raise ValueError('Choose 15, 30, 60, 90 or 120 minutes.')
+    manager_components.require_component_enabled('power')
+    suspend = _power_suspend_command()
+    if not Path(suspend[0]).is_file() or not os.access(suspend[0], os.X_OK):
+        raise ValueError('Install the power module first.')
+    core.script_check(['systemctl','--user','stop',SLEEP_TIMER_UNIT],4)
+    path = _sleep_timer_path()
+    path.unlink(missing_ok=True)
+    delay = minutes * 60
+    result = core.script_check([
+        'systemd-run','--user','--unit=bcm-sleep-timer','--collect',
+        '-p',f'RuntimeMaxSec={delay + 120}s','--',
+        sys.executable,'-c',SLEEP_TIMER_WORKER,str(delay),*suspend,
+    ],8)
+    if result['code']:
+        raise ValueError('The sleep timer could not start. '+result['output'][-500:])
+    deadline = time.time() + delay
+    core.backup_atomic(path, {'deadline':deadline, 'minutes':minutes})
+    return sleep_timer_status()
+
+
+def cancel_sleep_timer():
+    result = core.script_check(['systemctl','--user','stop',SLEEP_TIMER_UNIT],4)
+    if result['code'] and _sleep_timer_unit_active():
+        raise ValueError('The sleep timer could not be stopped.')
+    try:
+        _sleep_timer_path().unlink(missing_ok=True)
+    except OSError:
+        pass
+    return {'active':False, 'deadline':None, 'minutes':None}
+
+
+def wake_reader_available():
+    from importlib.util import find_spec
+    return core.installed_universal() and find_spec('gi') is not None
+
+
+def wake_switch_available():
+    return ((core.BIN/'session-switch').is_file() and wake_reader_available()
+            and (Path('/sys/power/pm_wakeup_irq').is_file() or Path('/sys/class/wakeup').is_dir())
+            and (shutil.which('steamosctl') or shutil.which('steamos-session-select')) is not None)
+
+
+def set_wake_switch(enabled, confirmed):
+    if type(enabled) is not bool or (enabled and confirmed is not True):
+        raise ValueError('Confirm switching to Game Mode after a controller wake.')
+    if enabled and not wake_switch_available():
+        raise ValueError('Install Controller support and Desktop / Game Mode Switch and check kernel support.')
+    unit = bcm_paths.GAMEPAD_UNIT
+    path = wake_on_controller.switch_on_wake_path(core.HOME)
+    with release_manager.installation_lock():
+        before = path.is_file()
+        if enabled:
+            release_manager._atomic_bytes(path,b'enabled\n',0o600)
+        else:
+            path.unlink(missing_ok=True)
+        if core._fresh_status(unit,user=True)=='active':
+            result = core.script_check(['systemctl','--user','restart',unit],8)
+            if result['code']:
+                if before:
+                    release_manager._atomic_bytes(path,b'enabled\n',0o600)
+                else:
+                    path.unlink(missing_ok=True)
+                raise ValueError('Could not reload the controller reader.')
+    return {'enabled':enabled}
+
+
+def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
+    row = next((row for row in wake_inventory()['devices'] if row['id'] == key), None)
+    if row is None:
+        raise ValueError('Choose a detected controller or receiver.')
+    if action in ('retry','remove'):
+        return wake_device_setup(key,action,confirmed)
+    if action == 'rename':
+        if not isinstance(name,str):
+            raise ValueError('Enter a controller name.')
+        name = name.strip()
+        if len(name) > 64 or (name and not name.isprintable()):
+            raise ValueError('Use up to 64 printable characters for the controller name.')
+        with wake_on_controller.edit_wake_monitor(core.HOME) as state:
+            aliases = state.setdefault('aliases',{})
+            if name:
+                aliases[key] = name
+            else:
+                aliases.pop(key,None)
+        return {'message':'Controller name saved.' if name else 'Original controller name restored.'}
+    if action == 'classify':
+        if not row['canClassify'] or name not in (*wake_on_controller.DEVICE_CLASSES,'Automatic'):
+            raise ValueError('Choose a classification for this device.')
+        with wake_on_controller.edit_wake_monitor(core.HOME) as state:
+            saved = state.setdefault('classifications', {})
+            if name == 'Automatic':
+                saved.pop(key,None)
+            else:
+                saved[key] = {'classification':name,'device':{
+                    'name':row['originalName'],'connection':row['connection'],'names':row['names'],
+                    'automatic':row['automaticClassification'],'usbModel':row['usbModel'],
+                    'usbReceiver':row.get('usbReceiver')}}
+        return {'message':'Device classification saved.'}
+    if action == 'session':
+        if row['classification'] != wake_on_controller.CONTROLLER or type(enabled) is not bool or not wake_switch_available():
+            raise ValueError('Game Mode switching is unavailable for this controller.')
+        receiver = row.get('usbReceiver') if row.get('hardwareId') in (None,key) else None
+        wake_on_controller.set_game_mode_permission(core.HOME,key,receiver,enabled,
+                                                     hub_receiver=row if row.get('hubWake') else None)
+        return {'message':'Game Mode preference saved for this controller.'}
+    if action != 'test' or not row['canTest'] or not wake_reader_available():
+        raise ValueError('Enable a supported wake path and install controller support to test this device.')
+    unit = bcm_paths.GAMEPAD_UNIT
+    if core._fresh_status(unit,user=True) != 'active':
+        raise ValueError('Start the controller reader before verifying wake.')
+    test = {'id':key, 'status':'pending', 'started':time.time_ns(),
+            'device':{'name':row.get('originalName',row['name']), 'connection':row['connection'],
+                      'names':row['names']}}
+    with release_manager.installation_lock():
+        with wake_on_controller.edit_wake_monitor(core.HOME) as settings:
+            previous = settings.get('test')
+            settings['test'] = test
+        if core.script_check(['systemctl','--user','restart',unit],8)['code']:
+            with wake_on_controller.edit_wake_monitor(core.HOME) as settings:
+                if settings.get('test') == test:
+                    settings['test'] = previous
+            raise ValueError('Could not reload the controller reader for the wake test.')
+    return {'message':'Wake test ready. Save your work, suspend the PC, and turn on this controller. Refresh Devices after resuming.'}
+
+
+def controller_audio_action(key, enabled):
+    if not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key) or not key.startswith(('bt-', 'usb-')):
+        raise ValueError('Choose a detected controller.')
+    if type(enabled) is not bool:
+        raise ValueError('Choose whether to enable controller audio output.')
+    return wake_on_controller.set_controller_audio(core.HOME, key, enabled)
+
+
+def wake_change(key, action, confirmed=False, interval=None):
+    if not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key):
+        raise ValueError('Choose a detected controller or receiver.')
+    if key.startswith('adapter-') and action in ('interval','default','setup'):
+        if action == 'interval':
+            wake_on_controller.scan_ticks(interval)
+        field = 'setupControllers' if action == 'setup' else 'interval'
+        if not any(row['id'] == key and row.get(field) for row in wake_inventory()['adapters']):
+            raise ValueError('Enable wake for a Bluetooth controller first.')
+        return wake_terminal([sys.executable,str(core.WAKE_HELPER),'--desktop-scan',key,
+                              str(interval) if action == 'interval' else action])
+    if action not in ('enable', 'disable', 'restore'):
+        raise ValueError('Choose a valid wake operation.')
+    adapter = key.startswith('adapter-')
+    if not adapter:
+        return wake_device_setup(key,action,confirmed)
+    if adapter and (action == 'disable' or (action == 'enable' and confirmed is not True)):
+        raise ValueError('Confirm enabling wake on the selected shared device, or restore its previous setting.')
+    row = next((device for device in wake_inventory()['adapters'] if device['id'] == key),None)
+    if not row or not row['canRestore' if action == 'restore' else 'canEnable']:
+        raise ValueError('This Bluetooth adapter wake setting is unavailable.')
+    return wake_terminal([sys.executable,str(core.WAKE_HELPER),'--desktop-usb',key,action])
+
+
+def wake_device_setup(key, action, confirmed):
+    try:
+        with release_manager.installation_lock():
+            return {'message':wake_on_controller.change_device(core.HOME,key,action,confirmed=confirmed is True)}
+    except wake_on_controller.PermissionNeeded:
+        return wake_terminal([sys.executable,str(core.WAKE_HELPER),'--desktop-device',key,action,
+                              *(['--confirm-shared'] if confirmed is True else [])])
+
+
+def wake_terminal(argv):
+    result = manager_jobs.terminal_action(argv, 'Wake-on-Controller', track_completion=True)
+    return {**result, 'message': 'Complete any authorization prompts in Konsole.'}
+
+
+def wake_install_dependencies():
+    if not wake_inventory()['packages']:
+        return {'message': 'No additional Wake-on-Controller packages are needed.'}
+    return wake_terminal([sys.executable, str(core.CORE_INSTALLER), '--wake-dependencies'])
+
+
+def test_controller(which,sec):
+    if which not in ('steam','universal'):
+        raise ValueError('Unknown controller test')
+    sec=int(sec)
+    if not 10<=sec<=120:
+        raise ValueError('Test duration must be 10–120 seconds')
+    path=bcm_paths.data_dir(core.HOME)/'controllers/controller-dry-run.sh'
+    if not path.is_file():
+        raise ValueError('Controller reader not installed yet')
+    return manager_jobs.terminal_action(['bash',str(path),str(sec)],'Controller dry-run test')

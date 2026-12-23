@@ -5,6 +5,9 @@ StartLimitIntervalSec=90
 StartLimitBurst=12
 [Service]
 Type=simple
+# The input group can read keyboards. No part of this service runs as root.
+User=@USERNAME@
+SupplementaryGroups=input
 ExecStart=/usr/bin/python3 /usr/local/libexec/bazzite-companion-manager/keyboard_hotkeys.py @USERNAME@
 Restart=on-failure
 RestartSec=15

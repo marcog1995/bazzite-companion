@@ -11,6 +11,7 @@ from zipfile import ZipFile
 from unittest.mock import patch
 
 import build_release
+import manager_fixture
 from build_release import SRC_DIR, build_pyz, current_version
 from remote.build import site_files
 
@@ -62,16 +63,17 @@ class BackendPackagingTests(unittest.TestCase):
             self.assertIn('lego', packages)
 
     def test_component_plans_install_all_associated_optional_dependencies_automatically(self):
-        import remote_streaming
+        import host_dependencies
+        import streaming_provider
         self.enterContext(patch('host_dependencies.deployment_snapshot', return_value={'available':False}))
         planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
         system_modules = ['clipboard','audio','displays','session','steam','power','system','display-manager']
         remote_modules = ['bcm-remote','remote-streaming','remote-input']
         missing = Path(self.enterContext(tempfile.TemporaryDirectory()))/'missing'
-        with patch.object(remote_streaming,'provider',return_value=(None,'',[])), \
-             patch.object(remote_streaming,'PORTABLE',missing), \
-             patch.object(remote_streaming,'NATIVE',missing), \
-             patch.object(remote_streaming,'settings',return_value={}), \
+        with patch.object(streaming_provider,'provider',return_value=(None,'',[])), \
+             patch.object(host_dependencies,'PORTABLE',missing), \
+             patch.object(streaming_provider,'NATIVE',missing), \
+             patch.object(streaming_provider,'settings',return_value={}), \
              patch.object(planner['host_dependencies'],'sunshine_rpm',
                           return_value=('Sunshine-2026.914.233613-1.fc45.x86_64','sha')), \
              patch.object(planner['host_dependencies'],'_run_probe',return_value=(False,'')), \
@@ -90,7 +92,6 @@ class BackendPackagingTests(unittest.TestCase):
             self.assertTrue({'xclip','wl-clipboard','playerctl','Sunshine'}.issubset(all_packages))
 
     def test_upgrade_installer_reconciles_missing_and_pending_removal_dependencies(self):
-        planner = runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
         source = (SRC_DIR/'bcm-components/bcm-toolkit/install-components.py').read_text()
         self.assertNotIn("optional host packages not present", source)
         self.assertIn('stage_packages(pkgs, idempotent=a.upgrade, components=expanded)', source)
@@ -186,7 +187,11 @@ class BackendPackagingTests(unittest.TestCase):
         from urllib.parse import urlparse
         from unittest.mock import Mock
         release_manager.extract_payload(pyz, directory / 'payload')
-        handler_class = runpy.run_path(str(directory / 'payload/manager.py'))['Handler']
+        manager_http = manager_fixture.load_manager(directory / 'payload').manager_http
+        handler_class = manager_http.Handler
+        # A ZIP matches through the PYZ inside it when only the PYZ is published.
+        digest = 'sha256:' + inspect_package(pyz)['sha256']
+        release = [{'tag_name':'v'+version, 'assets':[{'name':'manager.pyz', 'digest':digest}]}]
         with ZipFile(directory / 'unrelated.zip', 'w'):
             pass
         server = SimpleNamespace(update_dir=directory, update_lock=threading.Lock(), pending_update=None)
@@ -194,11 +199,13 @@ class BackendPackagingTests(unittest.TestCase):
             handler = SimpleNamespace(server=server, _json=Mock(), rfile=io.BytesIO(source.read_bytes()),
                                       headers={'Content-Type':'application/zip','Content-Length':source.stat().st_size})
             with patch('update_install.release.check_update_version', return_value=version), \
+                 patch.object(manager_http.release_feed, 'fetch', return_value=release), \
                  patch('update_install.installed_components', return_value=[]):
                 handler_class._upload_release(handler, urlparse('/api/update/upload?scope=manager'+query))
             status, result = handler._json.call_args.args
             self.assertEqual(status, 200, result)
             self.assertEqual(result['kind'], source.suffix[1:])
+            self.assertEqual(result['origin']['state'], 'published')
             self.assertEqual(Path(server.pending_update['path']).read_bytes(), source.read_bytes())
 
         for entries in ([], [f'wrapper/{member}'], [member, 'extras/other.PYZ']):
@@ -370,9 +377,12 @@ bootstrap = runpy.run_path(archive, run_name='test_bootstrap')
 run_path = runpy.run_path
 
 def exercise_manager(filename, *, run_name):
-    manager = run_path(filename)
-    acme = manager['remote_acme']
-    assert acme.__file__.startswith(archive + '/')
+    run_path(filename)
+    import manager_core, manager_wake, remote_acme as acme
+    # The extracted payload holds the toolkit files, so it must precede the archive.
+    payload = str(Path(filename).parent)
+    assert manager_core.__file__.startswith(payload + '/')
+    assert acme.__file__.startswith(payload + '/')
     # Both requests must reach the worker and stop before any provider call.
     for check, expected in [
         (lambda: acme.resolve_address('127.0.0.1'), 'The DNS name must point'),
@@ -385,8 +395,8 @@ def exercise_manager(filename, *, run_name):
             assert str(error).startswith(expected), error
         else:
             raise AssertionError('The DNS worker accepted a loopback address')
-    wake = manager['wake_on_controller']
-    assert wake.__file__.startswith(archive + '/')
+    import wake_on_controller as wake
+    assert wake.__file__.startswith(payload + '/')
     key = 'adapter-' + '0' * 32
 
     def controller_terminal(args):
@@ -395,11 +405,11 @@ def exercise_manager(filename, *, run_name):
         subprocess.run([*args[:2], '--help'], check=True, capture_output=True)
         return {'jobToken': 'test'}
 
-    with patch.dict(manager['wake_change'].__globals__, {
+    with patch.dict(vars(manager_wake), {
         'wake_inventory': lambda: {'adapters': [{'id': key, 'canEnable': True}]},
         'wake_terminal': controller_terminal,
     }):
-        assert manager['wake_change'](key, 'enable', True) == {'jobToken': 'test'}
+        assert manager_wake.wake_change(key, 'enable', True) == {'jobToken': 'test'}
 
 with patch.dict(os.environ, {'HOME': home}), patch.object(runpy, 'run_path', exercise_manager):
     bootstrap['launch'](Path(archive))
@@ -546,7 +556,8 @@ from unittest.mock import patch
 
 payload, archive = sys.argv[1:]
 sys.path.insert(0,payload)
-import manager
+import manager_jobs
+import manager_updates
 
 script = """
 from pathlib import Path
@@ -654,8 +665,8 @@ def verify_staged(launcher, title, *, on_completion):
     return {'jobToken':'fixture'}
 
 http=SimpleNamespace(update_job_token=None,update_report=None,update_lock=threading.Lock())
-with patch.object(manager,'terminal',side_effect=verify_staged):
-    result=manager.launch_manager_update(http,Path(archive),{'kind':'pyz','scope':'manager'})
+with patch.object(manager_jobs,'terminal',side_effect=verify_staged):
+    result=manager_updates.launch_manager_update(http,Path(archive),{'kind':'pyz','scope':'manager'})
     assert result['jobToken'] == 'fixture'
 ''', str(payload), str(archive)
         ], check=True)
@@ -677,7 +688,9 @@ from unittest.mock import patch
 
 root = Path(sys.argv[1])
 sys.path.insert(0,str(root))
-import manager
+import manager_jobs
+import manager_updates
+import release_manager
 
 start = subprocess.Popen
 def launch_shell(command, **options):
@@ -692,17 +705,17 @@ for code in (0, 7):
     http = SimpleNamespace(update_lock=threading.Lock(), update_job_token=None, update_report=None,
                            stop_requested=False, restart_after_shutdown=False, shutdown=stopped.set)
     def on_completion(status):
-        manager.finish_manager_update(http, status)
+        manager_updates.finish_manager_update(http, status)
         finished.set()
-    with patch.object(manager.release_manager, 'APP_FILE', script), \\
-         patch.object(manager.shutil, 'which', return_value='/fixture/konsole'), \\
-         patch.object(manager.subprocess, 'Popen', side_effect=launch_shell):
+    with patch.object(release_manager, 'APP_FILE', script), \\
+         patch.object(manager_jobs.shutil, 'which', return_value='/fixture/konsole'), \\
+         patch.object(manager_jobs.subprocess, 'Popen', side_effect=launch_shell):
         with http.update_lock:
-            job = manager.terminal(script, 'Fixture update', on_completion=on_completion)
+            job = manager_jobs.terminal(script, 'Fixture update', on_completion=on_completion)
             http.update_job_token = job['jobToken']
         assert finished.wait(5)
-    report = manager.manager_update_status(http)
-    assert manager.component_job_status(job['jobToken'])['success'] == (code == 0)
+    report = manager_updates.manager_update_status(http)
+    assert manager_jobs.component_job_status(job['jobToken'])['success'] == (code == 0)
     assert report['success'] == (code == 0)
     assert report['exitCode'] == code and report['output'] == 'update-output\\n'
     assert stopped.is_set() == (code == 0)
@@ -711,21 +724,21 @@ for code in (0, 7):
         descriptor = int(options['env']['BCM_UPDATE_REPORT_FD'])
         assert descriptor in options['pass_fds']
         with patch.dict(os.environ, {'BCM_UPDATE_REPORT_FD':str(os.dup(descriptor))}):
-            assert manager.inherit_update_report() == http.update_report
+            assert manager_updates.inherit_update_report() == http.update_report
     if report['success']:
-        with patch.object(manager.subprocess,'Popen',side_effect=inspect_handoff):
-            manager.restart_installed_manager(http,dedicated_window=True)
+        with patch.object(manager_jobs.subprocess,'Popen',side_effect=inspect_handoff):
+            manager_updates.restart_installed_manager(http,dedicated_window=True)
     http.update_report['expires'] = 0
-    assert manager.manager_update_status(http) == {}
+    assert manager_updates.manager_update_status(http) == {}
 
 finished=threading.Event()
 results=[]
 def closed_launcher(command,**options):
     return start(['bash','-c','exit 0'],**options)
-with patch.object(manager.shutil,'which',return_value='/fixture/konsole'), \
-     patch.object(manager.subprocess,'Popen',side_effect=closed_launcher), \
-     patch.object(manager,'_maintenance_still_running',return_value=False):
-    manager.terminal(script,'Cancelled install',on_completion=lambda status:(results.append(status),finished.set()))
+with patch.object(manager_jobs.shutil,'which',return_value='/fixture/konsole'), \
+     patch.object(manager_jobs.subprocess,'Popen',side_effect=closed_launcher), \
+     patch.object(manager_jobs,'_maintenance_still_running',return_value=False):
+    manager_jobs.terminal(script,'Cancelled install',on_completion=lambda status:(results.append(status),finished.set()))
     assert finished.wait(6)
 assert results[0]['cancelled'] and not results[0]['success']
 ''', str(payload),

@@ -22,7 +22,7 @@ if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
     sys.path.insert(0, _SCRIPT_DIRECTORY)
 
 import bcm_paths
-from components import PACKAGE_CHOICES
+from components import CONTROLLER_RUNTIME, PACKAGE_CHOICES
 from release_manager import KEYBOARD_UNITS, installation_lock
 
 HOME = Path.home()
@@ -276,17 +276,19 @@ def component_transaction(parts, *, changes_firewall=False, extra_paths=()):
 
 
 def install(steps, preferred):
-    import manager
     import host_dependencies
+    import manager_controllers
+    import manager_core
+    import manager_install
 
-    spec = importlib.util.spec_from_file_location('bcm_core_installer', manager.CORE_INSTALLER)
+    spec = importlib.util.spec_from_file_location('bcm_core_installer', manager_core.CORE_INSTALLER)
     core = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(core)
     expanded, _, packages, _, _ = core.plan_details(set(steps), resolved=True)
     parts = set(expanded)
     # Preflight all installers before touching files or services.
     choice = 'universal' if 'controller-runtime' in parts else 'none'
-    print(manager.preview_steps(expanded, choice)['output'], flush=True)
+    print(manager_install.preview_steps(expanded, choice)['output'], flush=True)
     if packages and not shutil.which('rpm-ostree'):
         raise ValueError('rpm-ostree required for missing system packages')
     check_remote_maintenance(parts)
@@ -294,19 +296,19 @@ def install(steps, preferred):
     with component_transaction(parts, changes_firewall=True, extra_paths=(host_dependencies.ledger_path(HOME),)) as attempted:
         if choice == 'universal':
             stop_controller_audio()
-        run([sys.executable, manager.CORE_INSTALLER, '--components',
+        run([sys.executable, manager_core.CORE_INSTALLER, '--components',
              ','.join(expanded), '--resolved', '--defer-packages'])
         if choice == 'universal':
             import component_state
             preserve = any((USER_UNITS/unit).is_file() for unit in CONTROLLER_UNITS)
             restore_disabled = not component_state.enabled('controller-input',HOME)
-            run(['bash', manager.selected_installer(choice),
+            run(['bash', manager_install.selected_installer(choice),
                  *(['--upgrade'] if preserve or restore_disabled else [])])
         if 'decky' in parts:
             attempted.add('decky')
-            run([sys.executable, manager.DECKY_INSTALLER, '--strict'])
+            run([sys.executable, manager_core.DECKY_INSTALLER, '--strict'])
         if preferred is not None:
-            manager.set_preferred_controller(preferred)
+            manager_controllers.set_preferred_controller(preferred)
         if parts & {'clipboard','remote-input'}:
             import component_state
             if any(component_state.enabled(feature,HOME)
@@ -330,11 +332,12 @@ def install(steps, preferred):
 
 
 def main():
-    import manager
+    import manager_core
+    import manager_install
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--components', required=True)
-    parser.add_argument('--preferred-controller', choices=manager.CONTROLLER_KINDS)
+    parser.add_argument('--preferred-controller', choices=manager_core.CONTROLLER_KINDS)
     args = parser.parse_args()
     if os.geteuid() == 0:
         raise ValueError('Launch installation as your desktop user, not root')
@@ -342,15 +345,15 @@ def main():
     with installation_lock():
         # The terminal can open after another install or removal has finished.
         # Only apply work covered by the original confirmation.
-        requested = [key for key in steps if key != manager.CONTROLLER_RUNTIME]
-        choice = 'universal' if manager.CONTROLLER_RUNTIME in steps else 'none'
-        current, reader = manager.plan_install(requested, choice)
+        requested = [key for key in steps if key != CONTROLLER_RUNTIME]
+        choice = 'universal' if CONTROLLER_RUNTIME in steps else 'none'
+        current, reader = manager_install.plan_install(requested, choice)
         if not set(current).issubset(steps):
             raise ValueError('Installation requirements changed. Preview the selection again.')
         if current:
             install(current, args.preferred_controller if reader == 'universal' else None)
         else:
-            print(manager.unchanged_install()['message'], flush=True)
+            print(manager_install.unchanged_install()['message'], flush=True)
 
 
 if __name__ == '__main__':

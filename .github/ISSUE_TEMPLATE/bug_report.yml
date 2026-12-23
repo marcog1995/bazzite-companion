@@ -31,7 +31,7 @@ body:
     id: version
     attributes:
       label: Bazzite Companion version
-      placeholder: e.g. 1.2.10
+      placeholder: e.g. 1.5.0
     validations:
       required: true
   - type: dropdown

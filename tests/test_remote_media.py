@@ -63,7 +63,7 @@ class MediaTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('dbus-run-session'), 'Private D-Bus unavailable')
     def test_private_session(self):
         try:
-            from gi.repository import Gio
+            from gi.repository import Gio  # noqa: F401
         except ImportError:
             self.skipTest('Gio unavailable')
         subprocess.run(['dbus-run-session','--',sys.executable,'-B',__file__],timeout=18,check=True)

@@ -1,0 +1,292 @@
+
+function screenChoices(){let keys=Object.keys(screens.profiles);$('screenNew').disabled=keys.length>=10;$('screenCapture').disabled=keys.length>=10;$('screenSelect').innerHTML=keys.length?keys.map(k=>`<option value="${esc(k)}">${esc(k)}</option>`).join(''):'<option value="">No profiles yet</option>';if(!Object.hasOwn(screens.profiles,curScreen))curScreen=keys[0]||'';$('screenSelect').value=curScreen||''}
+function currentDisplay(id){return detectedDisplays.find(d=>d.name===id)}
+function canonicalScreenMode(id,setting){
+ const raw=String(setting||''); if(!raw)return '';
+ const modes=currentDisplay(id)?.modes||[];
+ if(/^\d+$/.test(raw))return raw; // Offline or disconnected output: do not guess a display mode.
+ if(modes.some(m=>m.value===raw))return raw;
+ const original=/^(\d+x\d+)@([0-9.]+)$/.exec(raw);
+ if(original){let found=modes.find(m=>m.resolution===original[1] && Math.abs(Number(m.refresh)-Number(original[2]))<0.01);
+   if(found)return found.value;
+   if(Number(original[2])===Math.trunc(Number(original[2])))return `${original[1]}@${Math.trunc(Number(original[2]))}`;
+ }
+ return raw;
+}
+function screenOptions(id,setting){let d=currentDisplay(id);let modes=d?.modes||[];let selected=canonicalScreenMode(id,setting||d?.currentMode||'');
+ if(selected&&!modes.some(x=>x.value===selected))modes=[{value:selected,label:/^\d+$/.test(selected)?'Outdated display mode ID '+selected+' — choose resolution and refresh rate':selected,preferred:false,current:false},...modes];
+ return `<option value="">Use display default</option>`+modes.map(m=>`<option value="${esc(m.value)}" ${m.value===selected?'selected':''}>${esc(m.label||m.value)}${m.preferred?' ★ preferred':''}${m.current?' (current)':''}</option>`).join('');}
+function scaleOptions(selected){let scales=[0.5,0.75,1,1.25,1.5,1.75,2,2.5,3,4];if(selected&&!scales.includes(Number(selected)))scales.push(Number(selected));return scales.sort((a,b)=>a-b).map(v=>`<option ${Number(selected||1)===v?'selected':''} value="${v}">${Math.round(v*100)}%</option>`).join('')}
+function sameAudioTarget(a,b){if(!a||!b)return false;if(a.sink_name&&b.sink_name&&a.sink_name===b.sink_name&&(a.port_name||'')===(b.port_name||''))return true;if(a.card_name&&b.card_name&&a.card_name===b.card_name&&a.port_name&&a.port_name===b.port_name)return true;return false}
+function renderAudioControls(p){
+ const modeEl=$('screenAudioMode'),devEl=$('screenAudioDevice'),moveEl=$('screenAudioMoveStreams'),chip=$('screenAudioStatusChip'),summary=$('screenAudioSummary');
+ if(!modeEl)return;
+ audioOptionTargets=new Map();
+ for(const id of ['screenAudioMode','screenAudioDevice','screenAudioCapture','screenAudioTest','screenAudioMoveStreams'])$(id).disabled=!p;
+ if(!p){devEl.innerHTML='<option value="">No profile selected</option>';chip.textContent='—';summary.textContent='Create or capture a display profile to configure its automatic audio output.';return;}
+ const hasCfg=Boolean(p.audio&&typeof p.audio==='object');
+ const mode=hasCfg?(p.audio.mode||'auto'):'keep';
+ const moveStreams=hasCfg?(p.audio.move_streams!==false):true;
+ const savedTarget=hasCfg?(p.audio.target||null):null;
+ modeEl.value=mode;moveEl.checked=moveStreams;
+ const opts=[];
+ opts.push({key:'',label:mode==='auto'?'Auto-detect enabled display HDMI/DP audio':mode==='display'?'Auto-detect enabled display HDMI/DP audio':'No target audio device selected',target:null});
+ let matchedLiveKey='';
+ const liveOutputs=detectedAudio?.outputs||[];
+ for(const item of liveOutputs){
+  const tags=[];
+  if(item.active)tags.push('Active');
+  if(!item.available)tags.push('unplugged');
+  if(item.target?.display_output)tags.push(item.target.display_output);
+  const label=item.label+(tags.length?' ['+tags.join(', ')+']':'');
+  opts.push({key:item.id,label,target:item.target});
+  audioOptionTargets.set(item.id,item.target);
+  if(savedTarget&&!matchedLiveKey&&sameAudioTarget(savedTarget,item.target))matchedLiveKey=item.id;
+ }
+ if(savedTarget&&!matchedLiveKey){
+  const offlineLabel=(savedTarget.label||savedTarget.sink_name||'Saved output')+' (Saved · currently offline)';
+  opts.splice(1,0,{key:'__saved__',label:offlineLabel,target:savedTarget});
+  audioOptionTargets.set('__saved__',savedTarget);
+  matchedLiveKey='__saved__';
+ }
+ devEl.innerHTML=opts.map(o=>`<option value="${esc(o.key)}">${esc(o.label)}</option>`).join('');
+ devEl.value=matchedLiveKey||'';
+ devEl.disabled=(mode==='keep'||mode==='display');
+ moveEl.disabled=(mode==='keep');
+ $('screenAudioTest').disabled=(mode==='keep');
+ const chipLabels={auto:'Automatic',display:'Display Audio',device:'Fixed Device',keep:hasCfg?'Keep Current':'Not Configured'};
+ chip.textContent=chipLabels[mode]||mode;
+ if(mode==='keep'){
+  summary.textContent=hasCfg?'Audio output will stay unchanged when applying this display profile.':'No audio rule configured yet (keeps current audio). Click "Capture current audio" or switch behavior to Automatic.';
+ }else if(mode==='display'){
+  summary.textContent='Automatically resolves and switches to the HDMI/DP audio output of the enabled primary display using EDID & PipeWire hardware matching.';
+ }else if(savedTarget){
+  const tLabel=savedTarget.label||savedTarget.sink_name||'captured output';
+  summary.textContent=(mode==='auto'?'Automatic target: ':'Strict target: ')+tLabel+(matchedLiveKey==='__saved__'?' (currently offline — will wait on hotplug'+(mode==='auto'?' or fall back to display audio)':'') : ' (matched on this PC)')+'.';
+ }else{
+  summary.textContent=mode==='auto'?'No fixed device saved — will automatically follow the enabled display HDMI/DP audio, or click "Capture current audio" to save the current device.':'Choose a target audio output or click "Capture current audio".';
+ }
+}
+function readScreen(){if(!screens||!screens.profiles[curScreen])return;screens.profiles[curScreen].description=$('screenDescription').value;
+ const modeEl=$('screenAudioMode'),devEl=$('screenAudioDevice'),moveEl=$('screenAudioMoveStreams');
+ if(modeEl){
+  const mode=modeEl.value||'auto';
+  const prevAudio=screens.profiles[curScreen].audio;
+  if(mode==='keep'&&!prevAudio){delete screens.profiles[curScreen].audio;}
+  else{
+   const cfg={mode,move_streams:Boolean(moveEl.checked)};
+   if(mode==='auto'||mode==='device'){
+    const chosen=audioOptionTargets.get(devEl.value);
+    if(chosen)cfg.target=JSON.parse(JSON.stringify(chosen));
+   }
+   screens.profiles[curScreen].audio=cfg;
+  }
+ }
+ document.querySelectorAll('[data-output]').forEach(row=>{const id=row.dataset.output;const p=screens.profiles[curScreen].outputs[id];p.enabled=row.querySelector('[data-f="enabled"]').checked;if(!p.enabled){screens.profiles[curScreen].outputs[id]={enabled:false};return}const v={enabled:true};let raw=row.querySelector('[data-f="mode"]').value.trim();if(raw)v.mode=canonicalScreenMode(id,raw);v.scale=Number(row.querySelector('[data-f="scale"]').value);v.orientation=row.querySelector('[data-f="orientation"]').value;v.position=`${Number(row.querySelector('[data-f="posX"]').value)||0},${Number(row.querySelector('[data-f="posY"]').value)||0}`;v.hdr=row.querySelector('[data-f="hdr"]').checked;v.primary=row.querySelector('[data-f="primary"]').checked;screens.profiles[curScreen].outputs[id]=v;})}
+
+let selectedOutputId='';
+function monitorIdsForProfile(p){
+ const ids=[];
+ for(const key of Object.keys(p?.outputs||{}))if(!ids.includes(key))ids.push(key);
+ for(const display of detectedDisplays)if(!ids.includes(display.name))ids.push(display.name);
+ return ids;
+}
+function monitorStateLabel(id,p){
+ const output=p?.outputs?.[id];
+ if(!output)return 'Not in profile';
+ if(!output.enabled)return 'Disabled';
+ if(output.primary)return 'Primary';
+ return 'Enabled';
+}
+function renderMonitorSelector(p){
+ const bar=$('displayMonitorBar');
+ if(!bar)return;
+ const ids=p?monitorIdsForProfile(p):[];
+ if(!ids.length){
+  bar.replaceChildren();
+  return;
+ }
+ bar.replaceChildren(...ids.map(id=>{
+  const button=document.createElement('button');
+  button.type='button';
+  button.className='monitor-pill'+(p.outputs[id]&&!p.outputs[id].enabled?' disabled-monitor':'');
+  button.id='monitor-pill-'+id;
+  button.dataset.monitorSelect=id;
+  button.setAttribute('role','tab');
+  button.setAttribute('aria-selected',String(id===selectedOutputId));
+  button.setAttribute('aria-controls','screenOutputs');
+  const name=document.createElement('span');
+  name.className='monitor-name';
+  name.textContent=id;
+  const state=document.createElement('span');
+  state.className='monitor-state';
+  const output=p.outputs[id];
+  state.textContent=monitorStateLabel(id,p)+(output&&output.mode?' · '+String(output.mode).split('@')[0]:'');
+  button.append(name,state);
+  button.onclick=()=>selectMonitor(id);
+  return button;
+ }));
+}
+function highlightPreviewSelection(){
+ const svg=$('displayLayoutSvg');
+ if(!svg)return;
+ svg.querySelectorAll('[data-layout-output]').forEach(group=>{
+  group.classList.toggle('selected',group.dataset.layoutOutput===selectedOutputId);
+ });
+}
+function selectMonitor(id){
+ if(!screens?.profiles?.[curScreen])return;
+ if(id===selectedOutputId){
+  highlightPreviewSelection();
+  return;
+ }
+ readScreen();
+ selectedOutputId=id;
+ const p=screens.profiles[curScreen];
+ renderMonitorSelector(p);
+ renderSelectedOutput(p);
+ highlightPreviewSelection();
+}
+function selectedOutputHTML(k,v,p){
+ const d=currentDisplay(k);
+ const pos=(v.position||d?.position||'0,0').split(',');
+ const orientation=v.orientation||d?.orientation||'normal';
+ return `<div class="display-detail" data-output="${esc(k)}"><div class="topline"><strong>${esc(k)} ${d?'· connected':'· not currently detected'}</strong><button class="btn tiny ghost" data-del-output="${esc(k)}">Remove</button></div>
+ <div class="displayitem"><label class="check"><input data-f="enabled" type="checkbox" ${v.enabled?'checked':''}> Enabled</label><label class="check"><input data-f="primary" type="checkbox" ${v.primary?'checked':''}> Primary</label><label class="check"><input data-f="hdr" type="checkbox" ${v.hdr?'checked':''}> HDR</label><div class="field"><label for="display-orientation">Rotation</label><select id="display-orientation" data-f="orientation">${['normal','left','right','inverted'].map(x=>`<option ${x===orientation?'selected':''} value="${x}">${x}</option>`).join('')}</select></div>
+ <div class="field wide"><label for="display-mode">Resolution and refresh rate</label><select id="display-mode" data-f="mode">${screenOptions(k,v.mode)}</select></div><div class="field"><label for="display-scale">Scale</label><select id="display-scale" data-f="scale">${scaleOptions(v.scale??d?.scale)}</select></div><div class="field"><label for="display-posX">Horizontal position</label><input id="display-posX" data-f="posX" type="number" step="1" value="${Number(pos[0])||0}"></div><div class="field"><label for="display-posY">Vertical position</label><input id="display-posY" data-f="posY" type="number" step="1" value="${Number(pos[1])||0}"></div></div></div>`;
+}
+function addOutputToProfile(name){
+ readScreen();
+ const p=screens?.profiles?.[curScreen];
+ if(!p)throw Error('Select a display profile first.');
+ if(!name)throw Error('Refresh detected displays from KDE first.');
+ if(p.outputs[name])throw Error('That display is already in the profile.');
+ let d=currentDisplay(name);
+ if(!d)throw Error('That display is no longer detected. Refresh detected displays.');
+ p.outputs[name]={...fromLive(d),position:'0,0'};
+ if(!d.enabled)p.outputs[name]={enabled:true,mode:d.currentMode,scale:d.scale,orientation:d.orientation,position:'0,0',hdr:d.hdr,primary:false};
+ selectedOutputId=name;
+ changedSections.add('screens');
+ displayScreen();
+ revealContext($('screenOutputs'),{initial:true});
+}
+function renderSelectedOutput(p){
+ const container=$('screenOutputs');
+ if(!p){
+  container.innerHTML='<div class="empty">No profiles created. Click <strong>Capture current layout</strong> to start from KDE settings, or use <strong>New profile</strong>.</div>';
+  return;
+ }
+ if(!selectedOutputId){
+  container.innerHTML='<div class="empty">This profile has no displays. Select a detected display in the preview list or add one below.</div>';
+  return;
+ }
+ if(!p.outputs[selectedOutputId]){
+  const display=currentDisplay(selectedOutputId);
+  container.innerHTML=`<div class="display-detail" data-detected-only="${esc(selectedOutputId)}"><div class="topline"><strong>${esc(selectedOutputId)}</strong><span class="chip">Not in this profile</span></div><p class="mini-note">${display?esc((display.currentMode||'No active mode')+' · '+(display.enabled?'enabled in KDE':'disabled in KDE')):'This saved display is not currently detected.'}</p><div class="controls"><button class="btn" type="button" data-add-selected-output="${esc(selectedOutputId)}">Add to profile</button></div></div>`;
+  container.querySelector('[data-add-selected-output]')?.addEventListener('click',()=>run(()=>addOutputToProfile(selectedOutputId)));
+  return;
+ }
+ container.innerHTML=selectedOutputHTML(selectedOutputId,p.outputs[selectedOutputId],p);
+ container.querySelectorAll('[data-del-output]').forEach(b=>b.onclick=()=>{
+  readScreen();
+  delete screens.profiles[curScreen].outputs[b.dataset.delOutput];
+  const ids=monitorIdsForProfile(screens.profiles[curScreen]);
+  selectedOutputId=ids[0]||'';
+  displayScreen();
+ });
+ container.querySelectorAll('[data-output] input,[data-output] select').forEach(el=>el.addEventListener('input',()=>{
+  if(el.dataset.f==='primary'&&el.checked){
+   container.querySelectorAll('[data-f="primary"]').forEach(item=>{if(item!==el)item.checked=false;});
+  }
+  readScreen();
+  renderMonitorSelector(screens.profiles[curScreen]);
+  if(el.dataset.f==='scale'||el.dataset.f==='mode'||el.dataset.f==='orientation'||el.dataset.f==='posX'||el.dataset.f==='posY')layoutPreview();
+ }));
+ container.querySelectorAll('[data-output] input,[data-output] select').forEach(el=>el.addEventListener('change',()=>{
+  readScreen();
+  renderMonitorSelector(screens.profiles[curScreen]);
+  layoutPreview();
+ }));
+}
+function layoutPreview(){
+ const p=screens?.profiles?.[curScreen];
+ window.CompanionDisplayLayout?.render($('displayLayoutSvg'),$('displayLayoutDetails'),
+  p?.outputs,detectedDisplays,(id,x,y)=>{
+   if(!screens?.profiles?.[curScreen]?.outputs?.[id])return;
+   const row=[...$('screenOutputs').querySelectorAll('[data-output]')].find(item=>item.dataset.output===id);
+   if(row){
+    row.querySelector('[data-f="posX"]').value=x;
+    row.querySelector('[data-f="posY"]').value=y;
+   }else{
+    screens.profiles[curScreen].outputs[id].position=x+','+y;
+   }
+   changedSections.add('screens');
+   readScreen();
+   layoutPreview();
+  },()=>$('screenSnap').checked,selectMonitor,selectedOutputId);
+ highlightPreviewSelection();
+}
+function displayScreen(){screenChoices();const p=screens.profiles[curScreen];$('screenAlias').textContent=p?`SSH command: ${curScreen.split(/[-_ ]+/).filter(Boolean).map(x=>x[0].toUpperCase()+x.slice(1)).join('')} · Uniqueness is checked when you save the profile.`:'Profile aliases can be reviewed and edited under Aliases & SSH.';
+ for(const id of ['screenDescription','screenRemove','screenAddOutput','screenPreview','screenApply','screenArrangeH','screenArrangeV'])$(id).disabled=!p;
+ $('screenOutputChoice').innerHTML=detectedDisplays.length?detectedDisplays.map(d=>`<option value="${esc(d.name)}">${esc(d.name)} (${esc(d.currentMode||'connected')})</option>`).join(''):'<option value="">No detected displays</option>';
+ renderAudioControls(p);
+ if(!p){$('screenDescription').value='';selectedOutputId='';renderMonitorSelector(null);renderSelectedOutput(null);layoutPreview();return;}
+ $('screenDescription').value=p.description||'';
+ const ids=monitorIdsForProfile(p);
+ const savedIds=Object.keys(p.outputs);
+ if(!ids.includes(selectedOutputId)){
+  selectedOutputId=savedIds.find(id=>p.outputs[id]?.enabled&&p.outputs[id]?.primary)||savedIds.find(id=>p.outputs[id]?.enabled)||savedIds[0]||ids[0]||'';
+ }
+ renderMonitorSelector(p);
+ renderSelectedOutput(p);
+ layoutPreview();}
+async function loadDetectedAudio(){try{detectedAudio=await api('/api/screens/audio')}catch(_){detectedAudio={available:false,outputs:[],current:null}}if(screens&&editorIdle('screens'))renderAudioControls(screens.profiles[curScreen]);return detectedAudio}
+async function loadDetected(refreshEditor=true){let r=await api('/api/screens/detect');detectedDisplays=r.displays||[];$('displayDiscovery').innerHTML=`<p>${esc(r.message)}</p>`+(detectedDisplays.length?`<div class="display-detected">${detectedDisplays.map(d=>`<div class="display-token"><strong>${esc(d.name)}</strong><div>${esc(d.currentMode||'No mode')} · ${d.modes.length} modes · ${d.enabled?'enabled':'disabled'}</div></div>`).join('')}</div>`:'');if(screens&&refreshEditor&&currentTab==='screens'){readScreen();displayScreen()}return r}
+async function loadScreens(live=false){
+ const r=await api('/api/screens');
+ if(live&&!editorIdle('screens')){deferredEditors.add('screens');return;}
+ if(r.recoveredModes?.length)notify('Updated outdated display modes to the active monitor settings. Review the profiles before applying.');
+ await Promise.all([loadDetected(false),loadDetectedAudio()]);
+ if(live&&!editorIdle('screens')){deferredEditors.add('screens');return;}
+ screens=r.doc;
+ screenBaseline=JSON.parse(JSON.stringify(r.doc));
+ curScreen=Object.hasOwn(screens.profiles,curScreen)?curScreen:Object.keys(screens.profiles)[0]||'';
+ if(currentTab==='screens')displayScreen();
+}
+function validNewProfile(name){
+ return name.trim()===name&&/^[A-Za-z](?:[A-Za-z0-9 _-]{0,39}[A-Za-z0-9_-])?$/.test(name)&&
+   !Object.keys(screens.profiles).some(saved=>saved.toLowerCase()===name.toLowerCase());
+}
+function fromLive(d){return {enabled:d.enabled, ...(d.enabled?{mode:d.currentMode,position:d.position,scale:d.scale,orientation:d.orientation,hdr:d.hdr,primary:d.primary}:{})}}
+function uniqueProfile(prefix){let i=1,n=prefix;while(!validNewProfile(n))n=prefix+'-'+(++i);return n}
+$('screenSelect').onchange=()=>{readScreen();curScreen=$('screenSelect').value;displayScreen()};
+if($('screenAudioMode'))$('screenAudioMode').onchange=()=>{readScreen();renderAudioControls(screens?.profiles?.[curScreen])};
+if($('screenAudioDevice'))$('screenAudioDevice').onchange=()=>{readScreen();renderAudioControls(screens?.profiles?.[curScreen])};
+if($('screenAudioMoveStreams'))$('screenAudioMoveStreams').onchange=()=>{readScreen();renderAudioControls(screens?.profiles?.[curScreen])};
+if($('screenAudioRefresh'))$('screenAudioRefresh').onclick=()=>run(async()=>{readScreen();const inv=await loadDetectedAudio();notify(inv.available?inv.message:'Audio daemon unavailable.',!inv.available)});
+if($('screenAudioCapture'))$('screenAudioCapture').onclick=()=>run(async()=>{readScreen();if(!screens?.profiles?.[curScreen])throw Error('Select a display profile first.');const inv=await loadDetectedAudio();if(!inv.available||!inv.current?.target)throw Error('No active audio output detected on this PC.');const curMode=$('screenAudioMode').value;screens.profiles[curScreen].audio={mode:curMode==='device'?'device':'auto',move_streams:$('screenAudioMoveStreams').checked,target:JSON.parse(JSON.stringify(inv.current.target))};displayScreen();notify('Captured active audio output: '+inv.current.label+'. Click Save profiles to keep it.')});
+if($('screenAudioTest'))$('screenAudioTest').onclick=()=>run(async()=>{readScreen();if(!screens?.profiles?.[curScreen])throw Error('Select a display profile first.');const r=await api('/api/screens/audio/test',{name:curScreen,doc:screens});output('screenLog',r.message);notify(r.message,r.status==='warning'||r.status==='unavailable')});
+$('screenNew').onclick=()=>run(async()=>{readScreen();if(Object.keys(screens.profiles).length>=10)throw Error('Maximum 10 display profiles.');let name=prompt('Choose a short profile name:',uniqueProfile('my-layout'));if(!name)return;if(!validNewProfile(name))throw Error('Invalid or duplicate profile name');screens.profiles[name]={description:'',outputs:{},audio:{mode:'auto',move_streams:true}};curScreen=name;changedSections.add('screens');displayScreen();revealContext($('screenDescription'),{focus:true})});
+$('screenCapture').onclick=()=>run(async()=>{readScreen();if(Object.keys(screens.profiles).length>=10)throw Error('Maximum 10 display profiles.');if(!detectedDisplays.length)await loadDetected();if(!detectedDisplays.length)throw Error('No connected KDE displays. Open this manager in Plasma and refresh.');const inv=await loadDetectedAudio();let name=prompt('Name for the captured KDE layout:',uniqueProfile('current-layout'));if(!name)return;if(!validNewProfile(name))throw Error('Invalid or duplicate profile name');const audioCfg={mode:'auto',move_streams:true};if(inv.available&&inv.current?.target)audioCfg.target=JSON.parse(JSON.stringify(inv.current.target));screens.profiles[name]={description:'Captured from KDE Plasma',outputs:Object.fromEntries(detectedDisplays.map(d=>[d.name,fromLive(d)])),audio:audioCfg};curScreen=name;changedSections.add('screens');displayScreen();revealContext($('screenDescription'),{focus:true});notify(audioCfg.target?`Current KDE layout and audio (${audioCfg.target.label||audioCfg.target.sink_name}) captured. Click Save profiles to keep them.`:'Current KDE layout captured (Automatic display audio). Click Save profiles to keep it.')});
+$('screenRemove').onclick=()=>run(async()=>{readScreen();if(!confirm(`Remove profile "${curScreen}" from this editor? Save to persist.`))return;delete screens.profiles[curScreen];changedSections.add('screens');curScreen=Object.keys(screens.profiles)[0]||'';displayScreen()});
+$('screenAddOutput').onclick=()=>run(async()=>addOutputToProfile($('screenOutputChoice').value));
+function arrangeScreens(vertical){
+ readScreen();
+ const outputs=screens?.profiles[curScreen]?.outputs||{};
+ let offset=0;
+ for(const [id,output] of Object.entries(outputs)){
+  if(!output.enabled)continue;
+  const geometry=window.CompanionDisplayLayout.geometry(id,output,currentDisplay(id));
+  output.position=vertical?'0,'+offset:offset+',0';
+  offset+=vertical?geometry.h:geometry.w;
+ }
+ changedSections.add('screens');
+ displayScreen();
+ notify('Positions arranged in the editor. Save to keep the layout.');
+}
+$('screenArrangeH').onclick=()=>run(async()=>arrangeScreens(false));
+$('screenArrangeV').onclick=()=>run(async()=>arrangeScreens(true));
+$('screenSave').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});changedSections.delete('screens');notify(r.message);await loadScreens()});
+$('screenPreview').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',r.command);notify('Preview generated. No profile saved or applied.')});
+$('screenApply').onclick=()=>run(async()=>{readScreen();let preview=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',preview.command);if(!confirm(`Apply display profile "${curScreen}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;const saved=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=saved.doc;changedSections.delete('screens');let r=await api('/api/screens/apply',{name:curScreen,confirmed:true});output('screenLog',r.message||'Command executed');notify(r.exit===0?'Display profile applied.':'Display command returned an error.',r.exit!==0)});
+$('screenStatus').onclick=()=>run(async()=>{let r=await loadDetected();output('screenStatusLog',r.available?'Connected outputs and resolution lists refreshed.':r.message)});

@@ -74,7 +74,8 @@ class RemoteTests(unittest.TestCase):
         sys.path.insert(0, str(payload))
         cls.addClassCleanup(sys.path.remove, str(payload))
         cls.backend = importlib.import_module('remote_server')
-        cls.manager = cls.backend.bcm
+        cls.manager = importlib.import_module('manager')
+        cls.transaction = importlib.import_module('config_transaction')
         cls.access = cls.backend.access
         cls.acme = cls.backend.remote_acme
         cls.sync = cls.backend.sync
@@ -101,20 +102,21 @@ class RemoteTests(unittest.TestCase):
         bin_dir.mkdir()
         bcm, access, sync = self.manager, self.access, self.sync
         for obj, values in (
-            (bcm, {'HOME': home, 'CONF': cfg, 'UNIVERSAL_CONF': cfg/'controllers', 'BIN': bin_dir,
+            (bcm.core, {'HOME': home, 'CONF': cfg, 'UNIVERSAL_CONF': cfg/'controllers', 'BIN': bin_dir,
                    'CUSTOM_BIN': home/'actions', 'PREFERRED_CONTROLLER_FILE': cfg/'preferences.json'}),
-            (bcm.ALIASES, {'CONF': cfg, 'BIN': bin_dir, 'MANIFEST': cfg/'ssh-aliases.json',
+            (bcm.core.ALIASES, {'CONF': cfg, 'BIN': bin_dir, 'MANIFEST': cfg/'ssh-aliases.json',
                            'PREFERENCES': cfg/'action-aliases.json', 'DISPATCHER': bin_dir/'bcm-action'}),
             (access, {'ROOT': cfg, 'SETTINGS': cfg/'remote-settings.json', 'DEVICES': cfg/'remote-devices.json',
                       'INVITE': cfg/'remote-invite.json'}),
-            (sync, {'JOURNAL': cfg/'remote-transaction.json', 'BACKUP': cfg/'remote-last-backup.json',
+            (sync, {'BACKUP': cfg/'remote-last-backup.json'}),
+            (self.transaction, {'JOURNAL': cfg/'remote-transaction.json',
                     'PREFERENCE': cfg/'remote-controller-preference.json', 'RECEIPTS': cfg/'remote-receipts.json'}),
         ):
             for key, value in values.items():
                 stack.enter_context(patch.object(obj, key, value))
-        self.runtime = stack.enter_context(patch.object(bcm.release_manager, 'runtime_dir', return_value=home))
-        self.status = stack.enter_context(patch.object(bcm, '_fresh_status', return_value='inactive'))
-        self.detector = stack.enter_context(patch.object(bcm, 'detect_displays', return_value={'displays': []}))
+        self.runtime = stack.enter_context(patch.object(bcm.core.release_manager, 'runtime_dir', return_value=home))
+        self.status = stack.enter_context(patch.object(bcm.core, '_fresh_status', return_value='inactive'))
+        self.detector = stack.enter_context(patch.object(bcm.manager_displays, 'detect_displays', return_value={'displays': []}))
         self.config = {'enabled': True, 'endpoint':'https://pc.example.test:8766',
                        'app':'https://app.example.test/', 'origin':'https://app.example.test',
                        'bind':'127.0.0.1', 'certificate':str(self.certificate), 'key':str(self.key),
@@ -135,7 +137,7 @@ class RemoteTests(unittest.TestCase):
             transfer_slots=threading.BoundedSemaphore(3), input_slot=threading.BoundedSemaphore(1),
             download_tickets={}, session_lock=self.server.session_lock)
         self.server.finished = threading.Event()
-        (self.manager.BIN/'gamescope_keyboard.py').touch()
+        (self.manager.core.BIN/'gamescope_keyboard.py').touch()
         return 8766
 
     def test_public_installation_resources_on_https(self):
@@ -186,7 +188,7 @@ class RemoteTests(unittest.TestCase):
         self.server.streaming = SimpleNamespace(keep_current_layout=Mock(),layout_pending=lambda: False,
                                                recovery_status=lambda: 'clear')
         with patch.object(self.backend.capture,'local_app',return_value=True), \
-                patch.object(self.manager,'component_enabled',return_value=True):
+                patch.object(self.manager.manager_components,'component_enabled',return_value=True):
             route = 'streaming-keep-layout'
             self.assertEqual(self.send(port,route,{'confirmed':True},auth=regular)[0],403)
             self.assertEqual(self.send(port,route,{},auth=authorized)[0],422)
@@ -200,12 +202,14 @@ class RemoteTests(unittest.TestCase):
         import base64
         import socket
         import remote_input
-        helper=self.manager.BIN/'remote-input'
+        helper=self.manager.core.BIN/'remote-input'
         helper.write_text('#!/bin/sh\n',encoding='utf-8')
         created=[]
         class Worker:
             def __init__(worker,_directory):
-                worker.events=[]; worker.closed=False; created.append(worker)
+                worker.events=[]
+                worker.closed=False
+                created.append(worker)
             def send(worker,value):worker.events.append(value)
             def close(worker):worker.closed=True
         device,token=auth.removeprefix('Bearer ').split('.')
@@ -219,20 +223,24 @@ class RemoteTests(unittest.TestCase):
         client.settimeout(3)
         failure=[]
         def serve():
-            try:self.backend.RemoteHandler(server,('127.0.0.1',12345),self.server)
-            except BaseException as error:failure.append(error)
+            try:
+                self.backend.RemoteHandler(server,('127.0.0.1',12345),self.server)
+            except BaseException as error:
+                failure.append(error)
         from unittest.mock import patch
         with patch.object(remote_input,'socket_available',return_value=True), \
              patch.object(remote_input,'AUTHORIZATION_INTERVAL',0), \
              patch.object(remote_input,'IDLE_TIMEOUT',0.15 if idle else remote_input.IDLE_TIMEOUT), \
              patch.object(remote_input,'InputWorker',Worker):
-            thread=threading.Thread(target=serve,daemon=True);thread.start()
+            thread=threading.Thread(target=serve,daemon=True)
+            thread.start()
             client.sendall(request)
             incoming=client.makefile('rb')
             headers=[]
             while line:=incoming.readline():
                 headers.append(line)
-                if line==b'\r\n':break
+                if line==b'\r\n':
+                    break
             if headers and b'101 Switching Protocols' in headers[0]:
                 # The worker announces readiness before it accepts input.
                 first=incoming.read(2)
@@ -272,7 +280,8 @@ class RemoteTests(unittest.TestCase):
             client.close()
             self.assertFalse(thread.is_alive(),'Remote Input handler did not close')
             server.close()
-        if failure:raise failure[0]
+        if failure:
+            raise failure[0]
         return b''.join(headers),created
 
     def test_remote_input_idle_ping_leaves_the_socket_usable(self):
@@ -288,12 +297,12 @@ class RemoteTests(unittest.TestCase):
         import component_state
         port = self.start_https()
         auth,_ = self.pair(port,**{'file-transfer':True,'remote-input':True})
-        component_state.set_enabled('file-transfer',False,self.manager.HOME)
+        component_state.set_enabled('file-transfer',False,self.manager.core.HOME)
         self.assertEqual(self.send(port,'files',auth=auth)[0],409)
         self.assertFalse(self.send(port,'status',auth=auth)[1]['fileTransfer'])
-        component_state.set_enabled('file-transfer',True,self.manager.HOME)
+        component_state.set_enabled('file-transfer',True,self.manager.core.HOME)
         self.assertEqual(self.send(port,'files',auth=auth)[0],200)
-        component_state.set_enabled('remote-input',False,self.manager.HOME)
+        component_state.set_enabled('remote-input',False,self.manager.core.HOME)
         response,workers = self.run_input_websocket(auth,event={'type':'click','button':'left'})
         self.assertIn(b'409 Conflict',response)
         self.assertEqual(workers,[])
@@ -302,12 +311,12 @@ class RemoteTests(unittest.TestCase):
         import component_state
         port = self.start_https()
         for name in ('clipboard-ssh','clipboard_bridge.py'):
-            (self.manager.BIN/name).touch()
+            (self.manager.core.BIN/name).touch()
         auth,_ = self.pair(port,clipboard=True)
-        home = self.manager.HOME
+        home = self.manager.core.HOME
         component_state.set_enabled('remote-clipboard',False,home)
-        (self.manager.BIN/'gamescope_keyboard.py').touch()
-        self.assertTrue(self.manager.component_enabled('clipboard'))
+        (self.manager.core.BIN/'gamescope_keyboard.py').touch()
+        self.assertTrue(self.manager.manager_components.component_enabled('clipboard'))
         self.assertEqual(self.send(port,'clipboard',{'operation':'read'},auth=auth)[0],409)
         component_state.set_enabled('remote-clipboard',True,home)
         component_state.set_enabled('clipboard',False,home)
@@ -320,18 +329,18 @@ class RemoteTests(unittest.TestCase):
         import component_state
         port = self.start_https()
         for name in ('clipboard-ssh','clipboard_bridge.py'):
-            (self.manager.BIN/name).touch()
+            (self.manager.core.BIN/name).touch()
         control,_ = self.pair(port,control=True)
         allowed,_ = self.pair(port,control=True,clipboard=True)
         action = {'id':'clipboard-fixture','component':'clipboard','runnable':True,'custom':False,'confirm':''}
         with (patch.object(self.sync,'catalog',return_value={'groups':[{'entries':[action]}]}),
-              patch.object(self.manager,'run_test_action',return_value={'message':'simulated'}) as runner):
+              patch.object(self.manager.manager_catalog,'run_test_action',return_value={'message':'simulated'}) as runner):
             payload = {'action':action['id']}
             self.assertEqual(self.send(port,'action',payload,auth=control)[0],403)
-            component_state.set_enabled('remote-clipboard',False,self.manager.HOME)
+            component_state.set_enabled('remote-clipboard',False,self.manager.core.HOME)
             self.assertEqual(self.send(port,'action',payload,auth=allowed)[0],403)
             runner.assert_not_called()
-            component_state.set_enabled('remote-clipboard',True,self.manager.HOME)
+            component_state.set_enabled('remote-clipboard',True,self.manager.core.HOME)
             self.assertEqual(self.send(port,'action',payload,auth=allowed)[0],200)
             runner.assert_called_once()
 
@@ -486,9 +495,9 @@ class RemoteTests(unittest.TestCase):
             return self.send(port,'integrations',dict(op=op,**fields),auth=auth,origin=origin)
         self.assertEqual(manage('list')[0],403)
         self.access.set_device_permission(device,True,'integrations')
-        (self.manager.BIN/'audio-control').touch(mode=0o700)
-        self.enterContext(patch.object(self.manager,'component_enabled',return_value=True))
-        execute = self.enterContext(patch.object(self.manager,'run_test_action',return_value={'message':'private'}))
+        (self.manager.core.BIN/'audio-control').touch(mode=0o700)
+        self.enterContext(patch.object(self.manager.manager_components,'component_enabled',return_value=True))
+        execute = self.enterContext(patch.object(self.manager.manager_catalog,'run_test_action',return_value={'message':'private'}))
         status,data,_ = manage('list')
         self.assertEqual(status,200,data)
         self.assertFalse(data['enabled'])
@@ -511,13 +520,13 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(post('execute',{'action':action,'command':'ignored'})[0],422)
         self.assertEqual(post('execute',{'action':'unknown'})[0],403)
         execute.assert_not_called()
-        with patch.object(self.manager,'component_enabled',side_effect=lambda name,*a:name!='audio'):
+        with patch.object(self.manager.manager_components,'component_enabled',side_effect=lambda name,*a:name!='audio'):
             self.assertEqual(post('execute',{'action':action})[0],409)
         execute.assert_not_called()
         payload = dict(action=action,requestId='sample_00001')
         self.assertEqual(post('execute',payload)[1],{'ok':True})
         self.assertEqual(post('execute',payload)[0],409)
-        execute.assert_called_once_with(action,'',True,'')
+        execute.assert_called_once_with(action,'',True,'',registered=self.backend.start_registered)
         self.assertEqual(post('execute/'+action,{})[0],200)
         self.assertEqual(post('execute/'+action,{'action':action})[0],422)
         self.assertEqual(manage('toggle',id=key,enabled=False)[0],200)
@@ -664,7 +673,7 @@ class RemoteTests(unittest.TestCase):
         self.access.save_connections({'https':self.config})
         fixture_root = self.access.ROOT.parent
         self.server.application.transfers.set_folder(fixture_root)
-        self.assertFalse((self.manager.BIN/'clipboard-ssh').exists())
+        self.assertFalse((self.manager.core.BIN/'clipboard-ssh').exists())
 
         def linked(scopes):
             invite = self.access.invite(scopes,config=self.config)
@@ -725,14 +734,17 @@ class RemoteTests(unittest.TestCase):
         port = self.start_https()
         fixture_root = self.access.ROOT.parent
         self.server.application.transfers.set_folder(fixture_root)
-        self.assertFalse((self.manager.BIN/'clipboard-ssh').exists())
+        self.assertFalse((self.manager.core.BIN/'clipboard-ssh').exists())
         with patch.object(self.backend.transfers.bcm_paths,'runtime_dir',return_value=fixture_root):
             for mode,key in (('http','1'),('tailscale','2')):
                 with self.subTest(mode=mode):
                     origin = f'{"http" if mode == "http" else "https"}://pc.example.test:{port}'
                     self.config.update(mode=mode,endpoint=origin,origin=origin,app=origin+'/')
                     self.access.save_connections({mode:self.config})
-                    invitation = self.access.invite({'file-transfer':True},config=self.config)
+                    if mode == 'http':
+                        with self.assertRaisesRegex(ValueError,'unencrypted connection'):
+                            self.access.invite({'file-transfer':True},config=self.config)
+                    invitation = self.access.invite({'file-transfer':True,'unencryptedConfirmed':True},config=self.config)
                     headers = ({'X-Forwarded-Proto':'https','X-Forwarded-For':'100.100.4.2'} if mode == 'tailscale' else {})
                     code, device, _ = self.send(port,'pair',{'code':invitation['code'],'deviceName':'Test device'},
                                                 origin=origin,**headers)
@@ -761,15 +773,15 @@ class RemoteTests(unittest.TestCase):
         denied, _ = self.pair(port, configuration=False)
         self.assertEqual(self.send(port,'catalog',auth=denied)[0],403)
         self.assertEqual(self.send(port,'catalog',auth=phone)[1],{'groups':[]})
-        (self.manager.BIN/'audio-control').touch()
+        (self.manager.core.BIN/'audio-control').touch()
         self.assertEqual(self.send(port,'catalog',auth=clipboard)[1],{'groups':[]})
         groups = self.send(port,'catalog',auth=phone)[1]['groups']
         self.assertTrue(groups)
         self.assertTrue(all(entry['component']=='audio' for group in groups for entry in group['entries']))
         args = ('semi; colon','name with "quotes"','price $5','È già pronto')
-        command = self.manager.ssh_target_command(('custom','example.sh',*args))
-        self.assertEqual(shlex.split(command),[str(self.manager.CUSTOM_BIN/'example.sh'),*args])
-        target = self.manager.ssh_target_command(('profile','Living Room'))
+        command = self.manager.manager_catalog.ssh_target_command(('custom','example.sh',*args))
+        self.assertEqual(shlex.split(command),[str(self.manager.core.CUSTOM_BIN/'example.sh'),*args])
+        target = self.manager.manager_catalog.ssh_target_command(('profile','Living Room'))
         self.assertTrue(target.startswith('~/.local/'))
         self.assertEqual(shlex.split(target)[1:],['apply','Living Room'])
 
@@ -784,14 +796,14 @@ class RemoteTests(unittest.TestCase):
         self.assertFalse(absent['controllers'])
         self.assertFalse(absent['componentEnabled']['controller-input'])
         bcm = self.manager
-        bcm.UNIVERSAL_CONF.mkdir(exist_ok=True)
-        (bcm.UNIVERSAL_CONF/'generic.json').touch()
+        bcm.core.UNIVERSAL_CONF.mkdir(exist_ok=True)
+        (bcm.core.UNIVERSAL_CONF/'generic.json').touch()
         for name in ('steam_hid.py','bcm-controller-gamepads.py'):
-            (bcm.BIN/name).touch()
+            (bcm.core.BIN/name).touch()
         services = {'managed':[{'unit':'bcm-controller-gamepads.service','scope':'user','state':'inactive'}]}
-        with patch.object(bcm,'visible_services',return_value=services), patch.object(bcm,'wake_inventory',return_value={}):
+        with patch.object(bcm.core,'visible_services',return_value=services), patch.object(bcm.manager_wake,'wake_inventory',return_value={}):
             for enabled in (True, False):
-                component_state.set_enabled('controller-input',enabled,bcm.HOME)
+                component_state.set_enabled('controller-input',enabled,bcm.core.HOME)
                 status, info, headers = self.send(port,'host-info',auth=authorized)
                 self.assertEqual(status,200,info)
                 self.assertTrue(info['controllers'])
@@ -812,7 +824,7 @@ class RemoteTests(unittest.TestCase):
         privileged, _ = self.pair(port,control=True,custom=True,configuration=True)
         device = privileged.split('.')[0].split()[1]
         self.access.set_device_permission(device,True,'automation')
-        with patch.object(self.manager,'component_enabled',return_value=True):
+        with patch.object(self.manager.manager_components,'component_enabled',return_value=True):
             self.assertEqual(self.send(port,'automation',{'op':'list'},auth=privileged)[0],200)
             self.access.set_device_permission(device,False,'automation')
             self.assertEqual(self.send(port,'automation',{'op':'list'},auth=privileged)[0],403)
@@ -849,7 +861,7 @@ class RemoteTests(unittest.TestCase):
     def test_controller_classification_change_notifies_remote_clients(self):
         port = self.start_https()
         auth, _ = self.pair(port, control=True, configuration=False)
-        wake_file = self.backend.wake_on_controller.wake_monitor_path(self.manager.HOME)
+        wake_file = self.backend.wake_on_controller.wake_monitor_path(self.manager.core.HOME)
         wake_file.parent.mkdir(parents=True, exist_ok=True)
         with ExitStack() as cleanup:
             updates = self.sync.ConfigurationChanges()
@@ -874,7 +886,7 @@ class RemoteTests(unittest.TestCase):
     def test_controller_rename_notifies_remote_clients(self):
         port = self.start_https()
         auth, _ = self.pair(port, control=True, configuration=False)
-        wake_file = self.backend.wake_on_controller.wake_monitor_path(self.manager.HOME)
+        wake_file = self.backend.wake_on_controller.wake_monitor_path(self.manager.core.HOME)
         wake_file.parent.mkdir(parents=True, exist_ok=True)
         key = 'usb-' + '2' * 32
         with ExitStack() as cleanup:
@@ -894,7 +906,7 @@ class RemoteTests(unittest.TestCase):
     def test_gamescope_socket_creation_and_removal_notify_existing_clients(self):
         import bcm_paths
         import socket
-        runtime = self.manager.HOME/'runtime-fixture'
+        runtime = self.manager.core.HOME/'runtime-fixture'
         runtime.mkdir()
         with patch.object(bcm_paths,'runtime_dir',return_value=runtime):
             updates = self.sync.ConfigurationChanges()
@@ -914,28 +926,28 @@ class RemoteTests(unittest.TestCase):
     def test_manager_state_reports_controller_batteries(self):
         batteries = [{'name':'Xbox Wireless Controller', 'capacity':55,
                       'status':'Discharging', 'model':''}]
-        with patch.object(self.manager.wake_on_controller, 'controller_batteries', return_value=batteries):
-            self.assertEqual(self.manager.response_state()['controllerBatteries'], batteries)
+        with patch.object(self.backend.wake_on_controller, 'controller_batteries', return_value=batteries):
+            self.assertEqual(self.manager.manager_state.response_state()['controllerBatteries'], batteries)
 
     def test_sleep_timer_delays_start_replace_cancel_and_stale_cleanup(self):
         manager = self.manager
-        power = manager.BIN/'power-ssh'
+        power = manager.core.BIN/'power-ssh'
         power.write_text('#!/bin/sh\n', encoding='utf-8')
         power.chmod(0o755)
-        path = manager.CONF/'sleep-timer.json'
+        path = manager.core.CONF/'sleep-timer.json'
         clock = [1_700_000_000.0]
         calls = []
         active = [True]
         def fake_run(args, **kwargs):
             args = list(args)
             calls.append(args)
-            if args[:4] == ['systemctl','--user','is-active',manager.SLEEP_TIMER_UNIT]:
+            if args[:4] == ['systemctl','--user','is-active',manager.manager_wake.SLEEP_TIMER_UNIT]:
                 return subprocess.CompletedProcess(args, 0 if active[0] else 3,
                                                    stdout='active\n' if active[0] else 'inactive\n')
             return subprocess.CompletedProcess(args, 0, stdout='')
-        with patch.object(manager.subprocess, 'run', side_effect=fake_run), \
-             patch.object(manager.time, 'time', side_effect=lambda: clock[0]):
-            status = manager.start_sleep_timer(15)
+        with patch.object(manager.core.subprocess, 'run', side_effect=fake_run), \
+             patch.object(manager.core.time, 'time', side_effect=lambda: clock[0]):
+            status = manager.manager_wake.start_sleep_timer(15)
             self.assertEqual(status, {'active':True, 'deadline':clock[0] + 900, 'minutes':15})
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             self.assertEqual(json.loads(path.read_text(encoding='utf-8')),
@@ -943,72 +955,72 @@ class RemoteTests(unittest.TestCase):
             launch = [call for call in calls if call[0] == 'systemd-run'][-1]
             self.assertEqual(launch[:7], [
                 'systemd-run','--user','--unit=bcm-sleep-timer','--collect','-p','RuntimeMaxSec=1020s','--'])
-            self.assertEqual(launch[7:11], [sys.executable, '-c', manager.SLEEP_TIMER_WORKER, '900'])
-            self.assertEqual(launch[11:], [str(manager.BIN/'power-ssh'), 'suspend'])
+            self.assertEqual(launch[7:11], [sys.executable, '-c', manager.manager_wake.SLEEP_TIMER_WORKER, '900'])
+            self.assertEqual(launch[11:], [str(manager.core.BIN/'power-ssh'), 'suspend'])
             for invalid in (0, 10, 45, 60.0, '15', True, None):
                 before = len([call for call in calls if call[0] == 'systemd-run'])
                 with self.assertRaisesRegex(ValueError, 'Choose 15'):
-                    manager.start_sleep_timer(invalid)
+                    manager.manager_wake.start_sleep_timer(invalid)
                 self.assertEqual(len([call for call in calls if call[0] == 'systemd-run']), before)
             clock[0] += 60
-            replaced = manager.start_sleep_timer(30)
+            replaced = manager.manager_wake.start_sleep_timer(30)
             self.assertEqual(replaced, {'active':True, 'deadline':clock[0] + 1800, 'minutes':30})
             launches = [index for index, call in enumerate(calls) if call[0] == 'systemd-run']
-            self.assertTrue(any(call[:4] == ['systemctl','--user','stop',manager.SLEEP_TIMER_UNIT]
+            self.assertTrue(any(call[:4] == ['systemctl','--user','stop',manager.manager_wake.SLEEP_TIMER_UNIT]
                                 for call in calls[:launches[-1]]))
             launch = calls[launches[-1]]
             self.assertEqual(launch[5], 'RuntimeMaxSec=1920s')
             self.assertEqual(launch[10], '1800')
             self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['minutes'], 30)
-            cancelled = manager.cancel_sleep_timer()
+            cancelled = manager.manager_wake.cancel_sleep_timer()
             self.assertEqual(cancelled, {'active':False, 'deadline':None, 'minutes':None})
             self.assertFalse(path.exists())
-            self.assertEqual(calls[-1], ['systemctl','--user','stop',manager.SLEEP_TIMER_UNIT])
+            self.assertEqual(calls[-1], ['systemctl','--user','stop',manager.manager_wake.SLEEP_TIMER_UNIT])
             active[0] = False
             clock[0] += 10
             path.write_text(json.dumps({'deadline':clock[0] + 900, 'minutes':15}), encoding='utf-8')
-            self.assertEqual(manager.sleep_timer_status(),
+            self.assertEqual(manager.manager_wake.sleep_timer_status(),
                              {'active':False, 'deadline':None, 'minutes':None})
             self.assertFalse(path.exists())
             path.write_text(json.dumps({'deadline':clock[0] - 1, 'minutes':15}), encoding='utf-8')
-            self.assertFalse(manager.sleep_timer_status()['active'])
+            self.assertFalse(manager.manager_wake.sleep_timer_status()['active'])
             self.assertFalse(path.exists())
             path.write_text('{broken', encoding='utf-8')
-            self.assertFalse(manager.sleep_timer_status()['active'])
+            self.assertFalse(manager.manager_wake.sleep_timer_status()['active'])
             self.assertFalse(path.exists())
 
     def test_sleep_timer_requires_enabled_power_component(self):
         import component_state
 
         manager = self.manager
-        power = manager.BIN/'power-ssh'
+        power = manager.core.BIN/'power-ssh'
         calls = []
         def fake_run(args, **kwargs):
             calls.append(list(args))
             return subprocess.CompletedProcess(args, 0, stdout='active\n')
-        with patch.object(manager.subprocess, 'run', side_effect=fake_run):
+        with patch.object(manager.core.subprocess, 'run', side_effect=fake_run):
             with self.assertRaises(ValueError):
-                manager.start_sleep_timer(15)
+                manager.manager_wake.start_sleep_timer(15)
             self.assertEqual(calls, [])
         power.write_text('#!/bin/sh\n', encoding='utf-8')
         power.chmod(0o755)
-        component_state.set_enabled('system-power', False, manager.HOME)
-        with patch.object(manager.subprocess, 'run', side_effect=fake_run):
+        component_state.set_enabled('system-power', False, manager.core.HOME)
+        with patch.object(manager.core.subprocess, 'run', side_effect=fake_run):
             with self.assertRaises(ValueError):
-                manager.start_sleep_timer(15)
+                manager.manager_wake.start_sleep_timer(15)
             self.assertEqual(calls, [])
 
     def test_media_system_volume_reuses_the_audio_backend(self):
-        with patch.object(self.manager,'script_check') as run:
+        with patch.object(self.manager.core,'script_check') as run:
             run.side_effect = [{'code':0,'output':'Volume: front-left: 20972 /  32% / -29.69 dB'},
                                {'code':0,'output':'Mute: yes'}]
             self.assertEqual(self.backend.media_audio(),{'volume':.32,'muted':True})
             run.side_effect = None
             run.return_value = {'code':0}
             self.backend.media_audio('SystemVolume',.42)
-            run.assert_called_with([str(self.manager.BIN/'audio-control'),'volume-set','42'],5)
+            run.assert_called_with([str(self.manager.core.BIN/'audio-control'),'volume-set','42'],5)
             self.backend.media_audio('SystemMute')
-            run.assert_called_with([str(self.manager.BIN/'audio-control'),'volume-mute'],5)
+            run.assert_called_with([str(self.manager.core.BIN/'audio-control'),'volume-mute'],5)
             for value in (True, -1, 1.01, '42%'):
                 with self.assertRaises(ValueError):
                     self.backend.media_audio('SystemVolume',value)
@@ -1016,7 +1028,7 @@ class RemoteTests(unittest.TestCase):
     def test_now_playing_requires_control_and_enabled_audio(self):
         import component_state
         port = self.start_https()
-        (self.manager.BIN/'audio-control').touch()
+        (self.manager.core.BIN/'audio-control').touch()
         control, _ = self.pair(port, control=True, configuration=False)
         config, _ = self.pair(port, configuration=True)
         self.server.changes = self.sync.ConfigurationChanges()
@@ -1038,7 +1050,7 @@ class RemoteTests(unittest.TestCase):
         _, status, _ = self.send(port,'status',auth=control)
         self.assertTrue(status['nowPlaying'])
         self.assertNotIn('Live only',str(status))
-        component_state.set_enabled('system-audio',False,self.manager.HOME)
+        component_state.set_enabled('system-audio',False,self.manager.core.HOME)
         self.assertNotIn('media',self.send(port,path,auth=control)[1])
         self.assertEqual(self.send(port,'media',{'action':'Play'},auth=control)[0],409)
         media.command.assert_called_once()
@@ -1047,7 +1059,7 @@ class RemoteTests(unittest.TestCase):
         import component_state
 
         port = self.start_https()
-        power = self.manager.BIN/'power-ssh'
+        power = self.manager.core.BIN/'power-ssh'
         power.write_text('#!/bin/sh\n', encoding='utf-8')
         power.chmod(0o755)
         control, _ = self.pair(port, control=True, configuration=False)
@@ -1056,9 +1068,9 @@ class RemoteTests(unittest.TestCase):
         timer = {'active':True, 'deadline':1234, 'minutes':15}
         started = {'active':True, 'deadline':2234, 'minutes':30}
         cancelled = {'active':False, 'deadline':None, 'minutes':None}
-        with patch.object(self.manager, 'sleep_timer_status', return_value=timer), \
-             patch.object(self.manager, 'start_sleep_timer', return_value=started) as start, \
-             patch.object(self.manager, 'cancel_sleep_timer', return_value=cancelled) as cancel:
+        with patch.object(self.manager.manager_wake, 'sleep_timer_status', return_value=timer), \
+             patch.object(self.manager.manager_wake, 'start_sleep_timer', return_value=started) as start, \
+             patch.object(self.manager.manager_wake, 'cancel_sleep_timer', return_value=cancelled) as cancel:
             self.assertEqual(self.send(port, 'sleep-timer', auth=control)[:2], (200, timer))
             self.assertEqual(self.send(port, 'sleep-timer', auth=configuration)[0], 403)
             self.assertEqual(self.send(port, 'sleep-timer', auth=other)[0], 403)
@@ -1078,7 +1090,7 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual(self.send(port, 'sleep-timer', {'minutes':15}, auth=control)[0], 422)
             finally:
                 self.server.action_gate.release()
-        component_state.set_enabled('system-power', False, self.manager.HOME)
+        component_state.set_enabled('system-power', False, self.manager.core.HOME)
         self.assertEqual(self.send(port, 'sleep-timer', auth=control)[0], 409)
 
     def test_https_origin_auth_replay_revocation_and_cache_headers(self):
@@ -1104,7 +1116,7 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(self.send(port,'status',auth=auth)[0],401)
 
     def test_audio_inventory_excludes_sunshine_sinks(self):
-        audio = self.manager.DISPLAY_AUDIO
+        audio = self.manager.core.DISPLAY_AUDIO
         physical = {'name':'physical-output','index':3,'description':'Test speakers'}
         virtual = {'name':'sink-sunshine-stereo','index':4,'description':'Test streaming sink'}
         with patch.object(audio,'_pactl_available',return_value=True), \
@@ -1117,7 +1129,7 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(inventory['current']['target']['sink_name'], 'physical-output')
 
     def test_audio_inventory_includes_active_controller_sink_and_hides_disabled_controller_card(self):
-        audio = self.manager.DISPLAY_AUDIO
+        audio = self.manager.core.DISPLAY_AUDIO
         controller_props = {
             'device.name': 'alsa_card.usb-Sony_DualSense-00',
             'device.description': 'DualSense Wireless Controller',
@@ -1225,7 +1237,7 @@ class RemoteTests(unittest.TestCase):
             _, status, _ = self.send(port,'status',auth=auth)
             self.assertEqual(status['revision'], snapshot['revision'])
             self.assertEqual(status['catalogStamp'], snapshot['catalogStamp'])
-            self.manager.set_preferred_controller('xbox')
+            self.manager.manager_controllers.set_preferred_controller('xbox')
             deadline = time.monotonic() + 2
             while updates.cursor == status['cursor'] and time.monotonic() < deadline:
                 time.sleep(.01)
@@ -1239,16 +1251,16 @@ class RemoteTests(unittest.TestCase):
     def test_action_favorites_share_revisions_and_keep_older_clients_compatible(self):
         port = self.start_https()
         auth, _ = self.pair(port)
-        (self.manager.BIN/'audio-control').touch()
+        (self.manager.core.BIN/'audio-control').touch()
         accept = {'Accept':self.backend.FAVORITES_ACCEPT}
-        action, other = (item['id'] for item in self.manager.actions_test_catalog()['groups'][0]['entries'][:2])
+        action, other = (item['id'] for item in self.manager.manager_catalog.actions_test_catalog()['groups'][0]['entries'][:2])
         _, before, _ = self.send(port,'snapshot',auth=auth,**accept)
         with self.enterContext(ExitStack()) as cleanup:
             updates = self.sync.ConfigurationChanges()
             cleanup.callback(updates.close)
             self.server.changes = updates
             cursor = updates.cursor
-            self.manager.toggle_action_favorite(action,True)
+            self.manager.manager_catalog.toggle_action_favorite(action,True)
             _, change, _ = self.send(port,'changes?since='+cursor,auth=auth)
             self.assertNotEqual(change['cursor'],cursor)
             _, saved, _ = self.send(port,'snapshot',auth=auth,**accept)
@@ -1259,20 +1271,20 @@ class RemoteTests(unittest.TestCase):
                                                    'transaction':'c'*32},auth=auth,**accept)
             self.assertEqual(code,200)
             self.assertEqual(reply['configuration']['favorites'],{other:'Preferred'})
-            self.assertEqual(self.manager.action_favorites(),{other:'Preferred'})
+            self.assertEqual(self.manager.manager_catalog.action_favorites(),{other:'Preferred'})
             _, old, _ = self.send(port,'snapshot',auth=auth)
             self.assertNotIn('favorites',old['configuration'])
             code, _, _ = self.send(port,'sync',{'revision':old['revision'],'configuration':old['configuration'],
                                                'transaction':'d'*32},auth=auth)
             self.assertEqual(code,200)
-            self.assertEqual(self.manager.action_favorites(),{other:'Preferred'})
+            self.assertEqual(self.manager.manager_catalog.action_favorites(),{other:'Preferred'})
 
     def test_overview_reports_shared_backend_and_disabled_connections(self):
         with patch.object(self.access,'addon_installed',return_value=True), \
-             patch.object(self.manager,'_fresh_status',return_value='active'):
-            self.assertEqual(self.manager.interface_states(),{'bcm-remote':'Running'})
+             patch.object(self.manager.core,'_fresh_status',return_value='active'):
+            self.assertEqual(self.manager.manager_remote.interface_states(),{'bcm-remote':'Running'})
             self.access.save_connections({'https':{**self.config,'enabled':False}})
-            self.assertEqual(self.manager.interface_states(),{'bcm-remote':'Disabled'})
+            self.assertEqual(self.manager.manager_remote.interface_states(),{'bcm-remote':'Disabled'})
 
     def test_listener_can_retry_when_the_lan_address_is_unavailable_at_startup(self):
         access = self.access
@@ -1299,7 +1311,9 @@ class RemoteTests(unittest.TestCase):
         with patch.object(access,'HTTP_PORT',port), patch.object(access,'same_lan',return_value=True):
             config = access.http_config(network)
             access.save_connections({access.mode(config):config})
-            code = access.invite({'streaming':True})['code']
+            # Light permissions need no extra step on an unencrypted connection.
+            access.cancel_invite(access.invite({'control':True})['code'])
+            code = access.invite({'streaming':True,'unencryptedConfirmed':True})['code']
             local = config['origin']
 
             def check(server, method, route, payload=None, auth=None, origin=local, extra=None):
@@ -1517,8 +1531,8 @@ class RemoteTests(unittest.TestCase):
         original = access.SETTINGS.read_bytes()
         with patch.object(access,'addon_installed',return_value=True):
             with self.assertRaisesRegex(ValueError,'Update the installed Manager'):
-                manager.apply_remote_config({**self.config,'enabled':False})
-            self.assertFalse(manager.connection_statuses()['compatible'])
+                manager.manager_remote.apply_remote_config({**self.config,'enabled':False})
+            self.assertFalse(manager.manager_remote.connection_statuses()['compatible'])
         self.assertEqual(access.SETTINGS.read_bytes(),original)
 
     def test_failed_serve_setup_preserves_saved_connections(self):
@@ -1535,9 +1549,9 @@ class RemoteTests(unittest.TestCase):
         with patch.object(access,'addon_installed',return_value=True), \
                 patch.object(ts,'configuration',return_value=(candidate,True)), \
                 patch.object(ts,'remove') as remove, \
-                patch.object(manager,'verify_remote_https',side_effect=ValueError('Fixture TLS failure')):
+                patch.object(manager.manager_remote,'verify_remote_https',side_effect=ValueError('Fixture TLS failure')):
             with self.assertRaisesRegex(ValueError,'Fixture TLS failure'):
-                manager.apply_tailscale_connection()
+                manager.manager_remote.apply_tailscale_connection()
         remove.assert_called_once_with(candidate,interactive=False)
         self.assertEqual(access.connection('tailscale'),previous)
         self.assertEqual(access.connection('https'),local)
@@ -1561,8 +1575,8 @@ class RemoteTests(unittest.TestCase):
                 patch.object(ts,'enable_service') as login, patch.object(ts,'enable_https'), \
                 patch.object(ts,'open',create=True) as tty, \
                 patch.object(ts.subprocess,'run',return_value=SimpleNamespace(returncode=0)) as run, \
-                patch.object(manager,'verify_remote_https'):
-            manager.configure_tailscale(reconfigure=True)
+                patch.object(manager.manager_remote,'verify_remote_https'):
+            manager.manager_remote.configure_tailscale(reconfigure=True)
         remove.assert_called_once_with(old,interactive=True)
         setup.assert_called_once_with({**old,'enabled':False},interactive=True)
         login.assert_called_once_with(sign_in=True)
@@ -1585,7 +1599,7 @@ class RemoteTests(unittest.TestCase):
                 patch.object(ts,'open',create=True), \
                 patch.object(ts.subprocess,'run',return_value=SimpleNamespace(returncode=1)):
             with self.assertRaisesRegex(ValueError,'Could not sign out'):
-                manager.configure_tailscale(reconfigure=True)
+                manager.manager_remote.configure_tailscale(reconfigure=True)
         remove.assert_called_once_with(old,interactive=True)
         login.assert_not_called()
         self.assertEqual(access.connections(),{'https':local,'tailscale':{**old,'enabled':False}})
@@ -1734,7 +1748,7 @@ class RemoteTests(unittest.TestCase):
         with patch('socket.create_connection') as connect, patch('ssl.create_default_context') as tls, patch('time.sleep'):
             secure = tls.return_value.wrap_socket.return_value.__enter__.return_value
             secure.makefile.side_effect = [BytesIO(unavailable),BytesIO(page)]
-            self.manager.verify_remote_https(config)
+            self.manager.manager_remote.verify_remote_https(config)
             self.assertEqual(connect.call_count,2)
             self.assertIn(b'Host: pc.fixture.ts.net:8443',secure.sendall.call_args.args[0])
 
@@ -1986,21 +2000,21 @@ class RemoteTests(unittest.TestCase):
         manager = self.manager
         streaming = importlib.import_module('remote_streaming')
         decky = importlib.import_module('decky_installer')
-        with (patch.object(manager,'installed_components',return_value={
-                part:part in ('ssh','displays','bcm-remote','remote-streaming') for part in manager.COMPONENTS}),
-              patch.object(manager,'installed_universal',return_value=True),
-              patch.object(manager,'component_health',return_value={}),
+        with (patch.object(manager.manager_components,'installed_components',return_value={
+                part:part in ('ssh','displays','bcm-remote','remote-streaming') for part in manager.manager_install.COMPONENTS}),
+              patch.object(manager.core,'installed_universal',return_value=True),
+              patch.object(manager.manager_components,'component_health',return_value={}),
               patch.object(streaming,'preflight',return_value=(None,'',[])),
               patch.object(decky,'installed_loader',return_value=False),
-              patch.object(manager,'install_start',return_value={'jobToken':'test'}) as install):
-            self.assertEqual(manager.install_all(True),{'jobToken':'test'})
+              patch.object(manager.manager_install,'install_start',return_value={'jobToken':'test'}) as install):
+            self.assertEqual(manager.manager_install.install_all(True),{'jobToken':'test'})
         parts,choice,confirmed = install.call_args.args
         self.assertEqual(parts,['system-features','bcm-remote','input-keyboard'])
         self.assertEqual((choice,confirmed),('none',True))
 
     def test_fresh_clipboard_selection_events_and_stale_rejection(self):
         import runpy
-        toolkit = self.manager.BASE/'BCM-Toolkit/bin'
+        toolkit = self.manager.core.BASE/'BCM-Toolkit/bin'
         operation = runpy.run_path(str(toolkit/'clipboard_bridge.py'))['copy_selection_text']
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -2037,16 +2051,16 @@ class RemoteTests(unittest.TestCase):
 
     def test_clipboard_reads_and_sends_through_active_session(self):
         manager = self.manager
-        bin_dir = manager.HOME/'.local/share/bazzite-companion-manager/bin'
+        bin_dir = manager.core.HOME/'.local/share/bazzite-companion-manager/bin'
         bin_dir.mkdir(parents=True)
-        toolkit = manager.BASE/'BCM-Toolkit/bin'
+        toolkit = manager.core.BASE/'BCM-Toolkit/bin'
         command = bin_dir/'clipboard-ssh'
         command.write_bytes((toolkit/'clipboard-ssh').read_bytes())
         command.chmod(0o700)
-        clipboard = manager.HOME/'selection'
-        injected = manager.HOME/'injected'
-        keys = manager.HOME/'keypresses'
-        env = dict(os.environ, HOME=str(manager.HOME), PATH=f"{bin_dir}:{os.environ['PATH']}",
+        clipboard = manager.core.HOME/'selection'
+        injected = manager.core.HOME/'injected'
+        keys = manager.core.HOME/'keypresses'
+        env = dict(os.environ, HOME=str(manager.core.HOME), PATH=f"{bin_dir}:{os.environ['PATH']}",
                    BCM_FIXTURE_MODE='plasma', BCM_FIXTURE_SELECTION=str(clipboard), BCM_FIXTURE_INPUT=str(injected),
                    BCM_FIXTURE_KEYS=str(keys))
         bridge = bin_dir/'clipboard_bridge.py'
@@ -2088,7 +2102,7 @@ class RemoteTests(unittest.TestCase):
             forwarded.append(kwargs['input'])
             return real_run(argv[argv.index('--') + 1:], env=env, **kwargs)
 
-        with patch.object(manager, 'BIN', bin_dir), patch.object(subprocess, 'run', side_effect=relay):
+        with patch.object(manager.core, 'BIN', bin_dir), patch.object(subprocess, 'run', side_effect=relay):
             port = self.start_https()
             auth, _ = self.pair(port,clipboard=True)
             clipboard.write_text('Read from PC ✓\nmore')
@@ -2155,9 +2169,9 @@ class RemoteTests(unittest.TestCase):
         auth, _ = self.pair(port, control=True)
         edit_only, _ = self.pair(port)
         self.assertEqual(self.send(port,'audio-outputs',auth=edit_only)[0],409)
-        (bcm.BIN/'audio-control').touch()
-        with patch.object(bcm.DISPLAY_AUDIO,'inventory',return_value={'outputs':[item]}), \
-             patch.object(bcm.DISPLAY_AUDIO,'_activate_candidate',return_value={'message':'Switched'}) as activate:
+        (bcm.core.BIN/'audio-control').touch()
+        with patch.object(bcm.core.DISPLAY_AUDIO,'inventory',return_value={'outputs':[item]}), \
+             patch.object(bcm.core.DISPLAY_AUDIO,'_activate_candidate',return_value={'message':'Switched'}) as activate:
             self.assertEqual(self.send(port,'audio-outputs',auth=edit_only)[:2],(200,{'outputs':[item]}))
             self.assertEqual(self.send(port,'select-audio-output',{'id':item['id']},auth=edit_only)[0],403)
             self.assertEqual(self.send(port,'select-audio-output',{'id':'gone'},auth=auth)[0],422)
@@ -2179,28 +2193,28 @@ class RemoteTests(unittest.TestCase):
                                                     'configuration':config},auth=edit_only)
         self.assertEqual(code,200,reply)
         self.assertEqual(self.send(port,'snapshot',auth=auth)[1]['configuration']['displays'][label],profile)
-        with patch.object(bcm,'script_check',return_value={'code':0,'output':'fixture'}) as run:
+        with patch.object(bcm.core,'script_check',return_value={'code':0,'output':'fixture'}) as run:
             self.assertEqual(self.send(port,'apply-display',{'name':label,'confirmed':True,'profile':profile},auth=auth)[0],409)
             for name in SCRIPTS['displays']:
-                (bcm.BIN/name).touch()
+                (bcm.core.BIN/name).touch()
             self.assertEqual(self.send(port,'apply-display',{'name':label,'confirmed':True,'profile':{}},auth=auth)[0],422)
             run.assert_not_called()
             self.assertEqual(self.send(port,'apply-display',{'name':label,'confirmed':True,'profile':profile},auth=auth)[0],200)
-            run.assert_called_once_with([str(bcm.BIN/'display-profiles'),'apply',label],20)
+            run.assert_called_once_with([str(bcm.core.BIN/'display-profiles'),'apply',label],20)
 
     def test_select_microphone_checks_live_sources_and_control_scope(self):
         bcm = self.manager
         port = self.start_https()
         auth, _ = self.pair(port, control=True)
         edit_only, _ = self.pair(port)
-        (bcm.BIN/'audio-control').touch()
+        (bcm.core.BIN/'audio-control').touch()
         sources = [{'name':'mic','description':'Headset'},
                    {'name':'sink.monitor'},
                    {'name':'unplugged','ports':[{'availability':'not available'}]}]
-        with patch.object(bcm.DISPLAY_AUDIO,'_pactl_json',return_value=sources), \
-             patch.object(bcm.DISPLAY_AUDIO,'_run_pactl',side_effect=[
+        with patch.object(bcm.core.DISPLAY_AUDIO,'_pactl_json',return_value=sources), \
+             patch.object(bcm.core.DISPLAY_AUDIO,'_run_pactl',side_effect=[
                  (0,'',''),(0,'mic',''),(0,'','')]) as run:
-            self.assertEqual(bcm.DISPLAY_AUDIO.microphone_inventory(),[{'id':'mic','label':'Headset'}])
+            self.assertEqual(bcm.core.DISPLAY_AUDIO.microphone_inventory(),[{'id':'mic','label':'Headset'}])
             self.assertEqual(self.send(port,'select-microphone',{'id':'mic'},auth=edit_only)[0],403)
             self.assertEqual(self.send(port,'select-microphone',{'id':'sink.monitor'},auth=auth)[0],422)
             run.assert_not_called()
@@ -2209,7 +2223,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_direct_display_switch_is_scoped_verified_and_restores_on_error(self):
         from components import SCRIPTS
-        backend = self.manager.display_backend()
+        backend = self.manager.manager_displays.display_backend()
         target, original = 'card0-DP-2','card0-HDMI-A-1'
         old = {'id':original,'output':'HDMI-A-1','enabled':True,'primary':True,'position':'0,0'}
         new = {'id':target,'output':'DP-2','enabled':False,'primary':False,'mode':'2560x1440@120'}
@@ -2220,11 +2234,11 @@ class RemoteTests(unittest.TestCase):
         import remote_streaming as capture
         import remote_layout
         with (patch.object(capture,'require_capture_idle'),patch.object(capture,'session_kind',return_value='x11'),
-              patch.object(remote_layout,'journal_path',return_value=self.manager.CONF/'fixture-recovery.json'),
-              patch.object(self.manager,'connected_displays',side_effect=[original_layout,original_layout,enabled_layout,
-                   enabled_layout,final]), patch.object(self.manager,'script_check',return_value={'code':0}) as shell):
+              patch.object(remote_layout,'journal_path',return_value=self.manager.core.CONF/'fixture-recovery.json'),
+              patch.object(self.manager.manager_displays,'connected_displays',side_effect=[original_layout,original_layout,enabled_layout,
+                   enabled_layout,final]), patch.object(self.manager.core,'script_check',return_value={'code':0}) as shell):
             for name in SCRIPTS['displays']:
-                (self.manager.BIN/name).touch()
+                (self.manager.core.BIN/name).touch()
             port = self.start_https()
             limited, _ = self.pair(port)
             authorized, _ = self.pair(port,control=True)
@@ -2246,8 +2260,8 @@ class RemoteTests(unittest.TestCase):
             backend.select_display(target, lambda: backend.connected_displays({}, {}, game=True), apply)
 
     def test_display_inventory_matches_physical_connected_devices(self):
-        backend = self.manager.display_backend()
-        root = self.manager.HOME/'drm'
+        backend = self.manager.manager_displays.display_backend()
+        root = self.manager.core.HOME/'drm'
         for name, state, active in [('card1-DP-2','connected','disabled'),('card1-HDMI-A-1','connected','enabled'),
                                     ('card1-Virtual-1','connected','enabled'),('card1-DP-3','disconnected','disabled')]:
             port = root/name
@@ -2275,7 +2289,7 @@ class RemoteTests(unittest.TestCase):
             b'ACTION=add\0SUBSYSTEM=net\0',(0,1)))
 
     def test_apply_named_preview_uses_translated_logical_positions(self):
-        screens = self.manager.SCREENS
+        screens = self.manager.core.SCREENS
         positions = {'DP-1':'-960,-314','DP-2':'0,0'}
         profile = {'outputs':{name:{'enabled':True,'position':pos} for name,pos in positions.items()}}
         live = ('Output: 1 DP-1\n connected\n enabled\n Geometry: 0,0 960x1707\n'
@@ -2324,7 +2338,7 @@ class RemoteTests(unittest.TestCase):
         _, restored, _ = self.send(port,'snapshot',auth=auth)
         self.assertEqual(first['revision'],restored['revision'])
         self.assertIsNone(restored['receipt'])
-        self.assertFalse(self.sync.JOURNAL.exists())
+        self.assertFalse(self.transaction.JOURNAL.exists())
 
     def test_same_origin_and_recovery_before_next_snapshot(self):
         self.config['app'] = self.config['endpoint'] + '/'
@@ -2339,24 +2353,24 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(response,200)
         auth = 'Bearer ' + device['device'] + '.' + device['token']
         _, first, _ = self.send(port,'snapshot',auth=auth,origin=None)
-        previous = self.sync.copy_files()
-        self.access.write(self.sync.JOURNAL,previous)
-        self.manager.backup_atomic(self.manager.PREFERRED_CONTROLLER_FILE,{'preferred_controller':'xbox'})
+        previous = self.transaction.copy_files()
+        self.access.write(self.transaction.JOURNAL,previous)
+        self.manager.core.backup_atomic(self.manager.core.PREFERRED_CONTROLLER_FILE,{'preferred_controller':'xbox'})
         _, recovered, _ = self.send(port,'snapshot',auth=auth,origin=None)
         self.assertEqual(recovered['revision'],first['revision'])
-        self.assertFalse(self.sync.JOURNAL.exists())
+        self.assertFalse(self.transaction.JOURNAL.exists())
 
     def test_desktop_controller_editor_retains_remote_identity_and_preference(self):
         kind = 'steam'
-        first = self.manager.controller_bindings(kind)
-        initial = self.manager.remote_controller_id(kind,first[0])
+        first = self.manager.manager_controllers.controller_bindings(kind)
+        initial = self.manager.manager_controllers.remote_controller_id(kind,first[0])
         first[0]['name'] = 'Edited in the desktop Manager'
         first[0]['hold_ms'] += 100
-        self.manager.save_controller(kind,first)
-        after = self.manager.controller_bindings(kind)
+        self.manager.manager_controllers.save_controller(kind,first)
+        after = self.manager.manager_controllers.controller_bindings(kind)
         self.assertEqual(after[0]['remote_id'],initial)
-        self.manager.save_controller_sync_preference(False)
-        self.assertFalse(self.manager.get_controller(kind)['syncControllers'])
+        self.manager.manager_controllers.save_controller_sync_preference(False)
+        self.assertFalse(self.manager.manager_controllers.get_controller(kind)['syncControllers'])
         self.assertFalse(self.sync.snapshot()['configuration']['controllerSync'])
 
     def test_setup_defaults_detect_local_files_without_saving_settings(self):
@@ -2410,7 +2424,7 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(access.connection('https'),saved)
 
     def test_desktop_setup_guide_is_in_the_packaged_docs(self):
-        guide = self.manager.open_document('remote')['text']
+        guide = self.manager.manager_diagnostics.open_document('remote')['text']
         self.assertIn('Install Remote and enable access', guide)
         self.assertIn('Tailscale HTTPS', guide)
         self.assertIn('Let’s Encrypt limits and renewals', guide)
@@ -2433,10 +2447,10 @@ class RemoteTests(unittest.TestCase):
         original_key.write_bytes(self.key.read_bytes())
         original_key.chmod(0o600)
         bundled = self.payload/'BCM-Remote'
-        core = runpy.run_path(str(self.manager.CORE_INSTALLER))
-        steps, choice = self.manager.plan_install(['bcm-remote'],'none')
+        core = runpy.run_path(str(self.manager.core.CORE_INSTALLER))
+        steps, choice = self.manager.manager_install.plan_install(['bcm-remote'],'none')
         self.assertEqual(choice, 'none')
-        self.assertEqual(set(core['expand'](steps)), set(self.manager.SYSTEM_FEATURES) | {'bcm-remote','remote-input','remote-streaming'})
+        self.assertEqual(set(core['expand'](steps)), set(importlib.import_module('components').SYSTEM_FEATURES) | {'bcm-remote','remote-input','remote-streaming'})
         with patch.object(access, 'LETS_ENCRYPT_LIVE', live):
             self.assertTrue(access.install_addon(bundled))
         self.assertTrue(access.addon_installed())
@@ -2449,7 +2463,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_clean_remote_service_preserves_connected_configuration_on_update(self):
         manager, access = self.manager, self.access
-        setup = runpy.run_path(str(manager.CORE_INSTALLER))['setup_remote_service']
+        setup = runpy.run_path(str(manager.core.CORE_INSTALLER))['setup_remote_service']
         home = Path.home()
         access.SETTINGS.unlink()
         network = {'address':'192.168.10.2','interface':'fixture','prefix':24}
@@ -2469,7 +2483,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_unrelated_remote_unit_is_never_replaced_or_removed(self):
         manager, access = self.manager, self.access
-        setup = runpy.run_path(str(manager.CORE_INSTALLER))['setup_remote_service']
+        setup = runpy.run_path(str(manager.core.CORE_INSTALLER))['setup_remote_service']
         unit = Path.home()/'.config/systemd/user'/access.UNIT
         unit.parent.mkdir(parents=True,exist_ok=True)
         other = '[Unit]\nDescription=Bazzite Companion Remote\n[Service]\nExecStart=/usr/bin/true\n'
@@ -2510,7 +2524,7 @@ class RemoteTests(unittest.TestCase):
 
     def start_manager(self):
         manager = self.manager
-        server = manager.LocalServer(('127.0.0.1',0),manager.Handler)
+        server = manager.manager_http.LocalServer(('127.0.0.1',0),manager.manager_http.Handler)
         server.secret = 'fixture-local-session'
         worker = threading.Thread(target=server.serve_forever,kwargs={'poll_interval':.05},daemon=True)
         worker.start()
@@ -2587,10 +2601,10 @@ class RemoteTests(unittest.TestCase):
                 reply = connection.getresponse()
                 return reply.status, json.loads(reply.read() or b'{}')
 
-        with patch.object(manager, 'file_transfer_ready', return_value=True), \
-             patch.object(manager, 'component_enabled', return_value=True), \
+        with patch.object(manager.manager_components, 'file_transfer_ready', return_value=True), \
+             patch.object(manager.manager_components, 'component_enabled', return_value=True), \
              patch.object(files, 'authorized', return_value=True), \
-             patch.object(files.bcm_paths, 'runtime_dir', return_value=manager.HOME):
+             patch.object(files.bcm_paths, 'runtime_dir', return_value=manager.core.HOME):
             self.assertEqual(raw_upload('Drop.txt', payload, token='wrong')[0], 403)
             self.assertEqual(raw_upload('Drop.txt', payload, content_type='application/json')[0], 415)
             status, error = raw_upload('../outside', payload)
@@ -2651,11 +2665,11 @@ class RemoteTests(unittest.TestCase):
         app.mkdir(parents=True)
         for name in ('index.html','manifest.webmanifest','sw.js'):
             (app/name).touch()
-        unit = manager.HOME/'.config/systemd/user'/access.UNIT
+        unit = manager.core.HOME/'.config/systemd/user'/access.UNIT
         unit.parent.mkdir(parents=True)
         unit.touch()
         access.save_connections({'https':{'enabled':False,'name':'Saved PC name'}})
-        pem = manager.HOME/'issued.pem'
+        pem = manager.core.HOME/'issued.pem'
         pem.write_bytes(self.certificate.read_bytes()+self.key.read_bytes())
         pem.chmod(0o600)
 
@@ -2666,7 +2680,7 @@ class RemoteTests(unittest.TestCase):
                 reply = connection.getresponse()
                 return reply.status,json.load(reply)
 
-        with patch.object(manager, 'terminal_action', return_value={'jobToken':'fixture'}) as install, \
+        with patch.object(manager.manager_jobs, 'terminal_action', return_value={'jobToken':'fixture'}) as install, \
                 patch.object(self.acme,'status',return_value={'available':False,'state':'missing'}):
             status, result = call('POST','/api/lan/remote',{'operation':'certificate-support'})
             self.assertEqual(status, 200, result)
@@ -2688,7 +2702,7 @@ class RemoteTests(unittest.TestCase):
 
         # A staged dependency and the subsequent boot reuse the same draft.
         for state,available in [('restart',False),('ready',True)]:
-            with patch.object(manager,'terminal_action') as install, \
+            with patch.object(manager.manager_jobs,'terminal_action') as install, \
                     patch.object(self.acme,'status',return_value={'available':available,'state':state}):
                 status,result=call('POST','/api/lan/remote',{'operation':'certificate-support'})
                 self.assertEqual(status,200,result)
@@ -2699,13 +2713,13 @@ class RemoteTests(unittest.TestCase):
         with closing(self.acme.socket.socket()) as probe:
             probe.bind(('127.0.0.1',0))
             test_port = probe.getsockname()[1]
-        with patch.object(manager,'_REMOTE_SETUP',{}), patch.object(access,'DEFAULT_PORT',test_port), \
+        with patch.object(manager.manager_remote,'_REMOTE_SETUP',{}), patch.object(access,'DEFAULT_PORT',test_port), \
              patch.object(access,'private_ipv4',return_value=True), \
              patch.object(self.acme,'status',return_value={'available':True}), \
              patch.object(self.acme,'resolve_address',return_value='127.0.0.1'), \
              patch.object(self.acme,'provision',return_value=pem) as issue, \
-             patch.object(manager,'script_check',return_value={'code':0,'output':'disabled'}) as systemd, \
-             patch.object(manager,'verify_remote_https') as verify:
+             patch.object(manager.core,'script_check',return_value={'code':0,'output':'disabled'}) as systemd, \
+             patch.object(manager.manager_remote,'verify_remote_https') as verify:
             status, state = call('POST','/api/lan/remote',{'operation':'provision','provider':'duckdns',
                 'hostname':'example','suffix':'duckdns.org','token':'fixture-api-token-123','confirmed':True})
             self.assertEqual(status,200,state)
@@ -2750,7 +2764,7 @@ class RemoteTests(unittest.TestCase):
             finally:
                 connection.close()
 
-        with patch.object(manager.webbrowser,'open',return_value=True) as launch:
+        with patch.object(manager.manager_diagnostics.webbrowser,'open',return_value=True) as launch:
             self.assertEqual(send('wrong'),403)
             launch.assert_not_called()
             self.assertEqual(send(server.secret),200)
@@ -2776,7 +2790,7 @@ class RemoteTests(unittest.TestCase):
             self.assertIn('Restart Bazzite',pending['message'])
             with patch.object(acme.access,'addon_installed',return_value=True), \
                  self.assertRaisesRegex(ValueError,'Restart Bazzite'):
-                self.manager.start_remote_setup({'provider':'duckdns','hostname':'fixture.duckdns.org',
+                self.manager.manager_remote.start_remote_setup({'provider':'duckdns','hostname':'fixture.duckdns.org',
                                                  'token':'fixture-api-token-123','confirmed':True})
 
             executables['lego'] = '/usr/bin/lego'
@@ -3002,7 +3016,7 @@ class RemoteTests(unittest.TestCase):
     def test_staged_uninstaller_contains_the_streaming_import_chain(self):
         with tempfile.TemporaryDirectory() as work:
             staged = Path(work)
-            self.manager.stage_cleanup_modules(staged)
+            self.manager.manager_install.stage_cleanup_modules(staged)
             script = (
                 'import sys; sys.path.insert(0,sys.argv[1]); '
                 'import remote_streaming, remote_tailscale; '
@@ -3032,7 +3046,7 @@ class RemoteTests(unittest.TestCase):
     def test_clipboard_and_operational_scope_uses_fixed_interfaces(self):
         port = self.start_https()
         for name in ('clipboard-ssh','clipboard_bridge.py','power-ssh'):
-            (self.manager.BIN/name).touch()
+            (self.manager.core.BIN/name).touch()
         auth, _ = self.pair(port,clipboard=True,control=True)
         with patch.object(self.backend,'clipboard',return_value={'text':'Über\nhttps://example.test'}) as bridge:
             reply = self.send(port,'clipboard',{'operation':'read'},auth=auth)
@@ -3040,7 +3054,7 @@ class RemoteTests(unittest.TestCase):
             bridge.assert_called_once_with({'operation':'read'})
         action = {'id':'power-fixture','component':'power','runnable':True,'custom':False,'confirm':'EXECUTE'}
         with patch.object(self.sync,'catalog',return_value={'groups':[{'entries':[action]}]}), \
-             patch.object(self.manager,'run_test_action',return_value={'message':'simulated'}) as runner:
+             patch.object(self.manager.manager_catalog,'run_test_action',return_value={'message':'simulated'}) as runner:
             self.assertEqual(self.send(port,'action',{'action':action['id']},auth=auth)[0],422)
             self.assertEqual(self.send(port,'action',{'action':'unknown'},auth=auth)[0],403)
             runner.assert_not_called()

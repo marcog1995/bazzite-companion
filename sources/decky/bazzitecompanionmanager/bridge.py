@@ -30,14 +30,14 @@ def manager_module():
 
 def fingerprint(manager):
     # Recheck *all* controllers because edits are synchronized across profiles.
-    profiles = {kind: manager.controller_bindings(kind) for kind in KINDS}
+    profiles = {kind: manager.manager_controllers.controller_bindings(kind) for kind in KINDS}
     compact = json.dumps(profiles, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
     return hashlib.sha256(compact.encode('utf-8')).hexdigest()
 
 
 def controller_options(manager, actions):
     # Do not probe KDE displays from Game Mode just to render action labels.
-    targets = manager.ALIASES.alias_listing().get('targets', [])
+    targets = manager.core.ALIASES.alias_listing().get('targets', [])
     labels = {}
     for item in targets:
         if isinstance(item, dict) and item.get('target'):
@@ -47,29 +47,29 @@ def controller_options(manager, actions):
                 'name': label,
                 'label': label + (f' ({alias})' if alias else ''),
             }
-    return [{'id': action, 'minHoldMs': manager.CONTROLLER.minimum_hold_ms(action),
+    return [{'id': action, 'minHoldMs': manager.core.CONTROLLER.minimum_hold_ms(action),
              **labels.get(action, {'name': action, 'label': action})}
             for action in actions]
 
 
 def snapshot(manager, which):
     if which is None:
-        which = manager.preferred_controller()
+        which = manager.manager_controllers.preferred_controller()
     if which not in KINDS:
         raise ValueError('Unsupported controller')
-    data = manager.get_controller(which)
+    data = manager.manager_controllers.get_controller(which)
     # Saving without installed readers would bypass the full hardware-specific
     # checks; plugin edits deliberately require an installed runtime.
-    ready = bool(data['installed'] and data['reader'] and manager.installed_core())
+    ready = bool(data['installed'] and data['reader'] and manager.core.installed_core())
     actions = controller_options(manager, data["actions"])
     active_actions = {item['id'] for item in actions}
     dormant = sorted({item['action'] for item in data['bindings']
                       if item.get('action') and item['action'] not in active_actions})
     return {
         'dormantActions': dormant,
-        'dormantHoldMs': {action: manager.CONTROLLER.minimum_hold_ms(action) for action in dormant},
+        'dormantHoldMs': {action: manager.core.CONTROLLER.minimum_hold_ms(action) for action in dormant},
         'which': which,
-        'controllerOrder': manager.controller_order(),
+        'controllerOrder': manager.manager_controllers.controller_order(),
         'bindings': data['bindings'],
         'buttons': data['buttons'],
         'actions': actions,
@@ -81,19 +81,19 @@ def snapshot(manager, which):
 
 def mapping_reference(manager):
     """Read all saved controller mappings with their availability and glyphs."""
-    installed=manager.installed_universal()
-    live_actions=set(manager.selectable_actions()) if installed else set()
-    sections={kind:{'title':manager.CONTROLLER_LABELS[kind],
-                    'entries':manager.controller_reference_entries(kind,live_actions,include_inactive=True)
+    installed=manager.core.installed_universal()
+    live_actions=set(manager.manager_actions.selectable_actions()) if installed else set()
+    sections={kind:{'title':manager.manager_controllers.CONTROLLER_LABELS[kind],
+                    'entries':manager.manager_reference.controller_reference_entries(kind,live_actions,include_inactive=True)
                     if installed else []}
               for kind in KINDS}
-    return {'preferredController':manager.preferred_controller(),
-            'controllerOrder':manager.controller_order(),
-            'sections':sections, 'glyphs':manager.controller_glyphs()}
+    return {'preferredController':manager.manager_controllers.preferred_controller(),
+            'controllerOrder':manager.manager_controllers.controller_order(),
+            'sections':sections, 'glyphs':manager.manager_reference.controller_glyphs()}
 
 
 def apply(manager, request):
-    with manager.controller_config_lock():
+    with manager.core.controller_config_lock():
         return save_mappings(manager, request)
 
 
@@ -103,14 +103,14 @@ def save_mappings(manager, request):
         raise ValueError('Unsupported controller')
     if not isinstance(request.get('revision'), str) or request['revision'] != fingerprint(manager):
         raise ValueError('Mappings changed elsewhere. Reload before saving to avoid overwriting changes.')
-    current = manager.get_controller(which)
-    if not (current['installed'] and current['reader'] and manager.installed_core()):
+    current = manager.manager_controllers.get_controller(which)
+    if not (current['installed'] and current['reader'] and manager.core.installed_core()):
         raise ValueError('Install the core and controller readers in the desktop Manager before editing.')
     incoming = request.get('bindings')
     if not isinstance(incoming, list) or len(incoming) > 80:
         raise ValueError('Invalid mapping list')
     allowed = {'remote_id', 'sync_id', 'name', 'buttons', 'action', 'hold_ms', 'cooldown_ms', 'enabled'}
-    supported = set(manager.supported_actions())
+    supported = set(manager.manager_actions.supported_actions())
     selectable = set(current["actions"])
     bindings = []
     for item in incoming:
@@ -128,8 +128,8 @@ def save_mappings(manager, request):
             for previous in current['bindings']):
             raise ValueError('Install the required feature before assigning this action')
         bindings.append({key: value for key, value in item.items() if key in allowed})
-    result = (manager.save_controller_synchronized(which, bindings)
-              if manager.controller_sync_preference() else manager.save_controller(which, bindings))
+    result = (manager.manager_controllers.save_controller_synchronized(which, bindings)
+              if manager.manager_controllers.controller_sync_preference() else manager.manager_controllers.save_controller(which, bindings))
     return {'message': result['message'], 'state': snapshot(manager, which)}
 
 
@@ -138,13 +138,13 @@ def run(op, request):
         raise ValueError('Decky bridge must run as the desktop user, never as root.')
     manager = manager_module()
     if op == 'reference':
-        with manager.controller_config_lock():
+        with manager.core.controller_config_lock():
             return mapping_reference(manager)
     if op == 'get':
-        with manager.controller_config_lock():
+        with manager.core.controller_config_lock():
             return snapshot(manager, request.get('which'))
     if op == 'save':
-        with manager.controller_config_lock():
+        with manager.core.controller_config_lock():
             return apply(manager, request)
     raise ValueError('Unsupported operation')
 

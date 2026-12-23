@@ -61,7 +61,8 @@ def canonical_mode(mode):
         raise ValueError('Legacy numeric display mode ID '+value+
                          ' is not portable. Open Displays and select the resolution and refresh rate again.')
     match=re.fullmatch(r'(\d{3,5}x\d{3,5})@(\d+(?:\.\d+)?)',value)
-    if not match:raise ValueError('Invalid display mode: '+value)
+    if not match:
+        raise ValueError('Invalid display mode: '+value)
     hz=f'{float(match.group(2)):.3f}'.rstrip('0').rstrip('.')
     return match.group(1)+'@'+hz
 
@@ -85,32 +86,46 @@ def canonical_document(doc):
 def validate(doc):
     if not isinstance(doc, dict) or not isinstance(doc.get('profiles'), dict):
         raise ValueError('The file must contain profiles')
-    if len(doc['profiles']) > 10: raise ValueError('Maximum 10 display profiles')
+    if len(doc['profiles']) > 10:
+        raise ValueError('Maximum 10 display profiles')
     audio_mod=_display_audio()
     names = set()
     for name, profile in doc['profiles'].items():
-        if not PROFILE.fullmatch(name): raise ValueError(f'Invalid profile name: {name!r}')
-        if name.casefold() in names: raise ValueError(f'Duplicate profile name: {name!r}')
+        if not PROFILE.fullmatch(name):
+            raise ValueError(f'Invalid profile name: {name!r}')
+        if name.casefold() in names:
+            raise ValueError(f'Duplicate profile name: {name!r}')
         names.add(name.casefold())
         outs = profile.get('outputs') if isinstance(profile, dict) else None
-        if not isinstance(outs, dict) or not outs: raise ValueError(f'{name}: no outputs configured')
+        if not isinstance(outs, dict) or not outs:
+            raise ValueError(f'{name}: no outputs configured')
         active = [x for x, settings in outs.items() if isinstance(settings, dict) and settings.get('enabled') is True]
-        if not active: raise ValueError(f'{name}: at least one display must be enabled')
+        if not active:
+            raise ValueError(f'{name}: at least one display must be enabled')
         primaries = 0
         for output, opt in outs.items():
             if not OUTPUT.fullmatch(output) or not isinstance(opt, dict) or not isinstance(opt.get('enabled'), bool):
                 raise ValueError(f'{name}: invalid output: {output}')
             if opt.get('primary'):
-                if not opt['enabled']: raise ValueError(f'{name}: primary display is disabled')
+                if not opt['enabled']:
+                    raise ValueError(f'{name}: primary display is disabled')
                 primaries += 1
-            if not opt['enabled']: continue
-            if 'orientation' in opt and opt['orientation'] not in ORIENTATIONS: raise ValueError('Invalid orientation')
-            if 'position' in opt and not POSITION.fullmatch(str(opt['position'])): raise ValueError('Position must be X,Y')
-            if 'mode' in opt and not MODE.fullmatch(str(opt['mode'])): raise ValueError('Mode must be 1920x1080@60')
-            if 'scale' in opt and not isinstance(opt['scale'], (int,float)): raise ValueError('Scale must be a number')
-            if 'scale' in opt and (not .5 <= float(opt['scale']) <= 4): raise ValueError('Scale must be between 0.5 and 4')
-            if 'hdr' in opt and not isinstance(opt['hdr'], bool): raise ValueError('HDR must be true/false')
-        if primaries > 1: raise ValueError(f'{name}: more than one primary display')
+            if not opt['enabled']:
+                continue
+            if 'orientation' in opt and opt['orientation'] not in ORIENTATIONS:
+                raise ValueError('Invalid orientation')
+            if 'position' in opt and not POSITION.fullmatch(str(opt['position'])):
+                raise ValueError('Position must be X,Y')
+            if 'mode' in opt and not MODE.fullmatch(str(opt['mode'])):
+                raise ValueError('Mode must be 1920x1080@60')
+            if 'scale' in opt and not isinstance(opt['scale'], (int,float)):
+                raise ValueError('Scale must be a number')
+            if 'scale' in opt and (not .5 <= float(opt['scale']) <= 4):
+                raise ValueError('Scale must be between 0.5 and 4')
+            if 'hdr' in opt and not isinstance(opt['hdr'], bool):
+                raise ValueError('HDR must be true/false')
+        if primaries > 1:
+            raise ValueError(f'{name}: more than one primary display')
         if 'audio' in profile and profile['audio'] is not None and audio_mod is not None:
             audio_mod.validate_audio_config(profile['audio'])
     return doc
@@ -135,7 +150,8 @@ def save(doc):
     if registry.is_file():
         import importlib.util
         spec=importlib.util.spec_from_file_location('bazzite_ssh_aliases',str(registry))
-        action_aliases=importlib.util.module_from_spec(spec);spec.loader.exec_module(action_aliases)
+        action_aliases=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(action_aliases)
         action_aliases.validate_aliases(profiles=doc)
     CONF.parent.mkdir(parents=True, exist_ok=True)
     if CONF.exists():
@@ -146,7 +162,8 @@ def save(doc):
         try:
             old_backups=sorted(CONF.parent.glob(CONF.name+'.bak-*'),key=lambda p:p.stat().st_mtime,reverse=True)
             for stale in old_backups[5:]:
-                if stale.is_file() and not stale.is_symlink():stale.unlink(missing_ok=True)
+                if stale.is_file() and not stale.is_symlink():
+                    stale.unlink(missing_ok=True)
         except OSError:
             pass
         print(f'Backup: {backup}')
@@ -158,7 +175,8 @@ def save(doc):
         os.chmod(tmp,0o600)
         os.replace(tmp,CONF)
     finally:
-        if os.path.exists(tmp): os.unlink(tmp)
+        if os.path.exists(tmp):
+            os.unlink(tmp)
     print(f'Saved: {CONF}. No display settings were applied.')
     if action_aliases is not None:
         print(action_aliases.sync_aliases(profiles=doc)['message'])
@@ -234,7 +252,8 @@ def command(profile, resolved_modes=None, live_positions=None):
     )
     for output, settings in ordered:
         if not settings['enabled']:
-            argv.append(f'output.{output}.disable'); continue
+            argv.append(f'output.{output}.disable')
+            continue
         argv.append(f'output.{output}.enable')
         for attr in ('mode','scale','orientation'):
             if attr in settings and str(settings[attr]):
@@ -242,8 +261,10 @@ def command(profile, resolved_modes=None, live_positions=None):
         if output in positions:
             x, y = positions[output]
             argv.append(f'output.{output}.position.{x},{y}')
-        if settings.get('primary'): argv.append(f'output.{output}.primary')
-        if 'hdr' in settings: argv.append(f'output.{output}.hdr.'+('enable' if settings['hdr'] else 'disable'))
+        if settings.get('primary'):
+            argv.append(f'output.{output}.primary')
+        if 'hdr' in settings:
+            argv.append(f'output.{output}.hdr.'+('enable' if settings['hdr'] else 'disable'))
     for output, (x, y) in positions.items():
         if output not in profile['outputs']:
             argv.append(f'output.{output}.position.{x},{y}')
@@ -373,18 +394,23 @@ def prompt(label, default=None, required=False):
     suffix=f' [{default}]' if default is not None else ''
     while True:
         value=input(label+suffix+': ').strip()
-        if value: return value
-        if default is not None: return str(default)
-        if not required: return ''
+        if value:
+            return value
+        if default is not None:
+            return str(default)
+        if not required:
+            return ''
         print('This field is required')
 
 
 def choice(label, options, default=None):
     print(label)
-    for n, name in enumerate(options,1):print(f'  {n}. {name}')
+    for n, name in enumerate(options,1):
+        print(f'  {n}. {name}')
     while True:
         s=prompt('Select number', default)
-        if s.isdigit() and 1 <= int(s) <= len(options):return int(s)-1
+        if s.isdigit() and 1 <= int(s) <= len(options):
+            return int(s)-1
         print('Invalid selection')
 
 
@@ -397,10 +423,12 @@ def edit_output(orig, name):
     prev=orig or {'enabled':True}
     print('\nDisplay output', name)
     enabled=yesno('Enable display?',prev.get('enabled',True))
-    if not enabled:return {'enabled':False}
+    if not enabled:
+        return {'enabled':False}
     r={'enabled':True}
     mode=prompt('Mode, e.g. 1920x1080@60 (empty = automatic)',prev.get('mode',''))
-    if mode:r['mode']=mode
+    if mode:
+        r['mode']=mode
     scale=prompt('Scale (0.5 to 4)',prev.get('scale',1))
     r['scale']=float(scale)
     orientation=prompt('Orientation (normal/left/right/inverted)',prev.get('orientation','normal')).lower()
@@ -575,9 +603,11 @@ def editor(doc):
     while True:
         opts=['List profiles','Capture current layout + audio','Create profile (blank or clone)','Edit profile','Delete profile','Show command examples','Exit']
         n=choice('\nAction:', opts)
-        if n==6:return
+        if n==6:
+            return
         if n==0:
-            if not doc['profiles']: print('No profiles yet. Choose Capture or Create profile to get started.')
+            if not doc['profiles']:
+                print('No profiles yet. Choose Capture or Create profile to get started.')
             for name,p in doc['profiles'].items():
                 audio_mod=_display_audio()
                 anote=(' · '+audio_mod.preview_profile_audio(p)) if audio_mod else ''
@@ -597,20 +627,28 @@ def editor(doc):
             print('Preview without applying: ~/.local/share/bazzite-companion-manager/bin/display-profiles preview living-room')
             print('Configure without applying: ~/.local/share/bazzite-companion-manager/bin/display-profiles configure')
         elif n==4:
-            if not doc['profiles']:print('No profiles to delete');continue
+            if not doc['profiles']:
+                print('No profiles to delete')
+                continue
             name=list(doc['profiles'])[choice('Profile to delete',list(doc['profiles']))]
             if yesno(f'Delete {name}?'):
-                tmp=copy.deepcopy(doc);del tmp['profiles'][name];save(tmp);doc=tmp
+                tmp=copy.deepcopy(doc)
+                del tmp['profiles'][name]
+                save(tmp)
+                doc=tmp
         else:
             existing=list(doc['profiles'])
             if n==3 and not existing:
-                print('No profiles yet. Create one first.');continue
+                print('No profiles yet. Create one first.')
+                continue
             if n==3:
                 name=existing[choice('Edit which profile?',existing)]
                 profile=copy.deepcopy(doc['profiles'][name])
             else:
                 name=prompt('Profile name (e.g. Living Room)',required=True)
-                if any(name.casefold() == saved.casefold() for saved in existing) or not PROFILE.fullmatch(name):print('Invalid or duplicate name');continue
+                if any(name.casefold() == saved.casefold() for saved in existing) or not PROFILE.fullmatch(name):
+                    print('Invalid or duplicate name')
+                    continue
                 templates=['Start with a blank profile']+[f'Clone {x}' for x in existing]
                 idx=choice('Choose a starting point:',templates)
                 profile=copy.deepcopy(doc['profiles'][existing[idx-1]]) if idx else {'description':'','outputs':{},'audio':{'mode':'auto','move_streams':True}}
@@ -622,34 +660,49 @@ def editor(doc):
             while True:
                 items=[f'Edit output {x}' for x in candidates]+['Add display output','Finish editing outputs']
                 i=choice('Display outputs:',items)
-                if i==len(candidates)+1:break
+                if i==len(candidates)+1:
+                    break
                 if i==len(candidates):
                     output=prompt('Output name',required=True)
-                    if not OUTPUT.fullmatch(output):print('Invalid output name');continue
-                    if output not in candidates:candidates.append(output)
-                else:output=candidates[i]
-                try: profile['outputs'][output]=edit_output(profile['outputs'].get(output),output)
-                except ValueError as exc:print('Invalid value:',exc)
+                    if not OUTPUT.fullmatch(output):
+                        print('Invalid output name')
+                        continue
+                    if output not in candidates:
+                        candidates.append(output)
+                else:
+                    output=candidates[i]
+                try:
+                    profile['outputs'][output]=edit_output(profile['outputs'].get(output),output)
+                except ValueError as exc:
+                    print('Invalid value:',exc)
             audio_cfg=_edit_audio_interactive(profile)
             if audio_cfg is not None:
                 profile['audio']=audio_cfg
-            tmp=copy.deepcopy(doc);tmp['profiles'][name]=profile
-            try:validate(tmp)
-            except ValueError as e:print('Configuration not saved:',e);continue
+            tmp=copy.deepcopy(doc)
+            tmp['profiles'][name]=profile
+            try:
+                validate(tmp)
+            except ValueError as e:
+                print('Configuration not saved:',e)
+                continue
             print('Command preview:',shlex.join(command(profile)))
             audio_mod=_display_audio()
-            if audio_mod:print(audio_mod.preview_profile_audio(profile))
+            if audio_mod:
+                print(audio_mod.preview_profile_audio(profile))
             if yesno('Save this profile?'):
-                save(tmp);doc=tmp
+                save(tmp)
+                doc=tmp
 
 
 def hdr_action(output, operation):
     """Control HDR on a connected KDE display; no baked-in output identifiers."""
-    if not OUTPUT.fullmatch(output): raise ValueError('Invalid display output')
+    if not OUTPUT.fullmatch(output):
+        raise ValueError('Invalid display output')
     if operation not in ('enable','disable','toggle','status'):
         raise ValueError('HDR action must be enable, disable, toggle or status')
     response = status()
-    if response.returncode: raise RuntimeError('KDE display query failed: '+response.stderr[-400:])
+    if response.returncode:
+        raise RuntimeError('KDE display query failed: '+response.stderr[-400:])
     clean = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', response.stdout)
     blocks = re.split(r'(?=^\s*Output:\s*\d+\s+)',clean,flags=re.M)
     found=[]
@@ -666,15 +719,20 @@ def hdr_action(output, operation):
     # Toggle is resolved from the live monitor status, never sent as an unsupported KScreen opcode.
     if operation=='toggle':
         matched=re.search(r'^\s*HDR:\s*(.*)$',found[0],re.M|re.I)
-        if not matched:raise RuntimeError('HDR state not reported for this output')
+        if not matched:
+            raise RuntimeError('HDR state not reported for this output')
         current=matched.group(1).lower()
-        if 'enabled' in current or current.startswith('on'):operation='disable'
-        elif 'disabled' in current or current.startswith('off'):operation='enable'
-        else:raise RuntimeError('Cannot determine the current HDR state')
+        if 'enabled' in current or current.startswith('on'):
+            operation='disable'
+        elif 'disabled' in current or current.startswith('off'):
+            operation='enable'
+        else:
+            raise RuntimeError('Cannot determine the current HDR state')
     # Let KScreen validate support; a display listed by KScreen need not support HDR.
     command=[str(KSCREEN),f'output.{output}.hdr.{operation}']
     result=subprocess.run(command,timeout=20)
-    if result.returncode:raise RuntimeError('KScreen refused the requested HDR change')
+    if result.returncode:
+        raise RuntimeError('KScreen refused the requested HDR change')
     print('HDR '+operation+' requested for '+output)
     return 0
 
@@ -683,7 +741,8 @@ def main(args):
     # Legacy CLI spellings remain accepted, but the public command set is English.
     aliases={'guida':'help','configura':'configure','profili':'list',
              'stato':'status','mostra':'show','prova':'preview'}
-    if args and args[0] in aliases:args=[aliases[args[0]],*args[1:]]
+    if args and args[0] in aliases:
+        args=[aliases[args[0]],*args[1:]]
     if len(args)==1 and args[0] in ('help','--help','-h'):
         print('''USAGE: ~/.local/share/bazzite-companion-manager/bin/display-profiles <command>
   status                          current display settings (requires Plasma)
@@ -700,22 +759,30 @@ def main(args):
   hdr OUTPUT enable|disable       set HDR on a connected output
 
 Configuration file: ~/.config/bazzite-companion-manager/displays.json
-''');return 0
+''')
+        return 0
     if args and args[0]=='hdr':
-        if len(args)!=3: raise ValueError('Usage: display-profiles hdr OUTPUT enable|disable')
+        if len(args)!=3:
+            raise ValueError('Usage: display-profiles hdr OUTPUT enable|disable')
         return hdr_action(args[1],args[2])
     if args and args[0] in ('audio-list', 'audio'):
-        if len(args)!=1: raise ValueError('Usage: display-profiles audio-list')
+        if len(args)!=1:
+            raise ValueError('Usage: display-profiles audio-list')
         audio_mod=_display_audio()
-        if audio_mod is None:raise RuntimeError('Audio helper module (display_audio.py) is not installed.')
+        if audio_mod is None:
+            raise RuntimeError('Audio helper module (display_audio.py) is not installed.')
         inv=audio_mod.inventory()
         if not inv.get('available'):
-            print(inv.get('message','Audio daemon unavailable.'));return 1
+            print(inv.get('message','Audio daemon unavailable.'))
+            return 1
         for item in inv.get('outputs',[]):
             flags=[]
-            if item.get('active'):flags.append('Active')
-            if not item.get('available'):flags.append('unplugged')
-            if item['target'].get('display_output'):flags.append('Display: '+item['target']['display_output'])
+            if item.get('active'):
+                flags.append('Active')
+            if not item.get('available'):
+                flags.append('unplugged')
+            if item['target'].get('display_output'):
+                flags.append('Display: '+item['target']['display_output'])
             suffix=' ['+', '.join(flags)+']' if flags else ''
             print(f'- {item["label"]}{suffix}')
         return 0
@@ -737,33 +804,44 @@ Configuration file: ~/.config/bazzite-companion-manager/displays.json
         parsed=ap.parse_args(args[1:])
         return capture_profile_audio(parsed.name,audio_mode=parsed.mode,move_streams=not parsed.no_move_streams)
     if not args or args[0]=='configure':
-        if not sys.stdin.isatty():raise RuntimeError('Interactive editor requires Konsole or an SSH TTY')
-        editor(load_or_init());return 0
+        if not sys.stdin.isatty():
+            raise RuntimeError('Interactive editor requires Konsole or an SSH TTY')
+        editor(load_or_init())
+        return 0
     doc=load()
     op=args[0]
     if op=='list':
-        if not doc['profiles']: print('No display profiles defined. Run display-profiles configure.')
+        if not doc['profiles']:
+            print('No display profiles defined. Run display-profiles configure.')
         for name,p in doc['profiles'].items():
             audio_cfg=p.get('audio')
             audio_tag=f" [audio: {audio_cfg.get('mode','auto')}]" if isinstance(audio_cfg,dict) else ''
             print(f'{name:18} {p.get("description","")}{audio_tag}')
         return 0
     if op=='status':
-        result=status();sys.stdout.write(result.stdout);sys.stderr.write(result.stderr);return result.returncode
+        result=status()
+        sys.stdout.write(result.stdout)
+        sys.stderr.write(result.stderr)
+        return result.returncode
     if op in ('apply','preview','show'):
-        if len(args)!=2:raise ValueError(f'Usage: display-profiles {op} NAME')
+        if len(args)!=2:
+            raise ValueError(f'Usage: display-profiles {op} NAME')
         name=args[1]
     else:
-        if len(args)!=1:raise ValueError('Usage: display-profiles NAME')
+        if len(args)!=1:
+            raise ValueError('Usage: display-profiles NAME')
         name=op
     p=doc['profiles'].get(name)
-    if not p:raise ValueError(f'Profile not found: {name}. Use display-profiles list')
+    if not p:
+        raise ValueError(f'Profile not found: {name}. Use display-profiles list')
     if op!='show':
         for settings in p['outputs'].values():
             if settings.get('enabled') and settings.get('mode'):
                 canonical_mode(settings['mode'])
     argv=command(p)
-    if op=='show':print(json.dumps(p,ensure_ascii=False,indent=2));return 0
+    if op=='show':
+        print(json.dumps(p,ensure_ascii=False,indent=2))
+        return 0
     if op=='preview':
         print('DRY RUN, NO COMMAND WAS EXECUTED:\n'+shlex.join(argv))
         audio_mod=_display_audio()
@@ -774,7 +852,8 @@ Configuration file: ~/.config/bazzite-companion-manager/displays.json
         print('Verified display profile:',name,flush=True)
         return 0
     current=status()
-    if current.returncode!=0:raise RuntimeError('Cannot query KDE Plasma: '+current.stderr[-500:])
+    if current.returncode!=0:
+        raise RuntimeError('Cannot query KDE Plasma: '+current.stderr[-500:])
     # Only accept actually connected outputs. Detect names dynamically per host;
     # a profile captured elsewhere may contain valid but absent output names.
     no_ansi=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', current.stdout)
@@ -782,16 +861,19 @@ Configuration file: ~/.config/bazzite-companion-manager/displays.json
     live={}
     for segment in segments:
         mat=re.search(r'^\s*Output:\s*\d+\s+([A-Za-z0-9_-]+)\b',segment,re.M)
-        if mat:live[mat.group(1)]=segment
+        if mat:
+            live[mat.group(1)]=segment
     missing=[]
     resolved_modes={}
     for output_name,settings in p['outputs'].items():
         content=live.get(output_name,'')
         if not content or not re.search(r'^\s*connected\s*$',content,re.M) or re.search(r'^\s*disconnected\s*$',content,re.M):
-            missing.append(output_name);continue
+            missing.append(output_name)
+            continue
         if settings.get('enabled') and settings.get('mode'):
             resolved_modes[output_name]=mode_from_live_output(content,str(settings['mode']),output_name)
-    if missing:raise RuntimeError('Display outputs unavailable/disconnected: '+', '.join(sorted(missing))+'; recapture this layout on the current computer')
+    if missing:
+        raise RuntimeError('Display outputs unavailable/disconnected: '+', '.join(sorted(missing))+'; recapture this layout on the current computer')
     # Validate every output before applying anything; then use live mode IDs.
     # Include active outputs left unchanged by a partial profile when moving
     # the origin. This preserves their position relative to the edited layout.
@@ -815,6 +897,8 @@ Configuration file: ~/.config/bazzite-companion-manager/displays.json
 
 
 if __name__=='__main__':
-    try:sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
     except (ValueError,RuntimeError,FileNotFoundError,json.JSONDecodeError,KeyboardInterrupt) as exc:
-        print('ERROR:',exc,file=sys.stderr);sys.exit(1)
+        print('ERROR:',exc,file=sys.stderr)
+        sys.exit(1)

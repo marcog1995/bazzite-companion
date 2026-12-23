@@ -14,6 +14,15 @@ import re
 
 import component_state
 from components import FEATURES, PACKAGE_CHOICES, CONTROLLER_RUNTIME, component_id
+from config_transaction import refresh_changed_controller_readers, rollback_files, snapshot_files
+import manager_actions
+import manager_catalog
+import manager_components
+import manager_controllers
+import manager_core as core
+import manager_displays
+import manager_keyboard
+import manager_state
 import release_manager
 
 FORMAT = 'bazzite-companion-backup'
@@ -41,14 +50,15 @@ def _controller_inventory(home):
                  gameModeExcluded=key in state.get('excluded',[])) for key in keys]
 
 
-def _installation(bcm):
-    import remote_access, service_maintenance
-    installed = [k for k,v in bcm.installed_components().items() if v]
-    if bcm.installed_universal():
+def _installation():
+    import remote_access
+    import service_maintenance
+    installed = [k for k,v in manager_components.installed_components().items() if v]
+    if core.installed_universal():
         installed.append(CONTROLLER_RUNTIME)
     connections = remote_access.connections()
     https = connections.get('https',{})
-    return dict(installed=installed,remotePaused=service_maintenance.remote_paused(bcm.HOME),
+    return dict(installed=installed,remotePaused=service_maintenance.remote_paused(core.HOME),
                 connections=[k for k,v in connections.items() if v.get('enabled')],
                 httpInterface=connections.get('http',{}).get('interface',''),
                 httpsHost=urlsplit(https.get('endpoint','')).hostname or '',
@@ -56,7 +66,8 @@ def _installation(bcm):
 
 
 def _requirements(sections):
-    import remote_acme, remote_access
+    import remote_acme
+    import remote_access
     inventory = sections.get('inventory',{})
     if not isinstance(inventory,dict):
         raise ValueError('Invalid installation inventory.')
@@ -89,15 +100,15 @@ def _requirements(sections):
                 and inventory.get('streamingConfigured',True) is True)
 
 
-def restore_prepared(bcm,document,confirmed):
+def restore_prepared(document,confirmed):
     """Manager entry point. Recheck installed resources after the interactive installer."""
     import remote_streaming
     if not confirmed:
         raise ValueError('Confirm the restore first.')
-    preview = preview_backup(bcm,document)
+    preview = preview_backup(document)
     required = preview['requirements']
     with release_manager.installation_lock():
-        state = bcm.response_state()
+        state = manager_state.response_state()
         for key in ['system-features',*required['components']]:
             package = state['packages'][key]
             if package['pendingInstall'] or package['pendingRemoval']:
@@ -113,19 +124,21 @@ def restore_prepared(bcm,document,confirmed):
             raise ValueError('Import the missing custom scripts listed in the preview and retry. No settings were replaced.')
         if any(entry.get('script')=='bcm-automation.py' for entry in
                document['sections'].get('customActions',{}).get('actions',{}).values() if isinstance(entry,dict)):
-            backend = bcm.BIN.parent/'backend/automation.py'
+            backend = core.BIN.parent/'backend/automation.py'
             if not backend.is_file() or backend.is_symlink():
                 raise ValueError('Repair System Features to install the automation backend before restoring.')
-        result = restore_backup(bcm,document,confirmed=True)
-    import remote_access, service_maintenance, bcm_paths
+        result = restore_backup(document,confirmed=True)
+    import remote_access
+    import service_maintenance
+    import bcm_paths
     units = {'bcm-remote':[bcm_paths.REMOTE_UNIT], 'controller-input':[bcm_paths.STEAM_UNIT,bcm_paths.GAMEPAD_UNIT],
              'keyboard-shortcuts':[bcm_paths.KEYBOARD_UNIT]}
     changes = {}
     for feature,enabled in required['services'].items():
-        statuses = [service_maintenance.unit_info(unit,bcm.HOME) for unit in units[feature]]
+        statuses = [service_maintenance.unit_info(unit,core.HOME) for unit in units[feature]]
         if any(s['enablement']!=('enabled' if enabled else 'disabled') or
                s['active']!=('active' if enabled else 'inactive') for s in statuses) or (
-               feature=='bcm-remote' and service_maintenance.remote_paused(bcm.HOME)==enabled):
+               feature=='bcm-remote' and service_maintenance.remote_paused(core.HOME)==enabled):
             changes[feature] = enabled
     config = remote_streaming.settings() if required['streaming'] else {}
     result['activate'] = changes
@@ -147,47 +160,52 @@ def restore_prepared(bcm,document,confirmed):
     return result
 
 
-def export_backup(bcm):
+def export_backup():
     """Export all portable Manager settings without credentials or host secrets."""
-    import automation, desktop_tools, manager_preferences, remote_streaming, remote_access, bcm_paths
-    with bcm.controller_config_lock():
-        streaming = remote_access.read(bcm_paths.streaming_dir(bcm.CONF)/'settings.json',{})
-        grants = remote_access.read(bcm.CONF/'remote-integrations.json',{}).get('items',{})
+    import automation
+    import desktop_tools
+    import manager_preferences
+    import remote_streaming
+    import remote_access
+    import bcm_paths
+    with core.controller_config_lock():
+        streaming = remote_access.read(bcm_paths.streaming_dir(core.CONF)/'settings.json',{})
+        grants = remote_access.read(core.CONF/'remote-integrations.json',{}).get('items',{})
         sections = {
-            'appearance': manager_preferences.settings(bcm.CONF/'manager-ui.json'),
+            'appearance': manager_preferences.settings(core.CONF/'manager-ui.json'),
             'desktop': desktop_tools.settings(),
             'automations': automation.portable(),
             'inventory': {
-                'controllerPreferences':_controller_inventory(bcm.HOME),
-                **_installation(bcm),
+                'controllerPreferences':_controller_inventory(core.HOME),
+                **_installation(),
                 'streamingConfigured':bool(streaming.get('hostId') and streaming.get('appId')),
                 'integrations':[{'name':r['name'],'platform':r['platform'],'actions':list(r['actions'])} for r in grants.values()],
                 'notifications':[{k:d['push'][k] for k in ('categories','threshold')} for d in remote_access.devices().values() if d.get('push')]
             },
             **({'streaming':remote_streaming.stored_preferences(streaming)} if streaming.get('managed') else {}),
-            'displays': copy.deepcopy(bcm.get_screens()['doc']),
+            'displays': copy.deepcopy(manager_displays.get_screens()['doc']),
             'controllers': {
-                'bindings': {kind: copy.deepcopy(bcm.controller_bindings(kind))
-                             for kind in bcm.CONTROLLER_KINDS},
-                'preferredController': bcm.preferred_controller(),
-                'sync': bool(bcm.controller_sync_preference()),
+                'bindings': {kind: copy.deepcopy(manager_controllers.controller_bindings(kind))
+                             for kind in core.CONTROLLER_KINDS},
+                'preferredController': manager_controllers.preferred_controller(),
+                'sync': bool(manager_controllers.controller_sync_preference()),
             },
-            'keyboard': copy.deepcopy(bcm.get_hotkeys()),
-            'aliases': copy.deepcopy(bcm.ALIASES.load_preferences()),
-            'favorites': copy.deepcopy(bcm.action_favorites()),
-            'customActions': copy.deepcopy(bcm.load_custom_actions()),
-            'componentState': copy.deepcopy(component_state.read(bcm.HOME)),
+            'keyboard': copy.deepcopy(manager_keyboard.get_hotkeys()),
+            'aliases': copy.deepcopy(core.ALIASES.load_preferences()),
+            'favorites': copy.deepcopy(manager_catalog.action_favorites()),
+            'customActions': copy.deepcopy(manager_actions.load_custom_actions()),
+            'componentState': copy.deepcopy(component_state.read(core.HOME)),
         }
     return {
         'format': FORMAT,
         'schema': SCHEMA,
-        'appVersion': bcm.APP_VERSION,
+        'appVersion': core.APP_VERSION,
         'exportedAt': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'sections': sections,
     }
 
 
-def _validate_document(bcm, document):
+def _validate_document(document):
     if not isinstance(document, dict):
         raise ValueError('Choose a valid Bazzite Companion backup JSON file.')
     if document.get('format') != FORMAT or type(document.get('schema')) is not int or document['schema'] != SCHEMA:
@@ -205,12 +223,15 @@ def _validate_document(bcm, document):
     summary = {}
     validated = {}
 
-    import automation, desktop_tools, manager_preferences, remote_streaming
+    import automation
+    import desktop_tools
+    import manager_preferences
+    import remote_streaming
     if 'appearance' in raw_sections:
         prefs = raw_sections['appearance']
-        if not isinstance(prefs,dict) or prefs.get('theme') not in manager_preferences.THEMES or type(prefs.get('startMaximized'))!=bool:
+        if not isinstance(prefs,dict) or prefs.get('theme') not in manager_preferences.THEMES or type(prefs.get('startMaximized')) is not bool:
             raise ValueError('Invalid Manager preferences.')
-        validated['appearance'] = {k:prefs[k] for k in ('theme','startMaximized')}
+        validated['appearance'] = {k:prefs[k] for k in ('theme','startMaximized','updateCheck') if k in prefs}
     if 'desktop' in raw_sections:
         if not isinstance(raw_sections['desktop'],dict):
             raise ValueError('Invalid desktop preferences.')
@@ -238,10 +259,10 @@ def _validate_document(bcm, document):
         displays = raw_sections['displays']
         if not isinstance(displays, dict):
             raise ValueError('Invalid display profiles section.')
-        validated['displays'] = bcm.SCREENS.validate(copy.deepcopy(displays))
+        validated['displays'] = core.SCREENS.validate(copy.deepcopy(displays))
         summary['displays'] = len(validated['displays'].get('profiles', {}))
     future_profiles = (validated['displays']['profiles'] if 'displays' in validated
-                       else bcm.get_screens()['doc'].get('profiles', {}))
+                       else manager_displays.get_screens()['doc'].get('profiles', {}))
 
     # 2. Custom action metadata (never bundle or execute scripts from backups)
     skipped_custom = {}
@@ -251,9 +272,9 @@ def _validate_document(bcm, document):
             raise ValueError('Invalid custom actions section.')
         kept = {}
         for action_id, entry in custom['actions'].items():
-            if not isinstance(action_id, str) or not re.fullmatch(bcm.CUSTOM_ID_RE, action_id):
+            if not isinstance(action_id, str) or not re.fullmatch(manager_actions.CUSTOM_ID_RE, action_id):
                 raise ValueError('Invalid custom action ID in backup: ' + str(action_id))
-            filename, args = bcm.custom_action_entry(entry)
+            filename, args = manager_actions.custom_action_entry(entry)
             category = entry.get('category', 'custom') if isinstance(entry, dict) else 'custom'
             if category not in ('custom', 'audio', 'clipboard', 'displays', 'power', 'session', 'steam', 'system'):
                 raise ValueError('Invalid custom action category in backup.')
@@ -262,15 +283,15 @@ def _validate_document(bcm, document):
                     row = validated.get('automations',{}).get(args[0]) if len(args)==2 else None
                     if not row or row['kind'] not in ('routine','launch') or not re.fullmatch('[a-f0-9]{64}',args[1]):
                         raise ValueError('Missing automation reference.')
-                    path = bcm.CUSTOM_BIN/filename
-                    if bcm.CUSTOM_BIN.is_symlink() or path.is_symlink() or path.exists() and (
+                    path = core.CUSTOM_BIN/filename
+                    if core.CUSTOM_BIN.is_symlink() or path.is_symlink() or path.exists() and (
                             not path.is_file() or path.stat().st_size!=len(automation.WRAPPER)
                             or path.read_bytes()!=automation.WRAPPER or not os.access(path,os.X_OK)):
                         raise ValueError('Conflicting local automation script.')
                     # The imported row gets a new revision and is disabled. Preserve
                     # the original wrapper arguments so saved action IDs survive restore.
                 else:
-                    bcm.valid_custom_script(filename)
+                    manager_actions.valid_custom_script(filename)
             except ValueError:
                 skipped_custom[action_id] = filename
                 warnings.append(
@@ -281,7 +302,7 @@ def _validate_document(bcm, document):
         validated['customActions'] = {'actions': kept}
         summary['customActions'] = len(kept)
     future_actions = (validated['customActions']['actions'] if 'customActions' in validated
-                      else bcm.load_custom_actions().get('actions', {}))
+                      else manager_actions.load_custom_actions().get('actions', {}))
 
     # 3. Action aliases (validated against future display profiles & custom actions)
     if 'aliases' in raw_sections:
@@ -295,10 +316,10 @@ def _validate_document(bcm, document):
             raise ValueError('Too many action aliases in backup.')
         for target, name in aliases['overrides'].items():
             if (not isinstance(target, str) or len(target) > 150
-                    or not isinstance(name, str) or (name and not bcm.ALIASES.SAFE_ALIAS.fullmatch(name))):
+                    or not isinstance(name, str) or (name and not core.ALIASES.SAFE_ALIAS.fullmatch(name))):
                 raise ValueError('Invalid alias override in backup.')
         for name, target in aliases['extra'].items():
-            if (not isinstance(name, str) or not bcm.ALIASES.SAFE_ALIAS.fullmatch(name)
+            if (not isinstance(name, str) or not core.ALIASES.SAFE_ALIAS.fullmatch(name)
                     or not isinstance(target, str) or len(target) > 150):
                 raise ValueError('Invalid extra alias in backup.')
         clean_aliases = {
@@ -306,23 +327,23 @@ def _validate_document(bcm, document):
             'overrides': copy.deepcopy(aliases['overrides']),
             'extra': copy.deepcopy(aliases['extra']),
         }
-        bcm.ALIASES.validate_aliases(preferences=clean_aliases, profiles=future_profiles, actions=future_actions)
+        core.ALIASES.validate_aliases(preferences=clean_aliases, profiles=future_profiles, actions=future_actions)
         validated['aliases'] = clean_aliases
         summary['aliases'] = len(clean_aliases['overrides']) + len(clean_aliases['extra'])
-    future_aliases = validated['aliases'] if 'aliases' in validated else bcm.ALIASES.load_preferences()
+    future_aliases = validated['aliases'] if 'aliases' in validated else core.ALIASES.load_preferences()
 
-    _, future_alias_map = bcm.ALIASES._registry(
+    _, future_alias_map = core.ALIASES._registry(
         preferences=future_aliases, profiles=future_profiles, actions=future_actions,
     )
     future_eligible = {'target:' + target for target in future_alias_map.values()}
-    future_targets = bcm.ALIASES.available_targets(future_profiles, future_actions)
+    future_targets = core.ALIASES.available_targets(future_profiles, future_actions)
 
     def _future_command(action):
         if isinstance(action, str) and action.startswith('target:'):
             target = action.removeprefix('target:')
             if target in future_targets or target.startswith('hdr:'):
-                return [str(bcm.BIN / 'bcm-action'), '--target', target]
-        return bcm.action_command(action)
+                return [str(core.BIN / 'bcm-action'), '--target', target]
+        return manager_actions.action_command(action)
 
     # 4. Controller mappings & preferences
     if 'controllers' in raw_sections:
@@ -330,12 +351,12 @@ def _validate_document(bcm, document):
         if not isinstance(ctrl, dict):
             raise ValueError('Invalid controllers section.')
         bindings = ctrl.get('bindings')
-        if not isinstance(bindings, dict) or set(bindings) != set(bcm.CONTROLLER_KINDS):
+        if not isinstance(bindings, dict) or set(bindings) != set(core.CONTROLLER_KINDS):
             raise ValueError('Controllers section must include Steam, DualSense, DualShock 4 and Xbox mappings.')
-        preferred = ctrl.get('preferredController', bcm.preferred_controller())
-        if preferred not in bcm.CONTROLLER_KINDS:
+        preferred = ctrl.get('preferredController', manager_controllers.preferred_controller())
+        if preferred not in core.CONTROLLER_KINDS:
             raise ValueError('Invalid preferred controller in backup.')
-        sync_pref = ctrl.get('sync', bcm.controller_sync_preference())
+        sync_pref = ctrl.get('sync', manager_controllers.controller_sync_preference())
         if type(sync_pref) is not bool:
             raise ValueError('Invalid controller synchronization preference in backup.')
 
@@ -365,7 +386,7 @@ def _validate_document(bcm, document):
                     previous = identities.setdefault(uid, action)
                     if previous != action:
                         raise ValueError('Conflicting synchronized mapping identity across controller profiles.')
-            path, fallback, _, reader = bcm.controller_path(kind)
+            path, fallback, _, reader = core.controller_path(kind)
             doc = json.loads((path if path.exists() else fallback).read_text(encoding='utf-8'))
             for row in rows:
                 action = row['action']
@@ -378,9 +399,9 @@ def _validate_document(bcm, document):
                 doc['bindings'] = copy.deepcopy(rows)
             else:
                 doc['profiles'][kind] = copy.deepcopy(rows)
-            bcm.CONTROLLER.validate_basic(doc, kind)
+            core.CONTROLLER.validate_basic(doc, kind)
             if reader.is_file():
-                bcm.CONTROLLER.validate_with_reader(doc, kind, reader)
+                core.CONTROLLER.validate_with_reader(doc, kind, reader)
         validated['controllers'] = {
             'bindings': copy.deepcopy(bindings),
             'preferredController': preferred,
@@ -405,7 +426,7 @@ def _validate_document(bcm, document):
                 if isinstance(action, str) and action not in future_eligible:
                     raise ValueError(f'Keyboard shortcut references an unavailable or unaliased action: {action}')
         # Validate structure and key syntax without touching disk
-        bcm.validate_hotkeys(
+        manager_keyboard.validate_hotkeys(
             copy.deepcopy(hotkeys),
             aliases=future_eligible,
             custom_actions=future_actions,
@@ -418,7 +439,7 @@ def _validate_document(bcm, document):
     if 'favorites' in raw_sections:
         favorites = raw_sections['favorites']
         if (not isinstance(favorites, dict) or len(favorites) > 256 or any(
-                not isinstance(key, str) or not bcm.ACTIONS_FAVORITE_ID.fullmatch(key)
+                not isinstance(key, str) or not manager_catalog.ACTIONS_FAVORITE_ID.fullmatch(key)
                 or not isinstance(label, str) or len(label) > 64
                 or any(ord(char) < 32 or ord(char) == 127 for char in label)
                 for key, label in favorites.items())):
@@ -442,12 +463,12 @@ def _validate_document(bcm, document):
     # existing assigned mappings are not orphaned.
     if 'aliases' in validated:
         if 'controllers' not in validated:
-            for kind in bcm.CONTROLLER_KINDS:
-                for row in bcm.controller_bindings(kind):
+            for kind in core.CONTROLLER_KINDS:
+                for row in manager_controllers.controller_bindings(kind):
                     if row.get('action') not in future_eligible:
                         raise ValueError('Backup aliases would orphan an existing controller mapping: ' + str(row.get('action')))
         if 'keyboard' not in validated:
-            for row in bcm.get_hotkeys().get('bindings', []):
+            for row in manager_keyboard.get_hotkeys().get('bindings', []):
                 if row.get('action') not in future_eligible:
                     raise ValueError('Backup aliases would orphan an existing keyboard shortcut: ' + str(row.get('action')))
 
@@ -462,10 +483,10 @@ def _validate_document(bcm, document):
     }
 
 
-def preview_backup(bcm, document):
+def preview_backup(document):
     """Validate a backup bundle and describe what restoring it would change."""
-    with bcm.controller_config_lock():
-        plan = _validate_document(bcm, document)
+    with core.controller_config_lock():
+        plan = _validate_document(document)
     return {
         'ok': True,
         'requirements': plan['requirements'],
@@ -478,62 +499,45 @@ def preview_backup(bcm, document):
     }
 
 
-def _snapshot_files(paths):
-    originals = {}
-    for path in paths:
-        if path in originals:
-            continue
-        if path.is_symlink():
-            raise ValueError('Configuration file must not be a symlink: ' + str(path))
-        originals[path] = path.read_bytes() if path.is_file() else None
-    return originals
-
-
-def _rollback_files(originals):
-    for path, content in originals.items():
-        if content is None:
-            path.unlink(missing_ok=True)
-        else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            release_manager._atomic_bytes(path, content, 0o600)
-
-
-def restore_backup(bcm, document, *, confirmed=False):
+def restore_backup(document, *, confirmed=False):
     """Transactionally restore validated configuration sections with rollback on error."""
     if confirmed is not True:
         raise ValueError('Confirm replacing the current configuration before restoring.')
-    with bcm.controller_config_lock():
-        plan = _validate_document(bcm, document)
+    with core.controller_config_lock():
+        plan = _validate_document(document)
         validated = plan['validated']
-        import remote_access, bcm_paths, remote_streaming
-        stream_path = bcm_paths.streaming_dir(bcm.CONF)/'settings.json'
+        import remote_access
+        import bcm_paths
+        import remote_streaming
+        stream_path = bcm_paths.streaming_dir(core.CONF)/'settings.json'
         touched = [
-            bcm.CONF/'manager-ui.json',bcm.CONF/'desktop-tools.json',bcm.CONF/'automations.json',
+            core.CONF/'manager-ui.json',core.CONF/'desktop-tools.json',core.CONF/'automations.json',
             *([stream_path] if 'streaming' in validated else []),
-            bcm.CONF / 'displays.json',
-            bcm.custom_actions_path(),
-            bcm.ALIASES.PREFERENCES,
-            bcm.CONF / 'hotkeys.json',
-            bcm.CONF / 'action-favorites.json',
-            bcm.CONF / 'remote-controller-preference.json',
-            bcm.PREFERRED_CONTROLLER_FILE,
-            component_state.state_path(bcm.HOME),
-            *(bcm.controller_path(kind)[0] for kind in bcm.CONTROLLER_KINDS),
+            core.CONF / 'displays.json',
+            manager_actions.custom_actions_path(),
+            core.ALIASES.PREFERENCES,
+            core.CONF / 'hotkeys.json',
+            core.CONF / 'action-favorites.json',
+            core.CONF / 'remote-controller-preference.json',
+            core.PREFERRED_CONTROLLER_FILE,
+            component_state.state_path(core.HOME),
+            *(core.controller_path(kind)[0] for kind in core.CONTROLLER_KINDS),
         ]
-        import automation, desktop_tools
-        wrapper = bcm.CUSTOM_BIN/'bcm-automation.py'
+        import automation
+        import desktop_tools
+        wrapper = core.CUSTOM_BIN/'bcm-automation.py'
         create = any(entry['script']==wrapper.name for entry in validated.get('customActions',{}).get('actions',{}).values()) and not wrapper.exists()
-        originals = _snapshot_files(touched)
+        originals = snapshot_files(touched)
         created = False
         try:
             if create:
-                bcm.CUSTOM_BIN.mkdir(mode=0o700,parents=True,exist_ok=True)
+                core.CUSTOM_BIN.mkdir(mode=0o700,parents=True,exist_ok=True)
                 with os.fdopen(os.open(wrapper,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o700),'wb') as out:
                     created = True
                     out.write(automation.WRAPPER)
             for section,filename in (('appearance','manager-ui.json'),('desktop','desktop-tools.json'),('automations','automations.json')):
                 if section in validated:
-                    remote_access.write(bcm.CONF/filename,validated[section])
+                    remote_access.write(core.CONF/filename,validated[section])
             if 'streaming' in validated:
                 config = remote_access.read(stream_path,{})
                 if config.get('managed'):
@@ -542,40 +546,40 @@ def restore_backup(bcm, document, *, confirmed=False):
                 else:
                     plan['warnings'].append('Configure managed streaming before importing encoder settings.')
             if 'displays' in validated:
-                bcm.save_screens(validated['displays'])
+                manager_displays.save_screens(validated['displays'])
             if 'customActions' in validated:
-                bcm.backup_atomic(bcm.custom_actions_path(), validated['customActions'])
+                core.backup_atomic(manager_actions.custom_actions_path(), validated['customActions'])
             if 'aliases' in validated:
-                bcm.backup_atomic(bcm.ALIASES.PREFERENCES, validated['aliases'])
+                core.backup_atomic(core.ALIASES.PREFERENCES, validated['aliases'])
             if any(key in validated for key in ('displays', 'customActions', 'aliases')):
-                bcm.ALIASES.sync_aliases()
+                core.ALIASES.sync_aliases()
             if 'controllers' in validated:
                 ctrl = validated['controllers']
-                for kind in bcm.CONTROLLER_KINDS:
-                    bcm.save_controller(kind, copy.deepcopy(ctrl['bindings'][kind]), sync=False, restart_reader=False)
-                bcm.set_preferred_controller(ctrl['preferredController'])
-                bcm.save_controller_sync_preference(ctrl['sync'])
-                bcm.refresh_changed_controller_readers(bcm.CONTROLLER_KINDS)
+                for kind in core.CONTROLLER_KINDS:
+                    manager_controllers.save_controller(kind, copy.deepcopy(ctrl['bindings'][kind]), sync=False, restart_reader=False)
+                manager_controllers.set_preferred_controller(ctrl['preferredController'])
+                manager_controllers.save_controller_sync_preference(ctrl['sync'])
+                refresh_changed_controller_readers(core.CONTROLLER_KINDS)
             if 'keyboard' in validated:
-                bcm.save_hotkeys(validated['keyboard'])
+                manager_keyboard.save_hotkeys(validated['keyboard'])
             if 'favorites' in validated:
-                bcm.save_action_favorites(validated['favorites'])
+                manager_catalog.save_action_favorites(validated['favorites'])
             if 'componentState' in validated:
                 desired_disabled = set(validated['componentState']['disabled'])
                 for feature in sorted(FEATURES):
-                    component_state.set_enabled(feature, feature not in desired_disabled, bcm.HOME)
+                    component_state.set_enabled(feature, feature not in desired_disabled, core.HOME)
             if 'desktop' in validated and release_manager.APP_FILE.is_file():
-                desktop_tools.startup(validated['desktop']['autostart'],bcm.HOME)
+                desktop_tools.startup(validated['desktop']['autostart'],core.HOME)
         except Exception:
             if created:
                 wrapper.unlink(missing_ok=True)
-            _rollback_files(originals)
+            rollback_files(originals)
             try:
-                bcm.ALIASES.sync_aliases()
+                core.ALIASES.sync_aliases()
             except (OSError, ValueError, RuntimeError):
                 pass
             try:
-                bcm.refresh_changed_controller_readers(bcm.CONTROLLER_KINDS, strict=False)
+                refresh_changed_controller_readers(core.CONTROLLER_KINDS, strict=False)
             except (OSError, ValueError, RuntimeError):
                 pass
             raise

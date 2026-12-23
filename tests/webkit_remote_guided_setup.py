@@ -1,16 +1,11 @@
 """Exercise Remote guided setup using the same Manager WebKit API fixtures."""
 from pathlib import Path
 import sys
-from webkit_manager_smoke import FIXTURE, browser_script, wait_for, Gtk, WebKit
+from webkit_manager_smoke import FIXTURE, browser_script, manager_page, wait_for, Gtk, WebKit
 
 
 def run(screenshots=None):
-    root = Path(__file__).resolve().parents[1]
-    html = (root/'sources/ui.html').read_text()
-    for placeholder, name in (('__DISPLAY_LAYOUT__','display-layout.js'),
-                              ('__COMPANION_TOOLS__','companion.js'),('__INTEGRATIONS__','integrations.js')):
-        html = html.replace(placeholder,(root/'remote/public'/name).read_text())
-    html = html.replace('/* SHARED_UI */',(root/'remote/public/styles.css').read_text().split('/* Shared guide and setup components */')[1])
+    html = manager_page()
     fixture = FIXTURE + '''<script>
     let savedSetup={connection:'',streaming:'ask',pairingSkipped:false,dismissed:false,remindAfter:0};
     let guidedDevices=[],sunshinePresent=false,sunshinePending=false,remotePresent=true;
@@ -94,36 +89,47 @@ def run(screenshots=None):
     check("guidedState.connection==='http'&&!guidedBusy")
     js("document.querySelector('[data-connection-action=connection-http]').click();return true;")
     check("remoteConnection.status.http.state==='Active'&&!remoteConnectionBusy")
-    click('guidedNext');check('guidedStep===2&&!guidedBusy')
-    click('guidedWantStreaming');check("guidedState.streaming==='requested'&&!$('guidedRepairStreaming').hidden")
+    click('guidedNext')
+    check('guidedStep===2&&!guidedBusy')
+    click('guidedWantStreaming')
+    check("guidedState.streaming==='requested'&&!$('guidedRepairStreaming').hidden")
     # Simulate staged Sunshine and reopening Manager after losing its UI state.
     js("sunshinePending=true;await loadState();return true;")
-    click('guidedRefresh');check("!guidedBusy&&$('guidedStreamingStatus').textContent.includes('Restart')")
-    click('guidedNext');check('guidedStep===3&&!guidedBusy')
-    click('remoteInvite');check("$('remoteCode').value.length===43")
+    click('guidedRefresh')
+    check("!guidedBusy&&$('guidedStreamingStatus').textContent.includes('Restart')")
+    click('guidedNext')
+    check('guidedStep===3&&!guidedBusy')
+    click('remoteInvite')
+    check("$('remoteCode').value.length===43")
     js("guidedDevices=[{id:'new',name:'New phone',realm:'http',scopes:['configuration']}];pushLocalChange(['remote-devices.json']);return true;")
     check("$('guidedPairStatus').textContent.includes('paired')&&!$('remoteCode').value")
-    click('guidedNext');check("guidedStep===4&&!$('guidedRestart').hidden&&$('guidedSummary').textContent.includes('Restart required')")
+    click('guidedNext')
+    check("guidedStep===4&&!$('guidedRestart').hidden&&$('guidedSummary').textContent.includes('Restart required')")
     check_summary_layout()
     js("window.confirm=()=>false;$('guidedRestart').click();return true;")
     check("!guidedBusy&&!guidedReboot")
     js("window.confirm=()=>true;$('guidedRestart').click();return true;")
     check("!guidedBusy&&guidedReboot")
-    click('guidedNext');check('!guidedDialog.open&&guidedMounts.length===0')
+    click('guidedNext')
+    check('!guidedDialog.open&&guidedMounts.length===0')
     js("guidedState=null;tab('overview');await refreshConnectionStatus();return true;")
     check("$('guidedReminderOpen').textContent==='Restart Required'&&!$('guidedReminder').hidden")
     js("sunshinePending=false;sunshinePresent=true;nativeSunshineStaged=true;await loadState();return true;")
     check("!$('guidedReminder').hidden&&$('guidedReminderOpen').textContent==='Restart Required'")
     js("nativeSunshineStaged=false;await loadState();return true;")
-    click('guidedReminderOpen');check('guidedDialog.open&&guidedStep===2&&!guidedBusy')
+    click('guidedReminderOpen')
+    check('guidedDialog.open&&guidedStep===2&&!guidedBusy')
     # A failed Sunshine operation can be retried, or skipped explicitly.
     js("streamingFailure=true;$('remoteStreamingSetup').click();return true;")
     check('!!finishStreamingCheck')
     js('finishStreamingCheck();return true;')
     check("!remoteStreamingOperation&&$('guidedStreamingStatus').textContent.includes('denied')")
-    click('guidedSkipStreaming');check("guidedStep===3&&savedSetup.streaming==='skipped'&&!guidedBusy")
-    click('guidedNext');check('guidedStep===4&&!guidedBusy')
-    click('guidedNext');check('!guidedDialog.open&&guidedMounts.length===0')
+    click('guidedSkipStreaming')
+    check("guidedStep===3&&savedSetup.streaming==='skipped'&&!guidedBusy")
+    click('guidedNext')
+    check('guidedStep===4&&!guidedBusy')
+    click('guidedNext')
+    check('!guidedDialog.open&&guidedMounts.length===0')
     js("tab('overview');await refreshConnectionStatus();return true;")
     check("$('guidedReminder').hidden")
     # Temporary network loss retains existing configuration, paired devices and skip choices.
@@ -131,9 +137,12 @@ def run(screenshots=None):
     check("$('guidedReminder').hidden")
     # A separate pairing skip remains effective when no device is connected.
     js("guidedDevices=[];tab('remote-connections');return true;")
-    click('guidedOpen');check('guidedDialog.open&&guidedStep===3')
-    click('guidedSkipPairing');check("guidedStep===4&&savedSetup.pairingSkipped&&$('guidedSummary').textContent.includes('Skipped')")
-    click('guidedNext');check('!guidedDialog.open&&guidedMounts.length===0')
+    click('guidedOpen')
+    check('guidedDialog.open&&guidedStep===3')
+    click('guidedSkipPairing')
+    check("guidedStep===4&&savedSetup.pairingSkipped&&$('guidedSummary').textContent.includes('Skipped')")
+    click('guidedNext')
+    check('!guidedDialog.open&&guidedMounts.length===0')
     js("tab('overview');await refreshConnectionStatus();return true;")
     check("$('guidedReminder').hidden")
     # Manual setup compatibility and reminder choices.
@@ -149,11 +158,13 @@ def run(screenshots=None):
       savedSetup={...guidedDefaults,connection:'tailscale',streaming:'requested'};guidedState=null;
       tab('remote-connections');return true;
     """)
-    click('guidedOpen');check("guidedDialog.open&&guidedStep===4&&!guidedBusy")
+    click('guidedOpen')
+    check("guidedDialog.open&&guidedStep===4&&!guidedBusy")
     check("[...$('guidedSummary').querySelectorAll('.badge')].every(badge=>badge.textContent==='Completed')")
     check("$('guidedClose').hidden&&!$('guidedNext').hidden")
     js("document.documentElement.dataset.theme='dark';return true;")
-    check_summary_layout();capture('guided-summary-dark.png')
+    check_summary_layout()
+    capture('guided-summary-dark.png')
     # Exercise long hostnames and the small native window at enlarged UI scale.
     window.set_default_size(900,680)
     view.set_zoom_level(1.5)
@@ -163,19 +174,25 @@ def run(screenshots=None):
       renderGuidedSetup();return true;
     """)
     check("innerWidth<700")
-    check_summary_layout();capture('guided-summary-light-zoomed.png')
+    check_summary_layout()
+    capture('guided-summary-light-zoomed.png')
     view.set_zoom_level(1)
     window.set_default_size(1180,820)
-    click('guidedNext');check('!guidedDialog.open&&guidedMounts.length===0')
+    click('guidedNext')
+    check('!guidedDialog.open&&guidedMounts.length===0')
     js("savedSetup={...guidedDefaults};guidedState=null;tab('overview');return true;")
     js("guidedDevices=[];await refreshConnectionStatus();return true;")
     check("!$('guidedReminder').hidden")
-    click('guidedRemindLater');check("savedSetup.remindAfter>Date.now()/1000&&$('guidedReminder').hidden")
+    click('guidedRemindLater')
+    check("savedSetup.remindAfter>Date.now()/1000&&$('guidedReminder').hidden")
     js("savedSetup.remindAfter=0;guidedState=null;await refreshConnectionStatus();return true;")
-    click('guidedDismiss');check("savedSetup.dismissed&&$('guidedReminder').hidden")
+    click('guidedDismiss')
+    check("savedSetup.dismissed&&$('guidedReminder').hidden")
     js("tab('remote-connections');return true;")
-    click('guidedOpen');check('guidedDialog.open')
-    click('guidedClose');check('!guidedDialog.open&&guidedMounts.length===0')
+    click('guidedOpen')
+    check('guidedDialog.open')
+    click('guidedClose')
+    check('!guidedDialog.open&&guidedMounts.length===0')
     check("$('remoteConnections').closest('#remote-connections')&&$('remotePairDevice').closest('#remote-paired')&&$('remoteStreamingServices').closest('#remote-streaming')")
     js("remotePresent=false;tab('overview');await loadState();await refreshConnectionStatus();return true;")
     check("$('guidedReminder').hidden&&$('guidedOpen').hidden&&!window.__pageErrors.length")

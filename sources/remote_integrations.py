@@ -7,33 +7,26 @@ import uuid
 
 import remote_access as access
 
-FILE = 'remote-integrations.json'
+FILE = access.INTEGRATIONS
+AUTOMATIONS = 'automations.json'
 PATH = '/bcm/v1/integrations/'
 ADMIN = {'configuration', 'control', 'integrations'}
 
 
-def forget_owner(owner):
-    path = access.ROOT / FILE
-    state = access.read(path,{})
-    items = state.get('items',{})
-    remaining = {key:r for key,r in items.items() if r['owner']!=owner}
-    if len(remaining)!=len(items):
-        state['items'] = remaining
-        access.write(path,state)
-
-
 def registry(scopes, *, automation=False):
     import remote_sync
-    import manager
+    import manager_actions
+    import manager_components
+    import manager_core
     catalog = remote_sync.catalog()
     aliases = {a['name']:a['target'] for a in catalog['aliases']}
     result = {}
-    installed = manager.installed_components()
+    installed = manager_components.installed_components()
     automations = None
     for group in catalog['groups']:
         for item in group['entries']:
             if (not item['runnable'] or item['component']=='clipboard' or not item.get('installed', True)
-                    or item['custom'] and 'custom' not in scopes or not manager.component_enabled(item['component'],installed)):
+                    or item['custom'] and 'custom' not in scopes or not manager_components.component_enabled(item['component'],installed)):
                 continue
             target = aliases.get(item['name']) if group['id']=='aliases' else None
             if group['id']=='aliases' and not target:
@@ -43,16 +36,15 @@ def registry(scopes, *, automation=False):
             wrapper = False
             if item['custom']:
                 name = target.removeprefix('custom:') if target else item.get('customAction','')
-                argv = manager.custom_script_command(name)
+                argv = manager_actions.custom_script_command(name)
                 if not argv:
                     continue
-                wrapper = argv[0]==str(manager.CUSTOM_BIN/'bcm-automation.py')
+                wrapper = argv[0]==str(manager_core.CUSTOM_BIN/'bcm-automation.py')
                 if automation:
                     binding = access.digest(ascii((binding,argv)))
                 if wrapper:
                     if automations is None:
-                        import automation as automation_store
-                        automations = automation_store.store()
+                        automations = access.read(access.ROOT/AUTOMATIONS,{})
                     row = automations.get(argv[1],{}) if len(argv)==3 else {}
                     # Explicit edits and new registrations require renewed grants.
                     if row.get('registration'):

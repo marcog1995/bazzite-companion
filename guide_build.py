@@ -27,8 +27,7 @@ def inline(text, source, paths):
                 target = posixpath.normpath(posixpath.join(posixpath.dirname(source),unquote(url.path)))
                 if not url.scheme and not url.netloc and target == 'assets/bcm-icon.png':
                     parts.append(f'<img src="/icon.png" alt="{escape(label)}" width="64" height="64">')
-                else:
-                    parts.append(escape(label))
+                # Other pictures are only on GitHub, so the offline manual leaves them out.
             elif url.scheme in ('https','http') and url.netloc:
                 parts.append(f'<a href="{escape(href)}" target="_blank" rel="noopener noreferrer">{escape(label)}</a>')
             elif not url.scheme and not url.netloc:

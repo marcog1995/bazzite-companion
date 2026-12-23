@@ -2,7 +2,8 @@
 """Configurable keyboard shortcut listeners for Bazzite.
 
 Reads only key events, never stores typed characters. Runs as a system
-service to access the input devices, then invokes whitelisted actions as the user.
+service for the desktop user, with the input group for keyboard access. Units
+from before 1.5.0 start it as root, so that path stays until they are updated.
 """
 import argparse
 import json
@@ -60,9 +61,11 @@ def custom_registry_entry(value):
         name,args=value,[]
     elif isinstance(value,dict) and {'script','args'}<=set(value)<= {'script','args','category'}:
         name,args=value['script'],value['args']
-    else:raise ValueError('Invalid custom action')
+    else:
+        raise ValueError('Invalid custom action')
     if (not isinstance(name,str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,100}',name)
-            or name.startswith('.')):raise ValueError('Unsafe custom filename')
+            or name.startswith('.')):
+        raise ValueError('Unsafe custom filename')
     if (not isinstance(args,list) or len(args)>16 or any(
         not isinstance(arg,str) or not arg or len(arg.encode('utf-8'))>512 or
         any(ord(c)<32 or ord(c)==127 for c in arg) for arg in args) or
@@ -84,7 +87,7 @@ def user_config(path, uid, limit):
 def read_hotkeys(username):
     """Read user-owned shortcuts; only allow fixed actions / validated screen profiles.
 
-    This is an input listener launched as root, so the config must NEVER be
+    This listener sees every key press, so the config must NEVER be
     interpreted as a command, executable path, or shell string.
     """
     user = pwd.getpwnam(username)
@@ -104,10 +107,12 @@ def read_hotkeys(username):
         seen = set()
         for item in items:
             try:
-                if not isinstance(item, dict): raise ValueError('Invalid binding')
+                if not isinstance(item, dict):
+                    raise ValueError('Invalid binding')
                 key = str(item['key']).upper()
                 mod_list = item['modifiers']
-                if not isinstance(mod_list,list): raise ValueError('Invalid modifiers')
+                if not isinstance(mod_list,list):
+                    raise ValueError('Invalid modifiers')
                 mods = {str(m).upper() for m in mod_list}
                 if key not in LETTERS or len(mods) < 2 or len(mods) > 3 or not mods <= {'CTRL','ALT','SHIFT'}:
                     raise ValueError('Key or modifiers not allowed')
@@ -122,7 +127,8 @@ def read_hotkeys(username):
                         script_name = user_config(registry, user.pw_uid, 512_000).get('actions',{}).get(action)
                         custom_registry_entry(script_name)
                 combo = (key, frozenset(mods))
-                if combo in seen: raise ValueError('Duplicate shortcut')
+                if combo in seen:
+                    raise ValueError('Duplicate shortcut')
                 seen.add(combo)
                 result.append({'key': key, 'modifiers': mods, 'action': action,
                                'enabled': item.get('enabled',True) is True})
@@ -166,9 +172,11 @@ def run_as_user(action, username):
             entry = user_config(registry, user.pw_uid, 512_000).get('actions',{}).get(action)
             f,params=custom_registry_entry(entry)
             target=home/'.local/share/bazzite-companion-manager/actions'/f
-            if target.is_symlink() or not target.is_file() or not os.access(target,os.X_OK) or target.resolve().parent!=(home/'.local/share/bazzite-companion-manager/actions').resolve():return
+            if target.is_symlink() or not target.is_file() or not os.access(target,os.X_OK) or target.resolve().parent!=(home/'.local/share/bazzite-companion-manager/actions').resolve():
+                return
             argv=[str(target),*params]
-        except (ValueError,OSError,TypeError,AttributeError):return
+        except (ValueError,OSError,TypeError,AttributeError):
+            return
     elif action.startswith('steam:') and action in ACTION_NAMES:
         argv = [str(bin_dir/'steam-ssh'), action.split(':',1)[1]]
     elif action.startswith('screen:') and re.fullmatch(r'screen:[A-Za-z](?:[A-Za-z0-9 _-]{0,39}[A-Za-z0-9_-])?',action):
@@ -181,8 +189,12 @@ def run_as_user(action, username):
         print('Shortcut executable not installed: ' + argv[0], flush=True)
         return
     runtime = '/run/user/' + str(user.pw_uid)
-    binary = shutil.which('runuser') or '/usr/sbin/runuser'
-    cmd = [binary,'-u',username,'--','/usr/bin/env',
+    prefix = []
+    if os.geteuid() == 0:
+        prefix = [shutil.which('runuser') or '/usr/sbin/runuser','-u',username,'--']
+    elif os.geteuid() != user.pw_uid:
+        return
+    cmd = [*prefix,'/usr/bin/env',
            'HOME='+str(home), 'XDG_RUNTIME_DIR='+runtime,
            'DBUS_SESSION_BUS_ADDRESS=unix:path='+runtime+'/bus',*argv]
     print('Shortcut activated: '+action, flush=True)
@@ -191,7 +203,8 @@ def run_as_user(action, username):
 
 def monitor(username):
     poll=select.poll()
-    devs={}; by_fd={}
+    devs={}
+    by_fd={}
     last_trigger={}
     children = set()
     next_scan=0.0
@@ -217,13 +230,19 @@ def monitor(username):
             available=get_keyboard_paths()
             for p in list(devs):
                 if p not in available:
-                    fd,_,_=devs.pop(p); by_fd.pop(fd,None)
-                    try:poll.unregister(fd)
-                    except (KeyError,OSError):pass
-                    try:os.close(fd)
-                    except OSError:pass
+                    fd,_,_=devs.pop(p)
+                    by_fd.pop(fd,None)
+                    try:
+                        poll.unregister(fd)
+                    except (KeyError,OSError):
+                        pass
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
             for p in sorted(available):
-                if p in devs:continue
+                if p in devs:
+                    continue
                 try:
                     fd=os.open(p,os.O_RDONLY|os.O_NONBLOCK|os.O_CLOEXEC)
                     try:
@@ -234,33 +253,49 @@ def monitor(username):
                     devs[p]=[fd,set(),set()]
                     by_fd[fd]=p
                     print('Monitoring keyboard: '+p,flush=True)
-                except OSError:continue
+                except OSError:
+                    continue
         for fd,flags in poll.poll(max(0, int((next_scan-time.monotonic())*1000)+1)):
             p=by_fd.get(fd)
-            if not p:continue
-            if flags & (select.POLLERR|select.POLLHUP|select.POLLNVAL):
-                devs.pop(p,None);by_fd.pop(fd,None)
-                try:poll.unregister(fd)
-                except (KeyError,OSError):pass
-                try:os.close(fd)
-                except OSError:pass
+            if not p:
                 continue
-            try:raw=os.read(fd,EVENT.size*48)
-            except (BlockingIOError,OSError):continue
-            if not raw:continue
+            if flags & (select.POLLERR|select.POLLHUP|select.POLLNVAL):
+                devs.pop(p,None)
+                by_fd.pop(fd,None)
+                try:
+                    poll.unregister(fd)
+                except (KeyError,OSError):
+                    pass
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                continue
+            try:
+                raw=os.read(fd,EVENT.size*48)
+            except (BlockingIOError,OSError):
+                continue
+            if not raw:
+                continue
             usable=len(raw)-len(raw)%EVENT.size
             for _,_,typ,code,value in EVENT.iter_unpack(raw[:usable]):
-                if typ!=EV_KEY or value not in (0,1):continue
+                if typ!=EV_KEY or value not in (0,1):
+                    continue
                 entry=devs.get(p)
-                if not entry:continue
+                if not entry:
+                    continue
                 down=entry[1]
-                if value==1:down.add(code)
-                else:down.discard(code)
+                if value==1:
+                    down.add(code)
+                else:
+                    down.discard(code)
                 for b in bindings:
-                    if not b['enabled']:continue
+                    if not b['enabled']:
+                        continue
                     sig=(b['key'],frozenset(b['modifiers']))
                     active=triggered(down,b)
-                    if not active: entry[2].discard(sig)
+                    if not active:
+                        entry[2].discard(sig)
                     elif sig not in entry[2]:
                         entry[2].add(sig)
                         now=time.monotonic()
@@ -278,7 +313,8 @@ def monitor(username):
 def check_config(username):
     entries=read_hotkeys(username)
     print('Valid keyboard shortcuts: '+str(len(entries)))
-    for e in entries:print(('ENABLED ' if e['enabled'] else 'DISABLED')+' '.join(sorted(e['modifiers']))+'+'+e['key']+' => '+e['action'])
+    for e in entries:
+        print(('ENABLED ' if e['enabled'] else 'DISABLED')+' '.join(sorted(e['modifiers']))+'+'+e['key']+' => '+e['action'])
     return 0
 
 

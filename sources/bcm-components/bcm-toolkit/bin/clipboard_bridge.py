@@ -42,7 +42,8 @@ class _PlainHTML(HTMLParser):
         if tag in ('p','div','li') and not self.hidden:
             self.parts.append('\n')
     def handle_data(self,data):
-        if not self.hidden:self.parts.append(data)
+        if not self.hidden:
+            self.parts.append(data)
 
 
 def _rtf_to_text(source):
@@ -52,7 +53,12 @@ def _rtf_to_text(source):
     """
     if not re.match(r'^\s*\{\\rtf\d+',source):
         return None
-    output=[]; stack=[]; ignored=False; skip_after_unicode=0; uc=1; i=0
+    output=[]
+    stack=[]
+    ignored=False
+    skip_after_unicode=0
+    uc=1
+    i=0
     destinations={'fonttbl','colortbl','stylesheet','info','pict','object','header','footer',
                   'generator','filetbl','listtable','listoverridetable','rsidtbl','datastore',
                   'themedata','xmlnstbl','revtbl','colorschememapping','expandedcolortbl'}
@@ -63,56 +69,87 @@ def _rtf_to_text(source):
     codepage='cp1252'
     def flush_hex():
         if hex_buffer:
-            if not ignored:output.append(bytes(hex_buffer).decode(codepage,errors='replace'))
+            if not ignored:
+                output.append(bytes(hex_buffer).decode(codepage,errors='replace'))
             hex_buffer.clear()
     while i<len(source):
         c=source[i]
         if c=='{':
-            flush_hex();stack.append((ignored,uc));i+=1;continue
+            flush_hex()
+            stack.append((ignored,uc))
+            i+=1
+            continue
         if c=='}':
-            flush_hex();ignored,uc=stack.pop() if stack else (False,1);i+=1;continue
+            flush_hex()
+            ignored,uc=stack.pop() if stack else (False,1)
+            i+=1
+            continue
         if c!='\\':
             flush_hex()
             if c not in '\r\n' and not ignored:
-                if skip_after_unicode:skip_after_unicode-=1
-                else:output.append(c)
-            i+=1;continue
+                if skip_after_unicode:
+                    skip_after_unicode-=1
+                else:
+                    output.append(c)
+            i+=1
+            continue
         i+=1
-        if i>=len(source):break
+        if i>=len(source):
+            break
         c=source[i]
         if c in '\\{}':
             flush_hex()
             if not ignored:
-                if skip_after_unicode:skip_after_unicode-=1
-                else:output.append(c)
-            i+=1;continue
+                if skip_after_unicode:
+                    skip_after_unicode-=1
+                else:
+                    output.append(c)
+            i+=1
+            continue
         if c=="'" and i+2<len(source):
             value=source[i+1:i+3]
             try:
                 by=int(value,16)
             except ValueError:
-                flush_hex();i+=1;continue
+                flush_hex()
+                i+=1
+                continue
             if not ignored:
-                if skip_after_unicode:skip_after_unicode-=1
-                else:hex_buffer.append(by)
-            i+=3;continue
+                if skip_after_unicode:
+                    skip_after_unicode-=1
+                else:
+                    hex_buffer.append(by)
+            i+=3
+            continue
         flush_hex()
         if c=='*':
-            ignored=True;i+=1;continue
+            ignored=True
+            i+=1
+            continue
         if not c.isalpha():
-            if c=='~' and not ignored:output.append('\u00a0')
-            elif c=='_' and not ignored:output.append('‑')
-            elif c=='-' and not ignored:output.append('\u00ad')
-            i+=1;continue
+            if c=='~' and not ignored:
+                output.append('\u00a0')
+            elif c=='_' and not ignored:
+                output.append('‑')
+            elif c=='-' and not ignored:
+                output.append('\u00ad')
+            i+=1
+            continue
         start=i
-        while i<len(source) and source[i].isalpha():i+=1
+        while i<len(source) and source[i].isalpha():
+            i+=1
         word=source[start:i]
         startnum=i
-        if i<len(source) and source[i]=='-':i+=1
-        while i<len(source) and source[i].isdigit():i+=1
-        try:num=int(source[startnum:i]) if i>startnum else None
-        except ValueError:num=None
-        if i<len(source) and source[i]==' ':i+=1
+        if i<len(source) and source[i]=='-':
+            i+=1
+        while i<len(source) and source[i].isdigit():
+            i+=1
+        try:
+            num=int(source[startnum:i]) if i>startnum else None
+        except ValueError:
+            num=None
+        if i<len(source) and source[i]==' ':
+            i+=1
         if word in destinations:
             ignored=True
         elif word=='ansicpg' and num in (1250,1251,1252,1253,1254,1257,65001):
@@ -120,7 +157,8 @@ def _rtf_to_text(source):
         elif word=='uc' and num is not None:
             uc=max(0,min(num,16))
         elif word=='u' and num is not None:
-            if not ignored:output.append(chr(num & 0xffff))
+            if not ignored:
+                output.append(chr(num & 0xffff))
             skip_after_unicode=uc
         elif word=='bin' and num and num>0:
             i+=min(num,len(source)-i)
@@ -128,7 +166,8 @@ def _rtf_to_text(source):
             output.append(replacements[word])
     flush_hex()
     text=''.join(output)
-    if not text.strip():raise RuntimeError('Rich clipboard input contains no readable text')
+    if not text.strip():
+        raise RuntimeError('Rich clipboard input contains no readable text')
     return text
 
 
@@ -139,21 +178,27 @@ def normalize_received_text(raw):
     if raw.startswith(b'bplist00'):
         raise RuntimeError('Clipboard is not text. Copy text or a link and run the SSH shortcut again.')
     if raw.startswith((codecs.BOM_UTF16_LE,codecs.BOM_UTF16_BE)):
-        try: text=raw.decode('utf-16')
-        except UnicodeDecodeError as e:raise RuntimeError('Invalid UTF-16 clipboard text') from e
+        try:
+            text=raw.decode('utf-16')
+        except UnicodeDecodeError as e:
+            raise RuntimeError('Invalid UTF-16 clipboard text') from e
     elif b'\x00' in raw:
         # Only decode unmarked UTF-16 if its alternating zero-byte pattern is unambiguous.
         probe=raw[:min(len(raw),512)]
-        even=probe[0::2];odd=probe[1::2]
+        even=probe[0::2]
+        odd=probe[1::2]
         if len(probe)>=6 and ((sum(x==0 for x in odd) >= len(odd)*0.70 and sum(x==0 for x in even)<len(even)*0.15) or
                               (sum(x==0 for x in even)>=len(even)*0.70 and sum(x==0 for x in odd)<len(odd)*0.15)):
             codec='utf-16-le' if sum(x==0 for x in odd)>sum(x==0 for x in even) else 'utf-16-be'
-            try:text=raw.decode(codec)
-            except UnicodeDecodeError as e:raise RuntimeError('Invalid UTF-16 clipboard text') from e
+            try:
+                text=raw.decode(codec)
+            except UnicodeDecodeError as e:
+                raise RuntimeError('Invalid UTF-16 clipboard text') from e
         else:
             raise RuntimeError('Clipboard includes binary NUL bytes. Convert it to Text in Apple Shortcuts before sending.')
     else:
-        try:text=raw.decode('utf-8-sig')
+        try:
+            text=raw.decode('utf-8-sig')
         except UnicodeDecodeError as e:
             raise RuntimeError('Clipboard is not UTF-8 text. Copy text or a link and try again.') from e
     if '\x00' in text:
@@ -185,17 +230,22 @@ def gamescope_active():
                     name=line.split()[0] if line.split() else ''
                     if name.startswith(('gamescope-session-plus@','gamescope-session@')) and name.endswith('.service'):
                         return True
-        except (subprocess.TimeoutExpired,OSError):pass
+        except (subprocess.TimeoutExpired,OSError):
+            pass
     try:
         for p in Path('/proc').iterdir():
-            if not p.name.isdecimal():continue
+            if not p.name.isdecimal():
+                continue
             try:
-                if int((p/'status').read_text().split('Uid:',1)[1].split()[0])!=os.getuid():continue
+                if int((p/'status').read_text().split('Uid:',1)[1].split()[0])!=os.getuid():
+                    continue
                 cmdline=(p/'cmdline').read_bytes()[:4096]
                 if b'gamescope-session-plus' in cmdline or b'gamescope-session@' in cmdline:
                     return True
-            except (OSError,IndexError,ValueError):continue
-    except OSError:pass
+            except (OSError,IndexError,ValueError):
+                continue
+    except OSError:
+        pass
     return False
 
 
@@ -337,7 +387,8 @@ def write_plasma_clipboard(data):
         raise RuntimeError('Plasma requires wl-copy and a valid Wayland socket')
     env['WAYLAND_DISPLAY']=disp
     with tempfile.TemporaryFile() as file:
-        file.write(data); file.seek(0)
+        file.write(data)
+        file.seek(0)
         # The wl-copy process retains clipboard data after this function returns.
         copy = subprocess.Popen([wl,'--type','text/plain'],stdin=file,stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL,env=env,start_new_session=True)
@@ -605,7 +656,8 @@ def main():
         insert_text(normalize_received_text(sys.stdin.buffer.read(MAX_RAW_BYTES+1)))
 
 if __name__=='__main__':
-    try: main()
+    try:
+        main()
     except (RuntimeError,OSError,subprocess.TimeoutExpired) as exc:
         print('Clipboard operation failed:',exc,file=sys.stderr)
         raise SystemExit(1)

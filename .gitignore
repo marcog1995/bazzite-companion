@@ -7,3 +7,4 @@ __pycache__/
 .keep
 
 /bazzite-companion-*.pyz
+.ruff_cache/

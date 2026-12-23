@@ -1,0 +1,18 @@
+# Tool settings only. Bazzite Companion is not a pip package: build_release.py creates the releases.
+[tool.ruff]
+target-version = "py311"
+extend-exclude = ["remote/dist"]
+
+[tool.ruff.lint]
+# E4/E7/E9: imports, statements and syntax. F: unused or undefined names. W: whitespace.
+select = ["E4", "E7", "E9", "F", "W"]
+# E731: short lambdas are used on purpose. W293/W291 are not reported inside embedded templates.
+ignore = ["E731", "W291", "W293"]
+
+[tool.ruff.lint.per-file-ignores]
+# These scripts add a folder to sys.path or select a GTK version before importing.
+"tests/*" = ["E402"]
+"tools/*" = ["E402"]
+"remote/tests/*" = ["E402"]
+"sources/decky_installer.py" = ["E402"]
+"sources/bcm-components/bcm-toolkit/install-components.py" = ["E402"]

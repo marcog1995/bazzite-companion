@@ -1,5 +1,17 @@
 # Release notes
 
+## 1.5.0
+
+- Compare a selected update file with the one published on GitHub and show the result and SHA-256 before installing it.
+- Show new GitHub releases on the Dashboard. The daily check sends no information about the PC and can be turned off in Settings.
+- Start new Local HTTP pairings without clipboard, custom actions, streaming, file transfer and Remote Input. Ask for confirmation before enabling them on an unencrypted connection. Existing pairings keep their permissions.
+- Keep every page in the sidebar and mark the ones that need a component. Select one to open Install & Updates. Show **Install Application** on the Dashboard until the Manager is installed.
+- Run the keyboard shortcut service as the desktop user. It no longer runs as root.
+- Record unexpected errors in a private local log without messages, typed text or addresses, and include it in the Support Bundle.
+- Fix an uninstall failure when a link in the applications folder cannot be read, labels in the display editor for screen readers, clipped controller rows, clipboard buttons on phones and PC addresses that broke inside the port number.
+- Open the Manager in an external browser with a one-time link and limit concurrent requests per device.
+- Add a quick start guide for the phone, controller shortcuts and streaming.
+
 ## 1.4.9
 
 - Align Guided Setup summary titles and status badges, keep details readable at narrow widths and enlarged UI scales, and simplify the completion buttons.

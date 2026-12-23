@@ -1,0 +1,34 @@
+<dialog id="guidedDialog" class="panel install-wizard" aria-labelledby="guidedHeading">
+ <header><h3 id="guidedHeading" tabindex="-1">Remote setup</h3><p id="guidedStepLabel" class="mini-note"></p><p id="guidedError" class="error" role="alert" hidden></p></header>
+ <div class="wizard-body">
+  <section data-guided-step="1">
+   <p>Choose how your device will connect. You can add other connections later under Remote.</p>
+   <label class="field">Connection method<select id="guidedConnection"><option value="http">Local HTTP — trusted home network</option><option value="https">Local HTTPS — certificate and DNS</option><option value="tailscale">Tailscale HTTPS — private access from anywhere</option></select></label>
+   <p id="guidedConnectionHint" class="mini-note"></p>
+   <button class="btn primary" id="guidedEnableRemote" type="button" hidden>Resume Remote service</button>
+   <div id="guidedConnectionControls"></div>
+   <p id="guidedConnectionResult" role="status" class="mini-note"></p>
+  </section>
+  <section data-guided-step="2" hidden>
+   <p>Sunshine lets you view and control your PC's screen. Remote actions, input and file transfer work independently. Streaming is optional.</p>
+   <p id="guidedStreamingStatus" role="status"></p>
+   <div class="controls"><button class="btn primary" id="guidedWantStreaming" type="button">Set up Sunshine</button><button class="btn primary" id="guidedRepairStreaming" type="button" hidden>Install or repair streaming</button><button class="btn" id="guidedEnableStreaming" type="button" hidden>Enable streaming</button><button class="btn" id="guidedSkipStreaming" type="button">Skip streaming</button></div>
+   <div id="guidedStreamingControls" hidden></div>
+  </section>
+  <section data-guided-step="3" hidden>
+   <p>Pair a phone, tablet or computer using an active connection. The invitation expires after five minutes. Existing paired devices keep their permissions.</p>
+   <p id="guidedPairStatus" role="status"></p>
+   <div id="guidedPairControls"></div>
+   <p class="mini-note"><strong>iPhone or iPad</strong> — Open the link in Safari, use Share, then Add to Home Screen. Open the installed app and pair it if asked.</p>
+   <p class="mini-note"><strong>Android</strong> — Open the link in Chrome, open the menu and choose Install app or Add to Home screen when offered. Open the app and pair it if asked.</p>
+   <p class="mini-note">If the installed app asks to pair again, create a new invitation. Local HTTP may offer only a Home Screen shortcut. HTTPS supports more browser features.</p>
+   <button class="btn" id="guidedSkipPairing" type="button">Skip pairing</button>
+  </section>
+  <section data-guided-step="4" hidden>
+   <p>Review the current setup. You can reopen Guided Setup at any time.</p>
+   <div id="guidedSummary" role="status"></div>
+   <p id="guidedSummaryNote" class="mini-note"></p>
+  </section>
+ </div>
+ <footer class="controls wizard-footer"><button class="btn" id="guidedBack" type="button">Back</button><button class="btn" id="guidedClose" type="button">Continue Later</button><button class="btn" id="guidedRefresh" type="button">Recheck status</button><button class="btn primary" id="guidedNext" type="button">Continue</button><button class="btn primary" id="guidedRestart" type="button" hidden>Restart PC</button></footer>
+</dialog>

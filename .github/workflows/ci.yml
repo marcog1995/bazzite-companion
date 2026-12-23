@@ -18,7 +18,7 @@ jobs:
       - name: Install runtime and headless browser test dependencies
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-            git python3 python3-gobject ImageMagick openssl qrencode-libs \
+            git python3 python3-gobject ruff ImageMagick openssl qrencode-libs \
             xorg-x11-server-Xvfb xorg-x11-xauth xdotool gtk4 webkitgtk6.0 mesa-dri-drivers \
             systemd shadow-utils util-linux dbus-daemon dejavu-sans-fonts \
             gobject-introspection glib-networking gstreamer1-plugins-good gstreamer1-plugins-bad-free
@@ -33,6 +33,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check the Python sources with Ruff
+        run: ruff check .
+
       - name: Build Remote PWA bundle
         run: python3 -B remote/build.py
 
@@ -46,7 +49,9 @@ jobs:
         run: |
           # The job container blocks nested user namespaces. Keep these loopback
           # fixtures isolated as bcmtest inside the disposable container.
-          for suite in remote/tests/webkit_smoke.py remote/tests/webkit_update_smoke.py tests/webkit_manager_smoke.py tests/webkit_remote_guided_setup.py; do
+          for suite in remote/tests/webkit_smoke.py remote/tests/webkit_update_smoke.py \
+            remote/tests/webkit_input_layout.py remote/tests/webkit_streaming_rotation.py \
+            tests/webkit_manager_smoke.py tests/webkit_components_management.py tests/webkit_remote_guided_setup.py; do
             runuser -u bcmtest -- env -u WAYLAND_DISPLAY GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 \
               WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 GTK_A11Y=none \
               xvfb-run -a -s "-screen 0 4480x2560x24" dbus-run-session -- python3 -B "$suite"
@@ -56,4 +61,8 @@ jobs:
         run: |
           mkdir -p /tmp/bcm-ci-zip
           python3 -B build_release.py --experimental --zip-dir /tmp/bcm-ci-zip
+          sha256sum bazzite-companion-*.pyz > /tmp/first.sha256
+          # Equal sources must give byte-identical packages.
+          python3 -B build_release.py --experimental --zip-dir /tmp/bcm-ci-zip
+          sha256sum --check /tmp/first.sha256
           git -c safe.directory="$PWD" status --short

@@ -1,0 +1,90 @@
+<section class="view" id="actions">
+<header class="page-heading"><div class="page-title"><h2>Actions</h2><p class="lead">Run PC actions, add custom scripts and manage aliases and SSH commands.</p></div><div class="page-actions"></div></header>
+<div class="subtabs" role="tablist" aria-label="Actions sections" data-subtab-bar="actions"></div>
+<div class="tab-panel" id="steam" role="tabpanel" data-section="steam" aria-labelledby="tab-steam">
+<div class="panel action-run-panel" id="actionRunPanel">
+ <h3>Run an Action</h3>
+<input type="search" id="actionSearch" placeholder="Search actions or commands" aria-label="Search actions or commands">
+ <div class="grid2"><div class="field"><label for="actionTestCategory">Category</label><select id="actionTestCategory"></select></div><div class="field"><label for="actionTestOperation">Action</label><select id="actionTestOperation"></select></div></div>
+ <div id="actionTestDescription" class="notice">Loading available actions…</div>
+ <div class="controls"><button class="btn primary" id="actionTestExecute" type="button">Run Action</button><button class="btn" id="actionTestPreview" type="button">Preview</button><button class="btn" id="actionTestFavorite" type="button" aria-pressed="false" disabled>Add favorite</button><button class="btn" id="actionTestRefresh" type="button">Refresh Actions</button></div>
+ <p class="mini-note">Ordinary actions run immediately. Only Display Manager restart, power-off and reboot ask for confirmation in the browser. Preview never runs a command.</p>
+ <pre id="actionTestLog" hidden></pre>
+</div>
+<div class="panel sleep-timer-card" id="sleepTimerPanel" hidden>
+ <div class="topline"><h3>Sleep Timer</h3><span class="chip" id="sleepTimerState">Off</span></div>
+ <p class="mini-note" id="sleepTimerStatus" role="status">No timer set.</p>
+ <div class="controls" id="sleepTimerButtons">
+  <button class="btn tiny" type="button" data-sleep-timer="15">15 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="30">30 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="60">60 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="90">90 min</button>
+  <button class="btn tiny" type="button" data-sleep-timer="120">120 min</button>
+  <button class="btn tiny warning" type="button" id="sleepTimerCancel" disabled>Cancel</button>
+ </div>
+ <p class="mini-note">Suspends the PC after the selected delay. Starting a new timer replaces the current one.</p>
+</div>
+<details class="details-card" id="actionCommandDetails">
+ <summary>Run Registered Command</summary>
+ <div class="details-body">
+  <p class="mini-note">Paste an alias or registered command to preview and run it. Arbitrary shell commands are not accepted.</p>
+  <div class="field"><label for="actionTestCommand">Command</label><input id="actionTestCommand" spellcheck="false" autocomplete="off" placeholder="~/.local/share/bazzite-companion-manager/bin/audio-control volume-up"></div>
+  <div class="controls"><button class="btn primary" id="actionTestCommandPreview" type="button">Preview Registered Command</button><button class="btn primary" id="actionTestCommandExecute" type="button">Run Registered Command</button></div>
+  <p class="mini-note">Only registered commands and aliases are accepted. Confirmation is requested for destructive operations.</p>
+ </div>
+</details>
+</div>
+<div class="tab-panel" id="automation" role="tabpanel" data-section="automation" aria-labelledby="tab-automation">
+<section class="panel"><div id="automationTools"></div></section>
+</div>
+<div class="tab-panel" id="custom" role="tabpanel" data-section="custom" aria-labelledby="tab-custom">
+<div class="panel" id="customRegisteredPanel">
+ <div class="topline"><h3>Registered Actions</h3><span id="customActionResultCount" class="badge neutral">0</span></div>
+ <div id="customActionsList" class="mini-note">No custom actions.</div>
+ <p class="mini-note">Removing an action also deletes its managed script when no other registered variant uses that file. Actions assigned to shortcuts must be unassigned first.</p>
+ <p class="mini-note">Registered variants and their exact commands are listed under <a class="inline-link" href="#aliases" data-goto="aliases">Aliases &amp; SSH</a>.</p>
+</div>
+<div class="panel" id="customAddPanel">
+ <h3>Add Action</h3>
+ <div class="method-selector" role="group" aria-label="Add action method" id="customMethodSelector">
+  <button class="method-option" type="button" data-custom-method="import" aria-pressed="true">Import Script</button>
+  <button class="method-option" type="button" data-custom-method="variant" aria-pressed="false">Add Variant</button>
+  <button class="method-option" type="button" data-custom-method="register" aria-pressed="false">Register Existing Script</button>
+ </div>
+ <div class="custom-method-fields" data-custom-method-fields="import">
+  <div class="controls"><button class="btn" type="button" id="browseCustomScript">Choose script file…</button><span id="customImportFileLabel" class="mini-note">No file selected</span><input type="file" id="customImportFile" hidden></div>
+  <p class="mini-note">Choose a trusted script with a <code>#!</code> line (up to 384 KiB). A copy is installed in the dedicated actions directory; the source file stays unchanged.</p>
+ </div>
+ <div class="custom-method-fields" data-custom-method-fields="variant" hidden>
+  <div class="field"><label for="variantScript">Installed script</label><select id="variantScript"><option value="">Import or register a script first</option></select></div>
+  <p class="mini-note">Add another action with different fixed arguments for an imported script.</p>
+ </div>
+ <div class="custom-method-fields" data-custom-method-fields="register" hidden>
+  <div class="field"><label for="customActionScript">Executable filename in the actions directory</label><input id="customActionScript" placeholder="e.g. browser-toggle.sh"></div>
+  <p class="mini-note">Existing scripts must be executable files directly inside the dedicated actions directory. Symlinks are not accepted.</p>
+ </div>
+ <div class="grid2">
+  <div class="field"><label for="customActionName">Action name</label><input id="customActionName" placeholder="e.g. system-task" spellcheck="false"></div>
+  <div class="field"><label for="customActionCategory">Category</label><div class="category-picker" data-category-picker><input type="hidden" id="customActionCategory" value="custom"><button class="category-current" type="button" aria-haspopup="listbox" aria-expanded="false">Custom <span aria-hidden="true">▾</span></button><div class="category-options" role="listbox" aria-label="Action category" hidden><button type="button" role="option" data-category-value="custom" aria-selected="true">Custom</button><button type="button" role="option" data-category-value="audio" aria-selected="false">Audio</button><button type="button" role="option" data-category-value="clipboard" aria-selected="false">Clipboard</button><button type="button" role="option" data-category-value="displays" aria-selected="false">Displays</button><button type="button" role="option" data-category-value="power" aria-selected="false">Power</button><button type="button" role="option" data-category-value="session" aria-selected="false">Session</button><button type="button" role="option" data-category-value="steam" aria-selected="false">Steam</button><button type="button" role="option" data-category-value="system" aria-selected="false">System</button></div></div></div>
+ </div>
+ <label class="field" for="customActionArgs">Optional arguments<input id="customActionArgs" placeholder="e.g. --profile gaming" spellcheck="false"></label>
+ <p class="mini-note">Separate arguments with spaces. Use quotes only to group text that contains spaces. Arguments are passed literally, never executed as shell commands.</p>
+ <div class="controls"><button class="btn primary" type="button" id="customActionSubmit">Import Script and Register</button></div>
+ <p class="mini-note">Aliases are checked against registered actions and installed executable names (case-insensitive). Actions appear in keyboard and controller menus only when they have an assigned alias.</p>
+</div>
+</div>
+<div class="tab-panel" id="aliases" role="tabpanel" data-section="aliases" aria-labelledby="tab-aliases">
+<div class="panel"><div class="topline"><h3>Available actions</h3><button class="btn" id="aliasRefresh" type="button">Refresh actions</button></div>
+<p class="mini-note">Aliases are generated automatically. Use unique names starting with a letter, with letters, numbers or hyphens. Clear a name to disable its alias.</p>
+<label class="field search-field alias-search-bar" for="aliasSearch"><span class="field-label">Search actions</span><input id="aliasSearch" type="search" placeholder="Search by action name, category or alias" autocomplete="off"></label>
+<p class="mini-note" id="aliasSearchStatus" role="status"></p>
+<div class="controls alias-save-bar" role="group" aria-label="Alias saving controls"><button class="btn" id="aliasAddDefaults" type="button">Add suggested aliases</button><button class="btn primary" id="aliasSave" type="button">Save aliases</button><button class="btn warning" id="aliasRestoreDefaults" type="button">Restore default aliases</button></div>
+<div id="aliasActionRows"></div></div>
+<div class="panel"><h3>Run actions over SSH</h3>
+<p>Connect to this PC as your desktop user from a terminal or an SSH app. Paste the copied command into the remote command field. A saved alias works by name when Bazzite Companion’s bin directory is on the remote shell’s PATH. You can also copy a full command for actions without an alias.</p>
+<p id="sshStatus" class="mini-note"></p><button class="btn" id="sshPdf" type="button">Download SSH PDF</button>
+<div id="sshAdditional" hidden><h4>Additional SSH commands</h4><div id="sshCatalog" class="ssh-groups"></div></div>
+</div>
+</div>
+</section>
+

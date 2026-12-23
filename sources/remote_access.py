@@ -32,6 +32,7 @@ ROOT = bcm_paths.config_dir()
 SETTINGS = ROOT / 'remote-settings.json'
 DEVICES = ROOT / release_manager.REMOTE_DEVICES_FILE
 INVITE = ROOT / release_manager.REMOTE_INVITE_FILE
+INTEGRATIONS = 'remote-integrations.json'
 UNIT = bcm_paths.REMOTE_UNIT
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
 HOST = re.compile(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?')
@@ -564,6 +565,11 @@ def qr_matrix(value):
         library.QRcode_free(code)
 
 
+# Local HTTP sends the device token unencrypted. These scopes let whoever reads it
+# type on the PC, run scripts or take files, so they need a separate confirmation.
+SENSITIVE_SCOPES = ('clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input')
+
+
 def invite(request, *, owner=None, config=None):
     code = secrets.token_urlsafe(32)
     scopes = (['configuration'] if request.get('configuration') is not False else []) + [name for name in ('control', 'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input') if request.get(name) is True]
@@ -574,6 +580,9 @@ def invite(request, *, owner=None, config=None):
                       next((row for row in connections().values() if row.get('enabled')),{}))
         if config.get('enabled') is not True or not config.get('app') or not config.get('endpoint'):
             raise ValueError('Enable Remote first')
+        if (mode(config) == 'http' and set(scopes).intersection(SENSITIVE_SCOPES)
+                and request.get('unencryptedConfirmed') is not True):
+            raise ValueError('Confirm the permissions that this unencrypted connection would expose.')
         payload = {'endpoint': config['endpoint'], 'name': config['name']}
         def link(data):
             encoded = base64.urlsafe_b64encode(json.dumps(data, ensure_ascii=True, separators=(',', ':')).encode())
@@ -649,9 +658,15 @@ def authorize(header, *, mode='https'):
 
 def _forget_integrations(key):
     # Caller holds the pairing lock. Never reactivate old credentials on a new grant.
-    if (ROOT / 'remote-integrations.json').exists():
-        import remote_integrations
-        remote_integrations.forget_owner(key)
+    path = ROOT / INTEGRATIONS
+    if not path.exists():
+        return
+    state = read(path,{})
+    items = state.get('items',{})
+    remaining = {name:row for name,row in items.items() if row['owner']!=key}
+    if len(remaining)!=len(items):
+        state['items'] = remaining
+        write(path,state)
 
 
 def revoke(key):

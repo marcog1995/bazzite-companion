@@ -231,11 +231,14 @@ def run(previous=None):
             """)== 'true'
             assert geometry()==direct
             stop()
-            start(False);rotate(True)
+            start(False)
+            rotate(True)
             assert geometry()==direct
             rotate(False)
             stop()
-            start(True);rotate(False);rotate(True)
+            start(True)
+            rotate(False)
+            rotate(True)
             assert geometry()==direct
             stop()
             print('Three orientation histories converge with the smaller visual viewport and recreated iframe; floating hit tests agree.')
@@ -312,7 +315,8 @@ def run(previous=None):
                 assert len(fixture.virtual_requests)==count
 
             orient(True,phone=True)
-            set_field('area-mode','custom');set_field('area-bottom-number',80)
+            set_field('area-mode','custom')
+            set_field('area-bottom-number',80)
             orient(False,phone=True)
             set_field('area-left-number',64)
             set_scale(125)
@@ -374,7 +378,8 @@ def run(previous=None):
             saved_scale(175)
             assert web.js("return document.getElementById('streaming-virtual-scale').value==='175'")=='true'
             # A fixed mode uses the same scale editor and scale-only restart.
-            set_field('virtual-size','1080p');set_field('orientation','portrait')
+            set_field('virtual-size','1080p')
+            set_field('orientation','portrait')
             start(True,phone=True)
             assert fixture.virtual_sizes[-1]==(1080,1920) and fixture.virtual_requests[-1]['virtualScale']==175
             open_settings()
@@ -390,7 +395,8 @@ def run(previous=None):
             stop()
             # Physical capture has no virtual mode change. An area-only edit
             # must nevertheless use Apply and Restart, including from Video & Quality.
-            set_field('virtual','physical');set_field('size','720p')
+            set_field('virtual','physical')
+            set_field('size','720p')
             assert web.js("return document.getElementById('streaming-virtual-details').hidden")=='true'
             fixture.virtual_requests.clear()
             fixture.replaced.set()

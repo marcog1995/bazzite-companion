@@ -66,12 +66,14 @@ def script_validation(files):
     import ast
     for name in files:
         path=SRC/'bin'/name
-        if not path.is_file():raise ValueError('Missing package script '+str(path))
+        if not path.is_file():
+            raise ValueError('Missing package script '+str(path))
         if name.endswith('.py') or path.read_bytes().startswith(b'#!/usr/bin/env python3'):
             ast.parse(path.read_text(),filename=str(path))
         else:
             p=subprocess.run(['bash','-n',str(path)],capture_output=True,text=True)
-            if p.returncode:raise ValueError('Invalid shell script '+name+': '+p.stderr)
+            if p.returncode:
+                raise ValueError('Invalid shell script '+name+': '+p.stderr)
 
 def plan_details(selected, *, resolved=False):
     # The Manager resolves the complete graph against installed resources.
@@ -82,7 +84,9 @@ def plan_details(selected, *, resolved=False):
     scripts=sorted({name for component in expanded for name in SCRIPTS.get(component,[])} | {'bcm-action','bcm_action_registry.py'})
     snapshot=host_dependencies.deployment_snapshot()
     packages=host_dependencies.packages_for_modules(expanded)
-    actions=set(); pending_install=set(); pending_removal=set()
+    actions=set()
+    pending_install=set()
+    pending_removal=set()
     for package in sorted(packages):
         available=host_dependencies.package_available(package, command_check=command_available)
         state=host_dependencies.package_deployment_state(package, available=available, snapshot=snapshot)
@@ -106,18 +110,23 @@ def file_sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 def store_scripts(scripts):
-    if BIN.is_symlink():raise ValueError('Managed bin cannot be a symlink')
+    if BIN.is_symlink():
+        raise ValueError('Managed bin cannot be a symlink')
     BIN.mkdir(parents=True,exist_ok=True)
     APP.mkdir(parents=True,exist_ok=True)
     manifest=CONF/'components.json'
-    try:owned=json.loads(manifest.read_text(encoding='utf-8')).get('files',{})
-    except (OSError,ValueError,TypeError):owned={}
+    try:
+        owned=json.loads(manifest.read_text(encoding='utf-8')).get('files',{})
+    except (OSError,ValueError,TypeError):
+        owned={}
     installed={}
     for name in scripts:
         src=SRC/'bin'/name
         dest=BIN/name
-        if dest.is_symlink():raise ValueError('Managed executable is a symbolic link: '+str(dest))
-        if dest.exists() and not dest.is_file():raise ValueError('Executable path is not a file: '+str(dest))
+        if dest.is_symlink():
+            raise ValueError('Managed executable is a symbolic link: '+str(dest))
+        if dest.exists() and not dest.is_file():
+            raise ValueError('Executable path is not a file: '+str(dest))
         content=src.read_bytes()
         digest=hashlib.sha256(content).hexdigest()
         previous=file_sha(dest) if dest.is_file() else None
@@ -135,10 +144,12 @@ def write_config(component):
     CONF.mkdir(parents=True,exist_ok=True)
     config_map={'displays':('displays.json','displays.json'),
                 'keyboard':('hotkeys.json','hotkeys.json')}
-    if component not in config_map:return
+    if component not in config_map:
+        return
     fname,source=config_map[component]
     out=CONF/fname
-    if out.is_symlink():raise ValueError('Unsafe configuration path: '+str(out))
+    if out.is_symlink():
+        raise ValueError('Unsafe configuration path: '+str(out))
     if not out.exists():
         release_manager._atomic_bytes(out,(SRC/'config'/source).read_bytes(),0o600)
         print('DEFAULT CONFIG:',out)
@@ -149,19 +160,23 @@ def setup_shared_backend():
     """Stage the shared, user-owned backend for Remote and Decky."""
     source=SRC.parent.parent
     dest=APP/'backend'
-    if dest.is_symlink():raise ValueError('Backend destination is a symlink')
+    if dest.is_symlink():
+        raise ValueError('Backend destination is a symlink')
     dest.mkdir(parents=True,exist_ok=True)
     for filename in SHARED_BACKEND:
         origin=source/filename
-        if not origin.is_file():raise ValueError('Missing backend resource '+filename)
+        if not origin.is_file():
+            raise ValueError('Missing backend resource '+filename)
         target=dest/filename
-        if target.is_symlink():raise ValueError('Unsafe backend resource: '+str(target))
+        if target.is_symlink():
+            raise ValueError('Unsafe backend resource: '+str(target))
         release_manager._atomic_bytes(target,origin.read_bytes())
     previous = dest/'remote_desktop.py'
     if previous.is_file() and not previous.is_symlink():
         previous.unlink()
     icons=dest/'assets'
-    if icons.is_symlink():raise ValueError('Backend assets directory cannot be a symlink')
+    if icons.is_symlink():
+        raise ValueError('Backend assets directory cannot be a symlink')
     icons.mkdir(parents=True,exist_ok=True)
     for name in ('bcm-icon.png','favicon.png'):
         icon_source=source/'assets'/name
@@ -182,11 +197,13 @@ def setup_shared_backend():
     ):
         source_dir=source/'BCM-Components'/sub
         target_dir=dest/'BCM-Components'/sub
-        if target_dir.is_symlink():raise ValueError('Unsafe backend asset directory')
+        if target_dir.is_symlink():
+            raise ValueError('Unsafe backend asset directory')
         target_dir.mkdir(parents=True,exist_ok=True)
         for name in names:
             target=target_dir/name
-            if target.is_symlink():raise ValueError('Unsafe backend asset')
+            if target.is_symlink():
+                raise ValueError('Unsafe backend asset')
             release_manager._atomic_bytes(target,(source_dir/name).read_bytes())
     return dest
 
@@ -235,11 +252,13 @@ def setup_ydotool():
     enabled=subprocess.run(['systemctl','is-enabled','--quiet','ydotool.service'],capture_output=True)
     if enabled.returncode==0:
         if command_available('ydotoold'):
-            try:sudo('systemctl','start','ydotool.service')
+            try:
+                sudo('systemctl','start','ydotool.service')
             except subprocess.CalledProcessError:
                 print('NOTE: ydotool.service could not start. Inspect its status after installation.')
                 return
-            if Path('/run/ydotool/socket').is_socket():return
+            if Path('/run/ydotool/socket').is_socket():
+                return
         print('NOTE: ydotool.service is enabled; verify its input socket after reboot.')
         return
     unit=SYSTEM_UNITS/'bcm-ydotoold.service'
@@ -251,9 +270,12 @@ def setup_ydotool():
     else:
         content=(SRC/'services/bcm-ydotoold.service.in').read_text().replace('@GROUP@',grp.getgrgid(os.getgid()).gr_name)
         with tempfile.NamedTemporaryFile('w',delete=False) as f:
-            f.write(content);tmp=f.name
-        try:sudo('install','-m','0644',tmp,unit)
-        finally:os.unlink(tmp)
+            f.write(content)
+            tmp=f.name
+        try:
+            sudo('install','-m','0644',tmp,unit)
+        finally:
+            os.unlink(tmp)
     sudo('systemctl','daemon-reload')
     # rpm-ostree may have staged ydotool for the next boot. Enable the owned
     # unit now so the socket comes up once that deployment is active.
@@ -404,11 +426,13 @@ def setup_power(upgrade=False):
         raise ValueError('An unverified Bazzite Companion power sudoers file already exists.')
     content=bcm_paths.sudoers_rule(username,'power')+'\n'
     with tempfile.NamedTemporaryFile('w',delete=False) as f:
-        f.write(content);tmp=f.name
+        f.write(content)
+        tmp=f.name
     try:
         sudo('visudo','-cf',tmp)
         sudo('install','-m','0440',tmp,target)
-    finally:os.unlink(tmp)
+    finally:
+        os.unlink(tmp)
 
 def record_display_manager(marker):
     CONF.mkdir(parents=True,exist_ok=True)
@@ -419,7 +443,8 @@ def record_display_manager(marker):
 def setup_display_manager(upgrade=False):
     """Grant exactly one noninteractive command. Included with required System Features."""
     username=pwd.getpwuid(os.getuid()).pw_name
-    if not re.fullmatch(r'[A-Za-z_][\w.-]*',username):raise ValueError('Unsupported user name')
+    if not re.fullmatch(r'[A-Za-z_][\w.-]*',username):
+        raise ValueError('Unsupported user name')
     marker=CONF/'display-manager-installed.json'
     if upgrade:
         if has_sudo_nopasswd('/usr/bin/systemctl restart display-manager.service'):
@@ -435,23 +460,28 @@ def setup_display_manager(upgrade=False):
         raise ValueError('An unverified Bazzite Companion display sudoers file already exists.')
     content=bcm_paths.sudoers_rule(username,'display-manager')+'\n'
     with tempfile.NamedTemporaryFile('w',delete=False) as f:
-        f.write(content);tmp=f.name
+        f.write(content)
+        tmp=f.name
     try:
         sudo('visudo','-cf',tmp)
         sudo('install','-m','0440',tmp,target)
         record_display_manager(marker)
-    finally:os.unlink(tmp)
+    finally:
+        os.unlink(tmp)
 
 
 def validate_short_ssh_alias_install():
     """Reject PATH/name conflicts and protect unrelated files."""
     import importlib.util
     spec=importlib.util.spec_from_file_location('bazzite_alias_preflight',str(SRC/'bin/bcm_action_registry.py'))
-    aliases=importlib.util.module_from_spec(spec);spec.loader.exec_module(aliases)
+    aliases=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(aliases)
     commands=aliases.validate_aliases()
     manifest=CONF/'components.json'
-    try:installed=json.loads(manifest.read_text()).get('files',{}) if manifest.is_file() else {}
-    except (OSError,ValueError):installed={}
+    try:
+        installed=json.loads(manifest.read_text()).get('files',{}) if manifest.is_file() else {}
+    except (OSError,ValueError):
+        installed={}
     for name in ('bcm-action','bcm_action_registry.py'):
         target=BIN/name
         if target.exists() or target.is_symlink():
@@ -474,7 +504,8 @@ def ensure_alias_path_for_bash():
         return
     marker='# >>> BCM SSH COMMANDS >>>'
     source=rc.read_text(encoding='utf-8') if rc.exists() else ''
-    if marker in source:return
+    if marker in source:
+        return
     line=(marker+'\n'
           'case ":$PATH:" in *":$HOME/.local/share/bazzite-companion-manager/bin:"*) ;; *) export PATH="$HOME/.local/share/bazzite-companion-manager/bin:$PATH" ;; esac\n'
           '# <<< BCM SSH COMMANDS <<<\n')
@@ -484,7 +515,8 @@ def ensure_alias_path_for_bash():
         tmp.write_text(line+source,encoding='utf-8')
         tmp.chmod(rc.stat().st_mode&0o777 if rc.exists() else 0o644)
         os.replace(tmp,rc)
-    finally:tmp.unlink(missing_ok=True)
+    finally:
+        tmp.unlink(missing_ok=True)
     print('SSH Bash PATH: ~/.local/share/bazzite-companion-manager/bin added with a removable managed block in ~/.bashrc.')
 
 
@@ -588,7 +620,8 @@ def main():
     if a.dry_run or a.check:
         print('PREVIEW ONLY: No files, packages or services changed.')
         return 0
-    if os.geteuid()==0:raise ValueError('Launch as a normal user, not root')
+    if os.geteuid()==0:
+        raise ValueError('Launch as a normal user, not root')
     if unavailable:
         raise ValueError('Missing host prerequisite: '+', '.join(unavailable))
     metadata=json.loads((SRC.parent.parent/'release.json').read_text(encoding='utf-8'))
@@ -601,12 +634,14 @@ def main():
         stage_packages(pkgs, idempotent=a.upgrade, components=expanded)
     installed=store_scripts(scripts)
     setup_shared_backend()
-    for c in expanded:write_config(c)
+    for c in expanded:
+        write_config(c)
     # These links do not duplicate scripts. One bcm-action dispatcher routes
     # through the saved, validated action/profile registries.
     import importlib.util
     spec=importlib.util.spec_from_file_location('bazzite_aliases',str(BIN/'bcm_action_registry.py'))
-    aliases=importlib.util.module_from_spec(spec);spec.loader.exec_module(aliases)
+    aliases=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(aliases)
     print('SSH ACTION ALIASES:', aliases.sync_aliases()['message'])
     if 'ssh' in expanded:
         ensure_alias_path_for_bash()
@@ -632,22 +667,28 @@ def main():
         existing = (SYSTEM_UNITS/bcm_paths.YDOTOOL_UNIT).exists()
         if (not a.upgrade or not existing) and any(component_state.enabled(key,HOME) for key in input_modules):
             setup_ydotool()
-    if 'ssh' in expanded:setup_ssh(upgrade=a.upgrade)
+    if 'ssh' in expanded:
+        setup_ssh(upgrade=a.upgrade)
     if 'bcm-remote' in expanded:
         import remote_access
         remote_access.install_addon(SRC.parent.parent/'BCM-Remote',interactive=False)
         setup_remote_service(upgrade=a.upgrade)
-    if 'power' in expanded:setup_power(upgrade=a.upgrade)
-    if 'display-manager' in expanded:setup_display_manager(upgrade=a.upgrade)
-    if 'keyboard' in expanded:setup_keyboard(upgrade=a.upgrade)
+    if 'power' in expanded:
+        setup_power(upgrade=a.upgrade)
+    if 'display-manager' in expanded:
+        setup_display_manager(upgrade=a.upgrade)
+    if 'keyboard' in expanded:
+        setup_keyboard(upgrade=a.upgrade)
     if 'remote-streaming' in expanded:
         import remote_streaming
         remote_streaming.install()
         print('Open Remote in the Manager to configure Remote Streaming.')
     # Record only files this particular installer placed. Preserve installed components.
     manifest=CONF/'components.json'
-    try:data=json.loads(manifest.read_text()) if manifest.exists() else {}
-    except (OSError,ValueError):data={}
+    try:
+        data=json.loads(manifest.read_text()) if manifest.exists() else {}
+    except (OSError,ValueError):
+        data={}
     data['components']=sorted((set(map(component_id,data.get('components',[])))-{'lan-web'})|(set(expanded)-{'decky'}))
     data['files']={**data.get('files',{}),**installed}
     data['channel']=release_manager.CHANNEL
@@ -657,11 +698,15 @@ def main():
     if pending:
         print('INSTALLATION INCOMPLETE until restart/recheck:',json.dumps(pending,sort_keys=True))
     for unit,components in [('sshd.service',{'ssh'}),('bcm-ydotoold.service',{'clipboard','remote-input'}),(KEYBOARD_UNIT,{'keyboard'})]:
-        if not components.intersection(expanded): continue
-        if unit=='bcm-ydotoold.service' and Path('/run/ydotool/socket').is_socket(): continue
-        if unit=='bcm-ydotoold.service' and not command_available('ydotoold'):continue
+        if not components.intersection(expanded):
+            continue
+        if unit=='bcm-ydotoold.service' and Path('/run/ydotool/socket').is_socket():
+            continue
+        if unit=='bcm-ydotoold.service' and not command_available('ydotoold'):
+            continue
         active=subprocess.run(['systemctl','is-active','--quiet',unit],capture_output=True).returncode==0
-        if not active:print('SERVICE CHECK: '+unit+' not active (verify after reboot if dependencies were layered)')
+        if not active:
+            print('SERVICE CHECK: '+unit+' not active (verify after reboot if dependencies were layered)')
     if a.upgrade and 'Sunshine' in pkgs:
         current = host_dependencies.package_deployment_state('Sunshine')
         if current == 'pending-install':
@@ -670,6 +715,8 @@ def main():
     return 0
 
 if __name__=='__main__':
-    try:sys.exit(main())
+    try:
+        sys.exit(main())
     except (OSError,ValueError,subprocess.CalledProcessError) as e:
-        print('ERROR:',e,file=sys.stderr);sys.exit(1)
+        print('ERROR:',e,file=sys.stderr)
+        sys.exit(1)

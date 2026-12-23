@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 import build_release
+import ui_build
 from guide_build import render
 
 sys.path.insert(0,str(build_release.SRC_DIR))
@@ -23,13 +24,18 @@ class ManagerSettingsTests(TestCase):
         self.enterContext(patch.object(Path,'home',return_value=self.home))
 
     def test_theme_and_window_preferences_are_independent_and_persistent(self):
-        self.assertEqual(preferences.settings(),{'theme':'system','startMaximized':True})
-        selected = {'theme':'dark','startMaximized':False}
-        preferences.save(selected)
+        self.assertEqual(preferences.settings(),{'theme':'system','startMaximized':True,
+                                                  'updateCheck':True})
+        # Pages from earlier releases send only the first two fields.
+        preferences.save({'theme':'dark','startMaximized':False})
+        selected = {'theme':'dark','startMaximized':False,'updateCheck':True}
         self.assertEqual(preferences.settings(),selected)
         self.assertFalse((bcm_paths.config_dir()/'remote-settings.json').exists())
         with self.assertRaises(ValueError):
             preferences.save({'theme':'other','startMaximized':False})
+        for invalid in ({'updateCheck':1},{'updateCheck':'yes'}):
+            with self.assertRaises(ValueError):
+                preferences.save({**selected,**invalid})
         self.assertEqual(preferences.settings(),selected)
         self.assertEqual(preferences.window_size(400,300),((400,300),(400,300)))
         self.assertEqual(preferences.window_size(1920,1080),((860,600),(1320,860)))
@@ -135,7 +141,7 @@ printf '<input>'
         root = Path(__file__).resolve().parents[1]
         legacy_plural = 'Actions' + ' Test'
         legacy_singular = 'Action' + ' Test'
-        html = (root/'sources/ui.html').read_text(encoding='utf-8')
+        html = ui_build.assemble()
         self.assertIn("{id:'steam',title:'Run Actions'", html)
         self.assertIn('<div class="tab-panel" id="steam"', html)
         self.assertIn('<h2>Actions</h2>', html)
@@ -145,8 +151,8 @@ printf '<input>'
         self.assertIn('id="actionTestCommand"', html)
         self.assertNotIn(legacy_plural, html)
         self.assertNotIn(legacy_singular, html)
-        manager = (root/'sources/manager.py').read_text(encoding='utf-8')
-        self.assertIn("path=='/api/actions-test'", manager)
+        manager = '\n'.join(path.read_text(encoding='utf-8') for path in sorted((root/'sources').glob('manager*.py')))
+        self.assertIn("'/api/actions-test': ", manager)
         self.assertNotIn(legacy_plural, manager)
         self.assertNotIn(legacy_singular, manager)
         for path in (root/'documentation').glob('*.md'):
@@ -157,8 +163,7 @@ printf '<input>'
         self.assertIn('Run Actions', (root/'documentation/custom_actions.md').read_text(encoding='utf-8'))
 
     def test_phase_three_manager_panels_use_compact_workflows(self):
-        root = Path(__file__).resolve().parents[1]
-        html = (root/'sources/ui.html').read_text(encoding='utf-8')
+        html = ui_build.assemble()
         for marker in (
             "{id:'controller-devices',title:'Devices'",
             "{id:'controller-wake',title:'Wake on Controller'",

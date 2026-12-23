@@ -439,15 +439,15 @@ class HostDependencyTests(unittest.TestCase):
         self.assertIn('ethtool', optional_missing)
         self.assertNotIn('lego', optional_missing)
 
-    def test_sunshine_probe_uses_shared_remote_streaming_detection(self):
-        import remote_streaming
+    def test_sunshine_probe_uses_shared_streaming_provider_detection(self):
+        import streaming_provider
         absent = snapshot(available=False)
         for provider, detail in (
                 (('flatpak', '--user', []), 'Flatpak Sunshine detected (user).'),
                 (('native', '/usr/bin/sunshine', ['sunshine.service']), 'Native or external Sunshine installation detected.')):
             with self.subTest(provider=provider), \
-                    patch.object(remote_streaming, 'provider', return_value=provider), \
-                    patch.object(remote_streaming, 'settings', return_value={}):
+                    patch.object(streaming_provider, 'provider', return_value=provider), \
+                    patch.object(streaming_provider, 'settings', return_value={}):
                 entries = dependencies.evaluate_dependencies(
                     {'remote-streaming': True, 'bcm-remote': True},
                     {'remote-streaming': True},
@@ -459,10 +459,10 @@ class HostDependencyTests(unittest.TestCase):
                                  ('installed', 'required'))
                 self.assertEqual(sunshine['detail'], detail)
                 self.assertIn('remote-streaming', sunshine['features'])
-        with patch.object(remote_streaming, 'provider', return_value=(None, '', [])), \
-                patch.object(remote_streaming, 'settings', return_value={}), \
-                patch.object(remote_streaming, 'PORTABLE', self.home/'missing-portable'), \
-                patch.object(remote_streaming, 'NATIVE', self.home/'missing-sunshine'), \
+        with patch.object(streaming_provider, 'provider', return_value=(None, '', [])), \
+                patch.object(streaming_provider, 'settings', return_value={}), \
+                patch.object(dependencies, 'PORTABLE', self.home/'missing-portable'), \
+                patch.object(streaming_provider, 'NATIVE', self.home/'missing-sunshine'), \
                 patch.object(dependencies, 'sunshine_rpm', return_value=None):
             entries = dependencies.evaluate_dependencies(
                 {'remote-streaming': True, 'bcm-remote': True},
@@ -509,7 +509,7 @@ class HostDependencyTests(unittest.TestCase):
             self.assertEqual(shown['known'],['lego'])
             self.assertEqual(shown['unknown'],['xclip'])
             self.assertEqual(shown['preserved'],['bluez','openssh-server'])
-            dependencies.remove(self.home,shown,runner=run)
+            dependencies.remove(self.home,shown,runner=run,tailscale_in_use=lambda: False)
         run.assert_called_once_with(['sudo','rpm-ostree','uninstall','lego'],check=True)
 
     def test_remove_owned_ssh_changes_only(self):
@@ -518,7 +518,7 @@ class HostDependencyTests(unittest.TestCase):
         with (patch.object(dependencies,'requested_layers',return_value=set()),
               patch.object(dependencies,'rpm_present',return_value=False)):
             shown = dependencies.plan(self.home)
-            dependencies.remove(self.home,shown,runner=run)
+            dependencies.remove(self.home,shown,runner=run,tailscale_in_use=lambda: False)
         commands = [args[0] for args,_ in run.call_args_list]
         self.assertIn(['sudo','firewall-cmd','--zone=public','--permanent','--remove-service=ssh'],commands)
         self.assertIn(['sudo','systemctl','stop','sshd.service'],commands)
@@ -531,7 +531,7 @@ class HostDependencyTests(unittest.TestCase):
               patch.object(dependencies,'rpm_present',return_value=False)):
             shown = dependencies.plan(self.home)
             with self.assertRaisesRegex(ValueError,'changed'):
-                dependencies.remove(self.home,shown,runner=run)
+                dependencies.remove(self.home,shown,runner=run,tailscale_in_use=lambda: False)
         run.assert_not_called()
 
     def test_shared_ydotool_survives_legacy_activation_record(self):
@@ -544,7 +544,7 @@ class HostDependencyTests(unittest.TestCase):
             self.assertEqual(shown['known'],[])
             self.assertEqual(shown['preserved'],['ydotool'])
             self.assertEqual(shown['services'],{})
-            dependencies.remove(self.home,shown,runner=run)
+            dependencies.remove(self.home,shown,runner=run,tailscale_in_use=lambda: False)
         run.assert_not_called()
 
     def test_shared_tailscale_survives_external_cleanup(self):
@@ -552,9 +552,8 @@ class HostDependencyTests(unittest.TestCase):
         dependencies.remember_service(self.home,'tailscaled.service',enabled=True,started=True)
         run = Mock()
         with (patch.object(dependencies,'requested_layers',return_value={'tailscale'}),
-              patch.object(dependencies,'rpm_present',return_value=False),
-              patch.dict(sys.modules,{'remote_tailscale':SimpleNamespace(other_uses=lambda: True)})):
-            dependencies.remove(self.home,dependencies.plan(self.home),runner=run)
+              patch.object(dependencies,'rpm_present',return_value=False)):
+            dependencies.remove(self.home,dependencies.plan(self.home),runner=run,tailscale_in_use=lambda: True)
         run.assert_not_called()
         self.assertIn('tailscale',dependencies.read(self.home)['packages'])
 
@@ -568,8 +567,8 @@ class HostDependencyTests(unittest.TestCase):
                 self.assertEqual('tailscale' in dependencies.references(['bcm-remote']),configured)
 
     def test_component_package_resolution_includes_optional_and_fallback_capabilities(self):
-        import remote_streaming
-        with patch.object(remote_streaming,'provider',return_value=(None,'',[])), \
+        import streaming_provider
+        with patch.object(streaming_provider,'provider',return_value=(None,'',[])), \
              patch.object(dependencies,'tailscale_configured',return_value=False), \
              patch.object(dependencies,'lego_required',return_value=False), \
              patch.object(dependencies,'sunshine_rpm',return_value=('Sunshine-1.fc45.x86_64','sha')):
@@ -625,7 +624,7 @@ class HostDependencyTests(unittest.TestCase):
                            side_effect=lambda name:name in ('bluez','tailscale')),
               patch.object(dependencies,'verified_sunshine',
                            return_value=nullcontext('/verified/Sunshine.rpm'))):
-            result = dependencies.stage(
+            dependencies.stage(
                 self.home,['bluez','tailscale','xclip','playerctl','lego',
                            'Sunshine','qrencode-libs'],
                 run, components=('bcm-remote',))
@@ -649,14 +648,14 @@ class HostDependencyTests(unittest.TestCase):
             self.assertEqual(shown['known'],['lego','playerctl','xclip'])
             failing = Mock(side_effect=subprocess.CalledProcessError(1,'rpm-ostree'))
             with self.assertRaises(ValueError):
-                dependencies.remove(self.home,shown,runner=failing)
+                dependencies.remove(self.home,shown,runner=failing,tailscale_in_use=lambda: False)
         self.assertEqual(dependencies.read(self.home)['packages'],
                          ['lego','xclip','playerctl'])
         run = Mock()
         with (patch.object(dependencies,'requested_layers',return_value={'lego','xclip','playerctl','bluez','external'}),
               patch.object(dependencies,'rpm_present',side_effect=lambda name:name in ('bluez','openssh-server'))):
             shown = dependencies.plan(self.home)
-            dependencies.remove(self.home,shown,runner=run)
+            dependencies.remove(self.home,shown,runner=run,tailscale_in_use=lambda: False)
         run.assert_called_once_with(['sudo','rpm-ostree','uninstall',
                                      'lego','playerctl','xclip'],check=True)
         self.assertEqual(dependencies.read(self.home)['packages'],[])

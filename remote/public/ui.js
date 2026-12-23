@@ -545,7 +545,7 @@ export function dashboard(pc, state, h, existing) {
     node('div', {class:'pc-summary-head'},
       node('div',{class:'pc-identity'},node('span',{class:'pc-emblem'},icon('displays')),
         node('div',{},node('h2',{},pc?.name || 'Connect your Bazzite PC'),
-          node('p',{},pc ? new URL(pc.endpoint).host : 'Pair a PC to use its shortcuts, profiles and actions.'))),
+          node('p',{},...(pc ? endpointHost(pc.endpoint) : ['Pair a PC to use its shortcuts, profiles and actions.'])))),
       pc ? status(online ? 'Connected' : state.connection === 'Authentication required' ? state.connection :
         syncing ? 'Reconnecting' : navigator.onLine ? 'PC unreachable' : 'Offline',online ? 'online' : '') :
         link('Pair a PC','settings')),
@@ -1401,6 +1401,12 @@ export function actionPage(pc,state,h,expanded,category) {
             disabled:!online || !pc.scopes.includes('custom')}))));
 
   }
+}
+
+// A narrow card may wrap the address, but only before the port.
+function endpointHost(endpoint) {
+  const {hostname,port} = new URL(endpoint);
+  return port ? [hostname,node('wbr'),node('span',{class:'endpoint-port'},':'+port)] : [hostname];
 }
 
 export function clipboardPanel(pc, state, h) {

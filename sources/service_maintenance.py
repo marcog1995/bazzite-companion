@@ -103,28 +103,35 @@ def set_enabled(unit, enabled, home=None):
 def restart_managed(home=Path.home()):
     if os.geteuid()==0:
         raise ValueError('Run as the desktop user, not root')
-    errors=[];count=0;skipped=0
+    errors=[]
+    count=0
+    skipped=0
     for unit in (*USER_UNITS,*SYSTEM_UNITS):
         system=unit in SYSTEM_UNITS
         path=unit_file(unit,home)
         if path.is_symlink() or not path.is_file():
             print('SKIP:',unit,'(not installed as a regular managed service file)')
-            skipped+=1;continue
+            skipped+=1
+            continue
         # Check the installed service identity, never restart a replacement unit.
         try:
             owned=owned_unit(path)
         except OSError as exc:
-            errors.append(unit+': '+str(exc));continue
+            errors.append(unit+': '+str(exc))
+            continue
         if not owned:
-            errors.append(unit+': installed file identity is not recognized');continue
+            errors.append(unit+': installed file identity is not recognized')
+            continue
         prefix=['sudo','systemctl'] if system else ['systemctl','--user']
         enabled=call(prefix+['is-enabled','--quiet',unit])
         active=call(prefix+['is-active','--quiet',unit])
         if enabled is None or active is None:
-            errors.append(unit+': unable to read service state');continue
+            errors.append(unit+': unable to read service state')
+            continue
         if enabled.returncode!=0 and active.returncode!=0:
             print('SKIP:',unit,'(disabled and stopped; user preference preserved)')
-            skipped+=1;continue
+            skipped+=1
+            continue
         if unit == bcm_paths.REMOTE_UNIT:
             if remote_paused(home):
                 skipped+=1
@@ -158,7 +165,8 @@ def restart_managed(home=Path.home()):
         print('OK:',unit,flush=True)
     print(f'Finished: {count} managed services restarted/started; {skipped} not changed.',flush=True)
     if errors:
-        for issue in errors:print('ERROR:',issue,file=sys.stderr,flush=True)
+        for issue in errors:
+            print('ERROR:',issue,file=sys.stderr,flush=True)
         return 1
     return 0
 
@@ -176,4 +184,5 @@ if __name__=='__main__':
         set_enabled(unit,args.enable is not None)
         print('Service state verified:',unit,flush=True)
     except (ValueError,OSError) as exc:
-        print('ERROR:',exc,file=sys.stderr);sys.exit(1)
+        print('ERROR:',exc,file=sys.stderr)
+        sys.exit(1)

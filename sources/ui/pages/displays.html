@@ -1,0 +1,31 @@
+<section class="view" id="screens"><header class="page-heading"><div class="page-title"><h2>Displays</h2><p class="lead">Create up to 10 display profiles, detect outputs and preview layouts before applying them.</p></div><div class="page-actions"></div></header>
+<div class="panel display-editor">
+<div class="toolbar profile-toolbar">
+ <label for="screenSelect">Display profile <select id="screenSelect"></select></label>
+ <div class="controls profile-primary-actions"><button class="btn" id="screenNew">New Profile</button><button class="btn" id="screenCapture">Capture current layout</button><button class="btn primary" id="screenSave">Save profiles</button><button class="btn warning" id="screenApply">Apply this layout</button><strong class="draft-note">Unsaved changes</strong></div>
+</div>
+<div class="field compact"><label>Profile description</label><input id="screenDescription" placeholder="Describe this layout"><small id="screenAlias" class="mini-note">Profile aliases can be reviewed and edited under Aliases &amp; SSH.</small></div>
+<div class="layout-preview display-preview-hero">
+ <div class="topline"><strong>Layout preview</strong><span class="mini-note">Live preview · does not modify displays</span></div>
+ <svg id="displayLayoutSvg" viewBox="0 0 740 320" role="group" aria-label="Arrange displays"></svg>
+ <div id="displayMonitorBar" class="monitor-selector" role="tablist" aria-label="Displays in this profile"></div>
+ <label class="check"><input id="screenSnap" type="checkbox" checked> Snap to edges</label>
+ <div id="displayLayoutDetails" class="mini-note"></div>
+</div>
+<div id="screenOutputs"></div>
+<details class="display-detail display-audio-details" id="screenAudioPanel" open>
+ <summary><span>Profile Audio Output</span><span class="chip" id="screenAudioStatusChip">Automatic</span></summary>
+ <div class="display-audio-body">
+ <div class="grid2">
+  <div class="field"><label for="screenAudioMode">Audio behavior</label><select id="screenAudioMode"><option value="auto">Automatic (captured output, fallback to display HDMI/DP)</option><option value="display">Follow enabled display audio (HDMI / DisplayPort)</option><option value="device">Selected audio device only</option><option value="keep">Keep current audio (do not switch)</option></select></div>
+  <div class="field"><label for="screenAudioDevice">Target audio output</label><select id="screenAudioDevice"><option value="">Auto-detect display HDMI/DP audio</option></select></div>
+ </div>
+ <div class="controls"><button class="btn tiny" type="button" id="screenAudioCapture">Capture current audio</button><button class="btn tiny" type="button" id="screenAudioRefresh">Refresh audio outputs</button><button class="btn tiny" type="button" id="screenAudioTest">Test audio switch</button><label class="mini-note"><input type="checkbox" id="screenAudioMoveStreams" checked> Move active audio streams</label></div>
+ <div class="mini-note" id="screenAudioSummary">Automatic mode uses resilient hardware &amp; EDID matching when Linux renumbers sinks or card profiles. Also available via SSH: <code>display-profiles capture &lt;name&gt;</code>.</div>
+ </div>
+</details>
+<div class="controls display-page-actions"><label class="field">Available display <select id="screenOutputChoice" class="select-inline"><option value="">Detect displays first</option></select></label><button class="btn" id="screenAddOutput">Add selected display</button><button class="btn" id="screenArrangeH">Arrange side by side</button><button class="btn" id="screenArrangeV">Stack vertically</button><details><summary>Profile tools</summary><div class="controls"><button class="btn" id="screenExport">Export all profiles</button><button class="btn" id="screenImport">Import profiles</button><button class="btn" id="screenPreview">Preview commands</button><button class="btn warning" id="screenRemove">Delete profile</button></div></details></div>
+<pre id="screenLog" hidden></pre>
+</div>
+<div class="panel"><h3>Connected displays</h3><div id="displayDiscovery" class="mini-note">Detection runs automatically in KDE Plasma.</div><div class="controls"><button class="btn" id="screenStatus">Refresh detected displays</button></div><p class="mini-note">Connected displays and supported resolution/refresh-rate options are read from KDE Plasma automatically. Start this manager from KDE Plasma to configure outputs.</p><pre id="screenStatusLog" hidden></pre></div></section>
+

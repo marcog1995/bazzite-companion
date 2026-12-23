@@ -51,9 +51,12 @@ def _make_modes(raw_modes, current_id=None):
     seen=set()
     selected=''
     for entry in entries:
-        if entry['current']:selected=entry['value']
-        if entry['value'] in seen:continue
-        seen.add(entry['value']);result.append(entry)
+        if entry['current']:
+            selected=entry['value']
+        if entry['value'] in seen:
+            continue
+        seen.add(entry['value'])
+        result.append(entry)
     return result,selected
 
 
@@ -62,30 +65,40 @@ def parse_kscreen_json(text):
         obj=json.loads(text[text.index('{'):text.rindex('}')+1])
     except (ValueError,TypeError) as exc:
         raise ValueError('KScreen did not return valid JSON') from exc
-    if not isinstance(obj.get('outputs'),list):raise ValueError('KScreen JSON does not contain an outputs list')
+    if not isinstance(obj.get('outputs'),list):
+        raise ValueError('KScreen JSON does not contain an outputs list')
     found=[]
     for d in obj['outputs']:
-        if not isinstance(d,dict) or not isinstance(d.get('name'),str):continue
-        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,60}',d['name']):continue
+        if not isinstance(d,dict) or not isinstance(d.get('name'),str):
+            continue
+        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,60}',d['name']):
+            continue
         current_id=str(d.get('currentModeId'))
         preferred={str(p) for p in (d.get('preferredModes') or [])}
         raw=[]
         for m in d.get('modes',[]):
-            if not isinstance(m,dict):continue
+            if not isinstance(m,dict):
+                continue
             size=m.get('size') or {}
             try:
                 w,h=int(size['width']),int(size['height'])
                 refresh=float(m['refreshRate'])
-                if not 320<=w<=16384 or not 200<=h<=16384:continue
-            except (KeyError,ValueError,TypeError):continue
+                if not 320<=w<=16384 or not 200<=h<=16384:
+                    continue
+            except (KeyError,ValueError,TypeError):
+                continue
             raw.append({'resolution':f'{w}x{h}','rate':refresh,'id':m.get('id'),
                         'preferred':str(m.get('id')) in preferred})
         modes,current=_make_modes(raw,current_id)
         pos=d.get('pos') or {}
-        try:x,y=int(pos.get('x',0)),int(pos.get('y',0))
-        except (ValueError,TypeError):x,y=0,0
-        try:rotation=int(d.get('rotation',1))
-        except (ValueError,TypeError):rotation=1
+        try:
+            x,y=int(pos.get('x',0)),int(pos.get('y',0))
+        except (ValueError,TypeError):
+            x,y=0,0
+        try:
+            rotation=int(d.get('rotation',1))
+        except (ValueError,TypeError):
+            rotation=1
         label = ' '.join(dict.fromkeys(str(d[key]).strip() for key in ('vendor','model')
                                         if isinstance(d.get(key), str) and d[key].strip()))
         found.append({'name':d['name'],'label':label,'connected':bool(d.get('connected')),'enabled':bool(d.get('enabled')),
@@ -155,7 +168,8 @@ def discovery_environments():
     Avoid passing raw X11 DISPLAY to kscreen-doctor when kwin_wayland is active,
     which causes Qt6 to abort with SIGABRT when the xcb platform cannot connect.
     """
-    uid=os.getuid(); runtime=Path(f'/run/user/{uid}')
+    uid=os.getuid()
+    runtime=Path(f'/run/user/{uid}')
     base=os.environ.copy()
     base['XDG_RUNTIME_DIR']=str(runtime)
     base['DBUS_SESSION_BUS_ADDRESS']=f'unix:path={runtime}/bus'
@@ -165,13 +179,17 @@ def discovery_environments():
     sockets=[]
     sys_display=''
     name=os.environ.get('WAYLAND_DISPLAY','')
-    if name:sockets.append(name)
+    if name:
+        sockets.append(name)
     try:
         p=subprocess.run(['systemctl','--user','show-environment'],capture_output=True,text=True,timeout=3)
         for line in p.stdout.splitlines():
-            if line.startswith('WAYLAND_DISPLAY='):sockets.append(line.split('=',1)[1])
-            elif line.startswith('DISPLAY=') and not sys_display:sys_display=line.split('=',1)[1]
-    except (OSError,subprocess.TimeoutExpired):pass
+            if line.startswith('WAYLAND_DISPLAY='):
+                sockets.append(line.split('=',1)[1])
+            elif line.startswith('DISPLAY=') and not sys_display:
+                sys_display=line.split('=',1)[1]
+    except (OSError,subprocess.TimeoutExpired):
+        pass
     for pid in (wayland_pids or []):
         try:
             raw=Path(f'/proc/{pid}/environ').read_bytes().decode('utf-8',errors='replace')
@@ -181,7 +199,8 @@ def discovery_environments():
         except OSError:
             pass
     for p in sorted(runtime.glob('wayland-*')):
-        if p.is_socket():sockets.append(p.name)
+        if p.is_socket():
+            sockets.append(p.name)
     if has_x11:
         disp=os.environ.get('DISPLAY') or sys_display
         if disp:
@@ -191,11 +210,14 @@ def discovery_environments():
             yield xenv
     seen=set()
     for name in sockets:
-        if not name or name in seen:continue
+        if not name or name in seen:
+            continue
         seen.add(name)
         sock=Path(name) if name.startswith('/') else runtime/name
-        if not sock.is_socket():continue
-        env=base.copy();env['WAYLAND_DISPLAY']=name
+        if not sock.is_socket():
+            continue
+        env=base.copy()
+        env['WAYLAND_DISPLAY']=name
         yield env
     # Only try a raw X11 fallback when kwin_wayland is not confirmed active.
     if not wayland_pids and os.environ.get('DISPLAY'):
@@ -209,12 +231,14 @@ def discover(runner=None):
     wayland_pids,has_x11=_kwin_state()
     kwin=None if wayland_pids is None else bool(wayland_pids or has_x11)
     for i,env in enumerate(discovery_environments()):
-        if i>=8:break
+        if i>=8:
+            break
         for arg,parser in (('-j',parse_kscreen_json),('-o',parse_kscreen_output)):
             try:
                 out=runner(['kscreen-doctor',arg],env)
                 if out.returncode:
-                    errors.append((out.stderr or out.stdout)[-160:]);continue
+                    errors.append((out.stderr or out.stdout)[-160:])
+                    continue
                 outputs=parser(out.stdout)
                 connected=[d for d in outputs if d['connected']]
                 if connected:
@@ -224,7 +248,8 @@ def discover(runner=None):
                 errors.append(str(exc)[-140:])
     hint=('KDE Plasma is not running. Start the manager from Desktop Mode.' if kwin is False else
           'Could not query KDE displays. In KDE Konsole, try: kscreen-doctor -j')
-    if errors:hint+=' Latest error: '+next((e for e in reversed(errors) if e), 'Unknown')
+    if errors:
+        hint+=' Latest error: '+next((e for e in reversed(errors) if e), 'Unknown')
     return {'displays':[],'available':False,'message':hint}
 
 

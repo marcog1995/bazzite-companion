@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) BSM Remote contributors
+Copyright (c) 2026 Bazzite Companion contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -20,8 +20,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The build derives the application icons from the official Bazzite Shortcuts Manager icon.
-The license above applies to the BSM Remote code and documentation. Rights in
+The build derives the application icons from the official Bazzite Companion icon.
+The license above applies to the Bazzite Companion Remote code and documentation. Rights in
 the original artwork belong to its respective owners.
 
 The QR decoder is jsQR 1.4.0 by Cosmo Wolfe and contributors

@@ -13,6 +13,7 @@ import tempfile
 import time
 
 from release_manager import _atomic_bytes
+import streaming_provider
 
 STATE_LABELS = {
     'installed': 'Installed',
@@ -28,6 +29,7 @@ STATE_LABELS = {
 # Official Sunshine Fedora RPMs ship the KMS worker and its file capabilities.
 # Keep the release aligned with the managed desktop runtime.
 SUNSHINE_VERSION = '2026.914.233613'
+PORTABLE = streaming_provider.ARTIFACTS / ('sunshine-' + SUNSHINE_VERSION)
 SUNSHINE_RPMS = {
     ('43','x86_64'): 'e44612e6e85458a183dc47a535c93c367ecf7f260b05daeac54bf0f4f5637080',
     ('43','aarch64'): 'c57db800dc688b52fa2237ca1ceee55b76f5caa057c27d44b6888d3cfd783889',
@@ -59,8 +61,6 @@ def sunshine_rpm():
 
 @contextmanager
 def verified_sunshine():
-    from remote_streaming import download_verified
-
     package = sunshine_rpm()
     if not package:
         raise ValueError('No matching Sunshine package for this Bazzite deployment.')
@@ -68,7 +68,7 @@ def verified_sunshine():
     with tempfile.TemporaryDirectory(prefix='bcm-sunshine-') as work:
         rpm = Path(work)/(name+'.rpm')
         url = f'https://github.com/SunshineStream/Sunshine/releases/download/v{SUNSHINE_VERSION}/{rpm.name}'
-        download_verified(url,rpm,digest,90_000_000)
+        streaming_provider.download_verified(url,rpm,digest,90_000_000)
         # Recheck the root-owned copy immediately before the deployment.
         staging = Path(subprocess.check_output(['sudo','mktemp','-d','/var/tmp/bcm-rpm.XXXXXXXXXX'],text=True).strip())
         target = staging/rpm.name
@@ -146,27 +146,23 @@ def _path_probe(path, message, *, directory=False):
 
 def _probe_sunshine():
     try:
-        import remote_streaming as streaming
-    except (ImportError, OSError):
-        return False, 'Remote Streaming support is unavailable.'
-    try:
-        provider, scope, units = streaming.provider()
+        provider, scope, _units = streaming_provider.provider()
     except ValueError as error:
         return False, str(error)
     except (OSError, subprocess.SubprocessError):
-        provider, scope, units = None, '', []
+        provider, scope = None, ''
     if provider == 'flatpak':
         scope_label = scope.lstrip('-') or 'flatpak'
         return True, f'Flatpak Sunshine detected ({scope_label}).'
     if provider == 'native':
         return True, 'Native or external Sunshine installation detected.'
     try:
-        config = streaming.settings()
+        config = streaming_provider.settings()
     except (OSError, ValueError):
         config = {}
-    if (streaming.PORTABLE / 'usr/bin/sunshine').is_file():
+    if (PORTABLE / 'usr/bin/sunshine').is_file():
         return True, 'Managed Sunshine AppImage is installed.'
-    if streaming.NATIVE.is_file() and config.get('managed'):
+    if streaming_provider.NATIVE.is_file() and config.get('managed'):
         return True, 'Managed native Sunshine is available.'
     if config.get('kind') == 'flatpak':
         return True, 'Configured Flatpak Sunshine provider.'
@@ -176,11 +172,7 @@ def _probe_sunshine():
 
 
 def _probe_bridge():
-    try:
-        import remote_streaming as streaming
-    except (ImportError, OSError):
-        return False, 'Remote Streaming support is unavailable.'
-    artifact = streaming.ARTIFACT
+    artifact = streaming_provider.ARTIFACT
     if (artifact / 'web-server').is_file() and (artifact / 'static/stream.html').is_file():
         return True, 'Pinned Moonlight Web Stream bridge is installed.'
     return False, 'The bridge is downloaded during Remote Streaming installation.'
@@ -188,8 +180,8 @@ def _probe_bridge():
 
 def _probe_push():
     try:
-        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM  # noqa: F401
+        from cryptography.hazmat.primitives.asymmetric import ec  # noqa: F401
         return True, 'Web Push encryption is available.'
     except (ImportError,OSError):
         return False, 'Repair Remote to prepare requested notification support.'
@@ -439,8 +431,7 @@ def packages_for_modules(modules, *, provider=None):
     if 'Sunshine' in packages:
         if provider is None:
             try:
-                import remote_streaming
-                provider = remote_streaming.provider()[0]
+                provider = streaming_provider.provider()[0]
             except (ImportError, OSError, ValueError, subprocess.SubprocessError):
                 provider = None
         if provider is not None:
@@ -1571,7 +1562,8 @@ def description(plan):
     return '\n'.join(lines)
 
 
-def remove(home, shown, *, keep_packages=(), runner=subprocess.run):
+def remove(home, shown, *, keep_packages=(), runner=subprocess.run, tailscale_in_use):
+    """Remove recorded layers and services. Callers pass remote_tailscale.other_uses."""
     if shown.get('error'):
         raise ValueError(shown['error'])
     current = plan(home)
@@ -1585,9 +1577,8 @@ def remove(home, shown, *, keep_packages=(), runner=subprocess.run):
         errors.append('RPM deployment information is unavailable. The package record was kept.')
     if 'tailscale' not in keep_packages and (
             'tailscale' in selected or 'tailscaled.service' in current['services']):
-        import remote_tailscale
         try:
-            if 'tailscale' not in data.get('packages',[]) or remote_tailscale.other_uses():
+            if 'tailscale' not in data.get('packages',[]) or tailscale_in_use():
                 print('Tailscale was kept because it is pre-existing or has other network settings or routes.')
                 keep_packages = {*keep_packages,'tailscale'}
         except ValueError as error:

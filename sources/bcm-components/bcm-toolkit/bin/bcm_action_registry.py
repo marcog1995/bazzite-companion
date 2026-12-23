@@ -108,13 +108,16 @@ def short_name(value):
     if not isinstance(value,str) or not SAFE_PROFILE.fullmatch(value):
         raise ValueError('Names must start with a letter and contain letters, digits, spaces, - or _')
     alias=''.join(part[:1].upper()+part[1:] for part in re.split('[-_ ]+',value) if part)
-    if not SAFE_ALIAS.fullmatch(alias):raise ValueError('Cannot create a shell-safe action name')
+    if not SAFE_ALIAS.fullmatch(alias):
+        raise ValueError('Cannot create a shell-safe action name')
     return alias
 
 
 def _read_json(path, default):
-    if path.is_symlink():raise ValueError('Configuration cannot be a symlink: '+str(path))
-    if not path.exists():return default
+    if path.is_symlink():
+        raise ValueError('Configuration cannot be a symlink: '+str(path))
+    if not path.exists():
+        return default
     return json.loads(path.read_text(encoding='utf-8'))
 
 
@@ -146,10 +149,14 @@ def load_preferences():
 
 
 def _profiles_actions(profiles=None,actions=None):
-    if profiles is None:profiles=_read_json(CONF/'displays.json',{'profiles':{}})
-    if isinstance(profiles,dict) and 'profiles' in profiles:profiles=profiles['profiles']
-    if actions is None:actions=_read_json(CONF/'custom-actions.json',{'actions':{}})
-    if isinstance(actions,dict) and 'actions' in actions:actions=actions['actions']
+    if profiles is None:
+        profiles=_read_json(CONF/'displays.json',{'profiles':{}})
+    if isinstance(profiles,dict) and 'profiles' in profiles:
+        profiles=profiles['profiles']
+    if actions is None:
+        actions=_read_json(CONF/'custom-actions.json',{'actions':{}})
+    if isinstance(actions,dict) and 'actions' in actions:
+        actions=actions['actions']
     if not isinstance(profiles,dict) or not isinstance(actions,dict):
         raise ValueError('Invalid display profiles or custom actions')
     return profiles,actions
@@ -159,18 +166,22 @@ def available_targets(profiles=None, actions=None):
     profiles,actions=_profiles_actions(profiles,actions)
     targets={ 'builtin:'+alias:('builtin',*argv) for alias,argv in BUILTIN.items() }
     for name in profiles:
-        if not SAFE_PROFILE.fullmatch(name):raise ValueError('Invalid display profile name: '+str(name))
+        if not SAFE_PROFILE.fullmatch(name):
+            raise ValueError('Invalid display profile name: '+str(name))
         targets['profile:'+name]=('profile',name)
         targets['profile-preview:'+name]=('profile-preview',name)
         targets['profile-show:'+name]=('profile-show',name)
     for action,entry in actions.items():
-        if not SAFE_CUSTOM.fullmatch(action):raise ValueError('Invalid custom action: '+str(action))
-        if isinstance(entry,str):filename,argv=entry,[]
+        if not SAFE_CUSTOM.fullmatch(action):
+            raise ValueError('Invalid custom action: '+str(action))
+        if isinstance(entry,str):
+            filename,argv=entry,[]
         elif isinstance(entry,dict) and {'script','args'}<=set(entry)<= {'script','args','category'}:
             filename,argv=entry['script'],entry['args']
             if entry.get('category','custom') not in ('custom','audio','clipboard','displays','power','session','steam','system'):
                 raise ValueError('Invalid custom action category')
-        else:raise ValueError('Invalid custom action definition: '+action)
+        else:
+            raise ValueError('Invalid custom action definition: '+action)
         if not isinstance(filename,str) or not SAFE_FILE.fullmatch(filename) or filename.startswith('.'):
             raise ValueError('Unsafe custom script filename')
         if not isinstance(argv,list) or len(argv)>16 or any(not isinstance(a,str) or not a or len(a.encode('utf-8'))>512 or any(ord(c)<32 or ord(c)==127 for c in a) for a in argv):
@@ -185,11 +196,14 @@ def _hdr_target(target):
 
 
 def target_descriptor(target, profiles=None, actions=None):
-    if not isinstance(target,str):raise ValueError('Invalid target')
+    if not isinstance(target,str):
+        raise ValueError('Invalid target')
     known=available_targets(profiles,actions)
-    if target in known:return known[target]
+    if target in known:
+        return known[target]
     hdr=_hdr_target(target)
-    if hdr:return hdr
+    if hdr:
+        return hdr
     raise ValueError('Unknown action target: '+target)
 
 
@@ -212,9 +226,12 @@ def target_catalog(profiles=None, actions=None, outputs=()):
                 group='system'
                 label='Screen Lock'
             risk=alias in DANGEROUS
-        elif kind=='profile':group,label,risk='displays','Apply profile: '+cmd[1],True
-        elif kind=='profile-preview':group,label,risk='displays','Preview profile: '+cmd[1],False
-        elif kind=='profile-show':group,label,risk='displays','Show profile: '+cmd[1],False
+        elif kind=='profile':
+            group,label,risk='displays','Apply profile: '+cmd[1],True
+        elif kind=='profile-preview':
+            group,label,risk='displays','Preview profile: '+cmd[1],False
+        elif kind=='profile-show':
+            group,label,risk='displays','Show profile: '+cmd[1],False
         elif kind=='custom':
             entry=actions.get(target.split(':',1)[1]) if isinstance(actions,dict) else None
             if entry is None:
@@ -222,7 +239,8 @@ def target_catalog(profiles=None, actions=None, outputs=()):
                 entry=act.get(target.split(':',1)[1])
             group=(entry.get('category','custom') if isinstance(entry,dict) else 'custom')
             label,risk='Custom: '+target.split(':',1)[1][5:],False
-        else:group,label,risk='displays','HDR '+cmd[2]+' on '+cmd[1],cmd[2]!='status'
+        else:
+            group,label,risk='displays','HDR '+cmd[2]+' on '+cmd[1],cmd[2]!='status'
         result.append({'target':target,'category':group,'label':label,'risk':risk})
     return result
 
@@ -232,7 +250,9 @@ def _registry(profiles=None, actions=None, preferences=None):
     settings=load_preferences() if preferences is None else preferences
     if not isinstance(settings,dict) or not isinstance(settings.get('overrides'),dict) or not isinstance(settings.get('extra'),dict):
         raise ValueError('Invalid alias settings')
-    entries={};origin={};seen={}
+    entries={}
+    origin={}
+    seen={}
     def insert(alias,target):
         if not isinstance(alias,str) or not SAFE_ALIAS.fullmatch(alias):
             raise ValueError('Alias must start with a letter and contain only letters, digits or hyphens')
@@ -242,7 +262,9 @@ def _registry(profiles=None, actions=None, preferences=None):
         desc=targets.get(target) or _hdr_target(target)
         if not desc:
             raise ValueError('Unknown action target: '+target)
-        seen[key]=alias;entries[alias]=desc;origin[alias]=target
+        seen[key]=alias
+        entries[alias]=desc
+        origin[alias]=target
     overrides=settings['overrides']
     for target,alias in overrides.items():
         if target in targets and alias:
@@ -336,7 +358,8 @@ def _previous_aliases():
 
 def validate_aliases(profiles=None,actions=None, *, check_files=True, preferences=None):
     entries,_=_registry(profiles,actions,preferences)
-    if not check_files:return entries
+    if not check_files:
+        return entries
     if BIN.is_symlink() or (BIN.exists() and not BIN.is_dir()):
         raise ValueError('~/.local/share/bazzite-companion-manager/bin must be a directory, not a symbolic link')
     local_names={p.name.casefold():p.name for p in BIN.iterdir()} if BIN.is_dir() else {}
@@ -362,7 +385,8 @@ def sync_aliases(profiles=None,actions=None,preferences=None):
             settings['overrides'][target]=alias
     if not DISPATCHER.is_file() or not os.access(DISPATCHER,os.X_OK):
         return {'installed':False,'message':'Install Toolkit commands to enable SSH aliases.','count':len(entries)}
-    BIN.mkdir(parents=True,exist_ok=True);CONF.mkdir(parents=True,exist_ok=True)
+    BIN.mkdir(parents=True,exist_ok=True)
+    CONF.mkdir(parents=True,exist_ok=True)
     # Store only once, preserving explicitly disabled aliases and user edits.
     if settings!=load_preferences():
         temp=PREFERENCES.with_name('.action-aliases-'+str(os.getpid())+'.tmp')
@@ -370,22 +394,29 @@ def sync_aliases(profiles=None,actions=None,preferences=None):
             temp.write_text(json.dumps(settings,indent=2)+'\n',encoding='utf-8')
             temp.chmod(0o600)
             os.replace(temp,PREFERENCES)
-        finally:temp.unlink(missing_ok=True)
-    existing=_previous_aliases();created=[]
+        finally:
+            temp.unlink(missing_ok=True)
+    existing=_previous_aliases()
+    created=[]
     try:
         for alias in entries:
             if not _owned_link(alias):
-                (BIN/alias).symlink_to('bcm-action');created.append(alias)
+                (BIN/alias).symlink_to('bcm-action')
+                created.append(alias)
         target=MANIFEST.with_name('.ssh-aliases-'+str(os.getpid())+'.tmp')
         try:
             target.write_text(json.dumps({'version':1,'aliases':sorted(entries)},indent=2)+'\n',encoding='utf-8')
-            target.chmod(0o600);os.replace(target,MANIFEST)
-        finally:target.unlink(missing_ok=True)
+            target.chmod(0o600)
+            os.replace(target,MANIFEST)
+        finally:
+            target.unlink(missing_ok=True)
         for old in existing-set(entries):
-            if _owned_link(old):(BIN/old).unlink()
+            if _owned_link(old):
+                (BIN/old).unlink()
     except Exception:
         for alias in created:
-            if _owned_link(alias):(BIN/alias).unlink()
+            if _owned_link(alias):
+                (BIN/alias).unlink()
         raise
     return {'installed':True,'message':str(len(entries))+' command aliases synchronized.','count':len(entries)}
 
@@ -393,11 +424,16 @@ def sync_aliases(profiles=None,actions=None,preferences=None):
 def resolve_target(target):
     desc=target_descriptor(target)
     _require_target_enabled(target,desc)
-    if desc[0]=='builtin':return [str(BIN/desc[1]),*desc[2:]]
-    if desc[0]=='profile':return [str(BIN/'display-profiles'),'apply',desc[1]]
-    if desc[0]=='profile-preview':return [str(BIN/'display-profiles'),'preview',desc[1]]
-    if desc[0]=='profile-show':return [str(BIN/'display-profiles'),'show',desc[1]]
-    if desc[0]=='hdr':return [str(BIN/'display-profiles'),'hdr',desc[1],desc[2]]
+    if desc[0]=='builtin':
+        return [str(BIN/desc[1]),*desc[2:]]
+    if desc[0]=='profile':
+        return [str(BIN/'display-profiles'),'apply',desc[1]]
+    if desc[0]=='profile-preview':
+        return [str(BIN/'display-profiles'),'preview',desc[1]]
+    if desc[0]=='profile-show':
+        return [str(BIN/'display-profiles'),'show',desc[1]]
+    if desc[0]=='hdr':
+        return [str(BIN/'display-profiles'),'hdr',desc[1],desc[2]]
     if desc[0]=='custom':
         path=CUSTOM_BIN/desc[1]
         if CUSTOM_BIN.is_symlink() or path.is_symlink() or not path.is_file() or not os.access(path,os.X_OK) or path.resolve().parent!=CUSTOM_BIN.resolve():
@@ -440,7 +476,8 @@ def _require_target_enabled(target,desc):
 def canonical_alias(name):
     # Resolve typed names case-insensitively through the central dispatcher.
     # Direct shell execution remains case-sensitive on Linux.
-    if not isinstance(name,str):raise ValueError('Invalid command alias')
+    if not isinstance(name,str):
+        raise ValueError('Invalid command alias')
     _, origin=_registry()
     return next((key for key in origin if key.casefold()==name.casefold()), None)
 
@@ -448,7 +485,8 @@ def canonical_alias(name):
 def resolve_command(name):
     _,origin=_registry()
     actual=canonical_alias(name)
-    if actual is None:raise ValueError('Unknown command alias: '+name)
+    if actual is None:
+        raise ValueError('Unknown command alias: '+name)
     return resolve_target(origin[actual])
 
 
@@ -470,6 +508,8 @@ def alias_listing(profiles=None,actions=None,outputs=()):
                             'label':'HDR '+desc[2]+' on '+desc[1],
                             'risk':desc[2]!='status'})
     names={}
-    for alias,target in origin.items():names.setdefault(target,[]).append(alias)
-    for item in catalog:item['aliases']=names.get(item['target'],[])
+    for alias,target in origin.items():
+        names.setdefault(target,[]).append(alias)
+    for item in catalog:
+        item['aliases']=names.get(item['target'],[])
     return {'targets':catalog,'aliases':[{'name':alias,'target':target} for alias,target in origin.items()], 'preferences':load_preferences()}

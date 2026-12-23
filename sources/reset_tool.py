@@ -24,6 +24,7 @@ if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
 import bcm_paths
 import wake_on_controller
 import controller_bt_audio
+import remote_tailscale
 import wake_on_lan
 import host_dependencies
 import decky_installer
@@ -511,7 +512,6 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
 
     def remove_serve():
         import remote_access
-        import remote_tailscale
         remote_tailscale.remove(remote_access.connection(
             'tailscale',remote_access.read(config/'remote-settings.json',{})),interactive=True)
 
@@ -578,7 +578,8 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
             print('Dependency removal deferred until the owned Bazzite Companion services can be stopped.')
         else:
             ledger_ok = attempt('Remove optional dependencies and external services',lambda:
-                host_dependencies.remove(home,dependencies,keep_packages=keep_packages))
+                host_dependencies.remove(home,dependencies,keep_packages=keep_packages,
+                                         tailscale_in_use=remote_tailscale.other_uses))
     attempt('Remove the Manager PATH entry',lambda: remove_shell_path(home))
     attempt('Remove the Manager Decky plugin',lambda: decky_installer.remove_plugin(home))
     for path in user_paths:
@@ -640,7 +641,8 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
                 attempt('Remove empty state directory', state_dir.rmdir)
     if failed:
         print('INCOMPLETE: The following items need attention in the Manager:',file=sys.stderr)
-        for item in failed:print('  - '+item,file=sys.stderr)
+        for item in failed:
+            print('  - '+item,file=sys.stderr)
         for path in sorted(retained):
             if path.exists() or path.is_symlink():
                 print('  Kept for retry:',path,file=sys.stderr)

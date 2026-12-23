@@ -2,16 +2,11 @@
 from pathlib import Path
 import sys
 
-from webkit_manager_smoke import FIXTURE, browser_script, wait_for, Gtk, WebKit
+from webkit_manager_smoke import FIXTURE, browser_script, manager_page, wait_for, Gtk, WebKit
 
 
 def run(screenshots=None):
-    root = Path(__file__).resolve().parents[1]
-    html = (root/'sources/ui.html').read_text()
-    for placeholder, name in (('__DISPLAY_LAYOUT__','display-layout.js'),
-                              ('__COMPANION_TOOLS__','companion.js'),('__INTEGRATIONS__','integrations.js')):
-        html = html.replace(placeholder,(root/'remote/public'/name).read_text())
-    html = html.replace('/* SHARED_UI */',(root/'remote/public/styles.css').read_text().split('/* Shared guide and setup components */')[1])
+    html = manager_page()
     view = WebKit.WebView(network_session=WebKit.NetworkSession.new_ephemeral())
     window = Gtk.Window(default_width=1180,default_height=820,child=view)
     window.present()
@@ -104,35 +99,62 @@ def run(screenshots=None):
     capture('manager-remove')
     click('[data-component-mode=install]')
     assert js("return !selectedComponents().length && !componentCalls.length")=='true'
-    select('input-ssh');review();apply()
+    select('input-ssh')
+    review()
+    apply()
     assert js("return fixturePackages['input-ssh'].installed && fixturePackages.decky.installed && $('wizardResultTitle').textContent==='Installation completed'")=='true'
     close_dialog()
     open_dialog()
-    select('input-keyboard');review();apply()
+    select('input-keyboard')
+    review()
+    apply()
     assert js("return fixturePackages['input-keyboard'].installed && !fixturePackages['input-keyboard'].partial")=='true'
     close_dialog()
-    open_dialog();click('[data-component-mode=remove]')
-    select('input-controller');click('#installPreview')
+    open_dialog()
+    click('[data-component-mode=remove]')
+    select('input-controller')
+    click('#installPreview')
     wait_for(lambda:js("return !$('wizardError').hidden && $('wizardError').textContent.includes('required by Decky')")=='true')
     assert js('return wizardStep===2 && !componentJob')=='true'
-    click('#clearPackages');select('input-ssh');review()
+    click('#clearPackages')
+    select('input-ssh')
+    review()
     assert js("return $('wizardReview').textContent==='SSH Commands' && $('installNow').textContent==='Confirm Removal'")=='true'
     capture('manager-confirm-removal')
-    apply();assert js("return !fixturePackages['input-ssh'].installed && fixturePackages['input-keyboard'].installed && $('wizardResults').textContent.includes('Removed')")=='true'
+    apply()
+    assert js("return !fixturePackages['input-ssh'].installed && fixturePackages['input-keyboard'].installed && $('wizardResults').textContent.includes('Removed')")=='true'
     close_dialog()
-    open_dialog();click('[data-component-mode=remove]');select('decky','input-controller');review();apply('cancelled')
+    open_dialog()
+    click('[data-component-mode=remove]')
+    select('decky','input-controller')
+    review()
+    apply('cancelled')
     assert js("return $('wizardResultTitle').textContent==='Removal cancelled' && fixturePackages.decky.installed && fixturePackages['input-controller'].installed")=='true'
     close_dialog()
-    open_dialog();click('[data-component-mode=remove]');select('decky','input-controller');review();apply('partial')
+    open_dialog()
+    click('[data-component-mode=remove]')
+    select('decky','input-controller')
+    review()
+    apply('partial')
     assert js("return !fixturePackages.decky.installed && fixturePackages['input-controller'].installed && $('wizardResults').textContent.includes('Removed') && $('wizardResults').textContent.includes('Removal incomplete')")=='true'
     close_dialog()
-    open_dialog();click('[data-component-mode=remove]');select('input-controller','input-keyboard');review();apply()
+    open_dialog()
+    click('[data-component-mode=remove]')
+    select('input-controller','input-keyboard')
+    review()
+    apply()
     assert js("return !fixturePackages['input-controller'].installed && !fixturePackages['input-keyboard'].installed && fixturePackages['bcm-remote'].installed")=='true'
     close_dialog()
-    open_dialog();select('input-controller','input-keyboard','input-ssh');review();apply('partial')
+    open_dialog()
+    select('input-controller','input-keyboard','input-ssh')
+    review()
+    apply('partial')
     assert js("return fixturePackages['input-controller'].installed && !fixturePackages['input-keyboard'].installed && $('wizardResults').textContent.includes('Failed')")=='true'
     close_dialog()
-    open_dialog();select('input-keyboard','input-ssh');review();apply()
+    open_dialog()
+    select('input-keyboard','input-ssh')
+    review()
+    apply()
     assert js("return fixturePackages['input-keyboard'].installed && fixturePackages['input-ssh'].installed && fixturePackages['system-features'].installed")=='true'
     close_dialog()
     # The current state is fetched on every opening, even if an external change
@@ -146,7 +168,9 @@ def run(screenshots=None):
     wait_for(lambda:js('return wizard.open&&!wizardLoading&&wizardFresh&&wizardStep===1')=='true')
     click('#wizardNext')
     assert js("return $('componentMode').hidden && !$('installPreview').disabled && $('installPreview').textContent==='Review'")=='true'
-    select('bcm-remote');review();apply()
+    select('bcm-remote')
+    review()
+    apply()
     assert js("return !$('wizardStartRemote').hidden && $('wizardDone').textContent==='Configure Later' && fixtureApplication && $('wizardResultTitle').textContent==='Installation completed' && !!$('resetPanel') && !$('removeComponentsPanel') && !window.__pageErrors.length")=='true'
     click('#wizardStartRemote')
     wait_for(lambda:js('return !wizard.open&&guidedDialog.open')=='true')

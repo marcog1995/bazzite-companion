@@ -23,6 +23,7 @@ if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
     sys.path.insert(0, _SCRIPT_DIRECTORY)
 
 import bcm_paths
+from components import MANAGER_MODULES
 
 HOME = Path.home()
 APP = bcm_paths.data_dir(HOME)
@@ -114,7 +115,7 @@ def ready_backend():
     if actual!=VERSION:
         return False, 'Installed Manager core must be updated with this release'
     bundled={
-        APP/'backend/manager.py':SOURCE_ROOT/'manager.py',
+        **{APP/'backend'/name:SOURCE_ROOT/name for name in MANAGER_MODULES},
         APP/'backend/wake_on_controller.py':SOURCE_ROOT/'wake_on_controller.py',
         APP/'backend/controller_bt_audio.py':SOURCE_ROOT/'controller_bt_audio.py',
         APP/'backend/wake_on_lan.py':SOURCE_ROOT/'wake_on_lan.py',
@@ -152,7 +153,8 @@ def record_installation(strict):
     manifest=CONF/'components.json'
     try:
         data=json.loads(manifest.read_text(encoding='utf-8')) if manifest.is_file() else {}
-        if not isinstance(data,dict):data={}
+        if not isinstance(data,dict):
+            data={}
         data['components']=sorted(set(data.get('components',[]))|{'decky'})
         release_manager._atomic_bytes(manifest,(json.dumps(data,indent=2)+'\n').encode('utf-8'),0o600)
     except (OSError, ValueError, TypeError) as exc:
@@ -165,7 +167,8 @@ def install(upgrade=False, strict=False):
     if os.geteuid()==0:
         raise ValueError('Launch installation as your desktop user, not root')
     ok,message=ready_backend()
-    if not ok:raise ValueError(message)
+    if not ok:
+        raise ValueError(message)
     validate_target()
     if upgrade and DEST.is_dir() and all(
             (DEST/name).is_file() and not (DEST/name).is_symlink() and sha(DEST/name)==sha(SOURCE/name)
@@ -273,7 +276,8 @@ def main():
     parser.add_argument('--strict',action='store_true',help=argparse.SUPPRESS)
     args=parser.parse_args()
     if args.uninstall:
-        if args.dry_run:raise ValueError('Choose either --dry-run or --uninstall')
+        if args.dry_run:
+            raise ValueError('Choose either --dry-run or --uninstall')
         with release_manager.installation_lock():
             uninstall()
         return 0
@@ -294,7 +298,8 @@ def main():
     return 0
 
 if __name__=='__main__':
-    try:sys.exit(main())
+    try:
+        sys.exit(main())
     except (OSError,ValueError,subprocess.CalledProcessError) as exc:
         print('ERROR:',exc,file=sys.stderr)
         sys.exit(1)

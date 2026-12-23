@@ -37,7 +37,8 @@ def installed_components():
     manifest=CONF/'components.json'
     try:
         data=json.loads(manifest.read_text(encoding='utf-8')) if manifest.is_file() else {}
-    except (OSError,ValueError,TypeError):data={}
+    except (OSError,ValueError,TypeError):
+        data={}
     recorded=data.get('components',[]) if isinstance(data,dict) else []
     selection={component_id(c) for c in recorded if isinstance(c,str) and component_id(c) in ALLOWED} if isinstance(recorded,list) else set()
     # An installation manifest can become stale when a user removes optional
@@ -64,12 +65,16 @@ def installed_components():
             selection.add(component)
         else:
             selection.discard(component)
-    if observed_optional['keyboard']:selection.add('keyboard')
+    if observed_optional['keyboard']:
+        selection.add('keyboard')
     controller=(APP/'bin/steam_hid.py').is_file() and (APP/'bin/bcm-controller-gamepads.py').is_file()
     controller|=(HOME/'.config/systemd/user/bcm-controller-steam.service').is_file()
-    if controller:selection.add('controller-runtime')
-    if release.managed_ssh_installed():selection.add('ssh')
-    else:selection.discard('ssh')
+    if controller:
+        selection.add('controller-runtime')
+    if release.managed_ssh_installed():
+        selection.add('ssh')
+    else:
+        selection.discard('ssh')
     decky=HOME/'homebrew/plugins'/bcm_paths.DECKY_FOLDER
     identity=decky/'plugin.json'
     try:
@@ -78,7 +83,8 @@ def installed_components():
             isinstance(metadata,dict) and metadata.get('name') in bcm_paths.DECKY_NAMES):
             selection.add('decky')
             selection.add('controller-runtime')
-    except (OSError,ValueError,TypeError):pass
+    except (OSError,ValueError,TypeError):
+        pass
     return sorted(selection)
 
 
@@ -92,7 +98,8 @@ def inspect_package(path):
 
 
 def preview(path,mode):
-    if mode!='manager':raise ValueError('Only full Manager updates are supported')
+    if mode!='manager':
+        raise ValueError('Only full Manager updates are supported')
     info=inspect_package(path)
     current=release.check_update_version(info)
     parts=set(installed_components()).union(SYSTEM_FEATURES)
@@ -104,7 +111,8 @@ def preview(path,mode):
 
 
 def apply(package,mode):
-    if os.geteuid()==0:raise ValueError('Launch the update as your desktop user, not root')
+    if os.geteuid()==0:
+        raise ValueError('Launch the update as your desktop user, not root')
     with release.installation_lock():
         return apply_locked(package,mode)
 
@@ -116,6 +124,7 @@ def apply_locked(package,mode):
     print('Manager update',flush=True)
     print('Current version:',plan['currentVersion'],'New version:',plan['version'])
     print('Mode:',plan['description'])
+    print('SHA-256:',plan['sha256'])
     print('Required and installed modules:',', '.join(plan['components']) or '(none)')
     print('Saved configuration, actions and custom scripts are preserved.')
     with tempfile.TemporaryDirectory(prefix='bcm-release-') as workspace:
@@ -159,10 +168,12 @@ def main():
     ap.add_argument('--apply',type=Path,required=True)
     ap.add_argument('--mode',choices=['manager'],required=True)
     args=ap.parse_args()
-    try:return apply(args.apply,args.mode)
+    try:
+        return apply(args.apply,args.mode)
     except (OSError,ValueError,RuntimeError,subprocess.CalledProcessError) as exc:
         print('UPDATE FAILED:',exc,file=sys.stderr)
         print('Existing user configuration was not intentionally cleared. Review the error and retry after resolving it.',file=sys.stderr)
         return 1
 
-if __name__=='__main__':sys.exit(main())
+if __name__=='__main__':
+    sys.exit(main())

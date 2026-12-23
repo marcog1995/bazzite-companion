@@ -379,10 +379,14 @@ class GamepadRouting:
         held = {KEYS[key] for index,key in ((0,'ENTER'),(1,'ESC'),(12,'UP'),(13,'DOWN'),(14,'LEFT'),(15,'RIGHT'))
                 if buttons & (1<<index)}
         for axis in (0,2):
-            if axes[axis] < -16384: held.add(KEYS['LEFT'])
-            if axes[axis] > 16384: held.add(KEYS['RIGHT'])
-            if axes[axis+1] < -16384: held.add(KEYS['UP'])
-            if axes[axis+1] > 16384: held.add(KEYS['DOWN'])
+            if axes[axis] < -16384:
+                held.add(KEYS['LEFT'])
+            if axes[axis] > 16384:
+                held.add(KEYS['RIGHT'])
+            if axes[axis+1] < -16384:
+                held.add(KEYS['UP'])
+            if axes[axis+1] > 16384:
+                held.add(KEYS['DOWN'])
         self.keys.apply(held)
         pressed = buttons & ~self.last_buttons
         self.last_buttons = buttons

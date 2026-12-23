@@ -66,7 +66,8 @@ def manifest():
     try:
         data=json.loads(path.read_text(encoding='utf-8'))
         return data if isinstance(data,dict) else {}
-    except (OSError,ValueError):return {}
+    except (OSError,ValueError):
+        return {}
 
 def owned_decky():
     try:
@@ -78,10 +79,12 @@ def managed_reader(path):
     """Reader scripts are installed by a separate Bash installer; unlike
     shared component scripts, they are not recorded in components.json.
     """
-    if path.is_symlink() or not path.is_file():return False
+    if path.is_symlink() or not path.is_file():
+        return False
     try:
         prefix=path.read_text(encoding='utf-8',errors='replace')[:1500]
-    except OSError:return False
+    except OSError:
+        return False
     marker=('Steam Controller HID shortcut reader' if path.name=='steam_hid.py'
             else 'BCM Controller Shortcuts: backend DualSense/Xbox')
     return marker in prefix
@@ -91,25 +94,35 @@ unit_identity = bcm_paths.owns_unit
 
 
 def installed():
-    data=manifest();manifest_parts=set(map(component_id,data.get('components',[])))
+    data=manifest()
+    manifest_parts=set(map(component_id,data.get('components',[])))
     exists=lambda path: path.is_file() and not path.is_symlink()
     found=set()
     for feature,names in SCRIPTS.items():
-        if any(exists(BIN/name) for name in names):found.add(feature)
+        if any(exists(BIN/name) for name in names):
+            found.add(feature)
     for feature,units in USER_SERVICES.items():
-        if any(exists(USER_UNITS/u) for u in units):found.add(feature)
+        if any(exists(USER_UNITS/u) for u in units):
+            found.add(feature)
     for feature,units in SYSTEM_SERVICES.items():
-        if any(exists(SYS_UNITS/u) for u in units):found.add(feature)
+        if any(exists(SYS_UNITS/u) for u in units):
+            found.add(feature)
     for comp in ('display-manager',):
-        if comp in manifest_parts:found.add(comp)
+        if comp in manifest_parts:
+            found.add(comp)
     from release_manager import managed_ssh_installed
-    if managed_ssh_installed():found.add('ssh')
-    if (CONF/'display-manager-installed.json').is_file():found.add('display-manager')
-    if owned_decky():found.add('decky')
+    if managed_ssh_installed():
+        found.add('ssh')
+    if (CONF/'display-manager-installed.json').is_file():
+        found.add('display-manager')
+    if owned_decky():
+        found.add('decky')
     import remote_access
-    if remote_access.addon_installed():found.add('bcm-remote')
+    if remote_access.addon_installed():
+        found.add('bcm-remote')
     import remote_streaming
-    if remote_streaming.installed():found.add('remote-streaming')
+    if remote_streaming.installed():
+        found.add('remote-streaming')
     if (wake_on_controller.cleanup_pending(wake_on_controller.Host(), HOME, os.getuid())
             or controller_bt_audio.state_file(HOME).exists()):
         found.add('controllers')
@@ -136,7 +149,8 @@ def removal_plan(selection):
     if blocked:
         raise ValueError('Cannot remove '+', '.join(f'{needed} (required by {dependent})' for dependent,needed in blocked)+
                          '. Select the dependent components for removal too.')
-    data=manifest();owned=data.get('files',{})
+    data=manifest()
+    owned=data.get('files',{})
     files=[]
     for part in sorted(selection):
         for name in SCRIPTS.get(part,()):
@@ -169,7 +183,8 @@ def removal_plan(selection):
             admin_paths.append(override)
     if 'keyboard' in selection:
         lib=Path('/usr/local/libexec/bazzite-companion-manager/keyboard_hotkeys.py')
-        if lib.exists() or lib.is_symlink():admin_paths.append(lib)
+        if lib.exists() or lib.is_symlink():
+            admin_paths.append(lib)
     if 'controllers' in selection:
         # The reader installer creates an additional dedicated data directory.
         # It is not a settings directory; verify the marker before removing it.
@@ -204,7 +219,8 @@ def preview(plan):
            'Other installed components kept: '+(', '.join(plan['remaining']) or '(none)'),
            'Files to remove (only files installed by this Manager):']
     paths=[*plan['files'],*plan['user_paths'],*plan['admin_paths']]
-    if plan['decky']:paths.extend(decky_installer.plugin_removals(HOME))
+    if plan['decky']:
+        paths.extend(decky_installer.plugin_removals(HOME))
     lines.extend('  '+str(p) for p in paths) if paths else lines.append('  (no individual files)')
     installed_units = {path.name for path in (*plan['user_paths'], *plan['admin_paths'])}
     for unit in (*plan['user_services'],*plan['system_services']):
@@ -226,30 +242,40 @@ def execute(*args):
     try:
         p=subprocess.run(args,capture_output=True,text=True,timeout=35)
     except (OSError,subprocess.TimeoutExpired) as exc:
-        print('ERROR:',*args,exc,file=sys.stderr,flush=True);return False
+        print('ERROR:',*args,exc,file=sys.stderr,flush=True)
+        return False
     if p.returncode:
-        print('ERROR:',*args,(p.stderr or p.stdout)[-1000:],file=sys.stderr,flush=True);return False
+        print('ERROR:',*args,(p.stderr or p.stdout)[-1000:],file=sys.stderr,flush=True)
+        return False
     return True
 
 
 def remove_owned(path):
-    if path.is_symlink():raise ValueError('Symbolic link not accepted: '+str(path))
-    if path.is_file():path.unlink()
-    elif path.is_dir():shutil.rmtree(path)
-    elif path.exists():raise ValueError('Unexpected managed path: '+str(path))
+    if path.is_symlink():
+        raise ValueError('Symbolic link not accepted: '+str(path))
+    if path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+    elif path.exists():
+        raise ValueError('Unexpected managed path: '+str(path))
     print('Removed:',path,flush=True)
 
 
 def remove_shell_integration():
     # Only remove the exact block created by the installer.
     path=HOME/'.bashrc'
-    if path.is_symlink() or not path.is_file():return
+    if path.is_symlink() or not path.is_file():
+        return
     head='# >>> BCM SSH COMMANDS >>>\n'
     tail='# <<< BCM SSH COMMANDS <<<\n'
     contents=path.read_text(encoding='utf-8')
-    if head not in contents:return
-    start=contents.index(head);end=contents.find(tail,start)
-    if end<0:raise ValueError('Modified Manager SSH PATH block; leaving it in place')
+    if head not in contents:
+        return
+    start=contents.index(head)
+    end=contents.find(tail,start)
+    if end<0:
+        raise ValueError('Modified Manager SSH PATH block; leaving it in place')
     end+=len(tail)
     expected=contents[start:end]
     if 'bazzite-companion-manager/bin' not in expected or expected.count('\n')!=3:
@@ -259,7 +285,8 @@ def remove_shell_integration():
         tmp.write_text(contents[:start]+contents[end:],encoding='utf-8')
         tmp.chmod(path.stat().st_mode&0o777)
         os.replace(tmp,path)
-    finally:tmp.unlink(missing_ok=True)
+    finally:
+        tmp.unlink(missing_ok=True)
     print('Removed Manager SSH PATH block',flush=True)
 
 
@@ -274,7 +301,8 @@ def remove(plan):
 def remove_locked(plan):
     # Recompute plan immediately before any change; do not trust an old preview.
     plan=removal_plan(set(plan['selected']))
-    if os.geteuid()==0:raise ValueError('Run as the desktop user, not root')
+    if os.geteuid()==0:
+        raise ValueError('Run as the desktop user, not root')
     admin=bool(plan['admin_paths'] or plan['system_services'])
     if admin and not execute('sudo','-v'):
         raise ValueError('Administrator authorization failed; nothing removed')
@@ -315,21 +343,27 @@ def remove_locked(plan):
         if path.exists() or path.is_symlink():
             remove_owned(path)
     for path in plan['admin_paths']:
-        if path.is_symlink():raise ValueError('Refusing administrator deletion of symlink: '+str(path))
+        if path.is_symlink():
+            raise ValueError('Refusing administrator deletion of symlink: '+str(path))
         if not execute('sudo','rm','-rf','--',str(path)):
             raise ValueError('Unable to remove '+str(path))
-    if 'ssh' in plan['selected']:remove_shell_integration()
+    if 'ssh' in plan['selected']:
+        remove_shell_integration()
     if plan['decky']:
         decky_installer.remove_plugin(HOME)
-    if plan['user_services']:execute('systemctl','--user','daemon-reload')
-    if plan['system_services']:execute('sudo','systemctl','daemon-reload')
+    if plan['user_services']:
+        execute('systemctl','--user','daemon-reload')
+    if plan['system_services']:
+        execute('sudo','systemctl','daemon-reload')
     # Manifest accurately reflects removed modules; shared files remain managed.
     data=manifest()
     comps=set(map(component_id,data.get('components',[])))-set(plan['selected'])
-    if 'controllers' in plan['selected']:comps.discard('controller-runtime')
+    if 'controllers' in plan['selected']:
+        comps.discard('controller-runtime')
     data['components']=sorted(comps)
     files=data.get('files',{})
-    for path in plan['files']:files.pop(str(path),None)
+    for path in plan['files']:
+        files.pop(str(path),None)
     data['files']=files
     manifest_path=CONF/'components.json'
     if manifest_path.is_file() and not manifest_path.is_symlink():
@@ -338,7 +372,8 @@ def remove_locked(plan):
             tmp.write_text(json.dumps(data,indent=2)+'\n',encoding='utf-8')
             tmp.chmod(0o600)
             os.replace(tmp,manifest_path)
-        finally:tmp.unlink(missing_ok=True)
+        finally:
+            tmp.unlink(missing_ok=True)
     print('SUCCESS: selected components removed. Other modules, settings and the KDE launcher are preserved.',flush=True)
     return 0
 
@@ -361,6 +396,8 @@ def main():
         return remove(plan)
 
 if __name__=='__main__':
-    try:sys.exit(main())
+    try:
+        sys.exit(main())
     except (OSError,ValueError,TypeError) as exc:
-        print('ERROR:',exc,file=sys.stderr);sys.exit(1)
+        print('ERROR:',exc,file=sys.stderr)
+        sys.exit(1)

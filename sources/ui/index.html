@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manager</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<style>
+/* include styles/base.css */
+/* include styles/components.css */
+/* include styles/responsive.css */
+</style>
+<script>
+document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+// Native selects can keep matching :focus-visible after a pointer click.
+document.addEventListener('pointerdown', () => document.documentElement.toggleAttribute('data-pointer-input', true), true);
+document.addEventListener('keydown', () => document.documentElement.removeAttribute('data-pointer-input'), true);
+</script></head>
+<body><div class="layout">
+<nav aria-label="Manager pages" id="mainNav"><div class="brand"><img src="/icon.png" alt="" width="48" height="48"><div><h1>Bazzite Companion</h1></div></div>
+<div class="nav-groups" id="navGroups"></div>
+<button class="bottom" id="quit" type="button">Exit Manager</button></nav>
+<main class="content" id="mainContent">
+<input type="file" id="configurationFileInput" accept=".json,application/json" hidden>
+<details class="command-section" id="operationResult" hidden>
+  <summary><span id="operationSummary">Operation log</span><button class="btn tiny" id="operationClose" type="button" aria-label="Close Operation Log" title="Close Operation Log">×</button></summary>
+  <div class="command-body"><pre id="operationLog"></pre></div>
+</details>
+<section id="rebootBanner" class="reboot-banner" role="alert" aria-live="assertive" hidden>
+ <div class="reboot-banner-body">
+  <h3>Restart required to finish changes</h3>
+  <p id="rebootBannerText"></p>
+  <p id="rebootBannerAvailable" class="mini-note"></p>
+  <div class="controls"><button class="btn primary" id="rebootNow" type="button">Restart Now</button><button class="btn" id="rebootLater" type="button">Restart Later</button></div>
+ </div>
+ <div id="rebootReminder" class="reboot-reminder" hidden>
+  <span id="rebootReminderText">Reboot required — restart later to finish pending changes.</span>
+  <div class="controls"><button class="btn tiny" id="rebootShowDetails" type="button">Show details</button></div>
+ </div>
+</section>
+<!-- include pages/overview.html -->
+<!-- include pages/remote.html -->
+<!-- include pages/displays.html -->
+<!-- include pages/controllers.html -->
+<!-- include pages/shortcuts.html -->
+<!-- include pages/actions.html -->
+<!-- include pages/file_transfer.html -->
+<!-- include pages/system.html -->
+<!-- include pages/guides.html -->
+<!-- include pages/guided_setup.html -->
+</main></div><div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+/* include scripts/base.js */
+/* include scripts/navigation.js */
+/* include scripts/dashboard.js */
+/* include scripts/services.js */
+/* include scripts/remote_connections.js */
+/* include scripts/remote_devices.js */
+/* include scripts/streaming_settings.js */
+/* include scripts/remote_setup.js */
+/* include scripts/wake_on_lan.js */
+/* include scripts/install.js */
+/* include scripts/guided_setup.js */
+/* include scripts/updates.js */
+/* include scripts/displays.js */
+/* include scripts/aliases.js */
+/* include scripts/controllers.js */
+/* include scripts/keyboard.js */
+/* include scripts/custom_actions.js */
+/* include scripts/reference.js */
+/* include scripts/file_transfer.js */
+/* include scripts/run_actions.js */
+/* include scripts/cleanup.js */
+/* include scripts/diagnostics.js */
+/* include scripts/backup.js */
+/* include scripts/preferences.js */
+/* include scripts/guides.js */
+/* include scripts/live_updates.js */
+</script></body></html>
