@@ -45,6 +45,11 @@ jobs:
       - name: Run Python unit and integration tests
         run: runuser -u bcmtest -- python3 -B -m unittest discover -s tests -v
 
+      - name: Build PYZ for WebKitGTK tests
+        run: |
+          mkdir -p /tmp/bcm-ci-zip
+          python3 -B build_release.py --experimental --zip-dir /tmp/bcm-ci-zip
+
       - name: Run headless WebKitGTK smoke suites
         run: |
           # The job container blocks nested user namespaces. Keep these loopback
