@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.4.9
+
+- Align Guided Setup summary titles and status badges, keep details readable at narrow widths and enlarged UI scales, and simplify the completion buttons.
+
 ## 1.4.8
 
 - Add optional Remote Guided Setup in the Manager with connection selection, Sunshine configuration, device pairing and a live summary. Offer it after guided installation, resume outstanding steps after reboot or updates, and provide dismissible Dashboard reminders based on saved choices and actual configuration.

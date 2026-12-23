@@ -745,7 +745,17 @@ meter{width:5rem;max-width:100%;margin-inline-start:.35rem}
 #guidedDialog .remote-connections{grid-template-columns:1fr}
 #guidedDialog [data-connection-action^="disable-"],#guidedDialog [data-connection-action="reconfigure-tailscale"],#guidedDialog #remoteStreamingStop{display:none}
 #guidedDialog .wizard-body{min-height:180px}
-#guidedDialog .wizard-footer{flex-wrap:wrap}
+#guidedDialog .wizard-footer{flex-wrap:wrap;margin:0}
+#guidedDialog #guidedBack{margin-inline-end:auto}
+#guidedStepLabel{margin:0}
+#guidedSummary{border:1px solid var(--border);border-radius:11px;background:var(--panel2);padding-inline:14px}
+.guided-summary-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;gap:4px 12px;padding:12px 0;min-width:0}
+.guided-summary-row+.guided-summary-row{border-top:1px solid var(--border)}
+.guided-summary-row>strong{min-width:0;overflow-wrap:anywhere}
+.guided-summary-row>.badge{justify-self:end;white-space:nowrap;overflow-wrap:normal;max-width:none}
+.guided-summary-row>.badge.neutral{border-color:var(--border)}
+.guided-summary-row>.mini-note{grid-column:1/-1;margin:0;overflow-wrap:anywhere}
+#guidedSummaryNote{margin:.75rem 0 0}
 #guidedDialog .remote-section{margin-top:8px}
 #guidedReminder .controls{flex-wrap:wrap}
 .component-inventory-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--border);min-width:0}
@@ -4303,13 +4313,13 @@ function guidedShow(step){
  renderGuidedSetup();$('guidedHeading').focus({preventScroll:true});
 }
 function guidedStatusRow(label,state,detail){
- const row=document.createElement('div');row.className='component-inventory-row';
+ const row=document.createElement('div');row.className='guided-summary-row';
  const name=document.createElement('strong');name.textContent=label;
- const status=document.createElement('div'),badge=document.createElement('span');
+ const badge=document.createElement('span');
  setBadge(badge,state,state==='Completed'?'success':state==='Failed'?'danger':state==='Restart required'?'warning':'neutral');
- status.append(badge);
- if(detail){const note=document.createElement('p');note.className='mini-note';note.textContent=detail;status.append(note);}
- row.append(name,status);return row;
+ row.append(name,badge);
+ if(detail){const note=document.createElement('p');note.className='mini-note';note.textContent=detail;row.append(note);}
+ return row;
 }
 function renderGuidedSetup(){
  if(!guidedDialog.open||!remoteConnection)return;
@@ -4375,6 +4385,7 @@ function renderGuidedSetup(){
    [connectionState,serviceState,streamingState,pairState].some(state=>state==='Pending'||state==='Failed')?'Remaining steps can be resumed later.':'Your setup choices have been saved.';
  }
  $('guidedBack').disabled=busy||guidedStep===1;
+ $('guidedClose').hidden=guidedStep===4;
  $('guidedClose').disabled=busy;
  $('guidedRefresh').disabled=busy;
  $('guidedNext').disabled=busy||guidedStep===2&&prefs.streaming==='ask'&&!streamReady;

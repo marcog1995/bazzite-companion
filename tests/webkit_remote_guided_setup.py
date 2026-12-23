@@ -1,9 +1,10 @@
 """Exercise Remote guided setup using the same Manager WebKit API fixtures."""
 from pathlib import Path
+import sys
 from webkit_manager_smoke import FIXTURE, browser_script, wait_for, Gtk, WebKit
 
 
-def run():
+def run(screenshots=None):
     root = Path(__file__).resolve().parents[1]
     html = (root/'sources/ui.html').read_text()
     for placeholder, name in (('__DISPLAY_LAYOUT__','display-layout.js'),
@@ -56,6 +57,32 @@ def run():
     def click(element):
         js(f'$("{element}").click();return true;')
 
+    def check_summary_layout():
+        # Every state label stays on a single line, with consistent badge and detail alignment.
+        assert js("""
+          const rows=[...$('guidedSummary').children];
+          if(rows.length!==4)return false;
+          const bounds=$('guidedSummary').getBoundingClientRect();
+          const badges=rows.map(row=>row.querySelector('.badge').getBoundingClientRect());
+          return rows.every((row,index)=>{
+            const badge=row.querySelector('.badge'),name=row.querySelector('strong'),note=row.querySelector('.mini-note');
+            const range=document.createRange();range.selectNodeContents(badge);
+            const rect=badges[index],title=name.getBoundingClientRect(),detail=note.getBoundingClientRect();
+            return range.getClientRects().length===1 && badge.scrollWidth<=badge.clientWidth+1 &&
+              title.right<=rect.left+1 && Math.abs(rect.right-badges[0].right)<1 &&
+              Math.abs(detail.left-title.left)<1 && detail.top>=Math.max(title.bottom,rect.bottom)-1 &&
+              detail.right<=bounds.right && note.scrollWidth<=note.clientWidth+1;
+          });
+        """)=='true'
+
+    def capture(name):
+        if screenshots is None:
+            return
+        done=[]
+        view.get_snapshot(WebKit.SnapshotRegion.VISIBLE,WebKit.SnapshotOptions.NONE,None,
+            lambda widget,reply:done.append(widget.get_snapshot_finish(reply).save_to_png(str(screenshots/name))))
+        wait_for(lambda:done)
+
     check("!$('guidedReminder').hidden && $('guidedReminderOpen').textContent==='Set up Remote'")
     click('guidedReminderOpen')
     check("guidedDialog.open&&guidedStep===1&&guidedState.connection==='http'&&guidedDialog.getBoundingClientRect().width>0")
@@ -77,6 +104,7 @@ def run():
     js("guidedDevices=[{id:'new',name:'New phone',realm:'http',scopes:['configuration']}];pushLocalChange(['remote-devices.json']);return true;")
     check("$('guidedPairStatus').textContent.includes('paired')&&!$('remoteCode').value")
     click('guidedNext');check("guidedStep===4&&!$('guidedRestart').hidden&&$('guidedSummary').textContent.includes('Restart required')")
+    check_summary_layout()
     js("window.confirm=()=>false;$('guidedRestart').click();return true;")
     check("!guidedBusy&&!guidedReboot")
     js("window.confirm=()=>true;$('guidedRestart').click();return true;")
@@ -112,6 +140,34 @@ def run():
     js("guidedDevices=[{id:'manual',name:'Existing phone',realm:'http',scopes:['configuration']}];return true;")
     js("savedSetup={...guidedDefaults};guidedState=null;await refreshConnectionStatus();return true;")
     check("$('guidedReminder').hidden")
+    # Reproduce the reported completed Tailscale summary with all four services ready.
+    js("""
+      remoteStates.tailscale={configured:true,enabled:true,state:'Active',address:'https://fixture-pc.example.ts.net:8443/'};
+      remoteStates.http={configured:false,enabled:false,state:'Not Configured'};
+      guidedDevices=[{id:'tailnet-phone',name:'Existing phone',realm:'https',scopes:['configuration','streaming']}];
+      sunshinePresent=true;streamingConfigured=true;remoteStreamingError='';managedSunshineRunning=false;
+      savedSetup={...guidedDefaults,connection:'tailscale',streaming:'requested'};guidedState=null;
+      tab('remote-connections');return true;
+    """)
+    click('guidedOpen');check("guidedDialog.open&&guidedStep===4&&!guidedBusy")
+    check("[...$('guidedSummary').querySelectorAll('.badge')].every(badge=>badge.textContent==='Completed')")
+    check("$('guidedClose').hidden&&!$('guidedNext').hidden")
+    js("document.documentElement.dataset.theme='dark';return true;")
+    check_summary_layout();capture('guided-summary-dark.png')
+    # Exercise long hostnames and the small native window at enlarged UI scale.
+    window.set_default_size(900,680)
+    view.set_zoom_level(1.5)
+    js("""
+      document.documentElement.dataset.theme='light';
+      remoteConnection.status.tailscale.address='https://'+('a'.repeat(63))+'.'+('b'.repeat(63))+'.example.ts.net:8443/';
+      renderGuidedSetup();return true;
+    """)
+    check("innerWidth<700")
+    check_summary_layout();capture('guided-summary-light-zoomed.png')
+    view.set_zoom_level(1)
+    window.set_default_size(1180,820)
+    click('guidedNext');check('!guidedDialog.open&&guidedMounts.length===0')
+    js("savedSetup={...guidedDefaults};guidedState=null;tab('overview');return true;")
     js("guidedDevices=[];await refreshConnectionStatus();return true;")
     check("!$('guidedReminder').hidden")
     click('guidedRemindLater');check("savedSetup.remindAfter>Date.now()/1000&&$('guidedReminder').hidden")
@@ -129,4 +185,7 @@ def run():
 
 if __name__=='__main__':
     Gtk.init()
-    run()
+    output=Path(sys.argv[1]) if len(sys.argv)>1 else None
+    if output:
+        output.mkdir(parents=True,exist_ok=True)
+    run(output)

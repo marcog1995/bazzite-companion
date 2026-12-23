@@ -1,5 +1,12 @@
 # Bazzite Companion Experimental
 
+## 2026-12-23 · 1.4.9 Guided Setup summary layout
+
+- [x] Correct the reported 1.4.8 summary badge wrapping. Use dedicated aligned title and status columns with full-width details, natural row heights and a bordered summary. Simplify the completion footer.
+- [x] Verify completed and restart-required states in the guided WebKit fixture, including long hostnames and a 900 × 680 window at 150% zoom. Inspect dark and light theme screenshots.
+- [x] Rebuild and verify version 1.4.9 so installed 1.4.8 Managers can update. Preserve the prior packages outside Git. Pass nine Manager preferences and packaging checks and the component management and guided setup WebKit suites. PYZ SHA-256 `e719a503d0e89b5833458aa3ad8dc74f61789f6ce812231d8f039657ed5f44ae`.
+- [ ] Publish to Experimental and verify the remote ref and CI.
+
 ## 2026-12-23 · 1.4.8 Remote Guided Setup
 
 - [x] Add an optional four-step Remote wizard with the post-install handoff and permanent Remote entry. Reuse connection validation, certificate setup, Sunshine service management, installer plans, explicit activation and paired-device controls.
@@ -7,7 +14,8 @@
 - [x] Update English Remote and installation guides, changelog and collaboration guidance.
 - [x] Pass 164 focused Python cases (Manager settings, Remote, backend packaging and host dependencies), the guided setup and component management WebKitGTK fixtures, and the complete Manager WebKitGTK smoke including its packaged File Transfer check. Verify the packaged setup API over two independent Manager starts with private persisted state. The guided fixture covers optional skips, pairing events, failure and retry choices, package staging, explicit reboot confirmation and manual compatibility.
 - [x] Increment the synchronized patch once to 1.4.8; build and validate the PYZ and Experimental ZIP, preserve 1.4.7 artifacts outside Git, and verify the packaged help entry point. PYZ SHA-256 `c4832a21a4ad93de9c76f7bb899f7e165ab3883e44e0e213e6cf6a7cfaa2b3bf`. Add the guided fixture to the existing CI browser suite.
-- [ ] Publish the scoped Experimental commit and verify its remote ref and CI. Physical phone pairing, live Sunshine capture and actual Bazzite reboot remain hardware acceptance checks.
+- [x] Publish and verify the canonical Experimental commit `3bd4cf39850c35a6305598d081aa9a1d524ab2d0` and its successful GitHub CI run `51373413958`.
+- [ ] Physical phone pairing, live Sunshine capture and actual Bazzite reboot remain hardware acceptance checks.
 
 ## 2026-12-22 · 1.4.7 Manager File Transfer CI
 
