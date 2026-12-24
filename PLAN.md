@@ -10,9 +10,10 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 - [x] Use `vX.Y.Z-experimental.N` on Experimental and `vX.Y.Z` on Stable. Generate package and runtime metadata from the source release manifest.
 - [x] Reuse CI on the tag commit, test migration from the pinned 1.5.0 bundle and promote a release only after both tested assets match GitHub’s digests.
 - [x] Stage downloads in the Manager with channel, version, size and digest checks. Confirm through the existing installer and use its installation lock and rollback. Require explicit confirmation for the legacy Experimental switch.
-- [x] Local Fedora 43 fixtures passed Ruff, 35 Remote model cases in both Node.js and JavaScriptCore, all seven WebKitGTK suites, and the 499-case Python suite. Its two optional tests passed separately with a private PipeWire sink and the PyCA dependency. Both channels produced byte-identical PYZ and ZIP outputs across repeated builds.
+- [x] Local Fedora 43 fixtures passed Ruff, 35 Remote model cases in both Node.js and JavaScriptCore, all seven WebKitGTK suites, and all 499 Python tests with a private PipeWire sink and the PyCA dependency. Both channels produced byte-identical PYZ and ZIP outputs across repeated builds.
 - [x] Verify the migration plan using the actual 1.4.9 PYZ and the published 1.5.0 PYZ. Both require explicit consent. The historical 1.4.9 validator still accepts the newly built Stable PYZ and ZIP.
-- [ ] Verify the tagged GitHub Actions run and public assets for `v1.5.1-experimental.1`.
+- [x] The first tag was blocked before publication by Git’s checkout ownership check in the Fedora runner. The workflow now scopes its Git trust exception to the checkout path for each invocation. The original tag stays in place without a release. [Blocked release run](https://github.com/marcog1995/bazzite-companion/actions/runs/51550463737)
+- [ ] Verify the new tagged GitHub Actions run and public assets for `v1.5.1-experimental.2`.
 - [ ] **Bazzite PC:** verify the explicit switch from an installed 1.4.9 or 1.5.0, then apply a same-channel Manager download. Check services, settings, Decky and a paired phone before and after the update.
 
 ## 2026-12-23 · 1.5.0 Structure, release security and usability

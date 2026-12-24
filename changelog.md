@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.5.1-experimental.1
+## 1.5.1-experimental.2
 
 - Check, download and review same-channel updates directly in the Manager. Verify GitHub’s SHA-256, the embedded release identity and the package contents before installation.
 - Give Experimental builds their own numbered revisions, package names and GitHub pre-releases. Stable releases use their own tags and update feed.

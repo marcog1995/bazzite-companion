@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+GIT = ('git', '-C', str(ROOT), '-c', f'safe.directory={ROOT}')
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'sources'))
 
@@ -48,7 +49,7 @@ def tagspec(tag):
 def check_commit(sha, repo):
     if repo != release.REPOSITORY or not re.fullmatch(r'[0-9a-f]{40}', sha):
         raise ValueError('Release automation requires the canonical repository and an exact commit.')
-    if command('git', 'rev-parse', 'HEAD') != sha:
+    if command(*GIT, 'rev-parse', 'HEAD') != sha:
         raise ValueError('The checked-out commit does not match the tag event.')
 
 
@@ -57,17 +58,17 @@ def check_tag(tag, sha, repo):
     _, channel, _ = tagspec(tag)
     branch = release.RELEASE_BRANCHES[channel]
     url = release.REPOSITORY_URL + '.git'
-    command('git', 'fetch', '--no-tags', url, f'refs/heads/{branch}')
-    if subprocess.run(['git', 'merge-base', '--is-ancestor', sha, 'FETCH_HEAD'], check=False).returncode:
+    command(*GIT, 'fetch', '--no-tags', url, f'refs/heads/{branch}')
+    if subprocess.run([*GIT, 'merge-base', '--is-ancestor', sha, 'FETCH_HEAD'], check=False).returncode:
         raise ValueError(f'The tagged commit must belong to {branch}.')
-    if channel == 'stable' and command('git', 'ls-tree', '--name-only', 'HEAD', '--',
+    if channel == 'stable' and command(*GIT, 'ls-tree', '--name-only', 'HEAD', '--',
                                       'AGENTS.md', 'PLAN.md', '.agents', 'archive'):
         raise ValueError('Remove Experimental collaboration files from the Stable release tree.')
 
 
 def verify_remote_tag(tag, sha):
     ref = f'refs/tags/{tag}'
-    rows = command('git', 'ls-remote', release.REPOSITORY_URL + '.git', ref, ref + '^{}')
+    rows = command(*GIT, 'ls-remote', release.REPOSITORY_URL + '.git', ref, ref + '^{}')
     refs = {name: commit for commit, name in (line.split() for line in rows.splitlines())}
     if refs.get(ref + '^{}', refs.get(ref)) != sha:
         raise ValueError('The GitHub tag no longer identifies the tested commit.')
