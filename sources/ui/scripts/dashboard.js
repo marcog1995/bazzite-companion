@@ -252,7 +252,7 @@ function renderDashboardAlerts(){
  const s=lastState||{};
  const entries=Array.isArray(s.systemDependencies?.entries)?s.systemDependencies.entries:[];
  if(lastState&&!s.application?.installed&&!s.installed?.core)add('warning','Not installed','Install Bazzite Companion to use controllers, displays, shortcuts and Remote on this PC.','Install Application',()=>{tab('install');openInstallWizard();});
- if(releaseCheck?.available)add('info','Update available',`Version ${releaseCheck.latest} is available. You are using ${s.version||'an earlier version'}.`,'Open releases page',()=>run(()=>api('/api/update/page',{})));
+ if(releaseCheck?.available)add('info','Update available',`Version ${releaseCheck.latest} is available. You are using ${s.version||'an earlier version'}.`,'Install & Updates',()=>tab('install'));
  for(const entry of entries.filter(row=>row.requirement==='required'&&row.status==='missing')){
   add('danger','Missing dependency',`${entry.name} is required${entry.detail?' — '+entry.detail:''}`,'Install & Updates',()=>tab('install'));
  }

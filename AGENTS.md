@@ -40,7 +40,7 @@ If a rule here must change, change the rule, its test and `PLAN.md` in the same 
 | `manager_window.py` | GTK WebKit, Qt and browser windows, tray |
 | `manager_state.py` | Dashboard state, reboot reconciliation, restart notice |
 | `manager_components.py`, `manager_install.py`, `manager_jobs.py` | Inventory and activation; install, remove, cleanup; Konsole jobs |
-| `manager_updates.py` | Manager update and restart |
+| `manager_updates.py` | Package staging, Manager update and restart |
 | `manager_actions.py`, `manager_catalog.py` | Custom actions and targets; aliases, SSH catalog, favorites, running actions |
 | `manager_controllers.py`, `manager_keyboard.py`, `manager_profiles.py`, `manager_reference.py` | Mappings and synchronization; hotkeys; import, export and defaults; reference sheets and PDF |
 | `manager_displays.py`, `manager_wake.py`, `manager_files.py`, `manager_remote.py` | Display profiles; wake, sleep timer, controller audio; File Transfer; Remote connections |
@@ -52,7 +52,7 @@ New shared modules outside the Manager:
 | --- | --- | --- |
 | `config_transaction.py` | Journal, receipts, snapshot, rollback and recovery of saved settings. It registers `manager_core.transaction_recovery` | `manager.py`, `config_backup.py` |
 | `streaming_provider.py` | Sunshine detection, its paths, verified downloads, the pinned bridge and Sunshine assets | `remote_streaming.py`, `host_dependencies.py` |
-| `release_feed.py` | Daily version check and comparison of update files with GitHub | New |
+| `release_feed.py` | Daily version checks, package provenance and verified GitHub downloads | New |
 | `bcm_log.py` | Private error log | New |
 
 Changed interfaces: `config_backup` functions no longer take a `bcm` argument. `host_dependencies.remove()` requires `tailscale_in_use=`. `manager_catalog.run_test_action()` and `run_typed_action()` take `registered=`. `remote_access` no longer imports `remote_integrations`. `remote_server.dispatch` uses `ROUTE_SCOPES` and one method per area. `wake_on_controller._detect` and `remote_streaming.Sessions.begin` are split into helpers.
@@ -75,10 +75,11 @@ The product is in English only. The owner does not want translations. Do not add
 
 ### 0.5 Releases
 
-1. Update `changelog.md`, then run `python3 build_release.py --version X.Y.Z --experimental`.
-2. A pushed tag `vX.Y.Z` starts `.github/workflows/release.yml`. It builds the PYZ and ZIP and prepares a draft release. The maintainer publishes it.
-3. There are no signing keys and there is no checksum file. GitHub computes the SHA-256 of every release file. `release_feed.origin()` compares a selected package with it. The result informs the person and never blocks an installation, so test builds keep working. **The owner does not want to manage keys. Do not add a key-based signature.**
-4. Upload both the PYZ and the ZIP to a release. The comparison accepts either file.
+1. Set the version and channel in `sources/release.json` and add the matching section in `changelog.md`. The build stamps the Manager, Remote and Decky metadata from the manifest.
+2. With explicit release authorization, push the verified branch and then the matching tag. Use `vX.Y.Z-experimental.N` on `experimental` and `vX.Y.Z` on `main`. Increment the Experimental revision for the same base version. Keep historical tags in place.
+3. The tag workflow verifies the tagged commit using the reusable CI workflow and publishes only the exact PYZ and ZIP built and tested in that run. It verifies both GitHub asset digests before publishing. Experimental is a pre-release and preserves GitHub’s Latest Stable selection.
+4. Manager downloads require the GitHub digest and matching channel and embedded version. Manual local-file installs show provenance for review and support test builds on the same channel. GitHub provides the asset hashes and the project has no signing keys or checksum file.
+5. Follow the workflow, verify the release and both public downloads, and record the results in `PLAN.md`. See [Contributing](CONTRIBUTING.md#publish-a-release).
 
 ## 1. Repository & Branch Policy
 
@@ -169,7 +170,7 @@ Derive Remote menu visibility and Quick Access from one permission-filtered regi
 
 The active units are `bcm-remote.service`, `bcm-controller-steam.service`, `bcm-controller-gamepads.service`, `bcm-keyboard-hotkeys.service` and optional shared `bcm-ydotoold.service`. Managed streaming uses transient `bcm-remote-streaming.service` and `bcm-remote-sunshine.service`; Remote Input uses a short-lived transient user worker only while an authenticated control session is open. The Sleep timer uses transient user unit `bcm-sleep-timer.service` with a stored private deadline and the fixed `power-ssh suspend` action. Bluetooth DualSense and DualSense Edge headphone output uses transient user unit `bcm-controller-bt-audio.service` with private `controller-bt-audio.json` state and managed `bcm_dualsense_bt_<mac>` PipeWire sinks. Keep system services and vendor identifiers under their owners. Bazzite Companion has no installed systemd timer. Its running Remote service handles certificate checks and display recovery.
 
-Build and verify the experimental archive before publishing `experimental`. Do not commit packages. The build writes the PYZ to the checkout, where `.gitignore` excludes it, and the ZIP outside the checkout. Attach both to a GitHub Release with their SHA-256. After the push, compare the remote branch commit with the local one. Synchronize and test `main` separately when authorized. Keep experimental coordination files outside the stable tree, and publish tags or GitHub Releases only when the user asks.
+Build and verify the experimental archive before publishing `experimental`. Do not commit packages. The build writes the PYZ to the checkout, where `.gitignore` excludes it, and the ZIP outside the checkout. Let the release workflow attach both packages and verify GitHub’s SHA-256 values. After the push, compare the remote branch commit with the local one. Synchronize and test `main` separately when authorized. Keep experimental coordination files outside the stable tree, and publish tags or GitHub Releases only when the user asks.
 
 ## 4. Verification Checklist
 
@@ -181,6 +182,7 @@ Run these checks on the integration branch before packaging or proposing a publi
 ruff check .
 python3 remote/build.py
 python3 remote/tests/jsc_model.py
+npm --prefix remote test
 python3 -m unittest discover -s tests -v
 python3 remote/tests/webkit_smoke.py
 python3 remote/tests/webkit_update_smoke.py
@@ -196,11 +198,11 @@ python3 build_release.py --experimental
 python3 -B tests/virtual_pad_smoke.py bazzite-companion-*.pyz
 ```
 
-Run CI desktop tests as a non-root account with a private runtime directory. Isolate simulated dependency and graphics device probes from the build host. With a headless graphical environment, run each WebKitGTK suite using `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a`. Rebuild the PWA after changes to its sources or bundled guide. Bump Manager, Decky and PWA together using `python3 build_release.py --version X.Y.Z`. Use `--experimental` for the experimental ZIP filename. Both branches use the same release metadata format. Validate the ZIP and PYZ, exclude collaboration files, and compare the public trees before publishing main. Check that the Decky package and linked installer version exactly match the Manager. Update the linked Game Mode, controller wake and Remote guides whenever their behavior or acceptance changes.
+Run CI desktop tests as a non-root account with a private runtime directory. Isolate simulated dependency and graphics device probes from the build host. With a headless graphical environment, run each WebKitGTK suite using `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a`. Rebuild the PWA after changes to its sources or bundled guide. Bump Manager, Decky and PWA together with the version in `sources/release.json`. Use `--stable` or `--experimental` to select a local build channel. Both branches use the same release metadata format. Validate the ZIP and PYZ, exclude collaboration files, and compare the public trees before publishing main. Check that the Decky package and linked installer version exactly match the Manager. Update the linked Game Mode, controller wake and Remote guides whenever their behavior or acceptance changes.
 
 Use isolated accounts or test systems for service installation, display changes, external DNS and certificates. Set private XDG configuration, data, state, cache and runtime directories for nested compositor tests. A fixture verifies only the behavior it exercises. Record physical devices, browser versions, graphical sessions and network modes tested in `PLAN.md`. Describe omissions and open work in both the plan and the relevant product guide.
 
-Keep maintainer-only helper scripts under `tools/` and out of the PYZ and release ZIP. The ZIP contains exactly one Manager PYZ at its top level and uses explicit documentation and profile lists. Keep the sources and the static Remote allowlist in sync. The experimental build verifies both archives and the installed PWA identity before removing verified older Bazzite Companion file outputs. Leave other releases, third-party packages and historical attribution under their respective owners.
+Keep maintainer-only helper scripts under `tools/` and out of the PYZ and release ZIP. The ZIP contains exactly one Manager PYZ at its top level and uses explicit documentation and profile lists. Keep the sources and the static Remote allowlist in sync. The build verifies both archives and the installed PWA identity and preserves previous version outputs. Leave other releases, third-party packages and historical attribution under their respective owners.
 
 Use the Linux route event socket for Local HTTP and managed Local HTTPS DNS refresh, serialize background LAN DNS updates against overlap, and retain bounded discovery fallbacks. Release the socket when neither listener needs it. Use wall-clock checks and bounded failure retries for automatic Local HTTPS certificate renewal across suspend, persist only safe renewal status, and surface it in Manager and Remote Host status. Isolate Remote pairing and authentication rate limits per peer with a wider global cap, include failed Remote Input WebSocket handshakes, and serve immutable cache headers only on exact versioned static assets. Revalidate authorization when a long poll returns and when a stream enters its lease lock. Wait for in-flight stream replacements before sending Stop or applying a PWA update. Keep full Manager Configuration Backup portable and transactional in `config_backup.py` (required from release 1.2.3 while keeping 1.2.2 launchers valid during maintenance), strictly excluding paired devices, invitations, TLS keys, DNS tokens, custom scripts and hardware ledgers, and sanitize exported Support Bundles against credentials, keys, pairing links and home paths. The keyboard service reads bounded regular configuration files owned by its desktop user and reaps completed shortcut processes in its existing loop.
 

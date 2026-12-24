@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.5.1-experimental.1
+
+- Check, download and review same-channel updates directly in the Manager. Verify GitHub’s SHA-256, the embedded release identity and the package contents before installation.
+- Give Experimental builds their own numbered revisions, package names and GitHub pre-releases. Stable releases use their own tags and update feed.
+- Publish both reproducible packages automatically after the tagged commit passes all checks. Verify browser migration from the published 1.5.0 package.
+- Offer an explicit route from legacy 1.4.9 and 1.5.0 development installations to Experimental. Keep saved data and Remote pairings through the update.
+
 ## 1.5.0
 
 - Compare a selected update file with the one published on GitHub and show the result and SHA-256 before installing it.

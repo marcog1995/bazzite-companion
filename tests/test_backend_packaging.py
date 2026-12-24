@@ -148,7 +148,7 @@ class BackendPackagingTests(unittest.TestCase):
 
     def test_release_zip_excludes_local_notes_and_private_profiles(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for name in ('readme.md', 'changelog.md',
+        for name in ('readme.md', 'changelog.md', 'LICENSE',
                      *(f'documentation/{doc}.md' for doc in build_release.RELEASE_DOCS),
                      'profiles/controller-defaults.json', 'documentation/private.env', 'profiles/device.json'):
             path = directory / name
@@ -157,7 +157,7 @@ class BackendPackagingTests(unittest.TestCase):
         app = directory / 'app.pyz'
         app.touch()
         with patch.object(build_release, 'HERE', directory):
-            output = build_release.build_release_zip(current_version(), app, directory, experimental=True)
+            output = build_release.build_release_zip(current_version(), app, directory)
         with ZipFile(output) as package:
             self.assertNotIn('documentation/private.env', package.namelist())
             self.assertNotIn('profiles/device.json', package.namelist())
@@ -191,7 +191,9 @@ class BackendPackagingTests(unittest.TestCase):
         handler_class = manager_http.Handler
         # A ZIP matches through the PYZ inside it when only the PYZ is published.
         digest = 'sha256:' + inspect_package(pyz)['sha256']
-        release = [{'tag_name':'v'+version, 'assets':[{'name':'manager.pyz', 'digest':digest}]}]
+        release = [{'tag_name':'v'+version, 'draft':False,
+                    'prerelease':release_manager.version_channel(version) == 'experimental',
+                    'assets':[{'name':'manager.pyz', 'digest':digest}]}]
         with ZipFile(directory / 'unrelated.zip', 'w'):
             pass
         server = SimpleNamespace(update_dir=directory, update_lock=threading.Lock(), pending_update=None)
@@ -221,25 +223,6 @@ class BackendPackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Not a compatible Manager payload'):
             inspect_package(pyz)
 
-    def test_experimental_cleanup_keeps_stable_newer_and_unverified_files(self):
-        projects = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        checkout = projects / 'experimental'
-        checkout.mkdir()
-        old = checkout / 'bazzite-companion-manager-1.0.2.pyz'
-        duplicate = checkout / 'bazzite-companion-manager-1.0.3-experimental.zip'
-        old_zip = projects / 'bazzite-companion-manager-1.0.2-experimental.zip'
-        fake = projects / 'bazzite-companion-manager-1.0.1-experimental.zip'
-        for path in (old, duplicate, old_zip, fake, checkout/'bazzite-companion-manager-1.0.3.pyz',
-                     projects/'bazzite-companion-manager-1.0.2.zip',
-                     projects/'bazzite-companion-manager-1.0.4-experimental.zip'):
-            path.touch()
-        def metadata(path):
-            if path == fake:
-                raise ValueError('Unverified package')
-            return {'version': '1.0.3' if path == duplicate else '1.0.2'}
-        self.assertEqual(set(build_release.obsolete_experimental_packages(
-            checkout, projects, '1.0.3', metadata, metadata)), {old, duplicate, old_zip})
-
     def test_bundled_remote_assets_are_required_and_checked(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         archive = build_pyz(current_version(), directory)
@@ -260,7 +243,8 @@ class BackendPackagingTests(unittest.TestCase):
 
     def test_updater_accepts_installed_release_before_automatic_remote_updates(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        archive = build_pyz(current_version(), directory)
+        stable = current_version().partition('-')[0]
+        archive = build_pyz(stable, directory)
         previous = directory / 'installed.pyz'
         site = site_files('1.0.1')
         metadata = {'release.json','release_manager.py','Decky/BazziteCompanionManager/package.json'}
@@ -270,7 +254,7 @@ class BackendPackagingTests(unittest.TestCase):
                     continue
                 data = source.read(entry)
                 if entry in metadata:
-                    data = data.replace(current_version().encode(), b'1.0.1')
+                    data = data.replace(stable.encode(), b'1.0.1')
                 if entry.endswith('/package.json'):
                     data = data.replace(b'bazzite-companion-decky', b'bazzite-companion-manager-decky')
                 if entry.endswith('/plugin.json'):
@@ -278,7 +262,8 @@ class BackendPackagingTests(unittest.TestCase):
                 if entry.startswith('BCM-Remote/'):
                     data = site[entry.removeprefix('BCM-Remote/')]
                 package.writestr(entry,data)
-        with (patch.object(release_manager,'APP_FILE',previous),
+        with (patch.object(release_manager, 'CHANNEL', 'stable'),
+              patch.object(release_manager, 'APP_FILE', previous),
               patch.object(release_manager.bcm_paths,'data_dir',return_value=directory),
               patch.object(release_manager.bcm_paths,'config_dir',return_value=directory)):
             self.assertEqual(release_manager.check_update_version(release_manager.inspect_pyz(archive)), '1.0.1')
@@ -300,7 +285,8 @@ class BackendPackagingTests(unittest.TestCase):
 
     def test_controller_bt_audio_required_from_1_2_10_while_1_2_9_remains_valid(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        archive = build_pyz(current_version(), directory)
+        stable = current_version().partition('-')[0]
+        archive = build_pyz(stable, directory)
         older = directory / 'older-1.2.9.pyz'
         site = site_files('1.2.9')
         metadata = {'release.json', 'release_manager.py', 'guides.json', 'Decky/BazziteCompanionManager/package.json'}
@@ -310,13 +296,14 @@ class BackendPackagingTests(unittest.TestCase):
                     continue
                 data = source.read(member)
                 if member in metadata:
-                    data = data.replace(current_version().encode(), b'1.2.9')
+                    data = data.replace(stable.encode(), b'1.2.9')
                 if member.startswith('BCM-Remote/'):
                     data = site[member.removeprefix('BCM-Remote/')]
                 package.writestr(member, data)
         self.assertEqual(release_manager.inspect_pyz(older)['version'], '1.2.9')
         if release_manager.version_tuple(current_version()) >= (1, 2, 10):
-            with (patch.object(release_manager, 'APP_FILE', older),
+            with (patch.object(release_manager, 'CHANNEL', 'stable'),
+                  patch.object(release_manager, 'APP_FILE', older),
                   patch.object(release_manager.bcm_paths, 'data_dir', return_value=directory),
                   patch.object(release_manager.bcm_paths, 'config_dir', return_value=directory)):
                 self.assertEqual(
@@ -332,7 +319,8 @@ class BackendPackagingTests(unittest.TestCase):
 
     def test_config_backup_required_from_1_2_3_while_1_2_2_remains_valid(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        archive = build_pyz(current_version(), directory)
+        stable = current_version().partition('-')[0]
+        archive = build_pyz(stable, directory)
         # Validate that a 1.2.2 launcher without config_backup.py stays valid for maintenance updates.
         older = directory / 'older-1.2.2.pyz'
         site = site_files('1.2.2')
@@ -343,7 +331,7 @@ class BackendPackagingTests(unittest.TestCase):
                     continue
                 data = source.read(member)
                 if member in metadata:
-                    data = data.replace(current_version().encode(), b'1.2.2')
+                    data = data.replace(stable.encode(), b'1.2.2')
                 if member.startswith('BCM-Remote/'):
                     data = site[member.removeprefix('BCM-Remote/')]
                 package.writestr(member, data)
@@ -531,7 +519,7 @@ with (patch.dict(g,{'setup_power':Mock(),'setup_display_manager':Mock(),'setup_s
         remote = {'bcm-remote', 'remote-input', 'remote-streaming'}
         with (patch.multiple(updater, HOME=home, APP=app, CONF=conf),
               patch.object(updater.release, 'managed_ssh_installed', return_value=False),
-              patch.object(updater, 'inspect_package', return_value={'version':'1.3.0', 'sha256':'fixture'}),
+              patch.object(updater, 'inspect_package', return_value={'version':'1.3.0', 'channel':'stable', 'sha256':'fixture'}),
               patch.object(updater.release, 'check_update_version', return_value='1.3.0')):
             self.assertTrue(remote.isdisjoint(updater.preview(None, 'manager')['components']))
             for marker in (app/'remote-app/index.html', home/'.config/systemd/user'/updater.bcm_paths.REMOTE_UNIT):
@@ -575,7 +563,8 @@ with patch.object(Path,'home',return_value=home):
     assert 'remote_access' not in sys.modules
     conf = install_selected.CONF
     conf.mkdir(parents=True)
-    (conf/'version').write_text('1.0.0')
+    (conf/'version').write_text('1.4.9')
+    options = {'allow_legacy': update_install.release.CHANNEL == 'experimental'}
     sys.path.append(str(package))
     import remote_access as access
     credentials = {'1'*32:'a'*43, '2'*32:'b'*43}
@@ -620,7 +609,7 @@ with patch.object(Path,'home',return_value=home):
           patch.object(update_install.release,'install_launcher',return_value={'path':str(home/'application')}) as install):
         active = True
         try:
-            update_install.apply_locked(package,'manager')
+            update_install.apply_locked(package, 'manager', **options)
         except ValueError as error:
             assert 'Streaming is active' in str(error)
         else:
@@ -631,7 +620,7 @@ with patch.object(Path,'home',return_value=home):
             applied.clear()
             install.reset_mock()
             try:
-                assert update_install.apply_locked(package,'manager') == 0
+                assert update_install.apply_locked(package, 'manager', **options) == 0
             except subprocess.CalledProcessError:
                 assert fail
             assert applied == (['install-components.py'] if fail else
@@ -666,7 +655,9 @@ def verify_staged(launcher, title, *, on_completion):
 
 http=SimpleNamespace(update_job_token=None,update_report=None,update_lock=threading.Lock())
 with patch.object(manager_jobs,'terminal',side_effect=verify_staged):
-    result=manager_updates.launch_manager_update(http,Path(archive),{'kind':'pyz','scope':'manager'})
+    from update_install import inspect_package
+    plan = {**inspect_package(archive), 'scope':'manager'}
+    result=manager_updates.launch_manager_update(http,Path(archive),plan)
     assert result['jobToken'] == 'fixture'
 ''', str(payload), str(archive)
         ], check=True)

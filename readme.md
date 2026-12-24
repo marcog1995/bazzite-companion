@@ -30,7 +30,7 @@ Bazzite Companion runs on Bazzite with KDE Plasma 6 and Python 3.11 or later. It
 2. Open **System Management → Install & Updates**. Select any optional interfaces and input methods, then choose **Install Application**. Follow the prompts in Konsole. Manager includes System Features and the KDE menu entry.
 3. You can add optional components later with **Install or repair selection**. Open **Actions → Aliases & SSH** to name an action, then assign it in the keyboard or controller editor.
 
-For an existing Bazzite Companion installation, open the new PYZ and choose **Update Installed Manager**. [Installation, updates and removal](documentation/installation_and_updates.md)
+For an existing installation, use **System Management → Install & Updates** to check, download and install updates from your channel. [Installation, updates and removal](documentation/installation_and_updates.md)
 
 [Quick start](documentation/quick_start.md) · [User guide](documentation/readme.md) · [Release notes](changelog.md)
 
@@ -42,7 +42,7 @@ The installer checks [component requirements](documentation/dependencies.md) and
 
 ## Build from source
 
-With Python 3 and ImageMagick installed, run `python3 build_release.py --experimental` from the experimental checkout. The build verifies both files, publishes the executable in the checkout and writes the ZIP to the parent directory. After success it removes superseded verified Bazzite Companion experimental packages from those output directories. Use `--zip-dir` to select an existing output directory outside the checkout. Use `python3 sources/__main__.py` to launch the current sources. Equal sources and build tools produce byte-identical packages. [Development checks](documentation/maintenance.md#development-checks) · [Contributing](CONTRIBUTING.md)
+With Python 3 and ImageMagick installed, run `python3 build_release.py --experimental` from the experimental checkout. The build verifies both files, writes the executable to the checkout and writes the ZIP to the parent directory. Use `--pyz-dir` and `--zip-dir` to select existing output directories. The manifest selects the default channel. Use `--stable` to build a local Stable package. Use `python3 sources/__main__.py` to launch the current sources. Equal sources and build tools produce byte-identical packages. [Development checks](documentation/maintenance.md#development-checks) · [Contributing](CONTRIBUTING.md)
 
 ## Credits
 

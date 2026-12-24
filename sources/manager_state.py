@@ -273,6 +273,8 @@ def response_state():
     has_install=bool(core.installed_core() or app_state.get('installed'))
     needs_self_update=bool(can_self_update and has_install and (
         app_state.get('version')!=core.APP_VERSION or (core.installed_core() and core_ver!=core.APP_VERSION)))
+    legacy_update = (release_manager.CHANNEL == 'experimental' and
+                     (app_state.get('version') or core_ver) in release_manager.LEGACY_EXPERIMENTAL)
     components = manager_components.installed_components()
     probe_cache = {}
     snapshot = host_dependencies.rpm_ostree_state()
@@ -374,6 +376,7 @@ def response_state():
             'httpsSetupPending':setup_pending,
             'canSelfUpdate':can_self_update,
             'needsSelfUpdate':needs_self_update,
+            'legacyExperimentalUpdate':legacy_update,
             'installed':{'core':core.installed_core(), 'controllers':controller_installed},
             'components':components,
             'componentState':feature_states,

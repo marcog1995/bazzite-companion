@@ -97,28 +97,30 @@ def inspect_package(path):
     return {**release.inspect_archive(path), 'kind': 'zip'}
 
 
-def preview(path,mode):
+def preview(path, mode, *, allow_legacy=False, newer_only=False):
     if mode!='manager':
         raise ValueError('Only full Manager updates are supported')
     info=inspect_package(path)
-    current=release.check_update_version(info)
+    current=release.check_update_version(info, allow_legacy=allow_legacy, newer_only=newer_only)
     parts=set(installed_components()).union(SYSTEM_FEATURES)
     if 'bcm-remote' in parts:
         parts.update(PACKAGE_CHOICES['bcm-remote'])
-    return {'version':info['version'],'currentVersion':current,'scope':'manager',
+    return {'version':info['version'],'channel':info['channel'],'currentVersion':current,'scope':'manager',
             'fullUpdate':True,'components':sorted(required_modules(parts)),'kind':info.get('kind','zip'),'sha256':info['sha256'],
             'description':'Update the permanent KDE app, required System Features and installed options.'}
 
 
-def apply(package,mode):
+def apply(package, mode, **options):
     if os.geteuid()==0:
         raise ValueError('Launch the update as your desktop user, not root')
     with release.installation_lock():
-        return apply_locked(package,mode)
+        return apply_locked(package, mode, **options)
 
 
-def apply_locked(package,mode):
-    plan=preview(package,mode)
+def apply_locked(package, mode, *, expected_sha256=None, allow_legacy=False, newer_only=False):
+    plan=preview(package, mode, allow_legacy=allow_legacy, newer_only=newer_only)
+    if expected_sha256 and plan['sha256'] != expected_sha256:
+        raise ValueError('The selected release changed after verification. Select it again.')
     parts=set(plan['components'])
     check_remote_maintenance(parts)
     print('Manager update',flush=True)
@@ -148,7 +150,10 @@ def apply_locked(package,mode):
                 stop_controller_audio()
             core=source/'BCM-Components/BCM-Toolkit/install-components.py'
             print('\n=== Update installed action modules and dependencies ===',flush=True)
-            subprocess.run([sys.executable,str(core),'--components',','.join(sorted(parts)),'--upgrade'],check=True)
+            command = [sys.executable, str(core), '--components', ','.join(sorted(parts)), '--upgrade']
+            if allow_legacy:
+                command.append('--migrate-legacy-experimental')
+            subprocess.run(command, check=True)
             if CONTROLLER_RUNTIME in parts:
                 print('\n=== Update existing controller readers ===',flush=True)
                 subprocess.run(['bash',str(source/'BCM-Components/BCM-Controller-Shortcuts/install.sh'),'--upgrade'],check=True)
@@ -157,7 +162,7 @@ def apply_locked(package,mode):
                 print('\n=== Update installed Decky plugin ===',flush=True)
                 subprocess.run([sys.executable,str(source/'decky_installer.py'),'--upgrade','--strict'],check=True)
             print('\n=== Install/update permanent KDE application ===',flush=True)
-            installed=release.install_launcher(candidate)
+            installed=release.install_launcher(candidate, allow_legacy=allow_legacy)
             print(installed['path'],flush=True)
     print('\nSUCCESS: version',plan['version'],'installed.',flush=True)
     return 0
@@ -167,9 +172,13 @@ def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--apply',type=Path,required=True)
     ap.add_argument('--mode',choices=['manager'],required=True)
+    ap.add_argument('--expected-sha256')
+    ap.add_argument('--newer-only', action='store_true')
+    ap.add_argument('--migrate-legacy-experimental', action='store_true')
     args=ap.parse_args()
     try:
-        return apply(args.apply,args.mode)
+        return apply(args.apply, args.mode, expected_sha256=args.expected_sha256,
+                     newer_only=args.newer_only, allow_legacy=args.migrate_legacy_experimental)
     except (OSError,ValueError,RuntimeError,subprocess.CalledProcessError) as exc:
         print('UPDATE FAILED:',exc,file=sys.stderr)
         print('Existing user configuration was not intentionally cleared. Review the error and retry after resolving it.',file=sys.stderr)

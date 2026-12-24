@@ -28,18 +28,27 @@ async function olderCaches() {
 }
 
 const release = VERSION.slice(0,VERSION.lastIndexOf('-'));
+const baseRelease = release.split('-')[0];
 const floorCache = 'bcm-shell-version:' + scope.pathname;
 const floorKey = new URL('.bcm-activated-shell',scope).href;
+const fullFloorKey = new URL('.bcm-activated-release',scope).href;
+const releasePattern = /^(\d+)\.(\d+)\.(\d+)(?:-experimental\.(\d+))?$/;
+const cacheVersionPattern = /^(\d+\.\d+\.\d+(?:-experimental\.\d+)?)-[a-f0-9]{16}$/;
 
 function compareRelease(a,b) {
-  const right = b.split('.').map(Number);
-  return a.split('.').map(Number).map((part,i) => part-right[i]).find(Boolean) || 0;
+  const parts = value => {
+    const match = releasePattern.exec(value);
+    return [...match.slice(1,4).map(Number),Number(match[4] ?? Infinity)];
+  };
+  const right = parts(b);
+  return parts(a).map((part,i) => part-right[i]).find(Boolean) || 0;
 }
 
 async function currentVersionAllowed() {
-  const response = await (await caches.open(floorCache)).match(floorKey);
-  const installed = response && await response.text();
-  return !installed || !/^\d+\.\d+\.\d+$/.test(installed) || compareRelease(release,installed) >= 0;
+  const cache = await caches.open(floorCache);
+  const [base,full] = await Promise.all([floorKey,fullFloorKey].map(async key => (await cache.match(key))?.text()));
+  const installed = releasePattern.test(full) && full.split('-')[0] === base ? full : base;
+  return !releasePattern.test(installed) || compareRelease(release,installed) >= 0;
 }
 
 async function completeShell() {
@@ -111,7 +120,7 @@ async function activateWhenReady() {
 
 async function retireUnusedAssets() {
   const prior = (await olderCaches()).filter(key => {
-    const version = /^([0-9.]+)-[a-f0-9]{16}$/.exec(key.slice(prefix.length))?.[1];
+    const version = cacheVersionPattern.exec(key.slice(prefix.length))?.[1];
     return version && compareRelease(version,release) <= 0;
   });
   if (!prior.length) return;
@@ -140,12 +149,15 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     if (!await currentVersionAllowed() || !await completeShell()) return;
-    await (await caches.open(floorCache)).put(floorKey,new Response(release));
+    const floor = await caches.open(floorCache);
+    // Older workers understand only the base version when checking for a downgrade.
+    await floor.put(fullFloorKey,new Response(release));
+    await floor.put(floorKey,new Response(baseRelease));
     // Keep an exact-match asset cache for pages finishing a controlled reload.
     // It is never a navigation shell and cannot set the installed version.
     const older = (await olderCaches()).filter(key => {
-      const version = /^([0-9.]+)-[a-f0-9]{16}$/.exec(key.slice(prefix.length))?.[1];
-      return !version || compareRelease(version,release) <= 0;
+      const version = cacheVersionPattern.exec(key.slice(prefix.length))?.[1];
+      return version && compareRelease(version,release) <= 0;
     });
     const [, ...obsolete] = older;
     await Promise.all(obsolete.map(key => caches.delete(key)));
@@ -160,7 +172,7 @@ self.addEventListener('message', event => {
   }
   if (event.data === 'bcm-update-version') {
     event.waitUntil(completeShell().then(shell => {
-      event.ports[0]?.postMessage(shell ? {build,version:release} : null);
+      event.ports[0]?.postMessage(shell ? {build,version:baseRelease,releaseVersion:release} : null);
     }));
   }
   if (event.data === 'bcm-retire-assets') event.waitUntil(retireUnusedAssets());

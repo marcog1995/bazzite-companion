@@ -1,5 +1,8 @@
 """Reproducible packages, GitHub release checks and the private log."""
 import hashlib
+import io
+from types import SimpleNamespace
+import threading
 from pathlib import Path
 import sys
 import tempfile
@@ -12,6 +15,7 @@ sys.path.insert(0, str(SRC_DIR))
 import bcm_log
 import release_feed
 import release_manager
+from tests import manager_fixture
 
 
 class ReproducibleBuildTests(unittest.TestCase):
@@ -23,20 +27,36 @@ class ReproducibleBuildTests(unittest.TestCase):
             self.assertEqual(again.read_bytes(), package.read_bytes())
 
 
+def github_release(version, payload=b'verified bytes', **fields):
+    name = f'bazzite-companion-{version}.pyz'
+    asset = {'name': name, 'digest': 'sha256:' + hashlib.sha256(payload).hexdigest(),
+             'size': len(payload), 'state': 'uploaded',
+             'browser_download_url': f'{release_feed.PAGE}/download/v{version}/{name}'}
+    return {'tag_name': f'v{version}', 'draft': False, 'body': 'Changes for this release',
+            'prerelease': release_manager.version_channel(version) == 'experimental',
+            'assets': [asset], **fields}
+
+
 class ReleaseFeedTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(Path, 'home', return_value=self.home))
-        self.enterContext(patch.object(release_manager, 'VERSION', '1.5.0'))
+        self.enterContext(patch.multiple(release_manager, VERSION='1.5.0', CHANNEL='stable'))
 
-    def test_only_published_versions_count(self):
-        rows = [{'tag_name':'v1.6.0', 'draft':True}, {'tag_name':'v9.0.0', 'prerelease':True}, {'tag_name':'nightly'},
-                {'tag_name':'v1.5.10'}, {'tag_name':'1.5.9'}, 'broken']
-        self.assertEqual(release_feed.newest(rows), '1.5.10')
-        self.assertEqual(release_feed.newest({'message':'rate limited'}), '')
+    def test_only_published_versions_with_verified_assets_count(self):
+        rows = [github_release('1.6.0', draft=True), github_release('9.0.0', prerelease=True),
+                github_release('1.5.1', assets=[]), github_release('1.5.10'), github_release('1.5.9'),
+                github_release('1.5.10-experimental.2'), github_release('1.5.10-experimental.10'),
+                github_release('1.5.11-experimental.1', prerelease=False), {'tag_name': 'nightly'}, 'broken']
+        self.assertEqual(release_feed.newest(rows, 'stable')['version'], '1.5.10')
+        self.assertEqual(release_feed.newest(rows, 'experimental')['version'], '1.5.10-experimental.10')
+        self.assertIsNone(release_feed.newest({'message': 'rate limited'}, 'experimental'))
+        asset = rows[3]['assets'][0]
+        asset['browser_download_url'] = 'https://other.example/manager.pyz'
+        self.assertEqual(release_feed.newest(rows, 'stable')['version'], '1.5.9')
 
     def test_daily_cache_opt_out_and_failures(self):
-        with patch.object(release_feed, 'fetch', return_value=[{'tag_name':'v1.5.1'}]) as fetch:
+        with patch.object(release_feed, 'fetch', return_value=[github_release('1.5.1')]) as fetch:
             self.assertFalse(release_feed.status(False, now=10_000_000)['available'])
             fetch.assert_not_called()
             self.assertTrue(release_feed.status(True, now=10_000_000)['available'])
@@ -49,16 +69,27 @@ class ReleaseFeedTests(unittest.TestCase):
         self.assertTrue(result['failed'] and result['available'])
         self.assertNotIn('private.example.test', '\n'.join(bcm_log.tail()))
 
+    def test_cache_isolation_and_no_downgrade(self):
+        rows = [github_release('1.5.3'), github_release('1.5.1-experimental.1')]
+        with patch.object(release_feed, 'fetch', return_value=rows) as fetch:
+            self.assertTrue(release_feed.status(True, now=10_000_000)['available'])
+            with patch.multiple(release_manager, VERSION='1.5.1-experimental.2', CHANNEL='experimental'):
+                status = release_feed.status(True, now=10_000_001)
+                self.assertEqual(status['latest'], '1.5.1-experimental.1')
+                self.assertFalse(status['available'])
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(release_feed.status(True, now=10_000_002)['latest'], '1.5.3')
 
     def test_package_is_compared_with_the_published_hashes(self):
         package = self.home/'package.zip'
         package.write_bytes(b'package')
         outer, inner = hashlib.sha256(b'package').hexdigest(), 'a'*64
-        plan = {'version':'1.5.0', 'sha256':inner}
+        plan = {'version': '1.5.0', 'channel': 'stable', 'sha256': inner}
 
-        def state(*assets, tag='v1.5.0', **row):
-            rows = [{'tag_name':tag, 'assets':[{'name':name, 'digest':digest} for name,digest in assets], **row}]
-            with patch.object(release_feed, 'fetch', return_value=rows):
+        def state(*assets, **fields):
+            row = github_release('1.5.0', **fields)
+            row['assets'] = [{'name': name, 'digest': digest} for name, digest in assets]
+            with patch.object(release_feed, 'fetch', return_value=[row]):
                 return release_feed.origin(package, plan)['state']
 
         self.assertEqual(state(('manager.zip', 'sha256:'+outer)), 'published')
@@ -67,13 +98,60 @@ class ReleaseFeedTests(unittest.TestCase):
         self.assertEqual(state(('manager.pyz', 'sha256:'+'b'*64)), 'different')
         self.assertEqual(state(('SHA256SUMS', 'sha256:'+'b'*64)), 'unpublished')
         self.assertEqual(state(('manager.pyz', None)), 'unpublished')
-        self.assertEqual(state(('manager.pyz', 'sha256:'+inner), tag='v1.4.9'), 'unpublished')
+        self.assertEqual(state(('manager.pyz', 'sha256:'+inner), tag_name='v1.4.9'), 'unpublished')
         self.assertEqual(state(('manager.pyz', 'sha256:'+inner), draft=True), 'unpublished')
         with patch.object(release_feed, 'fetch', side_effect=OSError(101, 'offline')) as fetch:
             self.assertEqual(release_feed.origin(package, plan)['state'], 'unreachable')
             fetch.reset_mock()
             self.assertEqual(release_feed.origin(package, plan, enabled=False)['state'], 'off')
             fetch.assert_not_called()
+
+    def update_module(self, package):
+        payload = self.home / 'payload'
+        release_manager.extract_payload(package, payload)
+        return manager_fixture.load_manager(payload).manager_updates
+
+    def test_online_update_requires_consent_and_revalidates_staging(self):
+        version = '1.5.1'
+        pyz = build_pyz(version, self.home)
+        data = pyz.read_bytes()
+        manager_updates = self.update_module(pyz)
+        http = SimpleNamespace(update_lock=threading.Lock(), update_dir=self.home,
+                               pending_update=None, update_job_token=None)
+        with (patch.object(release_manager, 'installed_versions', return_value=['1.5.0']),
+              patch.object(release_feed, 'fetch', return_value=[github_release(version, data)]),
+              patch.object(release_feed, 'build_opener') as opener,
+              patch.object(manager_updates, 'launch_manager_update', return_value={'jobToken': 'started'}) as launch):
+            opener.return_value.open.side_effect = lambda *a, **kw: io.BytesIO(data)
+            plan = manager_updates.download_release(http, version)
+            self.assertEqual(plan['version'], version)
+            self.assertEqual(plan['origin']['state'], 'published')
+            launch.assert_not_called()
+            with self.assertRaisesRegex(ValueError, 'Confirm'):
+                manager_updates.start_release_update(http, plan['token'], False)
+            self.assertEqual(manager_updates.start_release_update(http, plan['token'], True)['jobToken'], 'started')
+            self.assertIsNone(http.pending_update)
+            launch.assert_called_once()
+            for payload in (data[:-1], data[:-1] + bytes([data[-1] ^ 1]), data + b'extra'):
+                opener.return_value.open.side_effect = lambda *a, **kw: io.BytesIO(payload)
+                with self.assertRaises(ValueError):
+                    manager_updates.download_release(http, version)
+                self.assertEqual(list(self.home.glob('release-*.pyz')), [])
+
+    def test_verified_download_still_requires_matching_embedded_channel(self):
+        pyz = build_pyz('1.5.1-experimental.1', self.home)
+        wrong = pyz.read_bytes()
+        manager_updates = self.update_module(pyz)
+        http = SimpleNamespace(update_lock=threading.Lock(), update_dir=self.home,
+                               pending_update=None, update_job_token=None)
+        with (patch.object(release_manager, 'installed_versions', return_value=['1.5.0']),
+              patch.object(release_feed, 'fetch', return_value=[github_release('1.5.1', wrong)]),
+              patch.object(release_feed, 'build_opener') as opener):
+            opener.return_value.open.return_value = io.BytesIO(wrong)
+            with self.assertRaisesRegex(ValueError, 'Stable'):
+                manager_updates.download_release(http, '1.5.1')
+            self.assertIsNone(http.pending_update)
+            self.assertEqual(list(self.home.glob('release-*.pyz')), [])
 
 
 class PrivateLogTests(unittest.TestCase):

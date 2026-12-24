@@ -531,6 +531,7 @@ def main():
     ap.add_argument('--resolved',action='store_true',help=argparse.SUPPRESS)
     install_mode=ap.add_mutually_exclusive_group()
     install_mode.add_argument('--upgrade',action='store_true',help='Refresh installed components while preserving optional service state')
+    ap.add_argument('--migrate-legacy-experimental', action='store_true')
     install_mode.add_argument('--defer-packages',action='store_true',help=argparse.SUPPRESS)
     a=ap.parse_args()
     if a.certificate_support:
@@ -625,7 +626,7 @@ def main():
     if unavailable:
         raise ValueError('Missing host prerequisite: '+', '.join(unavailable))
     metadata=json.loads((SRC.parent.parent/'release.json').read_text(encoding='utf-8'))
-    release_manager.check_update_version(metadata)
+    release_manager.check_update_version(metadata, allow_legacy=a.upgrade and a.migrate_legacy_experimental)
     # Stage or repair every dependency for the selected components in one
     # consolidated transaction. The bundled installer defers this to the end
     # of its transaction so a later installer failure never leaves a staged

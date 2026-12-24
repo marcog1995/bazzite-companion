@@ -5,6 +5,11 @@ on:
     branches: [experimental, main]
   pull_request:
     branches: [experimental, main]
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -18,7 +23,7 @@ jobs:
       - name: Install runtime and headless browser test dependencies
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-            git python3 python3-gobject ruff ImageMagick openssl qrencode-libs \
+            git python3 python3-gobject python3-cryptography ruff nodejs npm ImageMagick openssl qrencode-libs curl diffutils \
             xorg-x11-server-Xvfb xorg-x11-xauth xdotool gtk4 webkitgtk6.0 mesa-dri-drivers \
             systemd shadow-utils util-linux dbus-daemon dejavu-sans-fonts \
             gobject-introspection glib-networking gstreamer1-plugins-good gstreamer1-plugins-bad-free
@@ -32,6 +37,12 @@ jobs:
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: ${{ inputs.publish && '0' || '1' }}
+
+      - name: Validate release tag and source branch
+        if: inputs.publish
+        run: |
+          python3 -B tools/release_workflow.py check "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_REPOSITORY"
 
       - name: Check the Python sources with Ruff
         run: ruff check .
@@ -42,32 +53,52 @@ jobs:
       - name: Run JavaScriptCore model checks
         run: python3 -B remote/tests/jsc_model.py
 
+      - name: Run Node.js model checks
+        run: npm --prefix remote test
+
       - name: Run Python unit and integration tests
         run: runuser -u bcmtest -- python3 -B -m unittest discover -s tests -v
 
-      - name: Build PYZ for WebKitGTK tests
+      - name: Build and verify reproducibility of both packages
         run: |
-          mkdir -p /tmp/bcm-ci-zip
-          python3 -B build_release.py --experimental --zip-dir /tmp/bcm-ci-zip
+          mkdir -p /tmp/bc-verified /tmp/bc-repeat
+          python3 -B build_release.py --pyz-dir /tmp/bc-verified --zip-dir /tmp/bc-verified
+          python3 -B build_release.py --pyz-dir /tmp/bc-repeat --zip-dir /tmp/bc-repeat
+          for package in /tmp/bc-verified/*; do
+            cmp "$package" "/tmp/bc-repeat/${package##*/}"
+          done
+
+      - name: Fetch the pinned 1.5.0 browser migration fixture
+        run: |
+          mkdir -p /tmp/bc-legacy
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 \
+            https://github.com/marcog1995/bazzite-companion/releases/download/v1.5.0/bazzite-companion-1.5.0.zip \
+            --output /tmp/bc-legacy/previous.zip
+          echo '153f7a6a290ed5b0840e9865e3c2f4c501793bd13ae6cb41bf935327b3bfb60e  /tmp/bc-legacy/previous.zip' | sha256sum --check
+          python3 -c 'from pathlib import Path; from zipfile import ZipFile; Path("/tmp/bc-legacy/previous.pyz").write_bytes(ZipFile("/tmp/bc-legacy/previous.zip").read("Bazzite-Companion-1.5.0.pyz"))'
 
       - name: Run headless WebKitGTK smoke suites
         run: |
-          # The job container blocks nested user namespaces. Keep these loopback
-          # fixtures isolated as bcmtest inside the disposable container.
+          # Run isolated loopback fixtures as a regular user inside the disposable container.
           for suite in remote/tests/webkit_smoke.py remote/tests/webkit_update_smoke.py \
             remote/tests/webkit_input_layout.py remote/tests/webkit_streaming_rotation.py \
             tests/webkit_manager_smoke.py tests/webkit_components_management.py tests/webkit_remote_guided_setup.py; do
+            set --
+            case "$suite" in
+              */webkit_update_smoke.py) set -- /tmp/bc-legacy/previous.zip ;;
+              */webkit_streaming_rotation.py) set -- /tmp/bc-legacy/previous.pyz /tmp/bc-verified/*.pyz ;;
+            esac
             runuser -u bcmtest -- env -u WAYLAND_DISPLAY GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 \
               WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 GTK_A11Y=none \
-              xvfb-run -a -s "-screen 0 4480x2560x24" dbus-run-session -- python3 -B "$suite"
+              xvfb-run -a -s "-screen 0 4480x2560x24" dbus-run-session -- python3 -B "$suite" "$@"
           done
 
-      - name: Verify release PYZ and ZIP build integrity
-        run: |
-          mkdir -p /tmp/bcm-ci-zip
-          python3 -B build_release.py --experimental --zip-dir /tmp/bcm-ci-zip
-          sha256sum bazzite-companion-*.pyz > /tmp/first.sha256
-          # Equal sources must give byte-identical packages.
-          python3 -B build_release.py --experimental --zip-dir /tmp/bcm-ci-zip
-          sha256sum --check /tmp/first.sha256
-          git -c safe.directory="$PWD" status --short
+      - name: Retain the tested packages for publication
+        if: inputs.publish
+        uses: actions/upload-artifact@v7
+        with:
+          name: verified-release
+          path: /tmp/bc-verified/*
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

@@ -1,11 +1,8 @@
-"""Read the public GitHub releases: newer versions and the published file hashes.
-
-Nothing is downloaded or installed. GitHub computes the SHA-256 of every release
-file, so maintainers have no key or checksum file to manage.
-"""
+"""Discover and download packages published by the project's GitHub repository."""
 from __future__ import annotations
 
 import hashlib
+from http.client import HTTPException
 import json
 import re
 import time
@@ -14,18 +11,20 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 import bcm_log
 import bcm_paths
-import release_manager
-import remote_access
+import release_manager as release
 
-FEED = 'https://api.github.com/repos/marcog1995/bazzite-companion/releases?per_page=20'
-PAGE = 'https://github.com/marcog1995/bazzite-companion/releases'
+PAGE = release.REPOSITORY_URL + '/releases'
+FEED = f'https://api.github.com/repos/{release.REPOSITORY}/releases'
 INTERVAL = 24 * 3600
 RETRY = 3600
-TAG = re.compile(r'v?((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))')
-
+PAGE_SIZE = 30
+MAX_PAGES = 10
+NOTES_LIMIT = 8000
+DIGEST = re.compile(r'sha256:([a-f0-9]{64})')
+DOWNLOAD_HOSTS = {'github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'}
 
 ORIGINS = {
-    'published': 'Matches the file published on GitHub.',
+    'published': 'Matches the package published on GitHub.',
     'different': 'This file differs from the one published on GitHub for this version. '
                  'Install it only if you built it yourself.',
     'unpublished': 'This version is not on the GitHub releases page. This is normal for a test build.',
@@ -34,103 +33,183 @@ ORIGINS = {
 }
 
 
-class _SameHost(HTTPRedirectHandler):
+class _GitHubRedirect(HTTPRedirectHandler):
+    def __init__(self, hosts):
+        self.hosts = hosts
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         target = urlsplit(newurl)
-        if target.scheme != 'https' or target.hostname != 'api.github.com':
+        if (target.scheme != 'https' or target.netloc not in self.hosts):
             return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def cache_path():
-    return bcm_paths.cache_dir() / 'release-check.json'
+def cache_path(channel):
+    return bcm_paths.cache_dir() / f'release-check-{channel}.json'
 
 
 def published(rows):
-    """Return the release rows that people can download."""
-    return [row for row in rows if isinstance(row, dict) and not row.get('draft')] if isinstance(rows, list) else []
+    if not isinstance(rows, list):
+        return []
+    return [row for row in rows if isinstance(row, dict) and row.get('draft') is False]
 
 
-def newest(rows):
-    """Return the highest published stable version, ignoring drafts and unknown tags."""
-    found = []
+def release_version(row):
+    tag = row.get('tag_name')
+    if not isinstance(tag, str) or not re.fullmatch('v' + release.RELEASE_VERSION, tag):
+        return ''
+    version = tag[1:]
+    if row.get('prerelease') is (release.version_channel(version) == 'experimental'):
+        return version
+    return ''
+
+
+def _assets(row):
+    values = row.get('assets')
+    return [asset for asset in values if isinstance(asset, dict)] if isinstance(values, list) else []
+
+
+def _package(row, version):
+    name = f'bazzite-companion-{version}.pyz'
+    url = f'{PAGE}/download/v{version}/{name}'
+    matches = [asset for asset in _assets(row) if asset.get('name') == name]
+    if len(matches) != 1:
+        return None
+    asset, = matches
+    digest = DIGEST.fullmatch(str(asset.get('digest', '')))
+    size = asset.get('size')
+    if (asset.get('state') != 'uploaded' or asset.get('browser_download_url') != url or not digest
+            or type(size) is not int or not 1 <= size <= release.MAX_ARCHIVE_BYTES):
+        return None
+    return {'version': version, 'channel': release.version_channel(version), 'url': url,
+            'name': name, 'sha256': digest[1], 'size': size, 'notes': str(row.get('body') or '')[:NOTES_LIMIT]}
+
+
+def newest(rows, channel):
+    candidates = []
     for row in published(rows):
-        if row.get('prerelease'):
-            continue
-        match = TAG.fullmatch(str(row.get('tag_name', '')))
-        if match:
-            found.append(match[1])
-    return max(found, key=release_manager.version_tuple, default='')
+        version = release_version(row)
+        if version and release.version_channel(version) == channel:
+            package = _package(row, version)
+            if package:
+                candidates.append(package)
+    return max(candidates, key=lambda item: release.version_order(item['version']), default=None)
 
 
 def fetch():
-    request = Request(FEED, headers={'Accept':'application/vnd.github+json', 'User-Agent':'bazzite-companion'})
-    with build_opener(_SameHost).open(request, timeout=6) as response:
-        data = response.read(1_000_001)
-    if len(data) > 1_000_000:
-        raise ValueError('The release list is too large.')
-    return json.loads(data)
+    headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'bazzite-companion'}
+    opener = build_opener(_GitHubRedirect({'api.github.com'}))
+    rows = []
+    for page in range(1, MAX_PAGES + 1):
+        request = Request(f'{FEED}?per_page={PAGE_SIZE}&page={page}', headers=headers)
+        with opener.open(request, timeout=6) as response:
+            data = response.read(2_000_001)
+            more = 'rel="next"' in response.headers.get('Link', '')
+        if len(data) > 2_000_000:
+            raise ValueError('The release list is too large.')
+        items = json.loads(data)
+        if not isinstance(items, list):
+            raise ValueError('GitHub returned an invalid release list.')
+        rows.extend(items)
+        if not more:
+            break
+    return rows
 
 
-def compare(rows, version, hashes):
-    """Compare a package with the files of its release. Experimental releases count too."""
+def download(package, path):
+    """Stream an exact release asset into private staging before any installation."""
+    request = Request(package['url'], headers={'User-Agent': 'bazzite-companion',
+                                               'Accept-Encoding': 'identity'})
+    received = 0
+    digest = hashlib.sha256()
+    deadline = time.monotonic() + 90
+    with build_opener(_GitHubRedirect(DOWNLOAD_HOSTS)).open(request, timeout=10) as response:
+        with path.open('xb') as output:
+            path.chmod(0o600)
+            while chunk := response.read1(128 * 1024):
+                received += len(chunk)
+                if received > package['size'] or time.monotonic() > deadline:
+                    raise ValueError('The download exceeded the expected size or time limit.')
+                output.write(chunk)
+                digest.update(chunk)
+    if received != package['size'] or digest.hexdigest() != package['sha256']:
+        raise ValueError('The download is incomplete or fails GitHub’s SHA-256 verification. Check again and retry.')
+
+
+def compare(rows, version, channel, hashes):
     known = False
     for row in published(rows):
-        match = TAG.fullmatch(str(row.get('tag_name', '')))
-        if not match or match[1] != version:
+        matches = release_version(row) == version and release.version_channel(version) == channel
+        legacy = (version == '1.5.0' and channel == 'stable' and row.get('tag_name') == 'v1.5.0'
+                  and row.get('prerelease') is True)
+        if not (matches or legacy):
             continue
-        for asset in row.get('assets') or []:
-            digest = asset.get('digest') if isinstance(asset, dict) else None
-            if not isinstance(digest, str) or not str(asset.get('name', '')).lower().endswith(('.pyz', '.zip')):
+        for asset in _assets(row):
+            digest = DIGEST.fullmatch(str(asset.get('digest', '')))
+            if not digest or not str(asset.get('name', '')).lower().endswith(('.pyz', '.zip')):
                 continue
-            if digest.lower() in {'sha256:' + value for value in hashes}:
+            if digest[1] in hashes:
                 return 'published'
             known = True
     return 'different' if known else 'unpublished'
 
 
 def origin(package, plan, enabled=True):
-    """Tell where a selected package comes from. This informs the person and never blocks a test build."""
-    if not enabled:
-        state = 'off'
-    else:
+    """Report GitHub provenance for a manual file, including local test builds."""
+    state = 'off'
+    if enabled:
         with open(package, 'rb') as stream:
-            # For a ZIP the plan holds the hash of the Manager inside it.
             hashes = {plan['sha256'], hashlib.file_digest(stream, 'sha256').hexdigest()}
         try:
-            state = compare(fetch(), plan['version'], hashes)
-        except (OSError, ValueError) as error:
+            state = compare(fetch(), plan['version'], plan['channel'], hashes)
+        except (OSError, ValueError, HTTPException) as error:
             bcm_log.record('updates', 'origin-check-failed', error)
             state = 'unreachable'
-    return {'state':state, 'message':ORIGINS[state]}
+    return {'state': state, 'message': ORIGINS[state]}
+
+
+def _cached_release(channel, now):
+    try:
+        saved = json.loads(cache_path(channel).read_text(encoding='utf-8'))
+        checked, latest = saved['checked'], saved['latest']
+        if (saved['channel'] == channel and type(checked) in (int, float) and 0 <= checked <= now
+                and (latest == '' or release.version_channel(latest) == channel)):
+            return checked, latest, str(saved.get('notes', ''))[:NOTES_LIMIT], bool(saved.get('failed'))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return 0, '', '', False
 
 
 def status(enabled, *, force=False, now=None):
-    """Return the cached answer and refresh it once a day while checks are enabled."""
+    """Refresh release metadata daily on the running Manager's channel."""
     now = time.time() if now is None else now
-    try:
-        saved = remote_access.read(cache_path(), {})
-    except (OSError, ValueError):
-        saved = {}
-    checked, latest = saved.get('checked', 0), saved.get('latest', '')
-    if type(checked) not in (int, float) or not 0 <= checked <= now or not TAG.fullmatch(str(latest) or '0.0.0'):
-        checked, latest = 0, ''
-    due = now - checked >= (RETRY if saved.get('failed') else INTERVAL)
-    failed = bool(saved.get('failed'))
-    if force or (enabled and due):
+    channel = release.CHANNEL
+    checked, latest, notes, failed = _cached_release(channel, now)
+    if force or (enabled and (not checked or now - checked >= (RETRY if failed else INTERVAL))):
         try:
-            latest, failed = newest(fetch()), False
-        except (OSError, ValueError) as error:
+            package = newest(fetch(), channel)
+            latest, notes = (package['version'], package['notes']) if package else ('', '')
+            failed = False
+        except (OSError, ValueError, HTTPException) as error:
             failed = True
             bcm_log.record('updates', 'release-check-failed', error)
         checked = now
         try:
-            path = cache_path()
+            path = cache_path(channel)
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            release_manager._atomic_bytes(path, json.dumps(
-                {'checked':checked, 'latest':latest, 'failed':failed}).encode(), 0o600)
+            data = {'channel': channel, 'checked': checked, 'latest': latest, 'notes': notes, 'failed': failed}
+            release._atomic_bytes(path, json.dumps(data).encode(), 0o600)
         except OSError as error:
             bcm_log.record('updates', 'release-cache-failed', error)
-    available = bool(latest) and release_manager.version_tuple(latest) > release_manager.version_tuple(release_manager.VERSION)
-    return {'enabled':enabled, 'latest':latest, 'available':available, 'checked':int(checked),
-            'failed':failed, 'page':PAGE}
+    available = bool(latest) and release.version_order(latest) > release.version_order(release.VERSION)
+    can_download = False
+    if available:
+        try:
+            release.check_update_version({'app_id': release.APP_ID, 'version': latest, 'channel': channel},
+                                         newer_only=True)
+            can_download = True
+        except (OSError, ValueError):
+            pass
+    return {'enabled': enabled, 'channel': channel, 'latest': latest, 'notes': notes,
+            'available': available, 'canDownload': can_download,
+            'checked': int(checked), 'failed': failed, 'page': PAGE}

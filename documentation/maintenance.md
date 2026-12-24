@@ -48,6 +48,8 @@ Review installation, removal and reset results in the global **Operation Log**. 
 
 ## Development checks
 
+`sources/release.json` supplies the product version and channel. The build stamps the Manager, Remote bundle and Decky metadata and verifies both archives. See the [contributor release procedure](../CONTRIBUTING.md#publish-a-release) for the tag convention and release checks.
+
 `tools/check_pinned_assets.py` is a maintainer-only helper excluded from packages and release archives.
 Run `python3 tools/check_pinned_assets.py --check` from the repository root to compare pinned Sunshine and Moonlight Web Stream versions with the latest GitHub releases.
 Use `--sunshine <version>`, `--bridge <version>`, `--fedora <list>` and `--apply` to checksum and atomically refresh pinned SHA-256 values; without `--apply` it prints the ready-to-paste updates.

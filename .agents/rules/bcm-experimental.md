@@ -9,6 +9,6 @@ description: Shared collaboration workflow for Bazzite Companion experimental br
 2. Update both documents when a significant change affects their contents. Record completed work, evidence and open checks in the plan at each milestone.
 3. Keep these coordination files on experimental branches and outside package builds. Confirm the canonical remote and the user's publication instructions before transferring work to a shared branch.
 4. Use a case-sensitive Linux worktree, English repository text and local package backups outside Git.
-5. Do not commit PYZ or ZIP packages. Attach the verified files to a GitHub Release with their SHA-256. Keep local copies outside Git.
+5. Do not commit PYZ or ZIP packages. Push a matching `vX.Y.Z-experimental.N` tag only after an explicit release request. The workflow publishes both verified assets as a pre-release. Verify the run and public downloads. Keep local copies outside Git.
 6. Exercise a partial component selection alongside Install All. Check that the installer, updater and cleanup stages carry the same registry, and verify authenticated File Transfer with Clipboard absent.
 7. Edit the current files in place. Never restore a whole file from an earlier version, an old package or a cached copy.

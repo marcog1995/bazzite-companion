@@ -10,11 +10,17 @@ import sys
 import tempfile
 import time
 from contextlib import ExitStack
+from http.client import HTTPException
 from pathlib import Path
+import secrets
 
+import bcm_log
+import manager_core as core
 import manager_jobs
+import release_feed
 import release_manager
 import update_install
+from components import SYSTEM_FEATURES
 
 UPDATE_LOG_LIFETIME = 300
 
@@ -47,7 +53,7 @@ def finish_manager_update(http, status):
         http.shutdown()
 
 
-def launch_manager_update(http, package, plan):
+def launch_manager_update(http, package, plan, *, allow_legacy=False, newer_only=False):
     if http.update_job_token:
         raise ValueError('A Manager update is already running')
     jobdir = Path(tempfile.mkdtemp(prefix='bcm-update-job-'))
@@ -55,11 +61,18 @@ def launch_manager_update(http, package, plan):
     try:
         staged = jobdir / ('release.pyz' if plan['kind'] == 'pyz' else 'release.zip')
         shutil.copyfile(package, staged)
+        if update_install.inspect_package(staged)['sha256'] != plan['sha256']:
+            raise ValueError('The selected release changed after verification. Select it again.')
         for script in ('update_install.py','release_manager.py','bcm_paths.py','components.py','install_selected.py','decky_installer.py'):
             shutil.copy2(Path(__file__).parent / script, jobdir / script)
         launcher = jobdir / 'run-update.sh'
-        command = shlex.join([sys.executable,str(jobdir / 'update_install.py'),
-                             '--apply',str(staged),'--mode',plan['scope']])
+        args = [sys.executable, str(jobdir / 'update_install.py'), '--apply', str(staged),
+                '--mode', plan['scope'], '--expected-sha256', plan['sha256']]
+        if allow_legacy:
+            args.append('--migrate-legacy-experimental')
+        if newer_only:
+            args.append('--newer-only')
+        command = shlex.join(args)
         launcher.write_text('#!/usr/bin/env bash\nset -euo pipefail\n'
             + 'trap ' + shlex.quote('rm -rf -- ' + shlex.quote(str(jobdir))) + ' EXIT\n'
             + command + '\n', encoding='utf-8')
@@ -74,7 +87,7 @@ def launch_manager_update(http, package, plan):
     return {**result, 'plan': plan}
 
 
-def start_self_update(http,confirmed):
+def start_self_update(http, confirmed, migrate_legacy=False):
     """One-click full update directly from the currently running Manager PYZ."""
     if confirmed is not True:
         raise ValueError('Confirm the Manager update')
@@ -82,9 +95,60 @@ def start_self_update(http,confirmed):
     if not source or not Path(source).is_file():
         raise ValueError('Cannot locate the running Manager package (.pyz). Use Choose Release ZIP / PYZ instead.')
     package=Path(source).resolve()
-    plan=update_install.preview(package,'manager')
     with http.update_lock:
-        return launch_manager_update(http, package, plan)
+        allow_legacy = migrate_legacy is True
+        plan = update_install.preview(package, 'manager', allow_legacy=allow_legacy)
+        return launch_manager_update(http, package, plan, allow_legacy=allow_legacy)
+
+
+def prepare_release(http, path, plan, origin, *, online=False):
+    """Keep only one verified release pending confirmation per Manager."""
+    old = http.pending_update
+    if old:
+        Path(old['path']).unlink(missing_ok=True)
+    token = secrets.token_urlsafe(24)
+    http.pending_update = {'path': str(path), 'scope': plan['scope'], 'token': token,
+                           'created': time.monotonic(), 'sha256': plan['sha256'], 'online': online}
+    labels = dict.fromkeys(core._component_label('system-features' if part in SYSTEM_FEATURES else part)
+                           for part in plan['components'])
+    return {**plan, 'componentLabels': list(labels), 'token': token, 'origin': origin}
+
+
+def download_release(http, version):
+    if not isinstance(version, str) or release_manager.version_channel(version) != release_manager.CHANNEL:
+        raise ValueError('Check for a newer release on this Manager’s channel.')
+    if not http.update_lock.acquire(blocking=False):
+        raise ValueError('Another update is being prepared.')
+    try:
+        if http.update_job_token:
+            raise ValueError('A Manager update is already running.')
+        release_manager.check_update_version({'app_id': release_manager.APP_ID, 'version': version,
+                                              'channel': release_manager.CHANNEL}, newer_only=True)
+        try:
+            offer = release_feed.newest(release_feed.fetch(), release_manager.CHANNEL)
+        except (OSError, ValueError, HTTPException) as error:
+            bcm_log.record('updates', 'download-release-check-failed', error)
+            raise ValueError('Could not check the release on GitHub. Try again when online.') from error
+        if not offer or offer['version'] != version:
+            raise ValueError('The available release has changed. Check for updates again.')
+        path = http.update_dir / ('release-' + secrets.token_hex(12) + '.pyz')
+        try:
+            try:
+                release_feed.download(offer, path)
+            except (OSError, HTTPException) as error:
+                bcm_log.record('updates', 'release-download-failed', error)
+                raise ValueError('The download failed. Check your connection and try again.') from error
+            plan = update_install.preview(path, 'manager', newer_only=True)
+            if any(plan[key] != offer[key] for key in ('version', 'channel', 'sha256')):
+                raise ValueError('The downloaded package does not match the GitHub release.')
+            origin = {'state': 'published', 'message': release_feed.ORIGINS['published']}
+            return {**prepare_release(http, path, plan, origin, online=True),
+                    'name': offer['name'], 'notes': offer['notes']}
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
+    finally:
+        http.update_lock.release()
 
 
 def start_release_update(http,token,confirmed):
@@ -97,8 +161,11 @@ def start_release_update(http,token,confirmed):
         package=Path(record['path'])
         # Verify the staged package immediately before use; do not use paths
         # received from the browser as executable commands.
-        plan=update_install.preview(package,record['scope'])
-        result=launch_manager_update(http,package,plan)
+        online = record['online']
+        plan=update_install.preview(package, record['scope'], newer_only=online)
+        if plan['sha256'] != record['sha256']:
+            raise ValueError('The staged package changed. Prepare the update again.')
+        result=launch_manager_update(http, package, plan, newer_only=online)
         http.pending_update=None
         package.unlink(missing_ok=True)
         return result

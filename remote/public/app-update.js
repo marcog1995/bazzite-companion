@@ -3,9 +3,13 @@ const version = document.querySelector('meta[name="bcm-remote-version"]').conten
 const workers = globalThis.isSecureContext ? navigator.serviceWorker : undefined;
 
 function accepts(offered) {
-  if (!/^\d+\.\d+\.\d+$/.test(offered)) return false;
-  const current = version.split('.').map(Number);
-  const change = offered.split('.').map(Number).map((part,i) => part-current[i]).find(Boolean);
+  const parts = value => {
+    const match = /^(\d+)\.(\d+)\.(\d+)(?:-experimental\.(\d+))?$/.exec(value);
+    return match && [...match.slice(1,4).map(Number),Number(match[4] ?? Infinity)];
+  };
+  const candidate = parts(offered), current = parts(version);
+  if (!candidate || !current) return false;
+  const change = candidate.map((part,i) => part-current[i]).find(Boolean);
   return change === undefined || change > 0;
 }
 
@@ -45,7 +49,7 @@ export function appUpdates(canReload, offlineReady) {
       clearTimeout(timeout);
       channel.port1.close();
       if (controller !== workers.controller) return;
-      const ready = !!data && /^[a-f0-9]{16}$/.test(data.build) && accepts(data.version);
+      const ready = !!data && /^[a-f0-9]{16}$/.test(data.build) && accepts(data.releaseVersion ?? data.version);
       if (ready) offlineReady();
       if (ready && data.build === build) controller.postMessage('bcm-retire-assets');
       nextBuild = ready && data.build !== build;

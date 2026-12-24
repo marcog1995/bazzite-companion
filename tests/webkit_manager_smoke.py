@@ -229,11 +229,23 @@ let streamingAccess = false;
 let fileAccess = false;
 let invitePermission;
 let finishStreamingCheck;
+let fixtureReleaseAvailable = false;
 const managerFetch = window.fetch.bind(window);
 window.fetch = async (path, opts = {}) => {
   let operation = '';
   try { operation = JSON.parse(opts.body || '{}').operation || ''; } catch (_) { operation = ''; }
   requests.push(operation || path);
+  if (path === '/api/update/check') return Response.json(fixtureReleaseAvailable ? {
+    channel:'experimental',available:true,canDownload:true,latest:'9.0.0-experimental.2',notes:'Fixture release notes',
+  } : {channel:'experimental',available:false,canDownload:false,checked:1});
+  if (path === '/api/update/download') {
+    const {version} = JSON.parse(opts.body);
+    if (version !== '9.0.0-experimental.2') return Response.json({error:'Wrong release'},{status:400});
+    return Response.json({name:'fixture.pyz',version,currentVersion:'9.0.0-experimental.1',channel:'experimental',
+      description:'Install the verified package.',componentLabels:['System Features'],
+      origin:{state:'published',message:'Matches the package published on GitHub.'},
+      sha256:'a'.repeat(64),token:'fixture-release'});
+  }
   if (path.startsWith('/api/manager/changes')) {
     if (!path.includes('since=') || !path.endsWith('='+fixtureCursor)) {
       return Response.json({cursor:String(fixtureCursor),keys:fixtureKeys});
@@ -1989,6 +2001,16 @@ def exercise(html, origin, width):
         !!card.querySelector('#applyManagerUpdate');
       document.querySelector('[data-tab=manager-settings]').click();
       return ok && !document.querySelector('#resetPanel').open;''') == 'true'
+    run("""fixtureReleaseAvailable=true;tab('install');$('checkForUpdates').click();return true;""")
+    wait_for(lambda: run("""return !$('downloadManagerUpdate').hidden && !$('releaseNotes').hidden &&
+        $('releaseNotesText').textContent==='Fixture release notes'""") == 'true')
+    run("""$('downloadManagerUpdate').click();return true;""")
+    wait_for(lambda: run("""return !$('applyManagerUpdate').disabled &&
+        $('managerUpdatePreview').textContent.includes('GitHub')""") == 'true')
+    assert run("""const previous=window.confirm;window.confirm=()=>false;
+        $('applyManagerUpdate').click();window.confirm=previous;
+        return !requests.includes('/api/update/start')""") == 'true'
+    run("""fixtureReleaseAvailable=false;await loadReleaseCheck();tab('manager-settings');return true;""")
     run('''
       window.confirm=()=>true;
       const theme=document.querySelector('#managerTheme');

@@ -7,17 +7,22 @@ from zipfile import ZipFile
 import re
 
 from webkit_smoke import wait_for
-from webkit_update_smoke import Browser, Fixture, VERSION, site_files, remote_access
+from webkit_update_smoke import Browser, Fixture, PREVIOUS, VERSION, site_files, remote_access
 
 
-def run(previous=None):
-    updated=site_files(VERSION)
-    previous=previous or Path(__file__).resolve().parents[2]/f'bazzite-companion-{VERSION}.pyz'
-    with ZipFile(previous) as package:
-        initial={name.removeprefix('BCM-Remote/'):package.read(name) for name in package.namelist() if name.startswith('BCM-Remote/')}
+def packaged_site(path):
+    with ZipFile(path) as package:
+        return {name.removeprefix('BCM-Remote/'): package.read(name)
+                for name in package.namelist() if name.startswith('BCM-Remote/')}
+
+
+def run(previous=None, current=None):
+    updated = packaged_site(current) if current else site_files(VERSION)
+    initial = packaged_site(previous) if previous else site_files(PREVIOUS)
     fixture=Fixture(initial)
     fixture.manager=VERSION
     expected_build=re.search(rb'name="bcm-remote-build" content="([^"]+)"',updated['index.html'])[1].decode()
+    assert expected_build.encode() not in initial['index.html']
     fixture.virtual_realign=False
     fixture.stopped.set()
     fixture.virtual_requests=[]
@@ -429,4 +434,4 @@ def run(previous=None):
 
 
 if __name__=='__main__':
-    run(Path(sys.argv[1]) if len(sys.argv)>1 else None)
+    run(*(Path(path) for path in sys.argv[1:]))

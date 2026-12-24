@@ -18,10 +18,10 @@ import manager_files
 import manager_preferences
 import manager_reference
 import manager_routes
+import manager_updates
 import release_feed
 import release_manager
 import update_install
-from components import SYSTEM_FEATURES
 
 
 def render_web_page(name):
@@ -153,6 +153,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(409,{'error':'Another update upload is in progress'})
         path=self.server.update_dir/('release-'+secrets.token_hex(12)+'.'+kind)
         try:
+            if getattr(self.server, 'update_job_token', None):
+                raise ValueError('A Manager update is already running.')
             with path.open('xb') as out:
                 remaining=size
                 while remaining:
@@ -163,16 +165,8 @@ class Handler(BaseHTTPRequestHandler):
                     remaining-=len(chunk)
             path.chmod(0o600)
             plan=update_install.preview(path,scope)
-            plan['origin']=release_feed.origin(path,plan,manager_preferences.settings()['updateCheck'])
-            old=self.server.pending_update
-            self.server.pending_update={'path':str(path),'scope':scope,
-                                        'token':secrets.token_urlsafe(24),
-                                        'created':time.monotonic()}
-            if old:
-                Path(old['path']).unlink(missing_ok=True)
-            labels = dict.fromkeys(core._component_label('system-features' if part in SYSTEM_FEATURES else part)
-                                   for part in plan['components'])
-            self._json(200,{**plan,'componentLabels':list(labels),'token':self.server.pending_update['token']})
+            origin=release_feed.origin(path,plan,manager_preferences.settings()['updateCheck'])
+            self._json(200, manager_updates.prepare_release(self.server, path, plan, origin))
         except (OSError,ValueError,TypeError,KeyError) as exc:
             path.unlink(missing_ok=True)
             self._json(400,{'error':str(exc)})

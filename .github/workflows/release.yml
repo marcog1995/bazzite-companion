@@ -1,46 +1,43 @@
 name: Release
 
-# Push a tag such as v1.5.0 to prepare a draft release. A maintainer reviews and publishes it.
 on:
   push:
     tags: ['v*.*.*']
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  draft:
-    runs-on: ubuntu-latest
-    container:
-      image: fedora:43
-    steps:
-      - name: Install build dependencies
-        run: |
-          dnf install -y --setopt=install_weak_deps=False \
-            git python3 ImageMagick openssl gh
+  verify:
+    uses: ./.github/workflows/ci.yml
+    with:
+      publish: true
 
-      - name: Checkout
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the verified commit
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
 
-      - name: Check that the tag matches the release version
-        run: |
-          version="$(python3 -c 'import json; print(json.load(open("sources/release.json"))["version"])')"
-          test "$GITHUB_REF_NAME" = "v$version"
-          grep -q "^## $version$" changelog.md
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Download packages from this run
+        uses: actions/download-artifact@v8
+        with:
+          name: verified-release
+          path: ${{ runner.temp }}/verified-release
 
-      - name: Build the PYZ and ZIP
-        run: |
-          mkdir -p /tmp/release
-          python3 -B build_release.py --zip-dir /tmp/release
-          cp "bazzite-companion-$VERSION.pyz" /tmp/release/
-
-      - name: Create the draft release
+      - name: Publish both verified assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          awk -v version="$VERSION" '$0 == "## " version {found=1; next} /^## / {found=0} found' changelog.md > /tmp/notes.md
-          gh release create "$GITHUB_REF_NAME" /tmp/release/* --repo "$GITHUB_REPOSITORY" --draft \
-            --title "Bazzite Companion $VERSION" --notes-file /tmp/notes.md
+          python3 -B tools/release_workflow.py publish "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_REPOSITORY" \
+            --assets "$RUNNER_TEMP/verified-release"

@@ -24,7 +24,7 @@ from service_maintenance import (
 
 APP_VERSION = release_manager.VERSION
 APP_VERSION_LABEL = release_manager.VERSION_LABEL
-GITHUB_ISSUES_NEW_URL = 'https://github.com/marcog1995/bazzite-companion/issues/new'
+GITHUB_ISSUES_NEW_URL = release_manager.REPOSITORY_URL + '/issues/new'
 HOME = Path.home()
 BIN = bcm_paths.data_dir(HOME)/'bin'
 CUSTOM_BIN = bcm_paths.data_dir(HOME)/'actions'

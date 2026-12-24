@@ -597,11 +597,15 @@ def post_launcher_refresh(server, data):
 
 
 def post_update_self(server, data):
-    return manager_updates.start_self_update(server,data.get('confirmed'))
+    return manager_updates.start_self_update(server, data.get('confirmed'), data.get('migrateLegacy'))
 
 
 def post_update_start(server, data):
     return manager_updates.start_release_update(server,data.get('token'),data.get('confirmed'))
+
+
+def post_update_download(server, data):
+    return manager_updates.download_release(server, data.get('version'))
 
 
 def post_diagnose(server, data):
@@ -760,6 +764,7 @@ GET_ROUTES = {
 
 POST_ROUTES = {
     '/api/update/check': post_update_check,
+    '/api/update/download': post_update_download,
     '/api/update/page': post_update_page,
     '/api/file-transfer': post_file_transfer,
     '/api/components/activation': post_components_activation,

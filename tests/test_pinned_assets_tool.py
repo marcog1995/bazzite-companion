@@ -261,7 +261,7 @@ class PinnedAssetToolTests(unittest.TestCase):
             work = Path(work)
             pyz = build_release.build_pyz(build_release.current_version(), work)
             archive = build_release.build_release_zip(
-                build_release.current_version(), pyz, work, experimental=True)
+                build_release.current_version(), pyz, work)
             with ZipFile(pyz) as package:
                 names = package.namelist()
                 self.assertFalse(any(name.startswith('tools/') or 'check_pinned_assets' in name

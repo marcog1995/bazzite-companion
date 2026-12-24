@@ -2,6 +2,7 @@
 let pendingManagerRelease=null;
 let updateRefreshTimer=null;
 let releaseCheck=null;
+let downloadingUpdate=false;
 
 function showManagerUpdate(status){
  const result=beginOperationLog(status.operation||'update');
@@ -48,15 +49,26 @@ async function selectManagerRelease(){
  });
  const result=await response.json();if(epoch!==installDraftEpoch||currentTab!=='install')return;
  if(!response.ok)throw Error(result.error||'Package validation failed');
- pendingManagerRelease=result;$('applyManagerUpdate').disabled=false;
- output('managerUpdatePreview',`Selected: ${chosen.name}\nCurrent: ${result.currentVersion}\nRelease: ${result.version}\n\n${result.description}\n\nRequired and installed components: ${(result.componentLabels||result.components).join(', ')||'(application only)'}\n\nOrigin: ${result.origin.message}\nSHA-256: ${result.sha256}\n\nNo changes have been made yet.`);
+ showReleasePreview(result, chosen.name);
  input.value='';
+}
+function showReleasePreview(result, name){
+ pendingManagerRelease=result;
+ $('applyManagerUpdate').disabled=false;
+ output('managerUpdatePreview',[
+  `Selected: ${name}\nCurrent: ${result.currentVersion}\nRelease: ${result.version} (${result.channel})`,
+  result.description,
+  `Required and installed components: ${(result.componentLabels||result.components).join(', ')}`,
+  `Origin: ${result.origin.message}\nSHA-256: ${result.sha256}`,result.notes,
+ ].filter(Boolean).join('\n\n'));
 }
 const updateScope='The update adds any missing System Features, including power and display manager recovery permissions. Existing settings are kept.';
 async function triggerSelfUpdate(){
  const currentVer=$('runningVersion')?.textContent||'this release';
- if(!confirm(`Update the installed Manager and all installed components to v${currentVer}?\n\n${updateScope}`))return;
- const result=await api('/api/update/self',{confirmed:true});
+ const migrateLegacy=lastState?.legacyExperimentalUpdate===true;
+ const choice=migrateLegacy?'Switch this legacy installation to the Experimental update channel?\n\n':'';
+ if(!confirm(`${choice}Update the installed Manager and all installed components to v${currentVer}?\n\n${updateScope}`))return;
+ const result=await api('/api/update/self',{confirmed:true,migrateLegacy});
  showManagerUpdate({running:true,operation:result.jobToken,output:result.message});
  void watchManagerUpdate({reload:true});
 }
@@ -75,11 +87,17 @@ $('applyManagerUpdate').onclick=()=>run(async()=>{
 });
 function renderReleaseCheck(){
  const check=releaseCheck||{};
- $('releaseCheckStatus').textContent=check.available?`Version ${check.latest} is available.`:
+ const channel=check.channel==='experimental'?'Experimental':'Stable';
+ $('releaseCheckStatus').textContent=downloadingUpdate?'Downloading and verifying the update…':
+  check.available?`${channel} version ${check.latest} is available.`:
   check.failed?'Could not reach GitHub. The Manager will try again later.':
-  check.checked?`You have the latest published version. Checked ${new Date(check.checked*1000).toLocaleString()}.`:
+  check.checked?`No newer ${channel} update. Checked ${new Date(check.checked*1000).toLocaleString()}.`:
   check.enabled===false?'Automatic checks are off.':'Not checked yet.';
  $('openReleasesPage').hidden=!check.available;
+ $('downloadManagerUpdate').hidden=!check.canDownload;
+ $('downloadManagerUpdate').disabled=downloadingUpdate;
+ $('releaseNotes').hidden=!check.available||!check.notes;
+ $('releaseNotesText').textContent=check.notes||'';
  renderDashboardAlerts();
 }
 async function loadReleaseCheck(){
@@ -88,3 +106,18 @@ async function loadReleaseCheck(){
 }
 $('checkForUpdates').onclick=()=>run(async()=>{releaseCheck=await api('/api/update/check',{});renderReleaseCheck();});
 $('openReleasesPage').onclick=()=>run(()=>api('/api/update/page',{}));
+$('downloadManagerUpdate').onclick=()=>run(async()=>{
+ const epoch=installDraftEpoch;
+ if(downloadingUpdate||!releaseCheck?.available)return;
+ downloadingUpdate=true;
+ renderReleaseCheck();
+ try{
+  const result=await api('/api/update/download',{version:releaseCheck.latest});
+  if(epoch!==installDraftEpoch||currentTab!=='install')return;
+  showReleasePreview(result,result.name);
+  $('applyManagerUpdate').focus();
+ }finally{
+  downloadingUpdate=false;
+  renderReleaseCheck();
+ }
+});

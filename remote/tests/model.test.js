@@ -275,8 +275,9 @@ test('validates each shell before activation and only promotes when all app clie
   const events = {};
   const removed = [];
   const scope = 'https://app.example.org/remote/';
-  const name = 'bcm-remote:/remote/:1.0.10-__BUILD_ID__';
-  let installed, update, claimed, fail, floor;
+  const name = 'bcm-remote:/remote/:1.0.10-experimental.2-__BUILD_ID__';
+  let installed, update, claimed, fail;
+  const floor = new Map();
   let safe = false;
   const client = (id, url, accepting) => ({id, url, postMessage: (message, [port]) => {
     assert.equal(message,'bcm-update-ready');
@@ -288,7 +289,8 @@ test('validates each shell before activation and only promotes when all app clie
   const self = {registration:{scope}, clients:{claim:async () => {claimed = true;},
     matchAll:async () => [first,second,viewer]},
     addEventListener:(event,handler) => {events[event] = handler;}, skipWaiting:async () => {update = true;}};
-  const previous = 'bcm-remote:/remote/:1.0.8-1234567890abcdef';
+  const previous = 'bcm-remote:/remote/:1.0.10-experimental.1-1234567890abcdef';
+  const superseded = 'bcm-remote:/remote/:1.0.8-abcdef1234567890';
   const entries = new Map([
     [previous,new Set(['index.html','scanner.js?b=1234567890abcdef','guide.txt',
       'vendor/jsQR-1.4.0.js?b=1234567890abcdef'].map(file => scope+file))],
@@ -300,10 +302,10 @@ test('validates each shell before activation and only promotes when all app clie
       entries.set(key,new Set(requests.map(request => request.url)));
     },
     keys:async () => [...(entries.get(key) || [])].map(url => ({url})),
-    match:async url => key.startsWith('bcm-shell-version:') ? floor :
+    match:async url => key.startsWith('bcm-shell-version:') ? floor.get(url) :
       entries.get(key)?.has(url) ? {ok:true,url,cache:key} : undefined,
-    put:async (_url,result) => {if (key.startsWith('bcm-shell-version:')) floor=result;},
-  }), keys:async () => ['other-site','bcm-remote:/remote/:old',...entries.keys()],
+    put:async (url,result) => {if (key.startsWith('bcm-shell-version:')) floor.set(url,result);},
+  }), keys:async () => ['other-site','bcm-remote:/remote/:old',superseded,...entries.keys()],
   delete:async key => {entries.delete(key); removed.push(key);}};
   const LocalRequest = class { constructor(url, options) {this.url = String(url); this.options = options;} };
   const Channel = class {
@@ -314,7 +316,7 @@ test('validates each shell before activation and only promotes when all app clie
   };
   const source = readFileSync(new URL('../public/sw.js',import.meta.url),'utf8').replace(
     '/* build integrity */ {}', JSON.stringify({'index.html':'sha256-index','scanner.js':'sha256-scanner',
-      'guide.txt':'sha256-guide','vendor/jsQR-1.4.0.js':'sha256-qr'})).replaceAll('__REMOTE_VERSION__','1.0.10');
+      'guide.txt':'sha256-guide','vendor/jsQR-1.4.0.js':'sha256-qr'})).replaceAll('__REMOTE_VERSION__','1.0.10-experimental.2');
   const ResponseFixture = class {
     constructor(body) { this.body=body; }
     async text() { return this.body; }
@@ -353,7 +355,9 @@ test('validates each shell before activation and only promotes when all app clie
   assert.ok(update);
   await wait('activate');
   assert.ok(claimed);
-  assert.equal(removed.join(','),'bcm-remote:/remote/:old');
+  assert.equal(removed.join(','),superseded);
+  assert.equal(await floor.get(scope+'.bcm-activated-shell').text(),'1.0.10');
+  assert.equal(await floor.get(scope+'.bcm-activated-release').text(),'1.0.10-experimental.2');
   function response(mode, method, url) {
     let reply;
     events.fetch({request:{mode,method,url},respondWith:value => {reply = value;}});
@@ -363,7 +367,9 @@ test('validates each shell before activation and only promotes when all app clie
   fail = true;
   entries.get(name).delete(scope+'scanner.js?b=__BUILD_ID__');
   assert.ok((await response('navigate','GET',scope)).body.includes('installed app files are unavailable'));
-  floor = new ResponseFixture('100.0.0');
+  floor.set(scope+'.bcm-activated-release',new ResponseFixture('1.0.10-experimental.10'));
+  await assert.rejects(() => wait('install'), {message:'An older Remote release cannot replace the installed version.'});
+  floor.set(scope+'.bcm-activated-shell',new ResponseFixture('100.0.0'));
   await assert.rejects(() => wait('install'), {message:'An older Remote release cannot replace the installed version.'});
   assert.equal((await response('cors','GET',scope+'scanner.js?b=1234567890abcdef')).cache,previous);
   assert.equal(response('cors','GET',scope+'scanner.js?b=old'),undefined);

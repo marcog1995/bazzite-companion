@@ -4,6 +4,17 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
+## 2026-12-24 · Channel separation and release automation
+
+- [x] Audit the canonical GitHub repository and both branch refs. `main` is the default branch. The historical `v1.5.0` pre-release contains Stable metadata and remains at `b7c8b50`. Its tag workflow built both assets. CI at that commit failed in streaming rotation, and the complete follow-up CI passed at `65fd4da`.
+- [x] Use `vX.Y.Z-experimental.N` on Experimental and `vX.Y.Z` on Stable. Generate package and runtime metadata from the source release manifest.
+- [x] Reuse CI on the tag commit, test migration from the pinned 1.5.0 bundle and promote a release only after both tested assets match GitHub’s digests.
+- [x] Stage downloads in the Manager with channel, version, size and digest checks. Confirm through the existing installer and use its installation lock and rollback. Require explicit confirmation for the legacy Experimental switch.
+- [x] Local Fedora 43 fixtures passed Ruff, 35 Remote model cases in both Node.js and JavaScriptCore, all seven WebKitGTK suites, and the 499-case Python suite. Its two optional tests passed separately with a private PipeWire sink and the PyCA dependency. Both channels produced byte-identical PYZ and ZIP outputs across repeated builds.
+- [x] Verify the migration plan using the actual 1.4.9 PYZ and the published 1.5.0 PYZ. Both require explicit consent. The historical 1.4.9 validator still accepts the newly built Stable PYZ and ZIP.
+- [ ] Verify the tagged GitHub Actions run and public assets for `v1.5.1-experimental.1`.
+- [ ] **Bazzite PC:** verify the explicit switch from an installed 1.4.9 or 1.5.0, then apply a same-channel Manager download. Check services, settings, Decky and a paired phone before and after the update.
+
 ## 2026-12-23 · 1.5.0 Structure, release security and usability
 
 Starting point: the 1.4.9 sources. The work follows a full review of code, interface, documentation and packaging. Behavior and saved data stay compatible unless an item says otherwise.
@@ -55,9 +66,9 @@ These checks ran in an isolated Linux container with fixtures. No Bazzite PC, co
 - [ ] **Bazzite PC:** update an installed 1.4.9 to 1.5.0. Check that settings, pairings and services survive.
 - [ ] **Bazzite PC:** check that keyboard shortcuts work with the service that runs as the desktop user, after an update and after a reboot. This is the change with the highest hardware risk. If it fails, check the `input` group and `/dev/input` permissions first. Do not return to root without a recorded reason.
 - [ ] **Bazzite PC:** repeat Wake on Controller, one stream and Decky, because their modules moved.
-- [ ] **Maintainer:** publish the first GitHub release, then select its file in an installed Manager and check that it reports a match.
+- [x] The first GitHub release is public. The channel issue and its corrective release are tracked above.
 - [ ] **Maintainer:** confirm the MIT license with both authors.
-- [ ] **Maintainer:** push to `experimental`, then check the CI result and the first draft release.
+- [x] The first tagged workflow built its packages and the follow-up CI verified the build-order fix.
 - [ ] **Code:** reduce `config_backup._validate_document` (133), `reset_tool.apply` (113), `remote_streaming.Sessions.begin` (105) and `wake_on_controller._device_row` (75). Add tests around them first.
 - [ ] **Code:** add type annotations and docstrings when you touch a module. Coverage in the new modules is uneven.
 

@@ -2,6 +2,8 @@
 
 Three short guides for the most common tasks. Install the Manager first: open the `.pyz` in Desktop Mode, choose **Install Application** and follow the prompts. [Installation details](installation_and_updates.md)
 
+For an existing installation, use **System Management → Install & Updates** to check for a release on your channel and review it before installing. [Update instructions](installation_and_updates.md#update-an-existing-installation)
+
 ## Connect your phone
 
 You need the **Remote** component. Add it under **System Management → Install & Updates → Manage Components**.

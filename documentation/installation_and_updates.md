@@ -8,7 +8,7 @@
 4. Select **Install**, follow the prompts in Konsole and check the completion summary. Expand the operation log for details. Administrator authentication may be required for packages, power commands and display manager recovery.
 5. Open Manager from the KDE application menu. **Components** shows installed, missing or partially installed features. Use **Manage Components** to install, repair or selectively remove optional components. It opens in **Install** mode with an empty selection.
 
-**Maintenance & Repair** contains System Features repair, KDE menu refresh and refresh of the installed Manager. **Manager & Updates** shows the running and installed versions and offers manual ZIP/PYZ installation. **Uninstall & Cleanup** contains **Cleanup & Restore**, with complete application removal and reset options.
+**Maintenance & Repair** contains System Features repair, KDE menu refresh and refresh of the installed Manager. **Manager & Updates** shows the running and installed versions and offers GitHub updates and manual ZIP/PYZ installation. **Uninstall & Cleanup** contains **Cleanup & Restore**, with complete application removal and reset options.
 
 Closing Konsole during an unfinished authentication prompt cancels the operation. If a package transaction is already running, Manager waits for safe completion and checks the actual installation state before allowing another attempt. Successful logs close after 20 seconds unless warnings require attention. If a package is staged, restart Bazzite at a convenient time to activate it.
 
@@ -32,15 +32,23 @@ For browser access, follow [Remote setup and pairing](remote.md). Use a trusted 
 
 ## Update an existing installation
 
-Open the new PYZ and choose **Update Installed Manager**, or run it with `--update` in Konsole. This uses the package’s own compatibility checks. If your installed Manager recognizes the package, you can also use **System Management → Install & Updates → Choose Release ZIP / PYZ…** and **Install Selected Update**.
+1. In KDE, open **System Management → Install & Updates** and select **Check Now**.
+2. Review the available version and **Release Notes**, then select **Download Update**. The Manager verifies the GitHub asset digest, package contents, version and channel.
+3. Review the verified package and component list. Select **Install Selected Update**, confirm and follow any prompts in Konsole.
 
-The complete update refreshes the KDE app and installed components, adds any missing System Features and keeps your settings. Stop streaming before updating the Manager or repairing Remote. If the Manager cannot check the streaming service, retry from your KDE desktop session. You can reapply the current release or install a newer one from the same channel. Follow any prompts in Konsole. For updates started in the Manager, the terminal closes when the update finishes and the global **Operation log** displays the result for five minutes. If an update is interrupted, correct the reported error and retry.
+The update refreshes the KDE app and installed components, adds any missing System Features and keeps saved settings. Stop streaming before updating the Manager or repairing Remote. If the Manager cannot check the streaming services, retry in KDE Desktop Mode. On success, the Manager reopens and shows the result in the Operation log. If an update fails, read the log, resolve the reported problem and retry. A failed component update restores the previous managed files and service settings where possible.
 
-Remote applies the new web app automatically when it is safe to reload. Keep using the same paired app and address. The update preserves paired devices, pending invitations, the receive folder, queued files and saved client preferences. [Automatic app updates](remote.md#automatic-app-updates)
+Remote applies the new web app when it is safe to reload. Keep using the paired app at the same address. Updates preserve paired devices, pending invitations, the receive folder, queued files and saved client preferences. [Automatic app updates](remote.md#automatic-app-updates)
 
 ### New versions
 
-Once a day the Manager asks GitHub whether a newer release exists. It sends no information about your PC and downloads nothing. The Dashboard shows **Update available** with a button that opens the releases page. Use **Check Now** under **Manager & Updates** to check at once. Turn the check off with **Use GitHub to find new versions and check update files** in **System Management → Settings**.
+The Manager checks GitHub daily for a newer published package on its own channel. Stable looks for official releases. Experimental looks for numbered pre-releases such as `1.5.1-experimental.1`. Checking downloads release metadata. Installing requires your confirmation. Turn off periodic checks with **Use GitHub to find new versions and check update files** in **System Management → Settings**. **Check Now** remains available.
+
+### Update from a local package
+
+Use **Choose Release ZIP / PYZ…** to reapply the current package or install a newer package from your channel. You can also launch a trusted new PYZ and select **Update Installed Manager**. This uses the new package’s compatibility checks.
+
+For a legacy 1.4.9 or 1.5.0 development installation, quit the running Manager and download the Experimental PYZ from GitHub Releases. Open it directly in KDE, select **Update Installed Manager** and confirm the switch to Experimental. These older packages used Stable metadata. The explicit switch preserves your existing installation and enables future Experimental updates. The older Manager’s file picker may reject the new version identifier.
 
 ### Origin of an update file
 
@@ -51,7 +59,7 @@ When you select a release file, the Manager compares it with the files published
 - **Not on the GitHub releases page** — this version is not published. This is normal for a test build.
 - **Not compared** — GitHub could not be reached or the check is off in Settings.
 
-The Manager shows this information and lets you decide. It repeats it in the confirmation if the file is not the published one.
+For a manual package, review the comparison before confirming. For a Manager download, a matching SHA-256 is required.
 
 ## Remove
 

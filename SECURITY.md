@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release receives security fixes. Update before you report a problem.
+Use the latest published package for your channel. Experimental pre-releases are intended for development and testing.
 
 ## Report a vulnerability
 
@@ -20,6 +20,9 @@ passwords, tokens, private keys or pairing links.
 - Local HTTPS and Tailscale HTTPS are encrypted. Use them for full remote control.
 - Never forward a Remote port to the Internet.
 - A paired device keeps its permissions until you revoke it in **Remote → Paired Devices**.
-- Install packages only from the project's releases page. When you select an update, the Manager compares
-  its SHA-256 with the value that GitHub publishes and tells you if it is different. This check depends on
-  the project's GitHub account, so maintainers must protect it with two-factor authentication.
+- Use the project's GitHub Releases. Manager downloads require a published asset with a matching
+  GitHub SHA-256, byte count, package manifest and update channel. For packages you select manually,
+  the preview reports the provenance comparison so you can also use your own builds.
+- A release tag runs the complete test workflow on its commit before packages become public.
+  Maintainers should protect the GitHub account with two-factor authentication. GitHub provides
+  the asset digests used by the Manager and the release workflow.

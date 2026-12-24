@@ -26,10 +26,17 @@ def _xdg_root(variable, default, home):
     return path if path.is_absolute() and path.is_relative_to(home) else default
 
 
-VERSION = '1.5.0'
-CHANNEL = 'stable'
+_SOURCE_RELEASE = json.loads(Path(__file__).with_name('release.json').read_text(encoding='utf-8'))
+VERSION, CHANNEL = _SOURCE_RELEASE['version'], _SOURCE_RELEASE['channel']
 VERSION_LABEL = VERSION.removesuffix('.0') if VERSION.count('.') == 2 else VERSION
 APP_ID = bcm_paths.APP_ID
+REPOSITORY = 'marcog1995/bazzite-companion'
+REPOSITORY_URL = 'https://github.com/' + REPOSITORY
+RELEASE_BRANCHES = {'stable': 'main', 'experimental': 'experimental'}
+_NUMBER = r'(?:0|[1-9][0-9]{0,8})'
+RELEASE_VERSION = rf'{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-experimental\.[1-9][0-9]{{0,8}})?'
+# These releases predate the separate Experimental channel.
+LEGACY_EXPERIMENTAL = {'1.4.9', '1.5.0'}
 APP_DIR = bcm_paths.app_dir()
 APP_FILE = APP_DIR/bcm_paths.APP_FILE_NAME
 WINDOW_CLASS = bcm_paths.SLUG
@@ -138,17 +145,28 @@ def installation_lock():
 
 
 def version_tuple(value):
-    if not isinstance(value,str) or not re.fullmatch(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)',value):
-        raise ValueError('Invalid release version: expected major.minor.patch (for example 1.2.3)')
-    return tuple(map(int,value.split('.')))
+    """Return the base version for feature and compatibility thresholds."""
+    if not isinstance(value, str) or not re.fullmatch(RELEASE_VERSION, value):
+        raise ValueError('Expected a version such as 1.2.3 or 1.2.3-experimental.1')
+    return tuple(map(int, value.partition('-')[0].split('.')))
+
+
+def version_order(value):
+    base = version_tuple(value)
+    _, _, revision = value.partition('-experimental.')
+    return (*base, not revision, int(revision or '0'))
+
+
+def version_channel(version):
+    return 'stable' if version_order(version)[3] else 'experimental'
 
 
 def release_channel(info):
     if not isinstance(info,dict) or info.get('app_id') != APP_ID:
         raise ValueError('Unrecognized application release metadata')
-    version_tuple(info.get('version'))
-    if info.get('format') == 2 and info.get('channel') == CHANNEL:
-        return CHANNEL
+    channel = version_channel(info.get('version'))
+    if info.get('format') == 2 and info.get('channel') == channel:
+        return channel
     raise ValueError('Unsupported release format or distribution channel')
 
 
@@ -284,6 +302,8 @@ def inspect_pyz(pyz):
             source=z.read('release_manager.py').decode('utf-8')
             if not re.search(r"^VERSION\s*=\s*['\"]"+re.escape(version)+r"['\"]",source,re.M):
                 raise ValueError('Manager source version does not match release metadata')
+            if channel == 'experimental' and not re.search(r"^CHANNEL = 'experimental'$", source, re.M):
+                raise ValueError('Manager source channel does not match release metadata')
             installer=z.read('decky_installer.py').decode('utf-8')
             pinned=re.search(r"^VERSION\s*=\s*['\"]([^'\"]+)['\"]",installer,re.M)
             linked=re.search(r'^VERSION\s*=\s*release_manager\.VERSION\s*$',installer,re.M)
@@ -308,7 +328,7 @@ def inspect_archive(path):
             if len(found) != 1 or '/' in found[0]:
                 raise ValueError('The ZIP must contain exactly one Manager .pyz at the top level')
             member = found[0]
-            if not re.fullmatch(r'Bazzite-Companion(?:-Manager)?-\d+\.\d+\.\d+\.pyz',member,re.I):
+            if not re.fullmatch(rf'Bazzite-Companion(?:-Manager)?-{RELEASE_VERSION}\.pyz', member, re.I):
                 raise ValueError('Unexpected Manager executable name in release ZIP')
             if z.getinfo(member).file_size>MAX_ARCHIVE_BYTES:
                 raise ValueError('Embedded application exceeds the size limit')
@@ -348,11 +368,8 @@ def extract_payload(pyz,folder):
                     shutil.copyfileobj(src,dst,128*1024)
 
 
-def check_update_version(candidate):
-    """Compare production versions only within the stable distribution channel."""
-    if candidate.get('app_id') != APP_ID or candidate.get('channel') != CHANNEL:
-        raise ValueError('Choose a Manager release from the stable branch')
-    incoming = version_tuple(candidate['version'])
+def installed_versions():
+    """Read each installed version, including partial installations."""
     installed = []
     if APP_FILE.exists():
         installed.append(inspect_pyz(APP_FILE)['version'])
@@ -366,10 +383,28 @@ def check_update_version(candidate):
         recorded = stamp.read_text(encoding='utf-8').strip()
         version_tuple(recorded)
         installed.append(recorded)
-    newest = max([VERSION,*installed], key=version_tuple)
-    if incoming < version_tuple(newest):
+    return installed
+
+
+def check_update_version(candidate, *, allow_legacy=False, newer_only=False):
+    """Keep automatic updates on one channel and protect all installed versions."""
+    version = candidate.get('version')
+    if (candidate.get('app_id') != APP_ID or candidate.get('channel') != CHANNEL
+            or version_channel(version) != CHANNEL):
+        raise ValueError(f'Choose a Manager release from the {CHANNEL.title()} channel')
+    installed = installed_versions()
+    for existing in installed:
+        if version_channel(existing) == CHANNEL:
+            continue
+        if not (allow_legacy and CHANNEL == 'experimental' and existing in LEGACY_EXPERIMENTAL):
+            raise ValueError(f'This installation uses the {version_channel(existing).title()} channel.')
+    newest = max([VERSION, *installed], key=version_order)
+    incoming = version_order(version)
+    if incoming < version_order(newest):
         raise ValueError(f'Choose Bazzite Companion {newest} or later to update this installation')
-    return max(installed,key=version_tuple) if installed else VERSION
+    if newer_only and (not installed or incoming <= version_order(newest)):
+        raise ValueError('An installed Manager and a newer release on its channel are required.')
+    return max(installed, key=version_order, default=VERSION)
 
 
 def owned_sudoers_rule(path, username):
@@ -645,10 +680,10 @@ def _remove_obsolete_versioned_bundles():
     return removed
 
 
-def install_launcher(pyz):
+def install_launcher(pyz, *, allow_legacy=False):
     pyz=Path(pyz).resolve()
     metadata=inspect_pyz(pyz)
-    check_update_version(metadata)
+    check_update_version(metadata, allow_legacy=allow_legacy)
     _safe_parent(APP_FILE)
     if DESKTOP_FILE.is_symlink() and DESKTOP_FILE in launcher_artifacts(Path.home()):
         DESKTOP_FILE.unlink()
