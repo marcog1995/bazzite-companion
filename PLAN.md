@@ -8,7 +8,8 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 - [x] Remove Reset Appearance and its click handler from Manager Settings. Keep the saved appearance fields and individual controls. Update the desktop guide and the Manager browser check.
 - [x] Local Ruff, Manager WebKitGTK and the 499-case Python suite passed, with the live PipeWire fixture skipped. Both repeated package builds matched byte for byte. The previous Experimental package accepts the new version in update preview.
-- [ ] Verify and publish `v1.5.2-experimental.1`, then confirm that the previous Experimental Manager can download it.
+- [x] Publish [`v1.5.2-experimental.1`](https://github.com/marcog1995/bazzite-companion/releases/tag/v1.5.2-experimental.1) from `b9017ea`. [Branch CI](https://github.com/marcog1995/bazzite-companion/actions/runs/51555863804) and the [tagged release workflow](https://github.com/marcog1995/bazzite-companion/actions/runs/51555871582) passed. Both public packages match the locally built bytes and GitHub digests.
+- [x] Confirm that Manager `1.5.1-experimental.2` detects and stages the public update through its authenticated loopback API and requires installation consent.
 - [ ] **Bazzite PC:** install the release from the Manager and check that the saved theme and Start maximized preference survive the restart.
 
 ## 2026-12-24 · Channel separation and release automation
