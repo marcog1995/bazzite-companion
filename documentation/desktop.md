@@ -51,7 +51,7 @@ Open **System Management → Settings** for installed features, appearance and c
 
 Settings groups System Features, Additional Interfaces and Input Methods. Each group shows what is installed and what is enabled. Disabling a feature keeps its configuration and blocks its operations across Bazzite Companion. Open **System Management → Install & Updates** from this group to install, repair or remove packages.
 
-Choose **System Default**, **Light**, or **Dark** under **Appearance**. The change applies immediately in the Manager. It keeps the KDE theme and Remote's appearance independent. Use **Start maximized** to choose how the native window opens. **Reset Appearance** restores these two preferences. **Use GitHub to find new versions and check update files** controls the [version check](installation_and_updates.md#new-versions). KDE and the compositor decide where to place windows and native file dialogs.
+Choose **System Default**, **Light**, or **Dark** under **Appearance**. The change applies immediately in the Manager. It keeps the KDE theme and Remote's appearance independent. Use **Start maximized** to choose how the native window opens. **Use GitHub to find new versions and check update files** controls the [version check](installation_and_updates.md#new-versions). KDE and the compositor decide where to place windows and native file dialogs.
 
 Use the switch beside Remote, Controller Input or Keyboard Shortcuts to pause or resume that feature. **Remote features** manages Remote Input, Remote Streaming, remote Clipboard and File Transfer independently. Remote closes capture and restores displays before stopping. Finish any active file transfers first. **System Management → Diagnostics** provides the detailed service and dependency status.
 

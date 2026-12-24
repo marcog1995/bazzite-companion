@@ -31,8 +31,3 @@ async function saveManagerPreferences(){
 $('managerTheme').onchange=()=>run(saveManagerPreferences);
 $('startMaximized').onchange=()=>run(saveManagerPreferences);
 $('updateCheck').onchange=()=>run(async()=>{await saveManagerPreferences();await loadReleaseCheck();});
-$('resetAppearance').onclick=()=>run(async()=>{
- $('managerTheme').value='system';
- $('startMaximized').checked=true;
- await saveManagerPreferences();
-});

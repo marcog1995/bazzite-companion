@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.5.2-experimental.1
+
+- Remove **Reset Appearance** from Manager Settings. Theme and **Start maximized** remain individually configurable.
+
 ## 1.5.1-experimental.2
 
 - Check, download and review same-channel updates directly in the Manager. Verify GitHub’s SHA-256, the embedded release identity and the package contents before installation.

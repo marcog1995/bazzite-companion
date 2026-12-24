@@ -4,6 +4,13 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
+## 2026-12-24 · 1.5.2 Experimental
+
+- [x] Remove Reset Appearance and its click handler from Manager Settings. Keep the saved appearance fields and individual controls. Update the desktop guide and the Manager browser check.
+- [x] Local Ruff, Manager WebKitGTK and the 499-case Python suite passed, with the live PipeWire fixture skipped. Both repeated package builds matched byte for byte. The previous Experimental package accepts the new version in update preview.
+- [ ] Verify and publish `v1.5.2-experimental.1`, then confirm that the previous Experimental Manager can download it.
+- [ ] **Bazzite PC:** install the release from the Manager and check that the saved theme and Start maximized preference survive the restart.
+
 ## 2026-12-24 · Channel separation and release automation
 
 - [x] Audit the canonical GitHub repository and both branch refs. `main` is the default branch. The historical `v1.5.0` pre-release contains Stable metadata and remains at `b7c8b50`. Its tag workflow built both assets. CI at that commit failed in streaming rotation, and the complete follow-up CI passed at `65fd4da`.

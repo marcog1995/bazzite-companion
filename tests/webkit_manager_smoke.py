@@ -2031,8 +2031,12 @@ def exercise(html, origin, width):
       document.querySelector('[data-feature="clipboard"]').click();return true;""")
     wait_for(lambda: run("""return !clipboardActive && !document.querySelector('[data-feature="clipboard"]').disabled""") == 'true')
     run("window.confirm=()=>true;return true;")
-    run("document.querySelector('#resetAppearance').click();return true;")
-    wait_for(lambda: run("return preferences.theme") == 'system')
+    assert run("return !$('resetAppearance')") == 'true'
+    run("""if ($('startMaximized').checked) $('startMaximized').click();return true;""")
+    wait_for(lambda: run("return preferences.startMaximized===false") == 'true')
+    run("""const theme=$('managerTheme');theme.value='system';
+      theme.dispatchEvent(new Event('change'));return true;""")
+    wait_for(lambda: run("return preferences.theme==='system' && preferences.startMaximized===false") == 'true')
     run("document.querySelector('[data-tab=guides]').click();return true;")
     wait_for(lambda: run("return document.querySelector('#guideTopics').childElementCount>15") == 'true')
     assert run("""const labels=[...document.querySelectorAll('#guideTopics .guide-group-label')].map(item=>item.textContent);
