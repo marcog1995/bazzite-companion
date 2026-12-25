@@ -219,6 +219,7 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
     if(stage.style.getPropertyValue(key)!==pixels)stage.style.setProperty(key,pixels);
   };
   const update = () => {
+    if (stage.classList.contains('streaming-minimized')) return;
     const nativeKeyboard=stage.classList.contains('streaming-keyboard-open')||stage.hasAttribute('data-manual-keyboard');
     const numericFocused=stage.contains(document.activeElement)&&document.activeElement?.matches('input[type=number]');
     const keyboardBounds=keyboard?.boundingRect;
@@ -368,10 +369,16 @@ export function streamingPan(stage,signal,controls){
   let frame,video,active=false,x=0,y=0,zoom=1,pointers=new Map(),pinch,changed=false;
   function fit(){
     if(!frame?.contentDocument)return;
+    const root=frame.contentDocument.documentElement;
+    if(stage.classList.contains('streaming-minimized')){
+      root.style.setProperty('--view-x','0px');
+      root.style.setProperty('--view-y','0px');
+      root.style.setProperty('--view-zoom','1');
+      return;
+    }
     const area=frame.getBoundingClientRect();
     if(!area.width||!area.height)return;
     ({x,y}=clampView({x,y},area.width,area.height,video?.videoWidth,video?.videoHeight,0,area.height,zoom));
-    const root=frame.contentDocument.documentElement;
     root.style.setProperty('--view-x',x+'px');
     root.style.setProperty('--view-y',y+'px');
     root.style.setProperty('--view-zoom',String(zoom));

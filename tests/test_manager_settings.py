@@ -211,3 +211,99 @@ printf '<input>'
         self.assertEqual(len(manual['guides']),len(build_release.RELEASE_DOCS)+2)
         self.assertNotIn('PLAN',manual['guides'])
         self.assertIn('docs-remote',manual['guides'])
+
+    def test_kde_color_scheme_detection_uses_portal_and_kdeglobals_luminance(self):
+        with patch.object(preferences.shutil, 'which', return_value='/usr/bin/gdbus'), \
+             patch.object(preferences.subprocess, 'run') as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = '(<uint32 1>,)\n'
+            self.assertEqual(preferences.detect_system_color_scheme(self.home), 'dark')
+            run.return_value.stdout = '(<uint32 2>,)\n'
+            self.assertEqual(preferences.detect_system_color_scheme(self.home), 'light')
+        # Without portal/gsettings, fall back to kdeglobals luminance (independent of theme name).
+        kde = self.home / '.config/kdeglobals'
+        kde.parent.mkdir(parents=True, exist_ok=True)
+        kde.write_text('[Colors:Window]\nBackgroundNormal=28,31,38\n', encoding='utf-8')
+        with patch.object(preferences.shutil, 'which', return_value=None):
+            self.assertEqual(preferences.detect_system_color_scheme(self.home), 'dark')
+            kde.write_text('[Colors:Window]\nBackgroundNormal=242,244,248\n', encoding='utf-8')
+            self.assertEqual(preferences.detect_system_color_scheme(self.home), 'light')
+
+    def test_quick_panel_layout_persists_order_hidden_and_reset(self):
+        default = preferences.quick_panel_layout()
+        self.assertEqual(default['order'], list(preferences.QUICK_PANEL_PANELS))
+        self.assertEqual(default['hidden'], [])
+        saved = preferences.save_quick_panel_layout({'order':['favorites','displays','status'], 'hidden':['remote']})
+        self.assertEqual(saved['order'][:3], ['favorites','displays','status'])
+        self.assertEqual(saved['hidden'], ['remote'])
+        self.assertEqual(preferences.quick_panel_layout(), saved)
+        reset = preferences.save_quick_panel_layout({'reset':True})
+        self.assertEqual(reset, {'order':list(preferences.QUICK_PANEL_PANELS), 'hidden':[]})
+
+    def test_display_replication_vrr_gamemode_and_wake_categorization(self):
+        import display_discovery
+        import remote_layout
+        import wake_on_controller
+
+        archive = build_release.build_pyz(build_release.current_version(), self.home)
+        extracted = self.home / 'pkg'
+        with ZipFile(archive) as zf:
+            zf.extractall(extracted)
+        before_mods = dict(sys.modules)
+        sys.path.insert(0, str(extracted))
+        try:
+            for name in list(sys.modules):
+                if name in ('automation', 'remote_sync', 'manager', 'config_transaction') or (
+                        name.startswith('manager_') and name != 'manager_preferences'):
+                    sys.modules.pop(name, None)
+            import automation
+            import remote_sync
+
+            self.assertIn('mirror', remote_sync.OUTPUT_FIELDS)
+            self.assertIn('vrr', remote_sync.OUTPUT_FIELDS)
+            self.assertTrue(automation.evaluate_wake_trigger('wake', set()))
+            self.assertTrue(automation.evaluate_wake_trigger('wake-any', {'c1'}))
+            self.assertFalse(automation.evaluate_wake_trigger('wake-any', set()))
+            self.assertTrue(automation.evaluate_wake_trigger('wake-selected', {'c2'}, {'c1','c2'}))
+            self.assertTrue(automation.evaluate_wake_trigger('wake-none', set()))
+            self.assertFalse(automation.evaluate_wake_trigger('wake-none', set(), detection_failed=True))
+            self.assertTrue(automation.evaluate_wake_trigger('wake-none-selected', {'c3'}, {'c1','c2'}))
+            self.assertFalse(automation.evaluate_wake_trigger('wake-none-selected', {'c1'}, {'c1','c2'}))
+        finally:
+            sys.path.remove(str(extracted))
+            for name in list(sys.modules):
+                if name not in before_mods:
+                    sys.modules.pop(name, None)
+            sys.modules.update(before_mods)
+
+        before = {
+            'DP-1': {'enabled':True, 'mode':[1920,1080,60.0], 'position':[0,0], 'scale':1.0, 'rotation':'none',
+                     'hdr':False, 'wcg':False, 'vrr':2, 'priority':1, 'mirror':''},
+            'HDMI-A-1': {'enabled':True, 'mode':[1920,1080,60.0], 'position':[1920,0], 'scale':1.0, 'rotation':'none',
+                         'hdr':False, 'wcg':False, 'vrr':2, 'priority':2, 'mirror':''},
+        }
+        modes = {'DP-1':{'1':[1920,1080,60.0]}, 'HDMI-A-1':{'1':[1920,1080,60.0]}}
+        profile = {'outputs':{
+            'DP-1': {'enabled':True, 'primary':True, 'mode':'1920x1080@60', 'vrr':'always'},
+            'HDMI-A-1': {'enabled':True, 'mode':'1920x1080@60', 'mirror':'DP-1', 'vrr':'never'},
+        }}
+        plan = remote_layout.profile_plan(before, modes, profile, lambda p, live: {'DP-1':(0,0), 'HDMI-A-1':(0,0)})
+        self.assertEqual(plan['HDMI-A-1']['mirror'], 'DP-1')
+        self.assertEqual(plan['DP-1']['vrr'], 1)
+        self.assertEqual(plan['HDMI-A-1']['vrr'], 0)
+        argv = remote_layout.changes(before, plan, modes)
+        self.assertIn('output.HDMI-A-1.mirror.DP-1', argv)
+        self.assertIn('output.DP-1.vrrpolicy.always', argv)
+        self.assertIn('output.HDMI-A-1.vrrpolicy.never', argv)
+
+        gm_conn = display_discovery.connected_displays(
+            {'card0-HDMI-A-1': {'id':'card0-HDMI-A-1', 'name':'HDMI-A-1', 'enabled':True}},
+            {}, game=True)
+        self.assertEqual(gm_conn['connected'][0]['output'], 'HDMI-A-1')
+
+        self.assertEqual(wake_on_controller.categorize_device({'classification':'Controller'}), 'Controllers')
+        self.assertEqual(wake_on_controller.categorize_device({'connection':'Wireless receiver'}), 'Wireless Receivers')
+        self.assertEqual(wake_on_controller.categorize_device({'name':'Logitech MX Master Mouse'}), 'Mice')
+        self.assertEqual(wake_on_controller.categorize_device({'name':'Keychron Keyboard'}), 'Keyboards')
+        self.assertEqual(wake_on_controller.categorize_device({'name':'Sony WH-1000XM5 Headphones'}), 'Audio Devices')
+        self.assertEqual(wake_on_controller.categorize_device({'name':'Unknown HID', 'deviceTypeOverride':'Audio Device'}), 'Audio Devices')

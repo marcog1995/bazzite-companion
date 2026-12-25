@@ -1,7 +1,10 @@
 // Shared Manager and Remote components. Transport and authority stay with the host.
 globalThis.bcmCompanion = (()=>{
   const metricNames={cpu:'CPU',gpu:'GPU',memory:'Memory',storage:'Storage',uptime:'Uptime'};
-  const names={launch:'App Launcher',routine:'Routines',schedule:'Scheduled Actions',profile:'Automatic Profiles'};
+  const names={launch:'App Launcher',routine:'Routines',schedule:'Scheduled Actions',profile:'Automations'};
+  const WAKE_EVENTS=new Set(['wake','wake-any','wake-selected','wake-none','wake-none-selected']);
+  const MODE_FILTERS=[['any','Any mode'],['desktop','Desktop Mode'],['game','Game Mode']];
+  const DELAY_CHOICES=[[0,'No additional delay'],[2,'2 seconds'],[5,'5 seconds'],[10,'10 seconds'],[30,'30 seconds']];
   function el(tag,text='',cls=''){
     const n=document.createElement(tag);
     n.className=cls;
@@ -227,9 +230,9 @@ globalThis.bcmCompanion = (()=>{
             launcherPrefs.savedSearch=savedSearch.value;
             for(const row of list.children)row.hidden=!row.dataset.name?.includes(savedSearch.value.trim().toLowerCase());
           };
-        }else page.prepend(line(button('Add '+({routine:'routine',profile:'profile',schedule:'schedule'})[kind],()=>edit(),true)),
+        }else page.prepend(line(button('Add '+({routine:'routine',profile:'automation',schedule:'schedule'})[kind],()=>edit(),true)),
           el('small',kind==='schedule'?'PC time · '+catalog.zone+' · Missed runs are skipped.':
-            kind==='profile'?'Runs when an event occurs. Requires the Remote service.':'Runs steps in order.'));
+            kind==='profile'?'Runs when a system or wake event occurs.':'Runs steps in order.'));
         if(!entries.length)list.append(el('small',kind==='launch'?'No saved apps.':'No entries yet.'));
         for(const item of entries){
           const op=(op,extra={})=>send({op,id:item.id,...extra});
@@ -250,7 +253,14 @@ globalThis.bcmCompanion = (()=>{
           controls.append(button('Delete',()=>{if(confirm('Delete '+item.name+'?'+(['routine','launch'].includes(kind)?' Its generated actions and shortcut assignments will be removed. Dependent automation will be paused.':'')))return op('remove');}));
           const block=box('automation-entry-copy',el('strong',item.name));
           if(!item.enabled)block.append(el('small','Disabled'));
-          if(kind==='profile')block.append(el('small',state.events[item.event]+(item.targetName?' · '+item.targetName:' · Any')));
+          if(kind==='profile'){
+            const triggerText=state.events[item.event]||item.event;
+            const targetText=item.targetName?' · '+item.targetName:(WAKE_EVENTS.has(item.event)?'':' · Any');
+            const extras=[];
+            if(item.modeFilter&&item.modeFilter!=='any')extras.push(item.modeFilter==='game'?'Game Mode only':'Desktop Mode only');
+            if(item.executionDelay>0)extras.push(item.executionDelay+'s delay');
+            block.append(el('small',triggerText+targetText+(extras.length?' · '+extras.join(' · '):'')));
+          }
           if(item.steps.length)block.append(el('small',item.steps.map(s=>(s.delay?s.delay+'s → ':'')+s.name).join(' → ')));
           if(item.enabled&&item.nextText)block.append(el('small','Next · '+item.nextText));
           if(item.last)block.append(el('small',item.last+' · '+item.result));
@@ -329,7 +339,7 @@ globalThis.bcmCompanion = (()=>{
           return part;
         }));
       };
-      page.replaceChildren(el('h3',(item.id?'Edit ':'New ')+({routine:'routine',schedule:'scheduled action',profile:'automatic profile'})[kind]),field('Name',name));
+      page.replaceChildren(el('h3',(item.id?'Edit ':'New ')+({routine:'routine',schedule:'scheduled action',profile:'automation'})[kind]),field('Name',name));
       if(manager)page.dispatchEvent(new CustomEvent('bcm-reveal',{bubbles:true,detail:{focus:true}}));
       const repeat=select([['once','Once'],['daily','Daily'],['weekly','Weekly']],item.repeat);
       const date=input('date',item.date);
@@ -343,14 +353,48 @@ globalThis.bcmCompanion = (()=>{
       }
       const event=select(Object.entries(state.events),item.event);
       const target=select([]);
+      const wakeTargetWrap=stack();
+      wakeTargetWrap.hidden=true;
+      let wakeTargetBoxes=[];
+      const modeFilter=select(MODE_FILTERS,item.modeFilter||'any');
+      const execDelay=select(DELAY_CHOICES.map(([v,l])=>[String(v),l]),String(item.executionDelay||0));
+      const wakeAdv=details('Advanced Options',field('Only run in',modeFilter),field('Execution delay',execDelay));
+      wakeAdv.hidden=true;
       if(kind==='profile'){
         const group=field('Source',target);
         event.onchange=async()=>{
           const selected=event.value;
+          const isWake=WAKE_EVENTS.has(selected);
+          const needsWakeControllers=selected==='wake-selected'||selected==='wake-none-selected';
           draw();
           group.hidden=true;
+          wakeTargetWrap.hidden=!needsWakeControllers;
+          wakeAdv.hidden=!isWake;
           target.disabled=false;
           target.replaceChildren(new Option('Any',''));
+          if(needsWakeControllers){
+            wakeTargetWrap.replaceChildren(el('small','Loading controllers…'));
+            wakeTargetBoxes=[];
+            try{
+              const data=await request({op:'targets',event:selected});
+              if(event.value!==selected)return;
+              const savedIds=new Set(Array.isArray(item.targets)?item.targets:(item.target?[item.target]:[]));
+              const known={...data.targets};
+              for(const id of savedIds)if(!known[id])known[id]=(item.targetNames?.[id]||id)+' (disconnected)';
+              const entries=Object.entries(known);
+              if(!entries.length){
+                wakeTargetWrap.replaceChildren(el('small','No known controllers found. Connect or classify a controller first.'));
+              }else{
+                wakeTargetWrap.replaceChildren(el('strong','Allowed Controllers'),...entries.map(([k,v])=>{
+                  const row=check(v,savedIds.has(k));
+                  row.firstChild.value=k;
+                  wakeTargetBoxes.push(row.firstChild);
+                  return row;
+                }));
+              }
+            }catch(error){out.textContent=error.message;}
+            return;
+          }
           if(!/^(controller|game|audio)[+-]$/.test(selected))return;
           group.hidden=false;
           target.disabled=true;
@@ -363,7 +407,7 @@ globalThis.bcmCompanion = (()=>{
             group.hidden=false;
           }catch(error){out.textContent=error.message;}
         };
-        page.append(field('When',event),group);
+        page.append(field('When',event),group,wakeTargetWrap,wakeAdv);
         event.onchange();
       }
       page.append(sequence);
@@ -376,11 +420,152 @@ globalThis.bcmCompanion = (()=>{
         if(steps.some(s=>available.find(a=>a.id===s.id).risk)&&!confirm('Allow disruptive or custom actions to run without another prompt?'))return;
         const data={op:'save',id:item.id,kind,name:name.value,steps:steps.map(({id,delay})=>({id,delay})),enabled:kind==='routine'||enabled.firstChild.checked,register:kind==='routine',confirm:true};
         if(kind==='schedule')Object.assign(data,{repeat:repeat.value,date:date.value,time:clock.value,days:days.values().map(Number)});
-        if(kind==='profile')Object.assign(data,{event:event.value,target:target.value});
+        if(kind==='profile'){
+          if(WAKE_EVENTS.has(event.value)){
+            const chosen=wakeTargetBoxes.filter(b=>b.checked).map(b=>b.value);
+            if((event.value==='wake-selected'||event.value==='wake-none-selected')&&!chosen.length)
+              throw Error('Select at least one controller for this wake trigger.');
+            Object.assign(data,{event:event.value,targets:chosen,modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0});
+          }else Object.assign(data,{event:event.value,target:target.value});
+        }
         return send(data);
       },true),button('Cancel',()=>load())));
     }
     await load();
   }
-  return {actions,desktop,metrics,monitor};
+
+  async function wakeAutomations(root,request,opts={}){
+    const out=el('output');
+    out.setAttribute('role','status');
+    const body=stack();
+    root.classList.add('tool-host');
+    root.replaceChildren(body,out);
+    let state,serial=0;
+    const wakeOnly=ev=>WAKE_EVENTS.has(ev);
+    async function load(message=''){
+      const id=++serial;
+      body.replaceChildren(el('p','Loading wake automations…'));
+      try{
+        const catalog=await request({op:'list'});
+        if(id!==serial)return;
+        state=catalog;
+        out.textContent=message;
+        const entries=state.items.filter(item=>item.kind==='profile'&&wakeOnly(item.event));
+        const headBtns=[button('Add Automation',()=>edit(),true)];
+        if(typeof opts.onManageAll==='function')headBtns.push(button('Manage all automations',opts.onManageAll));
+        const list=box('automation-list');
+        if(!entries.length){
+          list.append(el('small','No wake automations yet. Add one to run an action or routine after the PC resumes from sleep.'));
+        }
+        for(const item of entries){
+          const op=(opName,extra={})=>send({op:opName,id:item.id,...extra});
+          const controls=box('automation-controls',
+            button('Edit',()=>edit(item)),
+            item.enabled?button('Disable',()=>op('disable')):button('Enable',()=>op('save',{
+              kind:'profile',name:item.name,event:item.event,targets:item.targets||[],
+              modeFilter:item.modeFilter||'any',executionDelay:item.executionDelay||0,
+              steps:item.steps.map(s=>({id:s.id,delay:s.delay||0})),enabled:true,confirm:true
+            })),
+            button('Delete',()=>{if(confirm('Delete wake automation "'+item.name+'"?'))return op('remove');}));
+          const trig=state.events[item.event]||item.event;
+          const extras=[];
+          if(item.targetName)extras.push(item.targetName);
+          if(item.modeFilter&&item.modeFilter!=='any')extras.push(item.modeFilter==='game'?'Game Mode':'Desktop Mode');
+          if(item.executionDelay>0)extras.push(item.executionDelay+'s delay');
+          const stepSummary=item.steps.map(s=>s.name).join(' → ');
+          const block=box('automation-entry-copy',
+            el('strong',item.name),
+            el('small',trig+(extras.length?' · '+extras.join(' · '):'')+(item.enabled?'':' · Disabled')),
+            stepSummary?el('small','Run: '+stepSummary):el('small','No action selected'));
+          if(item.last)block.append(el('small',item.last+' · '+item.result));
+          list.append(box('automation-entry',block,controls));
+        }
+        body.replaceChildren(line(...headBtns),list);
+      }catch(error){
+        body.replaceChildren(el('small',error.message||'Wake automations are unavailable on this connection.'));
+      }
+    }
+    async function send(data){
+      const result=await request(data);
+      opts.onChanged?.();
+      await load(result?.message||'');
+    }
+    function edit(item={}){
+      const name=input('text',item.name||'');
+      name.maxLength=64;
+      const wakeEntries=Object.entries(state.events).filter(([k])=>wakeOnly(k));
+      const event=select(wakeEntries,item.event||'wake-any');
+      const targetWrap=stack();
+      let targetBoxes=[];
+      const searchAction=input('search','');
+      searchAction.placeholder='Filter actions or routines';
+      const actionSelect=select([]);
+      const stepId=item.steps?.[0]?.id||'';
+      const fillActions=()=>{
+        const q=searchAction.value.trim().toLowerCase();
+        const cur=actionSelect.value||stepId;
+        const choices=state.actions.filter(a=>!q||(a.group+' '+a.name).toLowerCase().includes(q));
+        actionSelect.replaceChildren(new Option('Select an action or routine',''),...choices.map(a=>new Option(a.group+' · '+a.name+(a.risk?' ⚠':''),a.id,false,a.id===cur)));
+      };
+      searchAction.oninput=fillActions;
+      fillActions();
+      const modeFilter=select(MODE_FILTERS,item.modeFilter||'any');
+      const execDelay=select(DELAY_CHOICES.map(([v,l])=>[String(v),l]),String(item.executionDelay||0));
+      const adv=details('Advanced Options',field('Only run in',modeFilter),field('Execution delay',execDelay));
+      const enabled=check('Enabled',item.enabled??true);
+      const loadTargets=async()=>{
+        const sel=event.value;
+        const needs=sel==='wake-selected'||sel==='wake-none-selected';
+        targetWrap.hidden=!needs;
+        targetBoxes=[];
+        if(!needs)return;
+        targetWrap.replaceChildren(el('small','Loading controllers…'));
+        try{
+          const data=await request({op:'targets',event:sel});
+          if(event.value!==sel)return;
+          const saved=new Set(Array.isArray(item.targets)?item.targets:[]);
+          const known={...data.targets};
+          for(const tid of saved)if(!known[tid])known[tid]=(item.targetNames?.[tid]||tid)+' (disconnected)';
+          const list=Object.entries(known);
+          if(!list.length){
+            targetWrap.replaceChildren(el('small','No known controllers found.'));
+          }else{
+            targetWrap.replaceChildren(el('strong','Select Controllers'),...list.map(([k,v])=>{
+              const row=check(v,saved.has(k));
+              row.firstChild.value=k;
+              targetBoxes.push(row.firstChild);
+              return row;
+            }));
+          }
+        }catch(error){out.textContent=error.message;}
+      };
+      event.onchange=loadTargets;
+      loadTargets();
+      body.replaceChildren(
+        el('h4',(item.id?'Edit':'New')+' Wake Automation'),
+        field('Name',name),
+        field('When',event),
+        targetWrap,
+        field('Search Action / Routine',searchAction),
+        field('Run (Action or Routine)',actionSelect),
+        adv,
+        enabled,
+        line(button('Save',()=>{
+          if(!name.value.trim()||!actionSelect.value)throw Error('Enter a name and select an action or routine.');
+          const chosen=targetBoxes.filter(b=>b.checked).map(b=>b.value);
+          if((event.value==='wake-selected'||event.value==='wake-none-selected')&&!chosen.length)
+            throw Error('Select at least one controller for this trigger.');
+          const act=state.actions.find(a=>a.id===actionSelect.value);
+          if(act?.risk&&!confirm('Allow this disruptive or custom action to run automatically after wake?'))return;
+          return send({
+            op:'save',id:item.id,kind:'profile',name:name.value,event:event.value,
+            targets:chosen,modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0,
+            steps:[{id:actionSelect.value,delay:0}],enabled:enabled.firstChild.checked,confirm:true
+          });
+        },true),button('Cancel',()=>load()))
+      );
+    }
+    await load();
+  }
+  return {actions,wakeAutomations,desktop,metrics,monitor};
 })();

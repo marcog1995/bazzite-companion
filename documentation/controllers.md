@@ -11,6 +11,12 @@ Use **Open dry-run reader** to check buttons without running actions. The saved-
 
 In Game Mode, use **Decky → View Mappings** to consult shortcuts or **Open Mapping Editor** to edit them, if the plugin is installed. A shortcut whose feature is not installed stays saved but cannot run.
 
+## Devices & Wake
+
+Open **Devices & Wake → Devices** in Manager or **Devices & Wake** in Remote to manage detected peripherals. Devices are grouped into six ordered collapsible categories (**Controllers** expanded by default; **Wireless Receivers**, **Mice**, **Keyboards**, **Audio Devices**, and **Other Devices** collapsed, hiding empty categories). Each row exposes a compact header with friendly name, inline **Rename**, connection/status badges, meaningful controller battery only, a **Device Type** selector (**Automatic**, **Controller**, **Wireless Receiver**, **Mouse**, **Keyboard**, **Audio Device**, **Other Device**), and expandable **Device details**.
+
+Under **Devices & Wake → Wake Settings**, hardware wake permissions (**Wake from Sleep**), post-resume actions (**After Wake**: **Switch to Game Mode after Wake** with **Allowed Controllers** plus shared **Wake Automations**), and diagnostics (**Advanced Wake Settings**, collapsed) are kept cleanly separated. Remote also combines controller mappings and keyboard shortcuts into a single **Shortcuts** page with inline JSON Export/Import and PDF export, while keeping **Virtual Pad** at **Remote Input**, **Quick Access**, and the streaming overlay.
+
 ## Detected Controllers and batteries
 
 Open **Controllers → Devices** to manage detected devices. The classification explanation appears above the list. Each device card, including rows under the collapsed **Other Devices** group, has two stacked areas: a compact horizontal header with the device name, a pencil **Rename** button, connection and state badges, integrated battery information when available, the classification selector and a **Device details** toggle; and a full-width **Device details** area below it. Expanding details never changes the header width or alignment. The classification selector and details toggle stay aligned across rows regardless of device name, connection type or audio support. Long names and identifiers are clipped cleanly in the header while remaining available in the details; wireless receivers are labelled where Linux reports that connection type. Devices with identical hardware names remain separate rows identified by their stable device ID or connection details.

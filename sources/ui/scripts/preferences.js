@@ -1,9 +1,22 @@
 const systemAppearance=matchMedia('(prefers-color-scheme: dark)');
-function applyManagerTheme(){
- const selected=$('managerTheme').value;
- document.documentElement.dataset.theme=selected==='system'?(systemAppearance.matches?'dark':'light'):selected;
+let hostSystemTheme=null;
+function effectiveSystemTheme(){
+ return hostSystemTheme||(systemAppearance.matches?'dark':'light');
 }
-systemAppearance.addEventListener('change',applyManagerTheme);
+function applyManagerTheme(){
+ const el=$('managerTheme');
+ const selected=el?el.value:'system';
+ document.documentElement.dataset.theme=selected==='system'?effectiveSystemTheme():selected;
+}
+window.setSystemColorScheme=function(scheme){
+ if(scheme==='dark'||scheme==='light'){
+  hostSystemTheme=scheme;
+  applyManagerTheme();
+ }
+};
+systemAppearance.addEventListener('change',()=>{
+ if(!hostSystemTheme)applyManagerTheme();
+});
 const assignSetting=(id,value)=>{
  if(document.activeElement!==$(id)){
   if(typeof value==='boolean')$(id).checked=value;
@@ -15,6 +28,9 @@ async function loadManagerPreferences(){
  if(settingsWrite)return;
  const preferences=await api('/api/manager/settings');
  if(!preferences.theme||settingsWrite)return;
+ if(preferences.systemTheme==='dark'||preferences.systemTheme==='light'){
+  hostSystemTheme=preferences.systemTheme;
+ }
  assignSetting('managerTheme',preferences.theme);
  assignSetting('startMaximized',preferences.startMaximized);
  assignSetting('updateCheck',preferences.updateCheck!==false);
@@ -31,3 +47,5 @@ async function saveManagerPreferences(){
 $('managerTheme').onchange=()=>run(saveManagerPreferences);
 $('startMaximized').onchange=()=>run(saveManagerPreferences);
 $('updateCheck').onchange=()=>run(async()=>{await saveManagerPreferences();await loadReleaseCheck();});
+window.addEventListener('focus',()=>{if($('managerTheme')?.value==='system')loadManagerPreferences().catch(()=>{});});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&$('managerTheme')?.value==='system')loadManagerPreferences().catch(()=>{});});

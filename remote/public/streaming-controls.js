@@ -14,12 +14,12 @@ export const commandGroups={
   View:[['zoom-in','Zoom In'],['zoom-out','Zoom Out'],['move','Move View'],['fullscreen','Fullscreen']],
   Input:[['mouse','Mouse Mode'],['touch','Touch Mode'],['gamepad','Virtual Gamepad']],
   Streaming:[['audio','Mute Audio'],['stats','Statistics'],['settings','Settings'],['menu','Quick Menu'],
-    ['bar','Function Bar'],['minimize','Minimize'],['disconnect','Disconnect']]
+    ['bar','Function Bar'],['minimize','Picture-in-Picture'],['disconnect','Disconnect']]
 };
 export const commands={...Object.fromEntries(Object.values(commandGroups).flat().map(([id,label,info])=>[id,{label,...info}])),
   'paste-pc':{label:'Paste',key:'KeyV',mods:['Ctrl']},'paste-device':{label:'Paste from Device'},
   'copy-device':{label:'Copy to Device'},'reset-view':{label:'Reset View'}};
-export const defaultQuick=['keyboard','gamepad','bar','move','settings','disconnect'];
+export const defaultQuick=['keyboard','gamepad','bar','move','minimize','settings','disconnect'];
 export const defaultBar=['esc','ctrl','copy','paste','tab','keyboard'];
 const quickLibrary=['keyboard','gamepad','bar','move','settings','minimize','disconnect','mouse','touch','zoom-in','zoom-out','fullscreen','audio','stats','copy','paste'];
 const barLibrary=Object.values(commandGroups).flat().map(([key])=>key).filter(key=>!['bar','menu'].includes(key));

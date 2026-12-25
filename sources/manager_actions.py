@@ -13,7 +13,10 @@ import manager_core as core
 import manager_displays
 
 
-CEC_TARGETS = frozenset({'builtin:CecPowerOn', 'builtin:CecStandby', 'builtin:CecActiveSource'})
+CEC_TARGETS = frozenset({
+    'builtin:CecPowerOn', 'builtin:CecStandby', 'builtin:CecActiveSource',
+    'builtin:CecVolumeUp', 'builtin:CecVolumeDown', 'builtin:CecMute',
+})
 
 
 def visible_target(target,category,states=None):

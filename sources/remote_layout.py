@@ -193,6 +193,11 @@ def profile_plan(before, modes, profile, positions, *, legacy_ids=False):
                 row[field] = settings[field]
         if 'orientation' in settings:
             row['rotation'] = 'none' if settings['orientation'] == 'normal' else settings['orientation']
+        if 'mirror' in settings:
+            target_mirror = settings['mirror'] or ''
+            row['mirror'] = target_mirror if target_mirror and target_mirror != name and target_mirror in plan else ''
+        if settings.get('vrr') in ('never', 'always', 'automatic'):
+            row['vrr'] = ('never', 'always', 'automatic').index(settings['vrr'])
     active = [name for name in plan if plan[name]['enabled']]
     if not active:
         raise ValueError('The display profile must keep at least one display active.')
@@ -202,8 +207,9 @@ def profile_plan(before, modes, profile, positions, *, legacy_ids=False):
         plan[name]['priority'] = priority
     for name,location in positions(profile,{name:tuple(row['position']) for name,row in before.items() if row['enabled']}).items():
         plan[name]['position'] = list(location)
-    for row in plan.values():
-        if row['mirror'] and not plan[row['mirror']]['enabled']:
+    for name,row in plan.items():
+        src = row['mirror']
+        if src and (src == name or src not in plan or not plan[src]['enabled'] or plan[src]['mirror']):
             row['mirror'] = ''
     return plan
 

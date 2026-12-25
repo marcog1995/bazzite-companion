@@ -399,7 +399,8 @@ test('creates fresh Remote storage for paired PCs and settings', async () => {
 
 test('keeps Quick Access ordering and hidden links independently from Favorites', () => {
   const favorites = [{id:'volume',label:''}];
-  assert.deepEqual(quickAccess(['audio','obsolete','system','controllers']),['actions','controllers']);
+  assert.deepEqual(quickAccess(['audio','obsolete','system','controllers']),['actions','shortcuts']);
+  assert.deepEqual(quickAccess(['app-launcher','sleep-timer','devices-wake']),['app-launcher','sleep-timer','devices-wake']);
   assert.deepEqual(quickAccess([]),[]);
   assert.deepEqual(backupPreferences({quickAccess:[],favorites}),{quickAccess:[],favorites});
 });
@@ -464,7 +465,7 @@ test('checks decoded playback progress without sampling scene content',()=>{
 test('navigation additions become choices without rewriting pins or bypassing eligibility', () => {
   const saved = ['desktop','controllers','streaming','clipboard','steam','audio'];
   const selected = quickAccess(saved);
-  assert.deepEqual(selected,['streaming','controllers','clipboard','actions']);
+  assert.deepEqual(selected,['streaming','shortcuts','clipboard','actions']);
   assert.deepEqual(quickAccess(['system-volume','clipboard','system-volume']),['system-volume','clipboard']);
   assert.deepEqual(backupPreferences({quickAccess:['system-volume']}),{quickAccess:['system-volume']});
   const initial = quickAccess();
@@ -479,7 +480,7 @@ test('navigation additions become choices without rewriting pins or bypassing el
     assert.deepEqual(quickAccess(saved),selected);
     assert.deepEqual(quickAccess([]),[]);
   } finally { delete destinations.example; }
-  assert.deepEqual(quickAccess(['example','controllers']),['controllers']);
+  assert.deepEqual(quickAccess(['example','controllers']),['shortcuts']);
 });
 
 test('standard gamepad positions, analog ownership, Moonlight flags and teardown', () => {

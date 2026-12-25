@@ -16,8 +16,13 @@ const NAV_REGISTRY={
    {id:'remote-integrations',title:'External Integrations',gate:'bcm-remote',guide:['docs-remote']},
    {id:'remote-streaming',title:'Streaming',gate:'bcm-remote',guide:['docs-remote']},
   ]},
- screens:{title:'Displays',gate:'displays',guide:['docs-displays_and_audio'],
-  icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="19" height="14" rx="2"/><path d="M8 21h8m-4-3.5V21"/></svg>'},
+ screens:{title:'Displays',gate:'displays',defaultTab:'screens-profiles',guide:['docs-displays_and_audio'],
+  icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="19" height="14" rx="2"/><path d="M8 21h8m-4-3.5V21"/></svg>',
+  tabs:[
+   {id:'screens-profiles',title:'Display Profiles',gate:'displays',guide:['docs-displays_and_audio']},
+   {id:'screens-gamemode',title:'Game Mode Display',gate:'displays',guide:['docs-displays_and_audio']},
+   {id:'screens-cec',title:'HDMI-CEC',gate:'displays',guide:['docs-displays_and_audio']},
+  ]},
  controllers:{title:'Devices & Wake',gate:'controllers',defaultTab:'controller-devices',guide:['docs-controllers'],
   icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h10c2.5 0 4 2 4.5 6.5.3 2.3-1 4-3 3.5l-3.5-2H9l-3.5 2c-2 .5-3.3-1.2-3-3.5C3 10 4.5 8 7 8Z"/><path d="M7 11v5m-2.5-2.5h5m7.5-.5h.01m2 2h.01"/></svg>',
   tabs:[
@@ -56,7 +61,10 @@ const ROUTE_ALIASES={
  remote:{page:'bcm-remote',tab:'remote-connections'},
  connections:{page:'bcm-remote',tab:'remote-connections'},'paired-devices':{page:'bcm-remote',tab:'remote-paired'},
  wakeonlan:{page:'bcm-remote',tab:'remote-wake'},'remote-streaming':{page:'bcm-remote',tab:'remote-streaming'},
- screens:{page:'screens',tab:'screens'},displays:{page:'screens',tab:'screens'},
+ screens:{page:'screens',tab:'screens-profiles'},displays:{page:'screens',tab:'screens-profiles'},
+ 'display-profiles':{page:'screens',tab:'screens-profiles'},
+ 'gamemode-display':{page:'screens',tab:'screens-gamemode'},
+ 'hdmi-cec':{page:'screens',tab:'screens-cec'},cec:{page:'screens',tab:'screens-cec'},
  'devices-wake':{page:'controllers',tab:'controller-devices'},
  'controller-devices':{page:'controllers',tab:'controller-devices'},
  'controller-wake':{page:'controllers',tab:'controller-wake'},
@@ -343,7 +351,7 @@ function resetSection(which){
   $('lanWakeMessage').hidden=true;
  }
  if(which==='reference')refSelected.clear();
- if(which==='screens'){curScreen='';selectedOutputId='';$('screenSnap').checked=true;$('displayLayoutSvg').replaceChildren();$('displayLayoutDetails').textContent='';$('displayMonitorBar')?.replaceChildren();}
+ if(which==='screens'||which==='screens-profiles'){curScreen='';selectedOutputId='';$('screenSnap').checked=true;$('displayLayoutSvg').replaceChildren();$('displayLayoutDetails').textContent='';$('displayMonitorBar')?.replaceChildren();}
  if(which==='steam'){
   $('actionTestCommand').value='';
   $('actionSearch').value='';
@@ -434,6 +442,7 @@ function tab(which,guide,anchor){
  if(tabId==='keyboard'&&!keyboard)run(loadKeyboard);
  if(tabId==='reference'&&!refDoc)run(loadReference);
  if(pageId==='screens'&&!screens)run(loadScreens);
+ if(tabId==='screens-gamemode'||tabId==='screens-cec')run(loadGameModeAndCec);
  if(tabId==='clipboard'&&installedModules.fileTransfer)run(refreshTransfers);
  if(tabId==='guides')run(()=>loadGuides(guide,anchor));
  if(tabId==='diagnostics')run(async()=>{try{await refreshConnectionStatus();}catch(_){}renderDiagnostics();});

@@ -30,7 +30,7 @@ import remote_access as access
 
 CONTROLLER_FIELDS = {'name', 'buttons', 'action', 'hold_ms', 'cooldown_ms', 'enabled', 'sync_id'}
 KEYBOARD_FIELDS = {'id', 'name', 'key', 'modifiers', 'action', 'enabled'}
-OUTPUT_FIELDS = {'enabled', 'primary', 'mode', 'scale', 'orientation', 'hdr', 'position'}
+OUTPUT_FIELDS = {'enabled', 'primary', 'mode', 'scale', 'orientation', 'hdr', 'position', 'mirror', 'vrr'}
 BACKUP = access.ROOT / 'remote-last-backup.json'
 
 
@@ -62,7 +62,7 @@ class ConfigurationChanges:
                       'remote-controller-preference.json','components.json','version',
                       'wake-on-lan.json','wake-on-lan-observed.json','component-state.json',
                       'sleep-timer.json','file-transfer-changes.json','remote-stream-layout.json',access.DEVICES.name,
-                      'wake-bluetooth.json','controller-wake-devices.json'},
+                      'wake-bluetooth.json','controller-wake-devices.json','wake-session-switch','wake-session-switch.json'},
             core.UNIVERSAL_CONF: {'steam.json','generic.json'},
             core.BIN.parent: {core.BIN.name,core.CUSTOM_BIN.name},
             core.BIN: None, core.CUSTOM_BIN: None,

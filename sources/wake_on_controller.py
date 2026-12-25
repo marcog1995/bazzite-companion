@@ -71,6 +71,24 @@ DEVICE_TYPE_OPTIONS = (
 )
 
 
+DEVICE_TYPE_TO_CLASS = {
+    'Controller': CONTROLLER,
+    'Wireless Receiver': CONTROLLER,
+    'Mouse': GENERIC,
+    'Keyboard': GENERIC,
+    'Audio Device': GENERIC,
+    'Other Device': UNCLASSIFIED,
+}
+CATEGORY_TO_DEVICE_TYPE = {
+    'Controllers': 'Controller',
+    'Wireless Receivers': 'Wireless Receiver',
+    'Mice': 'Mouse',
+    'Keyboards': 'Keyboard',
+    'Audio Devices': 'Audio Device',
+    'Other Devices': 'Other Device',
+}
+
+
 def categorize_device(row):
     """Map an inventory device row to its ordered Devices & Wake category."""
     override = str(row.get('deviceTypeOverride') or '').strip()
@@ -84,16 +102,17 @@ def categorize_device(row):
     }
     if override in mapping:
         return mapping[override]
-    if row.get('receiver') or row.get('kind') == RECEIVER:
+    if row.get('receiver') or row.get('steamReceiver') or row.get('kind') == RECEIVER or row.get('connection') == RECEIVER:
         return 'Wireless Receivers'
     if row.get('deviceClass') == CONTROLLER or row.get('classification') == CONTROLLER:
         return 'Controllers'
-    label = f"{row.get('name', '')} {row.get('product', '')} {row.get('kind', '')}".lower()
-    if any(tok in label for tok in ('headset', 'headphone', 'earbud', 'speaker', 'audio', 'microphone')):
+    names_text = ' '.join(str(x) for x in (row.get('names') or ()))
+    label = f"{row.get('name', '')} {row.get('originalName', '')} {row.get('product', '')} {row.get('kind', '')} {names_text}".lower()
+    if any(tok in label for tok in ('headset', 'headphone', 'earbud', 'airpod', 'speaker', 'audio', 'microphone', 'dac')):
         return 'Audio Devices'
-    if 'keyboard' in label or 'kbd' in label:
+    if 'keyboard' in label or 'keypad' in label or 'kbd' in label:
         return 'Keyboards'
-    if 'mouse' in label or 'trackpad' in label or 'trackball' in label:
+    if 'mouse' in label or 'trackpad' in label or 'trackball' in label or 'pointer' in label:
         return 'Mice'
     return 'Other Devices'
 INPUT_EVENT = struct.Struct("@llHHi")
@@ -1827,7 +1846,7 @@ def steam_game_mode_ready(proc=Path('/proc')):
     return False
 
 
-def run_wake_switch(home, log):
+def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=None):
     """Watch logind from the existing controller reader."""
     import socket
     from gi.repository import Gio, GLib
@@ -1917,7 +1936,9 @@ def run_wake_switch(home, log):
         return GLib.SOURCE_CONTINUE
 
     def monitoring():
-        return switch_on_wake_path(home).is_file() or pending_wake_test(wake_monitor_settings(home))
+        return (switch_on_wake_path(home).is_file()
+                or pending_wake_test(wake_monitor_settings(home))
+                or bool(wake_automation_check and wake_automation_check()))
 
     def hold_sleep():
         try:
@@ -1929,8 +1950,27 @@ def run_wake_switch(home, log):
         except (OSError,ValueError,GLib.Error):
             return None
 
+    resume_cancel = threading.Event()
+    reconnected_cycle = set()
+
+    def trigger_wake_automations(pre_mode='desktop', detection_failed=False):
+        if not callable(on_resume_cycle):
+            return
+        ids = set(reconnected_cycle)
+        ev = resume_cancel
+        threading.Thread(
+            target=on_resume_cycle,
+            args=(ids,),
+            kwargs={'pre_mode': pre_mode, 'detection_failed': detection_failed, 'cancel_event': ev},
+            name='bcm-wake-automations',
+            daemon=True,
+        ).start()
+
     def cancel_pending():
-        nonlocal wake_timer, game_timer
+        nonlocal wake_timer, game_timer, resume_cancel
+        resume_cancel.set()
+        resume_cancel = threading.Event()
+        reconnected_cycle.clear()
         for timer in (wake_timer, game_timer):
             if timer:
                 GLib.source_remove(timer)
@@ -2127,6 +2167,8 @@ def run_wake_switch(home, log):
                 if (not item.wake_allowed or item.path in retained_inputs or
                         (item.key,item.slot) in connected_slots):
                     continue
+                if item.key:
+                    reconnected_cycle.add(item.key)
                 elapsed = now - (deadline-RESUME_WINDOW)
                 source = f'{item.name} reconnected via {item.transport} {elapsed:.2f} s after resume'
                 if item.peer and (profile := bluetooth_hid_profile(objects.get(item.peer,{}).get(DEVICE,{}))):
@@ -2138,6 +2180,7 @@ def run_wake_switch(home, log):
                 if conflicts:
                     source += ' and took priority over ' + ', '.join(sorted(conflicts))
                 if request_switch(session,prior + source,item.key,receiver=item.receiver,reconnected=True):
+                    trigger_wake_automations(pre_mode='desktop', detection_failed=False)
                     return finish_resume()
 
             for node, (fd, path) in tuple(resume_inputs.items()):
@@ -2166,16 +2209,20 @@ def run_wake_switch(home, log):
             return GLib.SOURCE_CONTINUE
 
         key = resume_decision(resume_activity, bool(conflicts))
+        if key:
+            reconnected_cycle.add(key)
         item = next((entry for entry in live.values() if entry.key == key), None)
         if item is not None and request_switch(
                 session, prior + f'Inferred controller wake: {item.name} via {item.transport} (gamepad button activity)',
                 item.key, receiver=item.receiver, reconnected=True):
+            trigger_wake_automations(pre_mode='desktop', detection_failed=False)
             return finish_resume()
         if not refused or armed_test:
             observation(None,None,None)
         if not refused:
             reason = ', '.join(sorted(conflicts)) or 'No eligible controller reconnected or provided unique button activity'
             record(prior + f'{reason}. Session left unchanged.')
+        trigger_wake_automations(pre_mode='desktop', detection_failed='Wake evidence became unavailable' in conflicts)
         return finish_resume()
 
     def on_sleep(_bus, _sender, _path, _interface, _member, args, _data=None):
@@ -3460,6 +3507,17 @@ def _device_row(target, view):
             view.known.get(target.key), view.objects, view.audio_bt_matches.get(target.key))
     if target.key in view.managed:
         row.update(usesAdapter=True,canRestore=True)
+    saved_cls = view.monitor.get('classifications', {}).get(target.key, {})
+    device_type_override = saved_cls.get('deviceType', '') if isinstance(saved_cls, dict) else ''
+    if not device_type_override and target.key in view.monitor.get('classifications', {}):
+        if selected == CONTROLLER:
+            device_type_override = 'Wireless Receiver' if target.connection == RECEIVER or target.steam_role == 'receiver' else 'Controller'
+        elif selected == UNCLASSIFIED:
+            device_type_override = 'Other Device'
+    row['deviceTypeOverride'] = device_type_override
+    row['detectedCategory'] = categorize_device({**row, 'deviceTypeOverride': ''})
+    row['category'] = categorize_device(row)
+    row['deviceType'] = device_type_override or CATEGORY_TO_DEVICE_TYPE.get(row['category'], 'Other Device')
     if target.adapter and selected == CONTROLLER:
         adapter = view.radios.get(target.adapter,{})
         scan = view.scans.get(target.adapter,{})

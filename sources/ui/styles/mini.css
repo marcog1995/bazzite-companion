@@ -87,6 +87,20 @@ html[data-mode="mini"] #miniPanel {
 .mini-row {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mini-row strong {font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mini-quick-row {display:flex;flex-wrap:wrap;gap:5px;margin-top:2px}
+.mini-status-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:5px}
+.mini-metric {padding:5px 7px;border:1px solid var(--border);border-radius:8px;background:var(--panel2);display:grid;gap:1px}
+.mini-metric span {font-size:.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.mini-metric strong {font-size:.82rem;font-variant-numeric:tabular-nums}
+.mini-edit-drawer {
+  padding:8px 10px;background:var(--panel2);border-bottom:1px solid var(--border);
+  display:flex;flex-direction:column;gap:6px;flex:none;
+}
+.mini-edit-drawer[hidden] {display:none}
+.mini-edit-list {display:flex;flex-direction:column;gap:4px}
+.mini-edit-row {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 6px;border:1px solid var(--border);border-radius:8px;background:var(--panel);font-size:.82rem}
+.mini-edit-row label {display:flex;align-items:center;gap:6px;margin:0;flex:1;min-width:0}
+.mini-tool-area {margin-top:4px;padding:8px;border:1px solid var(--border);border-radius:10px;background:var(--panel2);display:flex;flex-direction:column;gap:6px}
+.mini-tool-area[hidden] {display:none}
 .mini-footer {
   display:flex;
   align-items:center;

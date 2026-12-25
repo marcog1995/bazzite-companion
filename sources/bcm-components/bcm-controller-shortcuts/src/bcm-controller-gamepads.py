@@ -571,7 +571,14 @@ def start_wake_switch():
             module = importlib.util.module_from_spec(spec)
             sys.modules[spec.name] = module
             spec.loader.exec_module(module)
-            module.run_wake_switch(home, LOG)
+            wake_check = wake_dispatch = None
+            try:
+                import automation as _auto
+                wake_check = _auto.has_enabled_wake_automations
+                wake_dispatch = _auto.dispatch_wake_cycle
+            except Exception:
+                pass
+            module.run_wake_switch(home, LOG, wake_automation_check=wake_check, on_resume_cycle=wake_dispatch)
         except Exception as error:
             LOG.warning('Controller wake session monitor unavailable: %s', error)
     threading.Thread(target=monitor, name='controller-wake-monitor', daemon=True).start()

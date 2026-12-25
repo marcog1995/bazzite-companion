@@ -105,6 +105,9 @@ class VirtualPad:
             limits = [0]*256
             for code,(low,high) in PAD_AXES.items():
                 limits[code],limits[64+code] = high,low
+                if code in (0,1,3,4):
+                    limits[128+code] = 16
+                    limits[192+code] = 1280
             description = struct.pack('80sHHHHI256i',b'BC',6,0,0,1,0,*limits)
             if os.write(fd,description) != len(description):
                 raise OSError('Incomplete controller descriptor.')
@@ -601,6 +604,8 @@ class KdeCursorVisibility:
         self._session_kind = session_kind
         self._runner = runner or subprocess.run
         self._owned = False
+        self._external = False
+        self._failed = False
         self._supported = None
         self._last_error = ''
 
@@ -638,21 +643,25 @@ class KdeCursorVisibility:
         return self._supported
 
     def hide(self):
-        if self._owned:
+        if self._owned or self._external:
             return True
-        if not self.available():
+        if self._failed or not self.available():
             return False
         loaded = self._call('isEffectLoaded', 's', self.EFFECT)
         if loaded == 'b true':
-            # Already enabled by the user; leave ownership untouched.
+            # Already enabled by the user; leave ownership untouched and avoid per-frame busctl stalls.
+            self._external = True
             return True
         reply = self._call('loadEffect', 's', self.EFFECT)
         if reply == 'b true':
             self._owned = True
             return True
+        self._failed = True
         return False
 
     def restore(self):
+        self._external = False
+        self._failed = False
         if not self._owned:
             return False
         self._owned = False

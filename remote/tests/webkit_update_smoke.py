@@ -372,11 +372,13 @@ def exercise_pads(web,fixture):
     web.page('#launch/remote-input','Remote Input')
     assert web.js('return padConnections===0 && location.hash==="#remote-input"')=='true'
     web.page('#dashboard','Dashboard')
-    for route,title,width,height in [('remote-input','Remote Input',390,760),('controllers','Controllers',844,390)]:
+    web.page('#controllers','Shortcuts')
+    assert web.js("return !document.querySelector('#open-virtual-pad')")=='true'
+    for route,title,width,height,landscape in [('remote-input','Remote Input',390,760,False),('remote-input','Remote Input',844,390,True)]:
         web.window.set_default_size(width,height)
         wait_for(lambda:int(web.js('return innerWidth'))==width)
         web.page('#'+route,title)
-        if route=='remote-input':
+        if not landscape:
             wait_for(lambda:web.js("return document.querySelector('#remote-input-status').textContent")=='Connected')
             assert web.js("return padConnections")=='1'
             for w,h in [(390,760),(320,568),(568,320),(844,280),(568,240),(390,760)]:
@@ -575,7 +577,7 @@ def exercise_pads(web,fixture):
           return padEvents.slice(-4).map(e=>e.buttons).join(',');
         """)
         assert events == "1,3,2,0", events
-        if route=='controllers':
+        if landscape:
             assert web.js("""
                 const stick=document.querySelector('.pad-k18');
                 const rect=stick.getBoundingClientRect(),radius=rect.width/2;
@@ -641,13 +643,10 @@ def exercise_pads(web,fixture):
             """)=='true'
             started=time.monotonic()
         wait_for(lambda:web.js("return !document.querySelector('.pad-screen') && !history.state?.virtualPad")=='true')
-        if route=='remote-input':
+        if not landscape:
             assert time.monotonic()-started >= 1.85
         assert web.js('return location.hash')=='#'+route
-        if route=='remote-input':
-            assert web.js("return padConnections===2 && padEvents.at(-1).type==='gamepad-close' && document.querySelector('#remote-input-status').textContent==='Connected'")=='true'
-        else:
-            assert web.js("return padConnections===3 && padEvents.at(-1).type==='release'")=='true'
+        assert web.js("return padConnections===2 && padEvents.at(-1).type==='gamepad-close' && document.querySelector('#remote-input-status').textContent==='Connected'")=='true'
     web.page('#dashboard','Dashboard')
     assert web.js("""
         document.querySelector('.quick').closest('.card').querySelector('button').click();
@@ -659,7 +658,7 @@ def exercise_pads(web,fixture):
     """)=='true'
     wait_for(lambda:web.js("return !!document.querySelector('.quick button')")=='true')
     web.js("document.querySelector('.quick button').click();return true")
-    wait_for(lambda:web.js("return padConnections===4 && !!document.querySelector('.pad-screen')")=='true')
+    wait_for(lambda:web.js("return padConnections===3 && !!document.querySelector('.pad-screen')")=='true')
     web.js('history.back();return true')
     wait_for(lambda:web.js("return !document.querySelector('.pad-screen') && location.hash==='#dashboard' && padEvents.at(-1).type==='release'")=='true')
     assert web.js("""
@@ -673,7 +672,7 @@ def exercise_pads(web,fixture):
     """)=='true'
     wait_for(lambda:web.js("return !!document.querySelector('.dash-panels[data-split=wide]>[data-panel=quick]:first-child')")=='true')
     web.js("location.hash='#launch/virtual-pad';return true")
-    wait_for(lambda:web.js("return padConnections===5 && !!document.querySelector('.pad-screen')")=='true')
+    wait_for(lambda:web.js("return padConnections===4 && !!document.querySelector('.pad-screen')")=='true')
     web.js('history.back();return true')
     wait_for(lambda:web.js("return !document.querySelector('.pad-screen')")=='true')
     web.page('#settings','Settings')

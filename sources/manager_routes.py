@@ -87,7 +87,15 @@ def get_manager_guides(server, query):
 
 
 def get_manager_settings(server, query):
-    return manager_preferences.settings()
+    return {**manager_preferences.settings(), 'systemTheme': manager_preferences.detect_system_color_scheme()}
+
+
+def get_manager_quick_panel(server, query):
+    return manager_preferences.quick_panel_layout()
+
+
+def post_manager_quick_panel(server, data):
+    return manager_preferences.save_quick_panel_layout(data if isinstance(data, dict) else {})
 
 
 def get_manager_remote_setup(server, query):
@@ -192,7 +200,9 @@ def get_screens_cec(server, query):
 
 
 def post_screens_cec(server, data):
-    return manager_displays.cec_command(data.get('action', '') if isinstance(data, dict) else '')
+    if not isinstance(data, dict):
+        return manager_displays.cec_command('')
+    return manager_displays.cec_command(data.get('action', ''), data.get('setting'), data.get('value'))
 
 
 def get_sleep_timer(server, query):
@@ -289,7 +299,12 @@ def post_desktop(server, data):
 
 def post_window_expand(server, data):
     import desktop_tools
-    allowed = (*desktop_tools.PAGES, 'screens')
+    allowed = (
+        *desktop_tools.PAGES, 'screens', 'screens-profiles', 'screens-gamemode', 'screens-cec',
+        'controller-wake', 'controller-mappings', 'keyboard', 'reference',
+        'automation', 'custom', 'aliases', 'remote-wake', 'remote-integrations', 'remote-streaming',
+        'install', 'diagnostics', 'guides',
+    )
     page = data.get('page','') if isinstance(data,dict) else ''
     if page and (not isinstance(page,str) or page not in allowed):
         raise ValueError('Unknown Manager page.')
@@ -509,8 +524,11 @@ def post_controller_save(server, data):
 
 
 def post_sleep_timer(server, data):
-    return (manager_wake.cancel_sleep_timer() if data.get('cancel') is True
-         else manager_wake.start_sleep_timer(data.get('minutes')))
+    if data.get('cancel') is True:
+        return manager_wake.cancel_sleep_timer()
+    if 'action' in data:
+        return manager_wake.start_sleep_timer(data.get('minutes'), data.get('action'))
+    return manager_wake.start_sleep_timer(data.get('minutes'))
 
 
 def post_controller_preference(server, data):
@@ -767,6 +785,7 @@ GET_ROUTES = {
     '/api/manager/changes': get_manager_changes,
     '/api/manager/guides': get_manager_guides,
     '/api/manager/settings': get_manager_settings,
+    '/api/manager/quick-panel': get_manager_quick_panel,
     '/api/manager/remote-setup': get_manager_remote_setup,
     '/api/manager/services': get_manager_services,
     '/api/manager/devices': get_manager_devices,
@@ -806,6 +825,7 @@ POST_ROUTES = {
     '/api/file-transfer': post_file_transfer,
     '/api/components/activation': post_components_activation,
     '/api/manager/settings': post_manager_settings,
+    '/api/manager/quick-panel': post_manager_quick_panel,
     '/api/manager/remote-setup': post_manager_remote_setup,
     '/api/pc-status': post_pc_status,
     '/api/automation': post_automation,

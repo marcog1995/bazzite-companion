@@ -44,6 +44,9 @@ def wake_inventory(*, rescan=False):
     inventory['sessionSwitch'] = {'enabled':path.is_file(), 'available':wake_switch_available(),
                                   'canTest':wake_reader_available(),
                                   'last':last}
+    inventory['categories'] = list(wake_on_controller.DEVICE_CATEGORIES)
+    inventory['deviceTypes'] = list(wake_on_controller.DEVICE_TYPE_OPTIONS)
+    inventory['resumeWindow'] = wake_on_controller.RESUME_WINDOW
     return inventory
 
 
@@ -65,11 +68,16 @@ def _sleep_timer_unit_active():
     return result['code'] == 0 and result['output'].strip() == 'active'
 
 
-def _power_suspend_command():
-    action = core.ALIASES.BUILTIN.get('PowerSuspend')
-    if not action or action[0] != 'power-ssh' or action[1] != 'suspend':
-        raise ValueError('The suspend action is unavailable.')
-    return [str(core.BIN/action[0]), *action[1:]]
+SLEEP_TIMER_ACTIONS = {'suspend':'PowerSuspend', 'shutdown':'PowerOff'}
+
+
+def _power_timer_command(action='suspend'):
+    kind = action if action in SLEEP_TIMER_ACTIONS else 'suspend'
+    key = SLEEP_TIMER_ACTIONS[kind]
+    entry = core.ALIASES.BUILTIN.get(key)
+    if not entry or entry[0] != 'power-ssh':
+        raise ValueError(f'The {kind} action is unavailable.')
+    return kind, [str(core.BIN/entry[0]), *entry[1:]]
 
 
 def sleep_timer_status():
@@ -84,12 +92,15 @@ def sleep_timer_status():
     if not path.is_file():
         return inactive
     deadline = minutes = None
+    action = 'suspend'
     active = False
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
         if isinstance(data,dict):
             deadline = data.get('deadline')
             minutes = data.get('minutes')
+            if data.get('action') in SLEEP_TIMER_ACTIONS:
+                action = data['action']
             active = (isinstance(deadline,(int,float)) and not isinstance(deadline,bool)
                       and time.time() < deadline < 10**12
                       and isinstance(minutes,int) and not isinstance(minutes,bool)
@@ -97,7 +108,10 @@ def sleep_timer_status():
     except (OSError, ValueError, TypeError):
         active = False
     if active and _sleep_timer_unit_active():
-        return {'active':True, 'deadline':deadline, 'minutes':minutes}
+        result = {'active':True, 'deadline':deadline, 'minutes':minutes}
+        if action != 'suspend':
+            result['action'] = action
+        return result
     try:
         path.unlink(missing_ok=True)
     except OSError:
@@ -105,12 +119,16 @@ def sleep_timer_status():
     return inactive
 
 
-def start_sleep_timer(minutes):
+def start_sleep_timer(minutes, action='suspend'):
     if isinstance(minutes,bool) or not isinstance(minutes,int) or minutes not in SLEEP_TIMER_DELAYS:
         raise ValueError('Choose 15, 30, 60, 90 or 120 minutes.')
+    if action is None:
+        action = 'suspend'
+    if action not in SLEEP_TIMER_ACTIONS:
+        raise ValueError('Choose suspend or shutdown for the sleep timer.')
     manager_components.require_component_enabled('power')
-    suspend = _power_suspend_command()
-    if not Path(suspend[0]).is_file() or not os.access(suspend[0], os.X_OK):
+    kind, command = _power_timer_command(action)
+    if not Path(command[0]).is_file() or not os.access(command[0], os.X_OK):
         raise ValueError('Install the power module first.')
     core.script_check(['systemctl','--user','stop',SLEEP_TIMER_UNIT],4)
     path = _sleep_timer_path()
@@ -119,12 +137,15 @@ def start_sleep_timer(minutes):
     result = core.script_check([
         'systemd-run','--user','--unit=bcm-sleep-timer','--collect',
         '-p',f'RuntimeMaxSec={delay + 120}s','--',
-        sys.executable,'-c',SLEEP_TIMER_WORKER,str(delay),*suspend,
+        sys.executable,'-c',SLEEP_TIMER_WORKER,str(delay),*command,
     ],8)
     if result['code']:
         raise ValueError('The sleep timer could not start. '+result['output'][-500:])
     deadline = time.time() + delay
-    core.backup_atomic(path, {'deadline':deadline, 'minutes':minutes})
+    record = {'deadline':deadline, 'minutes':minutes}
+    if kind != 'suspend':
+        record['action'] = kind
+    core.backup_atomic(path, record)
     return sleep_timer_status()
 
 
@@ -194,18 +215,22 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
                 aliases.pop(key,None)
         return {'message':'Controller name saved.' if name else 'Original controller name restored.'}
     if action == 'classify':
-        if not row['canClassify'] or name not in (*wake_on_controller.DEVICE_CLASSES,'Automatic'):
-            raise ValueError('Choose a classification for this device.')
+        allowed_names = (*wake_on_controller.DEVICE_TYPE_OPTIONS, *wake_on_controller.DEVICE_CLASSES)
+        if not row['canClassify'] or name not in allowed_names:
+            raise ValueError('Choose a device type for this device.')
         with wake_on_controller.edit_wake_monitor(core.HOME) as state:
             saved = state.setdefault('classifications', {})
             if name == 'Automatic':
                 saved.pop(key,None)
             else:
-                saved[key] = {'classification':name,'device':{
+                legacy_cls = wake_on_controller.DEVICE_TYPE_TO_CLASS.get(name, name)
+                device_type = name if name in wake_on_controller.DEVICE_TYPE_TO_CLASS else (
+                    'Controller' if name == wake_on_controller.CONTROLLER else 'Other Device')
+                saved[key] = {'classification':legacy_cls, 'deviceType':device_type, 'device':{
                     'name':row['originalName'],'connection':row['connection'],'names':row['names'],
                     'automatic':row['automaticClassification'],'usbModel':row['usbModel'],
                     'usbReceiver':row.get('usbReceiver')}}
-        return {'message':'Device classification saved.'}
+        return {'message':'Device type saved.'}
     if action == 'session':
         if row['classification'] != wake_on_controller.CONTROLLER or type(enabled) is not bool or not wake_switch_available():
             raise ValueError('Game Mode switching is unavailable for this controller.')

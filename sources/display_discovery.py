@@ -307,6 +307,8 @@ def connected_displays(physical, kde, *, game=False):
                        label=output.get('label') or row.get('label',''), output=output['name'], primary=output.get('primary',False),
                        orientation=output.get('orientation','normal'),
                        position=output.get('position',''))
+        elif game:
+            row['output'] = connector['name']
         rows.append(row)
     message = ('Game Mode does not expose a supported live switch between physical connectors.'
                if game else 'Direct display selection requires an active KDE Plasma session.'

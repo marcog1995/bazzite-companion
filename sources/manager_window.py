@@ -373,6 +373,48 @@ def _run_webkit_desktop_window(http, url):
     view = WebKit.WebView(network_session=session)
     view.get_settings().set_javascript_can_access_clipboard(True)
 
+    def sync_gtk_color_scheme(scheme=None):
+        effective = scheme if scheme in ('dark', 'light') else manager_preferences.detect_system_color_scheme()
+        gtk_settings = Gtk.Settings.get_default()
+        if gtk_settings is not None:
+            try:
+                if hasattr(Gtk, 'InterfaceColorScheme'):
+                    val = Gtk.InterfaceColorScheme.DARK if effective == 'dark' else Gtk.InterfaceColorScheme.LIGHT
+                    gtk_settings.set_property('gtk-interface-color-scheme', val)
+            except (TypeError, ValueError, AttributeError):
+                pass
+            try:
+                gtk_settings.set_property('gtk-application-prefer-dark-theme', effective == 'dark')
+            except (TypeError, ValueError):
+                pass
+        try:
+            view.evaluate_javascript(f'window.setSystemColorScheme&&window.setSystemColorScheme({json.dumps(effective)})',
+                                     -1, None, None, None, None)
+        except Exception:
+            pass
+
+    sync_gtk_color_scheme()
+    try:
+        session_bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        def on_portal_setting(_conn, _sender, _path, _iface, _signal, params, _data=None):
+            try:
+                ns, key, val = params.unpack()
+                if ns == 'org.freedesktop.appearance' and key == 'color-scheme':
+                    if val == 1:
+                        GLib.idle_add(lambda: (sync_gtk_color_scheme('dark'), GLib.SOURCE_REMOVE)[1])
+                    elif val == 2:
+                        GLib.idle_add(lambda: (sync_gtk_color_scheme('light'), GLib.SOURCE_REMOVE)[1])
+                    else:
+                        GLib.idle_add(lambda: (sync_gtk_color_scheme(), GLib.SOURCE_REMOVE)[1])
+            except Exception:
+                pass
+        for iface_name in ('org.freedesktop.portal.Settings', 'org.freedesktop.impl.portal.Settings'):
+            session_bus.signal_subscribe(
+                None, iface_name, 'SettingChanged', '/org/freedesktop/portal/desktop',
+                'org.freedesktop.appearance', Gio.DBusSignalFlags.NONE, on_portal_setting)
+    except Exception:
+        pass
+
     def choose_download_destination(download, suggested_name):
         downloads = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
         folder = Path(downloads) if downloads else core.HOME
@@ -708,6 +750,36 @@ def _run_layer_shell_popup():
     context = WebKit2.WebContext.new_ephemeral()
     view = WebKit2.WebView.new_with_context(context)
     view.get_settings().set_javascript_can_access_clipboard(True)
+    gtk_settings = Gtk.Settings.get_default()
+    def sync_popup_scheme(scheme=None):
+        effective = scheme if scheme in ('dark', 'light') else manager_preferences.detect_system_color_scheme()
+        if gtk_settings is not None:
+            try:
+                gtk_settings.set_property('gtk-application-prefer-dark-theme', effective == 'dark')
+            except (TypeError, ValueError):
+                pass
+        try:
+            view.run_javascript(f'window.setSystemColorScheme&&window.setSystemColorScheme({json.dumps(effective)})', None, None)
+        except Exception:
+            pass
+    sync_popup_scheme()
+    try:
+        from gi.repository import Gio
+        sbus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        def on_popup_portal(_c, _s, _p, _i, _sig, params, _d=None):
+            try:
+                ns, key, val = params.unpack()
+                if ns == 'org.freedesktop.appearance' and key == 'color-scheme':
+                    scheme = 'dark' if val == 1 else ('light' if val == 2 else None)
+                    GLib.idle_add(lambda: (sync_popup_scheme(scheme), GLib.SOURCE_REMOVE)[1])
+            except Exception:
+                pass
+        for iface_name in ('org.freedesktop.portal.Settings', 'org.freedesktop.impl.portal.Settings'):
+            sbus.signal_subscribe(
+                None, iface_name, 'SettingChanged', '/org/freedesktop/portal/desktop',
+                'org.freedesktop.appearance', Gio.DBusSignalFlags.NONE, on_popup_portal)
+    except Exception:
+        pass
     win.add(view)
 
     shown_at = {'t': time.monotonic()}
@@ -722,9 +794,12 @@ def _run_layer_shell_popup():
             return True
         return False
 
-    def on_focus_out(_win, _event):
-        if (time.monotonic() - shown_at['t']) > 0.45:
-            Gtk.main_quit()
+    def on_focus_out(_win, event):
+        # Ignore transient focus-out caused by native <select> popups or internal grab menus.
+        if getattr(event, 'send_event', False):
+            return False
+        if (time.monotonic() - shown_at['t']) > 0.6 and not win.has_toplevel_focus():
+            GLib.timeout_add(160, lambda: (Gtk.main_quit() if not win.has_toplevel_focus() else None, GLib.SOURCE_REMOVE)[1])
         return False
 
     win.connect('destroy', close_popup)

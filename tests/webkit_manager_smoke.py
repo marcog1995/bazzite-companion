@@ -619,6 +619,9 @@ window.fetch = async (path, opts = {}) => {
     return Response.json({message:'Display profiles saved.',doc:JSON.parse(JSON.stringify(liveScreenDoc))});
   }
   if (path === '/api/screens/preview') return Response.json({command:'kscreen-doctor fixture preview'});
+  if (path === '/api/screens/gamemode') return Response.json({supported:true,selected:'',sessionMode:'desktop',liveSwitchSupported:false,liveSwitchNote:'Applies on next Game Mode start.',outputs:['DP-1','HDMI-A-1']});
+  if (path === '/api/screens/cec') return Response.json({status:'hardware_unavailable',message:'No HDMI-CEC adapter attached.',cecMode:'native',devices:[],usbAdapters:[],detectedDevices:[],settings:{},supportedOperations:[],actionsAvailable:false,service:'cecd.service',serviceEnabled:'disabled',serviceActive:'inactive'});
+  if (path === '/api/manager/quick-panel') return Response.json({order:['status','quick','favorites','displays','controllers','remote'],hidden:[]});
   if (path === '/api/lan/remote' && operation==='integrations') return Response.json({
     enabled:true,endpoints:['https://pc.example.test'],items:[],
     choices:[{id:'audio-fixture',name:'Volume up',risk:false,group:'Audio'}]});
@@ -849,9 +852,11 @@ def verify_visual_layout(run, view, window):
         {label:'remote-integrations',page:'bcm-remote',tab:'remote-integrations'},
         {label:'remote-wake',page:'bcm-remote',tab:'remote-wake'},
         {label:'remote-streaming',page:'bcm-remote',tab:'remote-streaming'},
-        {label:'displays',page:'screens',tab:'screens',kind:'screens'},
-        {label:'displays-rotated',page:'screens',tab:'screens',kind:'screens',monitor:'HDMI-A-1'},
-        {label:'displays-disabled',page:'screens',tab:'screens',kind:'screens',monitor:'DP-2'},
+        {label:'displays',page:'screens',tab:'screens-profiles',kind:'screens'},
+        {label:'displays-rotated',page:'screens',tab:'screens-profiles',kind:'screens',monitor:'HDMI-A-1'},
+        {label:'displays-disabled',page:'screens',tab:'screens-profiles',kind:'screens',monitor:'DP-2'},
+        {label:'displays-gamemode',page:'screens',tab:'screens-gamemode'},
+        {label:'displays-cec',page:'screens',tab:'screens-cec'},
         {label:'controller-devices',page:'controllers',tab:'controller-devices'},
         {label:'controller-wake',page:'controllers',tab:'controller-wake'},
         {label:'controller-mappings',page:'shortcuts',tab:'controller-mappings'},
@@ -978,7 +983,8 @@ def verify_visual_layout(run, view, window):
     # Every page and internal tab exposes the right contextual guide button and opens the linked guide.
     guide_result = run(r"""
         const routes=[['overview','overview'],['bcm-remote','remote-connections'],['bcm-remote','remote-paired'],
-          ['bcm-remote','remote-integrations'],['bcm-remote','remote-wake'],['bcm-remote','remote-streaming'],['screens','screens'],
+          ['bcm-remote','remote-integrations'],['bcm-remote','remote-wake'],['bcm-remote','remote-streaming'],
+          ['screens','screens-profiles'],['screens','screens-gamemode'],['screens','screens-cec'],
           ['controllers','controller-devices'],['controllers','controller-wake'],['shortcuts','controller-mappings'],
           ['clipboard','clipboard'],['actions','steam'],['actions','automation'],['actions','custom'],['actions','aliases'],
           ['shortcuts','keyboard'],['shortcuts','reference'],['system','install'],['system','manager-settings'],
@@ -1173,7 +1179,8 @@ def exercise(html, origin, width):
       'bcm-remote':['bcm-remote','remote-connections'],remote:['bcm-remote','remote-connections'],
       connections:['bcm-remote','remote-connections'],'paired-devices':['bcm-remote','remote-paired'],
       wakeonlan:['bcm-remote','remote-wake'],'remote-streaming':['bcm-remote','remote-streaming'],
-      screens:['screens','screens'],
+      screens:['screens','screens-profiles'],
+      'gamemode-display':['screens','screens-gamemode'],'hdmi-cec':['screens','screens-cec'],
       controllers:['controllers','controller-devices'],wakeoncontroller:['controllers','controller-wake'],
       'controller-devices':['controllers','controller-devices'],'controller-wake':['controllers','controller-wake'],
       'controller-mappings':['shortcuts','controller-mappings'],
@@ -1185,7 +1192,7 @@ def exercise(html, origin, width):
       guides:['guides','guides']};
       return Object.entries(routes).every(([token,[page,tab]])=>{const route=routeForToken(token);
         return route && route.page===page && route.tab===tab;});''') == 'true'
-    assert run('''const consolidated=['bcm-remote','controllers','actions','shortcuts','system'];
+    assert run('''const consolidated=['bcm-remote','screens','controllers','actions','shortcuts','system'];
       const pages=[...document.querySelectorAll('.view')];
       return pages.length===9 && pages.every(page=>{
         const headings=page.querySelectorAll(':scope > .page-heading');
@@ -1749,11 +1756,11 @@ def exercise(html, origin, width):
       wakeRemoved=true;await loadState();await loadWakeDevices();return true;""")
     run("""
       const select = document.querySelector('[data-wake-classify="generic-fixture"]');
-      select.value = 'Generic Device';
+      select.value = 'Keyboard';
       select.dispatchEvent(new Event('change',{bubbles:true}));
       return true;
     """)
-    wait_for(lambda: run("return controllerOverrides['generic-fixture']==='Generic Device'&&!document.querySelector('#wakeControllerRows').textContent.includes('Fixture keyboard')&&!document.querySelector('#controllerBatteries').textContent.includes('Fixture keyboard')&&!document.querySelector('[data-device-id=generic-fixture] [data-device-battery]')") == 'true')
+    wait_for(lambda: run("return controllerOverrides['generic-fixture']==='Keyboard'&&!document.querySelector('#wakeControllerRows').textContent.includes('Fixture keyboard')&&!document.querySelector('#controllerBatteries').textContent.includes('Fixture keyboard')&&!document.querySelector('[data-device-id=generic-fixture] [data-device-battery]')") == 'true')
     run("document.querySelector('[data-tab=controller-wake]').click();document.querySelector('#wakeAdvanced').open=true;return true;")
     assert run("return document.querySelector('#wakeAdvanced').open") == 'true'
     run("document.querySelector('[data-setup-scan]').click();return true;")
@@ -1977,13 +1984,13 @@ def exercise(html, origin, width):
     assert run("return document.querySelector('#screenAudioPanel').open") == 'true'
     run("await loadScreens();displayScreen();return true;")
     assert run("return document.querySelector('#screenAudioPanel').open") == 'true'
-    run("changedSections.delete('screens');document.querySelector('[data-tab=overview]').click();return true;")
+    run("changedSections.delete('screens');changedSections.delete('screens-profiles');document.querySelector('[data-tab=overview]').click();return true;")
     run("document.querySelector('[data-tab=screens]').click();return true;")
-    assert run("return currentTab==='screens' && document.querySelector('#screenAudioPanel').open") == 'true'
+    assert run("return currentTab==='screens-profiles' && document.querySelector('#screenAudioPanel').open") == 'true'
     run("document.querySelector('#screenAudioPanel summary').click();return true;")
     assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
     run("document.querySelector('[data-tab=overview]').click();document.querySelector('[data-tab=screens]').click();return true;")
-    assert run("return currentTab==='screens' && document.querySelector('#screenAudioPanel').open") == 'true'
+    assert run("return currentTab==='screens-profiles' && document.querySelector('#screenAudioPanel').open") == 'true'
     run("document.querySelector('#screenAudioPanel summary').click();document.querySelector('[data-tab=overview]').click();return true;")
 
     run("""

@@ -36,8 +36,10 @@ const paths = {
   warning:'M12 3 2 21h20L12 3zm0 6v5m0 3v.2',
   guide:'M12 6Q7 2 2 5v15q5-3 10 1 5-4 10-1V5q-5-3-10 1v15',
   dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
-  'file-transfer':'M4 4h16v16H4z M8 8h8m-8 4h8m-8 4h5 M12 2v3m-2-2 2 2 2-2',
+  'file-transfer':'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z M14 3v5h5 M9 13h6m-2-2 2 2-2 2 M15 17H9m2-2-2 2 2 2',
   controllers:'M7.5 7h9c2.4 0 4 2.2 4.7 5.2l.6 2.7c.5 2.3-2.2 3.8-3.8 2.1l-2.3-2.3H8.3L6 17c-1.6 1.7-4.3.2-3.8-2.1l.6-2.7C3.5 9.2 5.1 7 7.5 7Z M6 11h4m-2-2v4m7-2h.01m3 2h.01',
+  shortcuts:'M3 4h18a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M6 8h1m3 0h1m3 0h1m3 0h1M8 10.5h8 M7 15h10l1.5 4.5c.3 1-1.2 1.8-2 .9L15 19H9l-1.5 1.4c-.8.9-2.3.1-2-.9L7 15Z',
+  'devices-wake':'M7.5 7h9c2.4 0 4 2.2 4.7 5.2l.6 2.7c.5 2.3-2.2 3.8-3.8 2.1l-2.3-2.3H8.3L6 17c-1.6 1.7-4.3.2-3.8-2.1l.6-2.7C3.5 9.2 5.1 7 7.5 7Z M6 11h4m-2-2v4m7-2h.01m3 2h.01 M12 2v3',
   keyboard:'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M6 9h1m3 0h1m3 0h1m3 0h1M6 13h1m3 0h1m3 0h1m3 0h1M8 16h8',
   clipboard:'M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1Z M8 12h8m-8 4h6',
   microphone:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M6 11v1a6 6 0 0 0 12 0v-1 M12 18v4m-4 0h8',
@@ -57,14 +59,13 @@ const paths = {
   stop:'M6 6h12v12H6z',
   'input-stop':'M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
   'input-device':'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M10 5h4M11 19h2',
-  copy:'M8 8h12v12H8z M16 8V4H4v12h4',
   pointer:'M5 3l14 11-7 1-3 6z',
   'mouse-left':'M12 3a7 7 0 0 0-7 7v4a7 7 0 0 0 14 0v-4a7 7 0 0 0-7-7z M12 3v8H5m7 0h7',
   'mouse-right':'M12 3a7 7 0 0 0-7 7v4a7 7 0 0 0 14 0v-4a7 7 0 0 0-7-7z M12 3v8H5m7 0h7',
   gear:'M10 3h4l.6 2.4 1.5.9 2.4-.7 2 3.5-1.8 1.7v1.9l1.8 1.7-2 3.5-2.4-.7-1.5.9-.6 2.4h-4l-.6-2.4-1.5-.9-2.4.7-2-3.5 1.8-1.7v-1.9L3.5 9.1l2-3.5 2.4.7 1.5-.9L10 3Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   edit:'m4 16 11-11 4 4L8 20H4z M13 7l4 4',
   move:'M12 3v18M3 12h18 M9 6l3-3 3 3m-6 12 3 3 3-3 M6 9l-3 3 3 3m12-6 3 3-3 3',
-  minimize:'M4 14h6v6m10-10h-6V4M14 10l7-7M3 21l7-7',
+  minimize:'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Z M12 12h7v5h-7z',
   expand:'M12 5v14M5 12h14',
   sync:'M20 8a8 8 0 0 0-13-3L4 8m0-5v5h5m-5 8a8 8 0 0 0 13 3l3-3m0 5v-5h-5',
   star:'m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
@@ -154,6 +155,14 @@ export function permittedSection(id,pc,state,streaming) {
   if (id === 'clipboard') return clipboardAvailable(pc,state);
   if (id === 'virtual-pad') return padAllowed(pc,state);
   if (id === 'remote-input') return remoteInputAvailable(pc,state);
+  if (id === 'shortcuts') {
+    if (!scopes.includes('configuration')) return false;
+    const ctrlOk = enabled?.['controller-input'] !== false && components?.controllers !== false && components?.['controller-runtime'] !== false;
+    const kbOk = enabled?.keyboard !== false && (!components || components.keyboard !== false);
+    return ctrlOk || kbOk;
+  }
+  if (id === 'devices-wake') return scopes.includes('configuration') &&
+    enabled?.['controller-input'] !== false && components?.controllers !== false && components?.['controller-runtime'] !== false;
   if (id === 'controllers') return scopes.includes('configuration') &&
     enabled?.['controller-input'] !== false && components?.controllers !== false && components?.['controller-runtime'] !== false;
   if (id === 'file-transfer') return scopes.includes('file-transfer') && state.fileTransfer === true && enabled?.[id] !== false;
@@ -223,7 +232,7 @@ function quickPages(pages,pc,state) {
     pages['display-profile']={name:'Select Display',icon:'displays',picker:true,group:'Quick Controls'};
   if(pc?.scopes.includes('automation'))
     pages['app-launcher']={name:'App Launcher',icon:'actions',picker:true,group:'Quick Controls'};
-  if(pc?.scopes.includes('control')&&state.components?.power&&state.componentEnabled?.power!==false)
+  if(powerControlsAvailable(pc,state))
     pages['sleep-timer']={name:'Sleep Timer',icon:'power',picker:true,group:'Quick Controls'};
   return pages;
 }
@@ -296,6 +305,34 @@ export function streamingSettingsMode(content,active){
     'Select Apply and Restart to change the active video. Automatic bitrate is a recommendation.':
     'Video settings apply when the stream starts. Automatic bitrate is a recommendation.';
 }
+export function streamingStage(h) {
+  const controls=node('section',{id:'streaming-controls',hidden:'','aria-label':'Streaming Settings'},
+    node('div',{class:'streaming-control-panel'},
+      node('div',{class:'toolbar spread'},node('h2',{},'Streaming Settings'),
+        button('Close',h.closeControls,{id:'streaming-settings-close'})),
+      node('div',{id:'streaming-active-quality'})));
+  const miniControls=node('div',{id:'streaming-mini-controls',class:'streaming-mini-controls',hidden:'','aria-label':'Minimized stream controls'},
+    node('button',{id:'streaming-mini-expand',class:'streaming-mini-btn',type:'button','aria-label':'Expand stream',title:'Expand',onclick:h.expand},
+      icon('fullscreen')),
+    node('button',{id:'streaming-mini-close',class:'streaming-mini-btn danger',type:'button','aria-label':'Close stream',title:'Close',onclick:h.stop},
+      icon('clear')));
+  return node('section',{id:'streaming-stage',hidden:'','aria-label':'Remote Streaming'},
+    node('div',{id:'streaming-viewer'},
+      node('video',{id:'streaming-pip-video',class:'streaming-pip-video',playsinline:'',muted:'',autoplay:'','aria-hidden':'true'}),
+      node('div',{id:'streaming-pan',hidden:'','aria-label':'Drag to move the local view'})),
+    miniControls,
+    node('div',{id:'streaming-poor',role:'status',hidden:''},icon('warning'),'Connection quality'),
+    node('pre',{id:'streaming-statistics',hidden:'','aria-label':'Statistics'}),
+    node('p',{id:'streaming-live-status',class:'streaming-live-status',role:'status'}),
+    node('div',{id:'streaming-controls-shield',hidden:'','aria-hidden':'true'}),
+    node('div',{id:'streaming-controls-area'},
+      node('button',{id:'streaming-controls-toggle',class:'streaming-float-button',type:'button','aria-label':'Streaming controls',
+        'aria-expanded':'false'},icon('quick-menu')),
+      node('section',{id:'streaming-shortcuts',class:'floating-quick-menu',hidden:'','aria-label':'Quick Menu'}),
+      node('section',{id:'streaming-function-bar',class:'function-bar',hidden:'','aria-label':'Function Bar'}),
+      node('section',{id:'streaming-secondary',class:'streaming-popover',hidden:''}),controls));
+}
+
 export function streamingPage(h) {
   const displayArea=node('div',{class:'stack'},
     field('Display Area',select([['full','Full Screen'],['safe','Safe Area (Recommended)'],['custom','Custom']],'safe',
@@ -427,11 +464,6 @@ export function streamingPage(h) {
   settingsContent.append(field('Section',sectionPicker),
     ...sections.map(([id,label,children])=>node('section',{class:'stack','data-stream-section':id,'data-stream-label':label,hidden:id!=='display'},children)));
   streamingSettingsMode(settingsContent,false);
-  const controls=node('section',{id:'streaming-controls',hidden:'','aria-label':'Streaming Settings'},
-    node('div',{class:'streaming-control-panel'},
-      node('div',{class:'toolbar spread'},node('h2',{},'Streaming Settings'),
-        button('Close',h.closeControls,{id:'streaming-settings-close'})),
-      node('div',{id:'streaming-active-quality'})));
   return node('div',{id:'streaming-screen'},title('Remote Streaming'),
     node('div',{id:'streaming-setup'},card(node('p',{id:'streaming-status',class:'small muted',role:'status'}),
       node('section',{id:'streaming-recovery',class:'notice',hidden:'','aria-label':'Display Recovery'},
@@ -439,19 +471,7 @@ export function streamingPage(h) {
         row(button('Retry Display Recovery',h.recover,{id:'streaming-recover'}),button('Keep Current Display Layout',h.keepLayout,{id:'streaming-keep-layout'}))),
       location.protocol==='http:'&&notice('Local HTTP is unencrypted. Clipboard and other browser features may require HTTPS.'),
       button('Start Streaming',h.start,{id:'streaming-start',kind:'primary'}),
-      node('div',{id:'streaming-setup-quality'},settingsContent))),
-    node('section',{id:'streaming-stage',hidden:'','aria-label':'Remote Streaming'},
-      node('div',{id:'streaming-viewer'},node('div',{id:'streaming-pan',hidden:'','aria-label':'Drag to move the local view'})),
-      node('div',{id:'streaming-poor',role:'status',hidden:''},icon('warning'),'Connection quality'),
-      node('pre',{id:'streaming-statistics',hidden:'','aria-label':'Statistics'}),
-      node('p',{id:'streaming-live-status',class:'streaming-live-status',role:'status'}),
-      node('div',{id:'streaming-controls-shield',hidden:'','aria-hidden':'true'}),
-      node('div',{id:'streaming-controls-area'},
-        node('button',{id:'streaming-controls-toggle',class:'streaming-float-button',type:'button','aria-label':'Streaming controls',
-          'aria-expanded':'false'},icon('quick-menu')),
-        node('section',{id:'streaming-shortcuts',class:'floating-quick-menu',hidden:'','aria-label':'Quick Menu'}),
-        node('section',{id:'streaming-function-bar',class:'function-bar',hidden:'','aria-label':'Function Bar'}),
-        node('section',{id:'streaming-secondary',class:'streaming-popover',hidden:''}),controls)));
+      node('div',{id:'streaming-setup-quality'},settingsContent))));
 }
 
 
@@ -567,7 +587,7 @@ export function dashboard(pc, state, h, existing) {
         pending ? 'Pending changes' : !online && pc.lastSync ? 'Saved on this device' :
         online && state.checkedAt ? 'Synchronized' : 'Awaiting first sync'))),
       online && state.incomingCount > 0 && button(state.incomingCount === 1 ? '1 file ready to download' :
-      state.incomingCount+' files ready to download', h.openFiles, {symbol:'clipboard'}),
+      state.incomingCount+' files ready to download', h.openFiles, {symbol:'file-transfer'}),
       state.conflict && button('Review sync conflict',h.review,{kind:'primary'}),
       offlineWake && button('Copy WoL MAC',() => h.copy(offlineWake.mac),{symbol:'power'}),
       button('Sync now',h.sync,{disabled:syncing,symbol:'sync'})));
@@ -667,20 +687,23 @@ export function dashboard(pc, state, h, existing) {
 async function quickPicker(pc,state,h,key,name){
   if(document.getElementById('quick-picker'))return;
   const content=node('div',{class:'stack','aria-live':'polite'},notice('Loading…'));
-  const dialog=node('dialog',{id:'quick-picker',class:'card','aria-label':name},
-    node('h2',{},name),content,button('Cancel',()=>dialog.close()));
+  const dialog=node('dialog',{id:'quick-picker',class:'card quick-picker-dialog','aria-label':name},
+    node('div',{class:'toolbar spread'},node('h2',{},name),button('Close',()=>dialog.close())),
+    content);
   showDialog(dialog);
   try {
     if(key==='app-launcher'){
-      if(!globalThis.bcmCompanion?.actions||!h.automation){
+      if(!globalThis.bcmCompanion?.actions||!h.companion||!pc?.scopes?.includes('automation')){
         content.replaceChildren(notice('App Launcher is unavailable on this connection.'));
         return;
       }
       content.replaceChildren();
-      await globalThis.bcmCompanion.actions(content,data=>h.automation(data),'launch',false);
+      await globalThis.bcmCompanion.actions(content,data=>h.companion(pc,'automation',data),'launch',false);
       return;
     }
     if(key==='sleep-timer'){
+      if(h.refreshSleepTimer)await h.refreshSleepTimer(true);
+      if(!dialog.isConnected)return;
       content.replaceChildren(sleepTimerCard(state,h));
       return;
     }
@@ -697,7 +720,10 @@ async function quickPicker(pc,state,h,key,name){
       const apply=button('Apply',async ()=>{
         const value=choice.value;
         if(!value)return;
-        if(value.startsWith('display:')&&!confirm('Use only this physical display? Other physical displays will be disabled.'))return;
+        const promptText=data.sessionMode==='game'
+          ? 'Set this display as the default Game Mode output? It will take effect the next time Game Mode starts.'
+          : 'Use only this physical display? Other physical displays will be disabled.';
+        if(value.startsWith('display:')&&!confirm(promptText))return;
         apply.disabled=true;
         try{
           const ok=await (value.startsWith('profile:')?h.apply(value.slice(8),pc.id):h.selectDisplay(value.slice(8),pc.id));
@@ -1109,8 +1135,8 @@ export function openGuide(topicId) {
   if (document.getElementById('bcm-guide')) return;
   if(typeof topicId!=='string'){
     const route=location.hash.slice(1).replace(/^launch\//,'').split('/')[0];
-    topicId={controllers:'controllers-and-shortcuts',keyboard:'controllers-and-shortcuts',
-      'virtual-pad':'controllers-and-shortcuts',streaming:'remote-streaming'}[route]||route;
+    topicId={controllers:'controllers-and-shortcuts',keyboard:'controllers-and-shortcuts',shortcuts:'controllers-and-shortcuts',
+      'devices-wake':'controllers-and-shortcuts','virtual-pad':'controllers-and-shortcuts',streaming:'remote-streaming'}[route]||route;
   }
   const topicIcons = {dashboard:'dashboard',actions:'actions','controllers-and-shortcuts':'controllers',
     displays:'displays',clipboard:'clipboard','file-transfer':'file-transfer','remote-input':'remote-input',
@@ -1178,17 +1204,37 @@ export function actionSearch(current,state,h) {
   const events = new AbortController();
   const viewport = window.visualViewport;
   const fit = () => {
-    dialog.style.setProperty('--search-viewport-height',(viewport?.height || window.innerHeight)+'px');
-    dialog.style.setProperty('--search-viewport-top',(viewport?.offsetTop || 0)+'px');
+    const kb = navigator.virtualKeyboard?.boundingRect;
+    const rawHeight = viewport?.height || window.innerHeight;
+    const height = Math.max(110, rawHeight - (kb?.height > 0 ? kb.height : 0));
+    const width = viewport?.width || window.innerWidth;
+    const top = viewport?.offsetTop || 0;
+    const left = viewport?.offsetLeft || 0;
+    const keyboardOpen = (window.innerHeight - height) > 70 || (kb?.height || 0) > 0;
+    const compact = height < 420 || (width > height && height < 520);
+    dialog.classList.toggle('search-compact', compact);
+    dialog.classList.toggle('search-keyboard-open', keyboardOpen);
+    dialog.style.setProperty('--search-viewport-height', height + 'px');
+    dialog.style.setProperty('--search-viewport-width', width + 'px');
+    dialog.style.setProperty('--search-viewport-top', top + 'px');
+    dialog.style.setProperty('--search-viewport-left', left + 'px');
   };
   for (const event of ['resize','scroll']) viewport?.addEventListener(event,fit,{signal:events.signal});
   window.addEventListener('resize',fit,{signal:events.signal});
-  dialog.addEventListener('close',() => events.abort(),{once:true});
+  window.addEventListener('orientationchange',fit,{signal:events.signal});
+  screen.orientation?.addEventListener?.('change',fit,{signal:events.signal});
+  navigator.virtualKeyboard?.addEventListener?.('geometrychange',fit,{signal:events.signal});
+  document.documentElement.classList.add('search-dialog-open');
+  dialog.addEventListener('close',() => {
+    document.documentElement.classList.remove('search-dialog-open');
+    events.abort();
+  },{once:true});
   dialog.addEventListener('actions-update',update);
   text.addEventListener('input',() => { list.scrollTop = 0; update(); });
   fit();
   update();
   showDialog(dialog);
+  requestAnimationFrame(fit);
 }
 
 function favoriteButton(action,active,h,compact = false) {
@@ -1232,13 +1278,222 @@ function padButtons(h,compact=false) {
     button(compact?'':'Edit Pad Layout',h.editPad,{symbol:compact?'edit':undefined,id:'edit-pad-layout',title:'Edit Pad Layout'}));
 }
 
-export function mappings(pc, state, h, kind) {
+export function shortcutsPage(pc, state, h, subtab, currentController) {
+  const components = state.components || pc?.snapshot?.components;
+  const enabled = state.componentEnabled || pc?.snapshot?.componentEnabled;
+  const ctrlOk = enabled?.['controller-input'] !== false && components?.controllers !== false && components?.['controller-runtime'] !== false;
+  const kbOk = enabled?.keyboard !== false && (!components || components.keyboard !== false);
+  const active = (subtab === 'keyboard' && kbOk) || !ctrlOk ? 'keyboard' : 'controllers';
+  const tabs = node('div', {class:'toolbar', role:'tablist', 'aria-label':'Shortcuts sections'},
+    ctrlOk && button('Controller Mappings', () => h.shortcutsTab('controllers'), {kind:active === 'controllers' ? 'primary' : '', 'aria-selected':String(active === 'controllers')}),
+    kbOk && button('Keyboard Shortcuts', () => h.shortcutsTab('keyboard'), {kind:active === 'keyboard' ? 'primary' : '', 'aria-selected':String(active === 'keyboard')}));
+  const exportBar = pc?.draft ? row(
+    button('Export JSON', () => h.exportProfile(active === 'keyboard' ? 'keyboard' : currentController), {disabled:state.connection !== 'Online'}),
+    button('Import JSON', () => h.importProfile(active === 'keyboard' ? 'keyboard' : currentController), {disabled:state.connection !== 'Online'}),
+    button('Download PDF', () => h.pdf(active === 'keyboard' ? 'keyboard' : currentController))) : null;
+  const body = mappings(pc, state, h, active === 'keyboard' ? 'keyboard' : currentController, true);
+  return node('div', {class:'stack'},
+    title('Shortcuts', 'Manage controller mappings and keyboard shortcuts. Edits sync to your PC.'),
+    tabs, exportBar, body);
+}
+
+export function devicesWakePage(pc, state, h, subtab = 'devices') {
+  const active = subtab === 'wake' ? 'wake' : 'devices';
+  const tabs = node('div', {class:'toolbar', role:'tablist', 'aria-label':'Devices and Wake sections'},
+    button('Devices', () => h.devicesTab('devices'), {kind:active === 'devices' ? 'primary' : ''}),
+    button('Wake Settings', () => h.devicesTab('wake'), {kind:active === 'wake' ? 'primary' : ''}),
+    button('Refresh Devices', () => h.refreshDevicesWake(true), {symbol:'sync', disabled:state.connection !== 'Online'}));
+  const root = node('div', {class:'stack', id:'devices-wake-page'},
+    title('Devices & Wake', 'Manage detected peripherals, device types, wake permissions and post-wake automations.'),
+    tabs);
+  const online = state.connection === 'Online';
+  if (!online) {
+    root.append(card(notice('Connect to the PC to view and manage devices, wake permissions and wake automations.')));
+    return root;
+  }
+  const inv = state.devicesWake;
+  if (!inv) {
+    const batCard = controllerBatterySection(state);
+    if (batCard) root.append(batCard);
+    if (state.devicesWakeError) root.append(card(notice(state.devicesWakeError)));
+    else if (!batCard) root.append(card(notice('Loading detected devices and wake status…')));
+    return root;
+  }
+  const devices = Array.isArray(inv.devices) ? inv.devices : [];
+  const batteries = Array.isArray(state.controllerBatteries) ? state.controllerBatteries
+    : (Array.isArray(inv.controllerBatteries) ? inv.controllerBatteries : []);
+  const isConnected = d => !(d.present === false || d.connected === false || d.state === 'Disconnected');
+  const batteryOf = d => d.classification === 'Controller' ? batteries.find(b => b.deviceId === d.id) : null;
+  const deviceTypes = Array.isArray(inv.deviceTypes) && inv.deviceTypes.length ? inv.deviceTypes
+    : ['Automatic','Controller','Wireless Receiver','Mouse','Keyboard','Audio Device','Other Device'];
+
+  if (active === 'devices') {
+    const categories = Array.isArray(inv.categories) && inv.categories.length ? inv.categories
+      : ['Controllers','Wireless Receivers','Mice','Keyboards','Audio Devices','Other Devices'];
+    const sortDevs = list => [...list].sort((a, b) => (isConnected(b) ? 1 : 0) - (isConnected(a) ? 1 : 0) || String(a.name || '').localeCompare(String(b.name || '')));
+    const byCat = new Map(categories.map(c => [c, []]));
+    for (const dev of sortDevs(devices)) {
+      const cat = dev.category || (dev.classification === 'Controller' ? 'Controllers' : 'Other Devices');
+      (byCat.get(cat) || byCat.get('Other Devices')).push(dev);
+    }
+    let renderedAny = false;
+    for (const cat of categories) {
+      const items = byCat.get(cat) || [];
+      if (!items.length) continue;
+      renderedAny = true;
+      const section = node('details', {class:'card stack', open:cat === 'Controllers'},
+        node('summary', {}, `${cat} (${items.length})`));
+      for (const d of items) {
+        const connected = isConnected(d);
+        const bat = batteryOf(d);
+        const batText = bat && Number.isInteger(bat.capacity) ? `${bat.capacity}%${bat.status ? ' · ' + bat.status : ''}` : '';
+        const selectedType = d.manualClassification ? (d.deviceTypeOverride || d.deviceType || 'Controller') : 'Automatic';
+        const typeSelect = select(deviceTypes.map(opt => [opt, opt === 'Automatic' && d.detectedCategory ? `Automatic (${d.detectedCategory.replace(/s$/, '')})` : opt]),
+          selectedType, {'aria-label':'Device type for ' + d.name, disabled:!d.canClassify,
+            onchange:e => h.deviceAction({action:'classify', id:d.id, name:e.target.value})});
+        const audio = d.audio || {};
+        const audioToggle = d.classification === 'Controller' && audio.supported && audio.available ? (() => {
+          const [lbl, box] = check('Enable Controller Audio Output', Boolean(audio.enabled));
+          box.onchange = () => h.deviceAction({action:'audio', id:d.id, enabled:box.checked});
+          return lbl;
+        })() : null;
+        const detailsList = node('dl', {class:'pc-summary-details'},
+          node('div', {}, node('dt', {}, 'Original name'), node('dd', {}, d.originalName || d.name)),
+          d.alias && node('div', {}, node('dt', {}, 'Custom name'), node('dd', {}, d.alias)),
+          node('div', {}, node('dt', {}, 'Connection'), node('dd', {}, d.connection || 'Unknown')),
+          d.location && node('div', {}, node('dt', {}, 'Location'), node('dd', {}, d.location)),
+          Array.isArray(d.usbModel) && d.usbModel.length && node('div', {}, node('dt', {}, 'USB VID:PID'), node('dd', {}, d.usbModel.join(':'))),
+          node('div', {}, node('dt', {}, 'Wake capability'), node('dd', {}, d.state || 'Unknown')),
+          d.diagnostic && node('div', {}, node('dt', {}, 'Diagnostics'), node('dd', {}, d.diagnostic)));
+        const rowItem = node('div', {class:'item stack'},
+          node('div', {class:'toolbar spread'},
+            node('div', {}, node('strong', {}, d.name),
+              node('div', {class:'toolbar'},
+                status(d.connection || 'Unknown', ''),
+                status(connected ? 'Connected' : 'Disconnected', connected ? 'online' : ''),
+                batText && status('Battery ' + batText, bat.capacity <= 15 ? 'warn' : 'online'))),
+            d.present !== false && button('Rename', () => {
+              const next = prompt('Device name (leave empty to restore original):', d.alias || d.name);
+              if (next !== null) void h.deviceAction({action:'rename', id:d.id, name:next});
+            }, {symbol:'edit'})),
+          node('details', {}, node('summary', {}, 'Device Details'),
+            node('div', {class:'stack'},
+              field('Device Type', typeSelect),
+              audioToggle,
+              audio.note && notice(audio.note),
+              detailsList)));
+        section.append(rowItem);
+      }
+      root.append(section);
+    }
+    if (!renderedAny) root.append(card(notice('No devices detected yet. Connect a controller or peripheral and tap Refresh Devices.')));
+    const batCard = controllerBatterySection({
+      ...state,
+      controllerBatteries: batteries,
+      controllerDevices: Array.isArray(state.controllerDevices) ? state.controllerDevices : devices,
+    });
+    if (batCard) root.append(batCard);
+    return root;
+  }
+
+  // Wake Settings tab: Wake from Sleep, After Wake, Advanced Wake Settings (collapsed).
+  const controllers = devices.filter(d => d.classification === 'Controller');
+  const wakeSection = card(node('h2', {}, 'Wake from Sleep'),
+    notice('Hardware wake permissions are independent of device type and After Wake actions.'));
+  if (!controllers.length) {
+    wakeSection.append(notice('No wake-eligible controllers or receivers detected.'));
+  }
+  for (const d of controllers) {
+    const connected = isConnected(d);
+    const [wakeLabel, wakeBox] = check('Enable Wake', Boolean(d.enabled));
+    wakeBox.disabled = !d.canToggle;
+    wakeBox.onchange = () => {
+      if (wakeBox.checked && (d.requiresWakeConfirmation || d.hubWake?.shared)) {
+        if (!confirm('Enabling wake on a shared USB hub can allow other devices on that hub to wake the PC. Continue?')) {
+          wakeBox.checked = false;
+          return;
+        }
+      }
+      void h.deviceAction({action:wakeBox.checked ? 'enable' : 'disable', id:d.id, confirmed:true});
+    };
+    const controls = [wakeLabel];
+    if (d.canTest && inv.sessionSwitch?.canTest) {
+      controls.push(button('Verify Wake', () => h.deviceAction({action:'test', id:d.id})));
+    }
+    wakeSection.append(node('div', {class:'item stack'},
+      node('div', {class:'toolbar spread'},
+        node('div', {}, node('strong', {}, d.name),
+          notice([d.connection, connected ? 'Connected' : 'Disconnected', d.state].filter(Boolean).join(' · '))),
+        row(...controls)),
+      d.hubWake && notice(`Shared USB hub: ${d.hubWake.name || 'USB hub'} (${d.hubWake.location || ''})`),
+      d.diagnostic && notice(d.diagnostic)));
+  }
+  root.append(wakeSection);
+
+  // After Wake section: Switch to Game Mode + Allowed Controllers + Wake Automations.
+  const setting = inv.sessionSwitch || {};
+  const [gmLabel, gmBox] = check('Switch to Game Mode after Wake', Boolean(setting.enabled));
+  gmBox.disabled = !setting.enabled && !setting.available;
+  gmBox.onchange = () => {
+    if (gmBox.checked && !confirm('An allowed controller reconnecting within 6 seconds after resume can close desktop apps and switch to Steam Game Mode. Enable this option?')) {
+      gmBox.checked = false;
+      return;
+    }
+    void h.deviceAction({action:'wake-session', enabled:gmBox.checked, confirmed:true});
+  };
+  const physicalControllers = controllers.filter(d => d.connection !== 'Wireless receiver' && !d.steamReceiver);
+  const allowedDetails = physicalControllers.length && setting.available ? node('details', {},
+    node('summary', {}, 'Allowed Controllers'),
+    node('div', {class:'stack'}, ...physicalControllers.map(d => {
+      const [lbl, box] = check(`${d.name} (${isConnected(d) ? 'Connected' : 'Disconnected'})`, Boolean(d.gameModeEnabled));
+      box.onchange = () => h.deviceAction({action:'session', id:d.id, enabled:box.checked});
+      return lbl;
+    }))) : null;
+  const wakeAutoHost = node('div', {class:'stack'});
+  if (globalThis.bcmCompanion?.wakeAutomations && pc.scopes.includes('automation')) {
+    void globalThis.bcmCompanion.wakeAutomations(wakeAutoHost, data => h.companion(pc, 'automation', data), {
+      onManageAll: () => { location.hash = '#actions'; },
+    });
+  } else {
+    wakeAutoHost.append(notice('Grant Automation permission in Manager to edit Wake Automations from Remote.'));
+  }
+  root.append(card(
+    node('h2', {}, 'After Wake'),
+    gmLabel,
+    notice(setting.available
+      ? 'Allowed controllers can switch to Game Mode within 6 seconds after resume. Switching may close open desktop apps.' + (setting.last ? ' ' + setting.last : '')
+      : 'Requires Controller support and Desktop / Game Mode Switch.'),
+    allowedDetails,
+    node('h3', {}, 'Wake Automations'),
+    wakeAutoHost));
+
+  // Advanced Wake Settings (collapsed).
+  const adv = node('details', {class:'card'}, node('summary', {}, 'Advanced Wake Settings'));
+  const advBody = node('div', {class:'stack'});
+  const modes = inv.sleep?.modes?.length ? inv.sleep.modes : (inv.sleep?.states || []);
+  if (modes.length) advBody.append(notice(`Kernel suspend modes: ${modes.join(', ')}${inv.sleep?.active ? ' · Active: ' + inv.sleep.active : ''}`));
+  advBody.append(notice(`Shared reconnection window: ${inv.resumeWindow || 6} seconds.`));
+  if (Array.isArray(inv.adapters) && inv.adapters.length) {
+    advBody.append(node('h3', {}, 'Bluetooth Adapters'),
+      ...inv.adapters.map(a => notice(`${a.name} (${a.location || 'Unavailable'}) · ${a.state}${a.diagnostic ? ' · ' + a.diagnostic : ''}`)));
+  }
+  if (Array.isArray(inv.diagnostics) && inv.diagnostics.length) {
+    advBody.append(node('h3', {}, 'Diagnostics'), ...inv.diagnostics.map(m => notice(m)));
+  }
+  if (inv.wakeOnLan?.adapters?.length) {
+    advBody.append(node('h3', {}, 'Wake-on-LAN Adapters (read-only)'),
+      ...inv.wakeOnLan.adapters.map(a => notice(`${a.name || a.interface} · MAC ${a.mac || 'Unknown'} · ${a.driverState || a.state || ''}`)));
+  }
+  adv.append(advBody);
+  root.append(adv);
+  return root;
+}
+
+export function mappings(pc, state, h, kind, embedded = false) {
   const keyboard = kind === 'keyboard';
-  const page = title(keyboard ? 'Keyboard shortcuts' : 'Controllers',
+  const page = embedded ? null : title(keyboard ? 'Keyboard shortcuts' : 'Controllers',
     'Edits are saved on this device. Sync to validate and apply them on the PC.');
-  if (!keyboard && padAllowed(pc,state)) page.append(padButtons(h));
-  const batteryCard = !keyboard ? controllerBatterySection(state) : null;
-  if (!pc?.draft) return node('div', {}, page, batteryCard, card(notice('Pair a PC and complete the first sync.')));
+  if (!pc?.draft) return node('div', {}, page, card(notice('Pair a PC and complete the first sync.')));
   const config = pc.draft;
   const makeId = () => localId().replaceAll('-', '');
   const rows = keyboard ? config.keyboard : config.controllers[kind];
@@ -1262,7 +1517,7 @@ export function mappings(pc, state, h, kind) {
     editors.unshift(editor(id, keyboard ? {id, name:'', key:'A', modifiers:['CTRL','ALT'], action:first, enabled:true}
       : {name:'', buttons:[], action:first, hold_ms:1800, cooldown_ms:1500, enabled:true}, true));
   }
-  return node('div', {class:'stack'}, page, batteryCard, control, card(
+  return node('div', {class:'stack'}, page, control, card(
     node('div', {class:'toolbar spread'}, node('h2', {}, keyboard ? 'Saved shortcuts' : LABELS[kind]),
       row(keyboard && button('Restore default keyboard shortcuts',h.keyboardDefaults,{disabled:state.connection!=='Online'}),
         button('Add shortcut', h.addMapping, {kind:'primary', disabled:!actions.length || state.newMapping}))),
@@ -1346,15 +1601,22 @@ function powerControlsAvailable(pc,state) {
 }
 
 function sleepTimerCard(state,h) {
+  const actionSelect = select([['suspend','Suspend'],['shutdown','Shut down']], state.sleepTimerAction || 'suspend',
+    {id:'sleep-timer-action','aria-label':'Timer action'});
+  const actionText = state.sleepTimerAction === 'shutdown' ? 'Shut down' : 'Suspend';
+  const statusText = Number.isFinite(state.sleepTimer)
+    ? `${actionText} · ${sleepTimerLabel(state.sleepTimer)}`
+    : sleepTimerLabel(state.sleepTimer);
   return node('section',{class:'card stack',id:'sleep-timer-card','aria-label':'Sleep timer'},
     node('div',{class:'toolbar spread'},node('h3',{},'Sleep timer'),
-      node('span',{id:'sleep-timer-remaining',class:'small muted',role:'status'},sleepTimerLabel(state.sleepTimer))),
+      node('span',{id:'sleep-timer-remaining',class:'small muted',role:'status'},statusText)),
+    field('Action',actionSelect),
     node('div',{class:'toolbar'},
-      ...[15,30,60,90,120].map(minutes => button(minutes + ' min', () => h.sleepTimer({minutes}),
-        {title:'Suspend in ' + minutes + ' minutes'})),
+      ...[15,30,60,90,120].map(minutes => button(minutes + ' min', () => h.sleepTimer({minutes, action:actionSelect.value}),
+        {title:'Run after ' + minutes + ' minutes'})),
       button('Cancel', () => h.sleepTimer({cancel:true}), {id:'sleep-timer-cancel',
         disabled:!Number.isFinite(state.sleepTimer)})),
-    notice('Suspends the PC after the selected delay. Starting a new timer replaces the current one.'));
+    notice('Suspends or shuts down the PC after the selected delay. Starting a new timer replaces the current one.'));
 }
 
 export function actionPage(pc,state,h,expanded,category) {
@@ -1985,6 +2247,85 @@ export function canApplyDisplay(pc, state, name) {
     Object.hasOwn(pc.draft?.displays ?? {}, name) && equal(pc.draft.displays[name], pc.base?.displays[name]);
 }
 
+export function gameModeDisplayPanel(pc, state, h) {
+  const panel = card(node('div', {class:'toolbar spread'}, node('h2', {}, 'Game Mode Display'),
+    state.gameModeDisplay?.sessionMode && status(state.gameModeDisplay.sessionMode === 'game' ? 'Game Mode' : 'Desktop Mode',
+      state.gameModeDisplay.sessionMode === 'game' ? 'online' : '')));
+  panel.id = 'gamemode-display-panel';
+  const online = state.connection === 'Online';
+  const gm = state.gameModeDisplay;
+  if (!online) {
+    panel.append(notice('Connect to the PC to configure the default Game Mode display.'));
+    return panel;
+  }
+  if (!gm) {
+    panel.append(notice('Reading Game Mode display settings…'));
+    return panel;
+  }
+  const cur = gm.selected || '';
+  const opts = [['', 'Automatic (Bazzite default)'], ...[...new Set([...(gm.outputs || []), ...(cur ? [cur] : [])])].map(v => [v, v])];
+  const picker = select(opts, cur, {'aria-label':'Default Game Mode display', disabled:!gm.supported || !pc.scopes.includes('configuration')});
+  const saveBtn = button('Save Game Mode display', () => h.saveGameModeDisplay(picker.value),
+    {kind:'primary', disabled:!gm.supported || !pc.scopes.includes('configuration')});
+  panel.append(field('Default Game Mode display', picker), row(saveBtn, button('Refresh', h.refreshDisplaysExtras, {symbol:'sync'})),
+    notice(gm.supported ? (gm.liveSwitchNote || '') : 'gamescope-session-plus is not detected on this PC.'));
+  return panel;
+}
+
+export function hdmiCecPanel(pc, state, h) {
+  const labels = {enabled:'Enabled', disabled:'Disabled', hardware_unavailable:'No hardware', unsupported_operation:'Unsupported', error:'Error'};
+  const cec = state.hdmiCec;
+  const panel = card(node('div', {class:'toolbar spread'}, node('h2', {}, 'HDMI-CEC'),
+    cec && status(labels[cec.status] || cec.status, cec.status === 'enabled' ? 'online' : '')));
+  panel.id = 'hdmi-cec-panel';
+  const online = state.connection === 'Online';
+  if (!online) {
+    panel.append(notice('Connect to the PC to manage native Bazzite HDMI-CEC.'));
+    return panel;
+  }
+  if (!cec) {
+    panel.append(notice('Checking native Bazzite HDMI-CEC status…'));
+    return panel;
+  }
+  panel.append(notice(cec.message || ''));
+  const canConfig = pc.scopes.includes('configuration');
+  const canControl = pc.scopes.includes('control');
+  const canToggle = canConfig && cec.status !== 'hardware_unavailable' && cec.serviceEnabled !== 'masked';
+  const controls = [button('Refresh CEC status', h.refreshDisplaysExtras, {symbol:'sync'})];
+  if (canToggle && cec.status === 'disabled') controls.push(button('Enable HDMI-CEC', () => h.cecCommand({action:'enable'}), {kind:'primary'}));
+  if (canToggle && cec.status === 'enabled') controls.push(button('Disable HDMI-CEC', () => h.cecCommand({action:'disable'}), {kind:'danger'}));
+  panel.append(row(...controls));
+  const ops = new Set(cec.supportedOperations || []);
+  const opLabels = [['power-on','Power On TV'],['standby','Standby TV'],['active-source','Select Input'],
+    ['volume-up','Volume Up'],['volume-down','Volume Down'],['mute','Mute']];
+  const visibleOps = opLabels.filter(([key]) => cec.actionsAvailable && ops.has(key));
+  if (visibleOps.length && canControl) {
+    panel.append(node('h3', {}, 'Direct Controls'),
+      row(...visibleOps.map(([key, label]) => button(label, () => h.cecCommand({action:key})))));
+  }
+  const settingEntries = Object.entries(cec.settings || {});
+  if (settingEntries.length && canConfig) {
+    panel.append(node('h3', {}, 'Bazzite HDMI-CEC Settings'),
+      node('div', {class:'stack'}, ...settingEntries.map(([key, item]) => {
+        const [lbl, box] = check(item.label, Boolean(item.enabled));
+        box.onchange = () => h.cecCommand({action:'setting', setting:key, value:box.checked});
+        return lbl;
+      })));
+  }
+  if (cec.detectedDevices?.length) {
+    panel.append(node('h3', {}, 'Detected CEC Devices'),
+      node('div', {class:'stack'}, ...cec.detectedDevices.map(d =>
+        notice([d.name || d.type, `Logical ${d.logicalAddress}`, d.powerStatus].filter(Boolean).join(' · ')))));
+  }
+  panel.append(node('details', {}, node('summary', {}, 'HDMI-CEC diagnostics'),
+    node('pre', {}, JSON.stringify({
+      status:cec.status, cecMode:cec.cecMode, service:cec.service, serviceEnabled:cec.serviceEnabled,
+      serviceActive:cec.serviceActive, devices:cec.devices, usbAdapters:cec.usbAdapters,
+      physicalAddress:cec.physicalAddress, supportedOperations:cec.supportedOperations
+    }, null, 2))));
+  return panel;
+}
+
 export function displaysPage(pc, state, h) {
   if (!pc?.draft) return node('div', {}, title('Displays'), card(notice('Pair a PC and complete the first sync.')));
   const live = state.displays;
@@ -1997,8 +2338,11 @@ export function displaysPage(pc, state, h) {
       button('New profile', h.addDisplay, {kind:'primary', disabled:state.newDisplay})),
       state.newDisplay && displayEditor('', {description:'', outputs:Object.fromEntries(inventory.map(d => [d.name, {
         enabled:d.enabled, primary:d.primary, scale:d.scale, orientation:d.orientation, position:d.position, mode:d.currentMode, hdr:d.hdr,
+        ...(d.mirror ? {mirror:d.mirror} : {}), ...(d.vrr ? {vrr:d.vrr} : {}),
       }]))}), saved.length ? saved : notice('No profiles saved.')),
     connectedDisplays(pc, state, h),
+    gameModeDisplayPanel(pc, state, h),
+    hdmiCecPanel(pc, state, h),
     card(row(node('h2', {}, live ? 'Live layout inventory' : 'Saved layout inventory'),
       button('Detect displays', h.discover, {disabled:state.connection !== 'Online', symbol:'sync'})),
       inventory.length ? grid(inventory.map(d => node('div', {}, node('h3', {}, d.label || d.name),
@@ -2084,10 +2428,14 @@ export function displaysPage(pc, state, h) {
       const explanation = node('p',{class:'small muted','aria-live':'polite'});
       const [primaryLabel, primary] = check('Primary', opt.primary ?? false);
       const [hdrLabel, hdr] = check('HDR', opt.hdr ?? false);
+      const heading = node('h3', {}, connector);
       const liveInfo = inventory.find(display => display.name === connector);
       const mirrorSources = [...names].filter(other => other !== connector);
       const mirror = select([['','None (Independent)'], ...mirrorSources.map(other => [other, other])], opt.mirror ?? '',
         {'aria-label':'Replica of for ' + connector, disabled:liveInfo?.replicationSupported === false});
+      if (opt.mirror && !mirrorSources.includes(opt.mirror)) {
+        mirror.append(node('option', {value:opt.mirror, selected:true}, opt.mirror + ' (unavailable)'));
+      }
       const vrrSupported = Boolean(liveInfo?.vrrSupported || opt.vrr);
       const vrr = select([['','Unchanged'],['never','Never'],['automatic','Automatic'],['always','Always']], opt.vrr ?? '',
         {'aria-label':'VRR for ' + connector, disabled:!vrrSupported});
@@ -2115,20 +2463,30 @@ export function displaysPage(pc, state, h) {
       posX.addEventListener('input', syncPosFromCoords);
       posY.addEventListener('input', syncPosFromCoords);
       position.addEventListener('input', syncCoordsFromPos);
+      const mirrorNote = node('p',{class:'small muted',hidden:true});
       const settings = node('div',{class:'stack display-state-settings'},row(primaryLabel,hdrLabel),
         node('div',{class:'stack'},field('Resolution @ refresh rate',mode),modes && field('Detected mode',modes)),
         grid(field('Scale',scale),field('Orientation',orientation)),
         grid(field('Replica of',mirror),field('VRR / Adaptive Sync',vrr)),
+        mirrorNote,
         node('details',{},node('summary',{},'Coordinates'),grid(field('Horizontal position (X)',posX),field('Vertical position (Y)',posY))));
       function updateState() {
         const value=selectedState();
         settings.hidden=value!=='enabled';
+        const mirrored=value==='enabled'&&Boolean(mirror.value);
+        heading.textContent=connector+(mirrored?' · Replica of '+mirror.value:'');
+        posX.disabled=mirrored;
+        posY.disabled=mirrored;
+        primary.disabled=mirrored;
+        if(mirrored&&primary.checked)primary.checked=false;
+        mirrorNote.hidden=!mirrored;
+        mirrorNote.textContent=mirrored?`Mirrors ${mirror.value}. Position and primary selection follow the source display.`:'';
         explanation.textContent={enabled:'Enable this display using the settings below.',
           disabled:'Turn off this display when applying the profile.',
           unchanged:'Keep this display in its current state.'}[value];
       }
       updateState();
-      list.append(node('div',{class:'item stack display-profile-output'},node('h3',{},connector),selector,explanation,settings));
+      list.append(node('div',{class:'item stack display-profile-output'},heading,selector,explanation,settings));
       outputs.set(connector, {position,primary,selectedState,collect:() => selectedState()!=='unchanged' ? {enabled:selectedState()==='enabled', ...(selectedState()==='enabled' ? {
         ...(primary.checked || opt.primary !== undefined ? {primary:primary.checked} : {}),
         ...(hdr.checked || opt.hdr !== undefined ? {hdr:hdr.checked} : {}), ...(mode.value ? {mode:mode.value.trim()} : {}),

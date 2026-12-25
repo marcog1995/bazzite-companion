@@ -39,6 +39,7 @@ EVENTS = {'desktop':'Desktop Mode entered','game':'Game Mode entered',
           'wake-none-selected':'No selected controller reconnects'}
 WAKE_TRIGGERS = ('wake', 'wake-any', 'wake-selected', 'wake-none', 'wake-none-selected')
 WAKE_EXECUTION_DELAYS = (0, 2, 5, 10, 30)
+WAKE_MODE_FILTERS = ('any', 'desktop', 'game')
 
 
 def evaluate_wake_trigger(trigger, reconnected_ids, selected_ids=(), *, detection_failed=False):
@@ -154,14 +155,44 @@ def checked(data,records,owner,key):
         event = data.get('event')
         if event not in EVENTS:
             raise ValueError('Select an event.')
-        target = data.get('target','')
-        targets = event_targets(event) if target else {}
         previous = records.get(key,{})
-        if target and previous.get('event')==event and previous.get('target')==target:
-            targets.setdefault(target,previous['targetName'])
-        if target and target not in targets:
-            raise ValueError('Select an available event source.')
-        row.update(event=event,target=target,targetName=targets.get(target,''))
+        if event in WAKE_TRIGGERS:
+            mode_filter = data.get('modeFilter', 'any')
+            if mode_filter not in WAKE_MODE_FILTERS:
+                raise ValueError('Choose a valid session mode filter.')
+            exec_delay = data.get('executionDelay', 0)
+            if type(exec_delay) is not int or exec_delay not in WAKE_EXECUTION_DELAYS:
+                raise ValueError('Choose a valid execution delay (0, 2, 5, 10, or 30 seconds).')
+            raw_targets = data.get('targets', [])
+            if not isinstance(raw_targets, list) or len(raw_targets) > 32 or any(not isinstance(t, str) or not t for t in raw_targets):
+                raise ValueError('Choose valid controllers for this wake automation.')
+            selected_targets = list(dict.fromkeys(raw_targets))
+            known_targets = event_targets(event) if event in ('wake-selected', 'wake-none-selected') else {}
+            prev_names = previous.get('targetNames') if isinstance(previous.get('targetNames'), dict) else {}
+            if event in ('wake-selected', 'wake-none-selected'):
+                if not selected_targets:
+                    raise ValueError('Select at least one controller for this trigger.')
+                for tid in selected_targets:
+                    if tid not in known_targets and tid not in prev_names:
+                        raise ValueError('Select an available controller.')
+                target_names = {tid: known_targets.get(tid) or prev_names.get(tid, tid) for tid in selected_targets}
+            else:
+                selected_targets = []
+                target_names = {}
+            summary_label = ', '.join(target_names.values())
+            row.update(event=event, target=selected_targets[0] if len(selected_targets)==1 else '',
+                       targetName=summary_label, targets=selected_targets, targetNames=target_names,
+                       modeFilter=mode_filter, executionDelay=exec_delay)
+            # Wake automations are shared across Manager and authorized Remote devices.
+            row['owner'] = None
+        else:
+            target = data.get('target','')
+            targets = event_targets(event) if target else {}
+            if target and previous.get('event')==event and previous.get('target')==target:
+                targets.setdefault(target,previous['targetName'])
+            if target and target not in targets:
+                raise ValueError('Select an available event source.')
+            row.update(event=event,target=target,targetName=targets.get(target,''))
     if kind=='schedule':
         row.update(schedule_fields(data))
         row['next'] = next_time(row,time.time())
@@ -208,6 +239,10 @@ def event_targets(event):
         import wake_on_controller
         known,_ = wake_on_controller.controller_sources(core.HOME)
         return {access.digest(ascii(key)):name for key,name in known.items()}
+    if event in ('wake-selected', 'wake-none-selected'):
+        import wake_on_controller
+        known, _ = wake_on_controller.controller_sources(core.HOME)
+        return dict(known)
     if event in ('game+','game-'):
         return {key:name for key,name,_ in pc_status.games()}
     return {}
@@ -224,7 +259,8 @@ def public(row):
 def portable():
     # Keep logical references. Never migrate the authorizing device or execution state.
     return [{k:v for k,v in public(row).items() if k in
-             ('id','name','kind','steps','repeat','date','days','time','event','target','targetName','app')}
+             ('id','name','kind','steps','repeat','date','days','time','event','target','targetName',
+              'targets','targetNames','modeFilter','executionDelay','app')}
             for row in store().values()]
 
 
@@ -254,8 +290,26 @@ def imported(entries):
         elif kind=='profile':
             if data.get('event') not in EVENTS:
                 raise ValueError('Invalid automation event.')
-            target = reference(data.get('target',''),r'(?:[0-9a-f]{64}|[0-9]{1,10})?')
-            row.update(event=data['event'],target=target,targetName=label(data.get('targetName')) if target else '')
+            if data['event'] in WAKE_TRIGGERS:
+                mode_filter = data.get('modeFilter', 'any')
+                if mode_filter not in WAKE_MODE_FILTERS:
+                    raise ValueError('Invalid wake mode filter.')
+                exec_delay = data.get('executionDelay', 0)
+                if type(exec_delay) is not int or exec_delay not in WAKE_EXECUTION_DELAYS:
+                    raise ValueError('Invalid wake execution delay.')
+                raw_targets = data.get('targets', [])
+                if not isinstance(raw_targets, list) or len(raw_targets) > 32 or any(not isinstance(t, str) or len(t) > 128 for t in raw_targets):
+                    raise ValueError('Invalid wake targets.')
+                raw_names = data.get('targetNames', {})
+                if not isinstance(raw_names, dict):
+                    raw_names = {}
+                target_names = {t: label(raw_names.get(t, t)) for t in raw_targets}
+                row.update(event=data['event'], target=raw_targets[0] if len(raw_targets)==1 else '',
+                           targetName=', '.join(target_names.values()), targets=list(raw_targets),
+                           targetNames=target_names, modeFilter=mode_filter, executionDelay=exec_delay)
+            else:
+                target = reference(data.get('target',''),r'(?:[0-9a-f]{64}|[0-9]{1,10})?')
+                row.update(event=data['event'],target=target,targetName=label(data.get('targetName')) if target else '')
         elif kind=='launch':
             row.update(app=reference(data.get('app'),'app-[a-f0-9]{24}|steam-[0-9]{1,20}'))
         steps = data.get('steps')
@@ -426,10 +480,11 @@ def manage(data,owner=None):
         records = store()
         key = data.get('id')
         current = records.get(key)
-        if key is not None and (not current or owner and current['owner']!=owner):
+        is_shared_wake = bool(current and current.get('kind') == 'profile' and current.get('event') in WAKE_TRIGGERS)
+        if key is not None and (not current or (owner and current['owner'] != owner and not is_shared_wake)):
             raise PermissionError
         if op=='save':
-            if current and (current['kind']!=data['kind'] or current['owner']!=owner):
+            if current and (current['kind']!=data['kind'] or (current['owner']!=owner and not is_shared_wake)):
                 raise PermissionError
             key = key or uuid.uuid4().hex
             row = checked(data,records,owner,key)
@@ -447,7 +502,8 @@ def manage(data,owner=None):
             actions = manager_actions.load_custom_actions()
             items = []
             for entry in records.values():
-                if owner and entry['owner']!=owner:
+                entry_shared_wake = entry.get('kind') == 'profile' and entry.get('event') in WAKE_TRIGGERS
+                if owner and entry['owner'] != owner and not entry_shared_wake:
                     continue
                 tokens = registrations(entry['id'],actions).values()
                 reviewed = set(entry.get('registration',[])) | {signature(entry)}
@@ -458,11 +514,13 @@ def manage(data,owner=None):
                         step['name'] = choice['name']
                     elif step['name'].startswith('user-bcm-'):
                         step['name'] = 'Unavailable automation'
-                items.append(item | {'local':entry['owner']==owner,
+                items.append(item | {'local':entry['owner']==owner or entry_shared_wake,
                                      'registered':bool(reviewed.intersection(tokens))})
             return dict(items=items,
                         actions=[{k:v for k,v in a.items() if k!='binding'} for a in options.values()],
-                        events=EVENTS,zone=time.strftime('%Z · UTC%z'))
+                        events=EVENTS,wakeTriggers=list(WAKE_TRIGGERS),
+                        wakeDelays=list(WAKE_EXECUTION_DELAYS),
+                        zone=time.strftime('%Z · UTC%z'))
         elif not current:
             raise ValueError('Select an existing entry.')
         elif op=='remove':
@@ -668,8 +726,10 @@ class Triggers:
             due = False
             if row['kind']=='profile':
                 key = row['revision']
-                live.add(key)
                 event = row['event']
+                if event in WAKE_TRIGGERS:
+                    continue
+                live.add(key)
                 group = 'mode' if event in ('desktop','game') else event[:-1]
                 if group not in samples:
                     continue
@@ -708,3 +768,57 @@ class Triggers:
                             saved[row['id']]=current
                             access.write(access.ROOT/FILE,saved)
         self.previous = {k:v for k,v in self.previous.items() if k in live}
+
+
+def has_enabled_wake_automations():
+    """Return True when at least one enabled Wake from Sleep automation exists."""
+    return any(
+        row.get('enabled') and row.get('kind') == 'profile' and row.get('event') in WAKE_TRIGGERS
+        for row in store().values()
+    )
+
+
+def dispatch_wake_cycle(reconnected_ids, *, pre_mode='desktop', detection_failed=False, cancel_event=None):
+    """Deterministically evaluate and execute matching Wake from Sleep automations once per resume."""
+    eligible = []
+    for row in sorted(store().values(), key=lambda r: (r.get('executionDelay', 0), r.get('name', '').casefold(), r.get('id', ''))):
+        if not row.get('enabled') or row.get('kind') != 'profile' or row.get('event') not in WAKE_TRIGGERS:
+            continue
+        mode_filter = row.get('modeFilter', 'any')
+        if mode_filter != 'any' and mode_filter != pre_mode:
+            continue
+        if not evaluate_wake_trigger(row['event'], reconnected_ids, row.get('targets', ()),
+                                     detection_failed=detection_failed):
+            continue
+        eligible.append(row)
+    elapsed = 0
+    for row in eligible:
+        delay = int(row.get('executionDelay', 0) or 0)
+        wait_for = max(0, delay - elapsed)
+        if wait_for > 0:
+            if cancel_event is not None:
+                if cancel_event.wait(wait_for):
+                    return
+            else:
+                time.sleep(wait_for)
+            elapsed += wait_for
+        if cancel_event is not None and cancel_event.is_set():
+            return
+        now = time.time()
+        with core.controller_config_lock():
+            records_now = store()
+            current = records_now.get(row['id'])
+            if not current or not current.get('enabled') or current.get('revision') != row.get('revision'):
+                continue
+            current.update(lastTrigger=now, last=time.strftime('%Y-%m-%d %H:%M %Z'), result='Starting')
+            access.write(access.ROOT/FILE, records_now)
+        try:
+            row['_claim'] = now
+            submit(row, wait=True)
+        except (PermissionError, ValueError, OSError):
+            with core.controller_config_lock():
+                saved = store()
+                cur = saved.get(row['id'])
+                if cur and cur.get('lastTrigger') == now:
+                    cur['result'] = 'Skipped · busy or unavailable'
+                    access.write(access.ROOT/FILE, saved)

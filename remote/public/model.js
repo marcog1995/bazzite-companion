@@ -149,7 +149,7 @@ export function validateConfig(config, snapshot, previous) {
     object(profile.outputs, null, 32);
     let primary = 0;
     for (const [output, opt] of Object.entries(profile.outputs)) {
-      object(opt, ['enabled','primary','mode','position','scale','orientation','hdr']);
+      object(opt, ['enabled','primary','mode','position','scale','orientation','hdr','mirror','vrr']);
       if (!/^[A-Za-z0-9_-]{1,60}$/.test(output) || typeof opt.enabled !== 'boolean' ||
           (opt.primary != null && typeof opt.primary !== 'boolean') || (opt.primary && !opt.enabled) ||
           (opt.mode != null && !/^\d{3,5}x\d{3,5}@\d+(?:\.\d+)?$/.test(opt.mode) &&
@@ -157,7 +157,16 @@ export function validateConfig(config, snapshot, previous) {
           (opt.orientation != null && !['normal','left','right','inverted'].includes(opt.orientation)) ||
           (opt.position != null && !/^-?\d+,-?\d+$/.test(opt.position)) ||
           (opt.scale != null && (typeof opt.scale !== 'number' || opt.scale < 0.5 || opt.scale > 4)) ||
-          (opt.hdr != null && typeof opt.hdr !== 'boolean')) throw Error('Check the display settings for ' + output + '.');
+          (opt.hdr != null && typeof opt.hdr !== 'boolean') ||
+          (opt.vrr != null && !['','never','automatic','always'].includes(opt.vrr)) ||
+          (opt.mirror != null && (typeof opt.mirror !== 'string' || (opt.mirror && !/^[A-Za-z0-9_-]{1,60}$/.test(opt.mirror)))))
+        throw Error('Check the display settings for ' + output + '.');
+      if (opt.enabled && opt.mirror) {
+        if (opt.mirror === output) throw Error(output + ' cannot replicate itself.');
+        const src = profile.outputs[opt.mirror];
+        if (!src || src.enabled !== true) throw Error('Replication source ' + opt.mirror + ' must be enabled in this profile.');
+        if (src.mirror) throw Error('Chained or circular display replication is not allowed for ' + output + '.');
+      }
       if (opt.primary) primary++;
     }
     if (primary > 1 || !Object.values(profile.outputs).some(output => output.enabled)) throw Error('Enable a display and choose at most one primary output.');
@@ -183,8 +192,9 @@ export function backup(config, preferences) {
 
 // Navigation order and initial pins live together. Existing PCs retain their own order.
 export const destinations = {
-  dashboard:{name:'Dashboard',essential:true}, displays:{name:'Displays',pin:5}, controllers:{name:'Controllers',pin:1},
-  keyboard:{name:'Keyboard shortcuts',pin:2}, 'file-transfer':{name:'File Transfer'},
+  dashboard:{name:'Dashboard',essential:true}, displays:{name:'Displays',pin:5},
+  shortcuts:{name:'Shortcuts',pin:1}, 'devices-wake':{name:'Devices & Wake',pin:2},
+  'file-transfer':{name:'File Transfer'},
   streaming:{name:'Remote Streaming',pin:6}, clipboard:{name:'Clipboard',pin:3},
   'remote-input':{name:'Remote Input'}, actions:{name:'Actions and Automation',pin:4}, settings:{name:'Settings',essential:true},
   guide:{name:'Guide',dialog:true},
@@ -194,6 +204,8 @@ export const destinations = {
 export function destinationId(key) {
   if (['audio','system','steam'].includes(key)) return 'actions';
   if (key === 'desktop') return 'streaming';
+  if (['controllers','keyboard'].includes(key)) return 'shortcuts';
+  if (['devices','wake'].includes(key)) return 'devices-wake';
   return key;
 }
 
@@ -204,7 +216,7 @@ export function quickChoices(permitted) {
 export function quickAccess(values) {
   const valid = Array.isArray(values) ? values.map(key =>
     typeof key === 'string' && /^run:custom-[a-f0-9]{12}$/.test(key) ? 'category:custom' : destinationId(key)).filter(key =>
-    typeof key === 'string' && (Object.hasOwn(destinations,key) || ['system-volume','audio-output','microphone','display-profile','launcher'].includes(key) || /^category:.{1,256}$/.test(key))) :
+    typeof key === 'string' && (Object.hasOwn(destinations,key) || ['system-volume','audio-output','microphone','display-profile','launcher','app-launcher','sleep-timer'].includes(key) || /^category:.{1,256}$/.test(key))) :
     quickChoices(key => destinations[key].pin).sort((a,b) => destinations[a].pin-destinations[b].pin);
   return [...new Set(valid)];
 }

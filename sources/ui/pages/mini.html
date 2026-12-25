@@ -8,6 +8,7 @@
    </div>
   </div>
   <div class="mini-head-actions">
+   <button class="btn tiny ghost" id="miniEditBtn" type="button" aria-pressed="false" title="Edit Panels">Edit</button>
    <button class="btn tiny primary" id="miniExpand" type="button" title="Open Full Manager">Expand</button>
    <button class="btn tiny ghost" id="miniClose" type="button" aria-label="Hide Quick Panel" title="Hide Quick Panel">×</button>
   </div>
@@ -16,39 +17,66 @@
   <span>Streaming session active</span>
   <button class="btn tiny warning" id="miniStopStream" type="button">Stop Streaming</button>
  </div>
- <div class="mini-body">
-  <section class="mini-card" aria-label="Display profiles">
-   <div class="mini-card-head">
-    <h3>Displays</h3>
-    <button class="mini-link" data-mini-expand="screens" type="button">Manage</button>
+ <section id="miniEditDrawer" class="mini-edit-drawer" aria-label="Edit Quick Panel layout" hidden>
+  <div class="mini-card-head">
+   <h3>Customize Panels</h3>
+   <div class="mini-head-actions">
+    <button class="btn tiny ghost" id="miniEditReset" type="button">Reset Default</button>
+    <button class="btn tiny primary" id="miniEditDone" type="button">Done</button>
    </div>
-   <div id="miniDisplays" class="mini-chip-grid"><small class="dim">Loading…</small></div>
+  </div>
+  <div id="miniEditRows" class="mini-edit-list"></div>
+ </section>
+ <div id="miniBody" class="mini-body">
+  <section class="mini-card" data-mini-panel="status" aria-label="PC Status">
+   <div class="mini-card-head">
+    <h3>System Status</h3>
+    <button class="mini-link" data-mini-expand="overview" type="button">Dashboard</button>
+   </div>
+   <div id="miniStatusSummary" class="mini-status-grid"><small class="dim">Loading…</small></div>
+   <div id="miniNowPlaying" class="mini-list" hidden></div>
   </section>
-  <section class="mini-card" aria-label="Favorite actions">
+  <section class="mini-card" data-mini-panel="quick" aria-label="Quick Access">
+   <div class="mini-card-head">
+    <h3>Quick Access</h3>
+    <button class="mini-link" data-mini-expand="automation" type="button">Automation</button>
+   </div>
+   <div class="mini-quick-row">
+    <button class="btn tiny" id="miniAppLauncherBtn" type="button">App Launcher</button>
+    <button class="btn tiny" id="miniSleepTimerBtn" type="button">Sleep Timer</button>
+    <button class="btn tiny" data-mini-expand="remote-paired" type="button" id="miniQrBtn">QR Pairing</button>
+    <button class="btn tiny" data-mini-expand="clipboard" type="button" id="miniFilesBtn">File Transfer</button>
+    <button class="btn tiny" data-mini-expand="manager-settings" type="button">Settings</button>
+   </div>
+   <div id="miniToolArea" class="mini-tool-area" hidden></div>
+  </section>
+  <section class="mini-card" data-mini-panel="favorites" aria-label="Favorite actions">
    <div class="mini-card-head">
     <h3>Favorites</h3>
     <button class="mini-link" data-mini-expand="steam" type="button">All Actions</button>
    </div>
    <div id="miniFavorites" class="mini-chip-grid"><small class="dim">Loading…</small></div>
   </section>
-  <section class="mini-card" aria-label="Controllers">
+  <section class="mini-card" data-mini-panel="displays" aria-label="Display profiles">
+   <div class="mini-card-head">
+    <h3>Displays</h3>
+    <button class="mini-link" data-mini-expand="screens-profiles" type="button">Manage</button>
+   </div>
+   <div id="miniDisplays" class="mini-chip-grid"><small class="dim">Loading…</small></div>
+  </section>
+  <section class="mini-card" data-mini-panel="controllers" aria-label="Controllers">
    <div class="mini-card-head">
     <h3>Controllers</h3>
     <button class="mini-link" data-mini-expand="controller-devices" type="button">Devices</button>
    </div>
    <div id="miniControllers" class="mini-list"><small class="dim">Loading…</small></div>
   </section>
-  <section class="mini-card" aria-label="Remote access">
+  <section class="mini-card" data-mini-panel="remote" aria-label="Remote access">
    <div class="mini-card-head">
     <h3>Remote</h3>
     <button class="mini-link" data-mini-expand="remote-connections" type="button">Configure</button>
    </div>
    <div id="miniRemote" class="mini-list"><small class="dim">Loading…</small></div>
-   <div class="mini-quick-row">
-    <button class="btn tiny" data-mini-expand="remote-paired" type="button">QR Pairing</button>
-    <button class="btn tiny" data-mini-expand="clipboard" type="button" id="miniFilesBtn">File Transfer</button>
-    <button class="btn tiny" data-mini-expand="manager-settings" type="button">Settings</button>
-   </div>
   </section>
  </div>
  <footer class="mini-footer">

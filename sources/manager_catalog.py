@@ -192,6 +192,25 @@ def ssh_command_catalog(known=None):
                 '~/.local/share/bazzite-companion-manager/bin/display-profiles hdr '+output+' '+operation,
                 'Set HDR on this detected display when supported by KDE.','displays','',
                 'Changes HDR configuration'))
+    try:
+        cec = manager_displays.cec_state()
+    except (OSError, ValueError):
+        cec = {}
+    if cec.get('actionsAvailable'):
+        ops = set(cec.get('supportedOperations') or ())
+        cec_items = [
+            ('power-on', 'HDMI-CEC: Power On TV', 'Send HDMI-CEC Image View On to wake the connected TV.'),
+            ('standby', 'HDMI-CEC: Standby TV', 'Send HDMI-CEC Standby to turn off the connected TV.'),
+            ('active-source', 'HDMI-CEC: Select Input', 'Switch the TV to this PC HDMI input (Active Source).'),
+            ('volume-up', 'HDMI-CEC: TV Volume Up', 'Send HDMI-CEC volume up to the TV/receiver.'),
+            ('volume-down', 'HDMI-CEC: TV Volume Down', 'Send HDMI-CEC volume down to the TV/receiver.'),
+            ('mute', 'HDMI-CEC: TV Mute', 'Toggle HDMI-CEC mute on the TV/receiver.'),
+        ]
+        for op_key, label, desc in cec_items:
+            if op_key in ops:
+                display.append(item(label,
+                    '~/.local/share/bazzite-companion-manager/bin/display-profiles cec ' + op_key,
+                    desc, 'displays'))
     add('displays','Display profiles and HDR',display)
     add('steam','Steam management',[
         item('Refresh Steam UI','~/.local/share/bazzite-companion-manager/bin/steam-ssh refresh-ui','Refresh the Steam interface.','steam'),

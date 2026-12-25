@@ -160,7 +160,7 @@ def main():
             saved.length=0;
             for(const kind of ['routine','schedule','profile']){
               await bcmCompanion.actions(host,request,kind);
-              click('Add '+kind);
+              click('Add '+(kind==='profile'?'automation':kind));
               host.querySelector('input').value='Example';
               if(kind==='routine')click('Add step');
               if(kind==='schedule'){
@@ -180,7 +180,7 @@ def main():
             if(saved.length!==3||!saved[0].register||saved[0].steps[0].id!=='two'||saved[1].repeat!=='daily'||
               saved[2].event!=='stream+')return 'wrong editor payload';
             await bcmCompanion.actions(host,request,'profile');
-            click('Add profile');
+            click('Add automation');
             host.querySelector('input').value='Controller profile';
             pick(host.querySelectorAll('select')[1],'controller+');
             await new Promise(resolve=>setTimeout(resolve,0));
@@ -391,7 +391,7 @@ def main():
         run("""
           document.querySelector('.quick').closest('.card').querySelector('button').click();
           const quick = document.querySelector('dialog[aria-label="Edit Quick Access"]');
-          quick.querySelector('button[aria-label="Move Keyboard Shortcuts up"]').click();
+          quick.querySelector('button[aria-label="Move Devices & Wake up"]').click();
           const clipboard = quick.querySelector('[data-quick-choice="clipboard"] input');
           clipboard.click();
           const keys=()=>[...quick.querySelectorAll('[data-quick-order]')].map(row=>row.dataset.quickOrder);
@@ -404,10 +404,10 @@ def main():
           [...quick.querySelectorAll('button')].find(button=>button.textContent==='Save').click();
           return true;
         """)
-        wait_for(lambda: run("return document.querySelector('.quick a').textContent") == 'Keyboard Shortcuts')
+        wait_for(lambda: run("return document.querySelector('.quick a').textContent") == 'Devices & Wake')
         assert run("return !document.querySelector('.quick a[href=\"#clipboard\"]')") == 'true'
         assert run("""const store=await import('./storage.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
-          return (await store.pcs()).find(pc=>pc.id==='alpha').quickAccess[0]""") == 'keyboard'
+          return (await store.pcs()).find(pc=>pc.id==='alpha').quickAccess[0]""") == 'devices-wake'
         run("document.querySelector('#mobile-menu summary').click();return true;")
         assert run("return document.querySelector('#mobile-menu').open") == 'true'
         run("document.querySelector('#navigation a[href=\"#displays\"]').click();return true;")
@@ -548,7 +548,7 @@ def main():
         """) == 'true'
         run("document.querySelector('#bcm-guide button').click();return true;")
         run("location.hash='#controllers'; return true;")
-        wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Controllers')
+        wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Shortcuts')
         run('''
             [...document.querySelectorAll('button')].find(b => b.textContent === 'Add shortcut').click();
             const editor = document.querySelector('main details');
@@ -575,7 +575,7 @@ def main():
         assert run("return !document.querySelector('details[open]') && scrollY === 0") == 'true'
         assert run("return document.querySelector('#banner').textContent") == 'Changes saved on this device.'
         run("location.hash='#keyboard'; return true;")
-        wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Keyboard shortcuts')
+        wait_for(lambda: run('return document.querySelector("main h2")?.textContent') == 'Saved shortcuts')
         run("""
           [...document.querySelectorAll('button')].find(b => b.textContent === 'Add shortcut').click();
           const editor = document.querySelector('main details');
@@ -840,9 +840,9 @@ def main():
             controllerBatteries:[{name:'DualSense Wireless Controller',model:'Sony DualSense',deviceId:'usb-a',
               deviceName:'DualSense Wireless Controller',originalName:'DualSense Wireless Controller',capacity:85,status:'Charging'}]
           });
-          location.hash='#controllers';return true;
+          location.hash='#devices-wake';return true;
         """)
-        wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Controllers')
+        wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Devices & Wake')
         wait_for(lambda: run("""return document.querySelector('#controller-battery-card')?.textContent.includes('85%') &&
           document.querySelector('#controller-battery-card')?.textContent.includes('Charging')""") == 'true')
         assert run("""const card=document.querySelector('#controller-battery-card');
@@ -1073,10 +1073,11 @@ def main():
         assert run("return !Object.hasOwn(window.syncedOutputs,'DP-2')&&Object.values(window.syncedOutputs).some(output=>output.enabled)")=='true', run("return JSON.stringify(window.syncedOutputs)")
         assert run("return window.profileSaves.toString()") == '1'
         assert run("return !document.querySelector('main details[open]') && scrollY === 0") == 'true'
-        assert run("return document.querySelector('#banner').textContent") == 'Changes saved on this device.'
+        assert run("return document.querySelector('#banner').textContent") == 'Display profile saved. Synchronizing with PC…'
         assert run("return document.querySelector('[data-apply-profile]').disabled") == 'true'
         run("window.finishProfileSync();return true;")
         wait_for(lambda: run("return document.querySelector('[data-apply-profile]').disabled") == 'false')
+        wait_for(lambda: run("return document.querySelector('#banner').textContent") == 'Display profile saved and synchronized with PC.')
         run("""
           window.rejectDisplayApply = true;
           const apply = document.querySelector('[data-apply-profile]');
@@ -1383,7 +1384,7 @@ def main():
           [...profile.querySelectorAll('button')].find(b => b.textContent === 'Delete').click();
           return true;
         """)
-        wait_for(lambda: run("return document.querySelector('#banner').textContent") == 'Changes saved on this device.')
+        wait_for(lambda: run("return document.querySelector('#banner').textContent").startswith('Display profile saved'))
         assert run("return !document.querySelector('main details[open], [data-apply-profile]') && scrollY === 0") == 'true'
         keyboard_batches = json.loads(run(r"""
           const {StreamingKeyboard} = await import('./streaming-keyboard.js?b=' + document.querySelector('meta[name="bcm-remote-build"]').content);
@@ -1442,9 +1443,9 @@ def main():
         try:
             assert run("""
           const build=document.querySelector('[name=bcm-remote-build]').content;
-          const {streamingPage,icon}=await import('./ui.js?b='+build);
+          const {streamingPage,streamingStage,icon}=await import('./ui.js?b='+build);
           const {trackStreamingViewport,trackStreamingControls,exitStreamingFullscreen,toggleStreamingFullscreen,attachStreamingViewer,streamingPan,virtualDisplayDimensions}=await import('./streaming-viewer.js?b='+build);
-          const element=streamingPage({});document.body.append(element);
+          const element=streamingPage({});element.append(streamingStage({}));document.body.append(element);
           const stage=element.querySelector('#streaming-stage'),viewer=stage.querySelector('#streaming-viewer');
           const area=stage.querySelector('#streaming-controls-area'),trigger=stage.querySelector('#streaming-controls-toggle');
           const bar=stage.querySelector('#streaming-function-bar');
@@ -1611,10 +1612,10 @@ def main():
             geometry_http.server_close()
         assert run("""
           const build=document.querySelector('[name=bcm-remote-build]').content;
-          const {streamingPage,streamingSettingsMode,icon}=await import('./ui.js?b='+build);
+          const {streamingPage,streamingStage,streamingSettingsMode,icon}=await import('./ui.js?b='+build);
           const {trackStreamingControls,streamingPreferences,editFloatingPreferences}=await import('./streaming-controls.js?b='+build);
           const {streamingPan}=await import('./streaming-viewer.js?b='+build);
-          const element=streamingPage({});
+          const element=streamingPage({});element.append(streamingStage({}));
           document.body.append(element);
           const stage=element.querySelector('#streaming-stage');
           stage.hidden=false;stage.style.cssText='position:fixed;inset:0;height:100dvh;z-index:100';
@@ -1652,7 +1653,7 @@ def main():
           try{
             if(visible()!==1||control.mode!=='collapsed')throw Error('Initial surface');
             click();
-            if(visible()!==1||trigger.hidden||menu.hidden||menu.querySelectorAll('[data-command]:not([hidden]) svg').length!==6)throw Error('Default circular Quick Menu');
+            if(visible()!==1||trigger.hidden||menu.hidden||menu.querySelectorAll('[data-command]:not([hidden]) svg').length!==7)throw Error('Default circular Quick Menu');
             menu.querySelector('[data-command=gamepad]').click();
             if(!menu.hidden||control.mode!=='collapsed')throw Error('Gamepad activation did not collapse controls');
             click();menu.querySelector('[data-command=gamepad]').click();

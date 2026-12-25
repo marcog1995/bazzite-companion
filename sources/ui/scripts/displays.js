@@ -82,7 +82,7 @@ function readScreen(){if(!screens||!screens.profiles[curScreen])return;screens.p
    screens.profiles[curScreen].audio=cfg;
   }
  }
- document.querySelectorAll('[data-output]').forEach(row=>{const id=row.dataset.output;const p=screens.profiles[curScreen].outputs[id];p.enabled=row.querySelector('[data-f="enabled"]').checked;if(!p.enabled){screens.profiles[curScreen].outputs[id]={enabled:false};return}const v={enabled:true};let raw=row.querySelector('[data-f="mode"]').value.trim();if(raw)v.mode=canonicalScreenMode(id,raw);v.scale=Number(row.querySelector('[data-f="scale"]').value);v.orientation=row.querySelector('[data-f="orientation"]').value;v.position=`${Number(row.querySelector('[data-f="posX"]').value)||0},${Number(row.querySelector('[data-f="posY"]').value)||0}`;v.hdr=row.querySelector('[data-f="hdr"]').checked;v.primary=row.querySelector('[data-f="primary"]').checked;const mirrorEl=row.querySelector('[data-f="mirror"]');if(mirrorEl&&mirrorEl.value)v.mirror=mirrorEl.value;const vrrEl=row.querySelector('[data-f="vrr"]');if(vrrEl&&vrrEl.value)v.vrr=vrrEl.value;screens.profiles[curScreen].outputs[id]=v;})}
+ document.querySelectorAll('[data-output]').forEach(row=>{const id=row.dataset.output;const p=screens.profiles[curScreen].outputs[id];p.enabled=row.querySelector('[data-f="enabled"]').checked;if(!p.enabled){screens.profiles[curScreen].outputs[id]={enabled:false};return}const v={enabled:true};let raw=row.querySelector('[data-f="mode"]').value.trim();if(raw)v.mode=canonicalScreenMode(id,raw);v.scale=Number(row.querySelector('[data-f="scale"]').value);v.orientation=row.querySelector('[data-f="orientation"]').value;v.position=`${Number(row.querySelector('[data-f="posX"]').value)||0},${Number(row.querySelector('[data-f="posY"]').value)||0}`;v.hdr=row.querySelector('[data-f="hdr"]').checked;v.primary=row.querySelector('[data-f="primary"]').checked;const mirrorEl=row.querySelector('[data-f="mirror"]');if(mirrorEl){if(mirrorEl.value)v.mirror=mirrorEl.value;else if(p.mirror!==undefined)v.mirror='';}const vrrEl=row.querySelector('[data-f="vrr"]');if(vrrEl&&vrrEl.value)v.vrr=vrrEl.value;screens.profiles[curScreen].outputs[id]=v;})}
 
 let selectedOutputId='';
 function monitorIdsForProfile(p){
@@ -95,6 +95,7 @@ function monitorStateLabel(id,p){
  const output=p?.outputs?.[id];
  if(!output)return 'Not in profile';
  if(!output.enabled)return 'Disabled';
+ if(output.mirror)return 'Replica of '+output.mirror;
  if(output.primary)return 'Primary';
  return 'Enabled';
 }
@@ -151,16 +152,17 @@ function selectedOutputHTML(k,v,p){
  const d=currentDisplay(k);
  const pos=(v.position||d?.position||'0,0').split(',');
  const orientation=v.orientation||d?.orientation||'normal';
- const mirrorSources=monitorIdsForProfile(p).filter(id=>id!==k&&p?.outputs?.[id]?.enabled!==false);
- const mirrorVal=v.mirror??d?.mirror??'';
+ const mirrorSources=monitorIdsForProfile(p).filter(id=>id!==k&&p?.outputs?.[id]?.enabled===true&&!p?.outputs?.[id]?.mirror);
+ const mirrorVal=v.mirror??'';
  const mirrorSupported=d?.replicationSupported!==false;
+ const isMirror=Boolean(mirrorVal);
  const vrrSupported=Boolean(d?.vrrSupported||v.vrr);
- const vrrVal=v.vrr??d?.vrr??'';
- const mirrorOptions=`<option value="">None (Independent)</option>`+mirrorSources.map(id=>`<option value="${esc(id)}" ${id===mirrorVal?'selected':''}>${esc(id)}</option>`).join('');
+ const vrrVal=v.vrr??'';
+ const mirrorOptions=`<option value="">None (Independent)</option>`+mirrorSources.map(id=>`<option value="${esc(id)}" ${id===mirrorVal?'selected':''}>${esc(id)}</option>`).join('')+(mirrorVal&&!mirrorSources.includes(mirrorVal)?`<option value="${esc(mirrorVal)}" selected>${esc(mirrorVal)} (unavailable)</option>`:'');
  const vrrOptions=`<option value="">Unchanged</option>`+[['never','Never'],['automatic','Automatic'],['always','Always']].map(([val,label])=>`<option value="${val}" ${val===vrrVal?'selected':''}>${label}</option>`).join('');
- return `<div class="display-detail" data-output="${esc(k)}"><div class="topline"><strong>${esc(k)} ${d?'· connected':'· not currently detected'}</strong><button class="btn tiny ghost" data-del-output="${esc(k)}">Remove</button></div>
- <div class="displayitem"><label class="check"><input data-f="enabled" type="checkbox" ${v.enabled?'checked':''}> Enabled</label><label class="check"><input data-f="primary" type="checkbox" ${v.primary?'checked':''}> Primary</label><label class="check"><input data-f="hdr" type="checkbox" ${v.hdr?'checked':''}> HDR</label><div class="field"><label for="display-orientation">Rotation</label><select id="display-orientation" data-f="orientation">${['normal','left','right','inverted'].map(x=>`<option ${x===orientation?'selected':''} value="${x}">${x}</option>`).join('')}</select></div>
- <div class="field wide"><label for="display-mode">Resolution and refresh rate</label><select id="display-mode" data-f="mode">${screenOptions(k,v.mode)}</select></div><div class="field"><label for="display-scale">Scale</label><select id="display-scale" data-f="scale">${scaleOptions(v.scale??d?.scale)}</select></div><div class="field"><label for="display-mirror">Replica of</label><select id="display-mirror" data-f="mirror" ${mirrorSupported?'':'disabled'}>${mirrorOptions}</select></div><div class="field"><label for="display-vrr">VRR / Adaptive Sync</label><select id="display-vrr" data-f="vrr" ${vrrSupported?'':'disabled title="Not reported as supported by this display"'}>${vrrOptions}</select></div><div class="field"><label for="display-posX">Horizontal position</label><input id="display-posX" data-f="posX" type="number" step="1" value="${Number(pos[0])||0}"></div><div class="field"><label for="display-posY">Vertical position</label><input id="display-posY" data-f="posY" type="number" step="1" value="${Number(pos[1])||0}"></div></div></div>`;
+ return `<div class="display-detail" data-output="${esc(k)}"><div class="topline"><strong>${esc(k)} ${d?'· connected':'· not currently detected'}${isMirror?' · Replica of '+esc(mirrorVal):''}</strong><button class="btn tiny ghost" data-del-output="${esc(k)}">Remove</button></div>
+ <div class="displayitem"><label class="check"><input data-f="enabled" type="checkbox" ${v.enabled?'checked':''}> Enabled</label><label class="check"><input data-f="primary" type="checkbox" ${v.primary?'checked':''} ${isMirror?'disabled':''}> Primary</label><label class="check"><input data-f="hdr" type="checkbox" ${v.hdr?'checked':''}> HDR</label><div class="field"><label for="display-orientation">Rotation</label><select id="display-orientation" data-f="orientation">${['normal','left','right','inverted'].map(x=>`<option ${x===orientation?'selected':''} value="${x}">${x}</option>`).join('')}</select></div>
+ <div class="field wide"><label for="display-mode">Resolution and refresh rate</label><select id="display-mode" data-f="mode">${screenOptions(k,v.mode)}</select></div><div class="field"><label for="display-scale">Scale</label><select id="display-scale" data-f="scale">${scaleOptions(v.scale??d?.scale)}</select></div><div class="field"><label for="display-mirror">Replica of</label><select id="display-mirror" data-f="mirror" ${mirrorSupported?'':'disabled'}>${mirrorOptions}</select></div><div class="field"><label for="display-vrr">VRR / Adaptive Sync</label><select id="display-vrr" data-f="vrr" ${vrrSupported?'':'disabled title="Not reported as supported by this display"'}>${vrrOptions}</select></div><div class="field"><label for="display-posX">Horizontal position</label><input id="display-posX" data-f="posX" type="number" step="1" value="${Number(pos[0])||0}" ${isMirror?'disabled title="Position is managed by the replicated source display"':''}></div><div class="field"><label for="display-posY">Vertical position</label><input id="display-posY" data-f="posY" type="number" step="1" value="${Number(pos[1])||0}" ${isMirror?'disabled title="Position is managed by the replicated source display"':''}></div></div></div>`;
 }
 function addOutputToProfile(name){
  readScreen();
@@ -212,6 +214,7 @@ function renderSelectedOutput(p){
  container.querySelectorAll('[data-output] input,[data-output] select').forEach(el=>el.addEventListener('change',()=>{
   readScreen();
   renderMonitorSelector(screens.profiles[curScreen]);
+  if(el.dataset.f==='mirror'||el.dataset.f==='enabled')renderSelectedOutput(screens.profiles[curScreen]);
   layoutPreview();
  }));
 }
@@ -248,23 +251,23 @@ function displayScreen(){screenChoices();const p=screens.profiles[curScreen];$('
  renderSelectedOutput(p);
  layoutPreview();}
 async function loadDetectedAudio(){try{detectedAudio=await api('/api/screens/audio')}catch(_){detectedAudio={available:false,outputs:[],current:null}}if(screens&&editorIdle('screens'))renderAudioControls(screens.profiles[curScreen]);return detectedAudio}
-async function loadDetected(refreshEditor=true){let r=await api('/api/screens/detect');detectedDisplays=r.displays||[];$('displayDiscovery').innerHTML=`<p>${esc(r.message)}</p>`+(detectedDisplays.length?`<div class="display-detected">${detectedDisplays.map(d=>`<div class="display-token"><strong>${esc(d.name)}</strong><div>${esc(d.currentMode||'No mode')} · ${d.modes.length} modes · ${d.enabled?'enabled':'disabled'}</div></div>`).join('')}</div>`:'');if(screens&&refreshEditor&&currentTab==='screens'){readScreen();displayScreen()}return r}
+async function loadDetected(refreshEditor=true){let r=await api('/api/screens/detect');detectedDisplays=r.displays||[];$('displayDiscovery').innerHTML=`<p>${esc(r.message)}</p>`+(detectedDisplays.length?`<div class="display-detected">${detectedDisplays.map(d=>`<div class="display-token"><strong>${esc(d.name)}</strong><div>${esc(d.currentMode||'No mode')} · ${d.modes.length} modes · ${d.enabled?'enabled':'disabled'}</div></div>`).join('')}</div>`:'');if(screens&&refreshEditor&&(currentTab==='screens'||currentTab==='screens-profiles')){readScreen();displayScreen()}return r}
 async function loadScreens(live=false){
  const r=await api('/api/screens');
- if(live&&!editorIdle('screens')){deferredEditors.add('screens');return;}
+ if(live&&!editorIdle('screens-profiles')&&!editorIdle('screens')){deferredEditors.add('screens-profiles');return;}
  if(r.recoveredModes?.length)notify('Updated outdated display modes to the active monitor settings. Review the profiles before applying.');
  await Promise.all([loadDetected(false),loadDetectedAudio()]);
- if(live&&!editorIdle('screens')){deferredEditors.add('screens');return;}
+ if(live&&!editorIdle('screens-profiles')&&!editorIdle('screens')){deferredEditors.add('screens-profiles');return;}
  screens=r.doc;
  screenBaseline=JSON.parse(JSON.stringify(r.doc));
  curScreen=Object.hasOwn(screens.profiles,curScreen)?curScreen:Object.keys(screens.profiles)[0]||'';
- if(currentTab==='screens')displayScreen();
+ if(currentTab==='screens'||currentTab==='screens-profiles')displayScreen();
 }
 function validNewProfile(name){
  return name.trim()===name&&/^[A-Za-z](?:[A-Za-z0-9 _-]{0,39}[A-Za-z0-9_-])?$/.test(name)&&
    !Object.keys(screens.profiles).some(saved=>saved.toLowerCase()===name.toLowerCase());
 }
-function fromLive(d){return {enabled:d.enabled, ...(d.enabled?{mode:d.currentMode,position:d.position,scale:d.scale,orientation:d.orientation,hdr:d.hdr,primary:d.primary}:{})}}
+function fromLive(d){return {enabled:d.enabled, ...(d.enabled?{mode:d.currentMode,position:d.position,scale:d.scale,orientation:d.orientation,hdr:d.hdr,primary:d.primary,...(d.mirror?{mirror:d.mirror}:{}),...(d.vrr?{vrr:d.vrr}:{})}:{})}}
 function uniqueProfile(prefix){let i=1,n=prefix;while(!validNewProfile(n))n=prefix+'-'+(++i);return n}
 $('screenSelect').onchange=()=>{readScreen();curScreen=$('screenSelect').value;displayScreen()};
 if($('screenAudioMode'))$('screenAudioMode').onchange=()=>{readScreen();renderAudioControls(screens?.profiles?.[curScreen])};
@@ -293,14 +296,15 @@ function arrangeScreens(vertical){
 }
 $('screenArrangeH').onclick=()=>run(async()=>arrangeScreens(false));
 $('screenArrangeV').onclick=()=>run(async()=>arrangeScreens(true));
-$('screenSave').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});changedSections.delete('screens');notify(r.message);await loadScreens()});
+$('screenSave').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});changedSections.delete('screens');changedSections.delete('screens-profiles');notify(r.message);await loadScreens()});
 $('screenPreview').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',r.command);notify('Preview generated. No profile saved or applied.')});
-$('screenApply').onclick=()=>run(async()=>{readScreen();let preview=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',preview.command);if(!confirm(`Apply display profile "${curScreen}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;const saved=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=saved.doc;changedSections.delete('screens');let r=await api('/api/screens/apply',{name:curScreen,confirmed:true});output('screenLog',r.message||'Command executed');notify(r.exit===0?'Display profile applied.':'Display command returned an error.',r.exit!==0)});
+$('screenApply').onclick=()=>run(async()=>{readScreen();let preview=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',preview.command);if(!confirm(`Apply display profile "${curScreen}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;const saved=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=saved.doc;changedSections.delete('screens');changedSections.delete('screens-profiles');let r=await api('/api/screens/apply',{name:curScreen,confirmed:true});output('screenLog',r.message||'Command executed');notify(r.exit===0?'Display profile applied.':'Display command returned an error.',r.exit!==0)});
 $('screenStatus').onclick=()=>run(async()=>{let r=await loadDetected();output('screenStatusLog',r.available?'Connected outputs and resolution lists refreshed.':r.message)});
 async function loadGameModeAndCec(){
  try{
   const gm=await api('/api/screens/gamemode');
-  const sel=$('gameModeDisplaySelect'),st=$('gameModeDisplayStatus');
+  const sel=$('gameModeDisplaySelect'),st=$('gameModeDisplayStatus'),badge=$('gameModeSessionBadge');
+  if(badge)badge.textContent=gm.sessionMode==='game'?'Game Mode':'Desktop Mode';
   if(sel){
    const cur=gm.selected||'';
    const opts=['',...new Set([...(gm.outputs||[]),...(cur?[cur]:[])])];
@@ -316,11 +320,45 @@ async function loadGameModeAndCec(){
   const labels={enabled:'Enabled',disabled:'Disabled',hardware_unavailable:'No hardware',unsupported_operation:'Unsupported',error:'Error'};
   if(badge)badge.textContent=labels[cec.status]||cec.status;
   if(st)st.textContent=cec.message||'';
-  if(diag)diag.textContent=JSON.stringify({service:cec.service,enabled:cec.serviceEnabled,active:cec.serviceActive,devices:cec.devices,cecCtl:cec.cecCtl,cecClient:cec.cecClient},null,2);
+  if(diag)diag.textContent=JSON.stringify({
+   status:cec.status,cecMode:cec.cecMode,service:cec.service,serviceEnabled:cec.serviceEnabled,
+   serviceActive:cec.serviceActive,steamosState:cec.steamosState,devices:cec.devices,
+   usbAdapters:cec.usbAdapters,physicalAddress:cec.physicalAddress,
+   tools:{cecCtl:cec.cecCtl,cecClient:cec.cecClient,steamosctl:cec.steamosctl},
+   supportedOperations:cec.supportedOperations
+  },null,2);
   const canToggle=cec.status!=='hardware_unavailable'&&cec.serviceEnabled!=='masked';
   if($('hdmiCecEnable'))$('hdmiCecEnable').hidden=!(canToggle&&cec.status==='disabled');
   if($('hdmiCecDisable'))$('hdmiCecDisable').hidden=!(canToggle&&cec.status==='enabled');
-  document.querySelectorAll('[data-cec-action]').forEach(btn=>{btn.hidden=!cec.actionsAvailable;});
+  const ops=new Set(cec.supportedOperations||[]);
+  if($('hdmiCecDirectWrap'))$('hdmiCecDirectWrap').hidden=!cec.actionsAvailable||!ops.size;
+  document.querySelectorAll('[data-cec-action]').forEach(btn=>{btn.hidden=!(cec.actionsAvailable&&ops.has(btn.dataset.cecAction));});
+  const settingsWrap=$('hdmiCecSettingsWrap'),settingsHost=$('hdmiCecSettings');
+  const entries=Object.entries(cec.settings||{});
+  if(settingsWrap&&settingsHost){
+   settingsWrap.hidden=!entries.length;
+   settingsHost.replaceChildren(...entries.map(([key,item])=>{
+    const label=document.createElement('label');label.className='check';
+    const input=document.createElement('input');input.type='checkbox';input.checked=Boolean(item.enabled);
+    input.onchange=()=>run(async()=>{
+     await api('/api/screens/cec',{action:'setting',setting:key,value:input.checked});
+     notify(`${item.label} ${input.checked?'enabled':'disabled'}.`,false);
+     loadGameModeAndCec();
+    });
+    label.append(input,' ',item.label);
+    return label;
+   }));
+  }
+  const devWrap=$('hdmiCecDevicesWrap'),devHost=$('hdmiCecDevices');
+  const devList=cec.detectedDevices||[];
+  if(devWrap&&devHost){
+   devWrap.hidden=!devList.length;
+   devHost.replaceChildren(...devList.map(d=>{
+    const row=document.createElement('div');row.className='mini-note';
+    row.textContent=[d.name||d.type,`Logical ${d.logicalAddress}`,d.powerStatus].filter(Boolean).join(' · ');
+    return row;
+   }));
+  }
  }catch{}
 }
 $('gameModeDisplaySave')?.addEventListener('click',()=>run(async()=>{
@@ -328,6 +366,7 @@ $('gameModeDisplaySave')?.addEventListener('click',()=>run(async()=>{
  notify(res.message||'Game Mode display saved.',false);
  loadGameModeAndCec();
 }));
+$('gameModeDisplayRefresh')?.addEventListener('click',()=>run(loadGameModeAndCec));
 $('hdmiCecRefresh')?.addEventListener('click',()=>run(loadGameModeAndCec));
 $('hdmiCecEnable')?.addEventListener('click',()=>run(async()=>{await api('/api/screens/cec',{action:'enable'});loadGameModeAndCec();}));
 $('hdmiCecDisable')?.addEventListener('click',()=>run(async()=>{await api('/api/screens/cec',{action:'disable'});loadGameModeAndCec();}));

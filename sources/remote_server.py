@@ -61,15 +61,15 @@ RENEWAL_POLL_SECONDS = 15 * 60
 RENEWAL_INTERVAL_SECONDS = 12 * 60 * 60
 RENEWAL_RETRY_SECONDS = 30 * 60
 ROUTES = {
-    'GET': {'status', 'snapshot', 'audio', 'audio-outputs', 'displays', 'connected-displays', 'changes',
+    'GET': {'status', 'snapshot', 'audio', 'audio-outputs', 'displays', 'connected-displays', 'gamemode-display', 'hdmi-cec', 'devices-wake', 'changes',
             'streaming-displays', 'aliases', 'host-info', 'wake-on-lan', 'files', 'catalog', 'sleep-timer'},
-    'POST': {'pc-status','automation','notifications','integrations','pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-microphone', 'select-display',
+    'POST': {'pc-status','automation','notifications','integrations','pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-microphone', 'select-display', 'gamemode-display', 'hdmi-cec', 'device-action',
              'streaming-start', 'streaming-refresh', 'streaming-stop', 'streaming-recover', 'streaming-keep-layout', 'streaming-text', 'streaming-qam', 'aliases-update', 'profile-exchange',
              'file-upload', 'file-ticket', 'file-decline', 'diagnostics', 'action-preview', 'display-preview', 'display-audio-test','keyboard-defaults','sleep-timer','media'},
 }
 # Scope needed before a route looks at its input. Other routes check their own.
 ROUTE_SCOPES = {
-    **dict.fromkeys(('snapshot','sync','displays','audio-outputs','connected-displays'),'configuration'),
+    **dict.fromkeys(('snapshot','sync','displays','audio-outputs','connected-displays','gamemode-display','devices-wake','device-action'),'configuration'),
     **dict.fromkeys(('media','audio','select-audio-output','select-microphone','select-display','apply-display',
                      'display-preview','display-audio-test','sleep-timer'),'control'),
     'clipboard': 'clipboard',
@@ -80,6 +80,7 @@ ROUTE_PROVIDERS = {
     'select-audio-output': ('audio','displays'),
     'select-microphone': ('audio',),
     'displays': ('displays',), 'connected-displays': ('displays',),
+    'gamemode-display': ('displays',), 'hdmi-cec': ('displays',),
     'select-display': ('displays',), 'apply-display': ('displays',),
     'display-preview': ('displays',), 'display-audio-test': ('displays',),
     'sleep-timer': ('power',),
@@ -92,7 +93,7 @@ ROUTE_FEATURES = {
     'streaming-refresh':'remote-streaming','streaming-stop':'remote-streaming',
     'streaming-recover':'remote-streaming','streaming-keep-layout':'remote-streaming','streaming-text':'remote-streaming','streaming-qam':'remote-streaming',
     'media':'system-audio','audio':'system-audio','select-audio-output':'system-audio','select-microphone':'system-audio',
-    'displays':'display-hdr','connected-displays':'display-hdr','select-display':'display-hdr',
+    'displays':'display-hdr','connected-displays':'display-hdr','gamemode-display':'display-hdr','hdmi-cec':'display-hdr','select-display':'display-hdr',
     'apply-display':'display-hdr','display-preview':'display-hdr','display-audio-test':'display-hdr',
 }
 
@@ -1261,6 +1262,23 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return manager_displays.detect_displays()
         if route == 'connected-displays':
             return manager_displays.connected_displays()
+        if route == 'gamemode-display':
+            return manager_displays.gamemode_display_state()
+        if route == 'hdmi-cec':
+            if not {'configuration', 'control'}.intersection(scopes):
+                raise PermissionError
+            return manager_displays.cec_state()
+        if route == 'devices-wake':
+            if 'configuration' not in scopes:
+                raise PermissionError
+            rescan = query.get('rescan', ['0'])[0] == '1'
+            inventory = manager_wake.wake_inventory(rescan=rescan)
+            controller_status = wake_on_controller.controller_status(home=core.HOME)
+            return {
+                **inventory,
+                'controllerBatteries': controller_status['batteries'],
+                'wakeOnLan': wake_on_lan.public_inventory(home=core.HOME),
+            }
         if route == 'aliases':
             return self.aliases(scopes)
         if route == 'wake-on-lan':
@@ -1317,6 +1335,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
                     raise PermissionError
                 if data.get('cancel') is True:
                     return manager_wake.cancel_sleep_timer()
+                if 'action' in data:
+                    return manager_wake.start_sleep_timer(data.get('minutes'), data.get('action'))
                 return manager_wake.start_sleep_timer(data.get('minutes'))
             if route == 'action-preview':
                 action_entry(data.get('action'),scopes)
@@ -1366,6 +1386,37 @@ class RemoteHandler(BaseHTTPRequestHandler):
                     raise PermissionError
                 with core.controller_config_lock():
                     return manager_displays.select_display(data.get('id'))
+            if route == 'gamemode-display':
+                if 'configuration' not in scopes:
+                    raise PermissionError
+                return manager_displays.save_gamemode_display(data.get('output', ''))
+            if route == 'hdmi-cec':
+                action = data.get('action', '')
+                if action in ('enable', 'disable', 'setting'):
+                    if 'configuration' not in scopes:
+                        raise PermissionError
+                elif 'control' not in scopes:
+                    raise PermissionError
+                return manager_displays.cec_command(action, data.get('setting'), data.get('value'))
+            if route == 'device-action':
+                if 'configuration' not in scopes:
+                    raise PermissionError
+                action = data.get('action', '')
+                if action == 'wake-session':
+                    return manager_wake.set_wake_switch(data.get('enabled'), data.get('confirmed') is True)
+                if action == 'audio':
+                    return manager_wake.controller_audio_action(data.get('id'), data.get('enabled'))
+                if action in ('rename', 'classify', 'session', 'test'):
+                    return manager_wake.wake_device_action(
+                        data.get('id'), action, data.get('enabled'), data.get('name'), data.get('confirmed') is True)
+                if action in ('enable', 'disable'):
+                    try:
+                        return wake_on_controller.change_device(
+                            wake_on_controller.Host(), core.HOME, data.get('id'), action,
+                            interactive=False, confirmed=data.get('confirmed') is True)
+                    except wake_on_controller.PermissionNeeded as exc:
+                        raise ValueError('This hardware wake change requires desktop authorization in Manager → Devices & Wake.') from exc
+                raise ValueError('Unsupported device operation.')
             if route == 'select-microphone':
                 if 'control' not in scopes:
                     raise PermissionError

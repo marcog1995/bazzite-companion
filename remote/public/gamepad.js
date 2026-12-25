@@ -286,9 +286,9 @@ export function stickAxes(dx,dy,radius,settings=stickDefaults) {
 
 // Framerate-independent analog pointer stepping with dead zone, progressive
 // response curve, hard speed cap, immediate reversal, and zero residual drift.
-const pointerStickDefaults = {dead:8,sensitivity:100,maxSpeed:900,curve:2.2};
+const pointerStickDefaults = {dead:10,sensitivity:100,maxSpeed:680,curve:2.3};
 export function analogPointerStep(dx,dy,dtMs,settings=pointerStickDefaults) {
-  const dt = Math.min(50,Math.max(0,Number.isFinite(dtMs)?dtMs:0))/1000;
+  const dt = Math.min(33,Math.max(0,Number.isFinite(dtMs)?dtMs:0))/1000;
   if (dt<=0) return [0,0];
   const distance = Math.hypot(dx,dy);
   const dead = clamp(settings.dead ?? pointerStickDefaults.dead,0,30)/100;
@@ -297,10 +297,63 @@ export function analogPointerStep(dx,dy,dtMs,settings=pointerStickDefaults) {
   const normalized = (clamped-dead)/(1-dead);
   const exponent = clamp(settings.curve ?? pointerStickDefaults.curve,1,4);
   const gain = clamp(settings.sensitivity ?? pointerStickDefaults.sensitivity,25,200)/100;
-  const maxSpeed = clamp(settings.maxSpeed ?? pointerStickDefaults.maxSpeed,200,2000);
+  const maxSpeed = clamp(settings.maxSpeed ?? pointerStickDefaults.maxSpeed,150,1500);
   const speed = Math.min(maxSpeed,Math.pow(normalized,exponent)*maxSpeed*gain);
   const step = speed*dt/distance;
   return [dx*step,dy*step];
+}
+
+export function createAnalogPointerLoop(sendMove,signal,settings=pointerStickDefaults) {
+  let sx = 0, sy = 0, remX = 0, remY = 0, raf = 0, last = 0;
+  function stop() {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    last = 0;
+    sx = 0; sy = 0;
+    remX = 0; remY = 0;
+  }
+  function tick(now) {
+    raf = 0;
+    if (signal?.aborted || (sx === 0 && sy === 0)) { remX = 0; remY = 0; last = 0; return; }
+    const dt = last ? Math.min(33, Math.max(0, now - last)) : 16;
+    last = now;
+    const [stepX, stepY] = analogPointerStep(sx, sy, dt, settings);
+    if (stepX === 0 && stepY === 0) {
+      remX = 0; remY = 0; last = 0;
+      return;
+    }
+    // Immediate direction reversal: drop opposite-sign subpixel remainder.
+    if (stepX * remX < 0) remX = 0;
+    if (stepY * remY < 0) remY = 0;
+    remX += stepX;
+    remY += stepY;
+    const ix = Math.trunc(remX);
+    const iy = Math.trunc(remY);
+    remX -= ix;
+    remY -= iy;
+    if (ix !== 0 || iy !== 0) sendMove(ix, iy);
+    raf = requestAnimationFrame(tick);
+  }
+  function setAxis(x, y) {
+    const nx = clamp(x, -1, 1);
+    const ny = clamp(y, -1, 1);
+    if (nx * sx < 0) remX = 0;
+    if (ny * sy < 0) remY = 0;
+    sx = nx; sy = ny;
+    const dead = clamp(settings.dead ?? pointerStickDefaults.dead, 0, 30) / 100;
+    if (Math.hypot(sx, sy) <= dead) {
+      stop();
+      return;
+    }
+    if (!raf && !signal?.aborted) {
+      last = performance.now();
+      raf = requestAnimationFrame(tick);
+    }
+  }
+  signal?.addEventListener('abort', stop, {once:true});
+  window.addEventListener('blur', stop, {signal});
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); }, {signal});
+  return {setAxis, stop};
 }
 
 export function stickOutput(x,y,geometry,settings) {

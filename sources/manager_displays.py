@@ -30,10 +30,10 @@ def connected_displays():
     physical = discovery.physical_displays(parse_edid=core.DISPLAY_AUDIO._parse_edid)
     result = discovery.connected_displays(physical, {} if game else discovery.discover(), game=game)
     result['sessionMode'] = 'game' if game else 'desktop'
-    result['gameModeDisplay'] = gamemode_display_state().get('output', '')
+    result['gameModeDisplay'] = gamemode_display_state().get('selected', '')
     if game and result.get('connected'):
         result['canSelect'] = any(row.get('output') for row in result['connected'])
-        if result['canSelect'] and not result.get('message'):
+        if result['canSelect']:
             result['message'] = 'Game Mode is active. Selecting a display updates the default Game Mode output for the next session.'
     elif result['canSelect'] and not (core.BIN/'display-ssh').is_file():
         result.update(canSelect=False,message='Install Display Profiles in the Manager to switch outputs.')
@@ -55,7 +55,7 @@ def select_display(device_id):
             f"Saved {target['output']} as the default Game Mode display. "
             'gamescope-session-plus does not support live connector switching, so this takes effect on the next Game Mode start.'
         )
-        updated['gameModeDisplay'] = saved.get('output', target['output'])
+        updated['gameModeDisplay'] = saved.get('selected', target['output'])
         return updated
     display = core.BIN/'display-ssh'
     if not display.is_file():
@@ -196,16 +196,30 @@ def gamemode_display_state():
     if env_file.is_file():
         for line in env_file.read_text(encoding='utf-8', errors='replace').splitlines():
             if line.startswith('OUTPUT_CONNECTOR='):
-                value = line.partition('=')[2].strip()
-                if value and value != '*,eDP-1':
-                    selected = value
+                raw = line.partition('=')[2].strip()
+                parts = [p.strip() for p in raw.split(',') if p.strip() and p.strip() != '*']
+                if parts and raw != '*,eDP-1':
+                    selected = parts[0]
     supported = bool(shutil.which('gamescope-session-plus'))
+    outputs = []
+    for name in installed_display_names():
+        if name not in outputs:
+            outputs.append(name)
+    try:
+        for row in display_backend().physical_displays(parse_edid=core.DISPLAY_AUDIO._parse_edid).values():
+            name = row.get('name', '')
+            if name and name not in outputs:
+                outputs.append(name)
+    except (OSError, ValueError, RuntimeError):
+        pass
+    session_mode = 'game' if core.STEAM_ACTIONS.gamescope_active() else 'desktop'
     return {
         'supported': supported,
         'selected': selected,
+        'sessionMode': session_mode,
         'liveSwitchSupported': False,
-        'liveSwitchNote': 'gamescope-session-plus applies OUTPUT_CONNECTOR when starting Game Mode. Live switching without restarting Game Mode is not exposed because no reversible native API is guaranteed.',
-        'outputs': installed_display_names(),
+        'liveSwitchNote': 'gamescope-session-plus applies OUTPUT_CONNECTOR when starting Game Mode (with automatic fallback if unplugged). Live switching without restarting Game Mode is not exposed because gamescope has no reversible native connector-swap API.',
+        'outputs': outputs,
     }
 
 
@@ -220,18 +234,95 @@ def save_gamemode_display(output_name):
         env_file.unlink(missing_ok=True)
         return {**gamemode_display_state(), 'message': 'Game Mode display reset to Automatic (Bazzite default).'}
     env_file.parent.mkdir(parents=True, exist_ok=True)
-    env_file.write_text(f'OUTPUT_CONNECTOR={value}\n', encoding='utf-8')
+    env_file.write_text(f'OUTPUT_CONNECTOR={value},*\n', encoding='utf-8')
     env_file.chmod(0o600)
     return {**gamemode_display_state(), 'message': f'Default Game Mode display set to {value}. Takes effect on the next Game Mode start.'}
 
 
+CEC_STEAMOS_SETTINGS = {
+    'control': ('get-hdmi-cec-control', 'set-hdmi-cec-control', 'Remote control pass-through'),
+    'wake_tv': ('get-hdmi-cec-wake-tv', 'set-hdmi-cec-wake-tv', 'Wake TV when PC wakes'),
+    'suspend_tv': ('get-hdmi-cec-suspend-tv', 'set-hdmi-cec-suspend-tv', 'Put TV in standby when PC sleeps'),
+    'wake_device': ('get-hdmi-cec-wake-device', 'set-hdmi-cec-wake-device', 'Wake PC from TV'),
+    'suspend_device': ('get-hdmi-cec-suspend-device', 'set-hdmi-cec-suspend-device', 'Sleep PC when TV enters standby'),
+}
+
+
+def _read_bazzite_cec_mode():
+    cfg = Path('/etc/default/cec-control')
+    if not cfg.is_file():
+        return 'native'
+    try:
+        for line in cfg.read_text(encoding='utf-8', errors='replace').splitlines():
+            line = line.strip()
+            if line.startswith('CEC_MODE='):
+                val = line.partition('=')[2].strip().strip('"\'').lower()
+                if val in ('native', 'dgpu'):
+                    return val
+    except OSError:
+        pass
+    return 'native'
+
+
+def _cec_phys_addr(cec_ctl, device):
+    import subprocess
+    try:
+        res = subprocess.run([cec_ctl, '-d', device], capture_output=True, text=True, timeout=4)
+        if res.returncode == 0:
+            match = re.search(r'Physical Address\s*:\s*([0-9a-fA-F]\.[0-9a-fA-F]\.[0-9a-fA-F]\.[0-9a-fA-F])', res.stdout)
+            if match and match.group(1).lower() != 'f.f.f.f':
+                return match.group(1)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ''
+
+
+def _cec_probe_devices(cec_ctl, device):
+    import subprocess
+    found = []
+    try:
+        res = subprocess.run([cec_ctl, '-d', device, '-S'], capture_output=True, text=True, timeout=5)
+        if res.returncode == 0:
+            cur = None
+            for line in res.stdout.splitlines():
+                m = re.search(r'Logical Address\s+(\d+)\s+\(([^)]+)\)', line)
+                if m:
+                    cur = {'logicalAddress': int(m.group(1)), 'type': m.group(2).strip(), 'name': m.group(2).strip()}
+                    found.append(cur)
+                    continue
+                if cur is not None:
+                    nm = re.search(r'OSD Name\s*:\s*(.+)', line)
+                    if nm and nm.group(1).strip():
+                        cur['name'] = nm.group(1).strip()
+                    pm = re.search(r'Power Status\s*:\s*(.+)', line)
+                    if pm and pm.group(1).strip():
+                        cur['powerStatus'] = pm.group(1).strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return found
+
+
 def cec_state():
-    """Inspect native Bazzite HDMI-CEC tools, service state, and /dev/cec* hardware."""
+    """Inspect native Bazzite HDMI-CEC tools, mode, service, settings and hardware."""
     import shutil
     import subprocess
     cec_ctl = shutil.which('cec-ctl')
     cec_client = shutil.which('cec-client')
+    steamosctl = shutil.which('steamosctl')
+    cec_mode = _read_bazzite_cec_mode()
     devices = sorted(str(p) for p in Path('/dev').glob('cec*'))
+    usb_adapters = []
+    if not devices and cec_client:
+        try:
+            probe = subprocess.run([cec_client, '-l'], capture_output=True, text=True, timeout=3)
+            if probe.returncode == 0:
+                for line in probe.stdout.splitlines():
+                    if 'com port:' in line.lower():
+                        port = line.split(':', 1)[1].strip()
+                        if port:
+                            usb_adapters.append(port)
+        except (OSError, subprocess.SubprocessError):
+            pass
     service_enabled = 'unknown'
     service_active = 'unknown'
     try:
@@ -243,56 +334,126 @@ def cec_state():
         service_active = (ac.stdout or ac.stderr).strip() or 'unknown'
     except (OSError, subprocess.SubprocessError):
         pass
-    if not devices:
+    has_hardware = bool(devices or usb_adapters)
+    settings = {}
+    steamos_state = ''
+    if steamosctl and service_active == 'active':
+        try:
+            st = subprocess.run([steamosctl, 'get-hdmi-cec-state'], capture_output=True, text=True, timeout=3)
+            if st.returncode == 0:
+                steamos_state = st.stdout.strip().lower()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        for key, (getter, _setter, label) in CEC_STEAMOS_SETTINGS.items():
+            try:
+                res = subprocess.run([steamosctl, getter], capture_output=True, text=True, timeout=3)
+                if res.returncode == 0:
+                    val = res.stdout.strip().lower()
+                    if val in ('enabled', 'disabled', 'true', 'false'):
+                        settings[key] = {'label': label, 'enabled': val in ('enabled', 'true')}
+            except (OSError, subprocess.SubprocessError):
+                pass
+    detected_devices = []
+    phys_addr = ''
+    if devices and cec_ctl and (service_active == 'active' or cec_mode == 'dgpu'):
+        phys_addr = _cec_phys_addr(cec_ctl, devices[0])
+        detected_devices = _cec_probe_devices(cec_ctl, devices[0])
+    if not has_hardware:
         status = 'hardware_unavailable'
-        message = 'No HDMI-CEC adapter (/dev/cec*) is attached to this PC.'
+        message = 'No HDMI-CEC adapter (/dev/cec* or Pulse-Eight USB CEC) is attached to this PC.'
+    elif cec_mode == 'dgpu' and service_enabled == 'masked':
+        status = 'enabled'
+        message = 'Bazzite external-adapter HDMI-CEC mode (dgpu) is configured with attached hardware.'
     elif service_enabled == 'masked':
         status = 'disabled'
-        message = 'cecd.service is masked. Unmask it explicitly to use native Bazzite HDMI-CEC.'
+        message = 'cecd.service is masked. Switch Bazzite CEC mode (ujust cec-mode native) or unmask cecd.service to enable native HDMI-CEC.'
     elif service_active == 'active':
         status = 'enabled'
         message = 'Native Bazzite HDMI-CEC service is active.'
     else:
         status = 'disabled'
         message = 'HDMI-CEC hardware detected, service is currently inactive.'
+    supported_ops = []
+    if status == 'enabled' and has_hardware and (cec_ctl or steamosctl):
+        supported_ops = ['power-on', 'standby', 'active-source']
+        if devices and cec_ctl:
+            supported_ops.extend(['volume-up', 'volume-down', 'mute'])
     return {
         'status': status,
         'message': message,
-        'toolsAvailable': bool(cec_ctl or cec_client),
+        'cecMode': cec_mode,
+        'toolsAvailable': bool(cec_ctl or cec_client or steamosctl),
         'cecCtl': bool(cec_ctl),
         'cecClient': bool(cec_client),
+        'steamosctl': bool(steamosctl),
+        'steamosState': steamos_state,
         'devices': devices,
+        'usbAdapters': usb_adapters,
+        'detectedDevices': detected_devices,
+        'physicalAddress': phys_addr,
+        'settings': settings,
         'service': 'cecd.service',
         'serviceEnabled': service_enabled,
         'serviceActive': service_active,
-        'actionsAvailable': status == 'enabled' and bool(devices),
+        'supportedOperations': supported_ops,
+        'actionsAvailable': status == 'enabled' and bool(supported_ops),
     }
 
 
-def cec_command(action):
-    """Run a bounded native HDMI-CEC action only when enabled with hardware present."""
+def cec_command(action, setting=None, value=None):
+    """Run a bounded native HDMI-CEC action or toggle a supported Bazzite CEC setting."""
+    import shutil
     import subprocess
     state = cec_state()
     if state['status'] == 'hardware_unavailable':
-        raise ValueError('No HDMI-CEC adapter (/dev/cec*) is available on this PC.')
-    if state['serviceEnabled'] == 'masked':
-        raise ValueError('cecd.service is masked on this system. Unmask it first using Bazzite tools.')
+        raise ValueError('No HDMI-CEC adapter is available on this PC.')
     if action == 'enable':
+        if state['serviceEnabled'] == 'masked':
+            raise ValueError('cecd.service is masked on this system. Use Bazzite ujust cec-mode native to enable native CEC.')
         subprocess.run(['systemctl', '--user', 'enable', '--now', 'cecd.service'], check=True, timeout=10)
         return cec_state()
     if action == 'disable':
+        if state['serviceEnabled'] == 'masked':
+            raise ValueError('cecd.service is managed by Bazzite dgpu mode (masked).')
         subprocess.run(['systemctl', '--user', 'disable', '--now', 'cecd.service'], check=True, timeout=10)
         return cec_state()
-    if action not in ('power-on', 'standby', 'active-source'):
+    if action == 'setting':
+        if setting not in CEC_STEAMOS_SETTINGS or not isinstance(value, bool):
+            raise ValueError('Choose a supported HDMI-CEC setting and boolean state.')
+        steamosctl = shutil.which('steamosctl')
+        if not steamosctl or state['serviceActive'] != 'active':
+            raise ValueError('Native SteamOS/Bazzite CEC settings require steamosctl with cecd.service active.')
+        setter = CEC_STEAMOS_SETTINGS[setting][1]
+        res = subprocess.run([steamosctl, setter, 'enable' if value else 'disable'],
+                             capture_output=True, text=True, timeout=8)
+        if res.returncode != 0:
+            raise ValueError((res.stderr or res.stdout or 'Could not update HDMI-CEC setting.').strip()[:240])
+        return {'ok': True, 'action': 'setting', 'setting': setting, 'value': value, 'state': cec_state()}
+    if action not in ('power-on', 'standby', 'active-source', 'volume-up', 'volume-down', 'mute'):
         raise ValueError('Unsupported HDMI-CEC operation.')
-    if not state['cecCtl']:
-        raise ValueError('cec-ctl is not installed on this system.')
+    if state['status'] != 'enabled':
+        raise ValueError('Enable HDMI-CEC before sending CEC commands.')
+    steamosctl = shutil.which('steamosctl')
+    if action == 'active-source' and steamosctl and state['serviceActive'] == 'active':
+        res = subprocess.run([steamosctl, 'hdmi-cec-make-active'], capture_output=True, text=True, timeout=8)
+        if res.returncode == 0:
+            return {'ok': True, 'action': action, 'state': cec_state()}
+    if not state['cecCtl'] or not state['devices']:
+        raise ValueError('Direct CEC control requires cec-ctl and a /dev/cec* adapter.')
     device = state['devices'][0]
-    flags = {
-        'power-on': ['--to', '0', '--image-view-on'],
-        'standby': ['--to', '0', '--standby'],
-        'active-source': ['--to', '0', '--active-source', 'phys-addr=1.0.0.0'],
-    }[action]
+    if action == 'active-source':
+        phys = state['physicalAddress'] or _cec_phys_addr('cec-ctl', device)
+        if not phys:
+            raise ValueError('Could not read the HDMI physical address for this CEC adapter.')
+        flags = ['--to', '0', '--active-source', f'phys-addr={phys}']
+    else:
+        flags = {
+            'power-on': ['--to', '0', '--image-view-on'],
+            'standby': ['--to', '0', '--standby'],
+            'volume-up': ['--to', '0', '--user-control-pressed', 'ui-cmd=volume-up'],
+            'volume-down': ['--to', '0', '--user-control-pressed', 'ui-cmd=volume-down'],
+            'mute': ['--to', '0', '--user-control-pressed', 'ui-cmd=mute'],
+        }[action]
     res = subprocess.run(['cec-ctl', '-d', device, *flags], capture_output=True, text=True, timeout=10)
     if res.returncode != 0:
         raise ValueError((res.stderr or res.stdout or 'HDMI-CEC communication failed.').strip()[:240])

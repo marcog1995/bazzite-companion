@@ -1,18 +1,22 @@
 <section class="view" id="controllers">
-<header class="page-heading"><div class="page-title"><h2>Controllers</h2><p class="lead">Identify devices and configure wake settings.</p></div><div class="page-actions"></div></header>
-<div class="subtabs" role="tablist" aria-label="Controllers sections" data-subtab-bar="controllers"></div>
+<header class="page-heading"><div class="page-title"><h2>Devices &amp; Wake</h2><p class="lead">Identify connected peripherals, manage device types, configure hardware wake permissions and set up post-wake automations.</p></div><div class="page-actions"></div></header>
+<div class="subtabs" role="tablist" aria-label="Devices &amp; Wake sections" data-subtab-bar="controllers"></div>
 <div class="tab-panel" id="controller-devices" role="tabpanel" data-section="controller-devices" aria-labelledby="tab-controller-devices">
 <section class="panel" id="controllerDetected">
  <div class="wake-tab-toolbar">
   <div>
-   <div class="topline"><h3>Detected Controllers</h3><span id="detectedCount" class="chip" role="status">Checking devices…</span></div>
+   <div class="topline"><h3>Detected Devices</h3><span id="detectedCount" class="chip" role="status">Checking devices…</span></div>
    <p class="mini-note classification-note" id="detectedSummary">Devices Linux reports on this PC. Choose which detected devices are controllers. Changing a classification does not enable wake. Only devices classified as Controller appear under Wake on Controller and show controller batteries.</p>
   </div>
   <button class="btn tiny" type="button" id="detectedRefresh">Refresh Devices</button>
  </div>
  <div id="detectedDevices" class="device-list" aria-live="polite">
-  <div id="detectedControllerRows" class="device-list"><p class="mini-note">Looking for controllers…</p></div>
-  <details id="detectedOtherDevices" class="wake-other-devices" hidden>
+  <details id="detectedCategoryControllers" class="wake-category" data-details-key="device-cat:Controllers" data-default-open="1" open>
+   <summary>Controllers <span id="detectedControllersCatCount" class="mini-note"></span></summary>
+   <div id="detectedControllerRows" class="device-list"><p class="mini-note">Looking for controllers…</p></div>
+  </details>
+  <div id="detectedExtraCategories" class="device-list"></div>
+  <details id="detectedOtherDevices" class="wake-other-devices" data-details-key="device-cat:Other Devices" data-default-open="0" hidden>
    <summary>Other Devices <span id="detectedOtherCount" class="mini-note"></span></summary>
    <div id="detectedOtherRows" class="device-list"></div>
   </details>
@@ -23,20 +27,33 @@
 <div class="tab-panel" id="controller-wake" role="tabpanel" data-section="controller-wake" aria-labelledby="tab-controller-wake">
 <section class="panel" id="controllerWake">
  <div class="wake-tab-toolbar">
-  <div class="topline"><h3>Wake status</h3><span id="wakeCount" class="chip" role="status">Checking controllers…</span></div>
+  <div class="topline"><h3>Wake from Sleep</h3><span id="wakeCount" class="chip" role="status">Checking controllers…</span></div>
   <button class="btn tiny" type="button" id="wakeRefresh">Refresh Devices</button>
  </div>
- <div class="wake-global-setting">
-  <label><input id="wakeGameMode" role="switch" type="checkbox" disabled> Switch to Game Mode after Wake</label>
-  <p class="mini-note" id="wakeGameModeStatus">Checking prerequisites…</p>
-  <p class="mini-note" id="wakeModeSummary"></p>
- </div>
- <p class="mini-note">Enable wake for the controllers you want to use. Bluetooth adapter wake is set up automatically where supported. Other paired devices with wake permission can also wake the PC.</p>
+ <p class="mini-note">Configure hardware wake permissions for supported Bluetooth and USB controllers, receivers and peripherals. Hardware permissions are independent of device classification and After Wake actions.</p>
  <div id="wakeDevices" class="wake-devices" aria-live="polite">
   <div class="wake-table-head" aria-hidden="true"><span>Controller</span><span>Connection status</span><span>Enable Wake</span><span>Game Mode after Wake</span></div>
   <div id="wakeControllerRows" class="wake-table"><p class="mini-note">Looking for controllers…</p></div>
  </div>
  <p class="mini-note" id="wakeMessage" role="status" hidden></p>
+
+ <section class="panel wake-after-section" id="wakeAfterSection">
+  <div class="topline"><h3>After Wake</h3><span class="chip" id="wakeModeSummary">Game Mode after wake</span></div>
+  <div class="wake-global-setting">
+   <label><input id="wakeGameMode" role="switch" type="checkbox" disabled> Switch to Game Mode after Wake</label>
+   <p class="mini-note" id="wakeGameModeStatus">Checking prerequisites…</p>
+   <details class="compact-details" id="wakeAllowedControllersBox" hidden>
+    <summary>Allowed Controllers for Game Mode switch</summary>
+    <div id="wakeAllowedControllers" class="device-list"></div>
+   </details>
+  </div>
+  <div class="wake-automations-block">
+   <h4>Wake Automations</h4>
+   <p class="mini-note">Run registered actions or routines after a genuine resume from sleep (shared 6-second reconnection window).</p>
+   <div id="wakeAutomationsHost"></div>
+  </div>
+ </section>
+
  <details class="details-card compact-details" id="wakeAdvanced">
   <summary>Advanced Wake Settings</summary>
   <div class="details-body">

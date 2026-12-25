@@ -57,10 +57,18 @@
 
   function render(svg, description, outputs, inventory, onMove, useSnap, onSelect, selectedId) {
     const active = [];
+    const mirroredBySource = new Map();
     const hidden = [];
     for (const [id, output] of Object.entries(outputs || {})) {
-      if (!output.enabled) hidden.push(id);
-      else active.push(geometry(id, output, inventory.find(item => item.name === id)));
+      if (!output.enabled) {
+        hidden.push(id);
+      } else if (output.mirror && outputs[output.mirror]?.enabled) {
+        const followers = mirroredBySource.get(output.mirror) || [];
+        followers.push(id);
+        mirroredBySource.set(output.mirror, followers);
+      } else {
+        active.push(geometry(id, output, inventory.find(item => item.name === id)));
+      }
     }
     svg.replaceChildren();
     const text = hidden.length ? 'Disabled: ' + hidden.join(', ') + '. ' : '';
@@ -78,25 +86,31 @@
     const offsetY = (size.height-height*zoom)/2-minY*zoom;
     const overlaps = active.some((a,i) => active.slice(i+1).some(b =>
       a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h));
-    description.textContent = text + (active.some(d => d.estimated) ? 'Choose a resolution for outputs with estimated sizes. ' : '') +
+    const mirrorSummary = [...mirroredBySource.entries()].map(([src, list]) => `${list.join(', ')} replicating ${src}`).join('; ');
+    description.textContent = text + (mirrorSummary ? 'Mirrored: ' + mirrorSummary + '. ' : '') +
+      (active.some(d => d.estimated) ? 'Choose a resolution for outputs with estimated sizes. ' : '') +
       (overlaps ? 'Some displays overlap. ' : '') + 'Drag a display or use its arrow keys to move it.';
 
     for (const d of active) {
       const w = d.w*zoom, h = d.h*zoom;
-      const title = d.id + (d.primary ? ' · Primary' : '');
-      const selected = selectedId && d.id === selectedId;
-      const group = element('g', {tabindex:0, class:'layout-output'+(selected?' selected':''), role:'group',
+      const replicas = mirroredBySource.get(d.id) || [];
+      const title = d.id + (d.primary ? ' · Primary' : '') + (replicas.length ? ' ⇄ ' + replicas.join(', ') : '');
+      const selected = selectedId && (d.id === selectedId || replicas.includes(selectedId));
+      const group = element('g', {tabindex:0, class:'layout-output'+(selected?' selected':'')+(replicas.length?' mirrored':''), role:'group',
         'aria-label':title+' · '+d.description+' · position '+d.x+', '+d.y+
+          (replicas.length ? ' · replicated by ' + replicas.join(', ') : '') +
           (selected?' · selected':'')});
       const move = (x,y) => group.setAttribute('transform','translate('+(x*zoom+offsetX)+' '+(y*zoom+offsetY)+')');
       move(d.x,d.y);
       group.append(element('title',{}, title+' · '+d.description),
         element('rect',{width:w,height:h,rx:Math.min(7,w/8,h/8),fill:d.primary?'#244f76':'#293b62',
-          stroke:d.primary?'#98e6dc':'#99b3e8','stroke-width':3}),
+          stroke:replicas.length?'#c9a6ff':d.primary?'#98e6dc':'#99b3e8','stroke-width':3}),
+        ...(replicas.length && w > 24 && h > 24 ? [element('rect',{x:5,y:5,width:w-10,height:h-10,rx:Math.min(5,w/10,h/10),
+          fill:'none',stroke:'#c9a6ff','stroke-width':1.5,'stroke-dasharray':'6 4'})] : []),
         element('text',{x:w/2,y:h/2,'text-anchor':'middle',fill:'white',
           'font-size':Math.max(7,Math.min(20,w/(title.length*.65),h/4))},title));
       if (h > 78 && w > 100) group.append(element('text',{x:w/2,y:h/2+21,'text-anchor':'middle',
-        fill:'#c4d2ec','font-size':13},d.description));
+        fill:'#c4d2ec','font-size':13},replicas.length ? d.description + ' · Replica' : d.description));
       let drag;
       group.onpointerdown = event => {
         if (drag || event.button !== 0) return;

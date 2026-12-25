@@ -2,6 +2,9 @@
 /* Phase 1 shared design system: headers, internal tabs, summary cards, badges, details and guides. */
 .page-heading {grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:.65rem 1rem;min-width:0}
 .check-row {display:flex;gap:.65rem;flex-wrap:wrap;margin:.6rem 0}
+.field .modifier-row {display:flex;flex-wrap:wrap;gap:.55rem .95rem;align-items:center;min-height:2.5rem;margin:0}
+.field .modifier-option {display:inline-flex;align-items:center;gap:.4rem;white-space:nowrap;flex:0 0 auto;color:var(--fg);font-size:.94rem;cursor:pointer}
+.field .modifier-option input[type=checkbox] {width:1.18rem;height:1.18rem;min-height:0;flex:none;margin:0}
 .page-title {min-width:0;flex:1 1 18rem}
 .page-actions {display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;min-width:0;max-width:100%}
 .page-heading h2 {margin:0}
@@ -186,13 +189,14 @@
 .streaming-save-controls{margin:.1rem 0 0}
 .tuning-group{display:grid;gap:.5rem;min-width:0}
 .tuning-group .grid2{align-items:start}
-.display-editor{grid-template-columns:minmax(0,1fr);grid-template-areas:'tools' 'description' 'preview' 'outputs' 'audio' 'actions' 'log'}
+.display-editor{grid-template-columns:minmax(0,1fr);grid-template-areas:'tools' 'description' 'preview' 'outputs' 'audio' 'actions' 'profile-tools' 'log'}
 .display-editor > .profile-toolbar{grid-area:tools;margin:0}
 .display-editor > .field{grid-area:description}
 .display-editor > .layout-preview{grid-area:preview;margin:0;min-width:0}
 .display-editor > #screenOutputs{grid-area:outputs;min-width:0}
 .display-editor > #screenAudioPanel{grid-area:audio;margin:0!important;min-width:0}
 .display-editor > .controls{grid-area:actions;margin:0}
+.display-editor > .display-profile-tools{grid-area:profile-tools;margin:0!important;min-width:0}
 .display-editor > pre{grid-area:log;margin:0}
 .layout-preview.display-preview-hero{padding:14px;border-radius:12px;background:var(--panel2)}
 #displayLayoutSvg{min-height:230px;max-height:min(48vh,580px)}
@@ -229,7 +233,7 @@
   .remote-paired-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
 }
 @container (min-width:960px){
-  .display-editor{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);grid-template-areas:'tools tools' 'description description' 'preview outputs' 'audio audio' 'actions actions' 'log log';align-items:start}
+  .display-editor{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);grid-template-areas:'tools tools' 'description description' 'preview outputs' 'audio audio' 'actions actions' 'profile-tools profile-tools' 'log log';align-items:start}
 }
 
 /* Phase 3 Manager UI/UX revision. */

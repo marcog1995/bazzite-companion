@@ -180,6 +180,10 @@ renderNavigationShell();
 applyNavigationState('overview','overview');
 updateContextGuide('overview','overview');
 run(async()=>{
+ if(new URLSearchParams(location.search).get('mode')==='mini'){
+  await loadManagerPreferences().catch(()=>{});
+  return;
+ }
  await Promise.all([loadManagerPreferences(),loadState()]).catch(()=>{});
  const state=JSON.parse(lastManagerState||'{}');
  const initialRoute=routeFromLocationHash();

@@ -273,7 +273,7 @@ def command(profile, resolved_modes=None, live_positions=None):
         if 'mirror' in settings:
             argv.append(f'output.{output}.mirror.{settings["mirror"] or "none"}')
         if settings.get('vrr') in ('never', 'automatic', 'always'):
-            argv.append(f'output.{output}.vrr.{settings["vrr"]}')
+            argv.append(f'output.{output}.vrrpolicy.{settings["vrr"]}')
         if output in positions:
             x, y = positions[output]
             argv.append(f'output.{output}.position.{x},{y}')
@@ -543,6 +543,10 @@ def _live_outputs_to_profile(displays):
             }
             if d.get('currentMode'):
                 entry['mode'] = d['currentMode']
+            if d.get('mirror'):
+                entry['mirror'] = d['mirror']
+            if d.get('vrr') in ('never', 'automatic', 'always'):
+                entry['vrr'] = d['vrr']
             outs[d['name']] = entry
         else:
             outs[d['name']] = {'enabled': False}
@@ -840,27 +844,52 @@ Configuration file: ~/.config/bazzite-companion-manager/displays.json
         sys.stderr.write(result.stderr)
         return result.returncode
     if op=='cec':
-        if len(args)!=2 or args[1] not in ('power-on','standby','active-source'):
-            raise ValueError('Usage: display-profiles cec <power-on|standby|active-source>')
+        if len(args)!=2 or args[1] not in ('power-on','standby','active-source','volume-up','volume-down','mute'):
+            raise ValueError('Usage: display-profiles cec <power-on|standby|active-source|volume-up|volume-down|mute>')
+        import shutil
+        action=args[1]
+        steamosctl=shutil.which('steamosctl')
+        ac=subprocess.run(['systemctl','--user','is-active','cecd.service'],capture_output=True,text=True,timeout=5)
+        cecd_active=ac.returncode==0 and ac.stdout.strip()=='active'
+        dgpu_mode=False
+        cfg=Path('/etc/default/cec-control')
+        if cfg.is_file():
+            try:
+                dgpu_mode='CEC_MODE=dgpu' in cfg.read_text(encoding='utf-8',errors='replace')
+            except OSError:
+                pass
+        if not cecd_active and not dgpu_mode:
+            raise RuntimeError('Native Bazzite HDMI-CEC is not enabled.')
+        if action=='active-source' and steamosctl and cecd_active:
+            proc=subprocess.run([steamosctl,'hdmi-cec-make-active'],capture_output=True,text=True,timeout=8)
+            if proc.returncode==0:
+                print('HDMI-CEC active-source sent via steamosctl.')
+                return 0
         devices=sorted(str(p) for p in Path('/dev').glob('cec*'))
         if not devices:
             raise RuntimeError('No HDMI-CEC adapter (/dev/cec*) is attached to this PC.')
-        import shutil
         cec_ctl=shutil.which('cec-ctl')
         if not cec_ctl:
             raise RuntimeError('cec-ctl is not installed on this system.')
-        ac=subprocess.run(['systemctl','--user','is-active','cecd.service'],capture_output=True,text=True,timeout=5)
-        if ac.returncode!=0 or ac.stdout.strip()!='active':
-            raise RuntimeError('Native Bazzite HDMI-CEC service (cecd.service) is not active.')
-        flags={
-            'power-on':['--to','0','--image-view-on'],
-            'standby':['--to','0','--standby'],
-            'active-source':['--to','0','--active-source','phys-addr=1.0.0.0'],
-        }[args[1]]
+        if action=='active-source':
+            probe=subprocess.run([cec_ctl,'-d',devices[0]],capture_output=True,text=True,timeout=4)
+            match=re.search(r'Physical Address\s*:\s*([0-9a-fA-F]\.[0-9a-fA-F]\.[0-9a-fA-F]\.[0-9a-fA-F])',probe.stdout)
+            phys=match.group(1) if match and match.group(1).lower()!='f.f.f.f' else ''
+            if not phys:
+                raise RuntimeError('Could not read the HDMI physical address for this CEC adapter.')
+            flags=['--to','0','--active-source',f'phys-addr={phys}']
+        else:
+            flags={
+                'power-on':['--to','0','--image-view-on'],
+                'standby':['--to','0','--standby'],
+                'volume-up':['--to','0','--user-control-pressed','ui-cmd=volume-up'],
+                'volume-down':['--to','0','--user-control-pressed','ui-cmd=volume-down'],
+                'mute':['--to','0','--user-control-pressed','ui-cmd=mute'],
+            }[action]
         proc=subprocess.run([cec_ctl,'-d',devices[0],*flags],capture_output=True,text=True,timeout=10)
         if proc.returncode!=0:
             raise RuntimeError((proc.stderr or proc.stdout or 'HDMI-CEC command failed.').strip()[:240])
-        print(f'HDMI-CEC {args[1]} sent to {devices[0]}.')
+        print(f'HDMI-CEC {action} sent to {devices[0]}.')
         return 0
     if op in ('apply','preview','show'):
         if len(args)!=2:

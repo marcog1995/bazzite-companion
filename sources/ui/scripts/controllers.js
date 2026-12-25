@@ -122,8 +122,12 @@ let wakeBusy=false,wakeLoading=false;
 const DETECTED_CLASSIFICATIONS=[
  ['Automatic','Automatic'],
  ['Controller','Controller'],
+ ['Wireless Receiver','Wireless Receiver'],
+ ['Mouse','Mouse (Not a Controller)'],
+ ['Keyboard','Keyboard (Not a Controller)'],
+ ['Audio Device','Audio Device (Not a Controller)'],
+ ['Other Device','Other Device (Not a Controller)'],
  ['Generic Device','Not a Controller (Generic Device)'],
- ['Unclassified','Not a Controller (Unclassified)'],
 ];
 function deviceConnected(device){return !(device.present===false||device.connected===false||device.state==='Disconnected');}
 function deviceEffectiveClassification(classification){return classification==='Controller'?'Controller':'Not a Controller ('+classification+')';}
@@ -165,11 +169,13 @@ function deviceBatteryHTML(device,allDevices){
   '<meter min="0" max="100" low="16" optimum="100" aria-label="Battery level" value="'+battery.capacity+'"></meter>':'')+'</span>';
 }
 function classificationControl(device){
- if(!device.canClassify)return '<div class="device-row-classify"><span class="field-label">Classification</span><span class="mini-note classification-static">Automatic</span></div>';
- const selected=device.manualClassification?device.classification:'Automatic';
- return '<label class="device-row-classify"><span class="field-label">Classification</span><select aria-label="Classification for '+esc(device.name)+
-  '" data-wake-classify="'+esc(device.id)+'">'+DETECTED_CLASSIFICATIONS.map(([value,label])=>
-   '<option value="'+esc(value)+'"'+(selected===value?' selected':'')+'>'+esc(label)+'</option>').join('')+
+ if(!device.canClassify)return '<div class="device-row-classify"><span class="field-label">Device Type</span><span class="mini-note classification-static">Automatic</span></div>';
+ const selected=device.manualClassification?(device.deviceTypeOverride||device.classification):'Automatic';
+ const detectedHint=device.detectedCategory?`Automatic (${device.detectedCategory.replace(/s$/,'')})`:'Automatic';
+ const opts=DETECTED_CLASSIFICATIONS.filter(([v])=>v!=='Generic Device'||selected==='Generic Device');
+ return '<label class="device-row-classify"><span class="field-label">Device Type</span><select aria-label="Classification for '+esc(device.name)+
+  '" data-wake-classify="'+esc(device.id)+'">'+opts.map(([value,label])=>
+   '<option value="'+esc(value)+'"'+(selected===value?' selected':'')+'>'+esc(value==='Automatic'?detectedHint:label)+'</option>').join('')+
   '</select></label>';
 }
 function controllerGroups(devices){
@@ -263,7 +269,9 @@ function renderDetectedDevices(payload){
    '<details class="device-detail-section device-secondary-details" data-device-detail-section="classification" data-device-details="classification" data-details-key="device-classification:'+esc(device.id)+'" data-default-open="0"><summary>Classification Details</summary><span class="badge '+(device.classification==='Controller'?'primary':'neutral')+'" data-device-classification>Effective: '+esc(effective)+'</span><div>'+classification+'</div></details>'+
    '</div></details></article>';
  };
- const cards=controllerGroups(controllers).map(({device,children})=>{
+ const sortDevices=list=>[...list].sort((a,b)=>(deviceConnected(b)?1:0)-(deviceConnected(a)?1:0)||String(a.name||'').localeCompare(String(b.name||'')));
+ const orderedControllers=sortDevices(controllers);
+ const cards=controllerGroups(orderedControllers).map(({device,children})=>{
   if(device.connection!=='Wireless receiver')return renderDevice(device);
   const state=device.present===false?'Disconnected':'Connected';
   const heading=children.length?children.map(renderDevice).join(''):
@@ -274,9 +282,28 @@ function renderDetectedDevices(payload){
  });
  $('detectedControllerRows').innerHTML=controllers.length?cards.join(''):
   '<p class="mini-note">No devices are currently classified as controllers. Classify a detected device or connect a controller, then refresh.</p>';
- $('detectedOtherRows').innerHTML=others.map(renderDevice).join('');
- $('detectedOtherDevices').hidden=!others.length;
- $('detectedOtherCount').textContent=others.length?'('+others.length+')':'';
+ if($('detectedControllersCatCount'))$('detectedControllersCatCount').textContent=physical.length?'('+physical.length+')':'';
+ const midCats=['Wireless Receivers','Mice','Keyboards','Audio Devices'];
+ const extraHost=$('detectedExtraCategories');
+ const otherBucket=[];
+ const midBuckets=new Map(midCats.map(c=>[c,[]]));
+ for(const dev of sortDevices(others)){
+  const cat=dev.category||'Other Devices';
+  if(midBuckets.has(cat))midBuckets.get(cat).push(dev);
+  else otherBucket.push(dev);
+ }
+ if(extraHost){
+  extraHost.innerHTML=midCats.filter(c=>midBuckets.get(c).length).map(cat=>{
+   const items=midBuckets.get(cat);
+   return '<details class="wake-category wake-other-devices" data-details-key="device-cat:'+esc(cat)+'" data-default-open="0">'+
+    '<summary>'+esc(cat)+' <span class="mini-note">('+items.length+')</span></summary>'+
+    '<div class="device-list">'+items.map(renderDevice).join('')+'</div></details>';
+  }).join('');
+ }
+ // Keep non-controller devices visible in Other Devices when no extra category matched (or all non-categorized).
+ $('detectedOtherRows').innerHTML=(otherBucket.length?otherBucket:[]).map(renderDevice).join('');
+ $('detectedOtherDevices').hidden=!otherBucket.length;
+ $('detectedOtherCount').textContent=otherBucket.length?'('+otherBucket.length+')':'';
  renderUnassociatedBatteries(payload.devices);
  applyDetailsState($('detectedDevices'));
  $('detectedDevices').querySelectorAll('details.device-detail').forEach(details=>{
@@ -383,6 +410,17 @@ function renderWakeDevices(payload){
    children.map(child=>esc(child.name)).join(', ')+'</summary>'+children.map(renderDevice).join('')+'</details></section>';
  }).join(''):
   '<p class="mini-note">No controllers detected. Pair a Bluetooth controller or connect a USB device, then refresh.</p>';
+ const allowedBox=$('wakeAllowedControllersBox'),allowedHost=$('wakeAllowedControllers');
+ const physicalControllers=controllers.filter(d=>d.connection!=='Wireless receiver'&&!d.steamReceiver);
+ if(allowedBox&&allowedHost){
+  allowedBox.hidden=!setting?.available||!physicalControllers.length;
+  allowedHost.innerHTML=physicalControllers.map(d=>'<label class="check"><input type="checkbox" data-wake-session="'+esc(d.id)+'"'+(d.gameModeEnabled?' checked':'')+'> '+esc(d.name)+' <span class="mini-note">('+(deviceConnected(d)?'Connected':'Disconnected')+')</span></label>').join('');
+ }
+ if($('wakeAutomationsHost')&&window.bcmCompanion?.wakeAutomations){
+  bcmCompanion.wakeAutomations($('wakeAutomationsHost'),data=>api('/api/automation',data),{
+   onManageAll:()=>tab('automation')
+  });
+ }
  $('controllerWake').querySelectorAll('details[data-options]').forEach(el=>el.open=options.has(el.dataset.options));
  applyDetailsState($('controllerWake'));
  $('wakeAdapterRows').querySelectorAll('[data-interval]').forEach(el=>{
@@ -452,6 +490,13 @@ $('controllerDetected').onclick=event=>{
  const label=prompt('Controller name in Bazzite Companion. Leave empty to restore the detected name.',button.dataset.name||'');
  if(label!==null)run(()=>runWakeOperation('/api/controller/wake/device',{id:button.dataset.wakeRename,action:'rename',name:label}));
 };
+$('wakeAllowedControllers')?.addEventListener('change',event=>{
+ const {wakeSession}=event.target.dataset;
+ if(!wakeSession)return;
+ const enabled=event.target.checked;
+ event.target.checked=!enabled;
+ run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeSession,action:'session',enabled}));
+});
 $('wakeDevices').onchange=event=>{
  const {wakeSession}=event.target.dataset;
  if(wakeSession){
