@@ -367,23 +367,29 @@ def _run_webkit_desktop_window(http, url):
 
     http.choose_transfer_files = choose_transfer_files
 
+    window_hooks = {'show': None, 'hide_mini': None}
+
     def activate(application):
-        if application.get_windows():
-            application.get_windows()[0].present()
+        if window_hooks['show'] is not None:
+            window_hooks['show']('')
             return
         window = Gtk.ApplicationWindow(application=application,
                                        title=f'Manager {core.APP_VERSION_LABEL}')
         icon = Path(__file__).resolve().parent/'assets/bcm-icon.png'
+        icon_name = None
         if icon.is_file():
             theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
             theme.add_search_path(str(icon.parent))
             installed = release_manager.installed_icon_identity()
-            window.set_icon_name(installed[0] if installed and installed[1].is_file() else icon.stem)
+            icon_name = installed[0] if installed and installed[1].is_file() else icon.stem
+            window.set_icon_name(icon_name)
         # Keep the D-Bus singleton ID independent of KDE's desktop file basename.
+        wayland_toplevel = None
         if 'Wayland' in type(window.get_display()).__name__:
             gi.require_version('GdkWayland','4.0')
             from gi.repository import GdkWayland
-            window.connect_after('map',lambda win: GdkWayland.WaylandToplevel.set_application_id(
+            wayland_toplevel = GdkWayland.WaylandToplevel
+            window.connect_after('map',lambda win: wayland_toplevel.set_application_id(
                 win.get_surface(),release_manager.WINDOW_CLASS))
         monitor = Gdk.Display.get_default().get_monitors().get_item(0)
         workarea = getattr(monitor,'get_workarea',None)
@@ -393,7 +399,7 @@ def _run_webkit_desktop_window(http, url):
         window.set_size_request(*minimum)
         window.set_default_size(*initial)
         window.set_child(view)
-        mini_state = {'window': None, 'view': None, 'loaded': False}
+        mini_state = {'window': None, 'view': None, 'loaded': False, 'shown_at': 0.0}
         full_state = {'loaded': False}
 
         def ensure_full_loaded():
@@ -403,6 +409,11 @@ def _run_webkit_desktop_window(http, url):
                 if manager_preferences.settings()['startMaximized']:
                     window.maximize()
 
+        def hide_mini():
+            mini_win = mini_state['window']
+            if mini_win is not None and mini_win.get_visible():
+                mini_win.hide()
+
         def show_mini():
             mini_win = mini_state['window']
             if mini_win is not None and mini_win.get_visible():
@@ -411,11 +422,21 @@ def _run_webkit_desktop_window(http, url):
             if mini_win is None:
                 mini_win = Gtk.ApplicationWindow(application=application, title='Bazzite Companion Quick Panel')
                 mini_win.set_default_size(MINI_WIDTH, MINI_HEIGHT)
+                mini_win.set_resizable(False)
                 mini_win.set_decorated(False)
+                if icon_name:
+                    mini_win.set_icon_name(icon_name)
+                if wayland_toplevel is not None:
+                    mini_win.connect_after('map', lambda win: wayland_toplevel.set_application_id(
+                        win.get_surface(), release_manager.WINDOW_CLASS))
                 mini_view = WebKit.WebView(network_session=session)
                 mini_view.get_settings().set_javascript_can_access_clipboard(True)
                 mini_win.set_child(mini_view)
                 mini_win.connect('close-request', lambda w: (w.hide(), True)[1])
+                def on_mini_active(win, _pspec):
+                    if win.get_visible() and not win.is_active() and (time.monotonic() - mini_state['shown_at']) > 0.35:
+                        win.hide()
+                mini_win.connect('notify::is-active', on_mini_active)
                 key_ctrl = Gtk.EventControllerKey()
                 key_ctrl.connect('key-pressed', lambda _c, keyval, _code, _state: (mini_win.hide(), True)[1] if keyval == Gdk.KEY_Escape else False)
                 mini_win.add_controller(key_ctrl)
@@ -424,18 +445,18 @@ def _run_webkit_desktop_window(http, url):
             if not mini_state['loaded']:
                 mini_state['loaded'] = True
                 mini_state['view'].load_uri(_mini_url(url))
+            mini_state['shown_at'] = time.monotonic()
             mini_win.present()
 
         def show(page):
             if page == 'mini':
                 show_mini()
                 return
-            if mini_state['window'] is not None:
-                mini_state['window'].hide()
+            hide_mini()
             ensure_full_loaded()
             window.present()
             if page:
-                view.evaluate_javascript('tab('+json.dumps(page)+')',-1,None,None,None,None)
+                GLib.timeout_add(120, lambda: (view.evaluate_javascript('tab('+json.dumps(page)+')',-1,None,None,None,None), False)[1])
 
         try:
             import desktop_tools
@@ -448,7 +469,8 @@ def _run_webkit_desktop_window(http, url):
             window.connect('close-request',closing)
         except Exception as error:
             bcm_log.record('manager','tray-unavailable',error)
-        window._bcm_show = show
+        window_hooks['show'] = show
+        window_hooks['hide_mini'] = hide_mini
         if login_start and desktop_tools.settings()['minimized']:
             # Plasma may register its StatusNotifier host after autostart.
             # Tray observes the host registration without loading WebViews.
@@ -459,17 +481,16 @@ def _run_webkit_desktop_window(http, url):
     window_commands = getattr(http, 'window_commands', None)
 
     def check_server_stopped():
-        if window_commands is not None and app.get_windows():
-            show = getattr(app.get_windows()[0], '_bcm_show', None)
-            while show is not None:
+        if window_commands is not None and window_hooks['show'] is not None:
+            while True:
                 try:
                     cmd, arg = window_commands.get_nowait()
                 except queue.Empty:
                     break
                 if cmd == 'expand':
-                    show(arg)
+                    window_hooks['show'](arg)
                 elif cmd == 'compact':
-                    show('mini')
+                    window_hooks['hide_mini']()
         if getattr(http, 'stop_requested', False):
             app.quit()
         return GLib.SOURCE_CONTINUE
