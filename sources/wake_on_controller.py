@@ -52,6 +52,50 @@ WAKE_VALUES = {'enabled': True, 'disabled': False}
 RESUME_WINDOW = 6
 CONTROLLER, GENERIC, UNCLASSIFIED = "Controller", "Generic Device", "Unclassified"
 DEVICE_CLASSES = (CONTROLLER, GENERIC, UNCLASSIFIED)
+DEVICE_CATEGORIES = (
+    'Controllers',
+    'Wireless Receivers',
+    'Mice',
+    'Keyboards',
+    'Audio Devices',
+    'Other Devices',
+)
+DEVICE_TYPE_OPTIONS = (
+    'Automatic',
+    'Controller',
+    'Wireless Receiver',
+    'Mouse',
+    'Keyboard',
+    'Audio Device',
+    'Other Device',
+)
+
+
+def categorize_device(row):
+    """Map an inventory device row to its ordered Devices & Wake category."""
+    override = str(row.get('deviceTypeOverride') or '').strip()
+    mapping = {
+        'Controller': 'Controllers',
+        'Wireless Receiver': 'Wireless Receivers',
+        'Mouse': 'Mice',
+        'Keyboard': 'Keyboards',
+        'Audio Device': 'Audio Devices',
+        'Other Device': 'Other Devices',
+    }
+    if override in mapping:
+        return mapping[override]
+    if row.get('receiver') or row.get('kind') == RECEIVER:
+        return 'Wireless Receivers'
+    if row.get('deviceClass') == CONTROLLER or row.get('classification') == CONTROLLER:
+        return 'Controllers'
+    label = f"{row.get('name', '')} {row.get('product', '')} {row.get('kind', '')}".lower()
+    if any(tok in label for tok in ('headset', 'headphone', 'earbud', 'speaker', 'audio', 'microphone')):
+        return 'Audio Devices'
+    if 'keyboard' in label or 'kbd' in label:
+        return 'Keyboards'
+    if 'mouse' in label or 'trackpad' in label or 'trackball' in label:
+        return 'Mice'
+    return 'Other Devices'
 INPUT_EVENT = struct.Struct("@llHHi")
 OBSERVED = {}
 OBSERVED_LOCK = threading.Lock()

@@ -257,6 +257,57 @@ class RemoteInputTests(unittest.TestCase):
         self.assertEqual(invoke.call_args.args[0],[str(helper),'--live-edits'])
         self.assertEqual(json.loads(invoke.call_args.kwargs['input']),[{'erase':2,'text':'Caffè 🍵'}])
 
+    def test_kde_cursor_visibility_wayland_ownership_and_gamescope(self):
+        calls = []
+        def runner(argv, **_kwargs):
+            method = argv[6]
+            calls.append((method, *argv[7:]))
+            if method == 'isEffectSupported':
+                return SimpleNamespace(returncode=0, stdout='b true\n', stderr='')
+            if method == 'isEffectLoaded':
+                return SimpleNamespace(returncode=0, stdout='b false\n', stderr='')
+            if method == 'loadEffect':
+                return SimpleNamespace(returncode=0, stdout='b true\n', stderr='')
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+        with patch.object(remote_input.shutil, 'which', return_value='/usr/bin/busctl'):
+            vis = remote_input.KdeCursorVisibility(session_kind=lambda: 'wayland', runner=runner)
+            self.assertTrue(vis.hide())
+            self.assertTrue(vis.status()['owned'])
+            self.assertTrue(vis.restore())
+            self.assertFalse(vis.status()['owned'])
+            self.assertEqual(
+                calls,
+                [
+                    ('isEffectSupported', 's', 'hidecursor'),
+                    ('isEffectLoaded', 's', 'hidecursor'),
+                    ('loadEffect', 's', 'hidecursor'),
+                    ('unloadEffect', 's', 'hidecursor'),
+                ],
+            )
+            game_vis = remote_input.KdeCursorVisibility(session_kind=lambda: 'game', runner=runner)
+            self.assertFalse(game_vis.hide())
+            self.assertFalse(game_vis.status()['supported'])
+            self.assertIn('Gamescope', game_vis.status()['reason'])
+
+    def test_kde_cursor_visibility_leaves_user_loaded_effect(self):
+        calls = []
+        def runner(argv, **_kwargs):
+            method = argv[6]
+            calls.append(method)
+            if method == 'isEffectSupported':
+                return SimpleNamespace(returncode=0, stdout='b true\n', stderr='')
+            if method == 'isEffectLoaded':
+                return SimpleNamespace(returncode=0, stdout='b true\n', stderr='')
+            return SimpleNamespace(returncode=0, stdout='', stderr='')
+
+        with patch.object(remote_input.shutil, 'which', return_value='/usr/bin/busctl'):
+            vis = remote_input.KdeCursorVisibility(session_kind=lambda: 'wayland', runner=runner)
+            self.assertTrue(vis.hide())
+            self.assertFalse(vis.restore())
+            self.assertNotIn('loadEffect', calls)
+            self.assertNotIn('unloadEffect', calls)
+
 
 if __name__=='__main__':
     unittest.main()

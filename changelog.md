@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.5.3-experimental.2
+
+- Add framerate-independent `analogPointerStep()` with dead zone, progressive curve, speed cap and instant stop/reversal in the Virtual Gamepad, and prevent deferred motion frames from racing after stops or reversals (`#11`).
+- Add runtime-scoped KDE Wayland automatic cursor visibility via KWin's `hidecursor` D-Bus effect (verified supported on Bazzite 45; leaves user-loaded state untouched, disabled in Gamescope, restores on pointer/keyboard/close) (`#12`).
+- Unify `Select Display` across Desktop Mode and Game Mode, preserving live KDE switching and safely updating `OUTPUT_CONNECTOR` for the next Game Mode start (`#19`).
+- Register `CecPowerOn`, `CecStandby` and `CecActiveSource` actions under **Displays** with a direct `display-profiles cec` CLI dispatcher independent of the Manager, gated non-destructively when HDMI-CEC is disabled (`#21`).
+- Add a unified **Minimize** streaming command with a persistent in-app mini player (**Expand** and **Close** only) and automatic native Picture-in-Picture transition on `visibilitychange` (`#25`).
+- Begin **Devices & Wake** redesign: rename Manager sidebar navigation (`Devices` / `Wake Settings`), add the 5 exact **Wake from Sleep** triggers with `evaluate_wake_trigger()`, and add ordered `DEVICE_CATEGORIES` / `categorize_device()` helpers (`#26` foundation).
+
 ## 1.5.3-experimental.1
 
 - Add **App Launcher** (`#24`) and **Sleep Timer** (`#27`) dialogs directly to Remote Quick Controls, reusing the existing automation and Sleep Timer backends.

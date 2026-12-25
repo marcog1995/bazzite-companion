@@ -31,7 +31,37 @@ EVENTS = {'desktop':'Desktop Mode entered','game':'Game Mode entered',
           'audio+':'Audio device connected','audio-':'Audio device disconnected',
           'controller+':'Controller connected','controller-':'Controller disconnected',
           'stream+':'Remote Streaming started','stream-':'Remote Streaming ended',
-          'game+':'Steam game started','game-':'Steam game closed'}
+          'game+':'Steam game started','game-':'Steam game closed',
+          'wake':'Every wake',
+          'wake-any':'Any controller reconnects',
+          'wake-selected':'Selected controller reconnects',
+          'wake-none':'No controller reconnects',
+          'wake-none-selected':'No selected controller reconnects'}
+WAKE_TRIGGERS = ('wake', 'wake-any', 'wake-selected', 'wake-none', 'wake-none-selected')
+WAKE_EXECUTION_DELAYS = (0, 2, 5, 10, 30)
+
+
+def evaluate_wake_trigger(trigger, reconnected_ids, selected_ids=(), *, detection_failed=False):
+    """Evaluate a Wake from Sleep trigger deterministically for one resume cycle.
+
+    Positive triggers use OR semantics across selected controllers. Negative
+    triggers require valid detection evidence and never fire on probe failure.
+    """
+    if trigger == 'wake':
+        return True
+    reconnected = set(reconnected_ids or ())
+    selected = set(selected_ids or ())
+    if trigger == 'wake-any':
+        return bool(reconnected)
+    if trigger == 'wake-selected':
+        return bool(selected and (reconnected & selected))
+    if detection_failed:
+        return False
+    if trigger == 'wake-none':
+        return not reconnected
+    if trigger == 'wake-none-selected':
+        return bool(selected and not (reconnected & selected))
+    return False
 KINDS = ('routine','launch','schedule','profile')
 WRAPPER = b'''#!/usr/bin/python3 -I
 from pathlib import Path

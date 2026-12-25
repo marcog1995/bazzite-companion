@@ -14,14 +14,14 @@ export const commandGroups={
   View:[['zoom-in','Zoom In'],['zoom-out','Zoom Out'],['move','Move View'],['fullscreen','Fullscreen']],
   Input:[['mouse','Mouse Mode'],['touch','Touch Mode'],['gamepad','Virtual Gamepad']],
   Streaming:[['audio','Mute Audio'],['stats','Statistics'],['settings','Settings'],['menu','Quick Menu'],
-    ['bar','Function Bar'],['disconnect','Disconnect']]
+    ['bar','Function Bar'],['minimize','Minimize'],['disconnect','Disconnect']]
 };
 export const commands={...Object.fromEntries(Object.values(commandGroups).flat().map(([id,label,info])=>[id,{label,...info}])),
   'paste-pc':{label:'Paste',key:'KeyV',mods:['Ctrl']},'paste-device':{label:'Paste from Device'},
   'copy-device':{label:'Copy to Device'},'reset-view':{label:'Reset View'}};
 export const defaultQuick=['keyboard','gamepad','bar','move','settings','disconnect'];
 export const defaultBar=['esc','ctrl','copy','paste','tab','keyboard'];
-const quickLibrary=['keyboard','gamepad','bar','move','settings','disconnect','mouse','touch','zoom-in','zoom-out','fullscreen','audio','stats','copy','paste'];
+const quickLibrary=['keyboard','gamepad','bar','move','settings','minimize','disconnect','mouse','touch','zoom-in','zoom-out','fullscreen','audio','stats','copy','paste'];
 const barLibrary=Object.values(commandGroups).flat().map(([key])=>key).filter(key=>!['bar','menu'].includes(key));
 const mandatoryQuick=['bar','settings','disconnect'];
 const limit=(n,min,max)=>Math.min(max,Math.max(min,n));
@@ -69,7 +69,7 @@ function el(tag,attrs={},...children){
 const button=(text,handler,label=text)=>el('button',{class:'btn',type:'button','aria-label':label,title:label,onclick:handler},text);
 const field=(label,control)=>el('label',{class:'field'},label,control);
 const commandIcons={keyboard:'keyboard',gamepad:'controllers',bar:'function-bar',menu:'quick-menu',
-  move:'move',fullscreen:'fullscreen',audio:'audio',settings:'gear',stats:'stats',disconnect:'power',
+  move:'move',minimize:'minimize',fullscreen:'fullscreen',audio:'audio',settings:'gear',stats:'stats',disconnect:'power',
   'zoom-in':'zoom-in','zoom-out':'zoom-out','reset-view':'sync',mouse:'mouse',touch:'touch',
   copy:'copy',cut:'cut',paste:'clipboard','paste-pc':'clipboard','paste-device':'paste-device','copy-device':'copy-device',
   up:'up',down:'down',left:'left',right:'right',enter:'enter',backspace:'backspace',delete:'clear',

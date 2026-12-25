@@ -29,7 +29,13 @@ def connected_displays():
     game = core.STEAM_ACTIONS.gamescope_active()
     physical = discovery.physical_displays(parse_edid=core.DISPLAY_AUDIO._parse_edid)
     result = discovery.connected_displays(physical, {} if game else discovery.discover(), game=game)
-    if result['canSelect'] and not (core.BIN/'display-ssh').is_file():
+    result['sessionMode'] = 'game' if game else 'desktop'
+    result['gameModeDisplay'] = gamemode_display_state().get('output', '')
+    if game and result.get('connected'):
+        result['canSelect'] = any(row.get('output') for row in result['connected'])
+        if result['canSelect'] and not result.get('message'):
+            result['message'] = 'Game Mode is active. Selecting a display updates the default Game Mode output for the next session.'
+    elif result['canSelect'] and not (core.BIN/'display-ssh').is_file():
         result.update(canSelect=False,message='Install Display Profiles in the Manager to switch outputs.')
     return result
 
@@ -38,15 +44,26 @@ def connected_displays():
 def select_display(device_id):
     import remote_streaming as capture
     import remote_layout
+    live = connected_displays()
+    target = next((row for row in live['connected'] if row['id']==device_id and row.get('output')),None)
+    if not target:
+        raise ValueError(live['message'] or 'This display is no longer available for selection.')
+    if live.get('sessionMode') == 'game':
+        saved = set_gamemode_display(target['output'])
+        updated = connected_displays()
+        updated['message'] = (
+            f"Saved {target['output']} as the default Game Mode display. "
+            'gamescope-session-plus does not support live connector switching, so this takes effect on the next Game Mode start.'
+        )
+        updated['gameModeDisplay'] = saved.get('output', target['output'])
+        return updated
     display = core.BIN/'display-ssh'
     if not display.is_file():
         raise ValueError('Install Display Profiles in the Manager.')
     capture.require_capture_idle()
     if remote_layout.journal_path().exists():
         raise ValueError('Resolve display recovery before switching displays.')
-    live = connected_displays()
-    target = next((row for row in live['connected'] if row['id']==device_id and row.get('output')),None)
-    if not live['canSelect'] or not target:
+    if not live['canSelect']:
         raise ValueError(live['message'] or 'This display is no longer available for selection.')
     if capture.session_kind()=='wayland':
         physical = {row['output'] for row in live['connected'] if row.get('output')}

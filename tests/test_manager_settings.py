@@ -168,7 +168,7 @@ printf '<input>'
         html = ui_build.assemble()
         for marker in (
             "{id:'controller-devices',title:'Devices'",
-            "{id:'controller-wake',title:'Wake on Controller'",
+            "{id:'controller-wake',title:'Wake Settings'",
             "{id:'controller-mappings',title:'Controller Mappings'",
             'id="wakeAdvanced"',
             'id="controllerMappings"',

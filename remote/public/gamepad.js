@@ -124,6 +124,10 @@ export function gamepads(send,signal,{streaming=false,warning=()=>{},congested=(
       });
       return;
     }
+    if (deferred) {
+      cancelAnimationFrame(deferred);
+      deferred=0;
+    }
     for(const report of orderedPadStates(previous,state)){
       let delivered;
       try { delivered = send(report,index); }
@@ -278,6 +282,25 @@ export function stickAxes(dx,dy,radius,settings=stickDefaults) {
   // Lower sensitivity softens the midrange while retaining full boundary travel.
   const scale = (shaped+Math.min(0,gain-1)*shaped*(1-shaped))/distance;
   return [dx*scale,dy*scale];
+}
+
+// Framerate-independent analog pointer stepping with dead zone, progressive
+// response curve, hard speed cap, immediate reversal, and zero residual drift.
+const pointerStickDefaults = {dead:8,sensitivity:100,maxSpeed:900,curve:2.2};
+export function analogPointerStep(dx,dy,dtMs,settings=pointerStickDefaults) {
+  const dt = Math.min(50,Math.max(0,Number.isFinite(dtMs)?dtMs:0))/1000;
+  if (dt<=0) return [0,0];
+  const distance = Math.hypot(dx,dy);
+  const dead = clamp(settings.dead ?? pointerStickDefaults.dead,0,30)/100;
+  if (!Number.isFinite(distance) || distance<=dead) return [0,0];
+  const clamped = Math.min(1,distance);
+  const normalized = (clamped-dead)/(1-dead);
+  const exponent = clamp(settings.curve ?? pointerStickDefaults.curve,1,4);
+  const gain = clamp(settings.sensitivity ?? pointerStickDefaults.sensitivity,25,200)/100;
+  const maxSpeed = clamp(settings.maxSpeed ?? pointerStickDefaults.maxSpeed,200,2000);
+  const speed = Math.min(maxSpeed,Math.pow(normalized,exponent)*maxSpeed*gain);
+  const step = speed*dt/distance;
+  return [dx*step,dy*step];
 }
 
 export function stickOutput(x,y,geometry,settings) {
@@ -634,7 +657,8 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
     if (index===17 || index===18) {
       const previous=touch.value;
       touch.value = stickOutput(event.clientX,event.clientY,touch.geometry,preferences.sticks?.[index-17]);
-      if (previous?.some((v,i)=>v && v*touch.value[i]<=0)) return flush();
+      if (previous?.some((v,i)=>v && v*touch.value[i]<=0) ||
+          (previous?.some(Boolean) && !touch.value.some(Boolean))) return flush();
     } else if (index===6 || index===7) {
       // A normal tap is a full pull. Slide upward to modulate the trigger.
       touch.value = Math.round(255*clamp(1+(event.clientY-touch.start)/box.height,0,1));

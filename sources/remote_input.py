@@ -586,6 +586,98 @@ class InputWorker:
                 pass
 
 
+class KdeCursorVisibility:
+    """Scoped runtime cursor hiding via KWin's hidecursor effect on KDE Wayland.
+
+    Never writes global KWin configuration, never activates inside Gamescope,
+    and only unloads the effect if this session loaded it.
+    """
+    BUS = 'org.kde.KWin'
+    PATH = '/Effects'
+    IFACE = 'org.kde.kwin.Effects'
+    EFFECT = 'hidecursor'
+
+    def __init__(self, *, session_kind=None, runner=None):
+        self._session_kind = session_kind
+        self._runner = runner or subprocess.run
+        self._owned = False
+        self._supported = None
+        self._last_error = ''
+
+    def _kind(self):
+        if callable(self._session_kind):
+            return self._session_kind()
+        try:
+            import remote_streaming
+            return remote_streaming.session_kind()
+        except (ImportError, OSError, ValueError):
+            return 'unknown'
+
+    def _call(self, method, *args):
+        busctl = shutil.which('busctl')
+        if not busctl:
+            return None
+        try:
+            result = self._runner(
+                [busctl, '--user', 'call', self.BUS, self.PATH, self.IFACE, method, *args],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=2, check=False)
+            if result.returncode != 0:
+                self._last_error = (result.stderr or result.stdout or '').strip()[:120]
+                return None
+            return result.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            self._last_error = 'busctl-failed'
+            return None
+
+    def available(self):
+        if self._kind() != 'wayland':
+            return False
+        if self._supported is None:
+            reply = self._call('isEffectSupported', 's', self.EFFECT)
+            self._supported = reply == 'b true'
+        return self._supported
+
+    def hide(self):
+        if self._owned:
+            return True
+        if not self.available():
+            return False
+        loaded = self._call('isEffectLoaded', 's', self.EFFECT)
+        if loaded == 'b true':
+            # Already enabled by the user; leave ownership untouched.
+            return True
+        reply = self._call('loadEffect', 's', self.EFFECT)
+        if reply == 'b true':
+            self._owned = True
+            return True
+        return False
+
+    def restore(self):
+        if not self._owned:
+            return False
+        self._owned = False
+        self._call('unloadEffect', 's', self.EFFECT)
+        return True
+
+    def status(self):
+        kind = self._kind()
+        supported = self.available() if kind == 'wayland' else False
+        reason = ''
+        if kind == 'game':
+            reason = 'Managed by Gamescope; system cursor hiding is disabled.'
+        elif kind != 'wayland':
+            reason = 'Automatic cursor hiding requires a KDE Wayland desktop session.'
+        elif not supported:
+            reason = 'KWin hidecursor effect is not supported on this backend.'
+        return {
+            'supported': supported,
+            'active': self._owned,
+            'owned': self._owned,
+            'session': kind,
+            'reason': reason,
+        }
+
+
 def _run_session():
     """Serve one bounded JSON-lines session on stdin/stdout; never accept a command line."""
     if not socket_available():
@@ -597,6 +689,7 @@ def _run_session():
     pad = VirtualPad()
     mouse = MouseButtons(executable,env)
     routing = GamepadRouting(pad,MenuKeys(executable,env))
+    cursor = KdeCursorVisibility()
     for raw in pad.messages(sys.stdin.buffer,mouse,routing):
         try:
             if not raw.endswith(b'\n') or len(raw) > MAX_EVENT_BYTES:
@@ -604,24 +697,32 @@ def _run_session():
             event = json.loads(raw.decode('utf-8'),parse_constant=lambda _value: (_ for _ in ()).throw(ValueError()))
             argv = event_arguments(event)
             if event['type'] == 'buttons':
+                cursor.restore()
                 mouse.apply(event['held'])
             elif event['type'] == 'click' and event['button'] in mouse.held:
                 raise ValueError('Mouse button already held.')
             elif event['type'] == 'gamepad':
+                if not routing.menu and (event['buttons'] or any(abs(v) > 8192 for v in event['axes']) or any(event['triggers'])):
+                    cursor.hide()
                 routing.report(event)
             elif event['type'] == 'gamepad-session':
+                cursor.restore()
                 routing.neutralize()
                 routing.refresh(session_changed=True)
             elif event['type'] == 'gamepad-neutral':
+                cursor.restore()
                 routing.neutralize()
             elif event['type'] == 'qam':
                 raise ValueError('Quick Access Menu requires the authorized Remote handler.')
             elif event['type'] in ('gamepad-close','release'):
+                cursor.restore()
                 routing.close()
                 pad.close()
                 if event['type'] == 'release':
                     mouse.apply(mouse.neutral)
             elif argv is not None:
+                if event['type'] in ('move','scroll','click','key','text'):
+                    cursor.restore()
                 if argv[0] == '__text__':
                     # Reuse the desktop keyboard's committed UTF-8 input path.
                     # Text travels over stdin, never in the process arguments.
@@ -644,6 +745,7 @@ def _run_session():
             print('{"ok":true}',flush=True)
         except (ValueError,TypeError,UnicodeDecodeError,OSError,subprocess.SubprocessError,RecursionError):
             print('{"ok":false}',flush=True)
+    cursor.restore()
     return 0
 
 

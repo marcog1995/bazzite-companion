@@ -6,7 +6,7 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 ## GitHub Issues Tracker (`marcog1995/bazzite-companion`)
 
-Current version: `1.5.3-experimental.1` (next target bump: **`1.5.3-experimental.2`**).
+Current version: `1.5.3-experimental.2` (next target bump: **`1.5.3-experimental.3`**).
 
 | Issue | Area | Title | Status | Commit / Notes |
 | --- | --- | --- | --- | --- |
@@ -17,21 +17,21 @@ Current version: `1.5.3-experimental.1` (next target bump: **`1.5.3-experimental
 | `#8` | Remote | Fix landscape action search with keyboard open | Done | `9e0a362` (`@media(max-height:520px)` single-row header) |
 | `#9` | Streaming | Persist Function Bar / Quick Menu selection | Done | `9e0a362` (session-scoped `preferredInterface`) |
 | `#10` | Input | Correct standalone two-finger scroll direction | Done | `9e0a362` (`currentY - twoFingerY` matching streaming) |
-| `#11` | Input | Fix virtual gamepad analog pointer control | Pending | Phase 1 |
-| `#12` | Input | Manage KDE cursor visibility during gameplay | Pending | Phase 1 (verify KWin Wayland capabilities) |
+| `#11` | Input | Fix virtual gamepad analog pointer control | Done | `analogPointerStep()` framerate-independent curve, deadzone, speed cap, instant stop/reversal in `remote/public/gamepad.js` |
+| `#12` | Input | Manage KDE cursor visibility during gameplay | Done | `KdeCursorVisibility` via KWin D-Bus `hidecursor` (verified supported on Bazzite 45 Wayland; runtime-only, ownership-safe, disabled in Gamescope) |
 | `#13` | Display | Unify Manager & Remote display editors | Done | `9e0a362` + Profile tools layout + full parity controls |
 | `#14` | Display | Use percentages for display scale | Done | `9e0a362` (UI-only `%` conversion, exact float factors) |
 | `#15` | Display | Support native display replication | Done | `kscreen-doctor` `mirror` in `display_discovery.py`, `display_profiles.py`, Manager & Remote |
 | `#16` | Display | Support VRR / Adaptive Sync | Done | `vrrPolicy` detection & `output.<name>.vrr.*` in Manager & Remote |
 | `#17` | Display | Configure default Game Mode display | Done | `OUTPUT_CONNECTOR` via `~/.config/environment.d/90-bcm-gamemode-display.conf` + Manager panel |
 | `#18` | Display | Live Game Mode display switching | Documented | `gamescope-session-plus` has no safe live connector swap; honestly noted in UI |
-| `#19` | Display | Shared Select Display action Desktop/Game Mode | Pending | Phase 2 follow-up (Remote dispatch) |
+| `#19` | Display | Shared Select Display action Desktop/Game Mode | Done | Unified `connected_displays()` / `select_display()` detects `sessionMode` and handles Desktop vs Game Mode safely |
 | `#20` | Display | Integrate native Bazzite HDMI-CEC settings | Done | Native `cecd.service` + `/dev/cec*` + `cec-ctl` panel with honest states |
-| `#21` | Display | Integrate HDMI-CEC actions & automations | Partial | Direct CEC commands (`power-on`, `standby`, `active-source`) added; registry/automation hook next |
+| `#21` | Display | Integrate HDMI-CEC actions & automations | Done | Registered `CecPowerOn`/`CecStandby`/`CecActiveSource` in `bcm_action_registry.py` + `display_profiles.py cec`, gated in `visible_target()` without deleting saved mappings |
 | `#23` | Streaming | Unify pairing & hide internal Sunshine auth | Done | `9e0a362` (exact ready message, PIN wording removed) |
 | `#24` | Remote | App Launcher Quick Control & Actions rename | Done | `9e0a362` (rename) + Quick Control dialog reusing `bcmCompanion.actions` |
-| `#25` | Streaming | PiP & in-app mini player | Pending | Phase 4 |
-| `#26` | Wake | Redesign Devices & Wake + unified automations | Pending | Phase 5 |
+| `#25` | Streaming | PiP & in-app mini player | Done | Unified `minimize` streaming command, persistent `#streaming-mini-player` (Expand + Close only), auto native PiP on `visibilitychange` |
+| `#26` | Wake | Redesign Devices & Wake + unified automations | Partial | Renamed Manager nav to `Devices & Wake` (`Devices`/`Wake Settings`), added 5 Wake from Sleep triggers + `evaluate_wake_trigger()`, `DEVICE_CATEGORIES`/`categorize_device()`. Full Remote `Shortcuts` / `Devices & Wake` UI parity next |
 | `#27` | Remote | Add Sleep Timer to Remote Quick Controls | Done | Quick Control dialog reusing `sleepTimerCard` |
 
 ## 2026-12-25 · Compact Tray Quick Panel & GitHub Issues Pass 1

@@ -715,6 +715,7 @@ function closeStreamingKeyboard() {
 function stopStreaming(message = '') {
   const stream = activeStream;
   activeStream = null;
+  removeMiniPlayer();
   if (stream && standalone?.stream===stream) closePad();
   setStreamingTheme(false);
   streamingStatus = message;
@@ -1171,7 +1172,7 @@ function streamNotice(text){
 }
 function streamCommandAvailable(id){
   const stream=activeStream;
-  if(['settings','bar','menu','disconnect'].includes(id))return !!stream;
+  if(['settings','bar','menu','minimize','disconnect'].includes(id))return !!stream;
   if(!stream?.ready)return false;
   if(['paste-device','copy-device'].includes(id))return clipboardAvailable(stream.pc,state(stream.pc.id));
   if(id==='keyboard')return stream.textAvailable===true;
@@ -1298,8 +1299,88 @@ function streamCommand(id,hold=false){
     case 'audio':updateStreamingAudio();break;
     case 'stats':stream.statsVisible=!stream.statsVisible;qualityField('statistics').hidden=!stream.statsVisible;qualityField('show-stats').setAttribute('aria-pressed',String(stream.statsVisible));void measureStream(stream);break;
     case 'paste-device':case 'copy-device':return crossClipboard(id);
+    case 'minimize':minimizeStreaming();break;
     case 'disconnect':stopStreaming();break;
   }
+}
+
+function streamVideoElement(stream) {
+  try {
+    return stream?.frame?.contentDocument?.querySelector('video') || null;
+  } catch {
+    return null;
+  }
+}
+
+function removeMiniPlayer() {
+  document.getElementById('streaming-mini-player')?.remove();
+}
+
+function renderMiniPlayer(stream) {
+  removeMiniPlayer();
+  if (!stream?.minimized || route === 'streaming') return;
+  const bar = node('div', {id:'streaming-mini-player', class:'streaming-mini-player', role:'region', 'aria-label':'Minimized stream'},
+    node('span', {class:'streaming-mini-label'}, 'Streaming active'),
+    node('div', {class:'toolbar'},
+      node('button', {class:'btn', type:'button', 'aria-label':'Expand stream', title:'Expand', onclick:() => expandStreaming()},
+        icon('fullscreen'), 'Expand'),
+      node('button', {class:'btn danger', type:'button', 'aria-label':'Close stream', title:'Close', onclick:() => stopStreaming()},
+        icon('clear'), 'Close')));
+  document.body.append(bar);
+}
+
+function minimizeStreaming() {
+  const stream = activeStream;
+  if (!stream) return;
+  stream.minimized = true;
+  stream.controls?.close?.();
+  if (route === 'streaming') {
+    history.replaceState(null, '', '#dashboard');
+    route = 'dashboard';
+    viewChanged = true;
+    draw();
+  }
+  renderMiniPlayer(stream);
+}
+
+function expandStreaming() {
+  const stream = activeStream;
+  if (!stream) return;
+  stream.minimized = false;
+  removeMiniPlayer();
+  if (route !== 'streaming') {
+    history.replaceState(null, '', '#streaming');
+    route = 'streaming';
+    viewChanged = true;
+    draw();
+  }
+}
+
+async function enterNativePip(stream) {
+  const video = streamVideoElement(stream);
+  if (!video) return false;
+  try {
+    if (typeof video.requestPictureInPicture === 'function' && document.pictureInPictureEnabled !== false &&
+        document.pictureInPictureElement !== video) {
+      await video.requestPictureInPicture();
+      return true;
+    }
+    if (typeof video.webkitSetPresentationMode === 'function' &&
+        video.webkitPresentationMode !== 'picture-in-picture') {
+      video.webkitSetPresentationMode('picture-in-picture');
+      return true;
+    }
+  } catch { /* Platform declined or unsupported; keep in-app mini player. */ }
+  return false;
+}
+
+async function exitNativePip(stream) {
+  const video = streamVideoElement(stream);
+  try {
+    if (document.pictureInPictureElement) await document.exitPictureInPicture();
+    if (video?.webkitPresentationMode === 'picture-in-picture')
+      video.webkitSetPresentationMode('inline');
+  } catch { /* Best-effort restore. */ }
 }
 
 function streamingFullscreen() {
@@ -1692,7 +1773,11 @@ function readRoute() {
     try { actionCategory=decodeURIComponent(hash.slice(8)); } catch { /* Invalid link opens Actions. */ }
     hash='actions';
   }
-  if (hash !== 'streaming') stopStreaming();
+  if (hash !== 'streaming' && !activeStream?.minimized) stopStreaming();
+  if (hash === 'streaming' && activeStream?.minimized) {
+    activeStream.minimized = false;
+    removeMiniPlayer();
+  }
   viewChanged = true;
   editingForm = false;
   if (hash === 'tools' || hash.startsWith('pair=')) {
@@ -3043,13 +3128,18 @@ async function load() {
       stopChangeMonitor();
       remoteInputSession?.suspend('Paused while Remote is in the background.');
       clearTimeout(activeStream?.timer);
+      if (activeStream?.ready) void enterNativePip(activeStream);
       return;
     }
     if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{});
     if (activeStream?.network) activeStream.network.failedSince=null;
-    if (activeStream && !activeStream.refreshing) {
-      clearTimeout(activeStream.timer);
-      void keepStreaming(activeStream);
+    if (activeStream) {
+      void exitNativePip(activeStream);
+      if (!activeStream.refreshing) {
+        clearTimeout(activeStream.timer);
+        void keepStreaming(activeStream);
+      }
+      renderMiniPlayer(activeStream);
     }
     refreshOnReturn();
   });

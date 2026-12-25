@@ -13,6 +13,9 @@ import manager_core as core
 import manager_displays
 
 
+CEC_TARGETS = frozenset({'builtin:CecPowerOn', 'builtin:CecStandby', 'builtin:CecActiveSource'})
+
+
 def visible_target(target,category,states=None):
     states=states if states is not None else manager_components.installed_components()
     # These actions depend on their provider even when grouped under System.
@@ -20,6 +23,13 @@ def visible_target(target,category,states=None):
         return manager_components.component_enabled('display-manager',states)
     if target=='builtin:SteamScreenLock':
         return manager_components.component_enabled('steam',states)
+    if target in CEC_TARGETS:
+        if not manager_components.visible_category(category,states):
+            return False
+        try:
+            return bool(manager_displays.cec_state().get('actionsAvailable'))
+        except (OSError,ValueError):
+            return False
     return manager_components.visible_category(category,states)
 
 

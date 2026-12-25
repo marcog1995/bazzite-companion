@@ -1108,7 +1108,7 @@ def exercise(html, origin, width):
     assert run('''const bars = Object.fromEntries([...document.querySelectorAll('.subtabs')].map(bar=>[bar.dataset.subtabBar,
       [...bar.querySelectorAll('[role=tab]')].map(tab=>tab.textContent)]));
       return bars['bcm-remote'].join('|') === 'Connections|Paired Devices|Wake-on-LAN|External Integrations|Streaming' &&
-        bars.controllers.join('|') === 'Devices|Wake on Controller' &&
+        bars.controllers.join('|') === 'Devices|Wake Settings' &&
         bars.actions.join('|') === 'Run Actions|Apps & Automation|Custom Actions|Aliases & SSH' &&
         bars.shortcuts.join('|') === 'Controller Mappings|Keyboard|Reference & PDF' &&
         bars.system.join('|') === 'Install & Updates|Settings|Diagnostics' &&

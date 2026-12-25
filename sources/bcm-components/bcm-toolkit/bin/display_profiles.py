@@ -839,6 +839,29 @@ Configuration file: ~/.config/bazzite-companion-manager/displays.json
         sys.stdout.write(result.stdout)
         sys.stderr.write(result.stderr)
         return result.returncode
+    if op=='cec':
+        if len(args)!=2 or args[1] not in ('power-on','standby','active-source'):
+            raise ValueError('Usage: display-profiles cec <power-on|standby|active-source>')
+        devices=sorted(str(p) for p in Path('/dev').glob('cec*'))
+        if not devices:
+            raise RuntimeError('No HDMI-CEC adapter (/dev/cec*) is attached to this PC.')
+        import shutil
+        cec_ctl=shutil.which('cec-ctl')
+        if not cec_ctl:
+            raise RuntimeError('cec-ctl is not installed on this system.')
+        ac=subprocess.run(['systemctl','--user','is-active','cecd.service'],capture_output=True,text=True,timeout=5)
+        if ac.returncode!=0 or ac.stdout.strip()!='active':
+            raise RuntimeError('Native Bazzite HDMI-CEC service (cecd.service) is not active.')
+        flags={
+            'power-on':['--to','0','--image-view-on'],
+            'standby':['--to','0','--standby'],
+            'active-source':['--to','0','--active-source','phys-addr=1.0.0.0'],
+        }[args[1]]
+        proc=subprocess.run([cec_ctl,'-d',devices[0],*flags],capture_output=True,text=True,timeout=10)
+        if proc.returncode!=0:
+            raise RuntimeError((proc.stderr or proc.stdout or 'HDMI-CEC command failed.').strip()[:240])
+        print(f'HDMI-CEC {args[1]} sent to {devices[0]}.')
+        return 0
     if op in ('apply','preview','show'):
         if len(args)!=2:
             raise ValueError(f'Usage: display-profiles {op} NAME')
