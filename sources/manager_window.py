@@ -30,20 +30,31 @@ def _serve_desktop_window(http):
         server_thread.join()
 
 
+MINI_WIDTH, MINI_HEIGHT = 380, 540
+
+
+def _mini_url(url):
+    base, sep, fragment = url.partition('#')
+    joiner = '&' if '?' in base else '?'
+    return f'{base}{joiner}mode=mini{sep}{fragment}'
+
+
 def _run_qt_dedicated_window(http, url):
     """Open Bazzite Companion in a native Qt6 (PySide6 / PyQt6) desktop window."""
     try:
-        from PySide6.QtCore import QTimer, QUrl
+        from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
         from PySide6.QtGui import QIcon
-        from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow
+        from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMenu, QSystemTrayIcon
         from PySide6.QtWebEngineCore import QWebEngineSettings
         from PySide6.QtWebEngineWidgets import QWebEngineView
     except ImportError:
-        from PyQt6.QtCore import QTimer, QUrl  # type: ignore
+        from PyQt6.QtCore import QEvent, Qt, QTimer, QUrl  # type: ignore
         from PyQt6.QtGui import QIcon  # type: ignore
-        from PyQt6.QtWidgets import QApplication, QFileDialog, QMainWindow  # type: ignore
+        from PyQt6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMenu, QSystemTrayIcon  # type: ignore
         from PyQt6.QtWebEngineCore import QWebEngineSettings  # type: ignore
         from PyQt6.QtWebEngineWidgets import QWebEngineView  # type: ignore
+
+    import desktop_tools
 
     qt_argv = [sys.argv[0]]
     app = QApplication.instance() or QApplication(qt_argv)
@@ -52,45 +63,159 @@ def _run_qt_dedicated_window(http, url):
     if hasattr(app, 'setDesktopFileName'):
         app.setDesktopFileName(release_manager.WINDOW_CLASS)
     icon_file = Path(__file__).resolve().parent / 'assets/bcm-icon.png'
-    if icon_file.is_file():
-        app.setWindowIcon(QIcon(str(icon_file)))
+    app_icon = QIcon(str(icon_file)) if icon_file.is_file() else QIcon()
+    if not app_icon.isNull():
+        app.setWindowIcon(app_icon)
 
-    win = QMainWindow()
+    login_start = getattr(http, 'login', False)
+    tray_available = QSystemTrayIcon.isSystemTrayAvailable()
+    quitting = {'value': False}
+    loaded = {'full': False, 'mini': False}
+
+    def configure_view(view):
+        view.page().setBackgroundColor(app.palette().window().color())
+        settings = view.settings()
+        settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True)
+        settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanPaste, True)
+
+        def on_download(download):
+            suggested = download.downloadFileName() or 'bcm'
+            downloads_dir = core.HOME / 'Downloads'
+            base_dir = downloads_dir if downloads_dir.is_dir() else core.HOME
+            chosen, _ = QFileDialog.getSaveFileName(win, 'Save File', str(base_dir / suggested))
+            if chosen:
+                target = Path(chosen)
+                download.setDownloadDirectory(str(target.parent))
+                download.setDownloadFileName(target.name)
+                download.accept()
+            else:
+                download.cancel()
+
+        view.page().profile().downloadRequested.connect(on_download)
+
+    class ManagerMainWindow(QMainWindow):
+        def closeEvent(self, event):
+            if not quitting['value'] and tray_available and desktop_tools.settings()['closeToTray']:
+                event.ignore()
+                self.hide()
+                return
+            super().closeEvent(event)
+
+    class MiniPopupWindow(QMainWindow):
+        def changeEvent(self, event):
+            if event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow():
+                self.hide()
+            super().changeEvent(event)
+
+        def keyPressEvent(self, event):
+            if event.key() == Qt.Key.Key_Escape:
+                self.hide()
+                return
+            super().keyPressEvent(event)
+
+    win = ManagerMainWindow()
     win.setWindowTitle(f'Manager {core.APP_VERSION_LABEL}')
-    if icon_file.is_file():
-        win.setWindowIcon(QIcon(str(icon_file)))
+    if not app_icon.isNull():
+        win.setWindowIcon(app_icon)
     screen = app.primaryScreen()
     if screen is not None:
         avail = screen.availableGeometry()
-        minimum, (w,h) = manager_preferences.window_size(avail.width(),avail.height())
+        minimum, (w, h) = manager_preferences.window_size(avail.width(), avail.height())
         win.setMinimumSize(*minimum)
-        win.resize(w,h)
+        win.resize(w, h)
         win.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
     else:
-        win.setMinimumSize(manager_preferences.MIN_WIDTH,manager_preferences.MIN_HEIGHT)
-        win.resize(1280,840)
+        win.setMinimumSize(manager_preferences.MIN_WIDTH, manager_preferences.MIN_HEIGHT)
+        win.resize(1280, 840)
 
     view = QWebEngineView(win)
-    view.page().setBackgroundColor(app.palette().window().color())
-    settings = view.settings()
-    settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True)
-    settings.setAttribute(QWebEngineSettings.WebAttribute.JavascriptCanPaste, True)
-
-    def on_download(download):
-        suggested = download.downloadFileName() or 'bcm'
-        downloads_dir = core.HOME / 'Downloads'
-        base_dir = downloads_dir if downloads_dir.is_dir() else core.HOME
-        chosen, _ = QFileDialog.getSaveFileName(win, 'Save File', str(base_dir / suggested))
-        if chosen:
-            target = Path(chosen)
-            download.setDownloadDirectory(str(target.parent))
-            download.setDownloadFileName(target.name)
-            download.accept()
-        else:
-            download.cancel()
-
-    view.page().profile().downloadRequested.connect(on_download)
+    configure_view(view)
     win.setCentralWidget(view)
+
+    mini_win = MiniPopupWindow()
+    mini_win.setWindowTitle('Bazzite Companion Quick Panel')
+    mini_win.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint)
+    mini_win.setMinimumSize(320, 420)
+    mini_win.resize(MINI_WIDTH, MINI_HEIGHT)
+    if not app_icon.isNull():
+        mini_win.setWindowIcon(app_icon)
+    mini_view = None
+
+    def place_mini():
+        target = app.primaryScreen()
+        if target is not None:
+            avail = target.availableGeometry()
+            x = avail.x() + max(8, avail.width() - mini_win.width() - 12)
+            y = avail.y() + max(8, avail.height() - mini_win.height() - 12)
+            mini_win.move(x, y)
+
+    def ensure_full_loaded():
+        if not loaded['full']:
+            loaded['full'] = True
+            view.load(QUrl(url))
+
+    def show_full(page=''):
+        mini_win.hide()
+        ensure_full_loaded()
+        if manager_preferences.settings()['startMaximized'] and not win.isVisible():
+            win.showMaximized()
+        else:
+            win.show()
+        win.raise_()
+        win.activateWindow()
+        if page:
+            js = f'if(typeof tab==="function")tab({json.dumps(page)});'
+            if view.isVisible():
+                QTimer.singleShot(120, lambda: view.page().runJavaScript(js))
+
+    def toggle_mini():
+        nonlocal mini_view
+        if mini_win.isVisible():
+            mini_win.hide()
+            return
+        if mini_view is None:
+            mini_view = QWebEngineView(mini_win)
+            configure_view(mini_view)
+            mini_win.setCentralWidget(mini_view)
+        if not loaded['mini']:
+            loaded['mini'] = True
+            mini_view.load(QUrl(_mini_url(url)))
+        place_mini()
+        mini_win.show()
+        mini_win.raise_()
+        mini_win.activateWindow()
+
+    def quit_app():
+        quitting['value'] = True
+        mini_win.hide()
+        win.close()
+        app.quit()
+
+    tray = None
+    if tray_available:
+        app.setQuitOnLastWindowClosed(False)
+        tray = QSystemTrayIcon(app_icon, app)
+        tray.setToolTip('Bazzite Companion')
+        menu = QMenu()
+        for label, page in desktop_tools.MENU:
+            action = menu.addAction(label)
+            if page == 'exit':
+                action.triggered.connect(quit_app)
+            elif page == 'mini':
+                action.triggered.connect(toggle_mini)
+            else:
+                action.triggered.connect(lambda _checked=False, target=page: show_full(target))
+        tray.setContextMenu(menu)
+
+        def on_tray_activated(reason):
+            if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
+                if desktop_tools.settings()['compactTray']:
+                    toggle_mini()
+                else:
+                    show_full('')
+
+        tray.activated.connect(on_tray_activated)
+        tray.show()
 
     picker_request = queue.Queue()
 
@@ -100,7 +225,9 @@ def _run_qt_dedicated_window(http, url):
         return result.get(timeout=300)
 
     http.choose_transfer_files = choose_transfer_files
+    window_commands = getattr(http, 'window_commands', None)
     stop_timer = QTimer(win)
+
     def check_server_stopped():
         try:
             folder, result = picker_request.get_nowait()
@@ -113,17 +240,33 @@ def _run_qt_dedicated_window(http, url):
             else:
                 paths, _ = QFileDialog.getOpenFileNames(win, 'Choose files to send')
             result.put(paths)
+        if window_commands is not None:
+            while True:
+                try:
+                    cmd, arg = window_commands.get_nowait()
+                except queue.Empty:
+                    break
+                if cmd == 'expand':
+                    show_full(arg)
+                elif cmd == 'compact':
+                    mini_win.hide()
         if getattr(http, 'stop_requested', False):
             stop_timer.stop()
-            win.close()
-            app.quit()
+            quit_app()
+
     stop_timer.timeout.connect(check_server_stopped)
     stop_timer.start(150)
 
     with _serve_desktop_window(http):
-        view.load(QUrl(url))
-        win.showMaximized() if manager_preferences.settings()['startMaximized'] else win.show()
+        if login_start and tray_available and desktop_tools.settings()['minimized']:
+            # Keep both WebViews unloaded until the user clicks the tray icon.
+            pass
+        else:
+            ensure_full_loaded()
+            win.showMaximized() if manager_preferences.settings()['startMaximized'] else win.show()
         app.exec()
+    if tray is not None:
+        tray.hide()
     return True
 
 
@@ -250,13 +393,50 @@ def _run_webkit_desktop_window(http, url):
         window.set_size_request(*minimum)
         window.set_default_size(*initial)
         window.set_child(view)
-        view.load_uri(url)
-        if manager_preferences.settings()['startMaximized']:
-            window.maximize()
+        mini_state = {'window': None, 'view': None, 'loaded': False}
+        full_state = {'loaded': False}
+
+        def ensure_full_loaded():
+            if not full_state['loaded']:
+                full_state['loaded'] = True
+                view.load_uri(url)
+                if manager_preferences.settings()['startMaximized']:
+                    window.maximize()
+
+        def show_mini():
+            mini_win = mini_state['window']
+            if mini_win is not None and mini_win.get_visible():
+                mini_win.hide()
+                return
+            if mini_win is None:
+                mini_win = Gtk.ApplicationWindow(application=application, title='Bazzite Companion Quick Panel')
+                mini_win.set_default_size(MINI_WIDTH, MINI_HEIGHT)
+                mini_win.set_decorated(False)
+                mini_view = WebKit.WebView(network_session=session)
+                mini_view.get_settings().set_javascript_can_access_clipboard(True)
+                mini_win.set_child(mini_view)
+                mini_win.connect('close-request', lambda w: (w.hide(), True)[1])
+                key_ctrl = Gtk.EventControllerKey()
+                key_ctrl.connect('key-pressed', lambda _c, keyval, _code, _state: (mini_win.hide(), True)[1] if keyval == Gdk.KEY_Escape else False)
+                mini_win.add_controller(key_ctrl)
+                mini_state['window'] = mini_win
+                mini_state['view'] = mini_view
+            if not mini_state['loaded']:
+                mini_state['loaded'] = True
+                mini_state['view'].load_uri(_mini_url(url))
+            mini_win.present()
+
         def show(page):
+            if page == 'mini':
+                show_mini()
+                return
+            if mini_state['window'] is not None:
+                mini_state['window'].hide()
+            ensure_full_loaded()
             window.present()
             if page:
                 view.evaluate_javascript('tab('+json.dumps(page)+')',-1,None,None,None,None)
+
         try:
             import desktop_tools
             tray = desktop_tools.Tray(application.get_dbus_connection(),show,application.quit,icon)
@@ -268,14 +448,28 @@ def _run_webkit_desktop_window(http, url):
             window.connect('close-request',closing)
         except Exception as error:
             bcm_log.record('manager','tray-unavailable',error)
+        window._bcm_show = show
         if login_start and desktop_tools.settings()['minimized']:
             # Plasma may register its StatusNotifier host after autostart.
-            # Tray observes the host registration without showing a window.
-            # The normal launcher still activates this application.
+            # Tray observes the host registration without loading WebViews.
             return
+        ensure_full_loaded()
         window.present()
 
+    window_commands = getattr(http, 'window_commands', None)
+
     def check_server_stopped():
+        if window_commands is not None and app.get_windows():
+            show = getattr(app.get_windows()[0], '_bcm_show', None)
+            while show is not None:
+                try:
+                    cmd, arg = window_commands.get_nowait()
+                except queue.Empty:
+                    break
+                if cmd == 'expand':
+                    show(arg)
+                elif cmd == 'compact':
+                    show('mini')
         if getattr(http, 'stop_requested', False):
             app.quit()
         return GLib.SOURCE_CONTINUE
@@ -345,7 +539,7 @@ def _launch_dedicated_window(http, url):
     if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
         return False
     import desktop_tools
-    launchers = (_run_webkit_desktop_window,) if getattr(http,'login',False) and desktop_tools.settings()['minimized'] else (
+    launchers = (_run_webkit_desktop_window, _run_qt_dedicated_window) if getattr(http,'login',False) and desktop_tools.settings()['minimized'] else (
         _run_webkit_desktop_window, _run_qt_dedicated_window, _run_app_mode_browser_window)
     for launch_window in launchers:
         try:

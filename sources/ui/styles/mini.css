@@ -1,0 +1,100 @@
+html[data-mode="mini"] .layout {display:none!important}
+html[data-mode="mini"] #toast {display:none!important}
+html[data-mode="mini"] body {background:var(--bg);color:var(--fg);overflow:hidden}
+html[data-mode="mini"] #miniPanel {
+  display:flex!important;
+  flex-direction:column;
+  height:100vh;
+  width:100vw;
+  overflow:hidden;
+  background:var(--bg);
+}
+.mini-header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:10px 12px;
+  background:var(--nav);
+  border-bottom:1px solid var(--border);
+  flex:none;
+}
+.mini-brand {display:flex;align-items:center;gap:8px;min-width:0}
+.mini-brand img {border-radius:8px;flex:none}
+.mini-brand strong {display:block;font-size:.94rem;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-pills {display:flex;gap:4px;flex-wrap:wrap;margin-top:2px}
+.mini-pill {
+  font-size:.7rem;
+  font-weight:650;
+  padding:1px 6px;
+  border-radius:999px;
+  background:var(--panel2);
+  color:var(--muted);
+  border:1px solid var(--border);
+}
+.mini-pill.good {background:var(--good-bg);color:var(--good);border-color:transparent}
+.mini-pill.warn {background:var(--warn-bg);color:var(--warn);border-color:transparent}
+.mini-pill.accent {background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.mini-head-actions {display:flex;align-items:center;gap:4px;flex:none}
+.mini-stream-alert {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:7px 12px;
+  background:var(--warn-bg);
+  color:var(--warn);
+  border-bottom:1px solid var(--border);
+  font-size:.82rem;
+  font-weight:650;
+  flex:none;
+}
+.mini-body {
+  flex:1;
+  overflow-y:auto;
+  overflow-x:hidden;
+  padding:10px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+.mini-card {
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:9px 10px;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+}
+.mini-card-head {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mini-card-head h3 {margin:0;font-size:.84rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.mini-link {
+  border:0;
+  background:transparent;
+  color:var(--accent);
+  font-size:.78rem;
+  font-weight:650;
+  padding:2px 4px;
+  border-radius:6px;
+}
+.mini-link:hover {background:var(--accent-soft)}
+.mini-chip-grid {display:flex;flex-wrap:wrap;gap:6px}
+.mini-chip-grid .btn.tiny {font-size:.8rem;min-height:1.95rem;padding:.2rem .55rem}
+.mini-list {display:flex;flex-direction:column;gap:4px;font-size:.82rem}
+.mini-row {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.mini-row strong {font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini-quick-row {display:flex;flex-wrap:wrap;gap:5px;margin-top:2px}
+.mini-footer {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  padding:6px 12px;
+  background:var(--nav);
+  border-top:1px solid var(--border);
+  font-size:.74rem;
+  flex:none;
+}
+.mini-toast {color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mini-toast.bad {color:var(--bad)}

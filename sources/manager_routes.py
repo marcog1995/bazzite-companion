@@ -271,6 +271,25 @@ def post_desktop(server, data):
     return desktop_tools.manage(data)
 
 
+def post_window_expand(server, data):
+    import desktop_tools
+    allowed = (*desktop_tools.PAGES, 'screens')
+    page = data.get('page','') if isinstance(data,dict) else ''
+    if page and (not isinstance(page,str) or page not in allowed):
+        raise ValueError('Unknown Manager page.')
+    commands = getattr(server,'window_commands',None)
+    if commands is not None:
+        commands.put(('expand',page))
+    return {'ok':True,'page':page}
+
+
+def post_window_compact(server, data):
+    commands = getattr(server,'window_commands',None)
+    if commands is not None:
+        commands.put(('compact',''))
+    return {'ok':True}
+
+
 def post_manager_services(server, data):
     import service_maintenance
     unit,enabled = data.get('unit'),data.get('enabled')
@@ -773,6 +792,8 @@ POST_ROUTES = {
     '/api/pc-status': post_pc_status,
     '/api/automation': post_automation,
     '/api/desktop': post_desktop,
+    '/api/window/expand': post_window_expand,
+    '/api/window/compact': post_window_compact,
     '/api/manager/services': post_manager_services,
     '/api/lan/remote': post_lan_remote,
     '/api/lan/wake': post_lan_wake,

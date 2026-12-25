@@ -71,6 +71,8 @@ class ManagerSettingsTests(TestCase):
             self.assertFalse(entry.exists())
         self.assertTrue(desktop_tools.validate({})['minimized'])
         self.assertFalse(desktop_tools.validate({'minimized':False})['minimized'])
+        self.assertTrue(desktop_tools.validate({})['compactTray'])
+        self.assertFalse(desktop_tools.validate({'compactTray':False})['compactTray'])
         for desktop,phase,expected in [('KDE','opening','7'),('KDE','active','7'),
                                        ('gamescope','active',None),('KDE','closing',None)]:
             with patch.object(desktop_tools.subprocess,'check_output',side_effect=[

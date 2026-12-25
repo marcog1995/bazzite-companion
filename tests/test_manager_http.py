@@ -75,6 +75,19 @@ class ManagerHttpTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Unknown Remote operation'):
             routes.post_lan_remote(self.server, {'operation':['invite']})
 
+    def test_mini_page_and_window_commands(self):
+        status, headers, page = self.get('/?token=session-secret&mode=mini')
+        self.assertEqual(status, 200)
+        self.assertIn('Content-Security-Policy', headers)
+        self.assertIn(b'id="miniPanel"', page)
+        routes = self.manager.manager_routes
+        self.assertEqual(routes.post_window_expand(self.server, {'page': 'screens'}), {'ok': True, 'page': 'screens'})
+        self.assertEqual(self.server.window_commands.get_nowait(), ('expand', 'screens'))
+        self.assertEqual(routes.post_window_compact(self.server, {}), {'ok': True})
+        self.assertEqual(self.server.window_commands.get_nowait(), ('compact', ''))
+        with self.assertRaises(ValueError):
+            routes.post_window_expand(self.server, {'page': 'not-a-page'})
+
 
 if __name__ == '__main__':
     unittest.main()

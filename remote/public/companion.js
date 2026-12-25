@@ -177,7 +177,9 @@ globalThis.bcmCompanion = (()=>{
       const selected=checks(metricNames,data.metrics);
       root.prepend(stack(details('System tray and startup',stack(
         flag('autostart','Start the Manager window at KDE login'),flag('minimized','Start in the tray at login'),
-        flag('closeToTray','Close Manager to the system tray'),el('small','Without a tray, Manager opens and closes normally.'))),
+        flag('closeToTray','Close Manager to the system tray'),
+        flag('compactTray','Open compact Quick Panel from the tray icon'),
+        el('small','Without a tray, Manager opens and closes normally.'))),
         details('Desktop Notifications',stack(flag('notify','Enable desktop notifications'),categories,
           el('small','Requires the running Remote service. Received file names can appear in notification history.'),
           line(button('Send test',async()=>{await request({op:'test'});out.textContent='Sent to the desktop.';})))),

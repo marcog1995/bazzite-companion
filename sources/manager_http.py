@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import secrets
 import threading
 import time
@@ -105,7 +106,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             return self._json(403,{'error':'This link has expired. Open the Manager again.'})
-        if path.path=='/' and (path.query=='token='+self.server.secret or not path.query and self._cookie_valid()):
+        if path.path=='/' and (path.query in ('token='+self.server.secret, 'token='+self.server.secret+'&mode=mini') or
+                              path.query in ('', 'mode=mini') and self._cookie_valid()):
             html=render_web_page('ui.html')
             html=html.replace('__SESSION_TOKEN__',self.server.secret)
             data=html.encode('utf-8')
@@ -291,6 +293,7 @@ class LocalServer(ThreadingHTTPServer):
         self.transfer_upload = threading.BoundedSemaphore(2)
         self.transfer_paths = {}
         self.transfer_uploads = {}
+        self.window_commands = queue.Queue()
         self._changes = None
         self._changes_lock = threading.Lock()
         super().__init__(*args, **kwargs)

@@ -8,9 +8,11 @@
 /* include styles/base.css */
 /* include styles/components.css */
 /* include styles/responsive.css */
+/* include styles/mini.css */
 </style>
 <script>
 document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+if(new URLSearchParams(location.search).get('mode')==='mini')document.documentElement.dataset.mode='mini';
 // Native selects can keep matching :focus-visible after a pointer click.
 document.addEventListener('pointerdown', () => document.documentElement.toggleAttribute('data-pointer-input', true), true);
 document.addEventListener('keydown', () => document.documentElement.removeAttribute('data-pointer-input'), true);
@@ -47,7 +49,9 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 <!-- include pages/system.html -->
 <!-- include pages/guides.html -->
 <!-- include pages/guided_setup.html -->
-</main></div><div class="toast" id="toast" role="status" aria-live="polite"></div>
+</main></div>
+<!-- include pages/mini.html -->
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 /* include scripts/base.js */
 /* include scripts/navigation.js */
@@ -75,4 +79,5 @@ document.addEventListener('keydown', () => document.documentElement.removeAttrib
 /* include scripts/preferences.js */
 /* include scripts/guides.js */
 /* include scripts/live_updates.js */
+/* include scripts/mini.js */
 </script></body></html>

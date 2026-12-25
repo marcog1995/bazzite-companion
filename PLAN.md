@@ -4,6 +4,15 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
+## 2026-12-25 · Compact Tray Quick Panel & Qt6 tray support
+
+- [x] Add `compactTray` desktop preference (default `True`, keeping `autostart=False` opt-in) in `desktop_tools.py` and the **System tray and startup** settings UI in `remote/public/companion.js`.
+- [x] Add loopback `/?token=...&mode=mini` serving in `manager_http.py` and `POST /api/window/expand` + `POST /api/window/compact` in `manager_routes.py`.
+- [x] Add native Qt6 (`PySide6`/`PyQt6`) `QSystemTrayIcon`, context menu, `closeToTray`, `--login`/`minimized` lazy WebView startup, and compact `380×540` Quick Panel popup in `manager_window.py`, with GTK4 parity and `_launch_dedicated_window` fallback for Bazzite 45 KDE.
+- [x] Add compact UI sources (`sources/ui/pages/mini.html`, `sources/ui/styles/mini.css`, `sources/ui/scripts/mini.js`) wired into `sources/ui/index.html` reusing existing theme variables and API routes.
+- [x] Add unit tests in `tests/test_manager_settings.py` and `tests/test_manager_http.py`, and update `documentation/desktop.md`.
+- [ ] **Bazzite PC:** verify login tray startup, Quick Panel expand/collapse, Display Profiles, Favorite Actions, and Controller batteries on KDE Plasma Wayland.
+
 ## 2026-12-24 · 1.5.2 Experimental
 
 - [x] Remove Reset Appearance and its click handler from Manager Settings. Keep the saved appearance fields and individual controls. Update the desktop guide and the Manager browser check.

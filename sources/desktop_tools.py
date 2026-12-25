@@ -13,9 +13,9 @@ import release_manager
 CATEGORIES = ('battery','files','timer','warnings','pair','connect')
 METRICS = ('cpu','gpu','memory','storage','uptime')
 FILE = 'desktop-tools.json'
-DEFAULT = dict(autostart=False,minimized=True,closeToTray=False,notify=False,categories=list(CATEGORIES),metrics=list(METRICS))
+DEFAULT = dict(autostart=False,minimized=True,closeToTray=False,compactTray=True,notify=False,categories=list(CATEGORIES),metrics=list(METRICS))
 WATCHER = 'org.kde.StatusNotifierWatcher'
-MENU = [('Open Manager',''),('Dashboard','overview'),('Remote','remote-connections'),('Displays','screens'),
+MENU = [('Quick Panel','mini'),('Open Manager',''),('Dashboard','overview'),('Remote','remote-connections'),('Displays','screens'),
         ('Controllers','controller-devices'),('Actions','steam'),('Settings','manager-settings'),('Exit Manager','exit')]
 
 
@@ -216,7 +216,7 @@ class Tray:
             values = args.unpack()
             result = None
             if path=='/StatusNotifierItem':
-                GLib.idle_add(select,1)
+                GLib.idle_add(show,'mini' if settings()['compactTray'] else '')
             elif op=='GetLayout':
                 items = [variant('(ia{sv}av)',(i,props,[])) for i,props in entries.items()]
                 result = variant('(u(ia{sv}av))',(1,(0,{'children-display':variant('s','submenu')},items)))
