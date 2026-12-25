@@ -47,14 +47,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self,status_code,value):
         data=json.dumps(value,ensure_ascii=False).encode('utf-8')
-        self.send_response(status_code)
-        self.send_header('Content-Type','application/json; charset=utf-8')
-        self.send_header('Content-Length',str(len(data)))
-        self.send_header('Cache-Control','no-store')
-        self.send_header('X-Content-Type-Options','nosniff')
-        self.send_header('Referrer-Policy','no-referrer')
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.send_response(status_code)
+            self.send_header('Content-Type','application/json; charset=utf-8')
+            self.send_header('Content-Length',str(len(data)))
+            self.send_header('Cache-Control','no-store')
+            self.send_header('X-Content-Type-Options','nosniff')
+            self.send_header('Referrer-Policy','no-referrer')
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _host_allowed(self):
         return self.headers.get('Host') == f'127.0.0.1:{self.server.server_port}'
@@ -129,6 +132,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404,{'error':'Not found'})
         try:
             self._json(200,route(self.server,path.query))
+        except (BrokenPipeError, ConnectionResetError):
+            return
         except manager_routes.Unavailable as e:
             self._json(503,{'error':str(e)})
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, json.JSONDecodeError) as e:

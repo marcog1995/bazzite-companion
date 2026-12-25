@@ -1,10 +1,7 @@
 (function(){
- const isMini=new URLSearchParams(location.search).get('mode')==='mini';
- if(!isMini)return;
- document.documentElement.dataset.mode='mini';
  const panel=$('miniPanel');
  if(!panel)return;
- panel.hidden=false;
+ let miniTimer=null;
 
  function miniMessage(text,bad=false){
   const el=$('miniToast');
@@ -24,17 +21,18 @@
   api('/api/window/expand',{page}).catch(err=>miniMessage(err.message,true));
  }
 
- function miniHide(){
+ function miniCompact(){
   api('/api/window/compact',{}).catch(()=>{});
  }
 
  $('miniExpand')?.addEventListener('click',()=>miniExpand(''));
- $('miniClose')?.addEventListener('click',miniHide);
+ $('miniClose')?.addEventListener('click',miniCompact);
+ $('enterMini')?.addEventListener('click',miniCompact);
  panel.querySelectorAll('[data-mini-expand]').forEach(btn=>{
   btn.addEventListener('click',()=>miniExpand(btn.dataset.miniExpand||''));
  });
  document.addEventListener('keydown',ev=>{
-  if(ev.key==='Escape')miniHide();
+  if(ev.key==='Escape'&&document.documentElement.dataset.mode==='mini')miniCompact();
  });
 
  $('miniStopStream')?.addEventListener('click',async()=>{
@@ -46,6 +44,7 @@
  });
 
  async function refreshMini(){
+  if(document.documentElement.dataset.mode!=='mini')return;
   const [stateRes,remoteRes,screensRes,favRes,filesRes]=await Promise.allSettled([
    api('/api/state'),
    api('/api/lan/remote'),
@@ -163,8 +162,24 @@
   }
  }
 
+ window.setManagerMode=function(mode,page=''){
+  if(mode==='mini'){
+   document.documentElement.dataset.mode='mini';
+   panel.hidden=false;
+   refreshMini();
+   if(!miniTimer)miniTimer=setInterval(()=>{if(!document.hidden)refreshMini();},15000);
+  }else{
+   delete document.documentElement.dataset.mode;
+   panel.hidden=true;
+   if(miniTimer){clearInterval(miniTimer);miniTimer=null;}
+   if(page&&typeof tab==='function')tab(page);
+   if(typeof loadState==='function')loadState().catch(()=>{});
+  }
+ };
+
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMini();});
  window.addEventListener('focus',refreshMini);
- setTimeout(refreshMini,0);
- setInterval(()=>{if(!document.hidden)refreshMini();},15000);
+ if(new URLSearchParams(location.search).get('mode')==='mini'){
+  window.setManagerMode('mini');
+ }
 })();

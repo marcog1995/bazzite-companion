@@ -11,7 +11,8 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 - [x] Add native Qt6 (`PySide6`/`PyQt6`) `QSystemTrayIcon`, context menu, `closeToTray`, `--login`/`minimized` lazy WebView startup, and compact `380×540` Quick Panel popup in `manager_window.py`, with GTK4 parity and `_launch_dedicated_window` fallback for Bazzite 45 KDE.
 - [x] Add compact UI sources (`sources/ui/pages/mini.html`, `sources/ui/styles/mini.css`, `sources/ui/scripts/mini.js`) wired into `sources/ui/index.html` reusing existing theme variables and API routes.
 - [x] Add unit tests in `tests/test_manager_settings.py` and `tests/test_manager_http.py`, and update `documentation/desktop.md`.
-- [ ] **Bazzite PC:** verify login tray startup, Quick Panel expand/collapse, Display Profiles, Favorite Actions, and Controller batteries on KDE Plasma Wayland.
+- [x] Refactor Quick Panel to a single-window, single-WebView architecture in `manager_window.py` (GTK4 & Qt6) with in-place `setManagerMode('mini' | 'full', page)` switching, GTK4/WebKitGTK 2.54 Wayland view reattachment after `hide()`, a `Quick Panel` toggle button in `#mainNav`, and silent `BrokenPipeError` / `ConnectionResetError` handling in `manager_http.py`.
+- [ ] **Bazzite PC:** verify single dock icon, opaque rendering across hide/show and expand/compact cycles, Display Profiles, Favorite Actions, and Controller batteries on KDE Plasma Wayland.
 
 ## 2026-12-24 · 1.5.2 Experimental
 

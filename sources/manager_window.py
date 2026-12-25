@@ -70,7 +70,7 @@ def _run_qt_dedicated_window(http, url):
     login_start = getattr(http, 'login', False)
     tray_available = QSystemTrayIcon.isSystemTrayAvailable()
     quitting = {'value': False}
-    loaded = {'full': False, 'mini': False}
+    state = {'mode': 'full', 'loaded': False}
 
     def configure_view(view):
         view.page().setBackgroundColor(app.palette().window().color())
@@ -95,20 +95,16 @@ def _run_qt_dedicated_window(http, url):
 
     class ManagerMainWindow(QMainWindow):
         def closeEvent(self, event):
-            if not quitting['value'] and tray_available and desktop_tools.settings()['closeToTray']:
+            if not quitting['value'] and tray_available and (
+                state['mode'] == 'mini' or desktop_tools.settings()['closeToTray']
+            ):
                 event.ignore()
                 self.hide()
                 return
             super().closeEvent(event)
 
-    class MiniPopupWindow(QMainWindow):
-        def changeEvent(self, event):
-            if event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow():
-                self.hide()
-            super().changeEvent(event)
-
         def keyPressEvent(self, event):
-            if event.key() == Qt.Key.Key_Escape:
+            if state['mode'] == 'mini' and event.key() == Qt.Key.Key_Escape:
                 self.hide()
                 return
             super().keyPressEvent(event)
@@ -121,73 +117,61 @@ def _run_qt_dedicated_window(http, url):
     if screen is not None:
         avail = screen.availableGeometry()
         minimum, (w, h) = manager_preferences.window_size(avail.width(), avail.height())
-        win.setMinimumSize(*minimum)
-        win.resize(w, h)
-        win.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
     else:
-        win.setMinimumSize(manager_preferences.MIN_WIDTH, manager_preferences.MIN_HEIGHT)
-        win.resize(1280, 840)
+        avail = None
+        minimum, (w, h) = (manager_preferences.MIN_WIDTH, manager_preferences.MIN_HEIGHT), (1280, 840)
 
     view = QWebEngineView(win)
     configure_view(view)
     win.setCentralWidget(view)
 
-    mini_win = MiniPopupWindow()
-    mini_win.setWindowTitle('Bazzite Companion Quick Panel')
-    mini_win.setWindowFlags(Qt.WindowType.Tool | Qt.WindowType.WindowStaysOnTopHint)
-    mini_win.setMinimumSize(320, 420)
-    mini_win.resize(MINI_WIDTH, MINI_HEIGHT)
-    if not app_icon.isNull():
-        mini_win.setWindowIcon(app_icon)
-    mini_view = None
-
-    def place_mini():
-        target = app.primaryScreen()
-        if target is not None:
-            avail = target.availableGeometry()
-            x = avail.x() + max(8, avail.width() - mini_win.width() - 12)
-            y = avail.y() + max(8, avail.height() - mini_win.height() - 12)
-            mini_win.move(x, y)
-
-    def ensure_full_loaded():
-        if not loaded['full']:
-            loaded['full'] = True
-            view.load(QUrl(url))
+    def apply_mode(mode, page=''):
+        state['mode'] = mode
+        if mode == 'mini':
+            win.setWindowTitle('Bazzite Companion')
+            win.showNormal()
+            win.setMinimumSize(340, 440)
+            win.resize(MINI_WIDTH, MINI_HEIGHT)
+            if avail is not None:
+                win.move(avail.x() + max(8, avail.width() - MINI_WIDTH - 12),
+                         avail.y() + max(8, avail.height() - MINI_HEIGHT - 12))
+            if not state['loaded']:
+                state['loaded'] = True
+                view.load(QUrl(_mini_url(url)))
+            else:
+                view.page().runJavaScript('if(typeof setManagerMode==="function")setManagerMode("mini","");')
+            win.show()
+            win.raise_()
+            win.activateWindow()
+        else:
+            win.setWindowTitle(f'Manager {core.APP_VERSION_LABEL}')
+            win.setMinimumSize(*minimum)
+            win.resize(w, h)
+            if not state['loaded']:
+                state['loaded'] = True
+                view.load(QUrl(url))
+            else:
+                view.page().runJavaScript(
+                    f'if(typeof setManagerMode==="function")setManagerMode("full",{json.dumps(page)});'
+                )
+            if manager_preferences.settings()['startMaximized']:
+                win.showMaximized()
+            else:
+                win.show()
+            win.raise_()
+            win.activateWindow()
 
     def show_full(page=''):
-        mini_win.hide()
-        ensure_full_loaded()
-        if manager_preferences.settings()['startMaximized'] and not win.isVisible():
-            win.showMaximized()
-        else:
-            win.show()
-        win.raise_()
-        win.activateWindow()
-        if page:
-            js = f'if(typeof tab==="function")tab({json.dumps(page)});'
-            if view.isVisible():
-                QTimer.singleShot(120, lambda: view.page().runJavaScript(js))
+        apply_mode('full', page)
 
     def toggle_mini():
-        nonlocal mini_view
-        if mini_win.isVisible():
-            mini_win.hide()
-            return
-        if mini_view is None:
-            mini_view = QWebEngineView(mini_win)
-            configure_view(mini_view)
-            mini_win.setCentralWidget(mini_view)
-        if not loaded['mini']:
-            loaded['mini'] = True
-            mini_view.load(QUrl(_mini_url(url)))
-        place_mini()
-        mini_win.show()
-        mini_win.raise_()
-        mini_win.activateWindow()
+        if win.isVisible() and state['mode'] == 'mini':
+            win.hide()
+        else:
+            apply_mode('mini')
 
     def quit_app():
         quitting['value'] = True
-        mini_win.hide()
         win.close()
         app.quit()
 
@@ -247,9 +231,12 @@ def _run_qt_dedicated_window(http, url):
                 except queue.Empty:
                     break
                 if cmd == 'expand':
-                    show_full(arg)
+                    apply_mode('full', arg)
                 elif cmd == 'compact':
-                    mini_win.hide()
+                    if state['mode'] == 'mini':
+                        win.hide()
+                    else:
+                        apply_mode('mini')
         if getattr(http, 'stop_requested', False):
             stop_timer.stop()
             quit_app()
@@ -259,11 +246,10 @@ def _run_qt_dedicated_window(http, url):
 
     with _serve_desktop_window(http):
         if login_start and tray_available and desktop_tools.settings()['minimized']:
-            # Keep both WebViews unloaded until the user clicks the tray icon.
+            # Keep the WebView unloaded until the user clicks the tray icon.
             pass
         else:
-            ensure_full_loaded()
-            win.showMaximized() if manager_preferences.settings()['startMaximized'] else win.show()
+            apply_mode('full')
         app.exec()
     if tray is not None:
         tray.hide()
@@ -367,7 +353,7 @@ def _run_webkit_desktop_window(http, url):
 
     http.choose_transfer_files = choose_transfer_files
 
-    window_hooks = {'show': None, 'hide_mini': None}
+    window_hooks = {'show': None, 'compact': None}
 
     def activate(application):
         if window_hooks['show'] is not None:
@@ -384,12 +370,10 @@ def _run_webkit_desktop_window(http, url):
             icon_name = installed[0] if installed and installed[1].is_file() else icon.stem
             window.set_icon_name(icon_name)
         # Keep the D-Bus singleton ID independent of KDE's desktop file basename.
-        wayland_toplevel = None
         if 'Wayland' in type(window.get_display()).__name__:
             gi.require_version('GdkWayland','4.0')
             from gi.repository import GdkWayland
-            wayland_toplevel = GdkWayland.WaylandToplevel
-            window.connect_after('map',lambda win: wayland_toplevel.set_application_id(
+            window.connect_after('map',lambda win: GdkWayland.WaylandToplevel.set_application_id(
                 win.get_surface(),release_manager.WINDOW_CLASS))
         monitor = Gdk.Display.get_default().get_monitors().get_item(0)
         workarea = getattr(monitor,'get_workarea',None)
@@ -399,70 +383,70 @@ def _run_webkit_desktop_window(http, url):
         window.set_size_request(*minimum)
         window.set_default_size(*initial)
         window.set_child(view)
-        mini_state = {'window': None, 'view': None, 'loaded': False, 'shown_at': 0.0}
-        full_state = {'loaded': False}
+        state = {'mode': 'full', 'loaded': False, 'hidden': False}
 
-        def ensure_full_loaded():
-            if not full_state['loaded']:
-                full_state['loaded'] = True
-                view.load_uri(url)
+        def force_repaint():
+            # Work around GTK 4.24 + WebKitGTK 2.54 Wayland blank/transparent
+            # surface after hide() -> present() by reattaching the single view.
+            if state['hidden']:
+                state['hidden'] = False
+                window.set_child(None)
+                window.set_child(view)
+                view.queue_draw()
+
+        def apply_mode(mode, page=''):
+            if mode == 'mini' and window.get_visible() and state['mode'] == 'mini' and not page:
+                state['hidden'] = True
+                window.hide()
+                return
+            state['mode'] = mode
+            force_repaint()
+            if mode == 'mini':
+                window.unmaximize()
+                window.set_title('Bazzite Companion')
+                window.set_size_request(340, 440)
+                window.set_default_size(MINI_WIDTH, MINI_HEIGHT)
+                if not state['loaded']:
+                    state['loaded'] = True
+                    view.load_uri(_mini_url(url))
+                else:
+                    view.evaluate_javascript(
+                        'if(typeof setManagerMode==="function")setManagerMode("mini","");',
+                        -1, None, None, None, None,
+                    )
+            else:
+                window.set_title(f'Manager {core.APP_VERSION_LABEL}')
+                window.set_size_request(*minimum)
+                window.set_default_size(*initial)
+                if not state['loaded']:
+                    state['loaded'] = True
+                    view.load_uri(url)
+                else:
+                    view.evaluate_javascript(
+                        f'if(typeof setManagerMode==="function")setManagerMode("full",{json.dumps(page)});',
+                        -1, None, None, None, None,
+                    )
                 if manager_preferences.settings()['startMaximized']:
                     window.maximize()
-
-        def hide_mini():
-            mini_win = mini_state['window']
-            if mini_win is not None and mini_win.get_visible():
-                mini_win.hide()
-
-        def show_mini():
-            mini_win = mini_state['window']
-            if mini_win is not None and mini_win.get_visible():
-                mini_win.hide()
-                return
-            if mini_win is None:
-                mini_win = Gtk.ApplicationWindow(application=application, title='Bazzite Companion Quick Panel')
-                mini_win.set_default_size(MINI_WIDTH, MINI_HEIGHT)
-                mini_win.set_resizable(False)
-                mini_win.set_decorated(False)
-                if icon_name:
-                    mini_win.set_icon_name(icon_name)
-                if wayland_toplevel is not None:
-                    mini_win.connect_after('map', lambda win: wayland_toplevel.set_application_id(
-                        win.get_surface(), release_manager.WINDOW_CLASS))
-                mini_view = WebKit.WebView(network_session=session)
-                mini_view.get_settings().set_javascript_can_access_clipboard(True)
-                mini_win.set_child(mini_view)
-                mini_win.connect('close-request', lambda w: (w.hide(), True)[1])
-                def on_mini_active(win, _pspec):
-                    if win.get_visible() and not win.is_active() and (time.monotonic() - mini_state['shown_at']) > 0.35:
-                        win.hide()
-                mini_win.connect('notify::is-active', on_mini_active)
-                key_ctrl = Gtk.EventControllerKey()
-                key_ctrl.connect('key-pressed', lambda _c, keyval, _code, _state: (mini_win.hide(), True)[1] if keyval == Gdk.KEY_Escape else False)
-                mini_win.add_controller(key_ctrl)
-                mini_state['window'] = mini_win
-                mini_state['view'] = mini_view
-            if not mini_state['loaded']:
-                mini_state['loaded'] = True
-                mini_state['view'].load_uri(_mini_url(url))
-            mini_state['shown_at'] = time.monotonic()
-            mini_win.present()
+            window.present()
+            view.queue_draw()
 
         def show(page):
-            if page == 'mini':
-                show_mini()
-                return
-            hide_mini()
-            ensure_full_loaded()
-            window.present()
-            if page:
-                GLib.timeout_add(120, lambda: (view.evaluate_javascript('tab('+json.dumps(page)+')',-1,None,None,None,None), False)[1])
+            apply_mode('mini' if page == 'mini' else 'full', '' if page == 'mini' else page)
+
+        def compact():
+            if state['mode'] == 'mini':
+                state['hidden'] = True
+                window.hide()
+            else:
+                apply_mode('mini')
 
         try:
             import desktop_tools
             tray = desktop_tools.Tray(application.get_dbus_connection(),show,application.quit,icon)
             def closing(*_):
-                if tray.ready and desktop_tools.settings()['closeToTray']:
+                if state['mode'] == 'mini' or (tray.ready and desktop_tools.settings()['closeToTray']):
+                    state['hidden'] = True
                     window.hide()
                     return True
                 return False
@@ -470,13 +454,12 @@ def _run_webkit_desktop_window(http, url):
         except Exception as error:
             bcm_log.record('manager','tray-unavailable',error)
         window_hooks['show'] = show
-        window_hooks['hide_mini'] = hide_mini
+        window_hooks['compact'] = compact
         if login_start and desktop_tools.settings()['minimized']:
             # Plasma may register its StatusNotifier host after autostart.
             # Tray observes the host registration without loading WebViews.
             return
-        ensure_full_loaded()
-        window.present()
+        apply_mode('full')
 
     window_commands = getattr(http, 'window_commands', None)
 
@@ -490,7 +473,7 @@ def _run_webkit_desktop_window(http, url):
                 if cmd == 'expand':
                     window_hooks['show'](arg)
                 elif cmd == 'compact':
-                    window_hooks['hide_mini']()
+                    window_hooks['compact']()
         if getattr(http, 'stop_requested', False):
             app.quit()
         return GLib.SOURCE_CONTINUE
