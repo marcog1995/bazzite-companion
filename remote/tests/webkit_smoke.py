@@ -1463,7 +1463,13 @@ def main():
           Object.defineProperty(window,'visualViewport',{configurable:true,value:viewport});
           Object.defineProperties(root,{clientWidth:{configurable:true,get:()=>layout.width},clientHeight:{configurable:true,get:()=>layout.height}});
           const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-          const settle=()=>delay(220);
+          const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+          const settle=async expected=>{
+            await delay(220);await frame();await frame();
+            if(!expected)return;
+            const deadline=performance.now()+1500;
+            while(!same(rect(viewer),expected)&&performance.now()<deadline){await delay(30);await frame();}
+          };
           const close=(a,b)=>Math.abs(a-b)<1;
           const rect=element=>{const {top,left,width,height}=element.getBoundingClientRect();return [top,left,width,height];};
           const same=(a,b)=>a.every((value,i)=>close(value,b[i]));
@@ -1481,14 +1487,14 @@ def main():
             const first=rect(trigger);
             for(let cycle=0;cycle<2;cycle++){
               // Layout rotates before VisualViewport; the previous dimensions cannot fit.
-              area.dataset.asleep='';orient(844,390);await settle();fit([0,0,844,390],'Early landscape');
-              Object.assign(viewport,landscape);viewport.dispatchEvent(new Event('resize'));await settle();
+              area.dataset.asleep='';orient(844,390);await settle([0,0,844,390]);fit([0,0,844,390],'Early landscape');
+              Object.assign(viewport,landscape);viewport.dispatchEvent(new Event('resize'));await settle([0,0,844,390]);
               fit([0,0,844,390],'Settled landscape');
               if(trigger.getBoundingClientRect().right<area.getBoundingClientRect().right-60)throw Error('Landscape edge lost');
-              area.dataset.asleep='';orient(390,844);await settle();fit([0,0,390,844],'Early portrait');
+              area.dataset.asleep='';orient(390,844);await settle([0,0,390,844]);fit([0,0,390,844],'Early portrait');
               // A delayed update beyond the original 160 ms check may have no event.
               await delay(300);Object.assign(viewport,portrait,{offsetTop:120,offsetLeft:75});
-              dynamic(390,824);await settle();fit([20,0,390,824],'Late portrait');
+              dynamic(390,824);await settle([20,0,390,824]);fit([20,0,390,824],'Late portrait');
               if(!same(first,rect(trigger)))throw Error('Portrait position changed after rotation');
             }
             const change=(mode,portrait={},landscape={})=>{
