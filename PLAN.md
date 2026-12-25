@@ -4,6 +4,36 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
+## GitHub Issues Tracker (`marcog1995/bazzite-companion`)
+
+Current version: `1.5.2-experimental.2` (next target bump: **`1.5.3-experimental.1`**).
+
+| Issue | Area | Title | Status | Commit / Notes |
+| --- | --- | --- | --- | --- |
+| `#4` | Manager | Pairing permissions (9) & 3×3 responsive layout | Done | `9e0a362` (HTTPS-only `integrations`, HTTP safeguards intact) |
+| `#5` | Manager | Remove expired pairing QR & credentials | Done | `9e0a362` (canvas reset `0×0`, explicit regenerate button) |
+| `#6` | Manager | Fix keyboard modifier layout (`Ctrl`/`Alt`/`Shift`) | Done | `9e0a362` (`.modifier-row` wrapping, separated `Enabled`) |
+| `#7` | Remote | Prevent unintended Remote app zoom | Done | `9e0a362` (`user-scalable=no`, `touch-action`, 16px inputs) |
+| `#8` | Remote | Fix landscape action search with keyboard open | Done | `9e0a362` (`@media(max-height:520px)` single-row header) |
+| `#9` | Streaming | Persist Function Bar / Quick Menu selection | Done | `9e0a362` (session-scoped `preferredInterface`) |
+| `#10` | Input | Correct standalone two-finger scroll direction | Done | `9e0a362` (`currentY - twoFingerY` matching streaming) |
+| `#11` | Input | Fix virtual gamepad analog pointer control | Pending | Phase 1 |
+| `#12` | Input | Manage KDE cursor visibility during gameplay | Pending | Phase 1 (verify KWin Wayland capabilities) |
+| `#13` | Display | Unify Manager & Remote display editors | Partial | `9e0a362` (Remote X/Y done; Profile tools polish in Phase 2) |
+| `#14` | Display | Use percentages for display scale | Done | `9e0a362` (UI-only `%` conversion, exact float factors) |
+| `#15` | Display | Support native display replication | Pending | Phase 2 (`kscreen-doctor` supports `mirror`) |
+| `#16` | Display | Support VRR / Adaptive Sync | Pending | Phase 2 (probe per-output capability) |
+| `#17` | Display | Configure default Game Mode display | Pending | Phase 2 (`gamescope-session-plus`) |
+| `#18` | Display | Live Game Mode display switching | Pending | Phase 2 (capability probe only if safe/reversible) |
+| `#19` | Display | Shared Select Display action Desktop/Game Mode | Pending | Phase 2 |
+| `#20` | Display | Integrate native Bazzite HDMI-CEC settings | Pending | Phase 3 (`cecd.service` masked, no `/dev/cec*` here) |
+| `#21` | Display | Integrate HDMI-CEC actions & automations | Pending | Phase 3 |
+| `#23` | Streaming | Unify pairing & hide internal Sunshine auth | Done | `9e0a362` (exact ready message, PIN wording removed) |
+| `#24` | Remote | App Launcher Quick Control & Actions rename | Done | `9e0a362` (rename) + Quick Control dialog reusing `bcmCompanion.actions` |
+| `#25` | Streaming | PiP & in-app mini player | Pending | Phase 4 |
+| `#26` | Wake | Redesign Devices & Wake + unified automations | Pending | Phase 5 |
+| `#27` | Remote | Add Sleep Timer to Remote Quick Controls | Done | Quick Control dialog reusing `sleepTimerCard` |
+
 ## 2026-12-25 · Compact Tray Quick Panel & GitHub Issues Pass 1
 
 - [x] **Issues `#4`, `#5`, `#6`, `#23` (Wave 1):** Exposed all 9 pairing permissions (keeping `integrations` HTTPS-only and `SENSITIVE_SCOPES` off on Local HTTP) in a balanced 3×3 grid; cleanly removed expired QR/link/code with explicit **Generate new pairing** button; fixed Keyboard modifier (`Ctrl`, `Alt`, `Shift`) layout and separated `Enabled`; replaced Sunshine pairing copy with `"Remote Streaming is ready. Open Remote Streaming on your paired device and select Start Streaming."`

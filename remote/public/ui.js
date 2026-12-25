@@ -220,6 +220,10 @@ function quickPages(pages,pc,state) {
   }
   if(pc?.scopes.includes('control')&&permittedSection('displays',pc,state,false))
     pages['display-profile']={name:'Select Display',icon:'displays',picker:true,group:'Quick Controls'};
+  if(pc?.scopes.includes('automation'))
+    pages['app-launcher']={name:'App Launcher',icon:'actions',picker:true,group:'Quick Controls'};
+  if(pc?.scopes.includes('control')&&state.components?.power&&state.componentEnabled?.power!==false)
+    pages['sleep-timer']={name:'Sleep Timer',icon:'power',picker:true,group:'Quick Controls'};
   return pages;
 }
 
@@ -666,6 +670,19 @@ async function quickPicker(pc,state,h,key,name){
     node('h2',{},name),content,button('Cancel',()=>dialog.close()));
   showDialog(dialog);
   try {
+    if(key==='app-launcher'){
+      if(!globalThis.bcmCompanion?.actions||!h.automation){
+        content.replaceChildren(notice('App Launcher is unavailable on this connection.'));
+        return;
+      }
+      content.replaceChildren();
+      await globalThis.bcmCompanion.actions(content,data=>h.automation(data),'launch',false);
+      return;
+    }
+    if(key==='sleep-timer'){
+      content.replaceChildren(sleepTimerCard(state,h));
+      return;
+    }
     if(key==='display-profile'){
       const data=await h.displayInventory(pc);
       if(!dialog.isConnected)return;
