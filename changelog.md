@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.5.3-experimental.4
+
+- Fix undefined `set_gamemode_display` reference in `manager_displays.select_display()` (use `save_gamemode_display`) so Ruff CI checks pass cleanly and publish the verified Experimental release assets.
+
 ## 1.5.3-experimental.3
 
 - Remove unused `QEvent` imports in `manager_window.py` and trim trailing blank lines (`automation.py`, `desktop_tools.py`, `remote_streaming.py`) to satisfy Ruff CI checks and allow automated Experimental release publication.

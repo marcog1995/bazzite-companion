@@ -49,7 +49,7 @@ def select_display(device_id):
     if not target:
         raise ValueError(live['message'] or 'This display is no longer available for selection.')
     if live.get('sessionMode') == 'game':
-        saved = set_gamemode_display(target['output'])
+        saved = save_gamemode_display(target['output'])
         updated = connected_displays()
         updated['message'] = (
             f"Saved {target['output']} as the default Game Mode display. "
