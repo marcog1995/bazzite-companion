@@ -6,7 +6,7 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 ## GitHub Issues Tracker (`marcog1995/bazzite-companion`)
 
-Current version: `1.5.3-experimental.8` (next target bump: **`1.5.3-experimental.9`**).
+Current version: `1.5.3-experimental.9` (next target bump: **`1.5.3-experimental.10`**).
 
 | Issue | Area | Title | Status | Commit / Notes |
 | --- | --- | --- | --- | --- |
@@ -36,6 +36,8 @@ Current version: `1.5.3-experimental.8` (next target bump: **`1.5.3-experimental
 | `#28` | Remote | Distinguish File Transfer & Clipboard icons | Done | Replaced `file-transfer` SVG with document + bidirectional arrows (Clipboard unchanged), fixed Dashboard incoming files icon |
 | `#29` | Manager | Redesign Quick Panel as customizable dashboard | Done | Fixed all 7 API mismatches, redesigned Quick Panel with customizable/reorderable/persistent panels (System Status, Quick Access [App Launcher, Sleep Timer, QR, Files, Settings], Favorites, Displays, Controllers, Remote), Edit Panels & Reset, auto-hide uninstalled components |
 | `#30` | Manager | Fix System Default theme detection on KDE Plasma | Done | Added `detect_system_color_scheme()` (XDG Portal / KDE impl / gsettings / `kdeglobals` luminance / GTK ini), synced GTK4 `Gtk.InterfaceColorScheme` + GTK3 popup + live D-Bus `SettingChanged` updates without restart |
+
+- [x] **Follow-up polish (post-`1.5.3-experimental.8`):** Fixed `change_device()` in `wake_on_controller.py` and Manager/Remote `Wake Settings` filters so any manually classified device (Mouse, Keyboard, Wireless Receiver, Audio Device, Controller, Other Device) appears in `Wake from Sleep` and can toggle hardware wake; moved per-controller `Game Mode after Wake` switches cleanly under `Switch to Game Mode after Wake` (`#wakeAllowedControllersBox`) with proper spacing and 3-column `Wake from Sleep` table; fixed Remote `Download PDF Reference` dialog borders/checkbox spacing (`check()` + rounded card styling), `.action-category` inner padding for `Apps & Automation`, and renamed `JSON…` to `Export Configuration`; upgraded `startNativePipGesture()` to invoke `webkitSetPresentationMode('picture-in-picture')` / `requestPictureInPicture()` synchronously inside the user tap gesture across Android, Desktop, and Safari with in-app mini-player fallback; guarded Quick Panel 15 s refresh timer to `mode === 'mini'` only.
 
 ## 2026-12-25 · Post-1.5.3-experimental.6 Fixes (Performance, Remote Shortcuts/Devices, PiP, Unified Pad, Wake & Quick Panel)
 

@@ -317,7 +317,7 @@ function renderWakeDevices(payload){
  const drafts=new Map(Array.from($('wakeAdapterRows').querySelectorAll('input[data-dirty]'),el=>[el.dataset.interval,el.value]));
  renderDetectedDevices(payload);
  const wakeDevices=payload.devices.filter(d=>d.classification==='Controller'||
-  (d.deviceTypeOverride&&d.deviceTypeOverride!=='Other Device')||d.canToggle||d.enabled);
+  Boolean(d.manualClassification)||Boolean(d.deviceTypeOverride)||d.canToggle||d.enabled);
  const groups=controllerGroups(wakeDevices);
  const enabled=groups.filter(({device})=>device.enabled).length;
  const count=groups.length;
@@ -397,7 +397,6 @@ function renderWakeDevices(payload){
    '<div class="wake-row-name"><strong>'+esc(device.name)+'</strong><span class="mini-note">'+esc(deviceIdentity(device))+'</span></div>'+
    '<div class="wake-row-status"><span class="chip neutral">'+esc(device.connection||'Unknown')+'</span><span class="badge '+(connected?'success':'neutral')+'" data-wake-connection>'+esc(connected?'Connected':'Disconnected')+'</span><span class="badge '+(device.enabled?'success':'neutral')+'" data-wake-state>'+esc(statusText)+'</span></div>'+
    '<div class="wake-row-toggle">'+toggle+'</div>'+
-   '<div class="wake-row-gamemode">'+gameMode+'</div>'+
    '<details class="wake-row-details" data-options="'+esc(device.id)+'" data-details-key="wake-row:'+esc(device.id)+'" data-default-open="0"><summary>Details &amp; verification</summary><div class="wake-row-details-body">'+
    hubLabel+saved+observed+lastReconnect+test+'<p class="mini-note">'+esc(device.diagnostic)+'</p>'+
    (device.alias?'<p class="mini-note">Detected as '+esc(device.originalName)+'</p>':'')+names+
@@ -411,6 +410,13 @@ function renderWakeDevices(payload){
    children.map(child=>esc(child.name)).join(', ')+'</summary>'+children.map(renderDevice).join('')+'</details></section>';
  }).join(''):
   '<p class="mini-note">No wake-eligible devices detected. Pair a Bluetooth device, connect a USB peripheral or classify a device in the Devices tab, then refresh.</p>';
+ const allowedBox=$('wakeAllowedControllersBox'),allowedHost=$('wakeAllowedControllers');
+ const gmControllers=payload.devices.filter(d=>d.classification==='Controller');
+ if(allowedBox&&allowedHost){
+  allowedBox.hidden=!setting?.available||!gmControllers.length;
+  allowedHost.innerHTML=gmControllers.map(d=>'<label class="check"><input type="checkbox" role="switch" aria-label="Game Mode after wake from '+
+   esc(d.name)+'" data-wake-session="'+esc(d.id)+'"'+(d.gameModeEnabled?' checked':'')+'> <span>'+esc(d.name)+' <span class="mini-note">('+(deviceConnected(d)?'Connected':'Disconnected')+')</span></span></label>').join('');
+ }
  if($('wakeAutomationsHost')&&window.bcmCompanion?.wakeAutomations){
   bcmCompanion.wakeAutomations($('wakeAutomationsHost'),data=>api('/api/automation',data),{
    onManageAll:()=>tab('automation')

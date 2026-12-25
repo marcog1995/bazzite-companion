@@ -517,7 +517,7 @@ def manage(data,owner=None):
                 items.append(item | {'local':entry['owner']==owner or entry_shared_wake,
                                      'registered':bool(reviewed.intersection(tokens))})
             return dict(items=items,
-                        actions=[{k:v for k,v in a.items() if k!='binding'} for a in options.values()],
+                        actions=[{k:v for k,v in a.items() if k not in ('binding','alias')} for a in options.values() if not a.get('alias')],
                         events=EVENTS,wakeTriggers=list(WAKE_TRIGGERS),
                         wakeDelays=list(WAKE_EXECUTION_DELAYS),
                         zone=time.strftime('%Z · UTC%z'))

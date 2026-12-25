@@ -603,7 +603,7 @@ html.streaming-active body{position:relative;overflow:clip}
 .action-category > summary::after {content:'›';font-size:1.35rem;margin-inline-start:auto;line-height:1}
 .action-category[open] > summary::after {transform:rotate(90deg)}
 .action-category > summary::-webkit-details-marker {display:none}
-.action-category > .stack {padding:0 12px 12px;gap:6px;min-width:0}
+.action-category > .stack,.action-category > :not(summary) {padding:0 14px 14px;gap:8px;min-width:0}
 .action-category h4 {margin:0;font-size:1rem}
 
 #host-status-report[open] {
@@ -739,7 +739,8 @@ dialog.pad-screen {
 .pad-exit.holding::after {content:"";position:absolute;inset:auto 0 0;height:4px;background:var(--accent);
   transform-origin:left;animation:hold-exit 2s linear forwards}
 @keyframes hold-exit {from {transform:scaleX(0)} to {transform:scaleX(1)}}
-dialog.preferences,#quick-editor {width:min(54rem,95vw);max-height:90dvh;margin:auto;color:var(--ink);background:var(--bg);overflow:auto}
+dialog.preferences,#quick-editor {width:min(54rem,95vw);max-height:90dvh;margin:auto;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:18px;overflow:auto;box-shadow:0 18px 48px #000a}
+.pdf-section-list .check {gap:12px;padding:4px 6px}
 dialog.preferences[open],#quick-editor[open] {display:grid;gap:.9rem}
 dialog.preferences::backdrop,#quick-editor::backdrop {background:#080916aa}
 .layout-preview strong {padding:.6rem;border-radius:.75rem;text-align:center;background:var(--panel);overflow-wrap:anywhere}

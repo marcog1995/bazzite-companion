@@ -54,7 +54,7 @@ def registry(scopes, *, automation=False):
             result[item['id']] = dict(id=item['id'], name=item['name'], group=group['title'],
                                       risk=bool(item['confirm']), binding=binding,
                                       safeAudio=item['component']=='audio' and not item['custom'] and not item['confirm'],
-                                      wrapper=wrapper)
+                                      wrapper=wrapper, alias=group['id']=='aliases')
     return result
 
 

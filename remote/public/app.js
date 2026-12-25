@@ -1468,6 +1468,39 @@ function syncPipMirror(stream) {
   } catch {}
 }
 
+function startNativePipGesture(stream) {
+  if (!stream || stream !== activeStream) return null;
+  const mirror = pipMirrorElement();
+  const iframeVideo = streamVideoElement(stream);
+  const candidates = [];
+  if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
+  if (iframeVideo && iframeVideo.readyState >= 2 && iframeVideo.videoWidth > 0) candidates.push(iframeVideo);
+  for (const video of candidates) {
+    const doc = video.ownerDocument || document;
+    try {
+      if (typeof video.webkitSupportsPresentationMode === 'function' &&
+          video.webkitSupportsPresentationMode('picture-in-picture')) {
+        if (video.webkitPresentationMode !== 'picture-in-picture') {
+          video.webkitSetPresentationMode('picture-in-picture');
+        }
+        stream.pipActive = video.webkitPresentationMode === 'picture-in-picture';
+        if (stream.pipActive) return Promise.resolve(true);
+      }
+      if (typeof video.requestPictureInPicture === 'function' && doc.pictureInPictureEnabled !== false) {
+        if (doc.pictureInPictureElement === video) {
+          stream.pipActive = true;
+          return Promise.resolve(true);
+        }
+        return Promise.resolve(video.requestPictureInPicture()).then(() => {
+          stream.pipActive = true;
+          return true;
+        }).catch(() => false);
+      }
+    } catch { /* Try next candidate or fall back to in-app mini player. */ }
+  }
+  return null;
+}
+
 function minimizeStreaming({preferNativePip = false} = {}) {
   const stream = activeStream;
   if (!stream) return;
@@ -1478,11 +1511,14 @@ function minimizeStreaming({preferNativePip = false} = {}) {
   const stage = document.getElementById('streaming-stage');
   stream.wasImmersive = Boolean(stage?.classList.contains('streaming-immersive') || document.fullscreenElement);
   if (preferNativePip && stream.ready) {
-    void enterNativePip(stream).then(entered => {
-      if (entered && stream === activeStream) return;
-      if (stream === activeStream && !stream.minimized) minimizeStreaming({preferNativePip: false});
-    });
-    return;
+    const attempt = startNativePipGesture(stream);
+    if (attempt) {
+      void attempt.then(entered => {
+        if (entered && stream === activeStream) return;
+        if (stream === activeStream && !stream.minimized) minimizeStreaming({preferNativePip: false});
+      });
+      return;
+    }
   }
   exitStreamingFullscreen(stage);
   stream.minimized = true;

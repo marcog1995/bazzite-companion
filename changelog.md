@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.5.3-experimental.9
+
+- **Devices & Wake for all classified peripherals & clean After Wake layout:** Remove the remaining controller-only guard in `wake_on_controller.change_device()` and Manager/Remote wake filters so any device manually assigned a type (Mouse, Keyboard, Wireless Receiver, Audio Device, Controller, Other Device) appears in **Wake from Sleep** and can toggle hardware wake; move per-controller **Game Mode after Wake** switches cleanly under **Switch to Game Mode after Wake** (`#wakeAllowedControllersBox`) with proper spacing and a 3-column **Wake from Sleep** table.
+- **Automations action picker cleanup:** Exclude duplicate SSH alias entries from the **Automations**, **Routines**, **Schedules**, and **Wake Automations** action dropdowns while preserving execution of any previously saved alias-based automations.
+- **Remote UI polish & Export Configuration label:** Fix spacing and rounded dark dialog styling on **Download PDF Reference** checkboxes, add inner padding to **Apps & Automation** cards, and rename the **JSON…** button to **Export Configuration** (with **Export / Import Configuration** modal).
+- **Cross-platform Picture-in-Picture & resource hygiene:** Invoke `webkitSetPresentationMode('picture-in-picture')` / `requestPictureInPicture()` synchronously inside the user tap gesture across Safari, Android Chrome, and Desktop browsers with seamless in-app mini-player fallback; guard the Quick Panel 15 s refresh timer strictly to `mode === 'mini'` so full-Manager and hidden tray states perform zero background polling.
+
 ## 1.5.3-experimental.8
 
 - Compact **Shortcuts** import/export controls into a single-row **JSON…** + **Download PDF…** toolbar with modal dialogs (preserving `<main>` shortcut editor structure for automated WebKitGTK checks).

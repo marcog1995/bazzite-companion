@@ -1283,8 +1283,7 @@ function openPdfPickerDialog(defaultSection, onDownload) {
   if (existing) existing.remove();
   const options = [...KINDS, 'keyboard', 'ssh'];
   const boxes = options.map(key => {
-    const input = node('input', {type:'checkbox', checked:key === defaultSection || (defaultSection === 'controllers' && KINDS.includes(key))});
-    const label = node('label', {class:'row'}, input, node('span', {}, LABELS[key] || key));
+    const [label, input] = check(LABELS[key] || key, key === defaultSection || (defaultSection === 'controllers' && KINDS.includes(key)));
     return [key, input, label];
   });
   const dialog = node('dialog', {class:'preferences', id:'shortcuts-pdf-dialog', 'aria-label':'Choose PDF sections'});
@@ -1303,7 +1302,7 @@ function openPdfPickerDialog(defaultSection, onDownload) {
     node('div', {class:'stack'},
       node('h2', {}, 'Download PDF Reference'),
       node('p', {class:'muted'}, 'Choose which controller, keyboard or command sections to include in the PDF.'),
-      node('div', {class:'stack'}, ...boxes.map(([,, label]) => label)),
+      node('div', {class:'stack pdf-section-list'}, ...boxes.map(([,, label]) => label)),
       row(downloadBtn, selectAllBtn, button('Cancel', close))));
   dialog.addEventListener('cancel', close);
   document.body.append(dialog);
@@ -1313,15 +1312,15 @@ function openPdfPickerDialog(defaultSection, onDownload) {
 function openJsonExchangeDialog(section, online, h) {
   const existing = document.getElementById('shortcuts-json-dialog');
   if (existing) existing.remove();
-  const dialog = node('dialog', {class:'preferences', id:'shortcuts-json-dialog', 'aria-label':'Import or export shortcuts JSON'});
+  const dialog = node('dialog', {class:'preferences', id:'shortcuts-json-dialog', 'aria-label':'Export or import configuration'});
   const close = () => { if (dialog.open) dialog.close(); dialog.remove(); };
   dialog.append(
     node('div', {class:'stack'},
-      node('h2', {}, 'Import / Export JSON'),
-      node('p', {class:'muted'}, `Export or import ${section === 'keyboard' ? 'keyboard shortcuts' : 'controller mappings'} as a portable JSON profile.`),
+      node('h2', {}, 'Export / Import Configuration'),
+      node('p', {class:'muted'}, `Export or import ${section === 'keyboard' ? 'keyboard shortcuts' : 'controller mappings'} as a portable JSON file.`),
       row(
-        button('Export JSON', () => { close(); h.exportProfile(section); }, {kind:'primary', disabled:!online}),
-        button('Import JSON', () => { close(); h.importProfile(section); }, {disabled:!online}),
+        button('Export Configuration', () => { close(); h.exportProfile(section); }, {kind:'primary', disabled:!online}),
+        button('Import Configuration', () => { close(); h.importProfile(section); }, {disabled:!online}),
         button('Close', close))));
   dialog.addEventListener('cancel', close);
   document.body.append(dialog);
@@ -1339,8 +1338,8 @@ export function shortcutsPage(pc, state, h, subtab, currentController) {
     ctrlOk && button('Controller Mappings', () => h.shortcutsTab('controllers'), {kind:active === 'controllers' ? 'primary' : '', 'aria-selected':String(active === 'controllers')}),
     kbOk && button('Keyboard Shortcuts', () => h.shortcutsTab('keyboard'), {kind:active === 'keyboard' ? 'primary' : '', 'aria-selected':String(active === 'keyboard')}));
   const exportBar = pc?.draft ? node('div', {class:'toolbar'},
-    button('JSON…', () => openJsonExchangeDialog(profileSection, state.connection === 'Online', h), {disabled:state.connection !== 'Online'}),
-    button('Download PDF…', () => openPdfPickerDialog(active === 'keyboard' ? 'keyboard' : currentController, sections => h.pdf(sections)))) : null;
+    button('Export Configuration', () => openJsonExchangeDialog(profileSection, state.connection === 'Online', h), {disabled:state.connection !== 'Online'}),
+    button('Download PDF', () => openPdfPickerDialog(active === 'keyboard' ? 'keyboard' : currentController, sections => h.pdf(sections)))) : null;
   const body = mappings(pc, state, h, active === 'keyboard' ? 'keyboard' : currentController, true);
   return node('div', {class:'stack'},
     title('Shortcuts', 'Manage controller mappings and keyboard shortcuts. Edits sync to your PC.'),
@@ -1448,7 +1447,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
 
   // Wake Settings tab: Wake from Sleep, After Wake, Advanced Wake Settings (collapsed).
   const wakeEligible = devices.filter(d => d.classification === 'Controller' ||
-    (d.deviceTypeOverride && d.deviceTypeOverride !== 'Other Device') || d.canToggle || d.enabled);
+    Boolean(d.manualClassification) || Boolean(d.deviceTypeOverride) || d.canToggle || d.enabled);
   const wakeSection = card(node('h2', {}, 'Wake from Sleep'),
     notice('Hardware wake permissions are independent of device type and After Wake actions.'));
   if (!wakeEligible.length) {

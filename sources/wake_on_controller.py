@@ -3438,11 +3438,10 @@ def _device_row(target, view):
             device_type_override = 'Wireless Receiver' if target.connection == RECEIVER or target.steam_role == 'receiver' else 'Controller'
         elif selected == UNCLASSIFIED:
             device_type_override = 'Other Device'
-    wake_eligible = (selected == CONTROLLER or device_type_override in (
-        'Controller', 'Wireless Receiver', 'Mouse', 'Keyboard', 'Audio Device'))
+    wake_eligible = selected == CONTROLLER or bool(device_type_override)
     if not wake_eligible:
         row.update(state='Disabled', enabled=False, canToggle=False)
-        row['diagnostic'] = 'Classify as a controller or supported peripheral to allow hardware wake.'
+        row['diagnostic'] = 'Classify this device in Devices to allow hardware wake.'
     path = target.path
     if target.connection == 'Bluetooth' and path is not None:
         adapter = view.objects.get(str(path), {}).get(DEVICE, {}).get('Adapter', '')
@@ -3505,7 +3504,7 @@ def _device_row(target, view):
                    ((hub and hub.value is False and hub_wake and hub_wake['shared']) or
                     view.host.upstream_status(target.path)[0])),
                wakeDesired=view.monitor.get('wakeDesired',{}).get(target.key),
-               canRetry=selected == CONTROLLER and target.connection != 'Wireless',
+               canRetry=wake_eligible and target.connection != 'Wireless',
                instance=(bluetooth_instance(target,view.inputs) if target.connection == 'Bluetooth'
                          else usb_device_instance(target) if target.path else None),
                testStatus=view.test.get('status') if view.test.get('id') == target.key else None,
@@ -3668,8 +3667,7 @@ def change_bluetooth(host, home, key, action, *, elevated=False):
                 return 'BlueZ no longer has this pairing. Removed the saved wake preference.'
             raise ValueError('The Bluetooth controller or its adapter is unavailable. Reconnect it and try again.')
         saved_type = (settings.get('classifications', {}).get(key, {}) or {}).get('deviceType', '')
-        wake_eligible = (classification(settings,key,target.automatic) == CONTROLLER or
-                         saved_type in ('Controller', 'Wireless Receiver', 'Mouse', 'Keyboard', 'Audio Device'))
+        wake_eligible = classification(settings,key,target.automatic) == CONTROLLER or bool(saved_type)
         if action != 'restore' and not wake_eligible:
             raise ValueError('Classify this device as a controller or supported peripheral before changing its wake policy.')
         if target.value is None:
@@ -4067,7 +4065,7 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
             return 'Device removed from Wake on Controller. Shared wake controls were kept.'
         return 'Previous wake policy restored for this device.'
 
-    if row['classification'] != CONTROLLER:
+    if row['classification'] != CONTROLLER and not row.get('deviceTypeOverride'):
         raise ValueError('Classify this device as a controller before changing its wake policy.')
     desired = action != 'disable'
     if desired and row['requiresWakeConfirmation'] and not confirmed:

@@ -1681,8 +1681,9 @@ def exercise(html, origin, width):
         document.querySelector('#wakeAdvanced').querySelector('#wakeDiagnostics') !== null;""") == 'true'
     assert run("""const head=document.querySelector('.wake-table-head').textContent;
       const rows=[...document.querySelectorAll('#wakeControllerRows .wake-row')];
-      return head.includes('Device') && head.includes('Connection status') && head.includes('Enable Wake') && head.includes('Game Mode after Wake') &&
-        rows.length === 2 && rows.every(row=>row.querySelector('.wake-row-status') && row.querySelector('[data-wake-toggle]') && row.querySelector('[data-wake-session]') && row.querySelector('details[data-options]')) &&
+      return head.includes('Device') && head.includes('Connection status') && head.includes('Enable Wake') &&
+        rows.length === 2 && rows.every(row=>row.querySelector('.wake-row-status') && row.querySelector('[data-wake-toggle]') && row.querySelector('details[data-options]')) &&
+        document.querySelectorAll('#wakeAllowedControllers [data-wake-session]').length === 2 &&
         rows.every(row=>!row.querySelector('details[data-options]').open) &&
         document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').querySelector('[data-wake-test]') !== null &&
         document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').querySelector('[data-wake-retry]') !== null &&

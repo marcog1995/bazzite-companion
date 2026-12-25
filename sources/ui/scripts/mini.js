@@ -429,7 +429,7 @@
    panel.hidden=false;
    if(typeof loadManagerPreferences==='function')loadManagerPreferences().catch(()=>{});
    refreshMini();
-   if(!miniTimer)miniTimer=setInterval(()=>{if(!document.hidden)refreshMini();},15000);
+   if(!miniTimer)miniTimer=setInterval(()=>{if(!document.hidden&&document.documentElement.dataset.mode==='mini')refreshMini();},15000);
   }else{
    delete document.documentElement.dataset.mode;
    panel.hidden=true;

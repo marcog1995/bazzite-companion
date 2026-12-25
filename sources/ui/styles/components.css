@@ -279,7 +279,10 @@
 .device-info-list dt{color:var(--muted);font-weight:600;overflow-wrap:anywhere}
 .device-info-list dd{margin:0;overflow-wrap:anywhere}
 .wake-table{display:grid;gap:.4rem;min-width:0}
-.wake-table-head,.wake-row{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr) minmax(0,.85fr) minmax(0,1fr);gap:.5rem .55rem;align-items:start;min-width:0}
+.wake-table-head,.wake-row{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1.15fr) minmax(0,.95fr);gap:.5rem .55rem;align-items:start;min-width:0}
+.wake-allowed-box{margin-top:.55rem}
+.wake-allowed-box .details-body{display:grid;gap:.45rem;padding-top:.45rem}
+.wake-allowed-box label.check{display:flex;align-items:center;gap:.55rem;margin:0}
 .wake-table-head{padding:0 .55rem;color:var(--muted);font-size:.75rem;font-weight:750;letter-spacing:.05em;text-transform:uppercase}
 .wake-row{padding:.45rem .55rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2)}
 .wake-row-name{display:grid;gap:.12rem;min-width:0}

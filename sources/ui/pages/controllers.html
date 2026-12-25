@@ -32,7 +32,7 @@
  </div>
  <p class="mini-note">Configure hardware wake permissions for supported Bluetooth and USB controllers, receivers and peripherals. Hardware permissions are independent of device classification and After Wake actions.</p>
  <div id="wakeDevices" class="wake-devices" aria-live="polite">
-  <div class="wake-table-head" aria-hidden="true"><span>Device</span><span>Connection status</span><span>Enable Wake</span><span>Game Mode after Wake</span></div>
+  <div class="wake-table-head" aria-hidden="true"><span>Device</span><span>Connection status</span><span>Enable Wake</span></div>
   <div id="wakeControllerRows" class="wake-table"><p class="mini-note">Looking for devices…</p></div>
  </div>
  <p class="mini-note" id="wakeMessage" role="status" hidden></p>
@@ -42,6 +42,10 @@
   <div class="wake-global-setting">
    <label><input id="wakeGameMode" role="switch" type="checkbox" disabled> Switch to Game Mode after Wake</label>
    <p class="mini-note" id="wakeGameModeStatus">Checking prerequisites…</p>
+   <details class="details-card compact-details wake-allowed-box" id="wakeAllowedControllersBox" hidden>
+    <summary>Allowed Controllers for Game Mode switch</summary>
+    <div id="wakeAllowedControllers" class="details-body device-list"></div>
+   </details>
   </div>
   <div class="wake-automations-block">
    <div class="topline"><h4>Wake Automations</h4><button class="btn tiny" type="button" id="wakeOpenAutomations" data-goto="automation">Manage All Automations</button></div>
