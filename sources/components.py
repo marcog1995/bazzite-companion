@@ -68,7 +68,7 @@ MANAGER_MODULES = (
     'manager.py', 'manager_actions.py', 'manager_catalog.py', 'manager_components.py', 'manager_controllers.py',
     'manager_core.py', 'manager_diagnostics.py', 'manager_displays.py', 'manager_files.py', 'manager_http.py',
     'manager_install.py', 'manager_jobs.py', 'manager_keyboard.py', 'manager_profiles.py', 'manager_reference.py',
-    'manager_remote.py', 'manager_routes.py', 'manager_state.py', 'manager_updates.py', 'manager_wake.py', 'manager_window.py',
+    'manager_popup.py', 'manager_remote.py', 'manager_routes.py', 'manager_state.py', 'manager_updates.py', 'manager_wake.py', 'manager_window.py',
     'config_transaction.py', 'streaming_provider.py', 'bcm_log.py', 'release_feed.py',
 )
 SHARED_BACKEND = (

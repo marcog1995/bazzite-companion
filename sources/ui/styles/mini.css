@@ -8,6 +8,8 @@ html[data-mode="mini"] #miniPanel {
   width:100vw;
   overflow:hidden;
   background:var(--bg);
+  border:1px solid var(--border);
+  border-radius:12px;
 }
 .mini-header {
   display:flex;

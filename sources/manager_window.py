@@ -39,6 +39,87 @@ def _mini_url(url):
     return f'{base}{joiner}mode=mini{sep}{fragment}'
 
 
+def _tray_panel_edge():
+    """Detect whether KDE Plasma's system tray sits on a top or bottom panel."""
+    config = core.HOME / '.config/plasma-org.kde.plasma.desktop-appletsrc'
+    if not config.is_file():
+        return 'bottom'
+    try:
+        lines = config.read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return 'bottom'
+    section = ''
+    locations = {}
+    tray_containment = None
+    for raw in lines:
+        line = raw.strip()
+        if line.startswith('[') and line.endswith(']'):
+            section = line
+            continue
+        if section.startswith('[Containments][') and section.endswith(']') and '][Applets][' not in section:
+            cid = section.removeprefix('[Containments][').removesuffix(']')
+            if cid.isdigit() and line.startswith('location='):
+                locations[cid] = line.partition('=')[2].strip()
+        elif '][Applets][' in section and line == 'plugin=org.kde.plasma.systemtray':
+            cid = section.removeprefix('[Containments][').partition(']')[0]
+            if cid.isdigit():
+                tray_containment = cid
+    if tray_containment and locations.get(tray_containment) == '3':
+        return 'top'
+    return 'bottom'
+
+
+class _AnchoredPopup:
+    """Manage the on-demand Wayland layer-shell Quick Panel subprocess."""
+
+    def __init__(self):
+        self._proc = None
+
+    def is_open(self):
+        return self._proc is not None and self._proc.poll() is None
+
+    def close(self):
+        proc = self._proc
+        self._proc = None
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=1)
+            except (OSError, subprocess.SubprocessError):
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+
+    def open(self, url):
+        if not os.environ.get('WAYLAND_DISPLAY'):
+            return False
+        script = Path(__file__).resolve().with_name('manager_popup.py')
+        if not script.is_file():
+            return False
+        self.close()
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, str(script)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            payload = json.dumps({
+                'url': _mini_url(url),
+                'edge': _tray_panel_edge(),
+                'width': MINI_WIDTH,
+                'height': MINI_HEIGHT,
+            }) + '\n'
+            assert proc.stdin is not None
+            proc.stdin.write(payload.encode('utf-8'))
+            proc.stdin.close()
+            self._proc = proc
+            return True
+        except OSError:
+            return False
+
+
 def _run_qt_dedicated_window(http, url):
     """Open Bazzite Companion in a native Qt6 (PySide6 / PyQt6) desktop window."""
     try:
@@ -384,6 +465,7 @@ def _run_webkit_desktop_window(http, url):
         window.set_default_size(*initial)
         window.set_child(view)
         state = {'mode': 'full', 'loaded': False, 'hidden': False}
+        popup = _AnchoredPopup()
 
         def force_repaint():
             # Work around GTK 4.24 + WebKitGTK 2.54 Wayland blank/transparent
@@ -431,19 +513,41 @@ def _run_webkit_desktop_window(http, url):
             window.present()
             view.queue_draw()
 
+        def toggle_mini():
+            if popup.is_open():
+                popup.close()
+                return
+            if popup.open(url):
+                return
+            apply_mode('mini')
+
         def show(page):
-            apply_mode('mini' if page == 'mini' else 'full', '' if page == 'mini' else page)
+            if page == 'mini':
+                toggle_mini()
+                return
+            popup.close()
+            apply_mode('full', page)
 
         def compact():
+            if popup.is_open():
+                popup.close()
+                return
             if state['mode'] == 'mini':
                 state['hidden'] = True
                 window.hide()
             else:
-                apply_mode('mini')
+                state['hidden'] = True
+                window.hide()
+                if not popup.open(url):
+                    apply_mode('mini')
+
+        def quit_all():
+            popup.close()
+            application.quit()
 
         try:
             import desktop_tools
-            tray = desktop_tools.Tray(application.get_dbus_connection(),show,application.quit,icon)
+            tray = desktop_tools.Tray(application.get_dbus_connection(),show,quit_all,icon)
             def closing(*_):
                 if state['mode'] == 'mini' or (tray.ready and desktop_tools.settings()['closeToTray']):
                     state['hidden'] = True
