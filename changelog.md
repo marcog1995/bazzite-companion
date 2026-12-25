@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.5.3-experimental.8
+
+- Compact **Shortcuts** import/export controls into a single-row **JSON…** + **Download PDF…** toolbar with modal dialogs (preserving `<main>` shortcut editor structure for automated WebKitGTK checks).
+
 ## 1.5.3-experimental.7
 
 - **Manager & Remote performance:** Cache HDMI-CEC capability probing (`cec_quick_state()` with 30 s TTL and `/dev/cec*` fast path) and avoid repeated `component_state.json` reads in `remote_integrations.registry()`, eliminating multi-second stalls when opening **Shortcuts**, **Apps & Automation**, **Wake Automations**, and **Quick Panel**.

@@ -1310,6 +1310,24 @@ function openPdfPickerDialog(defaultSection, onDownload) {
   dialog.showModal();
 }
 
+function openJsonExchangeDialog(section, online, h) {
+  const existing = document.getElementById('shortcuts-json-dialog');
+  if (existing) existing.remove();
+  const dialog = node('dialog', {class:'preferences', id:'shortcuts-json-dialog', 'aria-label':'Import or export shortcuts JSON'});
+  const close = () => { if (dialog.open) dialog.close(); dialog.remove(); };
+  dialog.append(
+    node('div', {class:'stack'},
+      node('h2', {}, 'Import / Export JSON'),
+      node('p', {class:'muted'}, `Export or import ${section === 'keyboard' ? 'keyboard shortcuts' : 'controller mappings'} as a portable JSON profile.`),
+      row(
+        button('Export JSON', () => { close(); h.exportProfile(section); }, {kind:'primary', disabled:!online}),
+        button('Import JSON', () => { close(); h.importProfile(section); }, {disabled:!online}),
+        button('Close', close))));
+  dialog.addEventListener('cancel', close);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 export function shortcutsPage(pc, state, h, subtab, currentController) {
   const components = state.components || pc?.snapshot?.components;
   const enabled = state.componentEnabled || pc?.snapshot?.componentEnabled;
@@ -1320,12 +1338,9 @@ export function shortcutsPage(pc, state, h, subtab, currentController) {
   const tabs = node('div', {class:'toolbar', role:'tablist', 'aria-label':'Shortcuts sections'},
     ctrlOk && button('Controller Mappings', () => h.shortcutsTab('controllers'), {kind:active === 'controllers' ? 'primary' : '', 'aria-selected':String(active === 'controllers')}),
     kbOk && button('Keyboard Shortcuts', () => h.shortcutsTab('keyboard'), {kind:active === 'keyboard' ? 'primary' : '', 'aria-selected':String(active === 'keyboard')}));
-  const exportBar = pc?.draft ? node('details', {class:'card compact-export'},
-    node('summary', {}, 'Import, Export & PDF'),
-    node('div', {class:'toolbar'},
-      button('Export JSON', () => h.exportProfile(profileSection), {disabled:state.connection !== 'Online'}),
-      button('Import JSON', () => h.importProfile(profileSection), {disabled:state.connection !== 'Online'}),
-      button('Download PDF…', () => openPdfPickerDialog(active === 'keyboard' ? 'keyboard' : currentController, sections => h.pdf(sections))))) : null;
+  const exportBar = pc?.draft ? node('div', {class:'toolbar'},
+    button('JSON…', () => openJsonExchangeDialog(profileSection, state.connection === 'Online', h), {disabled:state.connection !== 'Online'}),
+    button('Download PDF…', () => openPdfPickerDialog(active === 'keyboard' ? 'keyboard' : currentController, sections => h.pdf(sections)))) : null;
   const body = mappings(pc, state, h, active === 'keyboard' ? 'keyboard' : currentController, true);
   return node('div', {class:'stack'},
     title('Shortcuts', 'Manage controller mappings and keyboard shortcuts. Edits sync to your PC.'),
