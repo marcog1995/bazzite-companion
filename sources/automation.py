@@ -708,4 +708,3 @@ class Triggers:
                             saved[row['id']]=current
                             access.write(access.ROOT/FILE,saved)
         self.previous = {k:v for k,v in self.previous.items() if k in live}
-

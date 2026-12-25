@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.5.3-experimental.3
+
+- Remove unused `QEvent` imports in `manager_window.py` and trim trailing blank lines (`automation.py`, `desktop_tools.py`, `remote_streaming.py`) to satisfy Ruff CI checks and allow automated Experimental release publication.
+
 ## 1.5.3-experimental.2
 
 - Add framerate-independent `analogPointerStep()` with dead zone, progressive curve, speed cap and instant stop/reversal in the Virtual Gamepad, and prevent deferred motion frames from racing after stops or reversals (`#11`).

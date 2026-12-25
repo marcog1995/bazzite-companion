@@ -2671,5 +2671,3 @@ def stream_csp(html):
     return ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval' " + hashes + "; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; "
             "frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
-
-

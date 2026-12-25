@@ -123,13 +123,13 @@ class _AnchoredPopup:
 def _run_qt_dedicated_window(http, url):
     """Open Bazzite Companion in a native Qt6 (PySide6 / PyQt6) desktop window."""
     try:
-        from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+        from PySide6.QtCore import Qt, QTimer, QUrl
         from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMenu, QSystemTrayIcon
         from PySide6.QtWebEngineCore import QWebEngineSettings
         from PySide6.QtWebEngineWidgets import QWebEngineView
     except ImportError:
-        from PyQt6.QtCore import QEvent, Qt, QTimer, QUrl  # type: ignore
+        from PyQt6.QtCore import Qt, QTimer, QUrl  # type: ignore
         from PyQt6.QtGui import QIcon  # type: ignore
         from PyQt6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMenu, QSystemTrayIcon  # type: ignore
         from PyQt6.QtWebEngineCore import QWebEngineSettings  # type: ignore

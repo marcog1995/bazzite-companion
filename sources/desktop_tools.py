@@ -280,4 +280,3 @@ class Connections:
             device = access.devices().get(key)
             if device:
                 threading.Thread(target=notify,args=('Remote connected · '+device['name'],'remote-paired'),daemon=True).start()
-
