@@ -89,7 +89,6 @@
   "manager_state.py": "manager_state.py",
   "manager_updates.py": "manager_updates.py",
   "manager_wake.py": "manager_wake.py",
-  "manager_popup.py": "manager_popup.py",
   "manager_window.py": "manager_window.py",
   "pc_status.py": "pc_status.py",
   "release.json": "release.json",
