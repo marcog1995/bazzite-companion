@@ -233,12 +233,22 @@ printf '<input>'
         default = preferences.quick_panel_layout()
         self.assertEqual(default['order'], list(preferences.QUICK_PANEL_PANELS))
         self.assertEqual(default['hidden'], [])
-        saved = preferences.save_quick_panel_layout({'order':['favorites','displays','status'], 'hidden':['remote']})
+        self.assertEqual(default['quickAccess'], list(preferences.DEFAULT_QUICK_ACCESS))
+        saved = preferences.save_quick_panel_layout({
+            'order':['favorites','displays','status'],
+            'hidden':['remote'],
+            'quickAccess':['app-launcher','automation','shortcuts'],
+        })
         self.assertEqual(saved['order'][:3], ['favorites','displays','status'])
         self.assertEqual(saved['hidden'], ['remote'])
+        self.assertEqual(saved['quickAccess'], ['app-launcher','automation','shortcuts'])
         self.assertEqual(preferences.quick_panel_layout(), saved)
         reset = preferences.save_quick_panel_layout({'reset':True})
-        self.assertEqual(reset, {'order':list(preferences.QUICK_PANEL_PANELS), 'hidden':[]})
+        self.assertEqual(reset, {
+            'order':list(preferences.QUICK_PANEL_PANELS),
+            'hidden':[],
+            'quickAccess':list(preferences.DEFAULT_QUICK_ACCESS),
+        })
 
     def test_display_replication_vrr_gamemode_and_wake_categorization(self):
         import display_discovery

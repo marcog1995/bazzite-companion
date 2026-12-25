@@ -26,6 +26,8 @@
    </div>
   </div>
   <div id="miniEditRows" class="mini-edit-list"></div>
+  <h4 class="mini-edit-subhead">Quick Access Buttons</h4>
+  <div id="miniEditQuickAccess" class="mini-edit-list"></div>
  </section>
  <div id="miniBody" class="mini-body">
   <section class="mini-card" data-mini-panel="status" aria-label="PC Status">
@@ -39,14 +41,16 @@
   <section class="mini-card" data-mini-panel="quick" aria-label="Quick Access">
    <div class="mini-card-head">
     <h3>Quick Access</h3>
-    <button class="mini-link" data-mini-expand="automation" type="button">Automation</button>
+    <button class="mini-link" id="miniQuickEditLink" type="button">Customize</button>
    </div>
    <div class="mini-quick-row">
-    <button class="btn tiny" id="miniAppLauncherBtn" type="button">App Launcher</button>
-    <button class="btn tiny" id="miniSleepTimerBtn" type="button">Sleep Timer</button>
-    <button class="btn tiny" data-mini-expand="remote-paired" type="button" id="miniQrBtn">QR Pairing</button>
-    <button class="btn tiny" data-mini-expand="clipboard" type="button" id="miniFilesBtn">File Transfer</button>
-    <button class="btn tiny" data-mini-expand="manager-settings" type="button">Settings</button>
+    <button class="btn tiny" id="miniAppLauncherBtn" data-mini-quick="app-launcher" type="button">App Launcher</button>
+    <button class="btn tiny" id="miniSleepTimerBtn" data-mini-quick="sleep-timer" type="button">Sleep Timer</button>
+    <button class="btn tiny" data-mini-expand="remote-paired" data-mini-quick="qr-pairing" type="button" id="miniQrBtn">QR Pairing</button>
+    <button class="btn tiny" data-mini-expand="clipboard" data-mini-quick="file-transfer" type="button" id="miniFilesBtn">File Transfer</button>
+    <button class="btn tiny" data-mini-expand="manager-settings" data-mini-quick="settings" type="button">Settings</button>
+    <button class="btn tiny" data-mini-expand="automation" data-mini-quick="automation" type="button" hidden>Apps &amp; Automation</button>
+    <button class="btn tiny" data-mini-expand="controller-mappings" data-mini-quick="shortcuts" type="button" hidden>Shortcuts</button>
    </div>
    <div id="miniToolArea" class="mini-tool-area" hidden></div>
   </section>
@@ -67,14 +71,14 @@
   <section class="mini-card" data-mini-panel="controllers" aria-label="Controllers">
    <div class="mini-card-head">
     <h3>Controllers</h3>
-    <button class="mini-link" data-mini-expand="controller-devices" type="button">Devices</button>
+    <button class="mini-link" data-mini-expand="controller-devices" type="button">Devices &amp; Wake</button>
    </div>
    <div id="miniControllers" class="mini-list"><small class="dim">Loading…</small></div>
   </section>
   <section class="mini-card" data-mini-panel="remote" aria-label="Remote access">
    <div class="mini-card-head">
     <h3>Remote</h3>
-    <button class="mini-link" data-mini-expand="remote-connections" type="button">Configure</button>
+    <button class="mini-link" data-mini-expand="remote-connections" type="button">Connections</button>
    </div>
    <div id="miniRemote" class="mini-list"><small class="dim">Loading…</small></div>
   </section>

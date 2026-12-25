@@ -302,10 +302,47 @@ def _cec_probe_devices(cec_ctl, device):
     return found
 
 
-def cec_state():
+_CEC_CACHE_TTL = 30.0
+_cec_cache = {'at': 0.0, 'value': None}
+
+
+def invalidate_cec_cache():
+    """Clear the cached HDMI-CEC state after mutations or explicit refresh."""
+    _cec_cache['at'] = 0.0
+    _cec_cache['value'] = None
+
+
+def cec_quick_state():
+    """Fast cached HDMI-CEC capability check for hot catalog/shortcut paths."""
+    import time
+    now = time.monotonic()
+    cached = _cec_cache['value']
+    if cached is not None and (now - _cec_cache['at']) < _CEC_CACHE_TTL:
+        return cached
+    devices = sorted(str(p) for p in Path('/dev').glob('cec*'))
+    if not devices:
+        # Avoid blocking hot paths (Shortcuts, Automations, Quick Panel) with
+        # slow cec-client serial probing when no /dev/cec* kernel device exists.
+        fast = {
+            'status': 'hardware_unavailable',
+            'supportedOperations': [],
+            'actionsAvailable': False,
+        }
+        _cec_cache['at'] = now
+        _cec_cache['value'] = fast
+        return fast
+    return cec_state(force=True)
+
+
+def cec_state(force=False):
     """Inspect native Bazzite HDMI-CEC tools, mode, service, settings and hardware."""
     import shutil
     import subprocess
+    import time
+    now = time.monotonic()
+    cached = _cec_cache['value']
+    if not force and cached is not None and 'toolsAvailable' in cached and (now - _cec_cache['at']) < _CEC_CACHE_TTL:
+        return cached
     cec_ctl = shutil.which('cec-ctl')
     cec_client = shutil.which('cec-client')
     steamosctl = shutil.which('steamosctl')
@@ -378,7 +415,7 @@ def cec_state():
         supported_ops = ['power-on', 'standby', 'active-source']
         if devices and cec_ctl:
             supported_ops.extend(['volume-up', 'volume-down', 'mute'])
-    return {
+    result = {
         'status': status,
         'message': message,
         'cecMode': cec_mode,
@@ -398,25 +435,28 @@ def cec_state():
         'supportedOperations': supported_ops,
         'actionsAvailable': status == 'enabled' and bool(supported_ops),
     }
+    _cec_cache['at'] = time.monotonic()
+    _cec_cache['value'] = result
+    return result
 
 
 def cec_command(action, setting=None, value=None):
     """Run a bounded native HDMI-CEC action or toggle a supported Bazzite CEC setting."""
     import shutil
     import subprocess
-    state = cec_state()
+    state = cec_state(force=True)
     if state['status'] == 'hardware_unavailable':
         raise ValueError('No HDMI-CEC adapter is available on this PC.')
     if action == 'enable':
         if state['serviceEnabled'] == 'masked':
             raise ValueError('cecd.service is masked on this system. Use Bazzite ujust cec-mode native to enable native CEC.')
         subprocess.run(['systemctl', '--user', 'enable', '--now', 'cecd.service'], check=True, timeout=10)
-        return cec_state()
+        return cec_state(force=True)
     if action == 'disable':
         if state['serviceEnabled'] == 'masked':
             raise ValueError('cecd.service is managed by Bazzite dgpu mode (masked).')
         subprocess.run(['systemctl', '--user', 'disable', '--now', 'cecd.service'], check=True, timeout=10)
-        return cec_state()
+        return cec_state(force=True)
     if action == 'setting':
         if setting not in CEC_STEAMOS_SETTINGS or not isinstance(value, bool):
             raise ValueError('Choose a supported HDMI-CEC setting and boolean state.')
@@ -428,7 +468,7 @@ def cec_command(action, setting=None, value=None):
                              capture_output=True, text=True, timeout=8)
         if res.returncode != 0:
             raise ValueError((res.stderr or res.stdout or 'Could not update HDMI-CEC setting.').strip()[:240])
-        return {'ok': True, 'action': 'setting', 'setting': setting, 'value': value, 'state': cec_state()}
+        return {'ok': True, 'action': 'setting', 'setting': setting, 'value': value, 'state': cec_state(force=True)}
     if action not in ('power-on', 'standby', 'active-source', 'volume-up', 'volume-down', 'mute'):
         raise ValueError('Unsupported HDMI-CEC operation.')
     if state['status'] != 'enabled':
@@ -437,7 +477,7 @@ def cec_command(action, setting=None, value=None):
     if action == 'active-source' and steamosctl and state['serviceActive'] == 'active':
         res = subprocess.run([steamosctl, 'hdmi-cec-make-active'], capture_output=True, text=True, timeout=8)
         if res.returncode == 0:
-            return {'ok': True, 'action': action, 'state': cec_state()}
+            return {'ok': True, 'action': action, 'state': cec_state(force=True)}
     if not state['cecCtl'] or not state['devices']:
         raise ValueError('Direct CEC control requires cec-ctl and a /dev/cec* adapter.')
     device = state['devices'][0]
@@ -457,4 +497,4 @@ def cec_command(action, setting=None, value=None):
     res = subprocess.run(['cec-ctl', '-d', device, *flags], capture_output=True, text=True, timeout=10)
     if res.returncode != 0:
         raise ValueError((res.stderr or res.stdout or 'HDMI-CEC communication failed.').strip()[:240])
-    return {'ok': True, 'action': action, 'state': cec_state()}
+    return {'ok': True, 'action': action, 'state': cec_state(force=True)}

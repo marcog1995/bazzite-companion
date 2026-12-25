@@ -265,7 +265,9 @@ function padIcon(index) {
 }
 
 // Normalize against the rendered touch area, in PointerEvent client coordinates.
-const stickDefaults = {dead:3,sensitivity:100,curve:'progressive'};
+// Unified dual-purpose curve: fine precision in inner travel for pointer and
+// aiming, smooth ramp to full deflection at outer travel for gaming.
+const stickDefaults = {dead:7,sensitivity:100,curve:'progressive'};
 export function stickGeometry(rect) {
   return {x:rect.left+rect.width/2,y:rect.top+rect.height/2,rx:rect.width/2,ry:rect.height/2};
 }
@@ -276,9 +278,10 @@ export function stickAxes(dx,dy,radius,settings=stickDefaults) {
   if (!Number.isFinite(distance) || radius<=0 || distance<=radius*dead) return [0,0];
   const gain = clamp(settings.sensitivity ?? 100,50,175)/100;
   const fraction = Math.min(1,(distance/radius-dead)/(1-dead)*Math.max(1,gain));
-  // Cubic Hermite response with finite slopes at both ends of travel.
+  // Smooth dual-zone progressive response: gentle low-speed inner region for
+  // accurate desktop pointer control and micro-aiming, full range at outer rim.
   const shaped = settings.curve==='linear' ? fraction :
-    fraction + fraction*(1-fraction)*(.85*fraction-.55);
+    0.72 * Math.pow(fraction, 2.15) + 0.28 * fraction;
   // Lower sensitivity softens the midrange while retaining full boundary travel.
   const scale = (shaped+Math.min(0,gain-1)*shaped*(1-shaped))/distance;
   return [dx*scale,dy*scale];

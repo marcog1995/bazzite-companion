@@ -10,8 +10,17 @@
   ['remote','Remote Access'],
  ];
  const PANEL_LABELS=Object.fromEntries(PANEL_META);
+ const QUICK_ACCESS_META=[
+  ['app-launcher','App Launcher'],
+  ['sleep-timer','Sleep Timer'],
+  ['qr-pairing','QR Pairing'],
+  ['file-transfer','File Transfer'],
+  ['settings','Settings'],
+  ['automation','Apps & Automation'],
+  ['shortcuts','Shortcuts'],
+ ];
  let miniTimer=null;
- let panelLayout={order:PANEL_META.map(([id])=>id),hidden:[]};
+ let panelLayout={order:PANEL_META.map(([id])=>id),hidden:[],quickAccess:['app-launcher','sleep-timer','qr-pairing','file-transfer','settings']};
  let editMode=false;
  let activeTool='';
  let installedState={};
@@ -45,6 +54,13 @@
   return true;
  }
 
+ function quickItemAvailable(id){
+  if(id==='sleep-timer')return installedState.power!==false;
+  if(id==='qr-pairing')return installedState['bcm-remote']!==false;
+  if(id==='file-transfer')return installedState.fileTransfer!==false;
+  return true;
+ }
+
  function applyMiniLayout(){
   const body=$('miniBody');
   if(!body)return;
@@ -55,6 +71,11 @@
    body.append(card);
    card.hidden=hiddenSet.has(id)||!panelAvailable(id);
   }
+  const qaSet=new Set(Array.isArray(panelLayout.quickAccess)?panelLayout.quickAccess:['app-launcher','sleep-timer','qr-pairing','file-transfer','settings']);
+  panel.querySelectorAll('[data-mini-quick]').forEach(btn=>{
+   const id=btn.dataset.miniQuick;
+   btn.hidden=!qaSet.has(id)||!quickItemAvailable(id);
+  });
  }
 
  async function saveMiniLayout(next){
@@ -98,6 +119,28 @@
    row.append(lbl,up,down);
    return row;
   }));
+  const qaHost=$('miniEditQuickAccess');
+  if(qaHost){
+   const qaSet=new Set(Array.isArray(panelLayout.quickAccess)?panelLayout.quickAccess:['app-launcher','sleep-timer','qr-pairing','file-transfer','settings']);
+   qaHost.replaceChildren(...QUICK_ACCESS_META.map(([id,label])=>{
+    const available=quickItemAvailable(id);
+    const row=document.createElement('div');row.className='mini-edit-row';
+    const lbl=document.createElement('label');
+    const box=document.createElement('input');box.type='checkbox';
+    box.checked=qaSet.has(id)&&available;
+    box.disabled=!available;
+    box.onchange=()=>{
+     const nextQa=new Set(Array.isArray(panelLayout.quickAccess)?panelLayout.quickAccess:[]);
+     if(box.checked)nextQa.add(id);else nextQa.delete(id);
+     saveMiniLayout({order:panelLayout.order,hidden:panelLayout.hidden,quickAccess:QUICK_ACCESS_META.map(([k])=>k).filter(k=>nextQa.has(k))});
+    };
+    const name=document.createElement('span');
+    name.textContent=label+(available?'':' (not installed)');
+    lbl.append(box,name);
+    row.append(lbl);
+    return row;
+   }));
+  }
  }
 
  function setEditMode(open){
@@ -189,6 +232,7 @@
  $('miniClose')?.addEventListener('click',miniCompact);
  $('enterMini')?.addEventListener('click',miniCompact);
  $('miniEditBtn')?.addEventListener('click',()=>setEditMode(!editMode));
+ $('miniQuickEditLink')?.addEventListener('click',()=>setEditMode(!editMode));
  $('miniEditDone')?.addEventListener('click',()=>setEditMode(false));
  $('miniEditReset')?.addEventListener('click',()=>saveMiniLayout({reset:true}));
  $('miniAppLauncherBtn')?.addEventListener('click',()=>openMiniTool('app-launcher'));
@@ -231,9 +275,6 @@
    installedState=st.installed||{};
    if($('miniVersion'))$('miniVersion').textContent=st.version?`v${st.version}`:'';
    if(st.needsSelfUpdate&&pills)pills.append(miniPill('Update','accent'));
-   if($('miniSleepTimerBtn'))$('miniSleepTimerBtn').hidden=installedState.power===false;
-   if($('miniQrBtn'))$('miniQrBtn').hidden=installedState['bcm-remote']===false;
-   if($('miniFilesBtn'))$('miniFilesBtn').hidden=installedState.fileTransfer===false;
 
    const ctrls=$('miniControllers');
    if(ctrls){

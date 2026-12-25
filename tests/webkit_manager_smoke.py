@@ -1105,9 +1105,9 @@ def exercise(html, origin, width):
         return !log.hidden&&!pending.length;
       }finally{window.setTimeout=later;log.hidden=true;delete log.dataset.operation;}""") == 'true'
     assert run('''return [...document.querySelectorAll('#mainNav button[data-tab]')].map(button=>button.dataset.tab).join() ===
-      'overview,bcm-remote,screens,controllers,clipboard,actions,shortcuts,system,guides' &&
+      'overview,bcm-remote,screens,controllers,clipboard,actions,automation,shortcuts,system,guides' &&
       [...document.querySelectorAll('#mainNav button[data-tab]')].map(button=>button.textContent.trim()).join('|') ===
-      'Dashboard|Remote|Displays|Devices & Wake|File Transfer|Actions|Shortcuts|System Management|Guides' &&
+      'Dashboard|Remote|Displays|Devices & Wake|File Transfer|Actions|Apps & Automation|Shortcuts|System Management|Guides' &&
       [...document.querySelectorAll('#mainNav .nav-group-title')].map(item=>item.textContent).join('|') ===
       'Overview|Devices & Connections|Automation|Management' &&
       document.querySelector('#mainNav .bottom').id === 'enterMini' &&
@@ -1116,7 +1116,7 @@ def exercise(html, origin, width):
       [...bar.querySelectorAll('[role=tab]')].map(tab=>tab.textContent)]));
       return bars['bcm-remote'].join('|') === 'Connections|Paired Devices|Wake-on-LAN|External Integrations|Streaming' &&
         bars.controllers.join('|') === 'Devices|Wake Settings' &&
-        bars.actions.join('|') === 'Run Actions|Apps & Automation|Custom Actions|Aliases & SSH' &&
+        bars.actions.join('|') === 'Run Actions|Custom Actions|Aliases & SSH' &&
         bars.shortcuts.join('|') === 'Controller Mappings|Keyboard|Reference & PDF' &&
         bars.system.join('|') === 'Install & Updates|Settings|Diagnostics' &&
         [...document.querySelectorAll('.subtabs')].every(bar=>bar.getAttribute('role') === 'tablist') &&
@@ -1194,7 +1194,7 @@ def exercise(html, origin, width):
         return route && route.page===page && route.tab===tab;});''') == 'true'
     assert run('''const consolidated=['bcm-remote','screens','controllers','actions','shortcuts','system'];
       const pages=[...document.querySelectorAll('.view')];
-      return pages.length===9 && pages.every(page=>{
+      return pages.length===10 && pages.every(page=>{
         const headings=page.querySelectorAll(':scope > .page-heading');
         const heading=headings[0];
         const h2=heading?.querySelector('h2');
@@ -1681,7 +1681,7 @@ def exercise(html, origin, width):
         document.querySelector('#wakeAdvanced').querySelector('#wakeDiagnostics') !== null;""") == 'true'
     assert run("""const head=document.querySelector('.wake-table-head').textContent;
       const rows=[...document.querySelectorAll('#wakeControllerRows .wake-row')];
-      return head.includes('Controller') && head.includes('Connection status') && head.includes('Enable Wake') && head.includes('Game Mode after Wake') &&
+      return head.includes('Device') && head.includes('Connection status') && head.includes('Enable Wake') && head.includes('Game Mode after Wake') &&
         rows.length === 2 && rows.every(row=>row.querySelector('.wake-row-status') && row.querySelector('[data-wake-toggle]') && row.querySelector('[data-wake-session]') && row.querySelector('details[data-options]')) &&
         rows.every(row=>!row.querySelector('details[data-options]').open) &&
         document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').querySelector('[data-wake-test]') !== null &&

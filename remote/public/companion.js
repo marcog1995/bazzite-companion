@@ -316,7 +316,7 @@ globalThis.bcmCompanion = (()=>{
         available=state.actions.filter(a=>(kind!=='routine'||a.group!=='Routines') &&
           (kind!=='profile'||event.value!=='stream+'||a.safeAudio));
         sequence.replaceChildren(...steps.map((step,i)=>{
-          const menu=select([['','Select an action'],...available.map(a=>[a.id,a.group+' · '+a.name+(a.risk?' ⚠':'')])],step.id);
+          const menu=select([['','Select an action'],...available.map(a=>[a.id,a.group+' · '+a.name+(a.risk?' (confirmation required)':'')])],step.id);
           const full=el('small');
           const describe=()=>full.textContent=menu.value&&menu.selectedOptions[0].text.length>30?menu.selectedOptions[0].text:'';
           menu.onchange=()=>{step.id=menu.value;describe();};
@@ -505,7 +505,7 @@ globalThis.bcmCompanion = (()=>{
         const q=searchAction.value.trim().toLowerCase();
         const cur=actionSelect.value||stepId;
         const choices=state.actions.filter(a=>!q||(a.group+' '+a.name).toLowerCase().includes(q));
-        actionSelect.replaceChildren(new Option('Select an action or routine',''),...choices.map(a=>new Option(a.group+' · '+a.name+(a.risk?' ⚠':''),a.id,false,a.id===cur)));
+        actionSelect.replaceChildren(new Option('Select an action or routine',''),...choices.map(a=>new Option(a.group+' · '+a.name+(a.risk?' (confirmation required)':''),a.id,false,a.id===cur)));
       };
       searchAction.oninput=fillActions;
       fillActions();

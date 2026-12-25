@@ -30,7 +30,7 @@ def visible_target(target,category,states=None):
         if not manager_components.visible_category(category,states):
             return False
         try:
-            return bool(manager_displays.cec_state().get('actionsAvailable'))
+            return bool(manager_displays.cec_quick_state().get('actionsAvailable'))
         except (OSError,ValueError):
             return False
     return manager_components.visible_category(category,states)

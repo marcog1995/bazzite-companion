@@ -6,7 +6,7 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 ## GitHub Issues Tracker (`marcog1995/bazzite-companion`)
 
-Current version: `1.5.3-experimental.6` (next target bump: **`1.5.3-experimental.7`**).
+Current version: `1.5.3-experimental.7` (next target bump: **`1.5.3-experimental.8`**).
 
 | Issue | Area | Title | Status | Commit / Notes |
 | --- | --- | --- | --- | --- |
@@ -36,6 +36,15 @@ Current version: `1.5.3-experimental.6` (next target bump: **`1.5.3-experimental
 | `#28` | Remote | Distinguish File Transfer & Clipboard icons | Done | Replaced `file-transfer` SVG with document + bidirectional arrows (Clipboard unchanged), fixed Dashboard incoming files icon |
 | `#29` | Manager | Redesign Quick Panel as customizable dashboard | Done | Fixed all 7 API mismatches, redesigned Quick Panel with customizable/reorderable/persistent panels (System Status, Quick Access [App Launcher, Sleep Timer, QR, Files, Settings], Favorites, Displays, Controllers, Remote), Edit Panels & Reset, auto-hide uninstalled components |
 | `#30` | Manager | Fix System Default theme detection on KDE Plasma | Done | Added `detect_system_color_scheme()` (XDG Portal / KDE impl / gsettings / `kdeglobals` luminance / GTK ini), synced GTK4 `Gtk.InterfaceColorScheme` + GTK3 popup + live D-Bus `SettingChanged` updates without restart |
+
+## 2026-12-25 · Post-1.5.3-experimental.6 Fixes (Performance, Remote Shortcuts/Devices, PiP, Unified Pad, Wake & Quick Panel)
+
+- [x] **Manager & Remote performance:** Added 30s TTL cache + fast `/dev/cec*` short-circuit (`cec_quick_state()`) in `sources/manager_displays.py`, wired into `manager_actions.visible_target()` and `manager_catalog.ssh_command_catalog()`, and hoisted `component_state.read()` out of the catalog loop in `remote_integrations.registry()` — eliminating the multi-second `cec-client`/`steamosctl` subprocess storm when opening Shortcuts, Automations, Wake Automations, or Quick Panel.
+- [x] **BC Remote `Devices & Wake` & `Shortcuts`:** Fixed `NameError: query` in `sources/remote_server.py` `GET /bcm/v1/devices-wake` (which caused `"The endpoint did not return Remote API v1 JSON."`) and avoided duplicate error banners; fixed `exportProfile`/`importProfile` to send `'controllers'`/`'keyboard'` instead of individual controller kinds; compacted JSON/PDF actions into a collapsible `Import, Export & PDF` bar; added a modal PDF section picker (`Steam`, `Xbox`, `PlayStation`, `Nintendo`, `Keyboard`, `SSH`) passing an array of sections so generated PDFs are populated instead of blank.
+- [x] **BC Remote Streaming PiP, Expand header & Unified Virtual Gamepad:** Restored `.streaming-immersive` when expanding from the in-app mini-player so the BC Remote header no longer clips the top of the stream; cleared unsupported seek/pause `mediaSession` handlers so iOS Dynamic Island does not display `-10s`/`+10s` audio controls without video, and triggered native PiP (`webkitSetPresentationMode('picture-in-picture')` / `requestPictureInPicture()`) directly from the Picture-in-Picture tap gesture with in-app mini-player fallback; removed the manual `Controller Mode / Pointer Mode` toggle button from Virtual Gamepad and refined the unified dual-zone progressive stick curve (`dead: 7`, smooth inner precision zone for pointer/aiming + full outer deflection) shared across standalone and streaming.
+- [x] **Manager `Apps & Automation` sidebar page:** Separated `Apps & Automation` into its own dedicated page (`sources/ui/pages/automation.html`, 10 sidebar pages total) under the `Automation` group alongside `Actions` and `Shortcuts`.
+- [x] **Devices & Wake (all peripherals + UI cleanup):** Unlocked hardware wake (`Enable wake`) for any explicitly classified peripheral (`Mouse`, `Keyboard`, `Wireless Receiver`, `Audio Device`, `Controller`) in `wake_on_controller.py`, Manager, and Remote while keeping `Game Mode after Wake` scoped to controllers; removed the redundant `Allowed Controllers for Game Mode switch` box (eliminating duplicate switches and border overlap); added `Manage All Automations` link to `Apps & Automation`; replaced the broken `⚠` glyph (`▲`) in `companion.js` with `(confirmation required)`.
+- [x] **Quick Panel customization & layout:** Added per-button `Quick Access` customization (`quickAccess` persisted in `quick-panel.json`), fixed header links (`Quick Access` → `Customize`, `Controllers` → `Devices & Wake`, `Remote` → `Connections`), and fixed bottom card clipping (`min-height: 0`, `flex-shrink: 0`, bottom padding, scrollable edit drawer).
 
 ## 2026-12-25 · Compact Tray Quick Panel & GitHub Issues Pass 1
 

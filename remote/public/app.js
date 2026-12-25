@@ -278,81 +278,10 @@ function padExit(signal) {
 function openPad() {
   if (!canOpenPad()) return;
   const {bar,surface,lifetime,message,dialog}=padDialog(false);
-  let pointerMode = false;
-  let heldMouse = new Set();
-  let scrollTimer = 0, scrollDir = 0;
-  const pointerLoop = createAnalogPointerLoop((dx, dy) => {
-    if (pointerMode && remoteInputSession?.state === 'Connected') {
-      remoteInputSession.send({type:'move', dx, dy});
-    }
-  }, lifetime.signal);
-  const stopScroll = () => { clearInterval(scrollTimer); scrollTimer = 0; scrollDir = 0; };
-  const releaseMouse = () => {
-    stopScroll();
-    if (heldMouse.size) {
-      heldMouse = new Set();
-      if (remoteInputSession?.state === 'Connected') remoteInputSession.send({type:'buttons', held:[]});
-    }
-  };
-  const setPointerMode = next => {
-    pointerMode = !!next;
-    modeBtn.setAttribute('aria-pressed', String(pointerMode));
-    modeBtn.textContent = pointerMode ? 'Pointer Mode' : 'Controller Mode';
-    dialog.classList.toggle('pad-pointer-mode', pointerMode);
-    pointerLoop.stop();
-    releaseMouse();
-    if (pointerMode) {
-      inputPads?.send({buttons:0, axes:[0,0,0,0], triggers:[0,0]});
-    }
-  };
-  const modeBtn = node('button',{class:'btn pad-mode-btn',type:'button','aria-pressed':'false',
-    title:'Toggle between Controller Mode and precise Analog Pointer Mode',
-    onclick:()=>setPointerMode(!pointerMode)},'Controller Mode');
-  lifetime.signal.addEventListener('abort', () => { pointerLoop.stop(); releaseMouse(); }, {once:true});
-  bar.append(modeBtn, message, padExit(lifetime.signal));
+  bar.append(message, padExit(lifetime.signal));
   dialog.dataset.qamAvailable=String(state().session==='game');
   standalone.pad = touchPad(surface, padState => {
-    if (!pointerMode) {
-      inputPads?.send(padState);
-      return;
-    }
-    if (!padState) {
-      pointerLoop.stop();
-      releaseMouse();
-      inputPads?.send(null);
-      return;
-    }
-    // Use whichever stick has larger deflection for smooth framerate-independent pointer motion.
-    const lx = (padState.axes[0] || 0) / 32767, ly = (padState.axes[1] || 0) / 32767;
-    const rx = (padState.axes[2] || 0) / 32767, ry = (padState.axes[3] || 0) / 32767;
-    const useRight = Math.hypot(rx, ry) >= Math.hypot(lx, ly);
-    pointerLoop.setAxis(useRight ? rx : lx, useRight ? ry : ly);
-    const nextMouse = new Set();
-    if ((padState.buttons & (1 << 0)) || (padState.triggers[1] || 0) > 128) nextMouse.add('left');
-    if ((padState.buttons & (1 << 1)) || (padState.triggers[0] || 0) > 128) nextMouse.add('right');
-    if (padState.buttons & (1 << 2)) nextMouse.add('middle');
-    const changed = nextMouse.size !== heldMouse.size || [...nextMouse].some(b => !heldMouse.has(b));
-    if (changed) {
-      heldMouse = nextMouse;
-      if (remoteInputSession?.state === 'Connected') {
-        remoteInputSession.send({type:'buttons', held:[...heldMouse]});
-      }
-    }
-    const dir = (padState.buttons & (1 << 12)) ? 1 : (padState.buttons & (1 << 13)) ? -1 : 0;
-    if (dir !== scrollDir) {
-      stopScroll();
-      scrollDir = dir;
-      if (dir !== 0 && remoteInputSession?.state === 'Connected') {
-        remoteInputSession.send({type:'scroll', delta:dir});
-        scrollTimer = setInterval(() => {
-          if (pointerMode && remoteInputSession?.state === 'Connected') {
-            remoteInputSession.send({type:'scroll', delta:scrollDir});
-          } else stopScroll();
-        }, 120);
-      }
-    }
-    // Keep virtual controller sticks neutral in Pointer Mode so Steam Desktop Config never fights pointer movement.
-    inputPads?.send({buttons:0, axes:[0,0,0,0], triggers:[0,0]});
+    inputPads?.send(padState);
   }, lifetime.signal, false, state().padPreference, true, () => {
     if(!remoteInputSession?.send({type:'qam'})) show('Quick Access Menu could not be sent.');
   });
@@ -1445,7 +1374,7 @@ function streamCommand(id,hold=false){
     case 'audio':updateStreamingAudio();break;
     case 'stats':stream.statsVisible=!stream.statsVisible;qualityField('statistics').hidden=!stream.statsVisible;qualityField('show-stats').setAttribute('aria-pressed',String(stream.statsVisible));void measureStream(stream);break;
     case 'paste-device':case 'copy-device':return crossClipboard(id);
-    case 'minimize':minimizeStreaming();break;
+    case 'minimize':minimizeStreaming({preferNativePip: true});break;
     case 'disconnect':stopStreaming();break;
   }
 }
@@ -1529,13 +1458,9 @@ function syncPipMirror(stream) {
   }
   try {
     if (navigator.mediaSession) {
-      if (typeof MediaMetadata === 'function') {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: stream.pc?.name ? `${stream.pc.name} — Remote Streaming` : 'Remote Streaming',
-          artist: 'Bazzite Companion',
-        });
+      for (const action of ['seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack', 'pause', 'play']) {
+        try { navigator.mediaSession.setActionHandler(action, null); } catch {}
       }
-      navigator.mediaSession.playbackState = 'playing';
       navigator.mediaSession.setActionHandler('enterpictureinpicture', () => {
         if (stream === activeStream && stream.ready) void enterNativePip(stream);
       });
@@ -1543,7 +1468,7 @@ function syncPipMirror(stream) {
   } catch {}
 }
 
-function minimizeStreaming() {
+function minimizeStreaming({preferNativePip = false} = {}) {
   const stream = activeStream;
   if (!stream) return;
   stream.keyboard?.viewerInput?.release();
@@ -1551,6 +1476,14 @@ function minimizeStreaming() {
   stream.pad?.reset();
   stream.controls?.close?.();
   const stage = document.getElementById('streaming-stage');
+  stream.wasImmersive = Boolean(stage?.classList.contains('streaming-immersive') || document.fullscreenElement);
+  if (preferNativePip && stream.ready) {
+    void enterNativePip(stream).then(entered => {
+      if (entered && stream === activeStream) return;
+      if (stream === activeStream && !stream.minimized) minimizeStreaming({preferNativePip: false});
+    });
+    return;
+  }
   exitStreamingFullscreen(stage);
   stream.minimized = true;
   if (!stream.returnRoute || stream.returnRoute === 'streaming') stream.returnRoute = 'dashboard';
@@ -1571,6 +1504,9 @@ function expandStreaming() {
   stream.minimized = false;
   if (stream.pipActive) void exitNativePip(stream);
   const stage = document.getElementById('streaming-stage');
+  if (stage && (stream.wasImmersive || matchMedia('(pointer:coarse)').matches)) {
+    stage.classList.add('streaming-immersive');
+  }
   if (route !== 'streaming') {
     history.replaceState(null, '', '#streaming');
     route = 'streaming';
@@ -1589,25 +1525,25 @@ async function enterNativePip(stream) {
   const mirror = pipMirrorElement();
   const iframeVideo = streamVideoElement(stream);
   const candidates = [];
-  if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
   if (iframeVideo && iframeVideo.readyState >= 2 && iframeVideo.videoWidth > 0) candidates.push(iframeVideo);
+  if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
   for (const video of candidates) {
     const doc = video.ownerDocument || document;
     try {
+      if (typeof video.webkitSupportsPresentationMode === 'function' &&
+          video.webkitSupportsPresentationMode('picture-in-picture')) {
+        if (video.webkitPresentationMode !== 'picture-in-picture') {
+          video.webkitSetPresentationMode('picture-in-picture');
+        }
+        stream.pipActive = true;
+        return true;
+      }
       if (typeof video.requestPictureInPicture === 'function' && doc.pictureInPictureEnabled !== false) {
         if (doc.pictureInPictureElement === video) {
           stream.pipActive = true;
           return true;
         }
         await video.requestPictureInPicture();
-        stream.pipActive = true;
-        return true;
-      }
-      if (typeof video.webkitSupportsPresentationMode === 'function' &&
-          video.webkitSupportsPresentationMode('picture-in-picture')) {
-        if (video.webkitPresentationMode !== 'picture-in-picture') {
-          video.webkitSetPresentationMode('picture-in-picture');
-        }
         stream.pipActive = true;
         return true;
       }
@@ -2047,6 +1983,10 @@ function readRoute() {
   if (hash === 'streaming' && activeStream?.minimized) {
     activeStream.minimized = false;
     if (activeStream.pipActive) void exitNativePip(activeStream);
+    const stage = document.getElementById('streaming-stage');
+    if (stage && (activeStream.wasImmersive || matchMedia('(pointer:coarse)').matches)) {
+      stage.classList.add('streaming-immersive');
+    }
   }
   viewChanged = true;
   editingForm = false;
@@ -2349,7 +2289,7 @@ async function refreshDevicesWake(rescan = false, pc = current()) {
       if (route === 'devices-wake') {
         const existing = document.getElementById('devices-wake-page');
         if (existing) existing.replaceWith(devicesWakePage(current(), {...local, theme, startPage}, handlers, devicesSubtab));
-        if (rescan) show(message(error), true);
+        if (rescan && local.devicesWake) show(message(error), true);
       }
     }
   } finally {

@@ -3431,9 +3431,18 @@ def _device_row(target, view):
     if target.steam_role == 'receiver':
         row['steamReceiver'] = True
     selected = view.classes[target.key]
-    if selected != CONTROLLER:
+    saved_cls = view.monitor.get('classifications', {}).get(target.key, {})
+    device_type_override = saved_cls.get('deviceType', '') if isinstance(saved_cls, dict) else ''
+    if not device_type_override and target.key in view.monitor.get('classifications', {}):
+        if selected == CONTROLLER:
+            device_type_override = 'Wireless Receiver' if target.connection == RECEIVER or target.steam_role == 'receiver' else 'Controller'
+        elif selected == UNCLASSIFIED:
+            device_type_override = 'Other Device'
+    wake_eligible = (selected == CONTROLLER or device_type_override in (
+        'Controller', 'Wireless Receiver', 'Mouse', 'Keyboard', 'Audio Device'))
+    if not wake_eligible:
         row.update(state='Disabled', enabled=False, canToggle=False)
-        row['diagnostic'] = 'Classify as Controller to allow Wake on Controller.'
+        row['diagnostic'] = 'Classify as a controller or supported peripheral to allow hardware wake.'
     path = target.path
     if target.connection == 'Bluetooth' and path is not None:
         adapter = view.objects.get(str(path), {}).get(DEVICE, {}).get('Adapter', '')
@@ -3441,7 +3450,7 @@ def _device_row(target, view):
     if path in view.counters:
         row['diagnostic'] += ' Kernel event counter readable.'
     hub = next((view.hubs[parent] for parent in path.parents if parent in view.hubs),None) if (
-        selected == CONTROLLER and target.connection != 'Wireless' and isinstance(path, Path)
+        wake_eligible and target.connection != 'Wireless' and isinstance(path, Path)
         and target.key.startswith('usb-') and target.value is None) else None
     receiver = usb_receiver_key(target.usb) or view.known.get(target.key,{}).get('usbReceiver')
     allowed = game_mode_enabled(view.monitor,target.key,selected,receiver)
@@ -3507,18 +3516,11 @@ def _device_row(target, view):
             view.known.get(target.key), view.objects, view.audio_bt_matches.get(target.key))
     if target.key in view.managed:
         row.update(usesAdapter=True,canRestore=True)
-    saved_cls = view.monitor.get('classifications', {}).get(target.key, {})
-    device_type_override = saved_cls.get('deviceType', '') if isinstance(saved_cls, dict) else ''
-    if not device_type_override and target.key in view.monitor.get('classifications', {}):
-        if selected == CONTROLLER:
-            device_type_override = 'Wireless Receiver' if target.connection == RECEIVER or target.steam_role == 'receiver' else 'Controller'
-        elif selected == UNCLASSIFIED:
-            device_type_override = 'Other Device'
     row['deviceTypeOverride'] = device_type_override
     row['detectedCategory'] = categorize_device({**row, 'deviceTypeOverride': ''})
     row['category'] = categorize_device(row)
     row['deviceType'] = device_type_override or CATEGORY_TO_DEVICE_TYPE.get(row['category'], 'Other Device')
-    if target.adapter and selected == CONTROLLER:
+    if target.adapter and wake_eligible:
         adapter = view.radios.get(target.adapter,{})
         scan = view.scans.get(target.adapter,{})
         if adapter.get('canEnable') and target.paired and target.value is not None:
@@ -3665,8 +3667,11 @@ def change_bluetooth(host, home, key, action, *, elevated=False):
                 write_bt_records(home, records)
                 return 'BlueZ no longer has this pairing. Removed the saved wake preference.'
             raise ValueError('The Bluetooth controller or its adapter is unavailable. Reconnect it and try again.')
-        if action != 'restore' and classification(settings,key,target.automatic) != CONTROLLER:
-            raise ValueError('Classify this device as a controller before changing its wake policy.')
+        saved_type = (settings.get('classifications', {}).get(key, {}) or {}).get('deviceType', '')
+        wake_eligible = (classification(settings,key,target.automatic) == CONTROLLER or
+                         saved_type in ('Controller', 'Wireless Receiver', 'Mouse', 'Keyboard', 'Audio Device'))
+        if action != 'restore' and not wake_eligible:
+            raise ValueError('Classify this device as a controller or supported peripheral before changing its wake policy.')
         if target.value is None:
             raise ValueError('BlueZ WakeAllowed is unavailable for this controller.')
         if action == 'enable' and (target.status not in ('Enabled', 'Disabled') or host.sleep()['supported'] is not True):

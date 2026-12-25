@@ -1278,19 +1278,54 @@ function padButtons(h,compact=false) {
     button(compact?'':'Edit Pad Layout',h.editPad,{symbol:compact?'edit':undefined,id:'edit-pad-layout',title:'Edit Pad Layout'}));
 }
 
+function openPdfPickerDialog(defaultSection, onDownload) {
+  const existing = document.getElementById('shortcuts-pdf-dialog');
+  if (existing) existing.remove();
+  const options = [...KINDS, 'keyboard', 'ssh'];
+  const boxes = options.map(key => {
+    const input = node('input', {type:'checkbox', checked:key === defaultSection || (defaultSection === 'controllers' && KINDS.includes(key))});
+    const label = node('label', {class:'row'}, input, node('span', {}, LABELS[key] || key));
+    return [key, input, label];
+  });
+  const dialog = node('dialog', {class:'preferences', id:'shortcuts-pdf-dialog', 'aria-label':'Choose PDF sections'});
+  const close = () => { if (dialog.open) dialog.close(); dialog.remove(); };
+  const downloadBtn = button('Download PDF', () => {
+    const chosen = boxes.filter(([, input]) => input.checked).map(([key]) => key);
+    if (!chosen.length) return;
+    close();
+    onDownload(chosen);
+  }, {kind:'primary'});
+  const selectAllBtn = button('Select All', () => {
+    const allChecked = boxes.every(([, input]) => input.checked);
+    boxes.forEach(([, input]) => { input.checked = !allChecked; });
+  });
+  dialog.append(
+    node('div', {class:'stack'},
+      node('h2', {}, 'Download PDF Reference'),
+      node('p', {class:'muted'}, 'Choose which controller, keyboard or command sections to include in the PDF.'),
+      node('div', {class:'stack'}, ...boxes.map(([,, label]) => label)),
+      row(downloadBtn, selectAllBtn, button('Cancel', close))));
+  dialog.addEventListener('cancel', close);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 export function shortcutsPage(pc, state, h, subtab, currentController) {
   const components = state.components || pc?.snapshot?.components;
   const enabled = state.componentEnabled || pc?.snapshot?.componentEnabled;
   const ctrlOk = enabled?.['controller-input'] !== false && components?.controllers !== false && components?.['controller-runtime'] !== false;
   const kbOk = enabled?.keyboard !== false && (!components || components.keyboard !== false);
   const active = (subtab === 'keyboard' && kbOk) || !ctrlOk ? 'keyboard' : 'controllers';
+  const profileSection = active === 'keyboard' ? 'keyboard' : 'controllers';
   const tabs = node('div', {class:'toolbar', role:'tablist', 'aria-label':'Shortcuts sections'},
     ctrlOk && button('Controller Mappings', () => h.shortcutsTab('controllers'), {kind:active === 'controllers' ? 'primary' : '', 'aria-selected':String(active === 'controllers')}),
     kbOk && button('Keyboard Shortcuts', () => h.shortcutsTab('keyboard'), {kind:active === 'keyboard' ? 'primary' : '', 'aria-selected':String(active === 'keyboard')}));
-  const exportBar = pc?.draft ? row(
-    button('Export JSON', () => h.exportProfile(active === 'keyboard' ? 'keyboard' : currentController), {disabled:state.connection !== 'Online'}),
-    button('Import JSON', () => h.importProfile(active === 'keyboard' ? 'keyboard' : currentController), {disabled:state.connection !== 'Online'}),
-    button('Download PDF', () => h.pdf(active === 'keyboard' ? 'keyboard' : currentController))) : null;
+  const exportBar = pc?.draft ? node('details', {class:'card compact-export'},
+    node('summary', {}, 'Import, Export & PDF'),
+    node('div', {class:'toolbar'},
+      button('Export JSON', () => h.exportProfile(profileSection), {disabled:state.connection !== 'Online'}),
+      button('Import JSON', () => h.importProfile(profileSection), {disabled:state.connection !== 'Online'}),
+      button('Download PDF…', () => openPdfPickerDialog(active === 'keyboard' ? 'keyboard' : currentController, sections => h.pdf(sections))))) : null;
   const body = mappings(pc, state, h, active === 'keyboard' ? 'keyboard' : currentController, true);
   return node('div', {class:'stack'},
     title('Shortcuts', 'Manage controller mappings and keyboard shortcuts. Edits sync to your PC.'),
@@ -1397,13 +1432,14 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
   }
 
   // Wake Settings tab: Wake from Sleep, After Wake, Advanced Wake Settings (collapsed).
-  const controllers = devices.filter(d => d.classification === 'Controller');
+  const wakeEligible = devices.filter(d => d.classification === 'Controller' ||
+    (d.deviceTypeOverride && d.deviceTypeOverride !== 'Other Device') || d.canToggle || d.enabled);
   const wakeSection = card(node('h2', {}, 'Wake from Sleep'),
     notice('Hardware wake permissions are independent of device type and After Wake actions.'));
-  if (!controllers.length) {
-    wakeSection.append(notice('No wake-eligible controllers or receivers detected.'));
+  if (!wakeEligible.length) {
+    wakeSection.append(notice('No wake-eligible controllers or peripherals detected.'));
   }
-  for (const d of controllers) {
+  for (const d of wakeEligible) {
     const connected = isConnected(d);
     const [wakeLabel, wakeBox] = check('Enable Wake', Boolean(d.enabled));
     wakeBox.disabled = !d.canToggle;
@@ -1441,7 +1477,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
     }
     void h.deviceAction({action:'wake-session', enabled:gmBox.checked, confirmed:true});
   };
-  const physicalControllers = controllers.filter(d => d.connection !== 'Wireless receiver' && !d.steamReceiver);
+  const physicalControllers = devices.filter(d => d.classification === 'Controller' && d.connection !== 'Wireless receiver' && !d.steamReceiver);
   const allowedDetails = physicalControllers.length && setting.available ? node('details', {},
     node('summary', {}, 'Allowed Controllers'),
     node('div', {class:'stack'}, ...physicalControllers.map(d => {

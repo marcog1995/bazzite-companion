@@ -1,7 +1,7 @@
 const NAV_GROUPS=[
  {id:'overview',label:'Overview',pages:['overview']},
  {id:'devices',label:'Devices & Connections',pages:['bcm-remote','screens','controllers','clipboard']},
- {id:'automation',label:'Automation',pages:['actions','shortcuts']},
+ {id:'automation',label:'Automation',pages:['actions','automation','shortcuts']},
  {id:'management',label:'Management',pages:['system','guides']},
 ];
 const NAV_REGISTRY={
@@ -35,10 +35,11 @@ const NAV_REGISTRY={
   icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/></svg>',
   tabs:[
    {id:'steam',title:'Run Actions',gate:'testActions',guide:['docs-desktop','run-actions']},
-   {id:'automation',title:'Apps & Automation',gate:null,guide:['docs-desktop','apps-and-automation']},
    {id:'custom',title:'Custom Actions',gate:null,guide:['docs-custom_actions']},
    {id:'aliases',title:'Aliases & SSH',gate:'actions',guide:['docs-action_aliases']},
   ]},
+ automation:{title:'Apps & Automation',gate:null,guide:['docs-desktop','apps-and-automation'],
+  icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h8l-1 8 10-12h-8l1-8Z"/></svg>'},
  shortcuts:{title:'Shortcuts',gate:null,defaultTab:'controller-mappings',guide:['docs-desktop','keyboard-shortcuts'],
   icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="10" rx="2"/><path d="M5 5.5h.2m3 0h.2m3 0h.2m3 0h.2m3 0h.2M7 9h10"/><path fill="var(--panel)" d="M8 11h8q3 0 4 4l1 5q0 4-5-1H8q-5 5-5 1l1-5q1-4 4-4Z"/><path d="M6 15.5h4M8 13.5v4m7-2h.1m2-1h.1"/></svg>',
   tabs:[
@@ -73,6 +74,7 @@ const ROUTE_ALIASES={
  wakeoncontroller:{page:'controllers',tab:'controller-wake'},
  clipboard:{page:'clipboard',tab:'clipboard'},
  steam:{page:'actions',tab:'steam'},
+ automation:{page:'automation',tab:'automation'},'apps-automation':{page:'automation',tab:'automation'},
  custom:{page:'actions',tab:'custom'},aliases:{page:'actions',tab:'aliases'},
  keyboard:{page:'shortcuts',tab:'keyboard'},
  reference:{page:'shortcuts',tab:'reference'},

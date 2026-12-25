@@ -1271,6 +1271,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
         if route == 'devices-wake':
             if 'configuration' not in scopes:
                 raise PermissionError
+            query = parse_qs(urlsplit(self.path).query, max_num_fields=3)
             rescan = query.get('rescan', ['0'])[0] == '1'
             inventory = manager_wake.wake_inventory(rescan=rescan)
             controller_status = wake_on_controller.controller_status(home=core.HOME)

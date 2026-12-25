@@ -193,7 +193,7 @@ def ssh_command_catalog(known=None):
                 'Set HDR on this detected display when supported by KDE.','displays','',
                 'Changes HDR configuration'))
     try:
-        cec = manager_displays.cec_state()
+        cec = manager_displays.cec_quick_state()
     except (OSError, ValueError):
         cec = {}
     if cec.get('actionsAvailable'):

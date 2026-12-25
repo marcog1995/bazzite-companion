@@ -316,12 +316,13 @@ function renderWakeDevices(payload){
  const options=new Set(Array.from($('controllerWake').querySelectorAll('details[open][data-options]'),el=>el.dataset.options));
  const drafts=new Map(Array.from($('wakeAdapterRows').querySelectorAll('input[data-dirty]'),el=>[el.dataset.interval,el.value]));
  renderDetectedDevices(payload);
- const controllers=payload.devices.filter(d=>d.classification==='Controller');
- const groups=controllerGroups(controllers);
- const enabled=groups.filter(({device})=>device.enabled&&device.canTest).length;
+ const wakeDevices=payload.devices.filter(d=>d.classification==='Controller'||
+  (d.deviceTypeOverride&&d.deviceTypeOverride!=='Other Device')||d.canToggle||d.enabled);
+ const groups=controllerGroups(wakeDevices);
+ const enabled=groups.filter(({device})=>device.enabled).length;
  const count=groups.length;
  $('wakeCount').classList.toggle('active',enabled>0);
- $('wakeCount').textContent=!count?'No controllers detected':payload.sleep.supported===false?
+ $('wakeCount').textContent=!count?'No wake-eligible devices detected':payload.sleep.supported===false?
   'Suspend unavailable':(enabled?'Enabled':'Disabled')+' · '+enabled+' of '+count+(count===1?' wake source':' wake sources');
  const setting=payload.sessionSwitch;
  $('wakeModeSummary').textContent='Game Mode after wake · '+(setting?.enabled?'On':setting?.available?'Off':'Unavailable');
@@ -374,7 +375,7 @@ function renderWakeDevices(payload){
   const verify=device.canTest&&setting?.canTest?'<button class="btn tiny" type="button" data-wake-test="'+esc(device.id)+
    '"'+(device.testStatus==='pending'?' disabled':'')+'>Verify Wake</button>':'';
   const gameMode=device.classification==='Controller'&&setting?.available?'<label><input type="checkbox" role="switch" aria-label="Game Mode after wake from '+
-   esc(device.name)+'" data-wake-session="'+esc(device.id)+'"'+(device.gameModeEnabled?' checked':'')+'> Game Mode</label>':'<span class="mini-note">Unavailable</span>';
+   esc(device.name)+'" data-wake-session="'+esc(device.id)+'"'+(device.gameModeEnabled?' checked':'')+'> Game Mode</label>':'<span class="mini-note">'+(device.classification==='Controller'?'Unavailable':'—')+'</span>';
   const lastReconnect=device.lastReconnection?'<p class="mini-note">Last activity after resume · '+
    esc(new Date(device.lastReconnection.observed*1000).toLocaleString())+' · '+
    esc(gameModeLabel(device.lastReconnection.gameMode))+'</p>':'';
@@ -409,13 +410,7 @@ function renderWakeDevices(payload){
    '<details data-details-key="wake-controllers:'+esc(device.id)+'"><summary>Controllers · '+
    children.map(child=>esc(child.name)).join(', ')+'</summary>'+children.map(renderDevice).join('')+'</details></section>';
  }).join(''):
-  '<p class="mini-note">No controllers detected. Pair a Bluetooth controller or connect a USB device, then refresh.</p>';
- const allowedBox=$('wakeAllowedControllersBox'),allowedHost=$('wakeAllowedControllers');
- const physicalControllers=controllers.filter(d=>d.connection!=='Wireless receiver'&&!d.steamReceiver);
- if(allowedBox&&allowedHost){
-  allowedBox.hidden=!setting?.available||!physicalControllers.length;
-  allowedHost.innerHTML=physicalControllers.map(d=>'<label class="check"><input type="checkbox" data-wake-session="'+esc(d.id)+'"'+(d.gameModeEnabled?' checked':'')+'> '+esc(d.name)+' <span class="mini-note">('+(deviceConnected(d)?'Connected':'Disconnected')+')</span></label>').join('');
- }
+  '<p class="mini-note">No wake-eligible devices detected. Pair a Bluetooth device, connect a USB peripheral or classify a device in the Devices tab, then refresh.</p>';
  if($('wakeAutomationsHost')&&window.bcmCompanion?.wakeAutomations){
   bcmCompanion.wakeAutomations($('wakeAutomationsHost'),data=>api('/api/automation',data),{
    onManageAll:()=>tab('automation')

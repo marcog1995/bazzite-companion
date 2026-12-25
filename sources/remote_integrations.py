@@ -22,11 +22,13 @@ def registry(scopes, *, automation=False):
     aliases = {a['name']:a['target'] for a in catalog['aliases']}
     result = {}
     installed = manager_components.installed_components()
+    import component_state
+    disabled = set(component_state.read(manager_core.HOME)['disabled'])
     automations = None
     for group in catalog['groups']:
         for item in group['entries']:
             if (not item['runnable'] or item['component']=='clipboard' or not item.get('installed', True)
-                    or item['custom'] and 'custom' not in scopes or not manager_components.component_enabled(item['component'],installed)):
+                    or item['custom'] and 'custom' not in scopes or not manager_components.component_enabled(item['component'],installed,disabled)):
                 continue
             target = aliases.get(item['name']) if group['id']=='aliases' else None
             if group['id']=='aliases' and not target:
