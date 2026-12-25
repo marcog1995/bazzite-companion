@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.5.2-experimental.2
+
+- Add the compact tray Quick Panel with Wayland `GtkLayerShell` anchoring and native Qt6 system tray support (`#compactTray`), plus a **Quick Panel** toggle in the sidebar.
+- Expose all 9 pairing permissions in a responsive 3×3 grid, keeping **Manage external integrations** HTTPS-only and unencrypted Local HTTP safeguards intact (`#4`).
+- Cleanly remove expired pairing QR codes, links and codes with an explicit **Generate new pairing** action (`#5`).
+- Fix Keyboard shortcut modifier (`Ctrl`, `Alt`, `Shift`) layout and separate the **Enabled** control (`#6`).
+- Prevent unintended Remote application zoom (`#7`), improve compact landscape action search (`#8`), persist the session-scoped Function Bar / Quick Menu choice (`#9`), and align standalone Remote Input two-finger scrolling with streaming (`#10`).
+- Use percentages for Remote display scale while preserving exact internal factors and add separate synced `X`/`Y` coordinate inputs (`#13`, `#14`).
+- Unify user-facing pairing messaging and hide internal Sunshine authentication wording (`#23`), and rename Remote **Actions** to **Actions and Automation** (`#24`).
+
 ## 1.5.2-experimental.1
 
 - Remove **Reset Appearance** from Manager Settings. Theme and **Start maximized** remain individually configurable.
