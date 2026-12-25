@@ -285,7 +285,9 @@ export function trackStreamingControls(stage,signal,options={}){
         Math.max(0,8-b[0])-Math.max(0,8-b[1])-Math.max(0,b[0]+w-width+8)-Math.max(0,b[1]+h-height+8))[0]));
     }
   }
+  let preferredInterface=prefs.defaultInterface;
   function show(next){
+    if(next==='menu'||next==='bar')preferredInterface=next;
     const changed=mode!==next;
     mode=next;
     reveal();
@@ -309,7 +311,7 @@ export function trackStreamingControls(stage,signal,options={}){
     if(focus&&!trigger.hidden&&!stage.classList.contains('streaming-keyboard-open'))trigger.focus({preventScroll:true});
     return true;
   }
-  function toggle(){if(!close())show(mode==='bar'?'menu':prefs.defaultInterface);}
+  function toggle(){if(!close())show(mode==='bar'?'menu':preferredInterface);}
   function openSettings(section){
     cancelPresses();options.release?.();
     returnMode=mode==='bar'?'bar':'collapsed';modal='settings';
@@ -447,7 +449,7 @@ export function trackStreamingControls(stage,signal,options={}){
     stage.style.setProperty('--statistics-bar-offset',(prefs.size+24)+'px');
     position();refresh();
   }
-  listen(trigger,'click',e=>{if(!skipClick||!e.detail){if(mode==='menu')close();else show(prefs.defaultInterface);}skipClick=false;});
+  listen(trigger,'click',e=>{if(!skipClick||!e.detail){if(mode==='menu')close();else show(preferredInterface);}skipClick=false;});
   listen(shield,'pointerdown',e=>e.preventDefault());
   listen(shield,'click',()=>close());
   listen(area,'pointerdown',event=>{

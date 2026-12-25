@@ -4,7 +4,11 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
-## 2026-12-25 · Compact Tray Quick Panel & Qt6 tray support
+## 2026-12-25 · Compact Tray Quick Panel & GitHub Issues Pass 1
+
+- [x] **Issues `#4`, `#5`, `#6`, `#23` (Wave 1):** Exposed all 9 pairing permissions (keeping `integrations` HTTPS-only and `SENSITIVE_SCOPES` off on Local HTTP) in a balanced 3×3 grid; cleanly removed expired QR/link/code with explicit **Generate new pairing** button; fixed Keyboard modifier (`Ctrl`, `Alt`, `Shift`) layout and separated `Enabled`; replaced Sunshine pairing copy with `"Remote Streaming is ready. Open Remote Streaming on your paired device and select Start Streaming."`
+- [x] **Issues `#7`, `#8`, `#9`, `#10`, `#14`, `#24` (partial), `#13` (partial):** Added Remote global zoom guards and iOS input font floor; compact single-row landscape action search; session-scoped `preferredInterface` persistence in `streaming-controls.js`; fixed inverted two-finger scroll in standalone Remote Input; converted Remote display scale to percentage selector (preserving exact float factors) and split `Position` into synced `X`/`Y` inputs; renamed Remote **Actions** to **Actions and Automation**.
+- [ ] **Remaining issues (next focused pass / hardware-gated):** `#11` analog pointer curve, `#12` KDE Wayland cursor visibility, `#13` Manager Profile tools alignment, `#15` native display replication, `#16` VRR, `#17`–`#19` Game Mode display & Select Display, `#20`–`#21` native HDMI-CEC, `#24` App Launcher Quick Control dialog, `#25` PiP / in-app mini player, `#26` Devices & Wake redesign, `#27` Sleep Timer Quick Control.
 
 - [x] Add `compactTray` desktop preference (default `True`, keeping `autostart=False` opt-in) in `desktop_tools.py` and the **System tray and startup** settings UI in `remote/public/companion.js`.
 - [x] Add loopback `/?token=...&mode=mini` serving in `manager_http.py` and `POST /api/window/expand` + `POST /api/window/compact` in `manager_routes.py`.

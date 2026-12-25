@@ -1588,7 +1588,7 @@ export function remoteInputPage(pc,state,h) {
     pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
     if (pointers.size >= 2) {
       const currentY = [...pointers.values()].reduce((sum,point) => sum+point.y,0)/pointers.size;
-      const distance = twoFingerY === undefined ? 0 : twoFingerY-currentY;
+      const distance = twoFingerY === undefined ? 0 : currentY-twoFingerY;
       twoFingerY = currentY;
       if (startPoint) startPoint.moved = true;
       scrollRemainder += distance/30;
@@ -2070,13 +2070,30 @@ export function displaysPage(pc, state, h) {
       const availableModes = inventory.find(display => display.name === connector)?.modes || [];
       const modes = availableModes.length ? select([['','Use a detected mode'], ...availableModes.map(m => [m.value,m.label])], '',
         {'aria-label':'Detected modes for ' + connector, onchange:e => { if (e.target.value) mode.value = e.target.value; redrawLayout(); }}) : null;
-      const scale = input(opt.scale ?? '', {type:'number', min:.5, max:4, step:'any', placeholder:'1'});
+      const scaleSteps = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+      const currentScale = opt.scale !== undefined && opt.scale !== '' ? Number(opt.scale) : null;
+      if (currentScale !== null && Number.isFinite(currentScale) && !scaleSteps.includes(currentScale)) scaleSteps.push(currentScale);
+      scaleSteps.sort((a,b) => a - b);
+      const scale = select([['','Unchanged'], ...scaleSteps.map(v => [String(v), `${Math.round(v*100)}%`])],
+        currentScale !== null && Number.isFinite(currentScale) ? String(currentScale) : '', {'aria-label':'Scale for ' + connector});
       const orientation = select(['','normal','left','right','inverted'], opt.orientation ?? '');
-      const position = input(opt.position ?? '', {placeholder:'0,0'});
+      const position = input(opt.position ?? '', {type:'hidden'});
+      const parsedPos = String(opt.position ?? '0,0').split(',');
+      const posX = input(String(Number(parsedPos[0]) || 0), {type:'number', step:'1', 'aria-label':'Horizontal position for ' + connector});
+      const posY = input(String(Number(parsedPos[1]) || 0), {type:'number', step:'1', 'aria-label':'Vertical position for ' + connector});
+      const syncPosFromCoords = () => { position.value = `${Number(posX.value) || 0},${Number(posY.value) || 0}`; };
+      const syncCoordsFromPos = () => {
+        const parts = String(position.value || '0,0').split(',');
+        posX.value = String(Number(parts[0]) || 0);
+        posY.value = String(Number(parts[1]) || 0);
+      };
+      posX.addEventListener('input', syncPosFromCoords);
+      posY.addEventListener('input', syncPosFromCoords);
+      position.addEventListener('input', syncCoordsFromPos);
       const settings = node('div',{class:'stack display-state-settings'},row(primaryLabel,hdrLabel),
         node('div',{class:'stack'},field('Resolution @ refresh rate',mode),modes && field('Detected mode',modes)),
         grid(field('Scale',scale),field('Orientation',orientation)),
-        node('details',{},node('summary',{},'Coordinates'),field('Position',position)));
+        node('details',{},node('summary',{},'Coordinates'),grid(field('Horizontal position (X)',posX),field('Vertical position (Y)',posY))));
       function updateState() {
         const value=selectedState();
         settings.hidden=value!=='enabled';
@@ -2091,7 +2108,7 @@ export function displaysPage(pc, state, h) {
         ...(hdr.checked || opt.hdr !== undefined ? {hdr:hdr.checked} : {}), ...(mode.value ? {mode:mode.value.trim()} : {}),
         ...(scale.value ? {scale:Number(scale.value)} : {}), ...(orientation.value ? {orientation:orientation.value} : {}),
         ...(position.value ? {position:position.value.trim()} : {})} : {})} : null});
-      for (const control of [...selectors,primary,hdr,mode,scale,orientation,position]) control.addEventListener('input', () => {
+      for (const control of [...selectors,primary,hdr,mode,scale,orientation,posX,posY,position]) control.addEventListener('input', () => {
         updateState();
         if ((control===primary||selectors.includes(control)) && selectedState()==='enabled' && primary.checked) {
           for (const output of outputs.values()) if (output.primary!==primary && output.selectedState()==='enabled') output.primary.checked=false;

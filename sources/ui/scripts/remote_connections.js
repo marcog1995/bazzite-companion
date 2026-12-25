@@ -347,17 +347,27 @@ function updateRemoteOrigin(){
 function cancelRemoteInvite(code){
  return api('/api/lan/remote',{operation:'cancel-invite',code},true);
 }
-function clearRemoteInvite(){
+function clearRemoteInvite(expired=false){
  ++remoteInviteVersion;
  remoteInviteConnection=remoteInviteAddress='';
  const code=$('remoteCode').value;
  if(code)run(()=>cancelRemoteInvite(code));
  clearTimeout(remoteInviteTimeout);
- $('remoteInviteField').hidden=$('remoteQr').hidden=$('remoteCopyLink').disabled=$('remoteCopyCode').disabled=true;
+ remoteInviteTimeout=undefined;
+ const qr=$('remoteQr');
+ qr.hidden=true;
+ qr.width=qr.height=0;
+ $('remoteInviteField').hidden=$('remoteCopyLink').disabled=$('remoteCopyCode').disabled=true;
  $('remoteCode').value=$('remoteLink').value='';
- $('remoteQr').width=1;
- $('remoteStatus').textContent=remoteIdleStatus;
+ const expiredBox=$('remoteInviteExpired');
+ if(expiredBox)expiredBox.hidden=!expired;
+ $('remoteStatus').textContent=expired?'':remoteIdleStatus;
 }
+$('remoteRegenerateInvite')?.addEventListener('click',()=>{
+ const expiredBox=$('remoteInviteExpired');
+ if(expiredBox)expiredBox.hidden=true;
+ $('remoteInvite')?.click();
+});
 async function refreshRemote(){
  const {connections={},status={},backend,compatible,httpsConfig={},defaults={},setupHints=[],devices,
    qrAvailable,installed,automaticSetup,fileTransfer,streaming={},networks=[],tailscale={}}=await api('/api/lan/remote');

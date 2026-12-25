@@ -74,9 +74,13 @@ function selectedSensitiveScopes(){
 }
 function resetPairPermissions(){
  const http=pairOverHttp();
+ const integrations=$('remoteIntegrations');
+ const integrationsLabel=$('remoteIntegrationsScope');
+ if(integrationsLabel)integrationsLabel.hidden=http;
  $('remotePairDevice').querySelectorAll('input[type=checkbox]').forEach(check=>{
-  check.checked=!(http&&SENSITIVE_PAIR_SCOPES.includes(check.id));
+  check.checked=!(http&&(SENSITIVE_PAIR_SCOPES.includes(check.id)||check.id==='remoteIntegrations'));
  });
+ if(integrations&&http)integrations.checked=false;
  $('remoteHttpPairWarning').hidden=!http;
  resetPairPermissions.connection=$('remotePairConnection').value;
 }

@@ -572,7 +572,12 @@ SENSITIVE_SCOPES = ('clipboard', 'custom', 'streaming', 'file-transfer', 'remote
 
 def invite(request, *, owner=None, config=None):
     code = secrets.token_urlsafe(32)
-    scopes = (['configuration'] if request.get('configuration') is not False else []) + [name for name in ('control', 'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input') if request.get(name) is True]
+    scopes = (['configuration'] if request.get('configuration') is not False else []) + [
+        name for name in ('control', 'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input', 'integrations', 'automation')
+        if request.get(name) is True
+    ]
+    if config is not None and mode(config) == 'http' and 'integrations' in scopes:
+        scopes.remove('integrations')
     with pairing_lock():
         if config is None:
             selected = request.get('connection')

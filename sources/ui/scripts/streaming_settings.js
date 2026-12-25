@@ -177,19 +177,20 @@ function renderRemoteStreaming(){
   remoteStreamingOperation==='streaming-settings'?'Saving Sunshine settings…':
   remoteStreamingOperation==='streaming-defaults'?'Restoring recommended Sunshine settings…':
   remoteStreamingOperation==='streaming-encoder'?'Saving video encoder…':
-  serviceState==='paired'?'Verifying Sunshine setup…':
-  'Configuring Sunshine and its automatic pairing. Approve screen capture on this PC if prompted.';
+  serviceState==='paired'?'Verifying streaming setup…':
+  'Preparing Remote Streaming. Approve screen capture on this PC if prompted.';
  const unavailableText=streaming.serviceMessage||'Sunshine is unavailable. Install Remote Streaming or restart Bazzite after a pending package installation.';
+ const readyText='Remote Streaming is ready. Open Remote Streaming on your paired device and select Start Streaming.';
  const stateText={
   unavailable:unavailableText,
-  error:streaming.serviceMessage||'Sunshine configuration failed. Review the error and retry.',
-  unconfigured:'Sunshine is not configured or paired yet. Configure & Pair Sunshine sets up the local Sunshine service and pairs it automatically—no PIN screen is needed. This is separate from pairing a phone or tablet under Paired Devices.',
-  unpaired:'Sunshine is configured but not paired yet. Pair Sunshine Automatically completes the local Sunshine service pairing without a PIN screen. This is separate from pairing a phone or tablet under Paired Devices.',
-  paired:'Configured and paired. Managed Sunshine pairing is automatic and needs no PIN screen. Sunshine service pairing is separate from pairing a phone or tablet under Paired Devices. '
+  error:streaming.serviceMessage||'Remote Streaming configuration failed. Review the error and retry.',
+  unconfigured:'Remote Streaming is not set up yet. Select Configure to prepare it, then pair your device under Paired Devices.',
+  unpaired:'Remote Streaming needs setup before connecting. Select Configure to finish setup.',
+  paired:readyText+' '
  }[serviceState]||'';
  const permissionNext=next[remoteStreamingPermission()];
  const detailText=serviceState==='paired'
-  ? stateText+(streaming.available?permissionNext:'Enable Remote to connect from a browser.')
+  ? (streaming.available?readyText+' '+permissionNext:'Remote Streaming is ready. Enable Remote to connect from a browser.')
   : stateText;
  status.textContent=remoteStreamingError||(busy?busyText:detailText);
  const serviceStatus=$('remoteStreamingServiceStatus');
@@ -197,10 +198,10 @@ function renderRemoteStreaming(){
   serviceStatus.classList.toggle('error',!!remoteStreamingError||serviceState==='error');
   serviceStatus.textContent=remoteStreamingError||(busy?busyText:({
    unavailable:unavailableText,
-   error:streaming.serviceMessage||'Sunshine configuration or pairing failed. Review the error and retry.',
-   unconfigured:'Not configured or paired.',
-   unpaired:'Configured but not paired yet.',
-   paired:'Configured and paired. Pairing is automatic; no PIN screen is needed.'
+   error:streaming.serviceMessage||'Remote Streaming configuration failed. Review the error and retry.',
+   unconfigured:'Not configured yet.',
+   unpaired:'Setup incomplete.',
+   paired:readyText
   }[serviceState]||''));
  }
  renderStreamingHardware(streaming,hardware);

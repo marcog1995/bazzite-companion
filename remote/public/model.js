@@ -186,7 +186,7 @@ export const destinations = {
   dashboard:{name:'Dashboard',essential:true}, displays:{name:'Displays',pin:5}, controllers:{name:'Controllers',pin:1},
   keyboard:{name:'Keyboard shortcuts',pin:2}, 'file-transfer':{name:'File Transfer'},
   streaming:{name:'Remote Streaming',pin:6}, clipboard:{name:'Clipboard',pin:3},
-  'remote-input':{name:'Remote Input'}, actions:{name:'Actions',pin:4}, settings:{name:'Settings',essential:true},
+  'remote-input':{name:'Remote Input'}, actions:{name:'Actions and Automation',pin:4}, settings:{name:'Settings',essential:true},
   guide:{name:'Guide',dialog:true},
   'virtual-pad':{name:'Virtual Pad',dialog:true,icon:'controllers'},
 };

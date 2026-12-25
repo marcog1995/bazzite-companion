@@ -158,13 +158,17 @@ $('remoteInvite').onclick=()=>run(async()=>{
  remoteInviteBusy=true;
  renderConnections();
  let invite;
+ const expiredBox=$('remoteInviteExpired');
+ if(expiredBox)expiredBox.hidden=true;
  try{
   invite=await api('/api/lan/remote',{operation:'invite',connection,unencryptedConfirmed:exposed.length>0,control:$('remoteControl').checked,
      clipboard:!$('remoteClipboardScope').hidden&&$('remoteClipboard').checked,custom:$('remoteCustom').checked,
      configuration:$('remoteConfiguration').checked,
      'file-transfer':!$('remoteFileScope').hidden&&$('remoteFiles').checked,
      'remote-input':!$('remoteInputScope').hidden&&$('remoteInput').checked,
-     streaming:!$('remoteStreamingScope').hidden&&$('remoteStreaming').checked});
+     streaming:!$('remoteStreamingScope').hidden&&$('remoteStreaming').checked,
+     integrations:connection!=='http'&&!$('remoteIntegrationsScope')?.hidden&&Boolean($('remoteIntegrations')?.checked),
+     automation:!$('remoteAutomationScope')?.hidden&&Boolean($('remoteAutomation')?.checked)});
  }finally{
   remoteInviteBusy=false;
   renderConnections();
@@ -193,7 +197,7 @@ $('remoteInvite').onclick=()=>run(async()=>{
    (x+margin)*moduleSize,(y+margin)*moduleSize,moduleSize,moduleSize)}));
   canvas.hidden=false;
  }
- remoteInviteTimeout=setTimeout(clearRemoteInvite,300000);
+ remoteInviteTimeout=setTimeout(()=>clearRemoteInvite(true),300000);
 });
 $('remotePairDevice').addEventListener('toggle',event=>{
  if(!event.currentTarget.open){clearRemoteInvite();resetPairPermissions();}

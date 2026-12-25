@@ -226,11 +226,17 @@ pre {font:.8rem/1.55 ui-monospace,monospace;background:var(--panel2);border:1px 
 .remote-section > summary::before {content:'›';color:var(--accent);font-size:1.35rem;line-height:1}
 .remote-section[open] > summary::before {transform:rotate(90deg)}
 .remote-section > summary:hover {color:var(--accent)}
-.permission-grid,#remoteDevices {grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr))}
-.permission-grid {gap:8px}
+.permission-grid {grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:stretch}
+@media (max-width:1180px){.permission-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:680px){.permission-grid{grid-template-columns:minmax(0,1fr)}}
+#remoteDevices {grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr))}
 .permission-grid label,.device-card {border:1px solid var(--border);border-radius:11px;padding:.7rem;background:var(--panel)}
-.permission-grid label {align-items:start;cursor:pointer}
+.permission-grid label {display:flex;gap:.5rem;align-items:flex-start;height:100%;cursor:pointer}
+.permission-grid label span {min-width:0}
 .permission-grid small {display:block;margin-top:.17rem}
+.modifier-row {display:flex;flex-wrap:wrap;gap:.55rem .9rem;align-items:center}
+.modifier-option {display:inline-flex;align-items:center;gap:.38rem;white-space:nowrap;flex:0 0 auto}
+.shortcut-toggle-row {justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap;margin-top:.65rem;padding-top:.65rem;border-top:1px solid var(--border)}
 .remote-device-panel {padding:.8rem}
 #remoteDevices:empty::after {content:'No paired devices.';color:var(--muted)}
 .remote-streaming-panel{margin-top:var(--gap)}

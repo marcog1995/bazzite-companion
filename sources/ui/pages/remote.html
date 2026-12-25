@@ -82,9 +82,13 @@
  <label id="remoteStreamingScope" hidden><input id="remoteStreaming" type="checkbox" checked><span><strong>Remote Streaming</strong><small>See, hear and control the PC.</small></span></label>
  <label id="remoteFileScope" hidden><input id="remoteFiles" type="checkbox" checked><span><strong>File Transfer</strong><small>Save files directly to your PC and receive files it sends to this device.</small></span></label>
  <label id="remoteInputScope" hidden><input id="remoteInput" type="checkbox" checked><span><strong>Remote Input</strong><small>Move the PC pointer and send keyboard input from this device.</small></span></label>
+ <label id="remoteIntegrationsScope"><input id="remoteIntegrations" type="checkbox" checked><span><strong>Manage external integrations</strong><small>Issue automation credentials and toggle integrations (HTTPS only).</small></span></label>
+ <label id="remoteAutomationScope"><input id="remoteAutomation" type="checkbox" checked><span><strong>Apps and automation</strong><small>Launch installed apps, create routines and run actions unattended.</small></span></label>
 </div>
 <div class="controls"><button class="btn" id="remoteInvite">Create pairing QR and code</button></div>
-<p class="mini-note" id="remoteStatus" role="status"></p><canvas id="remoteQr" hidden aria-label="One-time pairing QR code"></canvas>
+<p class="mini-note" id="remoteStatus" role="status"></p>
+<div class="notice" id="remoteInviteExpired" role="status" hidden><span>This pairing QR and code have expired.</span> <button class="btn tiny primary" type="button" id="remoteRegenerateInvite">Generate new pairing</button></div>
+<canvas id="remoteQr" hidden aria-label="One-time pairing QR code"></canvas>
 <div id="remoteInviteField" hidden>
 <label class="field">Pairing link<input id="remoteLink" readonly spellcheck="false" autocomplete="off"></label>
 <label class="field">Pairing code<input id="remoteCode" readonly spellcheck="false" autocomplete="off"></label>
@@ -193,7 +197,7 @@
 </details>
 <details class="streaming-section" id="remoteStreamingServices" open>
  <summary>Sunshine Service Management</summary>
- <p class="mini-note" id="remoteStreamingServiceNote">Managed Sunshine pairing is automatic and needs no PIN screen. Sunshine service pairing is separate from pairing a phone or tablet under Paired Devices. Recheck services after changing Sunshine or capture; stopping ends active streaming and restores the display layout while keeping saved settings.</p>
+ <p class="mini-note" id="remoteStreamingServiceNote">Pair phones and tablets through Paired Devices to grant Remote Streaming access. Stopping ends active streaming and restores the display layout while keeping saved settings.</p>
  <p class="mini-note" id="remoteStreamingServiceStatus" role="status"></p>
  <div class="grid2" id="remoteStreamingExisting">
   <label class="field">Existing Sunshine username<input id="remoteStreamingUser" maxlength="128" autocomplete="off"></label>
