@@ -1101,10 +1101,11 @@ def exercise(html, origin, width):
     assert run('''return [...document.querySelectorAll('#mainNav button[data-tab]')].map(button=>button.dataset.tab).join() ===
       'overview,bcm-remote,screens,controllers,clipboard,actions,shortcuts,system,guides' &&
       [...document.querySelectorAll('#mainNav button[data-tab]')].map(button=>button.textContent.trim()).join('|') ===
-      'Dashboard|Remote|Displays|Controllers|File Transfer|Actions|Shortcuts|System Management|Guides' &&
+      'Dashboard|Remote|Displays|Devices & Wake|File Transfer|Actions|Shortcuts|System Management|Guides' &&
       [...document.querySelectorAll('#mainNav .nav-group-title')].map(item=>item.textContent).join('|') ===
       'Overview|Devices & Connections|Automation|Management' &&
-      document.querySelector('#mainNav .bottom').id === 'quit';''') == 'true'
+      document.querySelector('#mainNav .bottom').id === 'enterMini' &&
+      !!document.querySelector('#mainNav #quit');''') == 'true'
     assert run('''const bars = Object.fromEntries([...document.querySelectorAll('.subtabs')].map(bar=>[bar.dataset.subtabBar,
       [...bar.querySelectorAll('[role=tab]')].map(tab=>tab.textContent)]));
       return bars['bcm-remote'].join('|') === 'Connections|Paired Devices|Wake-on-LAN|External Integrations|Streaming' &&
@@ -1257,7 +1258,7 @@ def exercise(html, origin, width):
     run(open_remote)
     assert run("return currentTab === 'remote-connections' && document.querySelector('#remoteConnections').textContent.includes('Local HTTP')") == 'true'
     # Local HTTP is not encrypted: sensitive permissions start off there and on for HTTPS.
-    sensitive = "['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput']"
+    sensitive = "['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput','remoteIntegrations']"
     pair_defaults = '''const select=document.querySelector('#remotePairConnection');
       select.value=%r;select.dispatchEvent(new Event('change'));
       return [...document.querySelectorAll('#remotePairDevice input[type=checkbox]')].every(box=>
@@ -1410,11 +1411,11 @@ def exercise(html, origin, width):
       };
       const ok=[
         check({...base,installed:true,serviceState:'unconfigured',configured:false,paired:false,hostConfigured:false},
-          'Configure & Pair Sunshine',false,'no PIN screen is needed'),
+          'Configure & Pair Sunshine',false,'Select Configure to prepare it'),
         check({...base,installed:true,serviceState:'unpaired',configured:false,paired:false,hostConfigured:true},
-          'Pair Sunshine Automatically',false,'without a PIN screen'),
+          'Pair Sunshine Automatically',false,'Select Configure to finish setup'),
         check({...base,installed:true,serviceState:'paired',configured:true,paired:true,hostConfigured:true},
-          'Verify Sunshine Setup',false,'Configured and paired'),
+          'Verify Sunshine Setup',false,'Remote Streaming is ready'),
         check({...base,installed:false,serviceState:'unavailable',configured:false,paired:false,
           serviceMessage:'Sunshine is missing or waiting for a reboot.'},
           'Sunshine Unavailable',true,'missing or waiting for a reboot'),
@@ -1425,7 +1426,7 @@ def exercise(html, origin, width):
       ok.push(document.querySelector('#remoteStreamingSetup').textContent==='Retry Sunshine Setup' &&
         !document.querySelector('#remoteStreamingSetup').disabled &&
         document.querySelector('#remoteStreamingStatus').textContent==='Sunshine pairing failed. Retry after checking access.' &&
-        document.querySelector('#remoteStreamingServiceNote').textContent.includes('automatic') &&
+        document.querySelector('#remoteStreamingServiceNote').textContent.includes('Remote Streaming access') &&
         document.querySelector('#remoteStreamingServiceNote').textContent.includes('Paired Devices'));
       remoteStreamingError='';remoteConnection.streaming=base;renderRemoteStreaming();
       return ok.every(Boolean);

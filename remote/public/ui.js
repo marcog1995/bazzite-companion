@@ -2085,7 +2085,7 @@ export function displaysPage(pc, state, h) {
       const [primaryLabel, primary] = check('Primary', opt.primary ?? false);
       const [hdrLabel, hdr] = check('HDR', opt.hdr ?? false);
       const liveInfo = inventory.find(display => display.name === connector);
-      const mirrorSources = names.filter(other => other !== connector);
+      const mirrorSources = [...names].filter(other => other !== connector);
       const mirror = select([['','None (Independent)'], ...mirrorSources.map(other => [other, other])], opt.mirror ?? '',
         {'aria-label':'Replica of for ' + connector, disabled:liveInfo?.replicationSupported === false});
       const vrrSupported = Boolean(liveInfo?.vrrSupported || opt.vrr);

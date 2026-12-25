@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.5.3-experimental.5
+
+- Fix `Set.prototype.filter` `TypeError` in Remote `displayEditor()` (`[...names].filter(...)`) that crashed **Displays → New profile** before rendering `.layout-output` (`remote/public/ui.js`).
+- Restore WCAG-compliant viewport zooming in `remote/public/index.html` by removing `user-scalable=no` (keeping `touch-action: manipulation` and the 16 px input font floor to prevent unintended zoom).
+- Align `remote/tests/webkit_smoke.py` and `tests/webkit_manager_smoke.py` assertions with the intentional `#10` scroll direction, `#4` HTTPS-only `remoteIntegrations`, `#23` unified pairing copy, and `#26` **Devices & Wake** / **Quick Panel** navigation.
+
 ## 1.5.3-experimental.4
 
 - Fix undefined `set_gamemode_display` reference in `manager_displays.select_display()` (use `save_gamemode_display`) so Ruff CI checks pass cleanly and publish the verified Experimental release assets.

@@ -2065,7 +2065,7 @@ def main():
             sent.some(event=>event.type==='move'&&event.dx===42&&event.dy===15)&&
             sent.some(event=>event.type==='move'&&event.dx===7&&event.dy===3)&&
             sent.some(event=>event.type==='click'&&event.button==='left')&&
-            sent.some(event=>event.type==='scroll'&&event.delta===1)&&
+            sent.some(event=>event.type==='scroll'&&event.delta===-1)&&
             sent.some(event=>event.type==='key'&&event.keys.join(',')==='LEFTCTRL,C')&&
             sent.some(event=>event.type==='key'&&event.keys.join(',')==='LEFTMETA,E')&&
             sent.some(event=>event.type==='key'&&event.keys.join(',')==='RIGHTALT,E')&&
