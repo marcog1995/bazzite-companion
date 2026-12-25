@@ -18,7 +18,7 @@ description: Shared collaboration workflow for Bazzite Companion experimental br
 - **Workspace:** `/var/home/Albus/bsm-workspace/bazzite-shortcuts-manager` (`btrfs`, branch `experimental`).
 - **Build packages outside Git:** `python3 build_release.py --experimental --pyz-dir .. --zip-dir ..` (outputs to `/var/home/Albus/bsm-workspace/`).
 - **Local update method:** open Konsole with `konsole --hold` running `python3 /var/home/Albus/bsm-workspace/bazzite-companion-<version>.pyz --update` so the user enters `sudo` password and presses Enter.
-- **Version status:** currently `1.5.2-experimental.2`. Next planned bump is **`1.5.3-experimental.1`** (bump only when the user requests it, updating `sources/release.json` and `changelog.md`).
+- **Version status:** currently `1.5.3-experimental.1`. Next planned bump is **`1.5.3-experimental.2`** (bump only when the user requests it, updating `sources/release.json` and `changelog.md`).
 - **Packaging invariant:** avoid adding new `.py` files to `SHARED_BACKEND` without verifying `release_manager.installed_versions()` compatibility against previously installed `.pyz` files (that check rejects an older installed `.pyz` if a new module is required in `SHARED_BACKEND`).
 - **Host capabilities verified:** AMD Polaris GPU, GTK `4.24.1` + WebKitGTK `2.54.2`, `GtkLayerShell` (GTK3 popup supported), `kscreen-doctor` (supports native `mirror` and fractional scaling), `cec-ctl`/`cec-client`/`cecd.service` (masked, no `/dev/cec*` attached), `gamescope-session-plus` and `steamos-session-select`.
 - **Cross-chat continuity:** always check and update the **GitHub Issues Tracker** table in `PLAN.md` at the end of every milestone.

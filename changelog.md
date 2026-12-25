@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.5.3-experimental.1
+
+- Add **App Launcher** (`#24`) and **Sleep Timer** (`#27`) dialogs directly to Remote Quick Controls, reusing the existing automation and Sleep Timer backends.
+- Add native KDE display replication (**Replica of** / `kscreen-doctor` `mirror`) and **VRR / Adaptive Sync** (`vrrPolicy`) detection, validation and controls across Manager and Remote (`#15`, `#16`), plus Manager **Profile tools** layout polish (`#13`).
+- Add a **Game Mode Display** panel (`OUTPUT_CONNECTOR` via `~/.config/environment.d/90-bcm-gamemode-display.conf`) with honest live-switching capability notes (`#17`, `#18`).
+- Add a native Bazzite **HDMI-CEC** status, diagnostics and control panel (`cecd.service`, `/dev/cec*`, `cec-ctl`) with honest hardware-unavailable / masked states (`#20`, `#21`).
+- Record persistent local Bazzite 45 workflow notes in `.agents/rules/bcm-experimental.md` and the full 23-issue tracker table in `PLAN.md`.
+
 ## 1.5.2-experimental.2
 
 - Add the compact tray Quick Panel with Wayland `GtkLayerShell` anchoring and native Qt6 system tray support (`#compactTray`), plus a **Quick Panel** toggle in the sidebar.

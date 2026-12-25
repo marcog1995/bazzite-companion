@@ -2083,8 +2083,15 @@ export function displaysPage(pc, state, h) {
       const explanation = node('p',{class:'small muted','aria-live':'polite'});
       const [primaryLabel, primary] = check('Primary', opt.primary ?? false);
       const [hdrLabel, hdr] = check('HDR', opt.hdr ?? false);
+      const liveInfo = inventory.find(display => display.name === connector);
+      const mirrorSources = names.filter(other => other !== connector);
+      const mirror = select([['','None (Independent)'], ...mirrorSources.map(other => [other, other])], opt.mirror ?? '',
+        {'aria-label':'Replica of for ' + connector, disabled:liveInfo?.replicationSupported === false});
+      const vrrSupported = Boolean(liveInfo?.vrrSupported || opt.vrr);
+      const vrr = select([['','Unchanged'],['never','Never'],['automatic','Automatic'],['always','Always']], opt.vrr ?? '',
+        {'aria-label':'VRR for ' + connector, disabled:!vrrSupported});
       const mode = input(opt.mode || '', {placeholder:'1920x1080@60'});
-      const availableModes = inventory.find(display => display.name === connector)?.modes || [];
+      const availableModes = liveInfo?.modes || [];
       const modes = availableModes.length ? select([['','Use a detected mode'], ...availableModes.map(m => [m.value,m.label])], '',
         {'aria-label':'Detected modes for ' + connector, onchange:e => { if (e.target.value) mode.value = e.target.value; redrawLayout(); }}) : null;
       const scaleSteps = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
@@ -2110,6 +2117,7 @@ export function displaysPage(pc, state, h) {
       const settings = node('div',{class:'stack display-state-settings'},row(primaryLabel,hdrLabel),
         node('div',{class:'stack'},field('Resolution @ refresh rate',mode),modes && field('Detected mode',modes)),
         grid(field('Scale',scale),field('Orientation',orientation)),
+        grid(field('Replica of',mirror),field('VRR / Adaptive Sync',vrr)),
         node('details',{},node('summary',{},'Coordinates'),grid(field('Horizontal position (X)',posX),field('Vertical position (Y)',posY))));
       function updateState() {
         const value=selectedState();
@@ -2124,8 +2132,10 @@ export function displaysPage(pc, state, h) {
         ...(primary.checked || opt.primary !== undefined ? {primary:primary.checked} : {}),
         ...(hdr.checked || opt.hdr !== undefined ? {hdr:hdr.checked} : {}), ...(mode.value ? {mode:mode.value.trim()} : {}),
         ...(scale.value ? {scale:Number(scale.value)} : {}), ...(orientation.value ? {orientation:orientation.value} : {}),
+        ...(mirror.value || opt.mirror !== undefined ? {mirror:mirror.value} : {}),
+        ...(vrr.value ? {vrr:vrr.value} : {}),
         ...(position.value ? {position:position.value.trim()} : {})} : {})} : null});
-      for (const control of [...selectors,primary,hdr,mode,scale,orientation,posX,posY,position]) control.addEventListener('input', () => {
+      for (const control of [...selectors,primary,hdr,mode,scale,orientation,mirror,vrr,posX,posY,position]) control.addEventListener('input', () => {
         updateState();
         if ((control===primary||selectors.includes(control)) && selectedState()==='enabled' && primary.checked) {
           for (const output of outputs.values()) if (output.primary!==primary && output.selectedState()==='enabled') output.primary.checked=false;

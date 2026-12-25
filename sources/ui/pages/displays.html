@@ -24,8 +24,21 @@
  <div class="mini-note" id="screenAudioSummary">Automatic mode uses resilient hardware &amp; EDID matching when Linux renumbers sinks or card profiles. Also available via SSH: <code>display-profiles capture &lt;name&gt;</code>.</div>
  </div>
 </details>
-<div class="controls display-page-actions"><label class="field">Available display <select id="screenOutputChoice" class="select-inline"><option value="">Detect displays first</option></select></label><button class="btn" id="screenAddOutput">Add selected display</button><button class="btn" id="screenArrangeH">Arrange side by side</button><button class="btn" id="screenArrangeV">Stack vertically</button><details><summary>Profile tools</summary><div class="controls"><button class="btn" id="screenExport">Export all profiles</button><button class="btn" id="screenImport">Import profiles</button><button class="btn" id="screenPreview">Preview commands</button><button class="btn warning" id="screenRemove">Delete profile</button></div></details></div>
+<div class="controls display-page-actions"><label class="field">Available display <select id="screenOutputChoice" class="select-inline"><option value="">Detect displays first</option></select></label><button class="btn" id="screenAddOutput">Add selected display</button><button class="btn" id="screenArrangeH">Arrange side by side</button><button class="btn" id="screenArrangeV">Stack vertically</button></div>
+<details class="display-detail"><summary>Profile tools</summary><div class="controls"><button class="btn" id="screenExport">Export all profiles</button><button class="btn" id="screenImport">Import profiles</button><button class="btn" id="screenPreview">Preview commands</button><button class="btn warning" id="screenRemove">Delete profile</button></div></details>
 <pre id="screenLog" hidden></pre>
 </div>
-<div class="panel"><h3>Connected displays</h3><div id="displayDiscovery" class="mini-note">Detection runs automatically in KDE Plasma.</div><div class="controls"><button class="btn" id="screenStatus">Refresh detected displays</button></div><p class="mini-note">Connected displays and supported resolution/refresh-rate options are read from KDE Plasma automatically. Start this manager from KDE Plasma to configure outputs.</p><pre id="screenStatusLog" hidden></pre></div></section>
+<div class="panel"><h3>Connected displays</h3><div id="displayDiscovery" class="mini-note">Detection runs automatically in KDE Plasma.</div><div class="controls"><button class="btn" id="screenStatus">Refresh detected displays</button></div><p class="mini-note">Connected displays and supported resolution/refresh-rate options are read from KDE Plasma automatically. Start this manager from KDE Plasma to configure outputs.</p><pre id="screenStatusLog" hidden></pre></div>
+<div class="panel" id="gameModeDisplayPanel">
+ <h3>Game Mode Display</h3>
+ <p class="mini-note">Choose the default display used when entering Steam Game Mode (via native <code>gamescope-session-plus</code> <code>OUTPUT_CONNECTOR</code>). Independent of KDE display profiles.</p>
+ <div class="controls"><label class="field">Default Game Mode display <select id="gameModeDisplaySelect" class="select-inline"><option value="">Automatic (Bazzite default)</option></select></label><button class="btn primary" id="gameModeDisplaySave" type="button">Save Game Mode display</button></div>
+ <p class="mini-note" id="gameModeDisplayStatus" role="status"></p>
+</div>
+<div class="panel" id="hdmiCecPanel">
+ <div class="topline"><h3>HDMI-CEC</h3><span class="chip" id="hdmiCecBadge">Checking</span></div>
+ <p class="mini-note" id="hdmiCecStatus" role="status">Checking native Bazzite HDMI-CEC tools and hardware…</p>
+ <div class="controls"><button class="btn tiny" id="hdmiCecRefresh" type="button">Refresh CEC status</button><button class="btn tiny" id="hdmiCecEnable" type="button" hidden>Enable CEC</button><button class="btn tiny" id="hdmiCecDisable" type="button" hidden>Disable CEC</button><button class="btn tiny" data-cec-action="power-on" type="button" hidden>Power On TV</button><button class="btn tiny" data-cec-action="standby" type="button" hidden>Standby TV</button><button class="btn tiny" data-cec-action="active-source" type="button" hidden>Select Input</button></div>
+ <details class="compact-details"><summary>HDMI-CEC diagnostics</summary><pre id="hdmiCecDiagnostics"></pre></details>
+</div></section>
 

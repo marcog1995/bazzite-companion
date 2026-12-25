@@ -6,7 +6,7 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 ## GitHub Issues Tracker (`marcog1995/bazzite-companion`)
 
-Current version: `1.5.2-experimental.2` (next target bump: **`1.5.3-experimental.1`**).
+Current version: `1.5.3-experimental.1` (next target bump: **`1.5.3-experimental.2`**).
 
 | Issue | Area | Title | Status | Commit / Notes |
 | --- | --- | --- | --- | --- |
@@ -19,15 +19,15 @@ Current version: `1.5.2-experimental.2` (next target bump: **`1.5.3-experimental
 | `#10` | Input | Correct standalone two-finger scroll direction | Done | `9e0a362` (`currentY - twoFingerY` matching streaming) |
 | `#11` | Input | Fix virtual gamepad analog pointer control | Pending | Phase 1 |
 | `#12` | Input | Manage KDE cursor visibility during gameplay | Pending | Phase 1 (verify KWin Wayland capabilities) |
-| `#13` | Display | Unify Manager & Remote display editors | Partial | `9e0a362` (Remote X/Y done; Profile tools polish in Phase 2) |
+| `#13` | Display | Unify Manager & Remote display editors | Done | `9e0a362` + Profile tools layout + full parity controls |
 | `#14` | Display | Use percentages for display scale | Done | `9e0a362` (UI-only `%` conversion, exact float factors) |
-| `#15` | Display | Support native display replication | Pending | Phase 2 (`kscreen-doctor` supports `mirror`) |
-| `#16` | Display | Support VRR / Adaptive Sync | Pending | Phase 2 (probe per-output capability) |
-| `#17` | Display | Configure default Game Mode display | Pending | Phase 2 (`gamescope-session-plus`) |
-| `#18` | Display | Live Game Mode display switching | Pending | Phase 2 (capability probe only if safe/reversible) |
-| `#19` | Display | Shared Select Display action Desktop/Game Mode | Pending | Phase 2 |
-| `#20` | Display | Integrate native Bazzite HDMI-CEC settings | Pending | Phase 3 (`cecd.service` masked, no `/dev/cec*` here) |
-| `#21` | Display | Integrate HDMI-CEC actions & automations | Pending | Phase 3 |
+| `#15` | Display | Support native display replication | Done | `kscreen-doctor` `mirror` in `display_discovery.py`, `display_profiles.py`, Manager & Remote |
+| `#16` | Display | Support VRR / Adaptive Sync | Done | `vrrPolicy` detection & `output.<name>.vrr.*` in Manager & Remote |
+| `#17` | Display | Configure default Game Mode display | Done | `OUTPUT_CONNECTOR` via `~/.config/environment.d/90-bcm-gamemode-display.conf` + Manager panel |
+| `#18` | Display | Live Game Mode display switching | Documented | `gamescope-session-plus` has no safe live connector swap; honestly noted in UI |
+| `#19` | Display | Shared Select Display action Desktop/Game Mode | Pending | Phase 2 follow-up (Remote dispatch) |
+| `#20` | Display | Integrate native Bazzite HDMI-CEC settings | Done | Native `cecd.service` + `/dev/cec*` + `cec-ctl` panel with honest states |
+| `#21` | Display | Integrate HDMI-CEC actions & automations | Partial | Direct CEC commands (`power-on`, `standby`, `active-source`) added; registry/automation hook next |
 | `#23` | Streaming | Unify pairing & hide internal Sunshine auth | Done | `9e0a362` (exact ready message, PIN wording removed) |
 | `#24` | Remote | App Launcher Quick Control & Actions rename | Done | `9e0a362` (rename) + Quick Control dialog reusing `bcmCompanion.actions` |
 | `#25` | Streaming | PiP & in-app mini player | Pending | Phase 4 |

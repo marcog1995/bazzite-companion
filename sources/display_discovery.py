@@ -67,12 +67,11 @@ def parse_kscreen_json(text):
         raise ValueError('KScreen did not return valid JSON') from exc
     if not isinstance(obj.get('outputs'),list):
         raise ValueError('KScreen JSON does not contain an outputs list')
+    outputs_raw = [d for d in obj['outputs'] if isinstance(d,dict) and isinstance(d.get('name'),str)
+                   and re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,60}',d['name'])]
+    id_to_name = {d.get('id'): d['name'] for d in outputs_raw if d.get('id') is not None}
     found=[]
-    for d in obj['outputs']:
-        if not isinstance(d,dict) or not isinstance(d.get('name'),str):
-            continue
-        if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,60}',d['name']):
-            continue
+    for d in outputs_raw:
         current_id=str(d.get('currentModeId'))
         preferred={str(p) for p in (d.get('preferredModes') or [])}
         raw=[]
@@ -101,12 +100,20 @@ def parse_kscreen_json(text):
             rotation=1
         label = ' '.join(dict.fromkeys(str(d[key]).strip() for key in ('vendor','model')
                                         if isinstance(d.get(key), str) and d[key].strip()))
+        rep_id = d.get('replicationSource', 0)
+        mirror = id_to_name.get(rep_id, '') if rep_id else ''
+        vrr_supported = 'vrrPolicy' in d
+        vrr = {0:'never',1:'always',2:'automatic'}.get(d.get('vrrPolicy'), 'automatic') if vrr_supported else ''
         found.append({'name':d['name'],'label':label,'connected':bool(d.get('connected')),'enabled':bool(d.get('enabled')),
           'primary':d.get('priority')==1 or d.get('primary') is True,'modes':modes,
           'currentMode':current or (modes[0]['value'] if modes else ''),
           'position':f'{x},{y}','scale':float(d.get('scale') or 1),
           'orientation':{1:'normal',2:'left',4:'inverted',8:'right'}.get(rotation,'normal'),
-          'hdr':bool(d.get('hdr',d.get('hdrEnabled',False)))})
+          'hdr':bool(d.get('hdr',d.get('hdrEnabled',False))),
+          'mirror':mirror,
+          'replicationSupported':'replicationSource' in d,
+          'vrrSupported':vrr_supported,
+          'vrr':vrr})
     return found
 
 

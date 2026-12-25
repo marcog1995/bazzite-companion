@@ -179,6 +179,22 @@ def get_screens_audio(server, query):
     return manager_displays.screen_audio_outputs()
 
 
+def get_screens_gamemode(server, query):
+    return manager_displays.gamemode_display_state()
+
+
+def post_screens_gamemode(server, data):
+    return manager_displays.save_gamemode_display(data.get('output', '') if isinstance(data, dict) else '')
+
+
+def get_screens_cec(server, query):
+    return manager_displays.cec_state()
+
+
+def post_screens_cec(server, data):
+    return manager_displays.cec_command(data.get('action', '') if isinstance(data, dict) else '')
+
+
 def get_sleep_timer(server, query):
     return manager_wake.sleep_timer_status()
 
@@ -765,6 +781,8 @@ GET_ROUTES = {
     '/api/screens': get_screens,
     '/api/screens/detect': get_screens_detect,
     '/api/screens/audio': get_screens_audio,
+    '/api/screens/gamemode': get_screens_gamemode,
+    '/api/screens/cec': get_screens_cec,
     '/api/sleep-timer': get_sleep_timer,
     '/api/controller/preference': get_controller_preference,
     '/api/controller/wake': get_controller_wake,
@@ -803,6 +821,8 @@ POST_ROUTES = {
     '/api/screens/audio/test': post_screens_audio_test,
     '/api/screens/apply': post_screens_apply,
     '/api/screens/status': post_screens_status,
+    '/api/screens/gamemode': post_screens_gamemode,
+    '/api/screens/cec': post_screens_cec,
     '/api/controller/save': post_controller_save,
     '/api/sleep-timer': post_sleep_timer,
     '/api/controller/preference': post_controller_preference,

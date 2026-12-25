@@ -124,6 +124,18 @@ def validate(doc):
                 raise ValueError('Scale must be between 0.5 and 4')
             if 'hdr' in opt and not isinstance(opt['hdr'], bool):
                 raise ValueError('HDR must be true/false')
+            if 'vrr' in opt and opt['vrr'] not in ('', 'never', 'automatic', 'always'):
+                raise ValueError('VRR must be never, automatic, or always')
+            if 'mirror' in opt:
+                mirror_src = opt['mirror']
+                if not isinstance(mirror_src, str) or (mirror_src and not OUTPUT.fullmatch(mirror_src)):
+                    raise ValueError(f'{name}: invalid replication source for {output}')
+                if mirror_src == output:
+                    raise ValueError(f'{name}: {output} cannot replicate itself')
+                if mirror_src and outs.get(mirror_src, {}).get('enabled') is not True:
+                    raise ValueError(f'{name}: replication source {mirror_src} must be enabled')
+                if mirror_src and outs.get(mirror_src, {}).get('mirror'):
+                    raise ValueError(f'{name}: circular or chained replication is not allowed for {output}')
         if primaries > 1:
             raise ValueError(f'{name}: more than one primary display')
         if 'audio' in profile and profile['audio'] is not None and audio_mod is not None:
@@ -258,6 +270,10 @@ def command(profile, resolved_modes=None, live_positions=None):
         for attr in ('mode','scale','orientation'):
             if attr in settings and str(settings[attr]):
                 argv.append(f'output.{output}.{attr}.{resolved_modes.get(output, canonical_mode(settings[attr])) if attr == "mode" else settings[attr]}')
+        if 'mirror' in settings:
+            argv.append(f'output.{output}.mirror.{settings["mirror"] or "none"}')
+        if settings.get('vrr') in ('never', 'automatic', 'always'):
+            argv.append(f'output.{output}.vrr.{settings["vrr"]}')
         if output in positions:
             x, y = positions[output]
             argv.append(f'output.{output}.position.{x},{y}')
