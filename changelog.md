@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.5.3-experimental.10
+
+- Align `tests/webkit_manager_smoke.py` with the new **Wake from Sleep** behavior so manually classified non-controller peripherals (e.g. `Keyboard`) are verified to appear in **Wake from Sleep** while remaining excluded from controller battery listings.
+
 ## 1.5.3-experimental.9
 
 - **Devices & Wake for all classified peripherals & clean After Wake layout:** Remove the remaining controller-only guard in `wake_on_controller.change_device()` and Manager/Remote wake filters so any device manually assigned a type (Mouse, Keyboard, Wireless Receiver, Audio Device, Controller, Other Device) appears in **Wake from Sleep** and can toggle hardware wake; move per-controller **Game Mode after Wake** switches cleanly under **Switch to Game Mode after Wake** (`#wakeAllowedControllersBox`) with proper spacing and a 3-column **Wake from Sleep** table.

@@ -6,7 +6,7 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 ## GitHub Issues Tracker (`marcog1995/bazzite-companion`)
 
-Current version: `1.5.3-experimental.9` (next target bump: **`1.5.3-experimental.10`**).
+Current version: `1.5.3-experimental.10` (next target bump: **`1.5.3-experimental.11`**).
 
 | Issue | Area | Title | Status | Commit / Notes |
 | --- | --- | --- | --- | --- |

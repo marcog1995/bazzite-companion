@@ -1761,7 +1761,7 @@ def exercise(html, origin, width):
       select.dispatchEvent(new Event('change',{bubbles:true}));
       return true;
     """)
-    wait_for(lambda: run("return controllerOverrides['generic-fixture']==='Keyboard'&&!document.querySelector('#wakeControllerRows').textContent.includes('Fixture keyboard')&&!document.querySelector('#controllerBatteries').textContent.includes('Fixture keyboard')&&!document.querySelector('[data-device-id=generic-fixture] [data-device-battery]')") == 'true')
+    wait_for(lambda: run("return controllerOverrides['generic-fixture']==='Keyboard'&&document.querySelector('#wakeControllerRows').textContent.includes('Fixture keyboard')&&!document.querySelector('#controllerBatteries').textContent.includes('Fixture keyboard')&&!document.querySelector('[data-device-id=generic-fixture] [data-device-battery]')") == 'true')
     run("document.querySelector('[data-tab=controller-wake]').click();document.querySelector('#wakeAdvanced').open=true;return true;")
     assert run("return document.querySelector('#wakeAdvanced').open") == 'true'
     run("document.querySelector('[data-setup-scan]').click();return true;")
