@@ -105,9 +105,6 @@ class VirtualPad:
             limits = [0]*256
             for code,(low,high) in PAD_AXES.items():
                 limits[code],limits[64+code] = high,low
-                if code in (0,1,3,4):
-                    limits[128+code] = 16
-                    limits[192+code] = 1280
             description = struct.pack('80sHHHHI256i',b'BC',6,0,0,1,0,*limits)
             if os.write(fd,description) != len(description):
                 raise OSError('Incomplete controller descriptor.')
@@ -187,6 +184,88 @@ class VirtualPad:
                         mouse.apply(mouse.neutral)
             finally:
                 self.close()
+
+
+class VirtualPointer:
+    """Low-latency Linux uinput relative pointer owned by the input worker."""
+    neutral = frozenset()
+    BTN_CODES = {'left': 0x110, 'right': 0x111, 'middle': 0x112}
+
+    def __init__(self):
+        self.fd = None
+        self.held = set()
+        self.deadline = None
+
+    def open(self):
+        fd = os.open(UINPUT, os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+        try:
+            for kind in (1, 2):  # EV_KEY, EV_REL
+                fcntl.ioctl(fd, 0x40045564, kind)  # UI_SET_EVBIT
+            for code in self.BTN_CODES.values():
+                fcntl.ioctl(fd, 0x40045565, code)  # UI_SET_KEYBIT
+            for rel in (0, 1, 6, 8):  # REL_X, REL_Y, REL_HWHEEL, REL_WHEEL
+                fcntl.ioctl(fd, 0x40045566, rel)  # UI_SET_RELBIT
+            description = struct.pack('80sHHHHI256i', b'BC Pointer', 6, 0, 0, 1, 0, *([0] * 256))
+            if os.write(fd, description) != len(description):
+                raise OSError('Incomplete pointer descriptor.')
+            fcntl.ioctl(fd, 0x5501)  # UI_DEV_CREATE
+            self.fd = fd
+        except OSError:
+            os.close(fd)
+            raise
+
+    def _emit(self, events):
+        if self.fd is None:
+            self.open()
+        packet = b''.join(struct.pack('llHHi', 0, 0, *ev) for ev in [*events, (0, 0, 0)])
+        if os.write(self.fd, packet) != len(packet):
+            raise OSError('Incomplete pointer event.')
+
+    def move(self, dx, dy):
+        events = []
+        if dx:
+            events.append((2, 0, dx))
+        if dy:
+            events.append((2, 1, dy))
+        if events:
+            self._emit(events)
+
+    def scroll(self, delta, horizontal=0):
+        events = []
+        if delta:
+            events.append((2, 8, delta))
+        if horizontal:
+            events.append((2, 6, horizontal))
+        if events:
+            self._emit(events)
+
+    def click(self, button):
+        code = self.BTN_CODES[button]
+        self._emit([(1, code, 1)])
+        self._emit([(1, code, 0)])
+
+    def apply(self, buttons):
+        target = set(buttons)
+        changes = [(self.BTN_CODES[name], 1 if name in target else 0)
+                   for name in BUTTONS if (name in target) != (name in self.held)]
+        if changes:
+            self.held = target
+            self.deadline = time.monotonic() + PAD_IDLE if self.held else None
+            self._emit([(1, code, val) for code, val in changes])
+        elif self.held:
+            self.deadline = time.monotonic() + PAD_IDLE
+        else:
+            self.deadline = None
+
+    def close(self):
+        if self.fd is not None:
+            try:
+                if self.held:
+                    self.apply(self.neutral)
+            finally:
+                os.close(self.fd)
+                self.fd = self.deadline = None
+                self.held.clear()
 
 
 class MouseButtons:
@@ -309,6 +388,9 @@ class GamepadRouting:
             self.stop_focus()
         self.next_probe = time.monotonic()+18
         try:
+            runtime_dir = Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
+            if not session_changed and not any(runtime_dir.glob('gamescope-*')):
+                return
             import remote_streaming
             if remote_streaming.session_kind() != 'game':
                 return
@@ -696,65 +778,87 @@ def _run_session():
     env['YDOTOOL_SOCKET'] = str(SOCKET)
     print(json.dumps({'ready':True},separators=(',',':')),flush=True)
     pad = VirtualPad()
-    mouse = MouseButtons(executable,env)
+    uinput_pointer = VirtualPointer() if pad_available() else None
+    mouse = uinput_pointer or MouseButtons(executable,env)
     routing = GamepadRouting(pad,MenuKeys(executable,env))
     cursor = KdeCursorVisibility()
-    for raw in pad.messages(sys.stdin.buffer,mouse,routing):
-        try:
-            if not raw.endswith(b'\n') or len(raw) > MAX_EVENT_BYTES:
-                raise ValueError
-            event = json.loads(raw.decode('utf-8'),parse_constant=lambda _value: (_ for _ in ()).throw(ValueError()))
-            argv = event_arguments(event)
-            if event['type'] == 'buttons':
-                cursor.restore()
-                mouse.apply(event['held'])
-            elif event['type'] == 'click' and event['button'] in mouse.held:
-                raise ValueError('Mouse button already held.')
-            elif event['type'] == 'gamepad':
-                if not routing.menu and (event['buttons'] or any(abs(v) > 8192 for v in event['axes']) or any(event['triggers'])):
-                    cursor.hide()
-                routing.report(event)
-            elif event['type'] == 'gamepad-session':
-                cursor.restore()
-                routing.neutralize()
-                routing.refresh(session_changed=True)
-            elif event['type'] == 'gamepad-neutral':
-                cursor.restore()
-                routing.neutralize()
-            elif event['type'] == 'qam':
-                raise ValueError('Quick Access Menu requires the authorized Remote handler.')
-            elif event['type'] in ('gamepad-close','release'):
-                cursor.restore()
-                routing.close()
-                pad.close()
-                if event['type'] == 'release':
-                    mouse.apply(mouse.neutral)
-            elif argv is not None:
-                if event['type'] in ('move','scroll','click','key','text'):
+    try:
+        for raw in pad.messages(sys.stdin.buffer,mouse,routing):
+            try:
+                if not raw.endswith(b'\n') or len(raw) > MAX_EVENT_BYTES:
+                    raise ValueError
+                event = json.loads(raw.decode('utf-8'),parse_constant=lambda _value: (_ for _ in ()).throw(ValueError()))
+                argv = event_arguments(event)
+                if event['type'] == 'buttons':
                     cursor.restore()
-                if argv[0] == '__text__':
-                    # Reuse the desktop keyboard's committed UTF-8 input path.
-                    # Text travels over stdin, never in the process arguments.
-                    helper = Path.home()/'.local/share/bazzite-companion-manager/bin/clipboard-ssh'
-                    if helper.is_symlink() or not helper.is_file():
-                        raise ValueError('Native text input is not installed.')
-                    command = [str(helper),'--live-edits']
-                    data = json.dumps([{'erase':int(argv[1]),'text':argv[2]}],
-                                      ensure_ascii=False).encode('utf-8')
-                else:
-                    command = [executable,*argv]
-                    data = b''
-                result = subprocess.run(command,input=data,stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL,env=env,timeout=4,check=False)
-                if argv[0] == '__text__' and result.returncode == 3:
-                    print('{"textUnavailable":true}',flush=True)
-                    continue
-                if result.returncode:
-                    raise OSError
-            print('{"ok":true}',flush=True)
-        except (ValueError,TypeError,UnicodeDecodeError,OSError,subprocess.SubprocessError,RecursionError):
-            print('{"ok":false}',flush=True)
-    cursor.restore()
+                    mouse.apply(event['held'])
+                elif event['type'] == 'click' and event['button'] in mouse.held:
+                    raise ValueError('Mouse button already held.')
+                elif uinput_pointer is not None and event['type'] in ('move', 'scroll', 'click'):
+                    cursor.restore()
+                    try:
+                        if event['type'] == 'move':
+                            uinput_pointer.move(event['dx'], event['dy'])
+                        elif event['type'] == 'scroll':
+                            uinput_pointer.scroll(event['delta'])
+                        else:
+                            uinput_pointer.click(event['button'])
+                    except OSError:
+                        uinput_pointer.close()
+                        uinput_pointer = None
+                        mouse = MouseButtons(executable, env)
+                        result = subprocess.run([executable, *argv], input=b'', stdout=subprocess.DEVNULL,
+                                                stderr=subprocess.DEVNULL, env=env, timeout=4, check=False)
+                        if result.returncode:
+                            raise OSError
+                elif event['type'] == 'gamepad':
+                    if not routing.menu and (event['buttons'] or any(abs(v) > 8192 for v in event['axes']) or any(event['triggers'])):
+                        cursor.hide()
+                    routing.report(event)
+                elif event['type'] == 'gamepad-session':
+                    cursor.restore()
+                    routing.neutralize()
+                    routing.refresh(session_changed=True)
+                elif event['type'] == 'gamepad-neutral':
+                    cursor.restore()
+                    routing.neutralize()
+                elif event['type'] == 'qam':
+                    raise ValueError('Quick Access Menu requires the authorized Remote handler.')
+                elif event['type'] in ('gamepad-close','release'):
+                    cursor.restore()
+                    routing.close()
+                    pad.close()
+                    if event['type'] == 'release':
+                        mouse.apply(mouse.neutral)
+                elif argv is not None:
+                    if event['type'] in ('move','scroll','click','key','text'):
+                        cursor.restore()
+                    if argv[0] == '__text__':
+                        # Reuse the desktop keyboard's committed UTF-8 input path.
+                        # Text travels over stdin, never in the process arguments.
+                        helper = Path.home()/'.local/share/bazzite-companion-manager/bin/clipboard-ssh'
+                        if helper.is_symlink() or not helper.is_file():
+                            raise ValueError('Native text input is not installed.')
+                        command = [str(helper),'--live-edits']
+                        data = json.dumps([{'erase':int(argv[1]),'text':argv[2]}],
+                                          ensure_ascii=False).encode('utf-8')
+                    else:
+                        command = [executable,*argv]
+                        data = b''
+                    result = subprocess.run(command,input=data,stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL,env=env,timeout=4,check=False)
+                    if argv[0] == '__text__' and result.returncode == 3:
+                        print('{"textUnavailable":true}',flush=True)
+                        continue
+                    if result.returncode:
+                        raise OSError
+                print('{"ok":true}',flush=True)
+            except (ValueError,TypeError,UnicodeDecodeError,OSError,subprocess.SubprocessError,RecursionError):
+                print('{"ok":false}',flush=True)
+    finally:
+        if uinput_pointer is not None:
+            uinput_pointer.close()
+        cursor.restore()
     return 0
 
 

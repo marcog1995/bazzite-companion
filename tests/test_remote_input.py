@@ -308,6 +308,25 @@ class RemoteInputTests(unittest.TestCase):
             self.assertNotIn('loadEffect', calls)
             self.assertNotIn('unloadEffect', calls)
 
+    def test_virtual_pointer_emits_low_latency_uinput_move_scroll_and_buttons(self):
+        reader, writer = os.pipe()
+        self.addCleanup(os.close, reader)
+        pointer = remote_input.VirtualPointer()
+        pointer.fd = writer
+        pointer.move(-12, 24)
+        move_events = [ev[2:] for ev in struct.iter_unpack('llHHi', os.read(reader, 4096))]
+        self.assertEqual(move_events, [(2, 0, -12), (2, 1, 24), (0, 0, 0)])
+        pointer.scroll(2, -1)
+        scroll_events = [ev[2:] for ev in struct.iter_unpack('llHHi', os.read(reader, 4096))]
+        self.assertEqual(scroll_events, [(2, 8, 2), (2, 6, -1), (0, 0, 0)])
+        pointer.apply(['left'])
+        down_events = [ev[2:] for ev in struct.iter_unpack('llHHi', os.read(reader, 4096))]
+        self.assertEqual(down_events, [(1, 0x110, 1), (0, 0, 0)])
+        self.assertEqual(pointer.held, {'left'})
+        pointer.close()
+        self.assertEqual(pointer.held, set())
+        self.assertIsNone(pointer.fd)
+
 
 if __name__=='__main__':
     unittest.main()

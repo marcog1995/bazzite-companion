@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
-import {standardPad,mergePads,streamingSink,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates} from '../public/gamepad.js';
+import {standardPad,mergePads,streamingSink,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates,analogPointerStep,createGamepadPointerController} from '../public/gamepad.js';
 import {clampView, playbackState, connectionQuality, videoEnded, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle, captureViewportRectangle} from '../public/streaming-viewer.js';
 import {streamingPreferences,defaultQuick,defaultBar,nearestBarEdge} from '../public/streaming-controls.js';
 import {directPointerGesture,directPointerPosition} from '../public/streaming-input.js';
@@ -702,4 +702,33 @@ test('Intentional physical Guide+A emits ordered button edges exactly once',()=>
   assert.deepEqual(orderedPadStates(neutral,chord).map(report=>report.buttons),[65536,65537]);
   assert.deepEqual(orderedPadStates(chord,neutral).map(report=>report.buttons),[65536,0]);
   assert.deepEqual(orderedPadStates(neutral,{...neutral,buttons:65536}).map(report=>report.buttons),[65536]);
+});
+
+test('Gamepad analog pointer stepping, speed modifiers and Pointer Mode controller',()=>{
+  assert.deepEqual(analogPointerStep(0.05,0,16),[0,0]);
+  const slow=analogPointerStep(0.6,0,16,{multiplier:0.35})[0];
+  const normal=analogPointerStep(0.6,0,16)[0];
+  const fast=analogPointerStep(0.6,0,16,{multiplier:1.75})[0];
+  assert.ok(slow>0 && slow<normal && normal<fast);
+  assert.ok(Math.abs(analogPointerStep(0.8,0,16)[0]*2 - analogPointerStep(0.8,0,32)[0])<1e-8);
+  const padOut=[],mouseBtns=[],scrolls=[];
+  const ctrl=createGamepadPointerController({
+    setButtons:held=>mouseBtns.push([...held]),
+    scroll:(dx,dy)=>scrolls.push([dx,dy]),
+    passState:s=>padOut.push(s),
+  });
+  const active={buttons:1|(1<<12),axes:[12000,0,0,0],triggers:[0,0]};
+  ctrl.handle(active);
+  assert.equal(padOut.at(-1).buttons,active.buttons);
+  assert.equal(mouseBtns.length,0);
+  ctrl.toggle();
+  assert.equal(ctrl.isEnabled(),true);
+  assert.equal(padOut.at(-1).buttons,0);
+  ctrl.handle(active);
+  assert.deepEqual(mouseBtns.at(-1),['left']);
+  assert.deepEqual(scrolls.at(-1),[0,1]);
+  assert.deepEqual(padOut.at(-1),{buttons:0,axes:[0,0,0,0],triggers:[0,0]});
+  ctrl.toggle();
+  assert.equal(ctrl.isEnabled(),false);
+  assert.deepEqual(mouseBtns.at(-1),[]);
 });

@@ -669,7 +669,22 @@ dialog.pad-screen {
   transition:opacity .18s ease;
 }
 .pad-overlay.pad-asleep {opacity:0;pointer-events:none}
-.pad-overlay.pad-asleep .pad-key {pointer-events:none}
+.pad-overlay.pad-asleep :is(.pad-key,.pad-pointer-toggle) {pointer-events:none}
+.pad-pointer-toggle {
+  display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 11px;border-radius:999px;
+  font:650 .8rem/1 system-ui;white-space:nowrap;pointer-events:auto;touch-action:manipulation;
+}
+.pad-pointer-toggle svg {width:14px;height:14px;fill:currentColor;stroke:none;flex:none}
+.pad-pointer-toggle[aria-pressed="true"] {background:var(--accent);border-color:#ece4ff;color:#fff}
+.pad-head .pad-pointer-toggle {order:-1;min-height:38px}
+.pad-overlay .pad-pointer-toggle {
+  position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:2;
+  background:#151821d8;color:#fff;border:1.5px solid var(--line);box-shadow:0 2px 8px #0006;
+}
+.pad-overlay .pad-pointer-toggle[aria-pressed="true"] {background:var(--accent);border-color:#ece4ff}
+@media (orientation:portrait) {
+  .pad-overlay .pad-pointer-toggle {bottom:auto;top:46%}
+}
 .pad-surface .pad-key {
   position:absolute;transform:translate(-50%,-50%);margin:0;padding:0;text-align:center;
   display:grid;place-items:center;pointer-events:auto;font:650 clamp(14px,2.4cqw,18px)/1 system-ui;

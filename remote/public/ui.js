@@ -420,7 +420,7 @@ export function streamingPage(h) {
       node('p',{id:'streaming-settings-status',class:'small',role:'status'}),
       node('p',{id:'streaming-diagnostic-values',class:'small',role:'status'})]],
     ['mouse','Mouse & Touch',[
-      field('Touchscreen',select([['mouseRelative','Trackpad'],['directPointer','Direct Pointer']],'mouseRelative',
+      field('Touchscreen',select([['mouseRelative','Trackpad'],['directPointer','Direct Pointer'],['pointAndDrag','Point and Drag'],['localCursor','Local Cursor']],'mouseRelative',
         {id:'streaming-touch-mode',onchange:event=>h.inputMode?.('touchMode',event.target.value)})),
       node('p',{id:'streaming-touch-mode-note',class:'small muted'}),
       node('div',{id:'streaming-pointer-offset-settings',class:'stack'},
@@ -429,7 +429,7 @@ export function streamingPage(h) {
         row(node('output',{id:'streaming-pointer-offset-value',for:'streaming-pointer-offset'},'24 CSS px'),
           button('Reset',()=>h.inputMode?.('pointerOffset',24),{'aria-label':'Reset Pointer Offset'})),
         notice('Position the PC pointer above your finger. The offset decreases near the visible edges.')),
-      field('Physical Mouse & Trackpad',select([['follow','Absolute Pointer'],['relative','Relative Mouse'],['localCursor','Local cursor'],['pointAndDrag','Point and Drag']],'follow',
+      field('Physical Mouse & Trackpad',select([['follow','Absolute Pointer'],['relative','Relative Mouse'],['localCursor','Local Cursor']],'follow',
         {id:'streaming-mouse-mode',onchange:event=>h.inputMode?.('mouseMode',event.target.value)})),
       node('p',{id:'streaming-mouse-mode-note',class:'small muted'}),
       button('Lock Mouse',null,{id:'streaming-lock-mouse',hidden:true}),

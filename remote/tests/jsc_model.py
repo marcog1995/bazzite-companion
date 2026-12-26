@@ -78,7 +78,7 @@ controls = (ROOT / 'public/streaming-controls.js').read_text().replace('export '
 stream_input = (ROOT / 'public/streaming-input.js').read_text().replace('export ', '')
 stream_input = 'const {directPointerGesture,directPointerPosition}=(()=>{'+stream_input+';return {directPointerGesture,directPointerPosition};})();'
 pad = (ROOT / 'public/gamepad.js').read_text().replace('export ', '')
-pad = 'const {standardPad,mergePads,streamingSink,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates} = (()=>{'+pad+';return {standardPad,mergePads,streamingSink,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates};})();'
+pad = 'const {standardPad,mergePads,streamingSink,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates,analogPointerStep,createGamepadPointerController} = (()=>{'+pad+';return {standardPad,mergePads,streamingSink,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates,analogPointerStep,createGamepadPointerController};})();'
 program = harness.replace('WORKER_SOURCE', worker).replace('STORAGE_SOURCE', json.dumps(storage)) + model + '\n' + pdf + '\n' + layout + '\n' + viewer + '\n' + controls + '\n' + stream_input + '\n' + pad + '\n' + cases + '''
 (async () => {
   for (const [name, action] of tests) {

@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.5.3-experimental.14
+
+- **Touchscreen & Physical Mouse modes:** Restore all distinct Touchscreen (**Trackpad** first and default, **Direct Pointer**, **Point and Drag**, **Local Cursor**) and Physical Mouse & Trackpad (**Absolute Pointer**, **Relative Mouse**, **Local Cursor**) input modes while omitting redundant duplicates.
+- **Gamepad pointer control overhaul (`#11`):** Add touch-down origin centering with a dynamic thumb leash and refined dual-zone progressive stick curve (`0.52·f² + 0.48·f`) so virtual sticks respond immediately on reversal without jump or overshoot; remove kernel `uinput` `absfuzz`/`absflat` hysteresis and skip periodic `loginctl` probes on Desktop Mode; add a zero-inertia **Gamepad Pointer Mode** (**Pointer** pill or hold **View** for 0.6 s, with `LB` 0.35× precision, `RB` 1.75× boost, `A`/`RT` click & drag, `B`/`LT` right-click, `X` middle-click and D-pad/dual-stick scrolling) across both Remote Streaming and standalone Virtual Pad, backed by a native `/dev/uinput` `VirtualPointer` relative mouse device.
+- **Safari WebRTC PiP hardening & iOS PWA documentation:** Apply the `WebKit Bug 262479` `video.controls` presentation-controller initialization workaround for live `MediaStream` Picture-in-Picture on Safari, and document Picture-in-Picture, the draggable in-app Mini Player, and iOS/iPadOS Home Screen PWA WebKit limitations (`WebKit Bug 303885`) in the Remote streaming and embedded app guides.
+
 ## 1.5.3-experimental.13
 
 - Align `tests/webkit_manager_smoke.py` with the renamed **Uncategorized** section summary under **Devices & Wake**.
