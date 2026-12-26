@@ -105,6 +105,23 @@ async function loadReleaseCheck(){
  catch(_){/* The check is optional. Installation and updates from a file keep working. */}
 }
 $('checkForUpdates').onclick=()=>run(async()=>{releaseCheck=await api('/api/update/check',{});renderReleaseCheck();});
+$('dashboardCheckUpdates')?.addEventListener('click',()=>run(async()=>{
+ const btn=$('dashboardCheckUpdates');
+ const prev=btn.textContent;
+ btn.disabled=true;
+ btn.textContent='Checking…';
+ try{
+  releaseCheck=await api('/api/update/check',{});
+  renderReleaseCheck();
+  const msg=releaseCheck.available?`Update available: v${releaseCheck.latest}.`:
+   releaseCheck.failed?'Could not reach GitHub. Try again later.':
+   'Manager is up to date.';
+  notify(msg,releaseCheck.failed?'notice':false);
+ }finally{
+  btn.disabled=false;
+  btn.textContent=prev;
+ }
+}));
 $('openReleasesPage').onclick=()=>run(()=>api('/api/update/page',{}));
 $('downloadManagerUpdate').onclick=()=>run(async()=>{
  const epoch=installDraftEpoch;

@@ -233,14 +233,56 @@ globalThis.bcmCompanion = (()=>{
     const out=el('output');
     out.setAttribute('role','status');
     const page=stack();
-    const picker=select(Object.entries(names),initial);
-    root.classList.add('tool-host');
-    root.replaceChildren(stack(box('tool-line automation-toolbar',field('Tools',picker),button('Refresh',()=>{if(!root.dataset.editing||confirm('Discard this unsaved editor?'))return load();})),page,out));
     let state,kind=initial,serial=0;
+    const refreshBtn=button('Refresh',()=>{if(!root.dataset.editing||confirm('Discard this unsaved editor?'))return load();});
+    const picker=manager?null:select(Object.entries(names),initial);
+    let tabBar=null,tabButtons=[];
+    const syncTabs=()=>{
+      if(!manager)return;
+      for(const btn of tabButtons){
+        const active=btn.dataset.automationTab===kind;
+        btn.setAttribute('aria-selected',String(active));
+        btn.tabIndex=active?0:-1;
+      }
+    };
+    if(manager){
+      tabBar=box('subtabs automation-subtabs');
+      tabBar.setAttribute('role','tablist');
+      tabBar.setAttribute('aria-label','Apps and automation sections');
+      tabButtons=Object.entries(names).map(([key,label])=>{
+        const btn=el('button',label);
+        btn.type='button';
+        btn.dataset.automationTab=key;
+        btn.setAttribute('role','tab');
+        btn.onclick=()=>{
+          if(key===kind)return;
+          if(root.dataset.editing&&!confirm('Discard this unsaved editor?'))return;
+          kind=key;
+          syncTabs();
+          load();
+        };
+        return btn;
+      });
+      tabBar.append(...tabButtons);
+      tabBar.addEventListener('keydown',event=>{
+        if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+        const idx=tabButtons.indexOf(document.activeElement);
+        if(idx<0)return;
+        event.preventDefault();
+        const next=event.key==='Home'?0:event.key==='End'?tabButtons.length-1:
+          (idx+(event.key==='ArrowRight'?1:-1)+tabButtons.length)%tabButtons.length;
+        tabButtons[next].click();
+        tabButtons[next].focus();
+      });
+      syncTabs();
+    }
+    root.classList.add('tool-host');
+    root.replaceChildren(stack(box('tool-line automation-toolbar',manager?tabBar:field('Tools',picker),refreshBtn),page,out));
     const launcherPrefs={search:'',filter:'',savedSearch:''};
     async function load(message=''){
       const id=++serial;
-      kind=picker.value;
+      if(!manager)kind=picker.value;
+      else syncTabs();
       root.dataset.editing='';
       page.replaceChildren(el('p','Loading…'));
       try{
@@ -308,7 +350,7 @@ globalThis.bcmCompanion = (()=>{
       const result=await request(data);
       await load(result.message);
     }
-    picker.onchange=()=>{
+    if(picker)picker.onchange=()=>{
       if(root.dataset.editing&&!confirm('Discard this unsaved editor?')){picker.value=kind;return;}
       load();
     };

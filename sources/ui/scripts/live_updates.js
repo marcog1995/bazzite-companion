@@ -85,11 +85,12 @@ async function flushLive(){
  if((onRemotePage()||page==='overview'&&installedModules['bcm-remote'])&&(has('remote-devices.json','components.json')||heartbeat))
   tasks.push(refreshPairedDevices());
  if(has('manager-ui.json'))tasks.push(loadManagerPreferences());
- if(page==='screens'){
-  if(has('displays.json')||deferredEditors.has(page))tasks.push(loadLiveEditor(page,loadScreens));
-  else if(has('hardware')||heartbeat){
-   tasks.push(loadDetected(false));
-   if(editorIdle(page))tasks.push(loadDetectedAudio());
+ if(page==='screens'||page==='screens-profiles'){
+  if(has('displays.json')||deferredEditors.has('screens-profiles')||deferredEditors.has('screens')){
+   tasks.push(loadLiveEditor('screens-profiles',loadScreens));
+  }else if(has('hardware')||heartbeat){
+   tasks.push(loadDetected(false).then(()=>{if(screens&&screenEditorIdle())layoutPreview();}).catch(()=>null));
+   if(screenEditorIdle())tasks.push(loadDetectedAudio());
   }
  }
  if((onRemotePage()||page==='manager-settings'&&!installedModules['bcm-remote'])&&

@@ -98,6 +98,28 @@ function filterAliasRows(){
   });
  }
  const status=$('aliasSearchStatus');
+ let sshMatches=0,sshGroupsTotal=0;
+ document.querySelectorAll('#sshCatalog details[data-ssh-group]').forEach(group=>{
+  sshGroupsTotal++;
+  let visible=0;
+  group.querySelectorAll('.ssh-entry').forEach(entry=>{
+   const show=!query||entry.textContent.toLowerCase().includes(query);
+   entry.hidden=!show;
+   if(show){visible++;sshMatches++;}
+  });
+  group.hidden=!visible;
+  if(searching){
+   const reveal=visible>0;
+   if(group.open!==reveal)group.open=reveal;
+  }else{
+   const saved=detailsState.get('ssh-group:'+group.dataset.sshGroup)===true;
+   if(group.open!==saved)group.open=saved;
+  }
+ });
+ const sshAdditional=$('sshAdditional');
+ if(sshAdditional){
+  sshAdditional.hidden=!sshGroupsTotal||(searching&&!sshMatches);
+ }
  if(status)status.textContent=query?(matches?matches+' matching '+(matches===1?'action':'actions'):'No actions match this search.'):'';
 }
 function sshCommandHTML(command){

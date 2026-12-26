@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.5.3-experimental.16
+
+- **Displays Layout preview reliability:** Fix the intermittent empty preview when re-entering Displays or switching tabs during async refreshes. Match `screens-profiles` in live updates, isolate transient `kscreen-doctor` detection failures from saved profiles, guard against invalid scale/dimensions, `0×0` SVG `viewBox`, and circular mirror references, add lightweight `console.debug` diagnostics, and show explicit fallback messages instead of a blank box.
+- **Navigation and layout consistency:** Replace the `Tools` dropdown in Manager **Apps & Automation** with keyboard-accessible horizontal tabs (keeping the compact selector on mobile Remote). Move the **Paired devices** list above a collapsible **Pair Device** panel opened via **+ Pair New Device** in **Remote → Paired Devices**. Add a baseline-aware **Unsaved changes** badge and **Apply this layout** highlight in **Displays**, plus improved spacing in the bottom output toolbar.
+- **UX polish and readability:** Make Dashboard **Recent file activity** collapsible and compact when empty, add a quick **Check for Updates** button in the Manager card, and rebalance summary card padding. Add **All**, **Connected only**, and **Wake enabled** filters in **Devices & Wake**. Extend smart search auto-expansion to additional SSH groups in **Actions → Aliases & SSH**. Allow **Reference & PDF** export checkboxes to wrap cleanly on narrow windows and increase vertical spacing in the **Manage Components** / **Repair components** modal.
+
 ## 1.5.3-experimental.15
 
 - Keep Remote Streaming active while navigating with the Mini Player. Improve Picture-in-Picture recovery, session checks and cleanup of managed streaming, audio and displays.

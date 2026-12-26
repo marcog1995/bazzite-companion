@@ -155,3 +155,17 @@ function remoteStreamingPermission(){
  if(paired.some(device=>device.scopes.includes('streaming')))return 'ready';
  return paired.length?'grant':'pair';
 }
+$('remotePairToggle')?.addEventListener('click',()=>{
+ const panel=$('remotePairDevice');
+ if(!panel)return;
+ panel.open=true;
+ if(!resetPairPermissions.connection)resetPairPermissions();
+ $('remotePairToggle').setAttribute('aria-expanded','true');
+ revealContext(panel,{initial:true});
+ const target=$('remotePairConnection');
+ if(target&&!target.disabled)target.focus({preventScroll:true});
+ else $('remoteInvite')?.focus({preventScroll:true});
+});
+$('remotePairDevice')?.addEventListener('toggle',()=>{
+ $('remotePairToggle')?.setAttribute('aria-expanded',String($('remotePairDevice').open));
+});

@@ -732,3 +732,61 @@ test('Gamepad analog pointer stepping, speed modifiers and Pointer Mode controll
   assert.equal(ctrl.isEnabled(),false);
   assert.deepEqual(mouseBtns.at(-1),[]);
 });
+
+test('CompanionDisplayLayout guards invalid geometry, missing viewBox, circular mirrors and empty outputs', () => {
+  const {geometry, render} = globalThis.CompanionDisplayLayout;
+  const badScale = geometry('DP-1', {mode:'2560x1440@144', scale:0, position:'-100,20'}, {scale:-2, logicalSize:[0, -5]});
+  assert.equal(badScale.x, -100);
+  assert.equal(badScale.y, 20);
+  assert.equal(badScale.w, 2560);
+  assert.equal(badScale.h, 1440);
+  const fallbackDims = geometry('HDMI-A-1', {mode:'invalid', scale:NaN, orientation:'left', position:'oops'}, {});
+  assert.equal(fallbackDims.x, 0);
+  assert.equal(fallbackDims.y, 0);
+  assert.equal(fallbackDims.w, 1080);
+  assert.equal(fallbackDims.h, 1920);
+  const fourK = geometry('HDMI-A-2', {mode:'3840x2160@60', scale:2, position:'2560,0'}, {});
+  assert.equal(fourK.w, 1920);
+  assert.equal(fourK.h, 1080);
+
+  const prevDoc = globalThis.document;
+  const makeNode = (tag) => {
+    const attrs = new Map();
+    const children = [];
+    return {
+      tagName: tag,
+      children,
+      dataset: {},
+      textContent: '',
+      viewBox: {baseVal: {width: 0, height: 0}},
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      replaceChildren(...items) { children.length = 0; children.push(...items); },
+      append(...items) { children.push(...items); },
+    };
+  };
+  globalThis.document = {
+    createElementNS: (_, tag) => makeNode(tag),
+    createElement: (tag) => makeNode(tag),
+  };
+  try {
+    const svg = makeNode('svg');
+    const desc = makeNode('div');
+    const emptyRes = render(svg, desc, {}, null, () => {}, () => false);
+    assert.equal(emptyRes.ok, false);
+    assert.equal(emptyRes.reason, 'empty');
+    assert.match(desc.textContent, /Enable a display/);
+
+    const cycleRes = render(svg, desc, {
+      'DP-1': {enabled:true, mode:'2560x1440@144', mirror:'HDMI-A-1', position:'0,0'},
+      'HDMI-A-1': {enabled:true, mode:'3840x2160@60', mirror:'DP-1', position:'2560,0'},
+    }, [], () => {}, () => false);
+    assert.equal(cycleRes.ok, true);
+    assert.equal(cycleRes.active, 2);
+    assert.equal(svg.getAttribute('viewBox'), '0 0 740 320');
+    assert.equal(svg.children.length, 2);
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+});

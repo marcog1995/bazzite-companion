@@ -4,12 +4,13 @@
 <div class="panel display-editor">
 <div class="toolbar profile-toolbar">
  <label for="screenSelect">Display profile <select id="screenSelect"></select></label>
- <div class="controls profile-primary-actions"><button class="btn" id="screenNew">New Profile</button><button class="btn" id="screenCapture">Capture current layout</button><button class="btn primary" id="screenSave">Save profiles</button><button class="btn warning" id="screenApply">Apply this layout</button><strong class="draft-note">Unsaved changes</strong></div>
+ <div class="controls profile-primary-actions"><button class="btn" id="screenNew">New Profile</button><button class="btn" id="screenCapture">Capture current layout</button><button class="btn primary" id="screenSave">Save profiles</button><button class="btn warning" id="screenApply">Apply this layout</button><span class="chip draft-note" id="screenDraftBadge" role="status">Unsaved changes</span></div>
 </div>
 <div class="field compact"><label>Profile description</label><input id="screenDescription" placeholder="Describe this layout"><small id="screenAlias" class="mini-note">Profile aliases can be reviewed and edited under Aliases &amp; SSH.</small></div>
 <div class="layout-preview display-preview-hero">
  <div class="topline"><strong>Layout preview</strong><span class="mini-note">Live preview · does not modify displays</span></div>
  <svg id="displayLayoutSvg" viewBox="0 0 740 320" role="group" aria-label="Arrange displays"></svg>
+ <div id="displayLayoutFallback" class="empty display-preview-fallback" role="status" hidden></div>
  <div id="displayMonitorBar" class="monitor-selector" role="tablist" aria-label="Displays in this profile"></div>
  <label class="check"><input id="screenSnap" type="checkbox" checked> Snap to edges</label>
  <div id="displayLayoutDetails" class="mini-note"></div>

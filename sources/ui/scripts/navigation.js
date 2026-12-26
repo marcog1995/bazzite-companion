@@ -218,7 +218,7 @@ function applyNavigationState(pageId,tabId){
   const active=button.dataset.tab===pageId;button.classList.toggle('active',active);
   if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
  });
- document.querySelectorAll('.subtabs [role=tab]').forEach(button=>{
+ document.querySelectorAll('.subtabs[data-subtab-bar] [role=tab]').forEach(button=>{
   const active=button.dataset.tab===tabId;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
  });
  updateContextGuide(pageId,tabId);
@@ -274,7 +274,7 @@ function updateNavigation(state){
   if(available)button.removeAttribute('aria-description');
   else button.setAttribute('aria-description','Not installed. Opens Install & Updates.');
  });
- document.querySelectorAll('.subtabs [role=tab]').forEach(button=>{button.hidden=!tabAvailable(button.dataset.tab);});
+ document.querySelectorAll('.subtabs[data-subtab-bar] [role=tab]').forEach(button=>{button.hidden=!tabAvailable(button.dataset.tab);});
  document.querySelectorAll('#navGroups .nav-group').forEach(group=>{
   const buttons=[...group.querySelectorAll('button[data-tab]')];group.hidden=buttons.every(button=>button.hidden);
  });
@@ -333,6 +333,11 @@ function trackDraft(event){
  if(!event.target.matches?.(draftControls))return;
  const container=event.target.closest?.('[data-section], .view');
  const section=container?(container.dataset.section||container.id):'';
+ if((section==='screens'||section==='screens-profiles')&&typeof syncScreenDraftState==='function'){
+  readScreen();
+  syncScreenDraftState();
+  return;
+ }
  if(section)changedSections.add(section);
 }
 document.addEventListener('input',trackDraft);
@@ -353,7 +358,7 @@ function resetSection(which){
   $('lanWakeMessage').hidden=true;
  }
  if(which==='reference')refSelected.clear();
- if(which==='screens'||which==='screens-profiles'){curScreen='';selectedOutputId='';$('screenSnap').checked=true;$('displayLayoutSvg').replaceChildren();$('displayLayoutDetails').textContent='';$('displayMonitorBar')?.replaceChildren();}
+ if(which==='screens'||which==='screens-profiles'){curScreen='';selectedOutputId='';$('screenSnap').checked=true;$('displayLayoutSvg').replaceChildren();$('displayLayoutSvg').hidden=false;$('displayLayoutDetails').textContent='';const fb=$('displayLayoutFallback');if(fb){fb.textContent='';fb.hidden=true;}$('displayMonitorBar')?.replaceChildren();}
  if(which==='steam'){
   $('actionTestCommand').value='';
   $('actionSearch').value='';
@@ -443,7 +448,12 @@ function tab(which,guide,anchor){
  if(tabId==='aliases'&&(!aliasRegistry||!document.querySelector('#aliasActionRows [data-alias-row]')))run(loadAliases);
  if(tabId==='keyboard'&&!keyboard)run(loadKeyboard);
  if(tabId==='reference'&&!refDoc)run(loadReference);
- if(pageId==='screens'&&!screens)run(loadScreens);
+ if(tabId==='screens-profiles'){
+  if(!screens)run(loadScreens);
+  else displayScreen();
+ }else if(pageId==='screens'&&!screens){
+  run(loadScreens);
+ }
  if(tabId==='screens-gamemode'||tabId==='screens-cec')run(loadGameModeAndCec);
  if(tabId==='clipboard'&&installedModules.fileTransfer)run(refreshTransfers);
  if(tabId==='guides')run(()=>loadGuides(guide,anchor));

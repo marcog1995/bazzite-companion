@@ -189,11 +189,36 @@ function controllerGroups(devices){
  }
  return [...groups.values()];
 }
+let detectedDeviceFilter='all';
+function matchesDeviceFilter(device){
+ if(detectedDeviceFilter==='connected')return deviceConnected(device);
+ if(detectedDeviceFilter==='wake')return Boolean(device?.enabled||device?.hardwareEnabled);
+ return true;
+}
+document.querySelectorAll('#detectedDeviceFilters [data-device-filter]').forEach(btn=>{
+ btn.addEventListener('click',()=>{
+  detectedDeviceFilter=btn.dataset.deviceFilter||'all';
+  document.querySelectorAll('#detectedDeviceFilters [data-device-filter]').forEach(other=>{
+   const active=other===btn;
+   other.classList.toggle('primary',active);
+   other.setAttribute('aria-pressed',String(active));
+  });
+  if(lastWakePayload)renderDetectedDevices(lastWakePayload);
+ });
+});
 function renderDetectedDevices(payload){
  lastWakePayload=payload;
- const controllers=payload.devices.filter(device=>device.classification==='Controller');
- const physical=controllers.filter(d=>d.connection!=='Wireless receiver');
- const others=payload.devices.filter(device=>device.classification!=='Controller');
+ const allControllers=payload.devices.filter(device=>device.classification==='Controller');
+ const physical=allControllers.filter(d=>d.connection!=='Wireless receiver');
+ const allOthers=payload.devices.filter(device=>device.classification!=='Controller');
+ const controllers=detectedDeviceFilter==='all'?allControllers:allControllers.filter(device=>{
+  if(matchesDeviceFilter(device))return true;
+  if(device.connection==='Wireless receiver'){
+   return allControllers.some(child=>child.connection==='Wireless'&&child.receiverId===device.id&&matchesDeviceFilter(child));
+  }
+  return false;
+ });
+ const others=detectedDeviceFilter==='all'?allOthers:allOthers.filter(matchesDeviceFilter);
  $('detectedCount').textContent=physical.length+(physical.length===1?' controller':' controllers');
  const infoList=rows=>'<dl class="device-info-list">'+rows.filter(([,value])=>value!==undefined&&value!==null&&String(value)!=='')
   .map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>';
@@ -282,7 +307,9 @@ function renderDetectedDevices(payload){
    '<summary>Receiver · '+esc(device.name)+' · '+state+'</summary>'+renderDevice(device)+'</details></section>';
  });
  $('detectedControllerRows').innerHTML=controllers.length?cards.join(''):
-  '<p class="mini-note">No devices are currently classified as controllers. Classify a detected device or connect a controller, then refresh.</p>';
+  (detectedDeviceFilter==='all'?
+   '<p class="mini-note">No devices are currently classified as controllers. Classify a detected device or connect a controller, then refresh.</p>':
+   '<p class="mini-note">No controllers match the active filter.</p>');
  if($('detectedControllersCatCount'))$('detectedControllersCatCount').textContent=physical.length?'('+physical.length+')':'';
  const midCats=['Wireless Receivers','Mice','Keyboards','Audio Devices','Other Devices'];
  const extraHost=$('detectedExtraCategories');

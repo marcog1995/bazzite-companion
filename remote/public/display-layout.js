@@ -8,20 +8,38 @@
   const scalePercent = new Intl.NumberFormat('en', {style:'percent', maximumFractionDigits:4});
   const formatScale = value => scalePercent.format(value);
 
+  function debug(event, info) {
+    try {
+      if (typeof console !== 'undefined' && typeof console.debug === 'function') {
+        console.debug('[display-layout]', event, info);
+      }
+    } catch (_) {}
+  }
+
   function geometry(id, output, live = {}) {
-    const mode = live.modes?.find(mode => mode.value === output.mode);
-    const dimensions = (mode?.resolution || output.mode || live.currentMode || '').match(resolution);
-    const scale = Number(output.scale || live.scale) || 1;
-    const orientation = output.orientation || live.orientation;
+    const out = output && typeof output === 'object' ? output : {};
+    const info = live && typeof live === 'object' ? live : {};
+    const mode = Array.isArray(info.modes) ? info.modes.find(item => item?.value === out.mode) : null;
+    const dimensions = String(mode?.resolution || out.mode || info.currentMode || '').match(resolution);
+    const rawScale = Number(out.scale || info.scale);
+    const scale = Number.isFinite(rawScale) && rawScale > 0 ? rawScale : 1;
+    const orientation = out.orientation || info.orientation;
     const rotated = orientation === 'left' || orientation === 'right';
-    const width = Number(dimensions?.[1] || 1920), height = Number(dimensions?.[2] || 1080);
-    const pos = String(output.position || live.position || '0,0').match(position);
-    const liveSize = (!output.mode || output.mode === live.currentMode) && scale === Number(live.scale || 1) &&
-      orientation === live.orientation ? live.logicalSize : null;
-    return {id, x:Number(pos?.[1]) || 0, y:Number(pos?.[2]) || 0,
-      w:Math.max(1,Math.ceil(liveSize?.[0] || (rotated ? height : width)/scale)),
-      h:Math.max(1,Math.ceil(liveSize?.[1] || (rotated ? width : height)/scale)),
-      primary:Boolean(output.primary), estimated:!dimensions, description:dimensions ?
+    const rawW = Number(dimensions?.[1]), rawH = Number(dimensions?.[2]);
+    const width = Number.isFinite(rawW) && rawW > 0 ? rawW : 1920;
+    const height = Number.isFinite(rawH) && rawH > 0 ? rawH : 1080;
+    const pos = String(out.position || info.position || '0,0').match(position);
+    const rawX = Number(pos?.[1]), rawY = Number(pos?.[2]);
+    const liveSize = (!out.mode || out.mode === info.currentMode) && scale === Number(info.scale || 1) &&
+      orientation === info.orientation ? info.logicalSize : null;
+    const liveW = Number(liveSize?.[0]), liveH = Number(liveSize?.[1]);
+    const hasLiveSize = Number.isFinite(liveW) && liveW > 0 && Number.isFinite(liveH) && liveH > 0;
+    const calcW = hasLiveSize ? liveW : (rotated ? height : width) / scale;
+    const calcH = hasLiveSize ? liveH : (rotated ? width : height) / scale;
+    return {id, x:Number.isFinite(rawX) ? rawX : 0, y:Number.isFinite(rawY) ? rawY : 0,
+      w:Math.max(1, Math.ceil(Number.isFinite(calcW) && calcW > 0 ? calcW : 1920)),
+      h:Math.max(1, Math.ceil(Number.isFinite(calcH) && calcH > 0 ? calcH : 1080)),
+      primary:Boolean(out.primary), estimated:!dimensions, description:dimensions ?
         width + '×' + height + ' · ' + formatScale(scale) : 'Estimated size'};
   }
 
@@ -57,35 +75,66 @@
     return item;
   }
 
+  function resolveViewBox(svg) {
+    const base = svg.viewBox?.baseVal;
+    if (base && Number.isFinite(base.width) && base.width > 0 && Number.isFinite(base.height) && base.height > 0) {
+      return {width: base.width, height: base.height};
+    }
+    const raw = typeof svg.getAttribute === 'function' ? String(svg.getAttribute('viewBox') || '') : '';
+    const parts = raw.trim().split(/[\s,]+/).map(Number);
+    if (parts.length === 4 && parts.every(Number.isFinite) && parts[2] > 0 && parts[3] > 0) {
+      return {width: parts[2], height: parts[3]};
+    }
+    debug('viewbox-fallback', {raw, baseWidth: base?.width, baseHeight: base?.height});
+    svg.setAttribute?.('viewBox', '0 0 740 320');
+    return {width: 740, height: 320};
+  }
+
   function render(svg, description, outputs, inventory, onMove, useSnap, onSelect, selectedId) {
+    if (!svg || !description) {
+      debug('missing-container', {hasSvg: Boolean(svg), hasDescription: Boolean(description)});
+      return {ok: false, reason: 'missing-container'};
+    }
+    const list = Array.isArray(inventory) ? inventory : [];
+    const map = outputs && typeof outputs === 'object' ? outputs : {};
     const active = [];
     const mirroredBySource = new Map();
     const hidden = [];
-    for (const [id, output] of Object.entries(outputs || {})) {
-      if (!output.enabled) {
+    for (const [id, output] of Object.entries(map)) {
+      if (!output || typeof output !== 'object' || !output.enabled) {
         hidden.push(id);
-      } else if (output.mirror && outputs[output.mirror]?.enabled) {
-        const followers = mirroredBySource.get(output.mirror) || [];
+        continue;
+      }
+      const targetId = output.mirror;
+      const target = targetId && targetId !== id ? map[targetId] : null;
+      const targetMirrors = target?.mirror && target.mirror !== targetId && map[target.mirror]?.enabled;
+      if (target?.enabled && !targetMirrors) {
+        const followers = mirroredBySource.get(targetId) || [];
         followers.push(id);
-        mirroredBySource.set(output.mirror, followers);
+        mirroredBySource.set(targetId, followers);
       } else {
-        active.push(geometry(id, output, inventory.find(item => item.name === id)));
+        active.push(geometry(id, output, list.find(item => item?.name === id)));
       }
     }
     svg.replaceChildren();
     const text = hidden.length ? 'Disabled: ' + hidden.join(', ') + '. ' : '';
     if (!active.length) {
       description.textContent = text + 'Enable a display to arrange it.';
-      return;
+      return {ok: false, reason: 'empty', active: 0, hidden: hidden.length};
     }
     const minX = Math.min(...active.map(d => d.x));
     const minY = Math.min(...active.map(d => d.y));
     const width = Math.max(...active.map(d => d.x+d.w)) - minX;
     const height = Math.max(...active.map(d => d.y+d.h)) - minY;
-    const size = svg.viewBox.baseVal;
+    const size = resolveViewBox(svg);
     const zoom = Math.min(size.width*.74/width, size.height*.72/height);
     const offsetX = (size.width-width*zoom)/2-minX*zoom;
     const offsetY = (size.height-height*zoom)/2-minY*zoom;
+    if (![minX, minY, width, height, zoom, offsetX, offsetY].every(Number.isFinite) || width <= 0 || height <= 0 || zoom <= 0) {
+      debug('invalid-scale', {minX, minY, width, height, zoom, vbWidth: size.width, vbHeight: size.height});
+      description.textContent = 'Display layout preview could not calculate a valid scale. Refresh detected displays to retry.';
+      return {ok: false, reason: 'invalid-scale'};
+    }
     const overlaps = active.some((a,i) => active.slice(i+1).some(b =>
       a.x < b.x+b.w && b.x < a.x+a.w && a.y < b.y+b.h && b.y < a.y+a.h));
     const mirrorSummary = [...mirroredBySource.entries()].map(([src, list]) => `${list.join(', ')} replicating ${src}`).join('; ');
@@ -134,7 +183,7 @@
         if (Math.hypot(point.x-drag.point.x,point.y-drag.point.y) < 3 && !drag.moved) return;
         drag.moved = true;
         const distance = 14*Math.max(Math.abs(drag.inverse.a),Math.abs(drag.inverse.d))/zoom;
-        drag.preview = useSnap() && !event.altKey ? snap(d,active,x,y,distance) : [clamp(x),clamp(y)];
+        drag.preview = (typeof useSnap === 'function' && useSnap()) && !event.altKey ? snap(d,active,x,y,distance) : [clamp(x),clamp(y)];
         move(...drag.preview);
       };
       group.onpointerup = event => {
@@ -178,6 +227,7 @@
       label.append(list);
       description.append(label);
     }
+    return {ok: true, active: active.length, hidden: hidden.length};
   }
 
   globalThis.CompanionDisplayLayout = {geometry,snap,render,formatScale};

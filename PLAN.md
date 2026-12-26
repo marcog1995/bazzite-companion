@@ -4,6 +4,14 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
+## 2026-12-26 · 1.5.3-experimental.16
+
+- [x] **Displays Layout preview reliability (Fase 1):** Fixed blank preview on page re-entry, aligned `screens-profiles` in `live_updates.js`, added `screensLoadEpoch` and detect-error isolation, added SVG `viewBox`/scale/mirror guards in `remote/public/display-layout.js`, lightweight `console.debug` diagnostics, and explicit `#displayLayoutFallback` states. Verified via `jsc_model.py` (37/37) and `webkit_manager_smoke.py`.
+- [x] **Navigation & layout consistency (Fase 2):** Replaced Manager **Apps & Automation** dropdown with horizontal `.subtabs` (`App Launcher`, `Routines`, `Scheduled Actions`, `Automations`) and scoped `navigation.js` subtab selectors to `.subtabs[data-subtab-bar] [role=tab]`. Moved **Paired devices** above collapsible `#remotePairDevice` opened by **+ Pair New Device**. Added baseline-aware `#screenDraftBadge` and `#screenApply` highlight plus improved `.display-page-actions` spacing in **Displays**.
+- [x] **UX polish & readability (Fase 3):** Made Dashboard **Recent file activity** collapsible/compact when empty, added `#dashboardCheckUpdates`, balanced `.summary-card` padding, added **All** / **Connected only** / **Wake enabled** filters in **Devices & Wake**, extended **Aliases & SSH** search auto-expansion to `#sshCatalog` groups, enabled `flex-wrap` on `#referenceSelection`, and increased vertical spacing inside `#installWizard`.
+- [x] Local verification passed: `python3 remote/build.py`, `jsc_model.py` (37/37), Python rule/layer/security/HTTP tests (26/26), `webkit_manager_smoke.py`, `webkit_components_management.py`, `webkit_remote_guided_setup.py`, and `remote/tests/webkit_smoke.py` (`ruff` and `npm` unavailable in local environment).
+- [ ] Publish Experimental pre-release `v1.5.3-experimental.16`, verify both CI workflows and public asset digests.
+
 ## 2026-12-26 · 1.5.3-experimental.15
 
 - [x] Prepared the authorized Experimental pre-release from the consolidation worktree. Ruff, 29 release and project tests and two byte-identical builds passed locally. Hardware and #26 acceptance remain open as described below.
@@ -27,7 +35,7 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 ## GitHub Issues Tracker (`marcog1995/bazzite-companion`)
 
-Current version: `1.5.3-experimental.15` (next target bump: **`1.5.3-experimental.16`**).
+Current version: `1.5.3-experimental.16` (next target bump: **`1.5.3-experimental.17`**).
 
 See [current verification evidence for all 27 issues](.agents/issues-audit.md). The table records historical implementation milestones. Open issues #11, #20, #21, #25 and #26 await owner review. The lifecycle checks cover shared infrastructure and do not change issue acceptance.
 

@@ -15,7 +15,7 @@
   <div class="summary-top"><h3>Manager</h3><span class="badge neutral" id="overviewManagerBadge">Checking</span></div>
   <p class="summary-value" id="overviewAppStatus">Checking…</p>
   <p class="summary-meta" id="overviewManagerVersion">Reading installed versions…</p>
-  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="install">Manage installation</button></div>
+  <div class="summary-actions"><button class="btn tiny" type="button" data-goto="install">Manage installation</button><button class="btn tiny ghost" type="button" id="dashboardCheckUpdates">Check for Updates</button></div>
  </article>
  <article class="panel summary-card" data-summary="components">
   <div class="summary-top"><h3>Installed components</h3><span class="badge primary" id="overviewComponentsBadge">Checking</span></div>
@@ -46,7 +46,7 @@
   <div class="summary-top"><h3>Recent file activity</h3><span class="badge neutral" id="dashboardTransfersBadge">Checking</span></div>
   <p class="summary-value" id="dashboardTransferSummary">No recent transfers</p>
   <p class="summary-meta" id="dashboardTransferMeta"></p>
-  <div class="compact-list" id="dashboardTransfers"></div>
+  <details class="compact-details dashboard-transfers-details" id="dashboardTransfersDetails" hidden><summary>Recent transfers</summary><div class="compact-list" id="dashboardTransfers"></div></details>
   <div class="summary-actions"><button class="btn tiny" type="button" data-goto="clipboard">Open File Transfer</button><button class="btn tiny ghost" type="button" data-clear-activity>Clear Activity</button></div>
  </article>
 </div>

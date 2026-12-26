@@ -119,6 +119,17 @@ async function refreshTransfers(force=false){
    transferSummary.textContent=recent.length?(recent.length===1?'1 recent transfer':recent.length+' recent transfers'):'No recent transfers';
    transferMeta.textContent=pending.length?`${pending.length} active or pending · ${transferBytes(result.stagedBytes||0)} staged`:'No active or pending files.';
    if($('dashboardTransfers'))$('dashboardTransfers').hidden=!recent.length;
+   const transfersDetails=$('dashboardTransfersDetails');
+   if(transfersDetails){
+    transfersDetails.hidden=!recent.length;
+    transfersDetails.open=recent.length>0;
+   }
+   const transfersCard=transferSummary.closest('.summary-card');
+   if(transfersCard){
+    transfersCard.classList.toggle('is-empty',!recent.length&&!pending.length);
+    const clearBtn=transfersCard.querySelector('[data-clear-activity]');
+    if(clearBtn)clearBtn.hidden=!recent.length;
+   }
   }
   renderDashboardAlerts();
   $('transferFolder').textContent=result.folder;

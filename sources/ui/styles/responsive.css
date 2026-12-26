@@ -20,8 +20,8 @@ meter{width:5rem;max-width:100%;margin-inline-start:.35rem}
 .save-bar,.profile-toolbar{position:sticky;z-index:3;background:var(--panel);padding-block:.6rem}
 .save-bar{bottom:0;border-top:1px solid var(--border)}
 .profile-toolbar{top:0;border-bottom:1px solid var(--border)}
-.draft-note{display:none;color:var(--warn)}
-.has-draft .draft-note{display:inline}
+.draft-note{display:none}
+.has-draft .draft-note{display:inline-flex;align-items:center;border-color:var(--warn);color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent);font-weight:700}
 @media(max-height:600px){.profile-toolbar{position:static}}
 #screenOutputs .grid2{grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}
 .transfer-row>span{flex:1 1 12rem}
@@ -38,14 +38,17 @@ meter{width:5rem;max-width:100%;margin-inline-start:.35rem}
 /* SHARED_UI */
 
 .install-wizard{width:min(780px,calc(100vw - 32px));max-height:calc(100vh - 32px);border:1px solid var(--border);background:var(--panel);color:var(--fg);padding:20px;border-radius:14px}
-.install-wizard[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:14px}
+.install-wizard[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:16px}
 .install-wizard::backdrop{background:#0009}
 .install-wizard #wizardHeading,.install-wizard #guidedHeading{font-size:1.55rem}
 .install-wizard #wizardHeading:focus,.install-wizard #guidedHeading:focus{outline:none}
 .install-wizard .wizard-body{overflow:auto;min-height:0;padding:2px;overscroll-behavior:contain}
 .install-wizard .wizard-footer{padding-top:12px;border-top:1px solid var(--border);justify-content:flex-end}
 .install-wizard #componentSelectionNote{margin:0 auto 0 0;flex:1;min-width:12rem}
-.install-wizard .package-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));margin-top:12px}
+.install-wizard .package-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:.9rem;margin-top:4px}
+.install-wizard .component-grid{gap:.65rem}
+.install-wizard .wizard-body section:not([hidden]){display:grid;gap:.75rem;align-content:start}
+.install-wizard #wizardReview,.install-wizard #wizardResults{display:grid;gap:.45rem}
 .install-wizard .package-grid h3{font-size:1rem;margin-bottom:8px}
 .install-wizard .wizard-body section>p:first-child{margin-top:0}
 #guidedDialog .remote-connections{grid-template-columns:1fr}

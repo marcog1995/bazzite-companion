@@ -70,7 +70,11 @@
 
 <div class="tab-panel" id="remote-paired" role="tabpanel" data-section="remote-paired" aria-labelledby="tab-remote-paired">
 <div class="remote-paired-layout">
-<details class="remote-section remote-pair-panel" id="remotePairDevice" open><summary>Pair Device</summary><div class="remote-section-content">
+<section class="remote-section remote-device-panel" id="remoteDevicePanel">
+ <div class="header-bar"><h3>Paired devices</h3><button class="btn primary tiny" type="button" id="remotePairToggle" aria-expanded="false" aria-controls="remotePairDevice">+ Pair New Device</button></div>
+ <div id="remoteDevices"></div>
+</section>
+<details class="remote-section remote-pair-panel" id="remotePairDevice"><summary>Pair Device</summary><div class="remote-section-content">
 <label class="field">Connection<select id="remotePairConnection"></select></label>
 <p class="mini-note">Choose what this device may do. On HTTPS and Tailscale all available permissions start selected. The device gains access after it completes pairing.</p>
 <p class="alertbox" id="remoteHttpPairWarning" hidden>Local HTTP is not encrypted. Permissions that type on the PC, run scripts, stream or move files start unselected. Use Local HTTPS or Tailscale for full remote control.</p>
@@ -95,10 +99,6 @@
 <div class="controls"><button class="btn tiny" type="button" id="remoteCopyLink" disabled>Copy link</button><button class="btn tiny" type="button" id="remoteCopyCode" disabled>Copy code</button></div>
 </div>
 </div></details>
-<section class="remote-section remote-device-panel" id="remoteDevicePanel">
- <h3>Paired devices</h3>
- <div id="remoteDevices"></div>
-</section>
 </div>
 </div>
 

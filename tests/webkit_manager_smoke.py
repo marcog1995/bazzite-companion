@@ -1137,8 +1137,8 @@ def exercise(html, origin, width):
         !!document.querySelector('#dashboardSystemDependencies') &&
         !!document.querySelector('#dashboardSystemDependencies #dependencyInventory') &&
         !!document.querySelector('#dashboardManagerServices #managedServices');''') == 'true'
-    assert run('''const expanded=['screenAudioPanel','remotePairDevice','remoteFeatureSettingsPanel'];
-      const collapsed=['remoteAutomatic','remoteAdvanced','remoteStreamingDiagnosticsDetails','remoteStreamingCodecs',
+    assert run('''const expanded=['screenAudioPanel','remoteFeatureSettingsPanel'];
+      const collapsed=['remotePairDevice','remoteAutomatic','remoteAdvanced','remoteStreamingDiagnosticsDetails','remoteStreamingCodecs',
         'remoteStreamingQuality','remoteStreamingEncoderTuning','wakeAdvanced','controllerTestDetails',
         'actionCommandDetails','fileStoragePanel','resetPanel','diagnosticRawDetails',
         'bugReportDetails','detectedOtherDevices'];
@@ -1151,6 +1151,9 @@ def exercise(html, origin, width):
     assert run("return currentTab === 'steam' && document.querySelector('#steam').classList.contains('visible')") == 'true'
     run("document.querySelector('[data-tab=overview]').click();return true;")
     assert run("return !document.querySelector('#overviewLanStatus')") == 'true'
+    assert run("return !!document.querySelector('#dashboardCheckUpdates') && !!document.querySelector('#dashboardTransfersDetails')") == 'true'
+    run("document.querySelector('#dashboardCheckUpdates').click();return true;")
+    wait_for(lambda: run("return requests.includes('/api/update/check') && !document.querySelector('#dashboardCheckUpdates').disabled") == 'true')
     assert run("return !!document.querySelector('#installAll') && !document.querySelector('#uninstallDecky')") == 'true'
     wait_for(lambda: 'Local HTTP · Active' in run(
         "return document.querySelector('#overviewRemoteConnections').textContent"))
@@ -1265,6 +1268,15 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return currentTab") == 'overview')
     run(open_remote)
     assert run("return currentTab === 'remote-connections' && document.querySelector('#remoteConnections').textContent.includes('Local HTTP')") == 'true'
+    # Paired devices take visual priority above the collapsible pairing panel.
+    assert run('''const devices=document.querySelector('#remoteDevicePanel');
+      const pair=document.querySelector('#remotePairDevice');
+      const toggle=document.querySelector('#remotePairToggle');
+      return Boolean(devices && pair && toggle &&
+        (devices.compareDocumentPosition(pair)&Node.DOCUMENT_POSITION_FOLLOWING)!==0 &&
+        !pair.open && toggle.getAttribute('aria-expanded')==='false');''') == 'true'
+    run("document.querySelector('#remotePairToggle').click();return true;")
+    assert run("return document.querySelector('#remotePairDevice').open && document.querySelector('#remotePairToggle').getAttribute('aria-expanded')==='true'") == 'true'
     # Local HTTP is not encrypted: sensitive permissions start off there and on for HTTPS.
     sensitive = "['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput','remoteIntegrations']"
     pair_defaults = '''const select=document.querySelector('#remotePairConnection');
@@ -1337,7 +1349,7 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return document.querySelector('#remoteStreamingStatus').textContent") == 'Sunshine screen capture was denied.')
     assert run("return !document.querySelector('#remoteStreamingSetup').disabled") == 'true'
     assert run("return document.querySelector('#operationResult').hidden") == 'true'
-    assert run("return document.querySelector('#remotePairDevice').open && document.querySelector('#remoteQr').hidden") == 'true'
+    assert run("return !document.querySelector('#remotePairDevice').open && document.querySelector('#remoteQr').hidden") == 'true'
     run("streamingFailure=false;document.querySelector('#remoteStreamingSetup').click();finishStreamingCheck();return true;")
     wait_for(lambda: 'enable Remote Streaming for your paired device' in run(
         "return document.querySelector('#remoteStreamingStatus').textContent"))
@@ -1502,7 +1514,7 @@ def exercise(html, origin, width):
     """)
     wait_for(lambda: run("return document.querySelector('#remoteGeneratedUrl').textContent") == 'https://staging.example.net:8766')
     assert run("return document.querySelector('#remoteDnsPreviewError').hidden") == 'true'
-    run("document.querySelector('[data-tab=remote-paired]').click();document.querySelector('#remoteAdvanced').open=true;document.querySelector('#remoteCustom').checked=false;document.querySelector('#remoteInvite').click();return true;")
+    run("document.querySelector('[data-tab=remote-paired]').click();document.querySelector('#remotePairToggle').click();document.querySelector('#remotePairConnection').value='https';document.querySelector('#remotePairConnection').dispatchEvent(new Event('change'));document.querySelector('#remoteAdvanced').open=true;document.querySelector('#remoteCustom').checked=false;document.querySelector('#remoteInvite').click();return true;")
     wait_for(lambda: run("return document.querySelector('#remoteCode').value.length") == '43')
     assert run("return invitePermission.configuration && invitePermission['file-transfer'] && !invitePermission.custom") == 'true'
     assert run("return !document.querySelector('#remoteCopyCode').disabled && !document.querySelector('#openFileTransfer')") == 'true'
@@ -1661,6 +1673,16 @@ def exercise(html, origin, width):
     run("""extraWakeDevices=[];document.querySelector('#detectedRefresh').click();return true;""")
     wait_for(lambda: run("return document.querySelectorAll('#detectedControllerRows .device-row').length === 2 && !!document.querySelector('[data-device-id=usb-fixture] [data-device-battery]')") == 'true')
     run("document.querySelector('#detectedOtherDevices summary').click();return true;")
+    assert run('''const btns=[...document.querySelectorAll('#detectedDeviceFilters [data-device-filter]')];
+      const all=document.querySelectorAll('#detectedControllerRows .device-row').length;
+      btns.find(b=>b.dataset.deviceFilter==='wake').click();
+      const wakeRows=document.querySelectorAll('#detectedControllerRows .device-row').length;
+      btns.find(b=>b.dataset.deviceFilter==='connected').click();
+      const connRows=document.querySelectorAll('#detectedControllerRows .device-row').length;
+      btns.find(b=>b.dataset.deviceFilter==='all').click();
+      const restored=document.querySelectorAll('#detectedControllerRows .device-row').length;
+      return btns.length===3 && all===2 && wakeRows>=1 && wakeRows<=all && connRows<=all && restored===all &&
+        btns.find(b=>b.dataset.deviceFilter==='all').getAttribute('aria-pressed')==='true';''') == 'true'
     assert run("""const other=document.querySelector('#detectedOtherDevices').innerText;
       return other.includes('Fixture keyboard') && other.includes('Fixture receiver') &&
         document.querySelector('#detectedOtherDevices').open &&
@@ -1977,6 +1999,9 @@ def exercise(html, origin, width):
         renderSelectedOutput(profile);
       }""") == 'true'
     run("document.querySelector('#screenOutputs [data-f=posX]').value='222';document.querySelector('#screenOutputs [data-f=posX]').dispatchEvent(new Event('input',{bubbles:true}));return true;")
+    assert run("return document.querySelector('#screens-profiles').classList.contains('has-draft') && getComputedStyle(document.querySelector('#screenDraftBadge')).display!=='none'") == 'true'
+    run("document.querySelector('#screenOutputs [data-f=posX]').value='1920';document.querySelector('#screenOutputs [data-f=posX]').dispatchEvent(new Event('input',{bubbles:true}));return true;")
+    assert run("return !document.querySelector('#screens-profiles').classList.contains('has-draft')") == 'true'
     run("document.querySelector('#screenOutputs [data-f=posX]').value='222';document.querySelector('#screenOutputs [data-f=posX]').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#screenOutputs [data-f=posX]').dispatchEvent(new Event('change',{bubbles:true}));return true;")
     run("document.querySelector('#displayMonitorBar [data-monitor-select=DP-2]').click();return true;")
     assert run('''const row=document.querySelector('#screenOutputs [data-output]');
@@ -2024,6 +2049,41 @@ def exercise(html, origin, width):
     run("document.querySelector('[data-tab=overview]').click();document.querySelector('[data-tab=screens]').click();return true;")
     assert run("return currentTab==='screens-profiles' && document.querySelector('#screenAudioPanel').open") == 'true'
     run("document.querySelector('#screenAudioPanel summary').click();document.querySelector('[data-tab=overview]').click();return true;")
+    # Regression guard for intermittent empty Layout preview on rapid tab / page switches.
+    assert run('''
+      tab('screens-profiles');
+      tab('screens-gamemode');
+      tab('screens-cec');
+      tab('screens-profiles');
+      tab('overview');
+      tab('screens-profiles');
+      const svg=document.querySelector('#displayLayoutSvg');
+      const fallback=document.querySelector('#displayLayoutFallback');
+      return !svg.hidden && fallback.hidden && svg.querySelectorAll('[data-layout-output]').length===2;
+    ''') == 'true'
+    assert run('''
+      const saved=screens.profiles[curScreen].outputs;
+      try {
+        screens.profiles[curScreen].outputs={'DP-1':{enabled:false}};
+        layoutPreview(false);
+        const svg=document.querySelector('#displayLayoutSvg');
+        const fallback=document.querySelector('#displayLayoutFallback');
+        return svg.hidden && !fallback.hidden && fallback.textContent.includes('No enabled displays');
+      } finally {
+        screens.profiles[curScreen].outputs=saved;
+        layoutPreview(false);
+      }
+    ''') == 'true'
+    run("document.querySelector('[data-tab=overview]').click();return true;")
+    # Apps & Automation uses horizontal subtabs in Manager.
+    run("document.querySelector('#mainNav [data-tab=automation]').click();return true;")
+    wait_for(lambda: run("return document.querySelectorAll('#automationTools .automation-subtabs [role=tab]').length") == '4')
+    assert run('''const tabs=[...document.querySelectorAll('#automationTools .automation-subtabs [role=tab]')];
+      return tabs.map(t=>t.textContent).join('|')==='App Launcher|Routines|Scheduled Actions|Automations' &&
+        tabs[0].getAttribute('aria-selected')==='true';''') == 'true'
+    run("document.querySelector('#automationTools .automation-subtabs [data-automation-tab=routine]').click();return true;")
+    assert run("return document.querySelector('#automationTools .automation-subtabs [data-automation-tab=routine]').getAttribute('aria-selected')==='true'") == 'true'
+    run("document.querySelector('[data-tab=overview]').click();return true;")
 
     run("""
       pairedExtra=[{id:'new-device',name:'New paired tablet',scopes:['file-transfer'],realm:'https'}];
@@ -2345,6 +2405,7 @@ def exercise(html, origin, width):
         document.querySelector('#referencePreview [data-reference-section]').dataset.referenceSection==='keyboard' &&
         document.querySelector('#referencePreview').textContent.includes('Volume up') &&
         document.querySelector('#referencePreview kbd.keycap')!==null;""") == 'true'
+    assert run("return getComputedStyle(document.querySelector('#referenceSelection')).flexWrap === 'wrap'") == 'true'
     run("document.querySelector('#referencePreviewSelector [data-ref-preview=steam]').click();return true;")
     assert run("""return document.querySelector('#referencePreview [data-reference-section]').dataset.referenceSection==='steam' &&
       document.querySelectorAll('#referencePreview .ref-group').length===1 &&

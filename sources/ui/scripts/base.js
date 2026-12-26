@@ -91,7 +91,7 @@ function applyDetailsState(root=document){
    el.dataset.detailsTracked='1';
    el.addEventListener('toggle',()=>{
     if(detailsResetting||!detailsInActiveScope(el))return;
-    if(aliasSearchActive&&key.startsWith('alias-group:'))return;
+    if(aliasSearchActive&&(key.startsWith('alias-group:')||key.startsWith('ssh-group:')))return;
     detailsState.set(key,el.open);
     detailsScopes.set(key,detailsScopeFor(el));
    });

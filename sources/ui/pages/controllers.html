@@ -10,6 +10,11 @@
   </div>
   <button class="btn tiny" type="button" id="detectedRefresh">Refresh Devices</button>
  </div>
+ <div class="controls device-filter-bar" id="detectedDeviceFilters" role="group" aria-label="Filter detected devices">
+  <button class="btn tiny primary" type="button" data-device-filter="all" aria-pressed="true">All</button>
+  <button class="btn tiny" type="button" data-device-filter="connected" aria-pressed="false">Connected only</button>
+  <button class="btn tiny" type="button" data-device-filter="wake" aria-pressed="false">Wake enabled</button>
+ </div>
  <div id="detectedDevices" class="device-list" aria-live="polite">
   <details id="detectedCategoryControllers" class="wake-category" data-details-key="device-cat:Controllers" data-default-open="1" open>
    <summary>Controllers <span id="detectedControllersCatCount" class="mini-note"></span></summary>
