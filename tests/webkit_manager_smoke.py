@@ -1544,7 +1544,7 @@ def exercise(html, origin, width):
         document.querySelectorAll('#controller-devices [data-wake-classify]').length === 4 &&
         document.querySelector('#detectedOtherDevices').tagName === 'DETAILS' && !document.querySelector('#detectedOtherDevices').open &&
         document.querySelector('#detectedOtherDevices').hidden === false &&
-        document.querySelector('#detectedOtherDevices summary').textContent.includes('Other Devices') &&
+        document.querySelector('#detectedOtherDevices summary').textContent.includes('Uncategorized') &&
         document.querySelector('#detectedOtherCount').textContent === '(2)';""") == 'true'
     assert run("""const row=document.querySelector('[data-device-id=usb-fixture]');
       const bt=document.querySelector('[data-device-id=bt-fixture]');

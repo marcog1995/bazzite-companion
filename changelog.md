@@ -1,5 +1,9 @@
 # Release notes
 
+## 1.5.3-experimental.13
+
+- Align `tests/webkit_manager_smoke.py` with the renamed **Uncategorized** section summary under **Devices & Wake**.
+
 ## 1.5.3-experimental.12
 
 - **Separate `Uncategorized` from `Other Devices`:** Keep unclassified non-controller peripherals in a collapsed **Uncategorized** section (`Automatic (Uncategorized)`) excluded from **Wake Settings** and **Wake Automations**, while making manually assigned **Other Device** its own **Other Devices** category eligible for both **Wake Settings** and **Wake Automations**.
