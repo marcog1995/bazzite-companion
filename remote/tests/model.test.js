@@ -632,6 +632,7 @@ test('validates floating control preferences and preserves independent orientati
   assert.equal(barGroups['group:keyboard'].icon,'keycap');
   assert.equal(barGroups['group:shortcuts'].icon,'command');
   assert.equal(barGroups['group:view'].icon,'fullscreen');
+  assert.equal(barGroups['group:input'].icon,'pointer');
 
 });
 
@@ -718,11 +719,14 @@ test('Intentional physical Guide+A emits ordered button edges exactly once',()=>
 });
 
 test('Analog stick non-linear response, desktop precision and strict radius clamping',()=>{
+  const zeroDead5=stickAxes(5,0,100,{...stickDefaults,dead:0,mode:'game'})[0];
+  const zeroDead10=stickAxes(10,0,100,{...stickDefaults,dead:0,mode:'game'})[0];
+  assert.ok(zeroDead5>0 && zeroDead10>zeroDead5 && zeroDead10<0.12);
   const gameMid=stickAxes(50,0,100,{...stickDefaults,mode:'game'})[0];
   const desktopMid=stickAxes(50,0,100,{...stickDefaults,mode:'desktop'})[0];
   const linearMid=stickAxes(50,0,100,{...stickDefaults,curve:'linear',mode:'game'})[0];
   assert.ok(desktopMid>0 && desktopMid<gameMid && gameMid<linearMid);
-  assert.ok(gameMid>0.30);
+  assert.ok(gameMid>0.35);
   const justPast=stickAxes(4.1,0,100,{...stickDefaults,mode:'game'})[0];
   assert.ok(justPast>0 && justPast<0.01);
   assert.ok(Math.abs(stickAxes(100,0,100,{...stickDefaults,mode:'desktop'})[0]-1)<1e-8);

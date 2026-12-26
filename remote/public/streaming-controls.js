@@ -31,7 +31,7 @@ export const barGroups={
     items:['ctrl','shift','alt','super','altgr']},
   'group:view':{label:'View',short:'View',icon:'fullscreen',layout:'list',summary:'Zoom, Move View, Fullscreen',
     items:['zoom-in','zoom-out','move','fullscreen']},
-  'group:input':{label:'Input',short:'In',icon:'controllers',layout:'list',summary:'Mouse, Touch, Gamepad',
+  'group:input':{label:'Input',short:'In',icon:'pointer',layout:'list',summary:'Mouse, Touch, Gamepad',
     items:['mouse','touch','gamepad']},
   'group:streaming':{label:'Streaming',short:'Strm',icon:'settings',layout:'list',summary:'Audio, Stats, Settings, PiP, Disconnect',
     items:['audio','stats','settings','minimize','disconnect']},

@@ -91,6 +91,17 @@ class VirtualPad:
         self.last = self.neutral
         self.deadline = None
 
+    @staticmethod
+    def descriptor():
+        # uinput_user_dev, BUS_VIRTUAL, explicit zero fuzz/flat on all axes.
+        limits = [0]*256
+        for code,(low,high) in PAD_AXES.items():
+            limits[code] = high          # absmax
+            limits[64+code] = low        # absmin
+            limits[128+code] = 0         # absfuzz
+            limits[192+code] = 0         # absflat
+        return struct.pack('80sHHHHI256i',b'BC',6,0,0,1,0,*limits)
+
     def open(self):
         # Linux uinput ABI. Only fixed gamepad controls are exposed.
         fd = os.open(UINPUT,os.O_WRONLY|os.O_NONBLOCK|os.O_CLOEXEC)
@@ -101,11 +112,7 @@ class VirtualPad:
                 fcntl.ioctl(fd,0x40045565,code)  # UI_SET_KEYBIT
             for code in PAD_AXES:
                 fcntl.ioctl(fd,0x40045567,code)  # UI_SET_ABSBIT
-            # uinput_user_dev, BUS_VIRTUAL, no impersonation of physical hardware.
-            limits = [0]*256
-            for code,(low,high) in PAD_AXES.items():
-                limits[code],limits[64+code] = high,low
-            description = struct.pack('80sHHHHI256i',b'BC',6,0,0,1,0,*limits)
+            description = self.descriptor()
             if os.write(fd,description) != len(description):
                 raise OSError('Incomplete controller descriptor.')
             fcntl.ioctl(fd,0x5501)  # UI_DEV_CREATE

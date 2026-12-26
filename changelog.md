@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.5.3-experimental.19
+
+- **Virtual Gamepad Relative Touch Origin & analog stick response:** Anchor the relative `(0, 0)` origin at the `pointerdown` coordinates in both `touchPad()` and `calibrate()` so touching anywhere inside a stick area (even near the rim) emits strictly `(0, 0)`, snaps the visual knob to the clamped touch origin inside the ring, computes `pointermove` purely from relative CSS-pixel deltas without leash drift, and immediately zeros output and resets the knob to resting center on release (`pointerup` / `pointercancel` / `lostpointercapture` / `touchend` / `touchcancel`). Soften progressive curve exponents to `1.25` (Game Mode) and `1.35` (Desktop Mode) with true Scaled Radial Deadzone (`0%` starts immediately), explicitly set `absfuzz = 0` and `absflat = 0` in `VirtualPad.descriptor()` (`sources/remote_input.py`), and preserve exact sub-pixel remainders in `#remote-touchpad` (`motionX -= dx; motionY -= dy;`).
+- **Function Bar `Input` group icon:** Replace the duplicate controller icon on the `Input` command group with the distinct `pointer` cursor icon (inheriting active theme tokens via `stroke="currentColor"`), keeping the controller icon exclusively for **Virtual Gamepad**.
+
 ## 1.5.3-experimental.18
 
 - **Function Bar icons & Shortcuts popover:** Use a distinct `keycap` icon for the **Keyboard** command group (reserving the full keyboard icon for the virtual keyboard toggle), a `command` (`⌘`) icon for the **Shortcuts** group, keep the four-corners `fullscreen` icon for **View**, and replace the clipboard-like `Ctrl+Shift+Esc` (`task-manager`) icon with an `activity` pulse icon. Fix the duplicated `Alt+F4Alt+F4` label in the **Shortcuts** popover so iconless list items render only their label.

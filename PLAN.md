@@ -4,8 +4,15 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
-## 2026-12-26 · 1.5.3-experimental.18
+## 2026-12-26 · 1.5.3-experimental.19
 
+- [x] **Relative Touch Origin, `uinput` zero flat/fuzz, soft curve & `Input` group icon:**
+  - Switched `touchPad()` and `calibrate()` in `remote/public/gamepad.js` to **Relative Touch Origin**: `pointerdown` anchors `(originX, originY)` at the exact touch point (CSS pixels via `getBoundingClientRect()`, independent of `devicePixelRatio`), emits strictly `(0, 0)` even near the rim, moves the visual knob to the clamped touch origin inside the circle, computes `pointermove` purely from `(clientX - originX, clientY - originY)` with no leash drift, and immediately zeros output and returns the knob to `translate(0px,0px)` on release (`pointerup`/`pointercancel`/`lostpointercapture`/`touchend`/`touchcancel`). Softened progressive curve exponents to `1.25` (Game Mode) / `1.35` (Desktop Mode) with true Scaled Radial Deadzone (`dead=0` starts immediately).
+  - Extracted `VirtualPad.descriptor()` in `sources/remote_input.py` setting explicit `absfuzz = 0` and `absflat = 0` on `ABS_X`, `ABS_Y`, `ABS_RX`, `ABS_RY` (and triggers/hat axes); verified no hidden backend deadzone on the raw `GamepadRouting` → `VirtualPad` path. Tightened `#remote-touchpad` sub-pixel remainder tracking (`motionX -= dx; motionY -= dy;`) in `remote/public/ui.js`.
+  - Changed Function Bar `group:input` icon from `'controllers'` to `'pointer'` in `remote/public/streaming-controls.js`, keeping `'controllers'` exclusively for **Virtual Gamepad** and reusing active theme tokens. Updated `documentation/remote_input.md`, `documentation/remote_streaming.md`, and `documentation/remote_app.md`.
+  - Verification passed: end-to-end JavaScriptCore → `remote_input.py` → Linux `input_event` pipe trace (`game`/`desktop` × `dead=0%`/`4%`: off-center `+75%` touch-down = `(0,0)`, `+5%` = `775`/`109`/`574`/`69`, `+10%` = `1843`/`1024`/`1464`/`776`, release = `0`), `python3 remote/build.py`, `remote/tests/jsc_model.py` (37/37), `python3 -m unittest discover -s tests -q` (534/534), `remote/tests/webkit_smoke.py`, `remote/tests/webkit_streaming_rotation.py`, and `remote/tests/webkit_update_smoke.py`. Physical iOS/Retina touch feel verification remains open.
+
+## 2026-12-26 · 1.5.3-experimental.18
 - [x] **Function Bar icons, Analog Stick tuning & Default Shortcuts:**
   - Added distinct `keycap`, `command` (`⌘`), and `activity` SVG icon paths in `remote/public/ui.js` (keeping `keyboard`, `shortcuts`, `fullscreen`, and `system` unchanged); updated `remote/public/streaming-controls.js` so `group:keyboard` uses `keycap`, `group:shortcuts` uses `command`, `group:view` retains `fullscreen`, `keyboard` keeps the virtual keyboard icon exclusively, and `task-manager` uses `activity`; fixed duplicate `Alt+F4Alt+F4` text in `secondaryMenu()` so iconless list-layout items render only their label (`Alt+F4`).
   - Tuned Virtual Pad analog sticks in shared `remote/public/gamepad.js` (synchronized across Remote Input and Streaming Overlay): lowered default deadzone to `4%` (`0.04`) with explicit Scaled Radial Deadzone remapping `[deadzone, 1.0] → [0.0, 1.0]`, softened progressive exponents (`1.35` Game Mode / `1.48` Desktop Mode), added `touchend`/`touchcancel` reset listeners in `calibrate()`, and aligned `padContextMode()` in `remote/public/app.js` for `wayland`/`x11`/`desktop` sessions. Updated `documentation/remote_input.md`, `documentation/remote_streaming.md`, and `documentation/remote_app.md`.
@@ -78,7 +85,7 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 ## GitHub Issues Tracker (`marcog1995/bazzite-companion`)
 
-Current version: `1.5.3-experimental.18` (next target bump: **`1.5.3-experimental.19`**).
+Current version: `1.5.3-experimental.19` (next target bump: **`1.5.3-experimental.20`**).
 
 See [current verification evidence for all 27 issues](.agents/issues-audit.md). The table records historical implementation milestones. Open issues #11, #20, #21, #25 and #26 await owner review. The lifecycle checks cover shared infrastructure and do not change issue acceptance.
 

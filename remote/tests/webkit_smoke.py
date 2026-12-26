@@ -1856,7 +1856,7 @@ def main():
             await new Promise(resolve=>setTimeout(resolve,30));
             if(edited)throw Error('Canceled editor wrote preferences');
             // Verify expandable groups on the live Function Bar popover.
-            control.update(streamingPreferences({...saved,bar:['esc','keyboard','group:functions','group:navigation','group:clipboard','group:shortcuts','group:keyboard','group:view']}));
+            control.update(streamingPreferences({...saved,bar:['esc','keyboard','gamepad','group:functions','group:navigation','group:clipboard','group:shortcuts','group:keyboard','group:view','group:input']}));
             click();menu.querySelector('[data-command=bar]').click();
             const popover=stage.querySelector('#streaming-secondary');
             const safeRect=area.getBoundingClientRect();
@@ -1864,12 +1864,16 @@ def main():
             const kbGroupPath=bar.querySelector('[data-command="group:keyboard"] svg path')?.getAttribute('d');
             const scGroupPath=bar.querySelector('[data-command="group:shortcuts"] svg path')?.getAttribute('d');
             const viewGroupPath=bar.querySelector('[data-command="group:view"] svg path')?.getAttribute('d');
+            const padPath=bar.querySelector('[data-command="gamepad"] svg path')?.getAttribute('d');
+            const inputGroupPath=bar.querySelector('[data-command="group:input"] svg path')?.getAttribute('d');
             if(!kbPath||!kbGroupPath||kbPath===kbGroupPath)
               throw Error('Keyboard group icon must differ from virtual keyboard toggle icon');
             if(scGroupPath!==icon('command').querySelector('path').getAttribute('d'))
               throw Error('Shortcuts group icon must use command symbol');
             if(viewGroupPath!==icon('fullscreen').querySelector('path').getAttribute('d'))
               throw Error('View group icon must keep four-corners fullscreen symbol');
+            if(!padPath||!inputGroupPath||padPath===inputGroupPath||inputGroupPath!==icon('pointer').querySelector('path').getAttribute('d'))
+              throw Error('Input group icon must use pointer symbol distinct from Virtual Gamepad controller icon');
             calls.length=0;
             bar.querySelector('[data-command="group:functions"]').click();
             if(popover.hidden||popover.dataset.layout!=='grid'||popover.querySelectorAll('[data-command^="f"]').length!==12)
@@ -2032,6 +2036,20 @@ def main():
             if((await sample(left,71,'pointermove',1,0))[0]!==32767)throw Error('Small stick boundary');
             if((await sample(left,71,'pointermove',2.5,0))[0]!==32767)throw Error('Out-of-bounds clamp');
             if((await sample(left,71,'pointermove',0,0))[0]!==0)throw Error('Origin drifted after clamp');
+            // Verify relative touch origin when pressing off-center near the rim.
+            const isCentered=el=>/^translate\\(0px(?:,\\s*0px)?\\)$/.test(el.firstChild.style.transform);
+            await sample(left,71,'pointerup',0,0);
+            if(!isCentered(left))throw Error('Knob did not return to center: '+left.firstChild.style.transform);
+            const downEdge=await sample(left,72,'pointerdown',.75,0);
+            if(downEdge[0]!==0||downEdge[1]!==0)throw Error('Off-center touch-down must emit neutral 0,0');
+            if(isCentered(left))throw Error('Visual knob did not move to touch origin');
+            const rel5=await sample(left,72,'pointermove',.80,0);
+            const rel10=await sample(left,72,'pointermove',.85,0);
+            if(rel5[0]<=0||rel10[0]<=rel5[0])throw Error('Relative 5-10% drag must immediately increase output');
+            const released=await sample(left,72,'pointerup',.85,0);
+            if(released[0]!==0||released[1]!==0||!isCentered(left))
+              throw Error('Release must immediately zero output and center knob: '+left.firstChild.style.transform);
+            await sample(left,71,'pointerdown',0,0);
             await sample(left,71,'pointermove',.9,0);
             left.dispatchEvent(new Event('touchcancel',{bubbles:true}));
             await new Promise(resolve=>requestAnimationFrame(resolve));

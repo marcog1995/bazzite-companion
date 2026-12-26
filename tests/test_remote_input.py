@@ -79,6 +79,18 @@ class RemoteInputTests(unittest.TestCase):
             report = list(struct.iter_unpack('llHHi',os.read(reader,4096)))
             self.assertEqual(report,[(0,0,3,3,sample),(0,0,0,0,0)])
 
+    def test_virtual_pad_descriptor_sets_zero_fuzz_and_flat_on_analog_axes(self):
+        raw = remote_input.VirtualPad.descriptor()
+        self.assertEqual(len(raw), struct.calcsize('80sHHHHI256i'))
+        fields = struct.unpack('80sHHHHI256i', raw)
+        limits = fields[6:]
+        for code in (0, 1, 3, 4):  # ABS_X, ABS_Y, ABS_RX, ABS_RY
+            with self.subTest(axis=code):
+                self.assertEqual(limits[code], 32767)       # absmax
+                self.assertEqual(limits[64 + code], -32767) # absmin
+                self.assertEqual(limits[128 + code], 0)     # absfuzz
+                self.assertEqual(limits[192 + code], 0)     # absflat
+
     def test_gamescope_overlay_routes_navigation_and_releases_transitions(self):
         pad = Mock(fd=5,neutral=remote_input.VirtualPad.neutral)
         keys = Mock(neutral=frozenset())

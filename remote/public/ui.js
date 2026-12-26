@@ -1930,8 +1930,8 @@ export function remoteInputPage(pc,state,h) {
     motionTimer = undefined;
     const dx = Math.max(-180,Math.min(180,Math.round(motionX)));
     const dy = Math.max(-180,Math.min(180,Math.round(motionY)));
-    motionX -= Math.round(motionX);
-    motionY -= Math.round(motionY);
+    motionX -= dx;
+    motionY -= dy;
     if (dx || dy) send({type:'move',dx,dy});
   };
   pad.addEventListener('contextmenu',event => event.preventDefault());

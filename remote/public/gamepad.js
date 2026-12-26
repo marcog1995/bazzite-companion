@@ -264,12 +264,19 @@ function padIcon(index) {
   return svg;
 }
 
-// Normalize against the rendered touch area, in PointerEvent client coordinates.
+// Normalize relative to the touch-down origin using rendered CSS radii.
 // Scaled radial deadzone with a soft progressive curve: immediate smooth response
 // right past the deadzone and full deflection at the outer rim.
 export const stickDefaults = {dead:4,sensitivity:100,curve:'progressive'};
-const STICK_EXPONENT_GAME = 1.35;
-const STICK_EXPONENT_DESKTOP = 1.48;
+const STICK_EXPONENT_GAME = 1.25;
+const STICK_EXPONENT_DESKTOP = 1.35;
+function clampVisualOffset(dx,dy,rx,ry) {
+  const maxX = rx*.56, maxY = ry*.56;
+  if (!maxX || !maxY) return [0,0];
+  const nx = dx/maxX, ny = dy/maxY;
+  const mag = Math.hypot(nx,ny);
+  return mag>1 ? [dx/mag,dy/mag] : [dx,dy];
+}
 export function stickGeometry(rect) {
   return {x:rect.left+rect.width/2,y:rect.top+rect.height/2,rx:rect.width/2,ry:rect.height/2};
 }
@@ -537,9 +544,10 @@ export function calibrate(panel,preferences,signal,mode='game') {
   function paint() {
     const index=Number(picker.value);
     const settings={...stickDefaults,...preferences.sticks?.[index]};
-    const [px,py]=point||[geometry.x,geometry.y];
-    const [x,y]=stickOutput(px,py,geometry,{...settings,mode:typeof mode==='function'?mode():mode});
-    const dx=geometry.rx?(px-geometry.x)/geometry.rx:0,dy=geometry.ry?(py-geometry.y)/geometry.ry:0;
+    const [ox,oy]=touch?.origin||[geometry.x,geometry.y];
+    const [px,py]=point||[ox,oy];
+    const [x,y]=stickOutput(px,py,{...geometry,x:ox,y:oy},{...settings,mode:typeof mode==='function'?mode():mode});
+    const dx=geometry.rx?(px-ox)/geometry.rx:0,dy=geometry.ry?(py-oy)/geometry.ry:0;
     const magnitude=Math.hypot(dx,dy), ratio=Math.max(1,magnitude);
     field.style.setProperty('--dead',settings.dead+'%');
     const dot=(selector,a,b)=>field.querySelector(selector).style.transform=
@@ -568,7 +576,7 @@ export function calibrate(panel,preferences,signal,mode='game') {
     if (touch) return;
     try {field.setPointerCapture(e.pointerId);} catch {if(e.isTrusted)return;}
     measure();
-    touch={id:e.pointerId};
+    touch={id:e.pointerId,origin:[e.clientX,e.clientY]};
     point=[e.clientX,e.clientY];paint();
   };
   field.onpointermove=e=>{
@@ -627,7 +635,8 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
         const [x,y] = touch?.value || [0,0];
         if (touch) state.sticks.add(stick);
         state.axes.splice(stick*2,2,x,y);
-        el.firstChild.style.transform = 'translate('+x*65/32767+'%,'+y*65/32767+'%)';
+        const [vx,vy] = touch?.visual || [0,0];
+        el.firstChild.style.transform = touch ? 'translate('+vx.toFixed(1)+'px,'+vy.toFixed(1)+'px)' : 'translate(0px,0px)';
       } else if (touch && (i===6 || i===7)) state.triggers[i-6] = touch.value;
       else if (touch) state.buttons |= touch.value;
     }
@@ -665,6 +674,7 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
       const previous=touch.value;
       const activeMode=typeof mode==='function'?mode():mode;
       touch.value = stickOutput(event.clientX,event.clientY,touch.geometry,{...preferences.sticks?.[index-17],mode:activeMode});
+      touch.visual = clampVisualOffset(event.clientX-touch.centerX,event.clientY-touch.centerY,touch.geometry.rx,touch.geometry.ry);
       if (previous?.some((v,i)=>v && v*touch.value[i]<=0) ||
           (previous?.some(Boolean) && !touch.value.some(Boolean))) return flush();
     } else if (index===6 || index===7) {
@@ -708,11 +718,17 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
       clearTimeout(timer);
       try { button.setPointerCapture(event.pointerId); } catch { if (event.isTrusted) return; }
       const box=button.getBoundingClientRect();
-      const geom=stickGeometry(box);
+      const isStick=index===17||index===18;
+      const baseGeom=stickGeometry(box);
+      const geom=isStick?{x:event.clientX,y:event.clientY,rx:baseGeom.rx,ry:baseGeom.ry}:baseGeom;
       touches.set(event.pointerId,{index,control:button,box,geometry:geom,
+        centerX:baseGeom.x,centerY:baseGeom.y,
+        value:isStick?[0,0]:undefined,
+        visual:isStick?clampVisualOffset(event.clientX-baseGeom.x,event.clientY-baseGeom.y,baseGeom.rx,baseGeom.ry):undefined,
         cross:index>=12 && index<=15 ? cross.getBoundingClientRect() : null,
         start:event.clientY});
-      move(event);
+      if (isStick) flush();
+      else move(event);
       if (index<17 && preferences.haptics && event.pointerType==='touch') {
         try { navigator.vibrate?.(9); } catch { /* Optional browser capability. */ }
       }
