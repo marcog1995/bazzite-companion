@@ -1,31 +1,20 @@
-# Controller shortcuts
+# Devices & Wake
 
-1. Install **Controller Input** under **System Management → Install & Updates → Input Methods**.
-2. Open **Shortcuts → Controller Mappings** and select the controller in **Controller (used for editing mappings)**. **Preferred Controller** only chooses the default controller used in Decky and quick selection.
-3. Add or expand a mapping. Select an **Action** and two or three buttons, then set the hold time and cooldown. A new shortcut uses the action's name until you edit it.
-4. Select **Save controller mappings**. Enable **Synchronize mappings across controllers** to apply equivalent shortcuts to the other controller profiles.
+Open **Devices & Wake → Devices** to identify hardware. Open **Wake Settings** to manage suspend and resume. To assign buttons, see [Shortcuts → Controller Mappings](desktop.md#controller-mappings).
 
-A three-button combination may include a two-button shortcut. A yellow overlap warning is informational: the longer combination takes priority if its third button is pressed in time. Exact duplicate combinations are not allowed.
+## Devices
 
-Use **Open dry-run reader** to check buttons without running actions. The saved-mappings preview includes **Download PDF**. Use **Export all controllers** to back up all four controller profiles as JSON.
+Compare the hardware name, port or Bluetooth connection under **Device details** before editing a row. A receiver can stay connected while its controller is off.
 
-In Game Mode, use **Decky → View Mappings** to consult shortcuts or **Open Mapping Editor** to edit them, if the plugin is installed. A shortcut whose feature is not installed stays saved but cannot run.
+**Controllers** opens by default. Expand **Wireless Receivers**, **Mice**, **Keyboards**, **Audio Devices**, **Other Devices** or **Uncategorized** to find other devices. Empty groups may be hidden. If Linux cannot identify a device, look in **Uncategorized** and choose the correct **Device Type**. Choose **Automatic** to clear an override. Use **Other Device** for an identified peripheral outside the listed types.
 
-## Devices & Wake
-
-Open **Devices & Wake → Devices** in Manager or **Devices & Wake** in Remote to manage detected peripherals. Devices are grouped into six ordered collapsible categories (**Controllers** expanded by default; **Wireless Receivers**, **Mice**, **Keyboards**, **Audio Devices**, and **Other Devices** collapsed, hiding empty categories). Each row exposes a compact header with friendly name, inline **Rename**, connection/status badges, meaningful controller battery only, a **Device Type** selector (**Automatic**, **Controller**, **Wireless Receiver**, **Mouse**, **Keyboard**, **Audio Device**, **Other Device**), and expandable **Device details**.
-
-Under **Devices & Wake → Wake Settings**, hardware wake permissions (**Wake from Sleep**), post-resume actions (**After Wake**: **Switch to Game Mode after Wake** with **Allowed Controllers** plus shared **Wake Automations**), and diagnostics (**Advanced Wake Settings**, collapsed) are kept cleanly separated. Remote also combines controller mappings and keyboard shortcuts into a single **Shortcuts** page with inline JSON Export/Import and PDF export, while keeping **Virtual Pad** at **Remote Input**, **Quick Access**, and the streaming overlay.
-
-## Detected Controllers and batteries
-
-Open **Controllers → Devices** to manage detected devices. The classification explanation appears above the list. Each device card, including rows under the collapsed **Other Devices** group, has two stacked areas: a compact horizontal header with the device name, a pencil **Rename** button, connection and state badges, integrated battery information when available, the classification selector and a **Device details** toggle; and a full-width **Device details** area below it. Expanding details never changes the header width or alignment. The classification selector and details toggle stay aligned across rows regardless of device name, connection type or audio support. Long names and identifiers are clipped cleanly in the header while remaining available in the details; wireless receivers are labelled where Linux reports that connection type. Devices with identical hardware names remain separate rows identified by their stable device ID or connection details.
+Changing the type does not switch on hardware wake. Supported controllers and explicitly classified peripherals can have wake controls. A keyboard or mouse cannot trigger controller-only Game Mode switching or supply a controller battery reading.
 
 Each **Device details** area starts collapsed. While you stay on the same page or tab, background refreshes keep sections you opened or closed and preserve unsaved edits. Leaving the page or switching tabs resets all expandable sections, including nested device details and action categories, to their defaults; collapsed groups start collapsed again when you return. **Audio Configuration** appears first and starts expanded within opened device details when controller audio is applicable, and **Profile Audio Output** in Displays remains expanded by default. **Technical Device Info** preserves the original hardware name, stable device ID, USB model, detected inputs and diagnostics. **Adapter Info** and **Classification Details** follow as compact collapsed sections. Information already shown in the header is not duplicated.
 
-Choose the pencil **Rename** button beside a detected device name in **Devices** to give it a custom name in Bazzite Companion. Clear the name to restore the detected label. The custom name appears consistently in **Devices**, **Wake on Controller**, battery information and paired Remote apps, and updates synchronize through the existing change feed without re-pairing. The hardware name remains in **Technical Device Info**, and renaming does not change stable device identifiers, classification, wake settings, audio settings or controller mappings.
+Choose the pencil **Rename** button beside a detected device name in **Devices** to give it a custom name in Bazzite Companion. Clear the name to restore the detected label. The custom name appears consistently in **Devices**, **Wake Settings**, battery information and paired Remote apps, and updates synchronize through the existing change feed without re-pairing. The hardware name remains in **Technical Device Info**, and renaming does not change stable device identifiers, classification, wake settings, audio settings or controller mappings.
 
-Only devices classified as **Controller**, automatically or manually, appear under **Wake on Controller** and contribute to controller battery information. Changing a classification does not enable wake. Headphones, keyboards and other non-controller batteries stay excluded unless you explicitly classify the device as **Controller**. Wireless receivers can remain available for Wake on Controller configuration, but receiver rows are excluded from controller battery reporting. Non-controller devices stay under the collapsed **Other Devices** group. Changes refresh both tabs and paired Remote apps immediately.
+## Controller batteries
 
 Controller battery readings are associated with their detected controller and shown directly in that controller's row header whenever a reliable identity match exists, using the custom name where set. Each indicator shows the remaining capacity, charging or discharging state and a **Low battery** warning when the level is low. A separate **Unassociated Battery Readings** panel appears only in the Manager when a reading cannot be reliably linked to one detected controller; it is never assigned to the wrong device or to receivers, headphones, keyboards or mice. Disconnecting a controller removes its stale reading. Remote shows only currently connected classified controllers in **Controller batteries**, omits disconnected controllers, wireless receivers and non-controller devices, and reports **Battery level unavailable** when no real level is available. Connection, battery, charging and custom-name changes refresh live through the existing change feed. Battery reporting is read-only in both the Manager and Remote.
 
@@ -41,11 +30,17 @@ DualShock 4 audio output remains USB-only. Over Bluetooth, and when a supported 
 
 ## Wake on Controller
 
+In **Wake Settings**, use **Wake from Sleep** for hardware wake. Under **After Wake**, choose allowed controllers for the Game Mode switch and review **Wake Automations**. Select **Manage All Automations** to edit the same rules in **Apps & Automation**. Expand **Advanced Wake Settings** for diagnostics.
+
+Wake Automations can run after a completed Desktop Mode suspend even when automatic Game Mode switching is off. Choose every wake, any controller, selected controllers, no controller, or none of the selected controllers. The monitor collects eligible physical controller reconnections for six seconds. Button activity alone does not count as a reconnection. If the controller inventory cannot be checked, rules that require no reconnection are skipped.
+
+Execution delays start together after the observation window. Actions run one at a time. Suspending again cancels pending steps. A rule saved from Remote needs the saving device to retain its automation permissions. Review older rules in the Manager and save them again from the device that should authorize them.
+
 1. Pair the Bluetooth controller or connect its USB cable or receiver.
-2. In **Controllers → Devices**, confirm the device is classified as **Controller**. Open **Wake on Controller** and check the wake count and the **Switch to Game Mode after Wake** setting at the top. Turn on **Enable wake** in the controller row. Approve any request in Konsole. If Bluetooth wake permission is already on, open **Advanced Wake Settings** and select **Set up Bluetooth wake** under **Bluetooth adapters** once for all enabled controllers.
+2. In **Devices & Wake → Devices**, confirm the device is classified as **Controller**. Open **Wake Settings** and check the wake count and the **After Wake** section. Turn on **Enable wake** in the controller row. Approve any request in Konsole. If Bluetooth wake permission is already on, open **Advanced Wake Settings** and select **Set up Bluetooth wake** under **Bluetooth adapters** once for all enabled controllers.
 3. Save your work and use **Verify wake** to test a real suspend cycle. The controller reader is required for verification and automatic Game Mode switching.
 
-If a controller is missing, power it on and select **Refresh Devices**. Look under **Other Devices** in **Controllers → Devices** if Linux cannot identify it. Use the pencil **Rename** button on the device row in **Controllers → Devices** to change its displayed name. Expand **Details & verification** in the **Wake on Controller** row to use **Verify Wake**, **Retry Wake Setup**, **Restore Previous Setting** or **Remove Device**. Controller audio status stays in **Devices → Device details → Audio Configuration**, not on **Wake on Controller**. Hardware wake depends on the controller, adapter, firmware and sleep mode.
+If a controller is missing, power it on and select **Refresh Devices**. Look under **Uncategorized** in **Devices & Wake → Devices** if Linux cannot identify it. Use the pencil **Rename** button on the device row in **Devices & Wake → Devices** to change its displayed name. Expand **Details & verification** in the **Wake Settings** row to use **Verify Wake**, **Retry Wake Setup**, **Restore Previous Setting** or **Remove Device**. Controller audio status stays in **Devices → Device details → Audio Configuration**, not on **Wake Settings**. Hardware wake depends on the controller, adapter, firmware and sleep mode.
 
 | Connection | How it works |
 | --- | --- |
@@ -67,7 +62,7 @@ If a controller is missing, power it on and select **Refresh Devices**. Look und
 
 **Enable wake** also enables wake on the controller's adapter when Linux exposes a dedicated USB wake control and the upstream path is ready. This can let other paired devices with wake permission wake the PC. A powered-off adapter must be turned on first.
 
-Under **Wake on Controller → Advanced Wake Settings → Bluetooth adapters**, expand **Scan interval** to change how often the adapter listens for Low Energy devices during sleep. The setting is shared by all controllers using that adapter. Shorter intervals can improve reliability but may use more power. Select **Apply** to save or **Reset to default** to return to 160 ms on compatible adapters.
+Under **Wake Settings → Advanced Wake Settings → Bluetooth adapters**, expand **Scan interval** to change how often the adapter listens for Low Energy devices during sleep. The setting is shared by all controllers using that adapter. Shorter intervals can improve reliability but may use more power. Select **Apply** to save or **Reset to default** to return to 160 ms on compatible adapters.
 
 The interval appears when a controller uses this setting and the adapter supports it. Disabling the last controller restores the previous interval and any adapter wake setting enabled automatically by Bazzite Companion. An adapter enabled separately keeps its own setting.
 
@@ -83,13 +78,13 @@ The controller and its wake path appear in one row. Bazzite Companion checks the
 
 On a shared hub, turning **Enable wake** off excludes the receiver from Bazzite Companion's wake logic. The shared hardware may still resume the PC, but that receiver cannot trigger an automatic switch. Wake settings for other controllers, keyboards and mice stay with their respective devices. The row shows **Disabled for this controller** while hardware wake remains enabled on the hub.
 
-**Game Mode after wake** is a separate switch on the same row. Turn it off to keep hardware wake and resume to the current session. Changing **Enable wake** preserves the saved Game Mode preference. Turn on the controller once for initial detection if the receiver looks generic in standby. A previously identified receiver can stay configurable in a known standby mode. The monitor waits for a new physical gamepad connection or other verified wake evidence.
+Choose controllers independently in **After Wake → Allowed Controllers for Game Mode switch**. Turn it off to keep hardware wake and resume to the current session. Changing **Enable wake** preserves the saved Game Mode preference. Turn on the controller once for initial detection if the receiver looks generic in standby. A previously identified receiver can stay configurable in a known standby mode. The monitor waits for a new physical gamepad connection or other verified wake evidence.
 
 If Linux confirms a single-port hub with only the controller attached, **Enable wake** also changes the dedicated hub's hardware wake setting when authorized. **Restore Previous Setting** returns that hub to its recorded policy. USB hardware can reset its wake setting on reconnect or reboot. The Bazzite Companion exclusion remains saved, and the row reports when hardware wake is still enabled.
 
 ### Switch to Game Mode after waking with a controller
 
-The optional **Switch to Game Mode after wake** setting is off by default. It requires the controller reader and the **Desktop / Game Mode Switch** component. Once enabled, use **Game Mode after wake** on each listed controller or receiver to choose which ones may switch sessions. A switch can close open desktop programs and discard unsaved work.
+The optional **Switch to Game Mode after wake** setting is off by default. It requires the controller reader and the **Desktop / Game Mode Switch** component. Once enabled, use **Allowed Controllers for Game Mode switch** to choose which ones may switch sessions. A switch can close open desktop programs and discard unsaved work.
 
 The controller reader captures the state before logind suspends the PC. It checks kernel wake IRQs, USB device and hub counters, and Bluetooth wake reports. A verified eligible controller wake can switch immediately. After a completed suspend, an authorized physical controller that reconnects within six seconds can switch to Game Mode even if Linux reports another wake source. A new Bluetooth gamepad or USB receiver input is sufficient on its own. Bazzite Companion honors individual exclusions, ignores virtual inputs and duplicate interfaces, and makes one switch request per resume. A controller that stays connected throughout suspend can qualify through meaningful gamepad button activity if the wake evidence is unambiguous.
 
@@ -99,7 +94,7 @@ With Plasma locked, the Manager requests Game Mode only through the supported Ba
 
 ### Choose your controller and connection
 
-Start with **Controllers → Devices** and confirm the physical controller or receiver is classified as **Controller**. Then locate its row in **Wake on Controller**. If it is missing, expand **Other Devices** in **Devices**, compare its name and USB port or Bluetooth pairing, and use **Refresh Devices**. With **Switch to Game Mode after Wake** on, enable **Game Mode after wake** for that row to test the automatic transition. Open **Details & verification** and use **Verify Wake**, then repeat the hardware check below for each connection you use.
+Start with **Devices & Wake → Devices** and confirm the device is listed as **Controller** or **Wireless Receiver**. Then locate its row in **Wake Settings**. If it is missing, expand **Uncategorized** in **Devices**, compare its name and USB port or Bluetooth pairing, and use **Refresh Devices**. With **Switch to Game Mode after Wake** on, select the controller under **Allowed Controllers for Game Mode switch** to test the automatic transition. Open **Details & verification** and use **Verify Wake**, then repeat the hardware check below for each connection you use.
 
 | Controller or connection | Connect and find it | Hardware setting and known limits |
 | --- | --- | --- |
@@ -125,16 +120,6 @@ Driver recognition of an XInput-compatible controller does not verify wake with 
 5. To verify switching after another wake source, resume with the power button and turn on the enabled controller immediately. Check that the journal records its reconnection and one Game Mode request.
 
 Some PCs keep the Bluetooth adapter or USB receiver powered during suspend and cut power to it after shutdown. Wake on Controller configures suspend wake. Power-on from shutdown and wake from hibernation are outside this feature. Automated tests use simulated devices and never change the PC's power state.
-
-### Device classification
-
-**Controllers → Devices** is the single place to manage device classification. Devices classified as **Controller** appear under **Wake on Controller** and in controller battery information. Expand **Other Devices** to see generic and unclassified devices. They stay disabled for Wake on Controller regardless of the hardware wake policy and never appear in controller batteries unless explicitly classified as **Controller**. Choose **Automatic** to remove an override, **Controller** for a gamepad or receiver, or **Not a Controller** for a generic or unclassified device. The two non-controller choices preserve **Generic Device** and **Unclassified** classifications from earlier releases. Changing a classification does not enable wake.
-
-Automatic detection uses BlueZ class and appearance, USB interface and driver information, and Linux joystick inputs. Classification applies to Wake on Controller and controller battery monitoring. Battery entries are correlated with detected devices through safe Bluetooth, HID, USB and device descriptor matching; unrelated batteries such as headphones, keyboards and mice are excluded. Use **Generic Device** for an identified non-controller, such as a keyboard or a receiver used only for a mouse. Use **Unclassified** for a device you prefer to exclude while its role is uncertain. Correct an incorrect manual classification with the matching option, or select **Automatic** to restore normal detection.
-
-A USB receiver may be present while all its controllers are off. Classify the receiver as **Controller** if its identity is uncertain and it belongs to a gamepad. The monitor requires controller-specific evidence when a shared receiver could report a wake from another function. Keyboard and mouse events do not count as gamepad activity. A manual **Controller** override uses the same resume rules as automatic classification. The kernel still determines hardware wake capability.
-
-Use the pencil **Rename** button beside the device name in **Controllers → Devices** to give a detected controller a name in Bazzite Companion. Clear the name to restore the detected label. The name is shared with the Manager, battery indicators and paired Remote apps, and leaves the Bluetooth pairing, hardware identity, classification, wake settings, audio settings and mapping unchanged.
 
 ### Move or remove a device
 

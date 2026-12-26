@@ -576,8 +576,6 @@ def invite(request, *, owner=None, config=None):
         name for name in ('control', 'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input', 'integrations', 'automation')
         if request.get(name) is True
     ]
-    if config is not None and mode(config) == 'http' and 'integrations' in scopes:
-        scopes.remove('integrations')
     with pairing_lock():
         if config is None:
             selected = request.get('connection')
@@ -585,6 +583,8 @@ def invite(request, *, owner=None, config=None):
                       next((row for row in connections().values() if row.get('enabled')),{}))
         if config.get('enabled') is not True or not config.get('app') or not config.get('endpoint'):
             raise ValueError('Enable Remote first')
+        if mode(config) == 'http' and 'integrations' in scopes:
+            scopes.remove('integrations')
         if (mode(config) == 'http' and set(scopes).intersection(SENSITIVE_SCOPES)
                 and request.get('unencryptedConfirmed') is not True):
             raise ValueError('Confirm the permissions that this unencrypted connection would expose.')

@@ -181,6 +181,17 @@ class RemoteTests(unittest.TestCase):
         for private in ('/bcm/v1/config','/remote-devices.json','/bcm-streaming/stream.html'):
             self.assertEqual(self.send(port,private,method='HEAD')[0],404)
 
+    def test_streaming_lifecycle_routes_forward_the_peer_and_reject_mismatch(self):
+        port = self.start_https()
+        authorized, _ = self.pair(port,streaming=True)
+        sessions = SimpleNamespace(refresh=Mock(side_effect=PermissionError),end=Mock(side_effect=PermissionError))
+        with patch.object(self.server,'streaming',sessions,create=True), \
+                patch.object(self.backend.capture,'local_app',return_value=True), \
+                patch.object(self.manager.manager_components,'component_enabled',return_value=True):
+            for route, operation in [('streaming-refresh',sessions.refresh),('streaming-stop',sessions.end)]:
+                self.assertEqual(self.send(port,route,{'lease':'fixture'},auth=authorized)[0],403)
+                self.assertEqual(operation.call_args.kwargs['client'],'127.0.0.1')
+
     def test_keep_display_layout_requires_streaming_scope_and_confirmation(self):
         port = self.start_https()
         authorized, _ = self.pair(port,streaming=True)
@@ -1226,6 +1237,71 @@ class RemoteTests(unittest.TestCase):
                 self.access.redeem(expired['code'], 'Test phone')
             self.assertEqual(self.send(self.start_https(),'pair',{'code':expired['code'],'deviceName':'Test Phone'})[0],410)
 
+    def test_change_watches_follow_replaced_directories_without_rearming_on_writes(self):
+        core = self.manager.core
+        directory = core.UNIVERSAL_CONF
+        directory.mkdir()
+        with patch.object(self.sync.socket,'socket',side_effect=OSError):
+            updates = self.sync.ConfigurationChanges(local=True)
+        self.addCleanup(updates.close)
+        def change(operation, key):
+            before = int(updates.cursor)
+            operation()
+            with updates.lock:
+                self.assertTrue(updates.lock.wait_for(lambda: updates.recent.get(key,0)>before,2),key)
+
+        initial = len(updates.watches)
+        with patch.object(updates,'watch_directories',wraps=updates.watch_directories) as refresh:
+            change(lambda: (core.CONF/'displays.json').write_text('{}'), 'displays.json')
+            refresh.assert_not_called()
+        for index in range(3):
+            old = core.HOME/f'old-{index}'
+            change(lambda: directory.rename(old),'controllers')
+            change(directory.mkdir,'controllers')
+            change(lambda: (directory/'steam.json').write_text('{}'),'steam.json')
+            self.assertEqual(len(updates.watches),initial)
+        updates.close()
+        self.assertFalse(updates.worker.is_alive())
+        self.assertIsNone(updates.wait(updates.cursor,owner='fixture'))
+        self.assertFalse(updates.owners)
+
+    def test_listener_failures_do_not_skip_other_cleanup(self):
+        runtime = self.backend.Listeners.__new__(self.backend.Listeners)
+        runtime.notifications = Mock()
+        runtime.route_events = Mock()
+        first, second = Mock(), Mock()
+        runtime.listeners = {'http':first,'https':second}
+        first.shutdown.side_effect = OSError('fixture')
+        application = runtime.application = self.backend.RemoteApplication.__new__(self.backend.RemoteApplication)
+        application.media, application.streaming = Mock(), Mock()
+        changes = application.changes = Mock()
+        application.media.close.side_effect = ValueError('fixture')
+        with self.assertRaises(ValueError):
+            runtime.close()
+        for listener in (first,second):
+            listener.shutdown.assert_called_once_with()
+            listener.server_close.assert_called_once_with()
+        self.assertEqual(runtime.listeners,{})
+        self.assertIsNone(runtime.route_events)
+        application.streaming.close.assert_called_once_with()
+        changes.close.assert_called_once_with()
+
+    def test_failed_remote_request_releases_capacity_and_logs_no_peer(self):
+        server = self.backend.RemoteServer.__new__(self.backend.RemoteServer)
+        server.tls = None
+        server.application = SimpleNamespace(peer_lock=threading.Lock(),peers={})
+        server.slots = threading.BoundedSemaphore(1)
+        self.assertTrue(server.slots.acquire(False))
+        self.assertTrue(server.acquire_peer('fixture'))
+        with (patch.object(server,'finish_request',side_effect=AssertionError('private')),
+              patch.object(server,'shutdown_request',side_effect=OSError('fixture')),
+              patch.object(self.backend.bcm_log,'record') as record):
+            server.process_request_thread(Mock(),('fixture',1))
+        self.assertEqual([call.args[:2] for call in record.call_args_list],
+                         [('remote-api','request-failed'),('remote-api','request-close-failed')])
+        self.assertEqual(server.application.peers,{})
+        self.assertTrue(server.slots.acquire(False))
+
     def test_sync_revision_and_shared_file_change_notification(self):
         port = self.start_https()
         auth, _ = self.pair(port)
@@ -1311,6 +1387,13 @@ class RemoteTests(unittest.TestCase):
         with patch.object(access,'HTTP_PORT',port), patch.object(access,'same_lan',return_value=True):
             config = access.http_config(network)
             access.save_connections({access.mode(config):config})
+            for scope in access.SENSITIVE_SCOPES:
+                with self.subTest(scope=scope), self.assertRaisesRegex(ValueError,'Confirm'):
+                    access.invite({scope:True})
+            for request in ({}, {'connection':'http'}):
+                invitation = access.invite({**request,'integrations':True})
+                self.assertNotIn('integrations',access.read(access.INVITE,{})['scopes'])
+                access.cancel_invite(invitation['code'])
             # Light permissions need no extra step on an unencrypted connection.
             access.cancel_invite(access.invite({'control':True})['code'])
             code = access.invite({'streaming':True,'unencryptedConfirmed':True})['code']
@@ -2220,6 +2303,30 @@ class RemoteTests(unittest.TestCase):
             run.assert_not_called()
             self.assertEqual(self.send(port,'select-microphone',{'id':'mic'},auth=auth)[0],200)
             run.assert_any_call(['set-default-source','mic'])
+
+    def test_cec_refresh_and_commands_respect_device_scopes(self):
+        from components import SCRIPTS
+        for name in SCRIPTS['displays']:
+            (self.manager.core.BIN/name).touch()
+        port = self.start_https()
+        limited, _ = self.pair(port,configuration=False)
+        config, _ = self.pair(port,configuration=True)
+        control, _ = self.pair(port,configuration=False,control=True)
+        displays = self.manager.manager_displays
+        with (patch.object(displays,'cec_state',return_value={'status':'enabled'}) as probe,
+              patch.object(displays,'cec_command',return_value={'ok':True}) as command):
+            self.assertEqual(self.send(port,'hdmi-cec?rescan=1',auth=limited)[0],403)
+            probe.assert_not_called()
+            self.assertEqual(self.send(port,'hdmi-cec?rescan=1',auth=config)[0],200)
+            probe.assert_called_once_with(force=True)
+            self.assertEqual(self.send(port,'hdmi-cec',auth=control)[0],200)
+            probe.assert_called_with(force=False)
+            for action,authorized,denied in [('mute',control,config),('disable',config,control)]:
+                command.reset_mock()
+                self.assertEqual(self.send(port,'hdmi-cec',{'action':action},auth=denied)[0],403)
+                command.assert_not_called()
+                self.assertEqual(self.send(port,'hdmi-cec',{'action':action},auth=authorized)[0],200)
+                command.assert_called_once_with(action,None,None)
 
     def test_direct_display_switch_is_scoped_verified_and_restores_on_error(self):
         from components import SCRIPTS

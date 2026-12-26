@@ -538,7 +538,7 @@ function showDisplayConfiguration() {
     qualityField('virtual-width').value=preference.virtualWidth||state().qualityPreference?.width||1920;
     qualityField('virtual-height').value=preference.virtualHeight||state().qualityPreference?.height||1080;
     qualityField('orientation').value=preference.orientation||'auto';
-    qualityField('isolate').checked=preference.isolate??!!preference.virtualDisplay;
+    qualityField('isolate').checked=preference.isolate===true;
     qualityField('virtual-refresh').value=String(preference.virtualRefresh||60);
     qualityField('virtual-scale').value=String(virtualScale(preference.virtualScale));
   }
@@ -897,8 +897,6 @@ function stopStreaming(message = '') {
     stream.pipActive = false;
     clearTimeout(stream.pipCloseTimer);
     void exitNativePip(stream);
-    const pipVideo = document.getElementById('streaming-pip-video');
-    if (pipVideo) { pipVideo.pause(); pipVideo.srcObject = null; delete pipVideo.dataset.ready; }
     try { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'none'; } catch {}
     try { navigator.mediaSession?.setActionHandler('enterpictureinpicture', null); } catch {}
     stream.keyboard?.viewerInput?.release();
@@ -1239,7 +1237,7 @@ async function measureStream(stream) {
 }
 
 function virtualVideoProof(stream,video){
-  if(!stream.options.virtualDisplay||stream.options.turnOffMonitors===false||stream.exclusive||!video||video.readyState<2||video.paused)return null;
+  if(!stream.options.virtualDisplay||stream.options.turnOffMonitors!==true||stream.exclusive||!video||video.readyState<2||video.paused)return null;
   if(video.videoWidth!==stream.negotiated?.width||video.videoHeight!==stream.negotiated?.height)return null;
   const frames=video.getVideoPlaybackQuality?.().totalVideoFrames||video.webkitDecodedFrameCount||(video.currentTime>0?2:0);
   return frames>1?[stream.inputId,video.videoWidth,video.videoHeight]:null;
@@ -1275,11 +1273,11 @@ async function keepStreaming(stream) {
     const correctGeometry=!stream.options.virtualDisplay||!stream.negotiated||
       video?.videoWidth===stream.negotiated.width&&video?.videoHeight===stream.negotiated.height;
     const playback = result.active&&correctGeometry ? playbackState(video,stream.probe,stream.game) : 'waiting';
-    if (stream.options.virtualDisplay && stream.options.turnOffMonitors!==false && !stream.exclusive) {
+    if (stream.options.virtualDisplay && stream.options.turnOffMonitors===true && !stream.exclusive) {
       if (Date.now() > stream.playbackDeadline) return stopStreaming('The viewer could not confirm the virtual screen.');
       streamingStatus = 'Checking virtual display video…';
     } else if (playback === 'playing') {
-      if(stream.options.virtualDisplay&&stream.exclusive&&stream.frame.inert&&!standalone)stream.frame.inert=false;
+      if(stream.options.virtualDisplay&&stream.exclusive&&stream.frame.inert&&!stream.minimized&&!standalone)stream.frame.inert=false;
       stream.ready = true;
       stream.pendingGeometryRollback=null;
       if(stream.options.virtualDisplay)saveVirtualScale(stream.pc,virtualScale(stream.options.virtualScale));
@@ -1306,7 +1304,7 @@ async function keepStreaming(stream) {
     updateStreaming();
     if (stream.ready) stream.resizeVirtual?.();
     stream.timer = setTimeout(() => keepStreaming(stream),
-      stream.ready && (!stream.options.virtualDisplay || stream.exclusive || stream.options.turnOffMonitors===false) ? 8500 : 1500);
+      stream.ready && (!stream.options.virtualDisplay || stream.exclusive || stream.options.turnOffMonitors!==true) ? 8500 : 1500);
   } catch (error) {
     if (stream !== activeStream || lease !== stream.lease || inputId!==stream.inputId || generation!==(stream.viewer?.signal||stream.frame) || stream.switching) return;
     if ((error.status && error.status < 500) || Date.now()-stream.lastHeartbeat >= 45_000) {
@@ -1512,12 +1510,18 @@ function pipMirrorElement() {
   return document.getElementById('streaming-pip-video');
 }
 
+// A replacement viewer has a new lifetime, even when it keeps the same lease
+// and the top-level mirror. Keep credentials out of both documents.
+const pipBindings = new WeakMap();
+const primedVideos = new WeakSet();
+
 function bindPipLifecycle(stream, video, signal) {
-  if (!video || video.dataset.bcmPipBound === stream.lease) return;
-  video.dataset.bcmPipBound = stream.lease || '1';
+  if (!video || signal.aborted || pipBindings.get(video) === signal) return;
+  pipBindings.set(video, signal);
   const onEnter = () => {
-    if (stream !== activeStream) return;
+    if (stream !== activeStream || stream.pipVideo === video) return;
     clearTimeout(stream.pipCloseTimer);
+    stream.pipVideo = video;
     stream.pipActive = true;
     if (!stream.refreshing) {
       clearTimeout(stream.timer);
@@ -1525,10 +1529,10 @@ function bindPipLifecycle(stream, video, signal) {
     }
   };
   const onLeave = () => {
-    if (stream !== activeStream) return;
+    if (stream !== activeStream || stream.pipVideo !== video) return;
+    stream.pipVideo = null;
     stream.pipActive = false;
-    if (stream.restoringFromPip || document.visibilityState === 'visible') {
-      stream.restoringFromPip = false;
+    if (document.visibilityState === 'visible') {
       updateStreaming();
       return;
     }
@@ -1536,7 +1540,7 @@ function bindPipLifecycle(stream, video, signal) {
     // before visibilitychange -> visible) is never mistaken for explicit close.
     clearTimeout(stream.pipCloseTimer);
     stream.pipCloseTimer = setTimeout(() => {
-      if (stream === activeStream && !stream.pipActive && !stream.restoringFromPip &&
+      if (stream === activeStream && !stream.pipActive &&
           document.visibilityState === 'hidden') {
         stopStreaming();
       }
@@ -1548,6 +1552,17 @@ function bindPipLifecycle(stream, video, signal) {
     if (video.webkitPresentationMode === 'picture-in-picture') onEnter();
     else if (stream.pipActive) onLeave();
   }, {signal});
+  if (video === pipMirrorElement()) {
+    video.addEventListener('playing', () => {
+      if (video.srcObject) video.dataset.ready = '1';
+    }, {signal});
+    signal.addEventListener('abort', () => {
+      video.pause();
+      video.srcObject = null;
+      delete video.dataset.ready;
+      pipBindings.delete(video);
+    }, {once:true});
+  }
 }
 
 function primeWebkitPipVideo(video) {
@@ -1566,14 +1581,14 @@ function syncPipMirror(stream) {
   if (!stream || stream !== activeStream) return;
   const iframeVideo = streamVideoElement(stream);
   const signal = stream.viewer?.signal;
-  if (!iframeVideo || !signal) return;
+  if (!iframeVideo || !signal || signal.aborted) return;
   try {
     iframeVideo.disablePictureInPicture = false;
     iframeVideo.setAttribute('playsinline', '');
     iframeVideo.setAttribute('webkit-playsinline', '');
     if ('autoPictureInPicture' in iframeVideo) iframeVideo.autoPictureInPicture = true;
-    if (iframeVideo.dataset.bcmPipPrimed !== stream.lease && iframeVideo.srcObject) {
-      iframeVideo.dataset.bcmPipPrimed = stream.lease || '1';
+    if (!primedVideos.has(iframeVideo) && iframeVideo.srcObject) {
+      primedVideos.add(iframeVideo);
       primeWebkitPipVideo(iframeVideo);
     }
     bindPipLifecycle(stream, iframeVideo, signal);
@@ -1581,25 +1596,27 @@ function syncPipMirror(stream) {
   const mirror = pipMirrorElement();
   const srcStream = iframeVideo.srcObject;
   const tracks = srcStream?.getVideoTracks?.() || [];
-  if (mirror && tracks.length) {
+  if (mirror && tracks.length && typeof MediaStream === 'function') {
+    bindPipLifecycle(stream, mirror, signal);
     const currentTrack = mirror.srcObject?.getVideoTracks?.()?.[0];
     if (currentTrack !== tracks[0]) {
+      delete mirror.dataset.ready;
       const hasWebkitPip = typeof mirror.webkitSetPresentationMode === 'function';
       if (hasWebkitPip) mirror.controls = true;
-      mirror.srcObject = new MediaStream(tracks);
-      if (hasWebkitPip) mirror.controls = false;
+      try { mirror.srcObject = new MediaStream(tracks); }
+      catch { mirror.srcObject = null; }
+      finally { if (hasWebkitPip) mirror.controls = false; }
     }
     mirror.muted = true;
     mirror.playsInline = true;
     mirror.setAttribute('webkit-playsinline', '');
     mirror.disablePictureInPicture = false;
     if ('autoPictureInPicture' in mirror) mirror.autoPictureInPicture = true;
-    bindPipLifecycle(stream, mirror, signal);
-    mirror.onplaying = () => { mirror.dataset.ready = '1'; };
-    void mirror.play?.().catch(() => {});
+    if (mirror.srcObject && mirror.paused) void mirror.play().catch(() => {});
   }
   try {
-    if (navigator.mediaSession) {
+    if (navigator.mediaSession && !stream.mediaSessionBound) {
+      stream.mediaSessionBound = true;
       // Never set mediaSession.metadata or playbackState='playing': on iOS that
       // spawns an audio-only Dynamic Island capsule with -10s/+10s controls.
       for (const action of ['seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack', 'pause', 'play', 'stop']) {
@@ -1612,73 +1629,68 @@ function syncPipMirror(stream) {
   } catch {}
 }
 
-function requestWebkitPip(stream, video) {
-  if (typeof video.webkitSupportsPresentationMode !== 'function' ||
-      !video.webkitSupportsPresentationMode('picture-in-picture')) {
-    return null;
-  }
-  if (video.webkitPresentationMode === 'picture-in-picture') {
-    stream.pipActive = true;
-    return Promise.resolve(true);
-  }
+function requestWebkitPip(video, signal) {
+  if (video.webkitPresentationMode === 'picture-in-picture') return true;
   return new Promise(resolve => {
-    let done = false;
     const finish = ok => {
-      if (done) return;
-      done = true;
       clearTimeout(timer);
       video.removeEventListener('webkitpresentationmodechanged', onChange);
-      if (ok) stream.pipActive = true;
+      signal.removeEventListener('abort', cancel);
       resolve(ok);
     };
+    const cancel = () => finish(false);
     const onChange = () => finish(video.webkitPresentationMode === 'picture-in-picture');
-    const timer = setTimeout(() => finish(video.webkitPresentationMode === 'picture-in-picture'), 350);
+    const timer = setTimeout(onChange, 350);
+    signal.addEventListener('abort', cancel, {once:true});
     video.addEventListener('webkitpresentationmodechanged', onChange);
     try {
       primeWebkitPipVideo(video);
       video.webkitSetPresentationMode('picture-in-picture');
       if (video.webkitPresentationMode === 'picture-in-picture') finish(true);
-    } catch {
-      finish(false);
-    }
+    } catch { finish(false); }
   });
 }
 
-function startNativePipGesture(stream) {
-  if (!stream || stream !== activeStream) return null;
-  // iOS Home Screen standalone PWAs do not support OS-level Picture-in-Picture.
-  if (window.navigator?.standalone === true) return null;
-  const mirror = pipMirrorElement();
-  const iframeVideo = streamVideoElement(stream);
-  const candidates = [];
-  // Prefer the visible playing stream video (has both video + audio tracks,
-  // required by iOS Safari WebRTC PiP) before the muted mirror element.
-  if (iframeVideo && iframeVideo.readyState >= 2 && iframeVideo.videoWidth > 0) candidates.push(iframeVideo);
-  if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
-  if (!candidates.length) return null;
-  const tryAt = index => {
-    if (index >= candidates.length || stream !== activeStream) return Promise.resolve(false);
-    const video = candidates[index];
-    const doc = video.ownerDocument || document;
+async function requestNativePip(stream, signal) {
+  const iframe = streamVideoElement(stream), mirror = pipMirrorElement();
+  for (const video of stream.minimized ? [mirror,iframe] : [iframe,mirror]) {
+    if (signal.aborted || stream !== activeStream || stream.switching) return false;
+    if (stream.pipActive) return true;
+    if (!video || video.readyState < 2 || !video.videoWidth) continue;
+    const doc = video.ownerDocument;
     try {
-      const webkitAttempt = requestWebkitPip(stream, video);
-      if (webkitAttempt) {
-        return webkitAttempt.then(ok => ok ? true : tryAt(index + 1));
+      let entered = false;
+      if (video.webkitSupportsPresentationMode?.('picture-in-picture'))
+        entered = await requestWebkitPip(video,signal);
+      if (!entered && !signal.aborted && !stream.pipActive &&
+          video.requestPictureInPicture && doc.pictureInPictureEnabled !== false) {
+        if (doc.pictureInPictureElement !== video) await video.requestPictureInPicture();
+        entered = true;
       }
-      if (typeof video.requestPictureInPicture === 'function' && doc.pictureInPictureEnabled !== false) {
-        if (doc.pictureInPictureElement === video) {
-          stream.pipActive = true;
-          return Promise.resolve(true);
-        }
-        return Promise.resolve(video.requestPictureInPicture()).then(() => {
-          stream.pipActive = true;
-          return true;
-        }).catch(() => tryAt(index + 1));
+      if (signal.aborted || stream !== activeStream || stream.switching) return false;
+      if (entered) {
+        stream.pipVideo = video;
+        stream.pipActive = true;
+        return true;
       }
-    } catch { /* Try next candidate. */ }
-    return tryAt(index + 1);
-  };
-  return tryAt(0);
+    } catch { /* Try the other video before using the in-app player. */ }
+  }
+  return stream.pipActive;
+}
+
+function enterNativePip(stream) {
+  if (stream !== activeStream || !stream.ready || stream.switching ||
+      window.navigator.standalone === true) return Promise.resolve(false);
+  if (stream.pipActive) return Promise.resolve(true);
+  if (stream.pipRequest) return stream.pipRequest;
+  syncPipMirror(stream);
+  // Start synchronously inside a tap. Media Session and visibility events can
+  // arrive during that same transition and must share its result.
+  const request = requestNativePip(stream,stream.viewer.signal).finally(() => {
+    if (stream.pipRequest === request) stream.pipRequest = null;
+  });
+  stream.pipRequest = request;
+  return request;
 }
 
 function minimizeStreaming({preferNativePip = false} = {}) {
@@ -1691,17 +1703,21 @@ function minimizeStreaming({preferNativePip = false} = {}) {
   const stage = document.getElementById('streaming-stage');
   stream.wasImmersive = Boolean(stage?.classList.contains('streaming-immersive') || document.fullscreenElement);
   if (preferNativePip && stream.ready) {
-    const attempt = startNativePipGesture(stream);
-    if (attempt) {
-      void attempt.then(entered => {
-        if (entered && stream === activeStream) return;
-        if (stream === activeStream && !stream.minimized) minimizeStreaming({preferNativePip: false});
-      });
-      return;
-    }
+    const signal = stream.viewer.signal;
+    void enterNativePip(stream).then(entered => {
+      if (!entered && !signal.aborted && stream === activeStream && !stream.minimized)
+        minimizeStreaming();
+    });
+    return;
+  }
+  stream.minimized = true;
+  stream.padSend?.editing(true);
+  if (stream.frame) {
+    stream.frame.inert = true;
+    const doc = stream.frame.contentDocument;
+    if (doc?.pointerLockElement) doc.exitPointerLock();
   }
   exitStreamingFullscreen(stage);
-  stream.minimized = true;
   if (!stream.returnRoute || stream.returnRoute === 'streaming') stream.returnRoute = 'dashboard';
   updateStreaming();
   stage?.dispatchEvent(new Event('streaming-viewport'));
@@ -1715,81 +1731,26 @@ function minimizeStreaming({preferNativePip = false} = {}) {
 }
 
 function expandStreaming() {
-  const stream = activeStream;
-  if (!stream) return;
-  stream.minimized = false;
-  if (stream.pipActive) void exitNativePip(stream);
-  const stage = document.getElementById('streaming-stage');
-  if (stage && (stream.wasImmersive || matchMedia('(pointer:coarse)').matches)) {
-    stage.classList.add('streaming-immersive');
-  }
-  if (route !== 'streaming') {
-    history.replaceState(null, '', '#streaming');
-    route = 'streaming';
-    viewChanged = true;
-    draw();
-  } else {
-    updateStreaming();
-  }
-  stage?.dispatchEvent(new Event('streaming-area-change'));
-  stage?.dispatchEvent(new Event('streaming-viewport'));
+  if (!activeStream?.minimized) return;
+  history.replaceState(null, '', '#streaming');
+  // Use the ordinary route transition for unsaved edits and input teardown.
+  readRoute();
+  draw();
 }
 
-async function enterNativePip(stream) {
-  if (!stream || stream !== activeStream) return false;
-  if (window.navigator?.standalone === true) return false;
-  syncPipMirror(stream);
-  const mirror = pipMirrorElement();
-  const iframeVideo = streamVideoElement(stream);
-  const candidates = [];
-  if (stream.minimized) {
-    if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
-    if (iframeVideo && iframeVideo.readyState >= 2 && iframeVideo.videoWidth > 0) candidates.push(iframeVideo);
-  } else {
-    if (iframeVideo && iframeVideo.readyState >= 2 && iframeVideo.videoWidth > 0) candidates.push(iframeVideo);
-    if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
-  }
-  for (const video of candidates) {
-    const doc = video.ownerDocument || document;
-    try {
-      const webkitAttempt = requestWebkitPip(stream, video);
-      if (webkitAttempt && await webkitAttempt) return true;
-      if (typeof video.requestPictureInPicture === 'function' && doc.pictureInPictureEnabled !== false) {
-        if (doc.pictureInPictureElement === video) {
-          stream.pipActive = true;
-          return true;
-        }
-        await video.requestPictureInPicture();
-        stream.pipActive = true;
-        return true;
-      }
-    } catch { /* Try next candidate or keep in-app mini player. */ }
-  }
-  return false;
-}
-
-async function exitNativePip(stream) {
-  const mirror = pipMirrorElement();
-  const iframeVideo = streamVideoElement(stream);
-  if (stream) stream.restoringFromPip = true;
+function exitNativePip(stream) {
+  const video = stream.pipVideo;
+  stream.pipVideo = null;
+  stream.pipActive = false;
+  if (!video) return;
+  // Never dismiss another video that has since taken the system window.
   try {
-    if (document.pictureInPictureElement) await document.exitPictureInPicture();
-    const iframeDoc = iframeVideo?.ownerDocument;
-    if (iframeDoc && iframeDoc !== document && iframeDoc.pictureInPictureElement) {
-      await iframeDoc.exitPictureInPicture();
-    }
-    for (const video of [mirror, iframeVideo]) {
-      if (video?.webkitPresentationMode === 'picture-in-picture') {
-        video.webkitSetPresentationMode('inline');
-      }
-    }
+    const doc = video.ownerDocument;
+    if (doc.pictureInPictureElement === video)
+      void doc.exitPictureInPicture().catch(() => {});
+    else if (video.webkitPresentationMode === 'picture-in-picture')
+      video.webkitSetPresentationMode('inline');
   } catch { /* Best-effort restore. */ }
-  finally {
-    if (stream) {
-      stream.pipActive = false;
-      setTimeout(() => { if (stream) stream.restoringFromPip = false; }, 100);
-    }
-  }
 }
 
 function streamingFullscreen() {
@@ -1838,7 +1799,7 @@ async function openStreaming(stream, options) {
     allow:'autoplay; fullscreen; gamepad; picture-in-picture', allowfullscreen:''});
   stream.lastHeartbeat = Date.now();
   stream.playbackDeadline = Date.now()+30_000;
-  if (options.virtualDisplay && options.turnOffMonitors!==false && !stream.exclusive) frame.inert = true;
+  if (stream.minimized || (options.virtualDisplay && options.turnOffMonitors===true && !stream.exclusive)) frame.inert = true;
   frame.addEventListener('load',() => {
     if (stream !== activeStream || stream.frame !== frame) return;
     applyViewerModes(stream);
@@ -1853,7 +1814,7 @@ async function openStreaming(stream, options) {
     };
     for(const type of ['loadedmetadata','loadeddata','resize','playing'])
       frame.contentDocument.addEventListener(type,viewerGeometry,{capture:true,signal});
-    if(options.virtualDisplay&&options.turnOffMonitors!==false&&!stream.exclusive){
+    if(options.virtualDisplay&&options.turnOffMonitors===true&&!stream.exclusive){
       const doc=frame.contentDocument;
       // A decoded frame notification can establish isolation readiness sooner
       // than the existing lease heartbeat. Stop listening after the proof.
@@ -1918,6 +1879,7 @@ async function openStreaming(stream, options) {
     stream.padSend = gamepads(pointerSink,signal,{streaming:true,warning:message=>{
       stream.inputNotice=message; updateStreaming();
     }});
+    if (stream.minimized) stream.padSend.editing(true);
     signal.addEventListener('abort',()=>stream.padLife?.abort(),{once:true});
     setStreamPad(stream);
     stream.keyboard = attachStreamingViewer(frame,{
@@ -2032,7 +1994,7 @@ async function startStreaming() {
         if (!stream.ready || stream.switching || !stream.options ||
             stream.minimized || stream.pipActive ||
             stage.streamingArea?.keyboard || document.hidden ||
-            (stream.options.turnOffMonitors!==false&&!stream.exclusive)) return;
+            (stream.options.turnOffMonitors===true&&!stream.exclusive)) return;
         const viewport=virtualRequestViewport(stream.options);
         const target=virtualTarget(stream.options,viewport);
         if(target===(stream.virtualSize?.join('x')||virtualTarget(stream.options))){stream.failedGeometry=null;return;}
@@ -2104,7 +2066,8 @@ async function changeStreaming(kind,rollback) {
     {...previous,...quality,...(kind==='quality'&&!previous.virtualDisplay?{display:qualityField('display').value}: {})};
   if (previous.virtualDisplay) {
     if (kind==='quality') Object.assign(options,virtualOptions(),{turnOffMonitors:previous.turnOffMonitors});
-    if(kind!=='rollback')options.viewport = virtualRequestViewport(options,area);
+    if(kind!=='rollback' && !stream.minimized && !stream.pipActive)
+      options.viewport = virtualRequestViewport(options,area);
   }
   if (!['recover','align','rollback'].includes(kind) && !areaChanged && equal(previous,options)) {
     if (kind==='quality'){
@@ -2122,6 +2085,9 @@ async function changeStreaming(kind,rollback) {
   try {
     await stream.keyboard?.flush();
     if (stream !== activeStream) return;
+    clearTimeout(stream.pipCloseTimer);
+    exitNativePip(stream);
+    stream.pipRequest = null;
     stream.viewer?.abort();
     stream.frame.remove();
     applyStreamArea(stream,area);
@@ -2215,8 +2181,9 @@ function readRoute() {
   show('');
   closeMobileMenu();
   const rawHash = location.hash.slice(1);
-  if (rawHash === 'keyboard') shortcutsSubtab = 'keyboard';
-  else if (rawHash === 'controllers') shortcutsSubtab = 'controllers';
+  if (rawHash === 'keyboard' || rawHash === 'controllers') shortcutsSubtab = rawHash;
+  if (rawHash === 'devices' || rawHash === 'wake') devicesSubtab = rawHash;
+  if (rawHash === 'launch/controllers') shortcutsSubtab = 'controllers';
   let hash = destinationId(rawHash);
   if (hash && location.hash !== '#'+hash) history.replaceState(null,'','#'+hash);
   const pendingLaunch=launch;
@@ -2236,6 +2203,10 @@ function readRoute() {
   }
   if (hash === 'streaming' && activeStream?.minimized) {
     activeStream.minimized = false;
+    activeStream.padSend?.editing(false);
+    const options = activeStream.options;
+    if (activeStream.frame) activeStream.frame.inert = !!options?.virtualDisplay &&
+      options.turnOffMonitors===true && !activeStream.exclusive;
     if (activeStream.pipActive) void exitNativePip(activeStream);
     const stage = document.getElementById('streaming-stage');
     if (stage && (activeStream.wasImmersive || matchMedia('(pointer:coarse)').matches)) {
@@ -2603,7 +2574,7 @@ function updateConnectedPanel() {
   if (cecPanel && route === 'displays') cecPanel.replaceWith(hdmiCecPanel(current(), state(), handlers));
 }
 
-async function refreshConnected(pc = current()) {
+async function refreshConnected(pc = current(), rescan = false) {
   if (!pc?.draft || route !== 'displays' || pc.id !== selected || state(pc.id).connection !== 'Online') return;
   const local = state(pc.id);
   if (local.scanningDisplays || local.selectingDisplay) return;
@@ -2612,13 +2583,14 @@ async function refreshConnected(pc = current()) {
     const [conn, gm, cec] = await Promise.allSettled([
       request(pc, 'connected-displays'),
       pc.scopes.includes('configuration') ? request(pc, 'gamemode-display') : Promise.resolve(null),
-      (pc.scopes.includes('configuration') || pc.scopes.includes('control')) ? request(pc, 'hdmi-cec') : Promise.resolve(null),
+      (pc.scopes.includes('configuration') || pc.scopes.includes('control')) ? request(pc, rescan ? 'hdmi-cec?rescan=1' : 'hdmi-cec') : Promise.resolve(null),
     ]);
     if (conn.status === 'fulfilled') local.connected = conn.value;
     else local.connected = {canSelect:false, connected:[], message:conn.reason?.status === 426 ?
       'Update the Manager to use direct display selection.' : conn.reason?.message};
     if (gm.status === 'fulfilled' && gm.value) local.gameModeDisplay = gm.value;
-    if (cec.status === 'fulfilled' && cec.value) local.hdmiCec = cec.value;
+    local.hdmiCec = cec.status === 'fulfilled' ? cec.value :
+      {status:'error',message:'Could not refresh HDMI-CEC status. Retry to check the adapter.'};
   } finally {
     local.scanningDisplays = false;
     if (pc.id === selected) updateConnectedPanel();
@@ -3370,7 +3342,7 @@ const handlers = {
       if (pc.id === selected) updateConnectedPanel();
     }
   }),
-  refreshDisplaysExtras: safe(() => refreshConnected(current())),
+  refreshDisplaysExtras: safe(() => refreshConnected(current(),true)),
   saveGameModeDisplay: safe(async output => {
     const done = completionNotice({returnToTop:true});
     const res = await online('gamemode-display', {output});
@@ -3640,7 +3612,7 @@ async function load() {
     if(runtime.layoutPreference?.virtualDisplay&&!runtime.layoutPreference.virtualSize){
       const quality=runtime.qualityPreference||{};
       runtime.layoutPreference={...runtime.layoutPreference,virtualSize:quality.size&&quality.size!=='display'?quality.size:'720p',
-        virtualWidth:quality.width||1920,virtualHeight:quality.height||1080,orientation:'auto',isolate:true};
+        virtualWidth:quality.width||1920,virtualHeight:quality.height||1080,orientation:'auto'};
       runtime.qualityPreference={...quality,size:'display'};
     }
   }));

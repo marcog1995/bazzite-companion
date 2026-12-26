@@ -4,9 +4,31 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
+## 2026-12-26 · 1.5.3-experimental.15
+
+- [x] Prepared the authorized Experimental pre-release from the consolidation worktree. Ruff, 29 release and project tests and two byte-identical builds passed locally. Hardware and #26 acceptance remain open as described below.
+- [ ] Verify the branch, tag workflow, public downloads, embedded manifest and Manager feed.
+
+## 2026-12-26 · Consolidation audit
+
+- [x] Reviewed baseline and started isolated regression tests. Follow the [audit checklist](.agents/audit.md) for assignments, decisions and pending acceptance.
+- [x] Split the 80,238-byte root instructions into a 16,912-byte core and eight topic files. Reviewed all 27 issues and recorded focused streaming, pairing, CEC, editor and guide changes.
+- [x] Repaired the packaged manual anchor and Remote topic routing. The rebuilt offline guide, targeted PYZ test, focused Ruff and full Remote WebKit smoke passed. See the [guide checkpoint](.agents/audit.md#2026-12-26--packaged-and-offline-guide-checkpoint).
+- [x] Checked display draft round trips and shared CEC execution. Both WebKit smoke suites, 48 focused Python tests and targeted Ruff passed. See the [display checkpoint](.agents/audit.md#2026-12-26--display-editors-and-cec-checkpoint).
+- [x] Completed [4–7, architecture and lifecycle](.agents/audit.md#2026-12-26--sections-47-checkpoint). Verified the shared inventory, bounded directory watch tracking and improved HTTP cleanup. 34 targeted Python tests, Manager WebKit and focused Ruff passed. See the checkpoint for benchmark limits.
+- [x] 8–11. Navigation and settings. Verified the Manager manual targets and 13 focused Python checks. Rebuilt Remote and passed WebKit smoke after correcting legacy section selection and menu draft tracking.
+- [x] 12–14. Streaming and recovery. Passed 101 Python tests and simulated WebKit rotation. Both managed stops are attempted on bridge failure.
+- [x] 15–19. Device and service behavior. 288 isolated tests ran with one live PipeWire skip. Two CEC stamp and two keyboard rollback checks, both 36-case JS suites and the Remote WebKit smoke passed after the confirmation test waited for the pending UI update.
+- [x] 20–22. Installation and release verification. 60 installation, Decky, channel, workflow and security tests passed. Checked update digest continuity, rollback retention, selective dependency blocking, uninstall preservation and the publish job dependency on verification. All 104 local links across 23 public Markdown files resolved. External destinations were outside this check.
+- [x] 23–27. Isolated regression matrix. Ruff and Remote build passed. Python ran 530 tests, 529 passed and one live PipeWire test skipped. JavaScriptCore and Node passed 36 each. Headless Gamescope passed all ten layouts. All seven WebKitGTK suites passed. The five project rules tests passed again after coordination changes.
+- [x] 28–30. Local self-review and Italian acceptance matrix delivered. No independent reviewer in this session. Updated the five open tracker entries and shared wake rules.
+- [ ] Resume at the [audit checkpoint](.agents/audit.md#exact-restart-point) with dedicated #26 transition and migration review. Independent integration review and live acceptance remain pending.
+
 ## GitHub Issues Tracker (`marcog1995/bazzite-companion`)
 
-Current version: `1.5.3-experimental.14` (next target bump: **`1.5.3-experimental.15`**).
+Current version: `1.5.3-experimental.15` (next target bump: **`1.5.3-experimental.16`**).
+
+See [current verification evidence for all 27 issues](.agents/issues-audit.md). The table records historical implementation milestones. Open issues #11, #20, #21, #25 and #26 await owner review. The lifecycle checks cover shared infrastructure and do not change issue acceptance.
 
 | Issue | Area | Title | Status | Commit / Notes |
 | --- | --- | --- | --- | --- |
@@ -17,21 +39,22 @@ Current version: `1.5.3-experimental.14` (next target bump: **`1.5.3-experimenta
 | `#8` | Remote | Fix landscape action search with keyboard open | Done | Removed conflicting 3-col landscape media query, added keyboard-aware `visualViewport`/`virtualKeyboard` sizing (`.search-compact`, `.search-keyboard-open`, scroll lock) |
 | `#9` | Streaming | Persist Function Bar / Quick Menu selection | Done | `9e0a362` (session-scoped `preferredInterface`) |
 | `#10` | Input | Correct standalone two-finger scroll direction | Done | `9e0a362` (`currentY - twoFingerY` matching streaming) |
-| `#11` | Input | Fix virtual gamepad analog pointer control | Done | Wired `createAnalogPointerLoop` (`analogPointerStep`) into Virtual Pad Pointer Mode (Controller Mode preserved), added uinput `absfuzz`/`absflat`, eliminated per-frame `busctl` stalls in `KdeCursorVisibility.hide()` |
+| `#11` | Input | Fix virtual gamepad analog pointer control | Hardware pending | **Audit 2026-12-26.** Check physical reversal, release and drift in Desktop and Game Mode. Wired `createAnalogPointerLoop` (`analogPointerStep`) into Virtual Pad Pointer Mode (Controller Mode preserved), added uinput `absfuzz`/`absflat`, eliminated per-frame `busctl` stalls in `KdeCursorVisibility.hide()` |
 | `#12` | Input | Manage KDE cursor visibility during gameplay | Done | `KdeCursorVisibility` via KWin D-Bus `hidecursor` (cached per burst, runtime-only, ownership-safe, disabled in Gamescope) |
-| `#13` | Display | Unify Manager & Remote display editors | Done | Full Manager/Remote parity, fixed Manager Profile tools CSS Grid full-width placement, Remote Save always scrolls to top with sync/error banner |
-| `#14` | Display | Use percentages for display scale | Done | `9e0a362` (UI-only `%` conversion, exact float factors) |
+| `#13` | Display | Unify Manager & Remote display editors | Done | WebKit checked draft retention and omitted fields. Remote coordinates now follow preview movement. Mode entry differs between editors. |
+| `#14` | Display | Use percentages for display scale | Done | `9e0a362` (UI-only `%` conversion, exact float factors). WebKit verified 133.3333% in both editors. |
 | `#15` | Display | Support native display replication | Done | Added `mirror` & `vrr` to `remote_sync.OUTPUT_FIELDS`, Remote `validateConfig()`, `remote_layout.profile_plan()`, `display_profiles.py` (`vrrpolicy` & live capture), and `display-layout.js` visual mirror representation |
 | `#16` | Display | Support VRR / Adaptive Sync | Done | `vrrPolicy` detection, `vrrpolicy` opcode, synchronized Manager & Remote sync |
 | `#17` | Display | Configure default Game Mode display | Done | `OUTPUT_CONNECTOR=<output>,*` + dedicated `Game Mode Display` tab in Manager and synchronized panel in Remote (`/bcm/v1/gamemode-display`) |
 | `#18` | Display | Live Game Mode display switching | Documented | Verified `gamescope`/`gamescopectl` expose no reversible live connector swap; honestly communicated in Manager and Remote |
 | `#19` | Display | Shared Select Display action Desktop/Game Mode | Done | Fixed `connected_displays(game=True)` DRM `output` population and `'selected'` key; unified Desktop/Game Mode prompt and result notices |
-| `#20` | Display | Integrate native Bazzite HDMI-CEC settings | Done | Dedicated `HDMI-CEC` tab under Manager `Displays` + Remote panel (`/bcm/v1/hdmi-cec`), real Bazzite `CEC_MODE` (`native`/`dgpu`), `steamosctl` settings, device discovery, dynamic physical address |
-| `#21` | Display | Integrate HDMI-CEC actions & automations | Done | Registered `CecPowerOn`/`CecStandby`/`CecActiveSource`/`CecVolumeUp`/`CecVolumeDown`/`CecMute` in registry + `ssh_command_catalog()`, dynamically gated without deleting saved mappings |
+| `#20` | Display | Integrate native Bazzite HDMI-CEC settings | Hardware pending | **Audit 2026-12-26.** Operation-specific availability and discovery errors covered locally. Verify external changes on real hardware. Dedicated `HDMI-CEC` tab under Manager `Displays` + Remote panel (`/bcm/v1/hdmi-cec`), real Bazzite `CEC_MODE` (`native`/`dgpu`), `steamosctl` settings, device discovery, dynamic physical address |
+| `#21` | Display | Integrate HDMI-CEC actions & automations | Integration pending | **Audit 2026-12-26.** Unified command path and observed operation revisions checked. Test bindings and routines across disable and re-enable on a compatible TV. Registered `CecPowerOn`/`CecStandby`/`CecActiveSource`/`CecVolumeUp`/`CecVolumeDown`/`CecMute` in registry + `ssh_command_catalog()`, dynamically gated without deleting saved mappings |
+| `#22` | Release | Validate and deliver Experimental patch | Superseded | See issue audit for publication history |
 | `#23` | Streaming | Unify pairing & hide internal Sunshine auth | Done | `9e0a362` (exact ready message, PIN wording removed) |
 | `#24` | Remote | App Launcher Quick Control & Actions rename | Done | Added `'app-launcher'` to `model.js` `quickAccess()` allowlist, fixed `quickPicker` `h.companion(pc,'automation',...)` binding |
-| `#25` | Streaming | PiP & in-app mini player | Done | Persistent `#streaming-host` outside `#view` (zero iframe reload, removes `html.streaming-active` on minimize), live video mini-player with Expand + Close only, top-level `#streaming-pip-video` mirror + `mediaSession` `enterpictureinpicture` + `visibilitychange` PiP + lease keepalive + Virtual Display lock while minimized |
-| `#26` | Wake | Redesign Devices & Wake + unified automations | Done | Manager & Remote `Devices & Wake` parity (6 categories, 7 Device Types, `Wake from Sleep` / `After Wake` / `Advanced`), Remote `Shortcuts` consolidation (with JSON/PDF export, Virtual Pad removed from page), renamed UI `Automations`, shared `Wake Automations` editor with 5 triggers + Advanced Options + deterministic resume cycle |
+| `#25` | Streaming | PiP & in-app mini player | Device testing pending | **Audit 2026-12-26.** Mini Player and simulated PiP tested. Verify native browser lifecycle and layout restoration on devices. Persistent `#streaming-host` outside `#view` (zero iframe reload, removes `html.streaming-active` on minimize), live video mini-player with Expand + Close only, top-level `#streaming-pip-video` mirror + `mediaSession` `enterpictureinpicture` + `visibilitychange` PiP + lease keepalive + Virtual Display lock while minimized |
+| `#26` | Wake | Redesign Devices & Wake + unified automations | Review pending | **Audit 2026-12-26.** Controller-only collection, saving-device authority, revocation and cancellation covered locally. Review session transitions and legacy profiles before acceptance. Manager & Remote `Devices & Wake` parity (6 categories, 7 Device Types, `Wake from Sleep` / `After Wake` / `Advanced`), Remote `Shortcuts` consolidation (with JSON/PDF export, Virtual Pad removed from page), renamed UI `Automations`, shared `Wake Automations` editor with 5 triggers + Advanced Options + deterministic resume cycle. Guide routing verified in WebKit. Wake automation parity still under review. |
 | `#27` | Remote | Add Sleep Timer to Remote Quick Controls | Done | Added `'sleep-timer'` to `quickAccess()` allowlist, `powerControlsAvailable` gating, Suspend/Shut down selector, live picker refresh & Manager sync |
 | `#28` | Remote | Distinguish File Transfer & Clipboard icons | Done | Replaced `file-transfer` SVG with document + bidirectional arrows (Clipboard unchanged), fixed Dashboard incoming files icon |
 | `#29` | Manager | Redesign Quick Panel as customizable dashboard | Done | Fixed all 7 API mismatches, redesigned Quick Panel with customizable/reorderable/persistent panels (System Status, Quick Access [App Launcher, Sleep Timer, QR, Files, Settings], Favorites, Displays, Controllers, Remote), Edit Panels & Reset, auto-hide uninstalled components |

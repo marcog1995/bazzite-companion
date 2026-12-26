@@ -39,6 +39,105 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         cls.component_state = importlib.import_module('component_state')
         cls.access = importlib.import_module('remote_access')
 
+    def test_keyboard_pause_rolls_back_if_terminal_cannot_open(self):
+        components = self.manager.manager_components
+        feature = 'keyboard-shortcuts'
+        with (patch.object(components,'component_health',return_value={feature:{'installed':True}}),
+              patch.object(components.manager_jobs,'terminal_action',side_effect=ValueError('No terminal'))):
+            for prior in (True,False):
+                self.component_state.set_enabled(feature,prior,self.home)
+                with self.assertRaisesRegex(ValueError,'No terminal'):
+                    components.set_component_activation(feature,False)
+                self.assertEqual(self.component_state.enabled(feature,self.home),prior)
+
+    def test_cec_catalog_matches_available_command_paths(self):
+        import remote_sync
+        displays = self.manager.manager_displays
+        actions = self.manager.manager_actions
+        self.addCleanup(displays.invalidate_cec_cache)
+        with (patch.object(Path,'glob',return_value=[Path('/dev/cec0')]),
+              patch.object(displays.core.SCREENS,'read_bazzite_cec_mode',return_value='native'),
+              patch('shutil.which',side_effect=lambda name: name if name=='steamosctl' else None) as which,
+              patch('subprocess.run') as run,
+              patch.object(actions.manager_components,'visible_category',return_value=True)):
+            run.return_value.stdout = 'active'
+            run.return_value.returncode = 0
+            state = displays.cec_state(force=True)
+            self.assertEqual(state['supportedOperations'],['active-source'])
+            with patch('subprocess.run',side_effect=AssertionError('Status must not launch CEC probes')):
+                stamp = remote_sync.catalog_stamp()
+                self.assertEqual(remote_sync.catalog_stamp(),stamp)
+            self.assertTrue(actions.visible_target('builtin:CecActiveSource','displays',{}))
+            self.assertFalse(actions.visible_target('builtin:CecPowerOn','displays',{}))
+            self.assertFalse(actions.visible_target('builtin:CecMute','displays',{}))
+            which.side_effect = lambda name: name if name=='cec-ctl' else None
+            with patch.object(displays.core.SCREENS,'cec_phys_addr',return_value='') as address:
+                state = displays.cec_state(force=True)
+                self.assertEqual(state['probeStatus'],'empty')
+                self.assertNotIn('active-source',state['supportedOperations'])
+                self.assertNotEqual(remote_sync.catalog_stamp(),stamp)
+                self.assertTrue(actions.visible_target('builtin:CecPowerOn','displays',{}))
+                address.return_value = '1.0.0.0'
+                with patch.object(displays,'_cec_probe_devices',return_value=None):
+                    state = displays.cec_state(force=True)
+                    self.assertEqual(state['probeStatus'],'failed')
+                    self.assertEqual(len(state['supportedOperations']),6)
+
+    def test_cec_refresh_and_toolkit_follow_service_and_adapter_changes(self):
+        from subprocess import CompletedProcess
+        displays = self.manager.manager_displays
+        screens = displays.core.SCREENS
+        self.addCleanup(displays.invalidate_cec_cache)
+        devices = [Path('/dev/cec0')]
+        service = {'is-active':'inactive', 'is-enabled':'masked'}
+        commands = []
+
+        def execute(argv, **kwargs):
+            if argv[0] == 'systemctl':
+                return CompletedProcess(argv, 0, service[argv[2]], '')
+            if argv[0] == 'cec-client':
+                return CompletedProcess(argv, 1, '', '')
+            if len(argv) > 4:
+                commands.append(argv)
+            return CompletedProcess(argv, 0, 'Physical Address : 2.0.0.0', '')
+
+        with (patch.object(Path, 'glob', side_effect=lambda pattern: list(devices)),
+              patch.object(Path, 'is_file', return_value=True),
+              patch.object(Path, 'read_text', return_value='# CEC_MODE=dgpu') as config,
+              patch('shutil.which', side_effect=lambda name: name if name.startswith('cec-') else None),
+              patch('subprocess.run', side_effect=execute), patch('builtins.print'),
+              patch.object(screens, 'load', side_effect=AssertionError('CEC requires no profile'))):
+            self.assertEqual(displays.cec_state(force=True)['status'], 'disabled')
+            with self.assertRaises(RuntimeError):
+                screens.main(['cec','power-on'])
+            with self.assertRaises(ValueError):
+                displays.cec_command('power-on')
+            self.assertFalse(commands)
+            config.return_value = 'CEC_MODE="dgpu" # external'
+            self.assertEqual(screens.main(['cec','active-source']), 0)
+            self.assertEqual(commands[-1][-1], 'phys-addr=2.0.0.0')
+            self.assertTrue(displays.cec_command('active-source')['ok'])
+            self.assertEqual(commands[0], commands[1])
+            devices[:] = [Path('/dev/cec2')]
+            service.update({'is-active':'active','is-enabled':'enabled'})
+            config.return_value = 'CEC_MODE=native'
+            state = self.manager.manager_routes.get_screens_cec(None, 'rescan=1')
+            self.assertEqual(state['devices'], ['/dev/cec2'])
+            for operation in state['supportedOperations']:
+                with self.subTest(operation=operation):
+                    self.assertEqual(screens.main(['cec',operation]), 0)
+                    self.assertTrue(displays.cec_command(operation)['ok'])
+                    self.assertEqual(commands[-1], commands[-2])
+                    self.assertEqual(commands[-1][2], '/dev/cec2')
+            devices.clear()
+            state = displays.cec_state(force=True)
+            self.assertEqual((state['status'],state['usbProbeStatus']), ('error','failed'))
+            self.assertFalse(displays.cec_quick_state()['actionsAvailable'])
+            with self.assertRaises(RuntimeError):
+                screens.main(['cec','mute'])
+            with patch('shutil.which', return_value=None):
+                self.assertEqual(displays.cec_state(force=True)['status'], 'hardware_unavailable')
+
     def setUp(self):
         stack = self.enterContext(ExitStack())
         self.home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
@@ -208,6 +307,73 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         self.enterContext(patch.object(a.remote_integrations,'registry',side_effect=lambda scopes,**kwargs:{key:entry}))
         self.enterContext(patch.object(a.bcm_paths,'runtime_dir',return_value=self.home))
         return a,entry
+
+    def test_cec_routine_survives_disable_and_reenable(self):
+        import automation
+        from components import SCRIPTS
+        for name in SCRIPTS['displays']:
+            (self.bin_dir/name).touch(mode=0o755)
+        state = {'actionsAvailable':True,'supportedOperations':['mute']}
+        with (patch.object(self.manager.manager_displays,'cec_quick_state',return_value=state),
+              patch.object(automation.bcm_paths,'runtime_dir',return_value=self.home),
+              patch.object(automation.remote_streaming,'require_capture_idle') as idle,
+              patch.object(automation.manager_catalog,'run_test_action') as run):
+            catalog = automation.choices({},None,'routine')
+            item, = [entry for entry in catalog.values() if entry['name'].startswith('HDMI-CEC:')]
+            self.assertEqual(item['name'],'HDMI-CEC: TV Mute')
+            automation.manage(dict(op='save',kind='routine',name='Quiet',steps=[dict(id=item['id'])],confirm=True))
+            row, = automation.store().values()
+            state['actionsAvailable'] = False
+            self.assertNotIn(item['id'],automation.choices(automation.store(),None,'routine'))
+            self.assertFalse(automation.submit(row,True))
+            run.assert_not_called()
+            state['actionsAvailable'] = True
+            restored, = automation.store().values()
+            self.assertEqual(restored['steps'],row['steps'])
+            self.assertTrue(automation.submit(restored,True))
+            idle.assert_called_once_with()
+            self.assertEqual(run.call_args.args[0],item['id'])
+
+    def test_wake_rule_retains_delegation_and_cancels_pending_steps(self):
+        from threading import Event
+        a, item = self.automation_fixture()
+        device = 'phone'
+        grant = {device:{'scopes':list(a.SCOPES)}}
+        with (patch.object(a.access,'devices',return_value=grant),
+              patch.object(a.access,'addon_installed',return_value=True),
+              patch.object(a.manager_components,'component_enabled',return_value=True),
+              patch.object(a.manager_catalog,'run_test_action') as run):
+            a.manage(dict(op='save',kind='profile',event='wake',name='Resume',
+                          steps=[dict(id=item['id'],delay=1)]),device)
+            row, = a.store().values()
+            self.assertEqual(row['owner'],device)
+            self.assertEqual(a.manage({'op':'list'})['items'][0]['id'],row['id'])
+            cancel = Event()
+            with patch.object(a.time,'sleep',side_effect=lambda _:cancel.set()):
+                a.dispatch_wake_cycle(set(),cancel_event=cancel)
+            self.assertTrue(cancel.is_set())
+            run.assert_not_called()
+            grant.clear()
+            a.dispatch_wake_cycle(set())
+            run.assert_not_called()
+            self.assertIn('Skipped',a.store()[row['id']]['result'])
+
+    def test_wake_dispatch_uses_one_delay_origin(self):
+        from unittest.mock import Mock
+        a, item = self.automation_fixture()
+        for delay in (0,5):
+            a.manage(dict(op='save',kind='profile',event='wake-any',name=str(delay),
+                          executionDelay=delay,steps=[dict(id=item['id'])]))
+        cancel = Mock()
+        cancel.is_set.return_value = cancel.wait.return_value = False
+        clock = [10]
+        def run(row,wait):
+            clock[0] += 3
+        with (patch.object(a.time,'monotonic',side_effect=lambda:clock[0]),
+              patch.object(a,'submit',side_effect=run) as submit):
+            a.dispatch_wake_cycle({'pad'},cancel_event=cancel)
+        self.assertEqual(submit.call_count,2)
+        cancel.wait.assert_called_once_with(2)
 
     def test_routine_permissions_references_and_backup(self):
         a,item = self.automation_fixture()

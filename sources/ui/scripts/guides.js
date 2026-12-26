@@ -1,9 +1,9 @@
 let manuals, manualRequest, selectedGuide='readme';
 const GUIDE_GROUPS=[
- {id:'getting-started',label:'Getting Started',ids:['readme','docs-quick_start','docs-desktop','docs-installation_and_updates','docs-configuration_files']},
+ {id:'getting-started',label:'Getting Started',ids:['readme','docs-readme','docs-quick_start','docs-desktop','docs-installation_and_updates','docs-configuration_files']},
  {id:'remote-streaming',label:'Remote & Streaming',ids:['docs-remote','docs-remote_streaming','docs-remote_app','docs-remote_input']},
  {id:'displays',label:'Displays',ids:['docs-displays_and_audio']},
- {id:'controllers-input',label:'Controllers & Input',ids:['docs-controllers','docs-decky_loader']},
+ {id:'controllers-input',label:'Devices & Wake',ids:['docs-controllers','docs-decky_loader']},
  {id:'actions-shortcuts',label:'Actions & Shortcuts',ids:['docs-custom_actions','docs-action_aliases','docs-GAMEMODE']},
  {id:'maintenance-reference',label:'Maintenance & Reference',ids:['docs-maintenance','docs-dependencies','docs-android_ssh','docs-ios_ssh','changelog']},
 ];

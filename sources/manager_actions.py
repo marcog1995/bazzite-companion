@@ -13,11 +13,10 @@ import manager_core as core
 import manager_displays
 
 
-CEC_TARGETS = frozenset({
-    'builtin:CecPowerOn', 'builtin:CecStandby', 'builtin:CecActiveSource',
-    'builtin:CecVolumeUp', 'builtin:CecVolumeDown', 'builtin:CecMute',
-})
-
+CEC_TARGETS = {
+    'builtin:' + name: argv[2] for name, argv in core.ALIASES.BUILTIN.items()
+    if argv[:2] == ('display-profiles', 'cec')
+}
 
 def visible_target(target,category,states=None):
     states=states if states is not None else manager_components.installed_components()
@@ -30,7 +29,9 @@ def visible_target(target,category,states=None):
         if not manager_components.visible_category(category,states):
             return False
         try:
-            return bool(manager_displays.cec_quick_state().get('actionsAvailable'))
+            state = manager_displays.cec_quick_state()
+            return bool(state.get('actionsAvailable') and
+                        CEC_TARGETS[target] in state.get('supportedOperations', ()))
         except (OSError,ValueError):
             return False
     return manager_components.visible_category(category,states)

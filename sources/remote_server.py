@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
+from contextlib import ExitStack
 import base64
 import binascii
 from http.client import HTTPException
@@ -14,6 +15,7 @@ from pathlib import Path
 import re
 import secrets
 import signal
+import sys
 import socket
 import ssl
 import subprocess
@@ -161,22 +163,26 @@ class RemoteApplication:
         self.transfer_slots = threading.BoundedSemaphore(3)
         self.input_slot = threading.BoundedSemaphore(1)
         self.download_tickets = {}
+        import desktop_tools
+        self.visits = desktop_tools.Connections()
         try:
             self.changes = sync.ConfigurationChanges()
         except OSError:
             self.changes = None
-        import desktop_tools
-        self.visits = desktop_tools.Connections()
-        self.media = remote_media.Media(self.changes, media_audio)
-
-    def close(self):
         try:
-            self.media.close()
-            self.streaming.close()
-        finally:
+            self.media = remote_media.Media(self.changes, media_audio)
+        except Exception:
             if self.changes is not None:
                 self.changes.close()
+            raise
+
+    def close(self):
+        with ExitStack() as cleanup:
+            if self.changes is not None:
+                cleanup.callback(self.changes.close)
                 self.changes = None
+            cleanup.callback(self.streaming.close)
+            cleanup.callback(self.media.close)
 
 
 class RemoteServer(ThreadingHTTPServer):
@@ -198,7 +204,11 @@ class RemoteServer(ThreadingHTTPServer):
         # socketserver can call server_close() before the listener has started.
         super().__init__(access.listener(config), RemoteHandler)
         if application is None:
-            application = RemoteApplication()
+            try:
+                application = RemoteApplication()
+            except Exception:
+                self.server_close()
+                raise
         self.application = application
         self.streaming = application.streaming
         self.changes = application.changes
@@ -228,10 +238,19 @@ class RemoteServer(ThreadingHTTPServer):
                     self.finish_request(secure, client_address)
         except (OSError, ssl.SSLError):
             pass
+        except Exception:
+            self.handle_error(request, client_address)
         finally:
-            self.shutdown_request(request)
-            self.release_peer(client_address[0])
-            self.slots.release()
+            try:
+                self.shutdown_request(request)
+            except OSError as error:
+                bcm_log.record('remote-api', 'request-close-failed', error)
+            finally:
+                self.release_peer(client_address[0])
+                self.slots.release()
+
+    def handle_error(self, request, client_address):
+        bcm_log.record('remote-api', 'request-failed', sys.exc_info()[1])
 
     def acquire_peer(self, address):
         # Tailscale Serve proxies every device through loopback.
@@ -1055,11 +1074,13 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return self.send(200,result)
         if route == 'streaming-refresh':
             report = {}
-            active = self.server.streaming.refresh(device,data.get('lease'),remote=config,report=report,video=data.get('video'),input_id=data.get('inputId'))
+            active = self.server.streaming.refresh(device,data.get('lease'),client=self.media_peer(),
+                remote=config,report=report,video=data.get('video'),input_id=data.get('inputId'))
             changes = getattr(self.server,'changes',None)
             return self.send(200,{**report,'active':active,'cursor':changes.cursor if changes else None})
         else:
-            self.server.streaming.end(device,data.get('lease'),remote=config,input_id=data.get('inputId'))
+            self.server.streaming.end(device,data.get('lease'),client=self.media_peer(),
+                remote=config,input_id=data.get('inputId'))
             return self.send(200,{'active':False,'recoveryPending':self.server.streaming.layout_pending()})
 
     def verify_transfer(self, device):
@@ -1267,7 +1288,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
         if route == 'hdmi-cec':
             if not {'configuration', 'control'}.intersection(scopes):
                 raise PermissionError
-            return manager_displays.cec_state()
+            return manager_displays.cec_state(force=urlsplit(self.path).query == 'rescan=1')
         if route == 'devices-wake':
             if 'configuration' not in scopes:
                 raise PermissionError
@@ -1553,8 +1574,10 @@ class Listeners:
 
     def close_listener(self, kind):
         listener = self.listeners.pop(kind)
-        listener.shutdown()
-        listener.server_close()
+        try:
+            listener.shutdown()
+        finally:
+            listener.server_close()
 
     def reconcile(self, entries):
         effective = {kind: config for kind,config in entries.items() if config.get('enabled') and config.get('endpoint')}
@@ -1620,12 +1643,11 @@ class Listeners:
 
     def close(self):
         self.notifications.closed.set()
-        self.close_route_events()
-        try:
-            for kind in tuple(self.listeners):
-                self.close_listener(kind)
-        finally:
-            self.application.close()
+        with ExitStack() as cleanup:
+            cleanup.callback(self.application.close)
+            for kind in reversed(self.listeners):
+                cleanup.callback(self.close_listener, kind)
+            self.close_route_events()
 
 
 def main():
@@ -1644,7 +1666,7 @@ def main():
     events = runtime.application.changes
     next_cleanup = 0
     # A crashed viewer cannot retain a Game Mode composition override.
-    composition_retry = 0
+    composition_retry = audio_retry = 0
     try:
         while not stopping.is_set():
             try:
@@ -1668,8 +1690,10 @@ def main():
                         with release_manager.installation_lock():
                             capture.stop()
                     session.recover_layout(event=events.hotplug_cursor if events else None)
-                    if session.current is None and capture.audio_recovery_path().exists():
-                        capture.restore_audio_output()
+                    if session.current is None and time.monotonic() >= audio_retry and capture.audio_recovery_path().exists():
+                        audio_retry = time.monotonic() + 30
+                        with release_manager.installation_lock():
+                            capture.restore_audio_output()
             except (OSError,ValueError,TypeError,KeyError) as error:
                 bcm_log.record('remote','recovery-failed',error)
             stopping.wait(2)

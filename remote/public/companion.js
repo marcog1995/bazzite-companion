@@ -402,7 +402,7 @@ globalThis.bcmCompanion = (()=>{
           target.disabled=false;
           target.replaceChildren(new Option('Any',''));
           if(needsWakeControllers){
-            wakeTargetWrap.replaceChildren(el('small','Loading devices…'));
+            wakeTargetWrap.replaceChildren(el('small','Loading controllers…'));
             wakeTargetBoxes=[];
             try{
               const data=await request({op:'targets',event:selected});
@@ -412,9 +412,9 @@ globalThis.bcmCompanion = (()=>{
               for(const id of savedIds)if(!known[id])known[id]=(item.targetNames?.[id]||id)+' (disconnected)';
               const entries=Object.entries(known);
               if(!entries.length){
-                wakeTargetWrap.replaceChildren(el('small','No categorized devices found. Connect a controller or assign a device type under Devices & Wake first.'));
+                wakeTargetWrap.replaceChildren(el('small','No controllers found. Connect a controller or check its classification in Devices & Wake.'));
               }else{
-                wakeTargetWrap.replaceChildren(el('strong','Allowed Devices'),...entries.map(([k,v])=>{
+                wakeTargetWrap.replaceChildren(el('strong','Allowed Controllers'),...entries.map(([k,v])=>{
                   const row=check(v,savedIds.has(k));
                   row.firstChild.value=k;
                   wakeTargetBoxes.push(row.firstChild);
@@ -453,7 +453,7 @@ globalThis.bcmCompanion = (()=>{
           if(WAKE_EVENTS.has(event.value)){
             const chosen=wakeTargetBoxes.filter(b=>b.checked).map(b=>b.value);
             if((event.value==='wake-selected'||event.value==='wake-none-selected')&&!chosen.length)
-              throw Error('Select at least one device for this wake trigger.');
+              throw Error('Select at least one controller for this wake trigger.');
             Object.assign(data,{event:event.value,targets:chosen,modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0});
           }else Object.assign(data,{event:event.value,target:target.value});
         }
@@ -490,11 +490,15 @@ globalThis.bcmCompanion = (()=>{
           const op=(opName,extra={})=>send({op:opName,id:item.id,...extra});
           const controls=box('automation-controls',
             button('Edit',()=>edit(item)),
-            item.enabled?button('Disable',()=>op('disable')):button('Enable',()=>op('save',{
-              kind:'profile',name:item.name,event:item.event,targets:item.targets||[],
-              modeFilter:item.modeFilter||'any',executionDelay:item.executionDelay||0,
-              steps:item.steps.map(s=>({id:s.id,delay:s.delay||0})),enabled:true,confirm:true
-            })),
+            item.enabled?button('Disable',()=>op('disable')):button('Enable',()=>{
+              const risky=item.risk||item.steps.some(step=>state.actions.find(action=>action.id===step.id)?.risk);
+              if(risky&&!confirm('Allow this disruptive or custom action to run automatically after wake?'))return;
+              return op('save',{
+                kind:'profile',name:item.name,event:item.event,targets:item.targets||[],
+                modeFilter:item.modeFilter||'any',executionDelay:item.executionDelay||0,
+                steps:item.steps.map(s=>({id:s.id,delay:s.delay||0})),enabled:true,confirm:Boolean(risky)
+              });
+            }),
             button('Delete',()=>{if(confirm('Delete wake automation "'+item.name+'"?'))return op('remove');}));
           const trig=state.events[item.event]||item.event;
           const extras=[];
@@ -540,7 +544,7 @@ globalThis.bcmCompanion = (()=>{
         targetWrap.hidden=!needs;
         targetBoxes=[];
         if(!needs)return;
-        targetWrap.replaceChildren(el('small','Loading devices…'));
+        targetWrap.replaceChildren(el('small','Loading controllers…'));
         try{
           const data=await request({op:'targets',event:sel});
           if(event.value!==sel)return;
@@ -549,9 +553,9 @@ globalThis.bcmCompanion = (()=>{
           for(const tid of saved)if(!known[tid])known[tid]=(item.targetNames?.[tid]||tid)+' (disconnected)';
           const list=Object.entries(known);
           if(!list.length){
-            targetWrap.replaceChildren(el('small','No categorized devices found. Connect a controller or assign a device type under Devices & Wake first.'));
+            targetWrap.replaceChildren(el('small','No controllers found. Connect a controller or check its classification in Devices & Wake.'));
           }else{
-            targetWrap.replaceChildren(el('strong','Select Devices'),...list.map(([k,v])=>{
+            targetWrap.replaceChildren(el('strong','Select Controllers'),...list.map(([k,v])=>{
               const row=check(v,saved.has(k));
               row.firstChild.value=k;
               targetBoxes.push(row.firstChild);
@@ -575,7 +579,7 @@ globalThis.bcmCompanion = (()=>{
           if(!name.value.trim()||!chosenAction)throw Error('Enter a name and select an action or routine.');
           const chosen=targetBoxes.filter(b=>b.checked).map(b=>b.value);
           if((event.value==='wake-selected'||event.value==='wake-none-selected')&&!chosen.length)
-            throw Error('Select at least one device for this trigger.');
+            throw Error('Select at least one controller for this trigger.');
           const act=state.actions.find(a=>a.id===chosenAction);
           if(act?.risk&&!confirm('Allow this disruptive or custom action to run automatically after wake?'))return;
           return send({

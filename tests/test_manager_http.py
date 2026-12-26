@@ -5,7 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from build_release import SRC_DIR, build_pyz, current_version
 import manager_fixture
@@ -39,6 +39,24 @@ class ManagerHttpTests(unittest.TestCase):
         connection.request('GET', path, headers={key.replace('_', '-'):value for key, value in headers.items()})
         reply = connection.getresponse()
         return reply.status, dict(reply.getheaders()), reply.read()
+
+    def test_failed_get_returns_private_error_and_shutdown_releases_socket(self):
+        http = self.manager.manager_http
+        with (patch.dict(http.manager_routes.GET_ROUTES, {'/api/test':Mock(side_effect=AssertionError('private'))}),
+              patch.object(http.bcm_log,'record') as record):
+            status, _, body = self.get('/api/test?private', X_Bazzite_Token=self.server.secret)
+            self.assertEqual(status,500)
+            self.assertNotIn(b'private',body)
+            self.assertEqual(record.call_args.args[:2], ('manager-api','/api/test'))
+        self.server.shutdown()
+        watcher = self.server._changes = Mock()
+        watcher.close.side_effect = OSError('fixture')
+        with self.assertRaises(OSError):
+            self.server.server_close()
+        self.assertEqual(self.server.socket.fileno(),-1)
+        self.assertIsNone(self.server.change_watcher())
+        self.server.server_close()
+        watcher.close.assert_called_once_with()
 
     def test_browser_link_works_once_and_never_contains_the_token(self):
         link = self.server.browser_url(f'http://127.0.0.1:{self.server.server_port}/?token=session-secret#guides')

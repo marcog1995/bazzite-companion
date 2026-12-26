@@ -5,6 +5,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
 import json
+import re
 import sys
 import tempfile
 
@@ -211,6 +212,20 @@ printf '<input>'
         self.assertEqual(len(manual['guides']),len(build_release.RELEASE_DOCS)+2)
         self.assertNotIn('PLAN',manual['guides'])
         self.assertIn('docs-remote',manual['guides'])
+        guides = manual['guides']
+        registry = (build_release.SRC_DIR / 'ui/scripts/navigation.js').read_text()
+        topics = re.findall(r"guide:\['([^']+)'(?:,'([^']+)')?\]",registry)
+        self.assertIn(('docs-desktop','controller-mappings'),topics)
+        for guide in guides.values():
+            topics.extend(re.findall(r'data-guide="([^"]+)" data-anchor="([^"]*)"',guide['html']))
+        for topic, anchor in topics:
+            with self.subTest(topic=topic,anchor=anchor):
+                self.assertIn(topic,guides)
+                if anchor:
+                    self.assertIn(f'id="guide-{anchor}"',guides[topic]['html'])
+        index = set(re.findall(r'data-guide="([^"]+)"',guides['docs-readme']['html']))
+        self.assertEqual(index, set(guides) - {'readme','docs-readme','changelog'})
+
 
     def test_kde_color_scheme_detection_uses_portal_and_kdeglobals_luminance(self):
         with patch.object(preferences.shutil, 'which', return_value='/usr/bin/gdbus'), \
@@ -243,6 +258,17 @@ printf '<input>'
         self.assertEqual(saved['hidden'], ['remote'])
         self.assertEqual(saved['quickAccess'], ['app-launcher','automation','shortcuts'])
         self.assertEqual(preferences.quick_panel_layout(), saved)
+        for key in ('order','hidden','quickAccess'):
+            with self.assertRaises(ValueError):
+                preferences.save_quick_panel_layout({key:[{}]})
+        self.assertEqual(preferences.quick_panel_layout(), saved)
+        preferences.save_quick_panel_layout({'quickAccess':[]})
+        self.assertEqual(preferences.quick_panel_layout()['quickAccess'],[])
+        preferences.access.write(bcm_paths.config_dir()/'quick-panel.json',
+                                 {'order':['quick','quick'],'quickAccess':[{},'settings','settings']})
+        recovered = preferences.quick_panel_layout()
+        self.assertEqual(recovered['quickAccess'],['settings'])
+        self.assertEqual(recovered['order'].count('quick'),1)
         reset = preferences.save_quick_panel_layout({'reset':True})
         self.assertEqual(reset, {
             'order':list(preferences.QUICK_PANEL_PANELS),

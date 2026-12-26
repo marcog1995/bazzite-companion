@@ -147,7 +147,7 @@ function diagnosticCategoryData(state,live){
   if(streaming.installed!==undefined){
    const configured=Boolean(streaming.configured);
    const status=!streaming.installed?'unavailable':configured?'passed':'warning';
-   const detail=!streaming.installed?'Sunshine is not installed.':configured?'Configured'+(streaming.managed?' · managed profile':'')+(streaming.available?' · ready':'')+'.':'Installed but not paired yet.';
+   const detail=!streaming.installed?'Sunshine is not installed.':configured?'Configured'+(streaming.managed?' · managed profile':'')+(streaming.available?' · ready':'')+'.':'Streaming setup incomplete.';
    categories['sunshine-streaming'].items.push({id:'sunshine-config',label:'Sunshine configuration',status,detail,category:'sunshine-streaming'});
   }
   categories['sunshine-streaming'].items.push({id:'display-recovery',label:'Display recovery journal',status:recovery?'warning':'passed',detail:recovery?'A saved display layout needs recovery.':'No pending display recovery.',category:'sunshine-streaming'});

@@ -97,43 +97,37 @@ QUICK_PANEL_QUICK_ACCESS = (
 DEFAULT_QUICK_ACCESS = ('app-launcher', 'sleep-timer', 'qr-pairing', 'file-transfer', 'settings')
 
 
+def _panel_layout(values):
+    """Keep supported choices once, in user order, including an empty button list."""
+    def choices(key, allowed, default=()):
+        raw = values.get(key)
+        if not isinstance(raw, list):
+            return list(default)
+        return list(dict.fromkeys(item for item in raw if isinstance(item, str) and item in allowed))
+
+    order = choices('order', QUICK_PANEL_PANELS)
+    order.extend(panel for panel in QUICK_PANEL_PANELS if panel not in order)
+    return {'order': order, 'hidden': choices('hidden', QUICK_PANEL_PANELS),
+            'quickAccess': choices('quickAccess', QUICK_PANEL_QUICK_ACCESS, DEFAULT_QUICK_ACCESS)}
+
+
 def quick_panel_layout(path=None):
     path = path or bcm_paths.config_dir()/'quick-panel.json'
-    values = access.read(Path(path), {})
-    raw_order = values.get('order') if isinstance(values, dict) else None
-    order = [p for p in (raw_order if isinstance(raw_order, list) else []) if p in QUICK_PANEL_PANELS]
-    for p in QUICK_PANEL_PANELS:
-        if p not in order:
-            order.append(p)
-    raw_hidden = values.get('hidden') if isinstance(values, dict) else None
-    hidden = [p for p in (raw_hidden if isinstance(raw_hidden, list) else []) if p in QUICK_PANEL_PANELS]
-    raw_qa = values.get('quickAccess') if isinstance(values, dict) else None
-    if isinstance(raw_qa, list):
-        qa = [q for q in dict.fromkeys(raw_qa) if q in QUICK_PANEL_QUICK_ACCESS]
-    else:
-        qa = list(DEFAULT_QUICK_ACCESS)
-    return {'order': order, 'hidden': list(dict.fromkeys(hidden)), 'quickAccess': qa}
+    return _panel_layout(access.read(Path(path), {}))
 
 
 def save_quick_panel_layout(values, path=None):
     if not isinstance(values, dict):
         raise ValueError('Invalid Quick Panel layout.')
     if values.get('reset') is True:
-        document = {'order': list(QUICK_PANEL_PANELS), 'hidden': [], 'quickAccess': list(DEFAULT_QUICK_ACCESS)}
+        document = _panel_layout({})
     else:
         existing = quick_panel_layout(path)
-        raw_order = values.get('order', existing['order'])
-        raw_hidden = values.get('hidden', existing['hidden'])
-        raw_qa = values.get('quickAccess', existing['quickAccess'])
-        if not isinstance(raw_order, list) or not isinstance(raw_hidden, list) or not isinstance(raw_qa, list):
-            raise ValueError('Invalid Quick Panel layout lists.')
-        order = [p for p in dict.fromkeys(raw_order) if p in QUICK_PANEL_PANELS]
-        for p in QUICK_PANEL_PANELS:
-            if p not in order:
-                order.append(p)
-        hidden = [p for p in dict.fromkeys(raw_hidden) if p in QUICK_PANEL_PANELS]
-        qa = [q for q in dict.fromkeys(raw_qa) if q in QUICK_PANEL_QUICK_ACCESS]
-        document = {'order': order, 'hidden': hidden, 'quickAccess': qa}
+        for key in existing:
+            if key in values and (not isinstance(values[key], list) or
+                                  any(not isinstance(item, str) for item in values[key])):
+                raise ValueError('Invalid Quick Panel layout lists.')
+        document = _panel_layout({**existing, **values})
     path = path or bcm_paths.config_dir()/'quick-panel.json'
     access.write(Path(path), document)
     return document

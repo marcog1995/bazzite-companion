@@ -496,6 +496,7 @@ class WakeTests(unittest.TestCase):
         self.assertEqual([call.args[-1] for call in execute.call_args_list],['wake-game','wake-game'])
 
     def test_unified_resume_inference_uses_paired_connections_and_activity_inside_the_window(self):
+        from threading import Event
         from types import SimpleNamespace
         from unittest.mock import Mock
 
@@ -553,12 +554,27 @@ class WakeTests(unittest.TestCase):
         def fake_read(fd,_size):
             return frames[node if fd == 23 else alternate].pop(0) if frames[node if fd == 23 else alternate] else b''
 
+        collecting = False
+        completed = Event()
+        cycles = []
+
+        def dispatch(ids, **options):
+            cycles.append((ids,options))
+            completed.set()
+
         def loop():
+            nonlocal collecting
             for index, scenario in enumerate(('early','late input','competing inputs','disabled Game Mode',
                     'disabled wake','new peer','same evdev number','unchanged input','competing Bluetooth mouse',
                     'unrelated USB','unrelated IRQ','unrelated IRQ with button activity','no suspend',
-                    'late reconnect','two reconnects','excluded first','ACPI power button counter','disabled direct USB wake')):
+                    'late reconnect','two reconnects','excluded first','ACPI power button counter','disabled direct USB wake',
+                    'staggered controllers','automation only')):
                 with self.subTest(scenario=scenario):
+                    collecting = scenario in ('staggered controllers','automation only')
+                    completed.clear()
+                    cycles.clear()
+                    if scenario == 'automation only':
+                        wake.switch_on_wake_path(self.home).unlink()
                     timers.clear()
                     frames.clear()
                     live.clear()
@@ -619,10 +635,24 @@ class WakeTests(unittest.TestCase):
                          patch.object(wake.os,'read',side_effect=lambda fd,count: fake_read(fd,count) if fd in (23,24) else os_read(fd,count)), \
                          patch.object(wake.os,'close',side_effect=lambda fd: None if fd in (23,24) else os_close(fd)):
                         tick()
+                        if collecting:
+                            execute.assert_not_called()
+                            self.assertFalse(completed.is_set())
+                            clock[0] += 2
+                            live[alternate] = wake.ResumeInput(other,'Second pad','USB',alternate,True)
+                            frames[alternate] = []
+                            tick()
+                            self.assertFalse(completed.is_set())
+                            execute.assert_not_called()
                         clock[0] += 5
                         tick()
+                        if collecting:
+                            self.assertTrue(completed.wait(2))
+                            self.assertEqual(len(cycles),1)
+                            self.assertEqual(cycles[0][0],{key,other})
+                            self.assertFalse(cycles[0][1]['detection_failed'])
                     state = wake.wake_monitor_settings(self.home)
-                    if scenario in ('early','new peer','same evdev number','competing Bluetooth mouse','unrelated USB',
+                    if scenario in ('staggered controllers','early','new peer','same evdev number','competing Bluetooth mouse','unrelated USB',
                                     'unrelated IRQ','two reconnects','excluded first','ACPI power button counter','disabled direct USB wake'):
                         switches = [call.args for call in execute.call_args_list if call.args[-1] == 'wake-game']
                         self.assertEqual(switches,[
@@ -651,7 +681,7 @@ class WakeTests(unittest.TestCase):
              patch.object(wake,'active_desktop_session',return_value=('5',True)), \
              patch.object(wake.shutil,'which',return_value='/usr/bin/steamosctl'), \
              patch.object(wake,'command',return_value='') as execute:
-            wake.run_wake_switch(self.home,Mock())
+            wake.run_wake_switch(self.home,Mock(),wake_automation_check=lambda:collecting,on_resume_cycle=dispatch)
 
     def test_steam_game_mode_requires_a_connected_gamescope_display(self):
         import socket

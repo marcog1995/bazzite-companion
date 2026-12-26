@@ -21,18 +21,18 @@ If the page does not open, check that both devices use the same network. [Remote
 
 You need the **Controller Input** component.
 
-1. Connect the controller. Check that it appears under **Controllers → Devices**.
+1. Connect the controller. Check that it appears under **Devices & Wake → Devices**.
 2. Open **Shortcuts → Controller Mappings** and select your controller.
 3. Select **Add mapping**. Choose the buttons and the action, for example **Volume up**.
 4. Select **Save controller mappings**. Hold the buttons to run the action.
 
-Use **Safe controller input test** to see which buttons the Manager detects. The test never runs an action. [Controller guide](controllers.md)
+Use **Safe controller input test** to see which buttons the Manager detects. The test never runs an action. [Controller mappings](desktop.md#controller-mappings)
 
 ## Stream your PC to another device
 
 You need **Remote** and a device that is already paired.
 
-1. Open **Remote → Streaming** and select **Configure & Pair Sunshine**. Approve the installation in Konsole if asked. Restart the PC if the Manager requests it.
+1. Open **Remote → Streaming** and select **Configure Remote Streaming**. Approve the installation in Konsole if asked. Restart the PC if the Manager requests it.
 2. Open **Remote → Paired Devices** and allow **Remote Streaming** for your device.
 3. On the device, open **Remote Streaming** and start the stream.
 

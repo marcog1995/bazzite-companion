@@ -21,7 +21,7 @@ Review installation, removal and reset results in the global **Operation Log**. 
 | Symptom | Check |
 | --- | --- |
 | A controller shortcut is visible but does nothing | Check that its feature and alias are installed, the row is enabled, and the buttons and hold time match. Run **Open dry-run reader** before changing the mapping. |
-| A controller does not wake the PC | Open **Controllers → Wake on Controller**, refresh the device list and read the diagnostic. Check the connection and selected sleep mode, then follow the [hardware verification steps](controllers.md#verify-on-real-hardware). |
+| A controller does not wake the PC | Open **Devices & Wake → Wake Settings**, refresh the device list and read the diagnostic. Check the connection and selected sleep mode, then follow the [hardware verification steps](controllers.md#verify-on-real-hardware). |
 | The PC wakes and stays in Desktop Mode | Check **Switch to Game Mode after wake** and the controller's **Game Mode after wake** switch. Run **Verify wake**, then refresh the device list after the test to see the result. [Hardware verification steps](controllers.md#verify-on-real-hardware) |
 | A remote shell cannot find an alias | Copy the full executable path from **Actions → Aliases & SSH**. Connect as the account that owns the mappings. |
 | Remote cannot be reached | Check the active mode and its address in the Manager. For Local HTTP, make sure the device is on the same local network. |
@@ -45,38 +45,5 @@ Review installation, removal and reset results in the global **Operation Log**. 
 | Optional system services and grants | `bcm-keyboard-hotkeys.service`, `bcm-ydotoold.service`, exact per-user Bazzite Companion sudoers rules and `90-bazzite-companion-manager-wake-*.rules` | Remove verified Bazzite Companion resources. Restore recorded USB wake changes. Preserve stock services and rules assigned to other owners. |
 | Decky | `~/homebrew/plugins/BazziteCompanionManager` and its matching Decky data, settings and logs | Remove verified plugin files while preserving Decky Loader, Steam and the other plugins. |
 | Network resources | Manager-owned Tailscale Serve route, tracked DNS records and optional tracked SSH firewall changes | Remove the owned route, restore eligible DNS records and apply selected dependency cleanup. |
-
-## Development checks
-
-`sources/release.json` supplies the product version and channel. The build stamps the Manager, Remote bundle and Decky metadata and verifies both archives. See the [contributor release procedure](../CONTRIBUTING.md#publish-a-release) for the tag convention and release checks.
-
-`tools/check_pinned_assets.py` is a maintainer-only helper excluded from packages and release archives.
-Run `python3 tools/check_pinned_assets.py --check` from the repository root to compare pinned Sunshine and Moonlight Web Stream versions with the latest GitHub releases.
-Use `--sunshine <version>`, `--bridge <version>`, `--fedora <list>` and `--apply` to checksum and atomically refresh pinned SHA-256 values; without `--apply` it prints the ready-to-paste updates.
-
-Run the lint, Python regression suite and Remote JavaScript tests from the repository root.
-
-```sh
-ruff check .
-python3 -m unittest discover -s tests
-node --test remote/tests/model.test.js
-```
-
-With the JavaScriptCore 6.0 bindings installed, `python3 remote/tests/jsc_model.py` runs the Remote cases without Node.js. The browser checks require GTK 4, WebKitGTK 6, PyGObject and a graphical session. Build the disposable Remote site before running its browser check.
-
-```sh
-python3 remote/build.py
-python3 remote/tests/webkit_smoke.py
-python3 remote/tests/webkit_update_smoke.py
-python3 remote/tests/webkit_input_layout.py
-python3 remote/tests/webkit_streaming_rotation.py
-python3 tests/webkit_manager_smoke.py
-python3 tests/webkit_components_management.py
-python3 tests/webkit_remote_guided_setup.py
-```
-
-The Manager page is split into `sources/ui/`. `ui_build.py` joins the files, and the build stores the result as `ui.html` in the package. Two builds of equal sources with the same tools have the same SHA-256.
-
-`remote/dist/site` is generated from `remote/public` and the shared Remote guide. The release builder packages the same sources directly.
 
 See [Steam Game Mode compatibility](GAMEMODE.md) for session limitations and [Decky verification and recovery](decky_loader.md) if the Quick Access entry is unavailable.

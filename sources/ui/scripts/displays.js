@@ -13,10 +13,21 @@ function canonicalScreenMode(id,setting){
  }
  return raw;
 }
-function screenOptions(id,setting){let d=currentDisplay(id);let modes=d?.modes||[];let selected=canonicalScreenMode(id,setting||d?.currentMode||'');
+function screenOptions(id,setting){let d=currentDisplay(id);let modes=d?.modes||[];let selected=canonicalScreenMode(id,setting);
  if(selected&&!modes.some(x=>x.value===selected))modes=[{value:selected,label:/^\d+$/.test(selected)?'Outdated display mode ID '+selected+' — choose resolution and refresh rate':selected,preferred:false,current:false},...modes];
- return `<option value="">Use display default</option>`+modes.map(m=>`<option value="${esc(m.value)}" ${m.value===selected?'selected':''}>${esc(m.label||m.value)}${m.preferred?' ★ preferred':''}${m.current?' (current)':''}</option>`).join('');}
-function scaleOptions(selected){let scales=[0.5,0.75,1,1.25,1.5,1.75,2,2.5,3,4];if(selected&&!scales.includes(Number(selected)))scales.push(Number(selected));return scales.sort((a,b)=>a-b).map(v=>`<option ${Number(selected||1)===v?'selected':''} value="${v}">${Math.round(v*100)}%</option>`).join('')}
+ return `<option value="">Unchanged</option>`+modes.map(m=>`<option value="${esc(m.value)}" ${m.value===selected?'selected':''}>${esc(m.label||m.value)}${m.preferred?' ★ preferred':''}${m.current?' (current)':''}</option>`).join('');}
+function scaleOptions(selected){
+ const current=Number(selected);
+ const scales=[0.5,0.75,1,1.25,1.5,1.75,2,2.5,3,4];
+ if(Number.isFinite(current)&&current>0&&!scales.includes(current))scales.push(current);
+ return '<option value="">Unchanged</option>'+scales.sort((a,b)=>a-b).map(value=>
+  `<option value="${value}" ${value===current?'selected':''}>${window.CompanionDisplayLayout.formatScale(value)}</option>`).join('');
+}
+function displayBooleanOptions(value){
+ return '<option value="">Unchanged</option>'+[[true,'Yes'],[false,'No']].map(([option,label])=>
+  `<option value="${option}" ${value===option?'selected':''}>${label}</option>`).join('');
+}
+const disabledDisplayDrafts=new WeakMap();
 function sameAudioTarget(a,b){if(!a||!b)return false;if(a.sink_name&&b.sink_name&&a.sink_name===b.sink_name&&(a.port_name||'')===(b.port_name||''))return true;if(a.card_name&&b.card_name&&a.card_name===b.card_name&&a.port_name&&a.port_name===b.port_name)return true;return false}
 function renderAudioControls(p){
  const modeEl=$('screenAudioMode'),devEl=$('screenAudioDevice'),moveEl=$('screenAudioMoveStreams'),chip=$('screenAudioStatusChip'),summary=$('screenAudioSummary');
@@ -82,7 +93,38 @@ function readScreen(){if(!screens||!screens.profiles[curScreen])return;screens.p
    screens.profiles[curScreen].audio=cfg;
   }
  }
- document.querySelectorAll('[data-output]').forEach(row=>{const id=row.dataset.output;const p=screens.profiles[curScreen].outputs[id];p.enabled=row.querySelector('[data-f="enabled"]').checked;if(!p.enabled){screens.profiles[curScreen].outputs[id]={enabled:false};return}const v={enabled:true};let raw=row.querySelector('[data-f="mode"]').value.trim();if(raw)v.mode=canonicalScreenMode(id,raw);v.scale=Number(row.querySelector('[data-f="scale"]').value);v.orientation=row.querySelector('[data-f="orientation"]').value;v.position=`${Number(row.querySelector('[data-f="posX"]').value)||0},${Number(row.querySelector('[data-f="posY"]').value)||0}`;v.hdr=row.querySelector('[data-f="hdr"]').checked;v.primary=row.querySelector('[data-f="primary"]').checked;const mirrorEl=row.querySelector('[data-f="mirror"]');if(mirrorEl){if(mirrorEl.value)v.mirror=mirrorEl.value;else if(p.mirror!==undefined)v.mirror='';}const vrrEl=row.querySelector('[data-f="vrr"]');if(vrrEl&&vrrEl.value)v.vrr=vrrEl.value;screens.profiles[curScreen].outputs[id]=v;})}
+ const outputs=screens.profiles[curScreen].outputs;
+ document.querySelectorAll('[data-output]').forEach(row=>{
+  const id=row.dataset.output;
+  const field=name=>row.querySelector(`[data-f="${name}"]`);
+  const value=name=>field(name).value;
+  if(!field('enabled').checked){
+   if(Object.keys(outputs[id]).some(key=>key!=='enabled')){
+    const disabled=disabledDisplayDrafts.get(outputs)||new Map();
+    disabled.set(id,outputs[id]);
+    disabledDisplayDrafts.set(outputs,disabled);
+   }
+   outputs[id]={enabled:false};
+   return;
+  }
+  const output={enabled:true};
+  if(value('mode'))output.mode=canonicalScreenMode(id,value('mode').trim());
+  if(value('scale'))output.scale=Number(value('scale'));
+  if(value('orientation'))output.orientation=value('orientation');
+  if(value('posX')!==''||value('posY')!=='')output.position=`${Number(value('posX'))||0},${Number(value('posY'))||0}`;
+  if(value('hdr'))output.hdr=value('hdr')==='true';
+  if(value('primary'))output.primary=value('primary')==='true';
+  if(value('mirror'))output.mirror=value('mirror')===':'?'':value('mirror');
+  if(output.mirror&&output.primary)delete output.primary;
+  if(value('vrr'))output.vrr=value('vrr');
+  if(output.primary){
+   for(const [other,settings] of Object.entries(outputs)){
+    if(other!==id&&settings.primary)delete settings.primary;
+   }
+  }
+  outputs[id]=output;
+ });
+}
 
 let selectedOutputId='';
 function monitorIdsForProfile(p){
@@ -150,19 +192,31 @@ function selectMonitor(id){
 }
 function selectedOutputHTML(k,v,p){
  const d=currentDisplay(k);
- const pos=(v.position||d?.position||'0,0').split(',');
- const orientation=v.orientation||d?.orientation||'normal';
+ const enabled=v.enabled;
+ if(!enabled)v=disabledDisplayDrafts.get(p.outputs)?.get(k)||v;
+ const pos=(v.position||',').split(',');
+ const orientation=v.orientation||'';
  const mirrorSources=monitorIdsForProfile(p).filter(id=>id!==k&&p?.outputs?.[id]?.enabled===true&&!p?.outputs?.[id]?.mirror);
  const mirrorVal=v.mirror??'';
  const mirrorSupported=d?.replicationSupported!==false;
  const isMirror=Boolean(mirrorVal);
  const vrrSupported=Boolean(d?.vrrSupported||v.vrr);
  const vrrVal=v.vrr??'';
- const mirrorOptions=`<option value="">None (Independent)</option>`+mirrorSources.map(id=>`<option value="${esc(id)}" ${id===mirrorVal?'selected':''}>${esc(id)}</option>`).join('')+(mirrorVal&&!mirrorSources.includes(mirrorVal)?`<option value="${esc(mirrorVal)}" selected>${esc(mirrorVal)} (unavailable)</option>`:'');
+ const mirrorOptions=`<option value="">Unchanged</option><option value=":" ${v.mirror===''?'selected':''}>None (Independent)</option>`+mirrorSources.map(id=>`<option value="${esc(id)}" ${id===mirrorVal?'selected':''}>${esc(id)}</option>`).join('')+(mirrorVal&&!mirrorSources.includes(mirrorVal)?`<option value="${esc(mirrorVal)}" selected>${esc(mirrorVal)} (unavailable)</option>`:'');
  const vrrOptions=`<option value="">Unchanged</option>`+[['never','Never'],['automatic','Automatic'],['always','Always']].map(([val,label])=>`<option value="${val}" ${val===vrrVal?'selected':''}>${label}</option>`).join('');
  return `<div class="display-detail" data-output="${esc(k)}"><div class="topline"><strong>${esc(k)} ${d?'· connected':'· not currently detected'}${isMirror?' · Replica of '+esc(mirrorVal):''}</strong><button class="btn tiny ghost" data-del-output="${esc(k)}">Remove</button></div>
- <div class="displayitem"><label class="check"><input data-f="enabled" type="checkbox" ${v.enabled?'checked':''}> Enabled</label><label class="check"><input data-f="primary" type="checkbox" ${v.primary?'checked':''} ${isMirror?'disabled':''}> Primary</label><label class="check"><input data-f="hdr" type="checkbox" ${v.hdr?'checked':''}> HDR</label><div class="field"><label for="display-orientation">Rotation</label><select id="display-orientation" data-f="orientation">${['normal','left','right','inverted'].map(x=>`<option ${x===orientation?'selected':''} value="${x}">${x}</option>`).join('')}</select></div>
- <div class="field wide"><label for="display-mode">Resolution and refresh rate</label><select id="display-mode" data-f="mode">${screenOptions(k,v.mode)}</select></div><div class="field"><label for="display-scale">Scale</label><select id="display-scale" data-f="scale">${scaleOptions(v.scale??d?.scale)}</select></div><div class="field"><label for="display-mirror">Replica of</label><select id="display-mirror" data-f="mirror" ${mirrorSupported?'':'disabled'}>${mirrorOptions}</select></div><div class="field"><label for="display-vrr">VRR / Adaptive Sync</label><select id="display-vrr" data-f="vrr" ${vrrSupported?'':'disabled title="Not reported as supported by this display"'}>${vrrOptions}</select></div><div class="field"><label for="display-posX">Horizontal position</label><input id="display-posX" data-f="posX" type="number" step="1" value="${Number(pos[0])||0}" ${isMirror?'disabled title="Position is managed by the replicated source display"':''}></div><div class="field"><label for="display-posY">Vertical position</label><input id="display-posY" data-f="posY" type="number" step="1" value="${Number(pos[1])||0}" ${isMirror?'disabled title="Position is managed by the replicated source display"':''}></div></div></div>`;
+ <label class="check"><input data-f="enabled" type="checkbox" ${enabled?'checked':''}> Enabled</label>
+ <div class="displayitem" ${enabled?'':'hidden'}>
+ <div class="field"><label for="display-primary">Primary</label><select id="display-primary" data-f="primary" ${isMirror?'disabled':''}>${displayBooleanOptions(v.primary)}</select></div>
+ <div class="field"><label for="display-hdr">HDR</label><select id="display-hdr" data-f="hdr">${displayBooleanOptions(v.hdr)}</select></div>
+ <div class="field"><label for="display-orientation">Rotation</label><select id="display-orientation" data-f="orientation"><option value="">Unchanged</option>${['normal','left','right','inverted'].map(x=>`<option ${x===orientation?'selected':''} value="${x}">${x}</option>`).join('')}</select></div>
+ <div class="field wide"><label for="display-mode">Resolution and refresh rate</label><select id="display-mode" data-f="mode">${screenOptions(k,v.mode)}</select></div>
+ <div class="field"><label for="display-scale">Scale</label><select id="display-scale" data-f="scale">${scaleOptions(v.scale)}</select></div>
+ <div class="field"><label for="display-mirror">Replica of</label><select id="display-mirror" data-f="mirror" ${mirrorSupported?'':'disabled'}>${mirrorOptions}</select></div>
+ <div class="field"><label for="display-vrr">VRR / Adaptive Sync</label><select id="display-vrr" data-f="vrr" ${vrrSupported?'':'disabled title="Not reported as supported by this display"'}>${vrrOptions}</select></div>
+ <div class="field"><label for="display-posX">Horizontal position</label><input id="display-posX" data-f="posX" type="number" step="1" value="${esc(pos[0])}" placeholder="Unchanged" ${isMirror?'disabled title="Position is managed by the replicated source display"':''}></div>
+ <div class="field"><label for="display-posY">Vertical position</label><input id="display-posY" data-f="posY" type="number" step="1" value="${esc(pos[1])}" placeholder="Unchanged" ${isMirror?'disabled title="Position is managed by the replicated source display"':''}></div>
+ </div></div>`;
 }
 function addOutputToProfile(name){
  readScreen();
@@ -172,8 +226,7 @@ function addOutputToProfile(name){
  if(p.outputs[name])throw Error('That display is already in the profile.');
  let d=currentDisplay(name);
  if(!d)throw Error('That display is no longer detected. Refresh detected displays.');
- p.outputs[name]={...fromLive(d),position:'0,0'};
- if(!d.enabled)p.outputs[name]={enabled:true,mode:d.currentMode,scale:d.scale,orientation:d.orientation,position:'0,0',hdr:d.hdr,primary:false};
+ p.outputs[name]={enabled:true};
  selectedOutputId=name;
  changedSections.add('screens');
  displayScreen();
@@ -199,14 +252,13 @@ function renderSelectedOutput(p){
  container.querySelectorAll('[data-del-output]').forEach(b=>b.onclick=()=>{
   readScreen();
   delete screens.profiles[curScreen].outputs[b.dataset.delOutput];
+  disabledDisplayDrafts.get(screens.profiles[curScreen].outputs)?.delete(b.dataset.delOutput);
+  changedSections.add('screens');
   const ids=monitorIdsForProfile(screens.profiles[curScreen]);
   selectedOutputId=ids[0]||'';
   displayScreen();
  });
  container.querySelectorAll('[data-output] input,[data-output] select').forEach(el=>el.addEventListener('input',()=>{
-  if(el.dataset.f==='primary'&&el.checked){
-   container.querySelectorAll('[data-f="primary"]').forEach(item=>{if(item!==el)item.checked=false;});
-  }
   readScreen();
   renderMonitorSelector(screens.profiles[curScreen]);
   if(el.dataset.f==='scale'||el.dataset.f==='mode'||el.dataset.f==='orientation'||el.dataset.f==='posX'||el.dataset.f==='posY')layoutPreview();
@@ -300,7 +352,7 @@ $('screenSave').onclick=()=>run(async()=>{readScreen();let r=await api('/api/scr
 $('screenPreview').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',r.command);notify('Preview generated. No profile saved or applied.')});
 $('screenApply').onclick=()=>run(async()=>{readScreen();let preview=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',preview.command);if(!confirm(`Apply display profile "${curScreen}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;const saved=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=saved.doc;changedSections.delete('screens');changedSections.delete('screens-profiles');let r=await api('/api/screens/apply',{name:curScreen,confirmed:true});output('screenLog',r.message||'Command executed');notify(r.exit===0?'Display profile applied.':'Display command returned an error.',r.exit!==0)});
 $('screenStatus').onclick=()=>run(async()=>{let r=await loadDetected();output('screenStatusLog',r.available?'Connected outputs and resolution lists refreshed.':r.message)});
-async function loadGameModeAndCec(){
+async function loadGameModeAndCec(rescan=false){
  try{
   const gm=await api('/api/screens/gamemode');
   const sel=$('gameModeDisplaySelect'),st=$('gameModeDisplayStatus'),badge=$('gameModeSessionBadge');
@@ -315,7 +367,9 @@ async function loadGameModeAndCec(){
   if(st)st.textContent=gm.supported?(gm.liveSwitchNote||''):'gamescope-session-plus is not detected on this system.';
  }catch{}
  try{
-  const cec=await api('/api/screens/cec');
+  const cec=await api(rescan===true?'/api/screens/cec?rescan=1':'/api/screens/cec').catch(()=>({
+   status:'error',message:'Could not refresh HDMI-CEC status. Retry to check the adapter.'
+  }));
   const badge=$('hdmiCecBadge'),st=$('hdmiCecStatus'),diag=$('hdmiCecDiagnostics');
   const labels={enabled:'Enabled',disabled:'Disabled',hardware_unavailable:'No hardware',unsupported_operation:'Unsupported',error:'Error'};
   if(badge)badge.textContent=labels[cec.status]||cec.status;
@@ -323,7 +377,7 @@ async function loadGameModeAndCec(){
   if(diag)diag.textContent=JSON.stringify({
    status:cec.status,cecMode:cec.cecMode,service:cec.service,serviceEnabled:cec.serviceEnabled,
    serviceActive:cec.serviceActive,steamosState:cec.steamosState,devices:cec.devices,
-   usbAdapters:cec.usbAdapters,physicalAddress:cec.physicalAddress,
+   usbAdapters:cec.usbAdapters,probeStatus:cec.probeStatus,usbProbeStatus:cec.usbProbeStatus,physicalAddress:cec.physicalAddress,
    tools:{cecCtl:cec.cecCtl,cecClient:cec.cecClient,steamosctl:cec.steamosctl},
    supportedOperations:cec.supportedOperations
   },null,2);
@@ -367,7 +421,7 @@ $('gameModeDisplaySave')?.addEventListener('click',()=>run(async()=>{
  loadGameModeAndCec();
 }));
 $('gameModeDisplayRefresh')?.addEventListener('click',()=>run(loadGameModeAndCec));
-$('hdmiCecRefresh')?.addEventListener('click',()=>run(loadGameModeAndCec));
+$('hdmiCecRefresh')?.addEventListener('click',()=>run(()=>loadGameModeAndCec(true)));
 $('hdmiCecEnable')?.addEventListener('click',()=>run(async()=>{await api('/api/screens/cec',{action:'enable'});loadGameModeAndCec();}));
 $('hdmiCecDisable')?.addEventListener('click',()=>run(async()=>{await api('/api/screens/cec',{action:'disable'});loadGameModeAndCec();}));
 document.querySelectorAll('[data-cec-action]').forEach(btn=>{

@@ -30,8 +30,8 @@ function renderStreamingHardware(streaming,hardware){
   ' · HEVC 10-bit '+streamingCodecLabel(codecs.hevc10)+
   ' · AV1 '+streamingCodecLabel(codecs.av1));
  const availability=!streaming.installed?'Sunshine not detected':
-  !streaming.configured?'Sunshine installed · not paired':
-  streaming.available?'Configured and paired · available':'Configured and paired · unavailable';
+  !streaming.configured?'Streaming setup incomplete':
+  streaming.available?'Streaming configured · available':'Streaming configured · unavailable';
  add('Sunshine',availability+' · '+(streaming.managed?'managed profile':'external installation'));
  const hdr=hardware.hdr||{};
  $('remoteStreamingRecommended').textContent=
@@ -138,8 +138,8 @@ function renderRemoteStreaming(){
  const hardware=streaming.hardware||{};
  const serviceState=remoteStreamingError?'error':streamingServiceState(streaming);
  const setupLabels={
-  unconfigured:'Configure & Pair Sunshine',
-  unpaired:'Pair Sunshine Automatically',
+  unconfigured:'Configure Remote Streaming',
+  unpaired:'Finish Streaming Setup',
   paired:'Verify Sunshine Setup',
   unavailable:'Sunshine Unavailable',
   error:'Retry Sunshine Setup'
@@ -156,7 +156,7 @@ function renderRemoteStreaming(){
  $('remoteStreamingEncoderHint').hidden=!streaming.encoderHint;
  $('remoteStreamingEncoderHint').textContent=streaming.encoderHint||'';
  $('remoteStreamingSetup').textContent=remoteStreamingOperation==='streaming-configure'?
-  (serviceState==='paired'?'Verifying…':'Configuring…'):(setupLabels[serviceState]||'Configure & Pair Sunshine');
+  (serviceState==='paired'?'Verifying…':'Configuring…'):(setupLabels[serviceState]||'Configure Remote Streaming');
  const status=$('remoteStreamingStatus');
  status.classList.toggle('error',!!remoteStreamingError||streaming.recoveryPending===true);
  if(streaming.recoveryPending&&!$('operationResult').hidden&&$('operationSummary').textContent.startsWith('Display recovery')){
@@ -171,7 +171,7 @@ function renderRemoteStreaming(){
  const next={
   pair:'Open Paired Devices and create a pairing invitation with Remote Streaming selected.',
   grant:'Under Paired Devices, enable Remote Streaming for your paired device.',
-  ready:'On your approved device, open Remote Streaming and select Start Streaming.'
+  ready:''
  };
  const busyText=remoteStreamingOperation==='streaming-stop'?'Stopping streaming services…':
   remoteStreamingOperation==='streaming-settings'?'Saving Sunshine settings…':
@@ -185,12 +185,12 @@ function renderRemoteStreaming(){
   unavailable:unavailableText,
   error:streaming.serviceMessage||'Remote Streaming configuration failed. Review the error and retry.',
   unconfigured:'Remote Streaming is not set up yet. Select Configure to prepare it, then pair your device under Paired Devices.',
-  unpaired:'Remote Streaming needs setup before connecting. Select Configure to finish setup.',
+  unpaired:'Remote Streaming needs setup before connecting. Select Finish Streaming Setup to continue.',
   paired:readyText+' '
  }[serviceState]||'';
  const permissionNext=next[remoteStreamingPermission()];
  const detailText=serviceState==='paired'
-  ? (streaming.available?readyText+' '+permissionNext:'Remote Streaming is ready. Enable Remote to connect from a browser.')
+  ? (streaming.available?(permissionNext||readyText):'Remote Streaming is ready. Enable Remote to connect from a browser.')
   : stateText;
  status.textContent=remoteStreamingError||(busy?busyText:detailText);
  const serviceStatus=$('remoteStreamingServiceStatus');
@@ -342,7 +342,7 @@ for(const [id,operation] of [['remoteStreamingSetup','streaming-configure'],['re
   if(remoteStreamingError){notify(remoteStreamingError,true);return;}
   notify(operation==='streaming-stop'?'Streaming services stopped.':
    operation==='streaming-restart'?'Sunshine services verified.':
-   previousState==='paired'?'Sunshine setup verified.':'Sunshine configured and paired.');
+   previousState==='paired'?'Sunshine setup verified.':'Remote Streaming configured.');
   if(!guidedDialog.open&&operation==='streaming-configure'&&remoteConnection.streaming.available&&remoteStreamingPermission()!=='ready'){
    tab('remote-paired');
    const pairing=$('remotePairDevice');

@@ -5,6 +5,7 @@ import json
 import os
 import queue
 import secrets
+import sys
 import threading
 import time
 import uuid
@@ -138,6 +139,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json(503,{'error':str(e)})
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, json.JSONDecodeError) as e:
             self._json(400,{'error':str(e)})
+        except Exception as error:
+            bcm_log.record('manager-api', path.path, error)
+            self._json(500, {'error':'The Manager could not complete this request.'})
 
     def _upload_release(self,parsed):
         if self.headers.get('Content-Type','').split(';')[0] not in ('application/zip','application/octet-stream'):
@@ -332,9 +336,15 @@ class LocalServer(ThreadingHTTPServer):
     def server_close(self):
         with self._changes_lock:
             self.closing = True
-            if self._changes is not None:
-                self._changes.close()
-        super().server_close()
+            watcher, self._changes = self._changes, None
+        try:
+            if watcher is not None:
+                watcher.close()
+        finally:
+            super().server_close()
+
+    def handle_error(self, request, client_address):
+        bcm_log.record('manager-api', 'request-failed', sys.exc_info()[1])
 
     def process_request(self, request, client_address):
         if not self._slots.acquire(blocking=False):

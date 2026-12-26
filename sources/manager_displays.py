@@ -248,35 +248,6 @@ CEC_STEAMOS_SETTINGS = {
 }
 
 
-def _read_bazzite_cec_mode():
-    cfg = Path('/etc/default/cec-control')
-    if not cfg.is_file():
-        return 'native'
-    try:
-        for line in cfg.read_text(encoding='utf-8', errors='replace').splitlines():
-            line = line.strip()
-            if line.startswith('CEC_MODE='):
-                val = line.partition('=')[2].strip().strip('"\'').lower()
-                if val in ('native', 'dgpu'):
-                    return val
-    except OSError:
-        pass
-    return 'native'
-
-
-def _cec_phys_addr(cec_ctl, device):
-    import subprocess
-    try:
-        res = subprocess.run([cec_ctl, '-d', device], capture_output=True, text=True, timeout=4)
-        if res.returncode == 0:
-            match = re.search(r'Physical Address\s*:\s*([0-9a-fA-F]\.[0-9a-fA-F]\.[0-9a-fA-F]\.[0-9a-fA-F])', res.stdout)
-            if match and match.group(1).lower() != 'f.f.f.f':
-                return match.group(1)
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return ''
-
-
 def _cec_probe_devices(cec_ctl, device):
     import subprocess
     found = []
@@ -297,9 +268,10 @@ def _cec_probe_devices(cec_ctl, device):
                     pm = re.search(r'Power Status\s*:\s*(.+)', line)
                     if pm and pm.group(1).strip():
                         cur['powerStatus'] = pm.group(1).strip()
+            return found
     except (OSError, subprocess.SubprocessError):
         pass
-    return found
+    return None
 
 
 _CEC_CACHE_TTL = 30.0
@@ -310,6 +282,12 @@ def invalidate_cec_cache():
     """Clear the cached HDMI-CEC state after mutations or explicit refresh."""
     _cec_cache['at'] = 0.0
     _cec_cache['value'] = None
+
+
+def cached_cec_operations():
+    """Publish the last observed capabilities without probing hardware on every status request."""
+    state = _cec_cache['value']
+    return tuple(state['supportedOperations']) if state and state['actionsAvailable'] else ()
 
 
 def cec_quick_state():
@@ -346,31 +324,12 @@ def cec_state(force=False):
     cec_ctl = shutil.which('cec-ctl')
     cec_client = shutil.which('cec-client')
     steamosctl = shutil.which('steamosctl')
-    cec_mode = _read_bazzite_cec_mode()
+    cec_mode = core.SCREENS.read_bazzite_cec_mode()
     devices = sorted(str(p) for p in Path('/dev').glob('cec*'))
-    usb_adapters = []
-    if not devices and cec_client:
-        try:
-            probe = subprocess.run([cec_client, '-l'], capture_output=True, text=True, timeout=3)
-            if probe.returncode == 0:
-                for line in probe.stdout.splitlines():
-                    if 'com port:' in line.lower():
-                        port = line.split(':', 1)[1].strip()
-                        if port:
-                            usb_adapters.append(port)
-        except (OSError, subprocess.SubprocessError):
-            pass
-    service_enabled = 'unknown'
-    service_active = 'unknown'
-    try:
-        en = subprocess.run(['systemctl', '--user', 'is-enabled', 'cecd.service'],
-                            capture_output=True, text=True, timeout=5)
-        service_enabled = (en.stdout or en.stderr).strip() or 'unknown'
-        ac = subprocess.run(['systemctl', '--user', 'is-active', 'cecd.service'],
-                            capture_output=True, text=True, timeout=5)
-        service_active = (ac.stdout or ac.stderr).strip() or 'unknown'
-    except (OSError, subprocess.SubprocessError):
-        pass
+    usb_adapters = core.SCREENS.cec_usb_adapters(cec_client) if not devices and cec_client else []
+    usb_failed = usb_adapters is None
+    usb_adapters = usb_adapters or []
+    service_enabled, service_active = core.SCREENS.cec_service_state()
     has_hardware = bool(devices or usb_adapters)
     settings = {}
     steamos_state = ''
@@ -391,11 +350,18 @@ def cec_state(force=False):
             except (OSError, subprocess.SubprocessError):
                 pass
     detected_devices = []
+    probe_status = 'not_checked'
     phys_addr = ''
     if devices and cec_ctl and (service_active == 'active' or cec_mode == 'dgpu'):
-        phys_addr = _cec_phys_addr(cec_ctl, devices[0])
+        phys_addr = core.SCREENS.cec_phys_addr(cec_ctl, devices[0])
         detected_devices = _cec_probe_devices(cec_ctl, devices[0])
-    if not has_hardware:
+        probe_status = 'failed' if detected_devices is None else 'detected' if detected_devices else 'empty'
+        if probe_status == 'failed':
+            detected_devices = []
+    if usb_failed:
+        status = 'error'
+        message = 'Could not check USB HDMI-CEC adapters. Check adapter access and retry.'
+    elif not has_hardware:
         status = 'hardware_unavailable'
         message = 'No HDMI-CEC adapter (/dev/cec* or Pulse-Eight USB CEC) is attached to this PC.'
     elif cec_mode == 'dgpu' and service_enabled == 'masked':
@@ -404,17 +370,31 @@ def cec_state(force=False):
     elif service_enabled == 'masked':
         status = 'disabled'
         message = 'cecd.service is masked. Switch Bazzite CEC mode (ujust cec-mode native) or unmask cecd.service to enable native HDMI-CEC.'
+    elif service_active == 'failed':
+        status = 'error'
+        message = 'cecd.service failed. Check the user service and retry.'
+    elif service_active not in ('active', 'inactive', 'activating', 'deactivating', 'reloading'):
+        status = 'error'
+        message = 'Could not determine whether cecd.service is running.'
     elif service_active == 'active':
         status = 'enabled'
         message = 'Native Bazzite HDMI-CEC service is active.'
     else:
         status = 'disabled'
         message = 'HDMI-CEC hardware detected, service is currently inactive.'
+    if probe_status == 'failed':
+        message += ' Could not read the CEC bus. Check adapter access and retry.'
     supported_ops = []
-    if status == 'enabled' and has_hardware and (cec_ctl or steamosctl):
-        supported_ops = ['power-on', 'standby', 'active-source']
-        if devices and cec_ctl:
+    if status == 'enabled':
+        direct = bool(devices and cec_ctl)
+        if direct:
+            supported_ops.extend(['power-on', 'standby'])
+        if (steamosctl and service_active == 'active') or (direct and phys_addr):
+            supported_ops.append('active-source')
+        if direct:
             supported_ops.extend(['volume-up', 'volume-down', 'mute'])
+        if not supported_ops:
+            message += ' No commands are available. Check cec-ctl and the kernel adapter or the native steamosctl service.'
     result = {
         'status': status,
         'message': message,
@@ -427,8 +407,11 @@ def cec_state(force=False):
         'devices': devices,
         'usbAdapters': usb_adapters,
         'detectedDevices': detected_devices,
+        'probeStatus': probe_status,
+        'usbProbeStatus': ('failed' if usb_failed else 'detected' if usb_adapters else
+                           'empty' if not devices and cec_client else 'not_checked'),
         'physicalAddress': phys_addr,
-        'settings': settings,
+        'settings': settings if status == 'enabled' else {},
         'service': 'cecd.service',
         'serviceEnabled': service_enabled,
         'serviceActive': service_active,
@@ -447,6 +430,8 @@ def cec_command(action, setting=None, value=None):
     state = cec_state(force=True)
     if state['status'] == 'hardware_unavailable':
         raise ValueError('No HDMI-CEC adapter is available on this PC.')
+    if state['status'] == 'error':
+        raise ValueError(state['message'])
     if action == 'enable':
         if state['serviceEnabled'] == 'masked':
             raise ValueError('cecd.service is masked on this system. Use Bazzite ujust cec-mode native to enable native CEC.')
@@ -469,32 +454,10 @@ def cec_command(action, setting=None, value=None):
         if res.returncode != 0:
             raise ValueError((res.stderr or res.stdout or 'Could not update HDMI-CEC setting.').strip()[:240])
         return {'ok': True, 'action': 'setting', 'setting': setting, 'value': value, 'state': cec_state(force=True)}
-    if action not in ('power-on', 'standby', 'active-source', 'volume-up', 'volume-down', 'mute'):
-        raise ValueError('Unsupported HDMI-CEC operation.')
     if state['status'] != 'enabled':
         raise ValueError('Enable HDMI-CEC before sending CEC commands.')
-    steamosctl = shutil.which('steamosctl')
-    if action == 'active-source' and steamosctl and state['serviceActive'] == 'active':
-        res = subprocess.run([steamosctl, 'hdmi-cec-make-active'], capture_output=True, text=True, timeout=8)
-        if res.returncode == 0:
-            return {'ok': True, 'action': action, 'state': cec_state(force=True)}
-    if not state['cecCtl'] or not state['devices']:
-        raise ValueError('Direct CEC control requires cec-ctl and a /dev/cec* adapter.')
-    device = state['devices'][0]
-    if action == 'active-source':
-        phys = state['physicalAddress'] or _cec_phys_addr('cec-ctl', device)
-        if not phys:
-            raise ValueError('Could not read the HDMI physical address for this CEC adapter.')
-        flags = ['--to', '0', '--active-source', f'phys-addr={phys}']
-    else:
-        flags = {
-            'power-on': ['--to', '0', '--image-view-on'],
-            'standby': ['--to', '0', '--standby'],
-            'volume-up': ['--to', '0', '--user-control-pressed', 'ui-cmd=volume-up'],
-            'volume-down': ['--to', '0', '--user-control-pressed', 'ui-cmd=volume-down'],
-            'mute': ['--to', '0', '--user-control-pressed', 'ui-cmd=mute'],
-        }[action]
-    res = subprocess.run(['cec-ctl', '-d', device, *flags], capture_output=True, text=True, timeout=10)
-    if res.returncode != 0:
-        raise ValueError((res.stderr or res.stdout or 'HDMI-CEC communication failed.').strip()[:240])
+    if action not in state['supportedOperations']:
+        raise ValueError('This HDMI-CEC operation is unavailable with the current adapter and tools.')
+    core.SCREENS.send_cec(action, state['devices'], state['serviceActive'] == 'active',
+                          state['physicalAddress'])
     return {'ok': True, 'action': action, 'state': cec_state(force=True)}

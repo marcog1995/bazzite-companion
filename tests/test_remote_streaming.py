@@ -1,5 +1,5 @@
 """Regression tests for the local streaming lease and the optional component."""
-from contextlib import contextmanager, nullcontext, redirect_stderr
+from contextlib import contextmanager, nullcontext
 from email.message import Message
 from importlib import import_module
 import io
@@ -94,7 +94,7 @@ class RemoteStreamingTests(unittest.TestCase):
         streaming = import_module('remote_streaming')
 
     def setUp(self):
-        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        work = Path(self.enterContext(tempfile.TemporaryDirectory(dir=Path.home())))
         self.enterContext(patch.object(streaming.remote_layout,'journal_path',return_value=work/'layout.json'))
         self.enterContext(patch.object(streaming,'HOME',work))
         self.enterContext(patch.object(streaming,'ROOT',work/'private'))
@@ -126,28 +126,100 @@ class RemoteStreamingTests(unittest.TestCase):
         self.bridge_json_original = streaming.bridge_json
         self.enterContext(patch.object(streaming,'bridge_json',return_value={
             'host':{'paired':'Paired','current_game':0}}))
+        self.stop_original = streaming.stop
         self.stop = self.enterContext(patch.object(streaming,'stop',return_value=None))
         self.enterContext(patch.object(streaming,'remember_audio_output'))
         self.addCleanup(self.sessions.close)
 
     def test_virtual_audio_default_is_restored_only_when_sunshine_still_owns_it(self):
         with tempfile.TemporaryDirectory() as work, patch.object(streaming,'ROOT',Path(work)), \
-                patch.object(streaming,'active',return_value=False), \
+                patch.object(streaming,'unit_state',return_value='inactive'), \
                 patch.object(streaming,'default_audio_output',return_value='sink-sunshine-stereo') as selected, \
                 patch.object(streaming,'successful',return_value='1\tphysical-sink\tdriver\n') as command:
             path = streaming.audio_recovery_path()
             path.write_text('{"sink":"physical-sink"}')
             path.chmod(0o600)
+            selected.side_effect = ['sink-sunshine-stereo','sink-sunshine-stereo','physical-sink']
             streaming.restore_audio_output()
             command.assert_called_with('pactl','set-default-sink','physical-sink',timeout=3)
             self.assertFalse(path.exists())
             command.reset_mock()
             path.touch(mode=0o600)
             path.write_text('{"sink":"physical-sink"}')
+            selected.side_effect = None
             selected.return_value = 'user-selected-sink'
             streaming.restore_audio_output()
             command.assert_not_called()
             self.assertFalse(path.exists())
+
+    def test_audio_recovery_waits_for_the_original_sink_and_verified_default(self):
+        path = streaming.audio_recovery_path()
+        streaming.access.write(path,{'sink':'physical-sink'})
+        with (patch.object(streaming,'unit_state',return_value='inactive'),
+              patch.object(streaming,'default_audio_output',return_value='sink-sunshine-stereo') as selected,
+              patch.object(streaming,'successful',return_value='') as command):
+            streaming.restore_audio_output()
+            self.assertTrue(path.exists())
+            command.assert_called_once_with('pactl','list','short','sinks',timeout=3)
+            command.return_value = '1\tphysical-sink\tdriver\n'
+            streaming.restore_audio_output()
+            command.assert_called_with('pactl','set-default-sink','physical-sink',timeout=3)
+            self.assertTrue(path.exists())
+            command.reset_mock()
+            selected.side_effect = ['sink-sunshine-stereo','physical-sink']
+            streaming.restore_audio_output()
+            command.assert_called_once_with('pactl','list','short','sinks',timeout=3)
+            self.assertFalse(path.exists())
+
+    def test_audio_recovery_preserves_a_manual_change_during_sink_discovery(self):
+        path = streaming.audio_recovery_path()
+        streaming.access.write(path,{'sink':'physical-sink'})
+        with (patch.object(streaming,'unit_state',return_value='inactive'),
+              patch.object(streaming,'default_audio_output',side_effect=['sink-sunshine-stereo','headphones']),
+              patch.object(streaming,'successful',return_value='1\tphysical-sink\tdriver\n') as command):
+            streaming.restore_audio_output()
+            command.assert_called_once_with('pactl','list','short','sinks',timeout=3)
+            self.assertFalse(path.exists())
+
+    def test_bridge_stop_failure_still_stops_host_and_defers_recovery(self):
+        with (patch.object(streaming,'stop_unit',side_effect=[ValueError('bridge busy'),None]) as stop,
+              patch.object(streaming,'restore_composition') as composition,
+              patch.object(streaming,'restore_audio_output') as audio):
+            with self.assertRaisesRegex(ValueError,'bridge busy'):
+                self.stop_original()
+            self.assertEqual([call.args[0] for call in stop.call_args_list],
+                             [streaming.BRIDGE_UNIT,streaming.HOST_UNIT])
+            composition.assert_not_called()
+            audio.assert_not_called()
+
+    def test_audio_recovery_defers_when_capture_status_is_unknown(self):
+        path = streaming.audio_recovery_path()
+        streaming.access.write(path,{'sink':'physical-sink'})
+        with (patch.object(streaming,'unit_state',side_effect=ValueError),
+              patch.object(streaming,'default_audio_output') as selected):
+            streaming.restore_audio_output()
+            selected.assert_not_called()
+            self.assertTrue(path.exists())
+
+    def test_refresh_and_stop_are_bound_to_the_signaling_peer(self):
+        peer = '192.168.10.3'
+        other = '192.168.10.4'
+        data,_ = self.sessions.begin('device',peer,self.preset)
+        lease = data['lease']
+        self.sessions.current['resource'] = 'webrtc'
+        deadline = self.sessions.current['deadline']
+        try:
+            with self.assertRaises(PermissionError):
+                self.sessions.refresh('device',lease,client=other,remote=self.remote)
+            self.assertEqual(self.sessions.current['deadline'],deadline)
+            with self.assertRaises(PermissionError):
+                self.sessions.end('device',lease,client=other,remote=self.remote)
+            self.stop.assert_not_called()
+            self.assertTrue(self.sessions.refresh('device',lease,client=peer,remote=self.remote))
+        finally:
+            self.sessions.current['resource'] = None
+        self.sessions.end('device',lease,client=peer,remote=self.remote)
+        self.stop.assert_called_once()
 
     def test_device_scope_and_lease_lifecycle(self):
         self.device['scopes'].remove('streaming')
@@ -176,7 +248,19 @@ class RemoteStreamingTests(unittest.TestCase):
         with patch.object(streaming.remote_layout,'journal_path') as journal:
             journal.return_value.exists.return_value = True
             self.assertTrue(self.sessions.retry_layout_recovery())
-            layout.retry_restore.assert_called_once()
+            layout.retry_restore.assert_called_once_with(streaming.require_capture_idle)
+
+    def test_explicit_recovery_does_not_stop_a_busy_capture(self):
+        manager = self.sessions.layout = Mock()
+        manager.retry_restore.side_effect = lambda capture_idle: capture_idle() or True
+        path = streaming.remote_layout.journal_path()
+        path.touch()
+        with (patch.object(streaming,'unit_state',return_value='active'),
+              self.assertRaisesRegex(ValueError,'could not verify')):
+            self.sessions.retry_layout_recovery()
+        self.stop.assert_not_called()
+        self.assertTrue(path.exists())
+        path.unlink()
 
     def test_disabled_listener_cannot_acquire_a_stream(self):
         with patch.object(streaming.access,'active_config',return_value=False):
@@ -329,7 +413,8 @@ class RemoteStreamingTests(unittest.TestCase):
         manager.open_virtual.return_value = dict(id='Virtual-unique',virtual=True,refresh=60,mode='776x1688@60')
         streaming.capture_log.return_value = ("[kwingrab] Screencasting output name Virtual-unique position "
                                               "[pipewire] Streaming display 'Virtual-unique'")
-        options = dict(self.preset,virtualDisplay=True,configuration='adaptive',automaticResolution=True,fps=90,resolution='1080p',
+        options = dict(self.preset,virtualDisplay=True,configuration='adaptive',turnOffMonitors=True,
+                       automaticResolution=True,fps=90,resolution='1080p',
                        viewport=dict(width=390,height=844,screenWidth=390,screenHeight=844,dpr=2))
         result,_ = self.sessions.begin('device',peer,options)
         self.assertIn('fps=90',result['path'])
@@ -375,7 +460,7 @@ class RemoteStreamingTests(unittest.TestCase):
                                               "[pipewire] Streaming display 'Virtual-unique'")
         journal=streaming.remote_layout.journal_path()
         journal.touch()
-        options=dict(self.preset,virtualDisplay=True,automaticResolution=False,turnOffMonitors=False)
+        options=dict(self.preset,virtualDisplay=True,automaticResolution=False)
         manager.restore.return_value=False
         with self.assertRaisesRegex(ValueError,'Resolve display recovery'):
             self.sessions.begin('device','192.168.10.3',options)
@@ -389,6 +474,18 @@ class RemoteStreamingTests(unittest.TestCase):
         self.assertEqual(result['virtualSize'],(1280,720))
         manager.open_virtual.assert_called_once_with(result['lease'],(1280,720),60,1)
         self.assertFalse(journal.exists())
+        # A client that supplied no isolation preference must leave monitors on.
+        self.sessions.current['resource'] = 'webrtc'
+        try:
+            self.sessions.refresh('device',result['lease'],video=[result['inputId'],1280,720])
+            manager.change_virtual.assert_not_called()
+        finally:
+            self.sessions.current['resource'] = None
+        with (patch.object(streaming,'unit_state',return_value='active'),
+              self.assertRaisesRegex(ValueError,'Stop Remote Streaming')):
+            self.sessions.begin('device','192.168.10.3',dict(options,replaceLease=result['lease'],
+                replaceInputId=result['inputId'],virtualScale=150,reuseCapture=False))
+        manager.change_virtual.assert_not_called()
 
     def test_virtual_isolation_keeps_transport_for_unchanged_capture_geometry(self):
         self.config['managed'] = True
@@ -1225,6 +1322,35 @@ class RemoteStreamingTests(unittest.TestCase):
                 manager.restore.assert_called_once()
                 self.assertFalse(path.exists())
 
+    def test_viewer_limit_notice_does_not_skip_physical_layout_restoration(self):
+        self.config['managed'] = True
+        self.sessions.inventory = lambda: {'connected':[
+            {'enabled':True,'output':'DP-1','primary':True,'mode':'2160x3840@60'}]}
+        manager = self.sessions.layout = Mock()
+        path = streaming.remote_layout.journal_path()
+        manager.apply.side_effect = lambda *_: path.touch() or ''
+        manager.restore.side_effect = lambda release_capture: release_capture() or path.unlink() or True
+        with patch.object(streaming,'unit_state',return_value='inactive'):
+            data,_ = self.sessions.begin('device','192.168.10.3',
+                dict(self.preset,configuration='profile',resolution='display'))
+            self.assertIn('Stream limited',data['captureNotice'])
+            self.assertEqual(self.sessions.recovery_status(),'temporary')
+            self.sessions.end('device',data['lease'])
+            manager.restore.assert_called_once_with(streaming.require_capture_idle)
+            self.assertFalse(path.exists())
+
+    def test_physical_layout_changes_require_idle_capture_before_start(self):
+        self.config['managed'] = True
+        manager = self.sessions.layout = Mock()
+        with patch.object(streaming,'unit_state',return_value='active'):
+            manager.apply.return_value = ''
+            for selection in ('adaptive','profile'):
+                with self.assertRaisesRegex(ValueError,'Stop Remote Streaming'):
+                    self.sessions.begin('device','192.168.10.3',dict(self.preset,configuration=selection))
+        manager.apply.assert_not_called()
+        streaming.start_host.assert_not_called()
+        self.stop.assert_not_called()
+
     def test_pending_recovery_allows_streaming_without_display_changes(self):
         self.sessions.layout = Mock()
         self.sessions.layout.restore.return_value = False
@@ -1267,6 +1393,7 @@ class RemoteStreamingTests(unittest.TestCase):
                 ValueError('KScreen is still loading'),True]
             with (patch.object(streaming.remote_layout,'journal_path',return_value=path),
                   patch.object(streaming,'session_kind',side_effect=['game','wayland','wayland','wayland','wayland']),
+                  patch.object(streaming.bcm_log,'record') as record,
                   patch.object(streaming.time,'monotonic',side_effect=[0,15,30,60,120])):
                 self.assertFalse(self.sessions.recover_layout())
                 self.sessions.layout.restore.assert_not_called()
@@ -1274,6 +1401,7 @@ class RemoteStreamingTests(unittest.TestCase):
                     self.assertFalse(self.sessions.recover_layout())
                 self.assertTrue(self.sessions.recover_layout())
                 self.assertEqual(self.sessions.layout.restore.call_count,4)
+                self.assertEqual(record.call_count,1)
                 self.assertFalse(self.sessions.recovery_budget_blocked)
 
     def test_twenty_stream_cycles_recover_layout_across_connection_modes(self):
@@ -1511,45 +1639,61 @@ class RemoteStreamingTests(unittest.TestCase):
         finally:
             streaming._START_MARKERS.pop(key, None)
 
-    def test_bridge_500_reports_actionable_error_and_logs_sanitized_detail(self):
-        class Response:
-            status = 500
-            reason = 'Internal Server Error'
-            def read(self, limit=-1):
-                return b'Moonlight error: token=super-secret-value pairing failed'
-        @contextmanager
-        def broken_bridge(_config, method, route, *, body=None, **_kwargs):
-            yield Response()
-        config = {**self.config, 'bridgeHeader': 'X-bcm-Bridge-secretfixturevalue'}
-        output = io.StringIO()
-        with patch.object(streaming,'bridge',side_effect=broken_bridge), \
-             redirect_stderr(output):
-            with self.assertRaises(ValueError) as caught:
-                self.bridge_json_original(config,'GET','api/host?host_id=8')
-        message = str(caught.exception)
-        self.assertIn('(500)',message)
-        self.assertIn('GET api/host',message)
-        self.assertIn('pairing failed',message)
-        self.assertIn('Sunshine Service Management',message)
-        self.assertNotIn('super-secret-value',message)
-        log = output.getvalue()
-        self.assertIn('HTTP 500',log)
-        self.assertIn('pairing failed',log)
-        self.assertNotIn('super-secret-value',log)
+    def test_viewer_errors_do_not_forward_local_response_data(self):
+        peer = '192.168.10.3'
+        _, cookie = self.sessions.begin('device',peer,self.preset)
+        response = io.BytesIO(b'private fixture')
+        response.status = 503
+        with patch.object(streaming,'bridge',return_value=nullcontext(response)):
+            result = self.sessions.forward(cookie,peer,'GET',streaming.PREFIX+'stream.html',{},b'')
+        self.assertEqual(result,(503,b'Local streaming request failed.','text/plain',{}))
+
+    def test_bridge_errors_keep_service_responses_out_of_setup_and_logs(self):
+        for status in (200,401,403,404,500):
+            with self.subTest(status=status):
+                response = io.BytesIO(b'Moonlight error: token=super-secret-value pairing failed')
+                response.status = status
+                response.reason = 'Pairing failed'
+                with (patch.object(streaming,'bridge',return_value=nullcontext(response)),
+                      patch.object(streaming.bcm_log,'record') as record,
+                      self.assertRaises(ValueError) as caught):
+                    self.bridge_json_original(self.config,'GET','api/host?host_id=8')
+                message = str(caught.exception)
+                self.assertIn('setup',message)
+                if status != 200:
+                    self.assertIn(f'HTTP {status}',message)
+                    record.assert_called_once_with('streaming',f'bridge-http-{status}')
+                else:
+                    self.assertEqual(record.call_args.args[:2],('streaming','invalid-bridge-response'))
+                for text in (message,str(record.call_args)):
+                    self.assertNotIn('pairing',text.lower())
+                    self.assertNotIn('host_id',text)
+                    self.assertNotIn('super-secret-value',text)
 
     def test_game_mode_start_failure_stops_services_and_records_error(self):
         self.config['managed'] = True
         self.sessions.layout = Mock()
         self.sessions.inventory = Mock(side_effect=AssertionError('Game Mode does not inspect layout'))
-        output = io.StringIO()
-        with patch.object(streaming,'session_kind',return_value='game'), \
-             patch.object(streaming,'bridge_json',side_effect=ValueError('Sunshine pairing is invalid.')), \
-             redirect_stderr(output):
-            with self.assertRaisesRegex(ValueError,'pairing is invalid'):
-                self.sessions.begin('device','192.168.10.3',{**self.preset,'configuration':'adaptive'})
+        streaming.bridge_json.return_value = {'host':{'paired':'NotPaired','current_game':0}}
+        with (patch.object(streaming,'session_kind',return_value='game'),
+              patch.object(streaming.bcm_log,'record') as record,
+              self.assertRaisesRegex(ValueError,'Run Remote Streaming setup again') as caught):
+            self.sessions.begin('device','192.168.10.3',{**self.preset,'configuration':'adaptive'})
         self.stop.assert_called_once()
         self.assertFalse(self.sessions.layout.mock_calls)
-        self.assertIn('could not start game capture',output.getvalue())
+        record.assert_called_once_with('streaming','game-capture-failed',caught.exception)
+
+    def test_setup_requires_external_credentials_and_rejects_pending_requests(self):
+        streaming.bridge_json.return_value = {'host':{'paired':'NotPaired'}}
+        with (patch.object(streaming,'sunshine_api') as api,
+              patch.object(streaming,'bridge') as bridge):
+            with self.assertRaisesRegex(ValueError,'existing Sunshine credentials to finish streaming setup'):
+                streaming.configure_services('','',streaming.SUNSHINE_PORT)
+            api.assert_not_called()
+            api.return_value = {'pairings':[{'id':'other'}]}
+            with self.assertRaisesRegex(ValueError,'pending requests in Sunshine'):
+                streaming.configure_services('name','password',streaming.SUNSHINE_PORT)
+            bridge.assert_not_called()
 
     def test_sunshine_service_management_five_states(self):
         settings = {'managed': True, 'kind': 'portable'}
@@ -1566,6 +1710,7 @@ class RemoteStreamingTests(unittest.TestCase):
              patch.object(streaming,'bridge_pairing_status',return_value=None):
             result = streaming.status(remote={})
         self.assertEqual(result['serviceState'],'unconfigured')
+        self.assertEqual(result['serviceMessage'],'Set up Remote Streaming in the Manager.')
         unpaired_settings = {**settings, 'hostId': 7}
         with patch.object(streaming,'installed',return_value=True), \
              patch.object(streaming,'settings',return_value=unpaired_settings), \
@@ -1573,6 +1718,7 @@ class RemoteStreamingTests(unittest.TestCase):
              patch.object(streaming,'bridge_pairing_status',return_value=False):
             result = streaming.status(remote={})
         self.assertEqual(result['serviceState'],'unpaired')
+        self.assertEqual(result['serviceMessage'],'Finish Remote Streaming setup in the Manager.')
         self.assertTrue(result['hostConfigured'])
         self.assertFalse(result['paired'])
         paired_settings = {**settings, 'hostId': 7, 'appId': 30}
@@ -1582,6 +1728,7 @@ class RemoteStreamingTests(unittest.TestCase):
              patch.object(streaming,'bridge_pairing_status',return_value=True):
             result = streaming.status(remote={})
         self.assertEqual(result['serviceState'],'paired')
+        self.assertEqual(result['serviceMessage'],'Remote Streaming is ready.')
         self.assertTrue(result['configured'])
         self.assertTrue(result['paired'])
         with patch.object(streaming,'settings',side_effect=ValueError('broken settings')):

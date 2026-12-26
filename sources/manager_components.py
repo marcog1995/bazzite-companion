@@ -232,10 +232,16 @@ def _set_component_activation(feature, enabled):
                 component_state.set_enabled(feature, enabled if result.get('success') else prior, core.HOME)
             except (OSError,ValueError):
                 pass
-        return manager_jobs.terminal_action([sys.executable, str(core.SERVICE_MAINTENANCE),
-                                '--enable' if enabled else '--disable', KEYBOARD_UNITS[0]],
-                               'Change keyboard shortcut service', track_completion=True,
-                               on_completion=finish)
+        try:
+            return manager_jobs.terminal_action(
+                [sys.executable, str(core.SERVICE_MAINTENANCE),
+                 '--enable' if enabled else '--disable', KEYBOARD_UNITS[0]],
+                'Change keyboard shortcut service', track_completion=True, on_completion=finish)
+        except Exception:
+            # No completion callback runs if Konsole cannot start the job.
+            if not enabled:
+                component_state.set_enabled(feature, prior, core.HOME)
+            raise
     if feature == 'controller-input':
         units=(bcm_paths.STEAM_UNIT,bcm_paths.GAMEPAD_UNIT)
         before={unit:service_maintenance.unit_info(unit,core.HOME) for unit in units}

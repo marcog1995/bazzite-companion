@@ -4,13 +4,33 @@
 
 Use **Refresh status** after changing the installation in Konsole. **System Management → Diagnostics → Run Checks** reports the status of each detected unit. **System Management → Install & Updates** controls which editors and actions are available. The optional LAN service and controller readers can run after the desktop window closes.
 
-The sidebar groups nine pages: **Dashboard**; **Remote**, **Displays**, **Controllers** and **File Transfer**; **Actions** and **Shortcuts**; **System Management** and **Guides**. Returning from another page opens the default tab, or the first available tab if that feature is unavailable. Direct links open their target tab. Refreshing status keeps your current tab.
+The sidebar groups ten pages.
+
+- **Overview** opens **Dashboard**.
+- **Devices & Connections** contains **Remote**, **Displays**, [Devices & Wake](controllers.md) and **File Transfer**.
+- **Automation** contains **Actions**, **Apps & Automation** and **Shortcuts**.
+- **Management** contains **System Management** and **Guides**.
+
+Returning from another page opens the default tab, or the first available tab if that feature is unavailable. Direct links open their target tab. Refreshing status keeps your current tab.
 
 A page whose component is not installed stays in the sidebar in a lighter color. Select it to open **Install & Updates**.
 
 The Manager starts maximized by default and follows the desktop light or dark preference. The sidebar highlights the current page. The native window normally keeps a minimum of 860 × 600 logical pixels, with a lower limit when the screen work area is smaller. Independent cards share a row when there is room. At smaller window widths the page uses fewer columns and keeps editors, display previews and logs readable. The **Operation Log** appears above the current page and can be dismissed.
 
 On **Displays**, select a monitor in the layout preview to edit its settings beside or below the preview. **Save profiles** stores edits. **Apply this layout** changes the active displays. Expand **Profile tools** to import, export, preview commands or delete the selected profile.
+
+## Controller mappings
+
+1. Install **Controller Input** under **System Management → Install & Updates → Input Methods**.
+2. Open **Shortcuts → Controller Mappings** and select the controller in **Controller (used for editing mappings)**. **Preferred Controller** only chooses the default controller used in Decky and quick selection.
+3. Add or expand a mapping. Select an **Action** and two or three buttons, then set the hold time and cooldown. A new shortcut uses the action's name until you edit it.
+4. Select **Save controller mappings**. Enable **Synchronize mappings across controllers** to apply equivalent shortcuts to the other controller profiles.
+
+A three-button combination may include a two-button shortcut. A yellow overlap warning is informational: the longer combination takes priority if its third button is pressed in time. Exact duplicate combinations are not allowed.
+
+Use **Open dry-run reader** to check buttons without running actions. Open **Shortcuts → Reference & PDF** for a printable copy. Use **Export all controllers** to back up all four controller profiles as JSON.
+
+In Game Mode, use **Decky → View Mappings** to consult shortcuts or **Open Mapping Editor** to edit them, if the plugin is installed. A shortcut whose feature is not installed stays saved but cannot run.
 
 ## Keyboard shortcuts
 
@@ -55,11 +75,11 @@ Choose **System Default**, **Light**, or **Dark** under **Appearance**. The chan
 
 Use the switch beside Remote, Controller Input or Keyboard Shortcuts to pause or resume that feature. **Remote features** manages Remote Input, Remote Streaming, remote Clipboard and File Transfer independently. Remote closes capture and restores displays before stopping. Finish any active file transfers first. **System Management → Diagnostics** provides the detailed service and dependency status.
 
-Use **Controllers → Devices** for names, classification, battery and audio. Expand a receiver to inspect its own settings. **Wake on Controller** controls wake and Game Mode after wake. Under **Shortcuts**, search **Controller Mappings** or **Keyboard** and filter by enabled state. Saving includes hidden rows. **Reference & PDF** shows saved mappings.
+Use **Devices & Wake → Devices** for names, classification, battery and audio. Expand a receiver to inspect its own settings. **Wake Settings** controls wake and Game Mode after wake. Under **Shortcuts**, search **Controller Mappings** or **Keyboard** and filter by enabled state. Saving includes hidden rows. **Reference & PDF** shows saved mappings.
 
 The **Actions** page has **Run Actions**, **Custom Actions** and **Aliases & SSH**. **Custom Actions** lists registered actions first and uses one **Add Action** workflow with **Import Script**, **Add Variant** and **Register Existing Script** methods. **Aliases & SSH** starts with all action categories collapsed, preserves manual expansion while searching and restoring prior states during the visit, resets categories and technical details to collapsed after leaving or switching tabs, and keeps the saving controls in a sticky top bar. Each compact alias row distinguishes saved and pending alias values, exposes copy controls and keeps full commands and action IDs in expandable technical details.
 
-The **Remote** page has five tabs including **Connections**, **Paired Devices**, **Wake-on-LAN**, **External Integrations** and **Streaming**. **Connections** shows Local HTTP, Local HTTPS and Tailscale HTTPS together; the Local HTTPS setup checks certificate support before opening its form and resumes after a required restart. Use Configure to revise a saved connection and Enable or Disable for its listener. Advanced manual certificate settings remain available. **Paired Devices** places **Pair Device**, open by default, beside the device list, with copy buttons for the invitation link and code, compact device rows and expandable permissions. **Wake-on-LAN** shows Ethernet adapter status and controls. **Streaming** groups **Streaming Configuration**, **Hardware & compatibility** and **Sunshine Service Management**, which opens by default. For managed Sunshine, Hardware & compatibility shows detected GPU and driver, active session, recommended and effective encoders, codec capabilities, Sunshine status and collapsible hardware diagnostics. Streaming Configuration has the video encoder, graphics adapter and capture method plus collapsible **Codecs & HDR**, **Quality & Performance** and **Encoder-Specific Tuning** groups. Encoder tuning shows only controls for the selected or automatically resolved encoder. **Save Settings** stores managed changes for the next stream start; **Restore Recommended Defaults** resets only managed streaming preferences. Compatibility warnings explain unsupported choices. Reused external Sunshine installations keep their own configuration and show only their pairing fields.
+The **Remote** page has five tabs including **Connections**, **Paired Devices**, **Wake-on-LAN**, **External Integrations** and **Streaming**. **Connections** shows Local HTTP, Local HTTPS and Tailscale HTTPS together; the Local HTTPS setup checks certificate support before opening its form and resumes after a required restart. Use Configure to revise a saved connection and Enable or Disable for its listener. Advanced manual certificate settings remain available. **Paired Devices** places **Pair Device**, open by default, beside the device list, with copy buttons for the invitation link and code, compact device rows and expandable permissions. **Wake-on-LAN** shows Ethernet adapter status and controls. **Streaming** groups **Streaming Configuration**, **Hardware & compatibility** and **Sunshine Service Management**, which opens by default. For managed Sunshine, Hardware & compatibility shows detected GPU and driver, active session, recommended and effective encoders, codec capabilities, Sunshine status and collapsible hardware diagnostics. Streaming Configuration has the video encoder, graphics adapter and capture method plus collapsible **Codecs & HDR**, **Quality & Performance** and **Encoder-Specific Tuning** groups. Encoder tuning shows only controls for the selected or automatically resolved encoder. **Save Settings** stores managed changes for the next stream start; **Restore Recommended Defaults** resets only managed streaming preferences. Compatibility warnings explain unsupported choices. Reused external Sunshine installations keep their own configuration and show only their login fields.
 
 You can configure **Wake-on-LAN (Ethernet)** under **System Management → Settings** when Remote is absent. If Remote is installed, the **Wake-on-LAN** tab on the Remote page shows the same Ethernet settings.
 
@@ -79,7 +99,7 @@ Open **Guides** to read the manual. Toggle **Guide index** for more reading spac
 
 ## Apps and automation
 
-Open **Actions → Apps & Automation** and choose a tool. On a paired device, first grant **Apps and automation** in **Remote → Paired Devices**. This additional permission requires Shared settings, PC actions and Custom actions. Grant it only to trusted devices. It allows starting applications and unattended execution. A device manages its own entries. Manager can inspect and disable device triggers.
+Open **Apps & Automation** and choose a tool. On a paired device, first grant **Apps and automation** in **Remote → Paired Devices**. This additional permission requires Shared settings, PC actions and Custom actions. Grant it only to trusted devices. It allows starting applications and unattended execution. A device manages its own entries. Manager can inspect and disable device triggers.
 
 - **App Launcher** searches visible desktop entries, including exported Flatpak apps, and installed Steam games. Launching an app requires a desktop session. Steam games use Steam's launch request. A successful request cannot guarantee that the game will start. Steam shortcuts and library entries with the same AppID appear once. Search Saved Apps separately from the browse list. Choose **Save as action** to save and register an app in one step.
 - **Routines** run a sequence on demand. Name the routine, add registered actions or saved apps, then use the arrows to order the steps. Delay is the wait before a step. For example, choose an audio action, then a Game Mode action. Use registered variants for fixed arguments. Review warnings before saving.

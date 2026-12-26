@@ -2,11 +2,11 @@
 
 ![Manager icon](assets/bcm-icon.png)
 
-Bazzite Companion is an independent community tool for managing, automating and remotely controlling a Bazzite PC. **Manager**, the host application for Bazzite KDE, includes an offline manual and brings together system actions, display profiles, audio devices and controller mappings. Run actions from keyboard or controller shortcuts, custom commands or SSH. The optional Decky plugin provides controller mapping controls in Steam Game Mode.
+Bazzite Companion (BC) is an independent community tool for managing, automating and remotely controlling a Bazzite PC. **Bazzite Companion Manager** (BCM), the host application for Bazzite KDE, includes an offline manual and brings together system actions, display profiles, audio devices and controller mappings. Run actions from keyboard or controller shortcuts, custom commands or SSH. The optional Decky plugin provides controller mapping controls in Steam Game Mode.
 
 - **Remote** pairs trusted browsers for configuration, actions, clipboard and file transfers. Local HTTP, Local HTTPS and Tailscale HTTPS can run at the same time. [Remote guide](documentation/remote.md) · [Notifications and Android shortcuts](documentation/remote.md#notifications-and-installed-shortcuts) · [HTTPS automation](documentation/remote.md#external-integrations)
-- **Remote Streaming** adds a Sunshine and WebRTC viewer with adaptive display settings and keyboard, mouse and touch input. [Remote Streaming](documentation/remote_streaming.md)
-- **Wake on Controller and Wake on LAN** help compatible hardware wake from suspend. Configure per-controller wake and Game Mode preferences in the desktop app. [Wake on Controller](documentation/controllers.md#wake-on-controller) · [Wake on LAN](documentation/remote.md#wake-on-lan)
+- **Remote Streaming** adds a Sunshine and WebRTC viewer with adaptive display settings and keyboard, mouse and touch input. [Remote Streaming](documentation/remote_streaming.md) · [Picture-in-Picture](documentation/remote_streaming.md#picture-in-picture)
+- **Devices & Wake and Wake-on-LAN** help compatible hardware wake from suspend. Configure per-controller wake and Game Mode preferences in the desktop app. [Wake on Controller](documentation/controllers.md#wake-on-controller) · [Wake on LAN](documentation/remote.md#wake-on-lan)
 - **Desktop Mode and Game Mode** support different sets of actions and display options. [Game Mode compatibility](documentation/GAMEMODE.md)
 
 ![Manager Dashboard with sample data](documentation/images/manager_dashboard.png)
@@ -42,7 +42,7 @@ The installer checks [component requirements](documentation/dependencies.md) and
 
 ## Build from source
 
-With Python 3 and ImageMagick installed, run `python3 build_release.py --experimental` from the experimental checkout. The build verifies both files, writes the executable to the checkout and writes the ZIP to the parent directory. Use `--pyz-dir` and `--zip-dir` to select existing output directories. The manifest selects the default channel. Use `--stable` to build a local Stable package. Use `python3 sources/__main__.py` to launch the current sources. Equal sources and build tools produce byte-identical packages. [Development checks](documentation/maintenance.md#development-checks) · [Contributing](CONTRIBUTING.md)
+With Python 3 and ImageMagick installed, run `python3 build_release.py --experimental` from the experimental checkout. The build verifies both files, writes the executable to the checkout and writes the ZIP to the parent directory. Use `--pyz-dir` and `--zip-dir` to select existing output directories. The manifest selects the default channel. Use `--stable` to build a local Stable package. Use `python3 sources/__main__.py` to launch the current sources. Equal sources and build tools produce byte-identical packages. [Development checks](CONTRIBUTING.md#check-your-change) · [Contributing](CONTRIBUTING.md)
 
 ## Credits
 

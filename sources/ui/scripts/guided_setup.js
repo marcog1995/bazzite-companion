@@ -136,7 +136,7 @@ function renderGuidedSetup(){
  $('guidedEnableStreaming').disabled=busy;
  $('guidedStreamingStatus').textContent=streamRestart?restarts.streaming.join(' ')+(streaming.installed?' Sunshine can also be configured for the current desktop when available.':''):
   remoteStreamingOperation?'Checking Sunshine. Follow any screen capture prompts on this PC.':
-  remoteStreamingError?remoteStreamingError:streamReady?'Sunshine is configured and paired. '+(streaming.bridgeActive||streaming.managedSunshineActive?'Streaming services are running.':'Capture starts on demand.')+
+  remoteStreamingError?remoteStreamingError:streamReady?'Remote Streaming is configured. '+(streaming.bridgeActive||streaming.managedSunshineActive?'Streaming services are running.':'Capture starts on demand.')+
   (streamPermission?' A paired device has streaming permission.':' Allow Remote Streaming when pairing a device or grant permission to an existing device.'):prefs.streaming==='skipped'?'Streaming skipped. You can set it up later.':
   [streaming.serviceMessage||(!streaming.installed?'Sunshine or its bridge needs installation.':'Sunshine needs setup.'),
    streaming.inputReady===false&&streaming.installed?'Host input access needs attention. Repair Remote dependencies or check Diagnostics.':'',streaming.captureIssue].filter(Boolean).join(' ');

@@ -118,7 +118,7 @@ function glyph(pc, kind, token) {
 
 function button(label, fn, options = {}) {
   const {kind = '', disabled = false, symbol, id, title} = options;
-  return node('button', {id, class:'btn ' + kind+(!label&&symbol?' icon-only':''), disabled, hidden:options.hidden, type:'button', title, 'aria-label':options['aria-label']||(!label?title:undefined), onclick:fn}, symbol && icon(symbol), label);
+  return node('button', {id, class:'btn ' + kind+(!label&&symbol?' icon-only':''), disabled, hidden:options.hidden, type:'button', title, 'aria-pressed':options['aria-pressed'], 'aria-label':options['aria-label']||(!label?title:undefined), onclick:fn}, symbol && icon(symbol), label);
 }
 function link(label, route) { return node('a', {class:'btn', href:'#' + route}, paths[route] && icon(route), label); }
 function card(...children) { return node('section', {class:'card stack'}, children); }
@@ -155,16 +155,10 @@ export function permittedSection(id,pc,state,streaming) {
   if (id === 'clipboard') return clipboardAvailable(pc,state);
   if (id === 'virtual-pad') return padAllowed(pc,state);
   if (id === 'remote-input') return remoteInputAvailable(pc,state);
-  if (id === 'shortcuts') {
-    if (!scopes.includes('configuration')) return false;
-    const ctrlOk = enabled?.['controller-input'] !== false && components?.controllers !== false && components?.['controller-runtime'] !== false;
-    const kbOk = enabled?.keyboard !== false && (!components || components.keyboard !== false);
-    return ctrlOk || kbOk;
+  if (id === 'shortcuts' || id === 'devices-wake' || id === 'controllers') {
+    const {controllers,keyboard} = shortcutAvailability(components,enabled);
+    return scopes.includes('configuration') && (controllers || (id==='shortcuts' && keyboard));
   }
-  if (id === 'devices-wake') return scopes.includes('configuration') &&
-    enabled?.['controller-input'] !== false && components?.controllers !== false && components?.['controller-runtime'] !== false;
-  if (id === 'controllers') return scopes.includes('configuration') &&
-    enabled?.['controller-input'] !== false && components?.controllers !== false && components?.['controller-runtime'] !== false;
   if (id === 'file-transfer') return scopes.includes('file-transfer') && state.fileTransfer === true && enabled?.[id] !== false;
   if (id === 'actions') return actionGroups(pc,state).some(group => group.id !== 'aliases');
   return scopes.includes('configuration') && (!components||components[id]);
@@ -1045,6 +1039,7 @@ function navigationSettings(pc,state,h,current) {
   if (current?.dataset.pages===key) return current;
   const choices=eligible.map(id=>{
     const [label,toggle]=check(pages[id].name,!hidden.has(id));
+    settingsDraft(toggle);
     toggle.dataset.section=id;
     return label;
   });
@@ -1058,7 +1053,11 @@ function navigationSettings(pc,state,h,current) {
         if (input.checked) next.delete(input.dataset.section);
         else next.add(input.dataset.section);
       }
-      if(await h.appearance(pc.id,{hiddenSections:[...next]}))editor.open=false;
+      if(await h.appearance(pc.id,{hiddenSections:[...next]})) {
+        for (const input of editor.querySelectorAll('input[data-section]'))
+          input.defaultChecked=!next.has(input.dataset.section);
+        editor.open=settingsHaveDrafts(editor);
+      }
     },{kind:'primary'}));
   return editor;
 }
@@ -1133,12 +1132,10 @@ const guideTopics = /* guide topics */ [];
 
 export function openGuide(topicId) {
   if (document.getElementById('bcm-guide')) return;
-  if(typeof topicId!=='string'){
-    const route=location.hash.slice(1).replace(/^launch\//,'').split('/')[0];
-    topicId={controllers:'controllers-and-shortcuts',keyboard:'controllers-and-shortcuts',shortcuts:'controllers-and-shortcuts',
-      'devices-wake':'controllers-and-shortcuts','virtual-pad':'controllers-and-shortcuts',streaming:'remote-streaming'}[route]||route;
-  }
-  const topicIcons = {dashboard:'dashboard',actions:'actions','controllers-and-shortcuts':'controllers',
+  const route = typeof topicId === 'string' ? topicId : location.hash.slice(1).replace(/^launch\//,'').split('/')[0];
+  topicId = {controllers:'shortcuts',keyboard:'shortcuts','controllers-and-shortcuts':'shortcuts',
+    'devices-wake':'devices--wake','virtual-pad':'shortcuts',streaming:'remote-streaming'}[route] || route;
+  const topicIcons = {dashboard:'dashboard',actions:'actions',shortcuts:'shortcuts','devices--wake':'devices-wake',
     displays:'displays',clipboard:'clipboard','file-transfer':'file-transfer','remote-input':'remote-input',
     'remote-streaming':'streaming',settings:'settings','sync-permissions-and-offline-use':'sync'};
   const content = node('article',{class:'guide-content',tabindex:'0','aria-label':'Guide topic'});
@@ -1327,16 +1324,23 @@ function openJsonExchangeDialog(section, online, h) {
   dialog.showModal();
 }
 
+function shortcutAvailability(components,enabled) {
+  return {
+    controllers:enabled?.['controller-input'] !== false && components?.controllers !== false &&
+      components?.['controller-runtime'] !== false,
+    keyboard:enabled?.keyboard !== false && components?.keyboard !== false
+  };
+}
+
 export function shortcutsPage(pc, state, h, subtab, currentController) {
   const components = state.components || pc?.snapshot?.components;
   const enabled = state.componentEnabled || pc?.snapshot?.componentEnabled;
-  const ctrlOk = enabled?.['controller-input'] !== false && components?.controllers !== false && components?.['controller-runtime'] !== false;
-  const kbOk = enabled?.keyboard !== false && (!components || components.keyboard !== false);
+  const {controllers:ctrlOk,keyboard:kbOk} = shortcutAvailability(components,enabled);
   const active = (subtab === 'keyboard' && kbOk) || !ctrlOk ? 'keyboard' : 'controllers';
   const profileSection = active === 'keyboard' ? 'keyboard' : 'controllers';
-  const tabs = node('div', {class:'toolbar', role:'tablist', 'aria-label':'Shortcuts sections'},
-    ctrlOk && button('Controller Mappings', () => h.shortcutsTab('controllers'), {kind:active === 'controllers' ? 'primary' : '', 'aria-selected':String(active === 'controllers')}),
-    kbOk && button('Keyboard Shortcuts', () => h.shortcutsTab('keyboard'), {kind:active === 'keyboard' ? 'primary' : '', 'aria-selected':String(active === 'keyboard')}));
+  const tabs = node('div', {class:'toolbar', role:'group', 'aria-label':'Shortcuts sections'},
+    ctrlOk && button('Controller Mappings', () => h.shortcutsTab('controllers'), {kind:active === 'controllers' ? 'primary' : '', 'aria-pressed':String(active === 'controllers')}),
+    kbOk && button('Keyboard Shortcuts', () => h.shortcutsTab('keyboard'), {kind:active === 'keyboard' ? 'primary' : '', 'aria-pressed':String(active === 'keyboard')}));
   const exportBar = pc?.draft ? node('div', {class:'toolbar'},
     button('Export Configuration', () => openJsonExchangeDialog(profileSection, state.connection === 'Online', h), {disabled:state.connection !== 'Online'}),
     button('Download PDF', () => openPdfPickerDialog(active === 'keyboard' ? 'keyboard' : currentController, sections => h.pdf(sections)))) : null;
@@ -1348,9 +1352,9 @@ export function shortcutsPage(pc, state, h, subtab, currentController) {
 
 export function devicesWakePage(pc, state, h, subtab = 'devices') {
   const active = subtab === 'wake' ? 'wake' : 'devices';
-  const tabs = node('div', {class:'toolbar', role:'tablist', 'aria-label':'Devices and Wake sections'},
-    button('Devices', () => h.devicesTab('devices'), {kind:active === 'devices' ? 'primary' : ''}),
-    button('Wake Settings', () => h.devicesTab('wake'), {kind:active === 'wake' ? 'primary' : ''}),
+  const tabs = node('div', {class:'toolbar', role:'group', 'aria-label':'Devices and Wake sections'},
+    button('Devices', () => h.devicesTab('devices'), {kind:active === 'devices' ? 'primary' : '', 'aria-pressed':String(active === 'devices')}),
+    button('Wake Settings', () => h.devicesTab('wake'), {kind:active === 'wake' ? 'primary' : '', 'aria-pressed':String(active === 'wake')}),
     button('Refresh Devices', () => h.refreshDevicesWake(true), {symbol:'sync', disabled:state.connection !== 'Online'}));
   const root = node('div', {class:'stack', id:'devices-wake-page'},
     title('Devices & Wake', 'Manage detected peripherals, device types, wake permissions and post-wake automations.'),
@@ -2373,7 +2377,7 @@ export function hdmiCecPanel(pc, state, h) {
     node('pre', {}, JSON.stringify({
       status:cec.status, cecMode:cec.cecMode, service:cec.service, serviceEnabled:cec.serviceEnabled,
       serviceActive:cec.serviceActive, devices:cec.devices, usbAdapters:cec.usbAdapters,
-      physicalAddress:cec.physicalAddress, supportedOperations:cec.supportedOperations
+      probeStatus:cec.probeStatus, usbProbeStatus:cec.usbProbeStatus, physicalAddress:cec.physicalAddress, supportedOperations:cec.supportedOperations
     }, null, 2))));
   return panel;
 }
@@ -2398,7 +2402,8 @@ export function displaysPage(pc, state, h) {
     card(row(node('h2', {}, live ? 'Live layout inventory' : 'Saved layout inventory'),
       button('Detect displays', h.discover, {disabled:state.connection !== 'Online', symbol:'sync'})),
       inventory.length ? grid(inventory.map(d => node('div', {}, node('h3', {}, d.label || d.name),
-        notice([d.name,d.currentMode,d.hdr ? 'HDR' : '', d.orientation, d.scale ? '×' + d.scale : ''].filter(Boolean).join(' · ')))))
+        notice([d.name,d.currentMode,d.hdr ? 'HDR' : '', d.orientation,
+          d.scale ? globalThis.CompanionDisplayLayout.formatScale(d.scale) : ''].filter(Boolean).join(' · ')))))
         : notice('No display inventory has been saved.')));
 
   function displayEditor(name, profile) {
@@ -2463,7 +2468,7 @@ export function displaysPage(pc, state, h) {
     const redrawLayout = () => {
       const current = Object.fromEntries([...outputs].map(([key,output]) => [key,output.collect()]).filter(([,value]) => value));
       globalThis.CompanionDisplayLayout.render(canvas,hint,current,inventory,(id,x,y) => {
-        outputs.get(id).position.value = x + ',' + y;
+        outputs.get(id).setPosition(x,y);
         h.editorChanged?.();
         redrawLayout();
       },() => snap.checked);
@@ -2478,12 +2483,15 @@ export function displaysPage(pc, state, h) {
       const selector = node('div',{class:'display-state','role':'radiogroup','aria-label':connector+' state'},
         selectors.map((control,i) => node('label',{},control,node('span',{},['Enabled','Disabled','Unchanged'][i]))));
       const explanation = node('p',{class:'small muted','aria-live':'polite'});
-      const [primaryLabel, primary] = check('Primary', opt.primary ?? false);
-      const [hdrLabel, hdr] = check('HDR', opt.hdr ?? false);
+      const booleanSetting = (key,label) => select([['','Unchanged'],['true','Yes'],['false','No']],
+        String(opt[key] ?? ''), {'aria-label':label+' for '+connector});
+      const primary = booleanSetting('primary','Primary');
+      const hdr = booleanSetting('hdr','HDR');
       const heading = node('h3', {}, connector);
       const liveInfo = inventory.find(display => display.name === connector);
       const mirrorSources = [...names].filter(other => other !== connector);
-      const mirror = select([['','None (Independent)'], ...mirrorSources.map(other => [other, other])], opt.mirror ?? '',
+      const mirror = select([['','Unchanged'],[':','None (Independent)'], ...mirrorSources.map(other => [other, other])],
+        opt.mirror === '' ? ':' : opt.mirror ?? '',
         {'aria-label':'Replica of for ' + connector, disabled:liveInfo?.replicationSupported === false});
       if (opt.mirror && !mirrorSources.includes(opt.mirror)) {
         mirror.append(node('option', {value:opt.mirror, selected:true}, opt.mirror + ' (unavailable)'));
@@ -2496,27 +2504,21 @@ export function displaysPage(pc, state, h) {
       const modes = availableModes.length ? select([['','Use a detected mode'], ...availableModes.map(m => [m.value,m.label])], '',
         {'aria-label':'Detected modes for ' + connector, onchange:e => { if (e.target.value) mode.value = e.target.value; redrawLayout(); }}) : null;
       const scaleSteps = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
-      const currentScale = opt.scale !== undefined && opt.scale !== '' ? Number(opt.scale) : null;
-      if (currentScale !== null && Number.isFinite(currentScale) && !scaleSteps.includes(currentScale)) scaleSteps.push(currentScale);
+      const currentScale = Number(opt.scale);
+      const hasScale = Number.isFinite(currentScale) && currentScale > 0;
+      if (hasScale && !scaleSteps.includes(currentScale)) scaleSteps.push(currentScale);
       scaleSteps.sort((a,b) => a - b);
-      const scale = select([['','Unchanged'], ...scaleSteps.map(v => [String(v), `${Math.round(v*100)}%`])],
-        currentScale !== null && Number.isFinite(currentScale) ? String(currentScale) : '', {'aria-label':'Scale for ' + connector});
-      const orientation = select(['','normal','left','right','inverted'], opt.orientation ?? '');
-      const position = input(opt.position ?? '', {type:'hidden'});
-      const parsedPos = String(opt.position ?? '0,0').split(',');
-      const posX = input(String(Number(parsedPos[0]) || 0), {type:'number', step:'1', 'aria-label':'Horizontal position for ' + connector});
-      const posY = input(String(Number(parsedPos[1]) || 0), {type:'number', step:'1', 'aria-label':'Vertical position for ' + connector});
-      const syncPosFromCoords = () => { position.value = `${Number(posX.value) || 0},${Number(posY.value) || 0}`; };
-      const syncCoordsFromPos = () => {
-        const parts = String(position.value || '0,0').split(',');
-        posX.value = String(Number(parts[0]) || 0);
-        posY.value = String(Number(parts[1]) || 0);
-      };
-      posX.addEventListener('input', syncPosFromCoords);
-      posY.addEventListener('input', syncPosFromCoords);
-      position.addEventListener('input', syncCoordsFromPos);
+      const scale = select([['','Unchanged'], ...scaleSteps.map(v => [String(v), globalThis.CompanionDisplayLayout.formatScale(v)])],
+        hasScale ? String(currentScale) : '', {'aria-label':'Scale for ' + connector});
+      const orientation = select([['','Unchanged'],'normal','left','right','inverted'], opt.orientation ?? '');
+      const [x,y] = (opt.position || ',').split(',');
+      const coordinate = (value,label) => input(value, {type:'number', step:'1', placeholder:'Unchanged',
+        'aria-label':label+' position for '+connector});
+      const posX = coordinate(x,'Horizontal');
+      const posY = coordinate(y,'Vertical');
+      const setPosition = (x,y) => { posX.value=x; posY.value=y; };
       const mirrorNote = node('p',{class:'small muted',hidden:true});
-      const settings = node('div',{class:'stack display-state-settings'},row(primaryLabel,hdrLabel),
+      const settings = node('div',{class:'stack display-state-settings'},grid(field('Primary',primary),field('HDR',hdr)),
         node('div',{class:'stack'},field('Resolution @ refresh rate',mode),modes && field('Detected mode',modes)),
         grid(field('Scale',scale),field('Orientation',orientation)),
         grid(field('Replica of',mirror),field('VRR / Adaptive Sync',vrr)),
@@ -2525,12 +2527,12 @@ export function displaysPage(pc, state, h) {
       function updateState() {
         const value=selectedState();
         settings.hidden=value!=='enabled';
-        const mirrored=value==='enabled'&&Boolean(mirror.value);
+        const mirrored=value==='enabled'&&Boolean(mirror.value)&&mirror.value!==':';
         heading.textContent=connector+(mirrored?' · Replica of '+mirror.value:'');
         posX.disabled=mirrored;
         posY.disabled=mirrored;
         primary.disabled=mirrored;
-        if(mirrored&&primary.checked)primary.checked=false;
+        if(mirrored&&primary.value==='true')primary.value='';
         mirrorNote.hidden=!mirrored;
         mirrorNote.textContent=mirrored?`Mirrors ${mirror.value}. Position and primary selection follow the source display.`:'';
         explanation.textContent={enabled:'Enable this display using the settings below.',
@@ -2539,22 +2541,34 @@ export function displaysPage(pc, state, h) {
       }
       updateState();
       list.append(node('div',{class:'item stack display-profile-output'},heading,selector,explanation,settings));
-      outputs.set(connector, {position,primary,selectedState,collect:() => selectedState()!=='unchanged' ? {enabled:selectedState()==='enabled', ...(selectedState()==='enabled' ? {
-        ...(primary.checked || opt.primary !== undefined ? {primary:primary.checked} : {}),
-        ...(hdr.checked || opt.hdr !== undefined ? {hdr:hdr.checked} : {}), ...(mode.value ? {mode:mode.value.trim()} : {}),
+      outputs.set(connector, {setPosition,primary,mirror,selectedState,collect:() => selectedState()!=='unchanged' ? {enabled:selectedState()==='enabled', ...(selectedState()==='enabled' ? {
+        ...(primary.value ? {primary:primary.value==='true'} : {}),
+        ...(hdr.value ? {hdr:hdr.value==='true'} : {}), ...(mode.value ? {mode:mode.value.trim()} : {}),
         ...(scale.value ? {scale:Number(scale.value)} : {}), ...(orientation.value ? {orientation:orientation.value} : {}),
-        ...(mirror.value || opt.mirror !== undefined ? {mirror:mirror.value} : {}),
+        ...(mirror.value ? {mirror:mirror.value===':'?'':mirror.value} : {}),
         ...(vrr.value ? {vrr:vrr.value} : {}),
-        ...(position.value ? {position:position.value.trim()} : {})} : {})} : null});
-      for (const control of [...selectors,primary,hdr,mode,scale,orientation,mirror,vrr,posX,posY,position]) control.addEventListener('input', () => {
+        ...(posX.value || posY.value ? {position:(Number(posX.value)||0)+','+(Number(posY.value)||0)} : {})} : {})} : null});
+      for (const control of [...selectors,primary,hdr,mode,scale,orientation,mirror,vrr,posX,posY]) control.addEventListener('input', () => {
         updateState();
-        if ((control===primary||selectors.includes(control)) && selectedState()==='enabled' && primary.checked) {
-          for (const output of outputs.values()) if (output.primary!==primary && output.selectedState()==='enabled') output.primary.checked=false;
+        if (control===mirror || selectors.includes(control)) refreshMirrorSources();
+        if ((control===primary||selectors.includes(control)) && selectedState()==='enabled' && primary.value==='true') {
+          for (const output of outputs.values()) if (output.primary!==primary && output.selectedState()==='enabled' && output.primary.value==='true') output.primary.value='';
         }
         redrawLayout();
       });
     };
+    function refreshMirrorSources() {
+      for (const {mirror} of outputs.values()) {
+        for (const option of [...mirror.options].slice(2)) {
+          const source = outputs.get(option.value);
+          option.disabled = !source || source.selectedState()!=='enabled' ||
+            Boolean(source.mirror.value && source.mirror.value!==':');
+          option.textContent = option.value + (option.disabled ? ' (unavailable)' : '');
+        }
+      }
+    }
     for (const connector of names) addOutput(connector, Object.hasOwn(profile.outputs, connector) ? profile.outputs[connector] : {}, Object.hasOwn(profile.outputs, connector));
+    refreshMirrorSources();
     redrawLayout();
     const store = async () => {
       if (saveButton.disabled) return;

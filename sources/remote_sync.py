@@ -50,12 +50,6 @@ class ConfigurationChanges:
         self.slots = threading.BoundedSemaphore(12)
         self.owners = {}
         self.owner_lock = threading.Lock()
-        libc = ctypes.CDLL(None, use_errno=True)
-        self.fd = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
-        if self.fd < 0:
-            raise OSError(ctypes.get_errno(), 'Cannot watch Manager configuration')
-        self.add = libc.inotify_add_watch
-        self.add.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
         self.interests = {
             core.CONF: {'controller-steam-runtime.json','controllers','displays.json','hotkeys.json','preferences.json',
                       'custom-actions.json','automations.json','action-aliases.json','ssh-aliases.json','action-favorites.json',
@@ -96,6 +90,13 @@ class ConfigurationChanges:
         data_home = Path(os.environ.get('XDG_DATA_HOME') or core.HOME/'.local/share')
         self.interests.setdefault(config_home,set()).update({'kwinoutputconfig.json','kscreen'})
         self.interests[data_home/'kscreen'] = None
+        libc = ctypes.CDLL(None, use_errno=True)
+        self.fd = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+        if self.fd < 0:
+            raise OSError(ctypes.get_errno(), 'Cannot watch Manager configuration')
+        self.add = libc.inotify_add_watch
+        self.add.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_uint32]
+        self.remove = libc.inotify_rm_watch
         self.drm_socket = None
         try:
             uevents = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM | socket.SOCK_CLOEXEC,
@@ -124,6 +125,7 @@ class ConfigurationChanges:
             raise
 
     def watch_directories(self):
+        current = {}
         for path, names in self.interests.items():
             # Close-write, move, create and delete, including atomic replacements.
             mask = 0x00000fc8
@@ -131,7 +133,11 @@ class ConfigurationChanges:
                 mask |= 0x4  # Also observe logind ACL and socket permission changes.
             wd = self.add(self.fd, os.fsencode(path), mask)
             if wd >= 0:
-                self.watches[wd] = path,names
+                current[wd] = path,names
+        # A renamed directory keeps its kernel watch even after leaving the tree.
+        for wd in self.watches.keys() - current.keys():
+            self.remove(self.fd, wd)
+        self.watches = current
 
     @staticmethod
     def drm_change(packet, sender):
@@ -145,16 +151,18 @@ class ConfigurationChanges:
                 wake_on_controller.controller_battery_uevent(packet, sender))
 
     def monitor(self):
-        inputs = [self.fd, self.stop_read]
+        poll = select.poll()
+        poll.register(self.fd, select.POLLIN)
+        poll.register(self.stop_read, select.POLLIN)
         if self.drm_socket is not None:
-            inputs.append(self.drm_socket)
+            poll.register(self.drm_socket, select.POLLIN)
         while True:
-            ready, _, _ = select.select(inputs, [], [])
+            ready = dict(poll.poll())
             if self.stop_read in ready:
                 return
             changed = hotplug = False
             affected = set()
-            if self.drm_socket in ready:
+            if self.drm_socket is not None and self.drm_socket.fileno() in ready:
                 try:
                     packet, sender = self.drm_socket.recvfrom(16384)
                     changed = hotplug = self.drm_change(packet, sender)
@@ -173,6 +181,7 @@ class ConfigurationChanges:
                     affected.add('*')
             if self.fd in ready:
                 data = os.read(self.fd, 65536)
+                refresh = False
                 pos = 0
                 while pos < len(data):
                     wd, mask, _, size = self.events.unpack_from(data, pos)
@@ -180,6 +189,17 @@ class ConfigurationChanges:
                     name = os.fsdecode(data[pos:pos+size].split(b'\0',1)[0])
                     pos += size
                     path,names = self.watches.get(wd,(None,None))
+                    # IN_IGNORED follows automatic removal or our own rm_watch.
+                    if mask & 0x8000:
+                        if self.watches.pop(wd, None) is None:
+                            continue
+                        refresh = changed = True
+                        affected.add('*')
+                        continue
+                    # Reconcile watches on overflow, self-delete/move or directory
+                    # creation/move-in. Ordinary file writes need no new watches.
+                    if mask & 0x4c00 or (mask & 0x40000000 and mask & 0x180):
+                        refresh = True
                     session_socket = not self.local and path == self.session_runtime and re.fullmatch(r'gamescope-[0-9]+',name)
                     if mask & 0x4000 or names is None or name in names or session_socket:
                         changed = True
@@ -200,7 +220,7 @@ class ConfigurationChanges:
                             affected.add('hardware')
                         else:
                             affected.add('actions')
-                if changed:
+                if refresh:
                     self.watch_directories()
             if changed:
                 with self.lock:
@@ -309,7 +329,7 @@ def catalog_stamp():
             marks.append((info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
         except FileNotFoundError:
             marks.append(None)
-    return revision([core.APP_VERSION, marks])
+    return revision([core.APP_VERSION, marks, manager_displays.cached_cec_operations()])
 
 
 def version_info(device):

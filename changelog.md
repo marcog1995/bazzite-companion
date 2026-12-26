@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.5.3-experimental.15
+
+- Keep Remote Streaming active while navigating with the Mini Player. Improve Picture-in-Picture recovery, session checks and cleanup of managed streaming, audio and displays.
+- Preserve custom display settings when editing profiles. Match HDMI-CEC actions to the available hardware and tools, and distinguish discovery errors from missing devices.
+- Collect controller reconnections for six seconds after Desktop Mode resumes, even when automatic Game Mode switching is off. Recheck the saving Remote device’s permissions and cancel pending steps on the next suspend.
+- Fix Remote shortcuts, navigation drafts, Quick Panel preferences and offline guide links. Restore keyboard preferences if the maintenance terminal cannot open.
+- Reduce repeated configuration monitoring work and improve connection cleanup and HTTP pairing checks.
+
+**Testing notes** — Native mobile Picture-in-Picture, physical controller wake and HDMI-CEC still need device testing. Review older shared wake profiles before use. Avoid combining automatic Game Mode switching with a wake action that also changes sessions until coordination between the two is verified.
+
 ## 1.5.3-experimental.14
 
 - **Touchscreen & Physical Mouse modes:** Restore all distinct Touchscreen (**Trackpad** first and default, **Direct Pointer**, **Point and Drag**, **Local Cursor**) and Physical Mouse & Trackpad (**Absolute Pointer**, **Relative Mouse**, **Local Cursor**) input modes while omitting redundant duplicates.

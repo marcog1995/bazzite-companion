@@ -170,7 +170,7 @@ Installing **Remote** installs the complete remote bundle, including Remote Inpu
 
 ## Remote Streaming
 
-Use the **Remote → Streaming** tab in the Manager. **Hardware & compatibility** shows detected hardware, diagnostics, the recommended and effective encoders and Sunshine status. **Streaming Configuration** shows capture and codec choices, quality and encoder tuning for the selected or automatically resolved encoder, compatibility warnings, **Save Settings** and **Restore Recommended Defaults**. **Sunshine Service Management** contains **Configure and pair**, **Recheck services** and **Stop streaming services**. Reused Sunshine installations show only their pairing fields and keep their own configuration. Grant **Remote Streaming** when pairing or under **Paired Devices**. [Setup and troubleshooting](remote_streaming.md) · [Using the viewer](remote_app.md#remote-streaming)
+Use the **Remote → Streaming** tab in the Manager. **Hardware & compatibility** shows detected hardware, diagnostics, the recommended and effective encoders and Sunshine status. **Streaming Configuration** shows capture and codec choices, quality and encoder tuning for the selected or automatically resolved encoder, compatibility warnings, **Save Settings** and **Restore Recommended Defaults**. **Sunshine Service Management** contains **Configure Remote Streaming**, **Recheck services** and **Stop streaming services**. Reused Sunshine installations show only their login fields and keep their own configuration. Grant **Remote Streaming** when pairing or under **Paired Devices**. [Setup and troubleshooting](remote_streaming.md) · [Using the viewer](remote_app.md#remote-streaming)
 
 ## Remote Input
 

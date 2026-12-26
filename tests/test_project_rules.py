@@ -11,6 +11,18 @@ import remote_access
 
 
 class ProjectRuleTests(unittest.TestCase):
+    def test_collaboration_instructions_fit_and_resolve(self):
+        instructions = ROOT / 'AGENTS.md'
+        if not instructions.exists() and not (ROOT / '.agents').exists():
+            return  # Stable omits collaboration materials.
+        self.assertLess(instructions.stat().st_size, 24000)
+        links = re.findall(r'\]\((\.agents/[^)#]+)', instructions.read_text(encoding='utf-8'))
+        for name in ('devices', 'desktop', 'interfaces', 'installation', 'remote',
+                     'streaming', 'parity', 'verification', 'rules/bcm-experimental'):
+            self.assertIn(f'.agents/{name}.md', links)
+        for link in links:
+            self.assertTrue((ROOT / link).read_text(encoding='utf-8').strip(), link)
+
     def test_manager_page_stays_split(self):
         self.assertFalse((SOURCES/'ui.html').exists(), 'Edit sources/ui/ instead. ui_build.py joins the files.')
         for path in (SOURCES/'ui').rglob('*'):

@@ -26,7 +26,7 @@ For Game Mode capture, installing or updating **Remote** on a supported Bazzite 
 
 The restart notice lists pending packages and the capabilities they affect. **Active now** shows verified running input services and reachable Remote connections. An installed feature may still need configuration. For example, while `xclip` is staged, KDE Wayland can still read text through `wl-paste`.
 
-Configure optional Wake on Controller in **Controllers → Wake on Controller**. A Manager update keeps controller choices for Game Mode and existing USB wake rules. [Wake on Controller](controllers.md#wake-on-controller)
+Configure optional Wake on Controller in **Devices & Wake → Wake Settings**. A Manager update keeps controller choices for Game Mode and existing USB wake rules. [Wake on Controller](controllers.md#wake-on-controller)
 
 For browser access, follow [Remote setup and pairing](remote.md). Use a trusted HTTPS address for the widest browser support. Installing a web app is optional.
 

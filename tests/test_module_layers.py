@@ -50,6 +50,15 @@ class ModuleLayerTests(unittest.TestCase):
         self.assertLessEqual(expected, set(components.SHARED_BACKEND))
         self.assertLessEqual(set(components.SHARED_BACKEND), packaged.keys())
 
+    def test_backend_inventory_has_unique_destinations_and_complete_sources(self):
+        packaged = json.loads((ROOT/'canonical_pyz_paths.json').read_text(encoding='utf-8'))
+        modules = {path.name for path in SOURCES.glob('*.py')}
+        self.assertEqual(modules, {name for name in packaged.values() if name.endswith('.py') and '/' not in name})
+        self.assertEqual(len(packaged), len(set(packaged.values())))
+        self.assertEqual(len(components.SHARED_BACKEND), len(set(components.SHARED_BACKEND)))
+        for name in components.SHARED_BACKEND:
+            self.assertEqual(packaged[name], name)
+
     def test_page_sources_are_all_included(self):
         page = ui_build.assemble()
         self.assertTrue(page.startswith('<!doctype html>') or page.lower().startswith('<!doctype html>'))

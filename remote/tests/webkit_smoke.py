@@ -84,6 +84,64 @@ def check_game_art(run):
         run("document.getElementById('game-art-fixture').remove();return true;")
 
 
+def check_context_guide(run, topic, phrase):
+    assert run(f"""document.querySelector('#open-guide').click();
+      const guide=document.querySelector('#bcm-guide');
+      const correct=guide.querySelector('select').value==='{topic}' &&
+        guide.querySelector('article').textContent.includes('{phrase}');
+      guide.close();
+      await new Promise(resolve=>guide.addEventListener('close',resolve,{{once:true}}));
+      return correct;
+    """) == 'true', topic
+
+
+def check_display_scale(run):
+    assert run("""
+      const version=document.querySelector('[name=bcm-remote-build]').content;
+      const {displaysPage,hdmiCecPanel}=await import('./ui.js?b='+version);
+      const state={connection:'Online',hdmiCec:{status:'enabled',actionsAvailable:true,supportedOperations:['active-source']}};
+      for (const scope of ['configuration','control']) {
+        const panel=hdmiCecPanel({scopes:[scope]},state,{});
+        if(panel.textContent.includes('Power On TV') || panel.textContent.includes('Select Input')!==(scope==='control') ||
+           panel.textContent.includes('Disable HDMI-CEC')!==(scope==='configuration'))throw Error('Incorrect CEC controls');
+      }
+      const draft={displays:{Desk:{description:'',outputs:{
+        'DP-1':{enabled:true,scale:1.333333},
+        'DP-2':{enabled:true},
+        'DP-3':{enabled:false},
+      }}}};
+      const inventory=[
+        {name:'DP-1',currentMode:'1920x1080@60',scale:1.333333},
+        {name:'DP-2',currentMode:'1920x1080@60',scale:1.25},
+      ];
+      const page=displaysPage({draft,scopes:['configuration']},
+        {connection:'Offline',displays:inventory},{edit:async edit=>edit(draft)});
+      const scale=page.querySelector('[aria-label="Scale for DP-1"]');
+      const omitted=page.querySelector('[aria-label="Scale for DP-2"]');
+      if(scale.selectedOptions[0].textContent!=='133.3333%'||
+        omitted.selectedOptions[0].textContent!=='Unchanged')throw Error('Incorrect scale option');
+      const live=[...page.querySelectorAll('h2')].find(heading=>heading.textContent==='Live layout inventory');
+      if(!live.closest('.card').textContent.includes('133.3333%'))throw Error('Missing live scale');
+      if(!page.querySelector('[data-layout-output="DP-1"]').getAttribute('aria-label').includes('133.3333%'))
+        throw Error('Missing layout preview scale');
+      const setting=label=>page.querySelector('[aria-label="'+label+' for DP-1"]');
+      setting('HDR').value='false';
+      setting('Replica of').value=':';
+      setting('Replica of').dispatchEvent(new Event('input'));
+      if(setting('Primary').disabled || !setting('Replica of').querySelector('[value="DP-3"]').disabled)
+        throw Error('Incorrect mirror sources');
+      const target=page.querySelector('[data-layout-output="DP-1"]');
+      target.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
+      if(setting('Horizontal position').value!=='-10' || setting('Vertical position').value!=='0')
+        throw Error('Position fields diverged from preview');
+      [...page.querySelectorAll('button')].find(button=>button.textContent==='Save profile').click();
+      const outputs=draft.displays.Desk.outputs;
+      return outputs['DP-1'].hdr===false&&outputs['DP-1'].mirror===''&&outputs['DP-1'].position==='-10,0'&&
+        outputs['DP-1'].scale===1.333333&&Object.keys(outputs['DP-2']).join(',')==='enabled'&&
+        Object.keys(outputs['DP-3']).join(',')==='enabled'&&outputs['DP-3'].enabled===false;
+    """) == 'true'
+
+
 def main():
     directory = Path(__file__).resolve().parents[1] / 'dist/site'
     assert directory.is_dir(), 'Run python3 build.py'
@@ -123,6 +181,7 @@ def main():
         loaded()
         check_game_art(run)
         check_preference_transaction(run)
+        check_display_scale(run)
         assert run('await navigator.serviceWorker.ready; return "ready"') == 'ready'
         wait_for(lambda: run('return !!navigator.serviceWorker.controller') == 'true')
         assert run("""
@@ -189,7 +248,22 @@ def main():
             pick(source,'pad');
             pick(Array.from(host.querySelectorAll('select')).find(s=>s.querySelector('option[value=one]')),'one');
             click('Save');
-            return saved[3]?.target==='pad'?'ok':'controller source lost';
+            if(saved[3]?.target!=='pad')return 'controller source lost';
+            choices.events['wake-selected']='Selected controller reconnects';
+            choices.items=[{id:'wake-rule',name:'After wake',kind:'profile',event:'wake-selected',targets:['pad'],
+              steps:[{id:'one',name:'Volume'}],enabled:false,risk:true}];
+            await bcmCompanion.wakeAutomations(host,request);
+            const previousConfirm=window.confirm;
+            try {
+              window.confirm=()=>false;
+              click('Enable');
+              await Promise.resolve();
+              if(saved.length!==4)return 'cancelled wake rule was enabled';
+              window.confirm=()=>true;
+              click('Enable');
+              if(!saved[4]?.confirm || saved[4].targets[0]!=='pad')return 'wake review lost';
+            } finally {window.confirm=previousConfirm;}
+            return 'ok';
           }finally{host.remove();}
         """) == 'ok'
         root = Path(__file__).resolve().parents[2]
@@ -363,8 +437,8 @@ def main():
           document.documentElement.dataset.theme = 'light';
           const light = getComputedStyle(dialog).backgroundColor;
           const works = fits && dialog.open && dark !== light && dialog.scrollWidth === dialog.clientWidth &&
-            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 14 &&
-            ['https-and-compatibility','notifications','android-launcher-shortcuts','external-integrations']
+            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 15 &&
+            ['devices--wake','shortcuts','https-and-compatibility','notifications','android-launcher-shortcuts','external-integrations']
               .every(id=>[...picker.options].some(option=>option.value===id));
           dialog.close();
           document.documentElement.dataset.theme = 'auto';
@@ -534,7 +608,7 @@ def main():
         run("document.querySelector('#open-guide').click();return true;")
         wait_for(lambda: run("return document.querySelector('#bcm-guide h2')?.textContent") == 'Remote Guide')
         assert run("""const picker = document.querySelector('#bcm-guide select');
-          for (const id of ['controllers-and-shortcuts','remote-input']) {
+          for (const id of ['shortcuts','remote-input']) {
             picker.value=id;
             picker.dispatchEvent(new Event('change'));
             const body=document.querySelector('#bcm-guide article').textContent;
@@ -549,6 +623,18 @@ def main():
         run("document.querySelector('#bcm-guide button').click();return true;")
         run("location.hash='#controllers'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Shortcuts')
+        check_context_guide(run, 'shortcuts', 'Controller Mappings')
+        assert run("""const version=document.querySelector('[name=bcm-remote-build]').content;
+          const {openGuide}=await import('./ui.js?b='+version);
+          for (const alias of ['controllers-and-shortcuts','keyboard','virtual-pad']) {
+            openGuide(alias);
+            const guide=document.querySelector('#bcm-guide');
+            if (guide.querySelector('select').value!=='shortcuts') throw Error('Wrong guide for '+alias);
+            guide.close();
+            await new Promise(resolve=>guide.addEventListener('close',resolve,{once:true}));
+          }
+          return true;
+        """) == 'true'
         run('''
             [...document.querySelectorAll('button')].find(b => b.textContent === 'Add shortcut').click();
             const editor = document.querySelector('main details');
@@ -739,6 +825,16 @@ def main():
         assert run("""const headings = [...document.querySelectorAll('main h2')].map(item => item.textContent);
           return ['Paired PCs','Appearance','Backup & reference','Host status','Action aliases','Individual profiles']
             .every(title => headings.includes(title));""") == 'true'
+        assert run("""const version=document.querySelector('[name=bcm-remote-build]').content;
+          const {settingsHaveDrafts}=await import('./ui.js?b='+version);
+          const menu=document.querySelector('#navigation-settings');
+          const toggle=menu.querySelector('[data-section="shortcuts"]');
+          if (!toggle || settingsHaveDrafts(menu) || menu.querySelector('[data-section="settings"],[data-section="dashboard"]'))
+            throw Error('Incorrect menu choices');
+          toggle.click();
+          if (!settingsHaveDrafts(menu)) throw Error('Missing unsaved menu change');
+          toggle.click();
+          return !settingsHaveDrafts(menu);""") == 'true'
         for width,height,theme in [(360,740,'light'),(740,360,'dark'),(820,1180,'dark'),(1180,820,'light'),(1366,800,'dark')]:
             page.set_default_size(width,height)
             wait_for(lambda:run(f"return innerWidth==={width} && innerHeight==={height}")=='true')
@@ -840,9 +936,14 @@ def main():
             controllerBatteries:[{name:'DualSense Wireless Controller',model:'Sony DualSense',deviceId:'usb-a',
               deviceName:'DualSense Wireless Controller',originalName:'DualSense Wireless Controller',capacity:85,status:'Charging'}]
           });
-          location.hash='#devices-wake';return true;
+          location.hash='#wake';return true;
         """)
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Devices & Wake')
+        wait_for(lambda: run('return document.querySelector("#devices-wake-page [aria-pressed=true]")?.textContent') == 'Wake Settings')
+        assert run('return location.hash') == '#devices-wake'
+        run("location.hash='#devices';return true;")
+        wait_for(lambda: run('return document.querySelector("#devices-wake-page [aria-pressed=true]")?.textContent') == 'Devices')
+        check_context_guide(run, 'devices--wake', 'Wake Settings')
         wait_for(lambda: run("""return document.querySelector('#controller-battery-card')?.textContent.includes('85%') &&
           document.querySelector('#controller-battery-card')?.textContent.includes('Charging')""") == 'true')
         assert run("""const card=document.querySelector('#controller-battery-card');

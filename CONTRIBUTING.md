@@ -37,6 +37,14 @@ python3 build_release.py
 The `webkit_*` suites need GTK 4, WebKitGTK 6 and a display. CI runs all of them. State clearly in
 your pull request what you tested on real hardware and what you did not.
 
+### Remote and package checks
+
+Run tests with temporary HOME and private XDG directories. Use the system Python with PyGObject, JavaScriptCore 6 and PyCA. The Node suite also runs through `npm --prefix remote test`. For the complete WebKit matrix, display size and verified legacy fixture, follow [.github/workflows/ci.yml](.github/workflows/ci.yml). The PWA build generates `remote/dist/site` from `remote/public` and `documentation/remote_app.md`. Compare both package formats from two builds in separate temporary directories.
+
+`tools/check_pinned_assets.py` is a maintainer-only helper excluded from packages and release archives.
+Run `python3 tools/check_pinned_assets.py --check` from the repository root to compare pinned Sunshine and Moonlight Web Stream versions with the latest GitHub releases.
+Use `--sunshine <version>`, `--bridge <version>`, `--fedora <list>` and `--apply` to checksum and atomically refresh pinned SHA-256 values; without `--apply` it prints the ready-to-paste updates.
+
 ## Publish a release
 
 Publish only when the maintainer explicitly requests a release. The canonical repository is

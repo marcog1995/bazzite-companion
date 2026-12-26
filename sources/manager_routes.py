@@ -196,7 +196,7 @@ def post_screens_gamemode(server, data):
 
 
 def get_screens_cec(server, query):
-    return manager_displays.cec_state()
+    return manager_displays.cec_state(force=query == 'rescan=1')
 
 
 def post_screens_cec(server, data):

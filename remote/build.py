@@ -40,11 +40,11 @@ def site_files(version=VERSION):
     files['guide.txt'] = guide.encode()
     topics = []
     sections = re.split(r'^## ',guide,flags=re.M)[1:]
-    # Reuse the same offline instructions at both Virtual Pad entry points.
+    # Reuse the same offline instructions in Shortcuts and Remote Input.
     pad = next(part for section in sections for part in re.split(r'(?=^### )',section,flags=re.M)
                if part.startswith('### Virtual Pad\n'))
     for section in sections:
-        if section.startswith('Controllers and shortcuts\n'):
+        if section.startswith('Shortcuts\n'):
             section += pad
         topic = render('## '+section,guide_path,{})
         topics.append({'id':slug(topic['title']),'title':topic['title'],'html':topic['html']})

@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 
+import bcm_log
 import bcm_paths
 import host_dependencies
 import platform
@@ -21,7 +22,6 @@ import socket
 import ssl
 import struct
 import subprocess
-import sys
 import tarfile
 import tempfile
 import threading
@@ -642,7 +642,7 @@ def prepare_managed(config, *, renew=False):
         try:
             profile = json.loads(state.read_bytes())
         except ValueError:
-            raise ValueError('The private Sunshine state is unreadable. Check the saved profile before pairing.') from None
+            raise ValueError('The private Sunshine state is unreadable. Check the saved profile before starting setup.') from None
         if not isinstance(profile, dict):
             raise ValueError('Invalid private Sunshine state.')
         initialized = bool(profile.get('username') and profile.get('password'))
@@ -657,7 +657,7 @@ def prepare_managed(config, *, renew=False):
         except (OSError, subprocess.TimeoutExpired):
             raise ValueError('Could not initialize the private Sunshine profile.') from None
         if process.returncode or not state.is_file() or not state.stat().st_size:
-            raise ValueError('Could not create the local Sunshine credentials.')
+            raise ValueError('Could not initialize the private Sunshine profile.')
         access.write(secret_path, secret)
     return secret
 
@@ -766,86 +766,29 @@ def bridge(config, method, route, *, body=None, mime=None, etag=None):
         connection.close()
 
 
-def _sanitize_detail(text, config=None, limit=320):
-    if not isinstance(text, str):
-        text = str(text or '')
-    if config and isinstance(config.get('bridgeHeader'), str):
-        text = text.replace(config['bridgeHeader'], '[redacted]')
-    text = re.sub(r'(?i)(bearer\s+|token\s*[:=]\s*|password\s*[:=]\s*|secret\s*[:=]\s*)\S+',
-                  r'\1[redacted]', text)
-    text = re.sub(r'#pair=[^\s]+', '#pair=[redacted]', text)
-    text = re.sub(r'-----BEGIN [^-]+-----.*?-----END [^-]+-----', '[redacted PEM]', text, flags=re.S)
-    text = ''.join(character if character.isprintable() or character in '\n\t' else ' ' for character in text)
-    text = ' '.join(text.split())
-    return text[:limit] + ('…' if len(text) > limit else '')
-
-
-def _sunshine_log_summary(config, limit=180):
-    try:
-        tail = capture_log(config)
-    except (OSError, ValueError):
-        return ''
-    lines = [line.strip() for line in tail.splitlines()
-             if re.search(r'(?i)\b(error|fatal|failed|couldn.t|unable to)\b', line)]
-    return _sanitize_detail(' | '.join(lines[-2:]), config, limit)
-
-
-def _record_bridge_failure(config, method, route, status, reason, detail):
-    path = urlsplit(route).path
-    sunshine = _sunshine_log_summary(config)
-    record = (f'Remote Streaming: Moonlight Web Stream {method} {path} returned HTTP {status}'
-              + (f' ({_sanitize_detail(reason, config, 80)})' if reason else '')
-              + f'; response: {detail or "(empty)"}'
-              + (f'; Sunshine: {sunshine}' if sunshine else ''))
-    print(record, file=sys.stderr, flush=True)
-    return path, sunshine
-
-
-def _bridge_failure_message(config, method, route, status, reason, detail):
-    path, sunshine = _record_bridge_failure(config, method, route, status, reason, detail)
-    if status == 404:
-        hint = 'Open Sunshine Service Management and pair Sunshine again.'
-    elif status in (401, 403):
-        hint = ('Sunshine did not accept the saved pairing. Open Sunshine Service Management '
-                'and repair the Sunshine pairing.')
+def _bridge_failure_message(status: int) -> str:
+    """Describe the next step without disclosing local service responses."""
+    if status in (401, 403, 404):
+        hint = 'Run Remote Streaming setup again in the Manager.'
     elif status >= 500:
-        hint = ('Sunshine may not be ready or its saved pairing may be invalid. Check the local '
-                'Sunshine service, then verify or repair it in Sunshine Service Management.')
+        hint = 'Check that Sunshine is running, then retry Remote Streaming setup in the Manager.'
     else:
         hint = 'Check the local Sunshine service and Remote Streaming settings.'
-    pieces = [f'Moonlight Web Stream could not complete its local request ({status}) for {method} {path}']
-    if detail:
-        pieces.append(detail)
-    if sunshine and not detail:
-        pieces.append('Sunshine reported: ' + sunshine)
-    return '; '.join(pieces) + '. ' + hint
-
-
-def _read_bridge_body(response, limit=8192):
-    try:
-        return response.read(limit)
-    except (OSError, HTTPException, ValueError):
-        return b''
+    return f'The local streaming service could not complete the request (HTTP {status}). {hint}'
 
 
 def bridge_json(config, method, route, data=None):
     body = json.dumps(data).encode() if data is not None else None
     with bridge(config, method, route, body=body, mime='application/json' if body else None) as response:
         if response.status != 200:
-            raw = _read_bridge_body(response)
-            detail = _sanitize_detail(raw.decode(errors='replace'), config)
-            reason = getattr(response, 'reason', '') or ''
-            raise ValueError(_bridge_failure_message(
-                config, method, route, response.status, reason, detail))
+            bcm_log.record('streaming', f'bridge-http-{response.status}')
+            raise ValueError(_bridge_failure_message(response.status))
         raw = response.readline(128_000)
     try:
         return json.loads(raw)
-    except (ValueError, TypeError):
-        detail = _sanitize_detail(raw.decode(errors='replace') if isinstance(raw, bytes) else str(raw), config)
-        print(f'Remote Streaming: Moonlight Web Stream {method} {urlsplit(route).path} returned invalid JSON: '
-              f'{detail or "(empty)"}', file=sys.stderr, flush=True)
-        raise ValueError(f'Moonlight Web Stream returned an invalid local response for {method} '
-                         f'{urlsplit(route).path}: {detail or "empty response"}.')
+    except (ValueError, TypeError) as error:
+        bcm_log.record('streaming', 'invalid-bridge-response', error)
+        raise ValueError('The local streaming service returned an invalid response. Retry setup in the Manager.') from None
 
 
 def bridge_pairing_status(config):
@@ -941,7 +884,7 @@ def sunshine_api(config, secret, route, data=None):
                            body=json.dumps(data).encode() if data is not None else None, headers=headers)
         with connection.getresponse() as response:
             if response.status == 401 and config.get('managed'):
-                raise ManagedLoginRejected('Sunshine rejected the private console login.')
+                raise ManagedLoginRejected('Sunshine rejected the private streaming profile. Retry setup in the Manager.')
             if response.status != 200:
                 raise ValueError('Sunshine rejected the local request. Check the existing credentials and port.')
             return json.loads(response.read(128_000))
@@ -987,7 +930,7 @@ def configure_services(username, password, port):
     if config['managed']:
         port = SUNSHINE_PORT
     if config.get('hostId') and config.get('sunshinePort') != port:
-        raise ValueError('The existing bridge pairing uses a different Sunshine port.')
+        raise ValueError('The saved streaming setup uses a different Sunshine port.')
     config['sunshinePort'] = port
     start_host(config, session_kind())
     verify_host(config, seconds=45)
@@ -1003,7 +946,7 @@ def configure_services(username, password, port):
     if data['paired'] != 'Paired':
         secret = prepare_managed(config) if config['managed'] else {'username':username, 'password':password}
         if not secret['username'] or not secret['password']:
-            raise ValueError('Enter the existing Sunshine credentials to approve the one-time pairing.')
+            raise ValueError('Enter your existing Sunshine credentials to finish streaming setup.')
         try:
             pending = sunshine_api(config, secret, 'pin')['pairings']
         except ManagedLoginRejected:
@@ -1013,30 +956,30 @@ def configure_services(username, password, port):
             verify_host(config, seconds=45)
             pending = sunshine_api(config, secret, 'pin')['pairings']
         if pending:
-            raise ValueError('Finish existing Sunshine pairing requests before continuing.')
+            raise ValueError('Finish or cancel any pending requests in Sunshine before continuing.')
         payload = json.dumps({'host_id':host}).encode()
         with bridge(config, 'POST', 'api/pair', body=payload, mime='application/json') as response:
             first = json.loads(response.readline(4096))
             pin = first.get('Pin') if isinstance(first, dict) else None
             if not isinstance(pin, str) or not re.fullmatch(r'[0-9]{4}', pin):
-                raise ValueError('Moonlight Web Stream did not start a pairing request.')
+                raise ValueError('The local streaming service could not start setup.')
             for _ in range(25):
                 requests = sunshine_api(config, secret, 'pin')['pairings']
                 if requests:
                     break
                 time.sleep(.15)
             if len(requests) != 1 or requests[0]['address'] != '127.0.0.1':
-                raise ValueError('Sunshine did not report a unique local pairing request.')
+                raise ValueError('Sunshine could not identify a single local setup request.')
             if not sunshine_api(config, secret, 'pin', {'pairing_id':requests[0]['id'], 'pin':pin,
                                                        'name':'Bazzite Companion Remote Streaming'})['status']:
-                raise ValueError('Sunshine did not confirm the pairing.')
+                raise ValueError('Sunshine did not confirm streaming setup.')
             result = json.loads(response.readline(128_000))
             if not isinstance(result, dict) or 'Paired' not in result:
-                raise ValueError('Moonlight Web Stream did not confirm the pairing.')
+                raise ValueError('The local streaming service did not confirm setup.')
     apps = bridge_json(config, 'GET', 'api/apps?' + urlencode({'host_id':host}))['apps']
     choices = [item['app_id'] for item in apps if item['title'] == 'Desktop']
     if len(choices) != 1:
-        raise ValueError('The paired Sunshine host did not report a unique Desktop entry.')
+        raise ValueError('Sunshine needs exactly one Desktop entry.')
     config['appId'] = choices[0]
     access.write(SETTINGS, config)
     return status(diagnostics=True)
@@ -1727,10 +1670,10 @@ def _service_state(present, configured, host_configured, paired, config, config_
     if not streaming_enabled():
         return 'unavailable', 'Remote Streaming is disabled in Manager Settings.'
     if paired:
-        return 'paired', 'Configured and paired.'
+        return 'paired', 'Remote Streaming is ready.'
     if host_configured:
-        return 'unpaired', 'Sunshine is configured but not paired yet.'
-    return 'unconfigured', 'Sunshine is not configured or paired yet.'
+        return 'unpaired', 'Finish Remote Streaming setup in the Manager.'
+    return 'unconfigured', 'Set up Remote Streaming in the Manager.'
 
 
 def status(remote=None, *, diagnostics=False):
@@ -1827,8 +1770,11 @@ def stop_unit(unit):
 
 
 def stop():
-    stop_unit(BRIDGE_UNIT)
-    stop_unit(HOST_UNIT)
+    """Attempt both managed stops before allowing any desktop recovery."""
+    try:
+        stop_unit(BRIDGE_UNIT)
+    finally:
+        stop_unit(HOST_UNIT)
     if unit_state(bcm_paths.LEGACY_STREAM_UNIT) not in ('inactive','failed'):
         raise ValueError('A previous capture is still running.')
     try:
@@ -1864,18 +1810,31 @@ def remember_audio_output():
         pass
 
 
-def restore_audio_output():
+def restore_audio_output() -> None:
+    """Keep the saved sink until PipeWire confirms recovery or the user takes over."""
     path = audio_recovery_path()
-    if not path.is_file() or active(HOST_UNIT):
+    if not path.is_file():
         return
     try:
+        require_capture_idle()
         original = access.read(path,{}).get('sink')
-        if original and default_audio_output().startswith('sink-sunshine-'):
+        selected = default_audio_output()
+        if not selected:
+            return
+        if original and selected.startswith('sink-sunshine-'):
             outputs = successful('pactl','list','short','sinks',timeout=3)
-            if any(row.split('\t')[1:2] == [original] for row in outputs.splitlines()):
+            if not any(row.split('\t')[1:2] == [original] for row in outputs.splitlines()):
+                return
+            # Sink discovery can race a user selecting a new output.
+            require_capture_idle()
+            selected = default_audio_output()
+            if selected.startswith('sink-sunshine-'):
                 successful('pactl','set-default-sink',original,timeout=3)
+                selected = default_audio_output()
+            if not selected or selected.startswith('sink-sunshine-'):
+                return
         path.unlink(missing_ok=True)
-    except (OSError,ValueError):
+    except (OSError,ValueError,subprocess.SubprocessError):
         # PipeWire may be starting after login. Keep the saved output for recovery.
         pass
 
@@ -2215,7 +2174,7 @@ class Sessions:
                 self.recovery_budget_blocked = True
             self.recovery_phase = 'failed'
             if self.recovery_failures == 1:
-                print(f'Remote display recovery is pending. {error}',flush=True)
+                bcm_log.record('streaming', 'display-recovery-pending', error)
             return False
 
     def capture_target(self, output, mode):
@@ -2253,7 +2212,7 @@ class Sessions:
         if virtual and (type(virtual_scale) is not int or not 50 <= virtual_scale <= 300 or virtual_scale % 5):
             raise ValueError('Choose a virtual display scale from 50% to 300% in 5% steps.')
         replacement = options.get('replaceLease')
-        isolate = options.get('turnOffMonitors',True)
+        isolate = options.get('turnOffMonitors',False)
         reuse = options.get('reuseCapture',False)
         if type(isolate) is not bool or type(reuse) is not bool:
             raise ValueError('Invalid display or capture preference.')
@@ -2265,7 +2224,7 @@ class Sessions:
         if not self.authorized(lease):
             raise PermissionError
         if host['paired'] != 'Paired':
-            raise ValueError('Approve the Sunshine pairing again in the Manager.')
+            raise ValueError('Run Remote Streaming setup again in the Manager.')
         if host['current_game'] not in (0,config['appId']):
             raise ValueError('Sunshine is streaming a different application. Close that session first.')
 
@@ -2297,7 +2256,7 @@ class Sessions:
                         or time.monotonic() >= current['deadline'] or mode != current['mode']
                         or options.get('replaceInputId',current['inputId'])!=current['inputId']):
                     raise PermissionError
-                if bool(current.get('virtual')) != virtual or virtual and isolate!=current.get('isolate',True):
+                if bool(current.get('virtual')) != virtual or virtual and isolate!=current.get('isolate',False):
                     raise ValueError('Stop streaming before changing Virtual Display.')
                 if virtual:
                     if output and output != current['virtual']['id']:
@@ -2338,8 +2297,10 @@ class Sessions:
                 raise ValueError('Configure Remote Streaming in the Manager first.')
             lease_id = replacement or secrets.token_urlsafe(18)
             layout_notice = current.get('layoutNotice','') if replacement is not None else recovery_notice
+            layout_changed = current.get('layoutChanged',False) if replacement is not None else virtual
             with release.installation_lock():
-                if virtual and not replacement:
+                if replacement is None and (virtual or (
+                        self.layout and mode == 'wayland' and selection != 'current' and config.get('managed'))):
                     require_capture_idle()
                 try:
                     reused_capture = False
@@ -2359,12 +2320,12 @@ class Sessions:
                                 # WebRTC resource is deleted. Stop only our managed capture
                                 # before changing its KWin output; keep the layout journal.
                                 self.stop_media(current)
-                                require_capture_idle()
                                 reused_capture = False
                         else:
                             self.stop_media(current)
                             current['resource'] = None
                         if resizing:
+                            require_capture_idle()
                             current['modePending'] = True
                             targeted = self.layout.change_virtual(lease_id,current['virtual'],virtual_size,virtual_refresh,virtual_scale/100),[],''
                     elif virtual:
@@ -2376,6 +2337,7 @@ class Sessions:
                             layout_notice = 'Sunshine uses an existing capture configuration. Keeping the current layout.'
                         else:
                             layout_notice = self.layout.apply(selection,{**options,'_layoutSession':lease_id}) or layout_notice
+                            layout_changed = not layout_notice and remote_layout.journal_path().exists()
                     if targeted is None:
                         targeted = self.capture_target('',mode)
                     display,alternatives,notice = targeted
@@ -2398,8 +2360,7 @@ class Sessions:
                     start_bridge(config,remote['bind'])
                     self.verify_pairing(config,{'device':device,'digest':approved['digest'],'remote':remote})
                 except (*remote_layout.LIFECYCLE_ERRORS,HTTPException,KeyError,ValueError,PermissionError) as error:
-                    print(f'Remote Streaming could not start {mode} capture: {_sanitize_detail(str(error))}',
-                          file=sys.stderr, flush=True)
+                    bcm_log.record('streaming', f'{mode}-capture-failed', error)
                     try:
                         stop()
                     finally:
@@ -2416,8 +2377,7 @@ class Sessions:
                             'exclusive':bool(replacement and current.get('exclusive')),'device':device,'digest':approved['digest'],'token':token,'client':client,'id':lease_id,
                             'deadline':time.monotonic()+LEASE_SECONDS,'mode':mode,'quality':preset,'config':config,
                             'dimensions':dimensions,'resource':None,'probeUntil':time.monotonic()+35,'layoutNotice':layout_notice,'inputId':input_id,'remote':remote}
-            self.current['layoutChanged'] = (current.get('layoutChanged',False) if replacement is not None
-                else virtual or selection != 'current' and not layout_notice and remote_layout.journal_path().exists())
+            self.current['layoutChanged'] = layout_changed
             if self.monitor is None:
                 self.monitor = threading.Thread(target=self.watch,daemon=True,name='Bazzite Companion streaming leases')
                 self.monitor.start()
@@ -2448,17 +2408,18 @@ class Sessions:
 
     insert_text = authorized_input
 
-    def refresh(self, device, lease_id, *, remote=None, report=None, video=None, input_id=None):
+    def refresh(self, device, lease_id, *, client=None, remote=None, report=None, video=None, input_id=None):
         with self.lock:
             current = self.current
             if (not current or current['device'] != device or current['id'] != lease_id
+                    or (client is not None and current['client'] != client)
                     or (remote is not None and current['remote'] != remote) or (input_id is not None and current['inputId']!=input_id)
                     or not self.authorized(current) or not active(BRIDGE_UNIT)
                     or time.monotonic() >= current['deadline']):
                 raise PermissionError
             if current['resource']:
                 current['deadline'] = time.monotonic()+LEASE_SECONDS
-                if (current.get('virtual') and current.get('isolate',True) and not current.get('exclusive') and not current.get('restarting')
+                if (current.get('virtual') and current.get('isolate') and not current.get('exclusive') and not current.get('restarting')
                         and video == [current['inputId'],*current['dimensions']]):
                     try:
                         if not active(HOST_UNIT):
@@ -2498,13 +2459,15 @@ class Sessions:
         finally:
             stop()
 
-    def end(self, device=None, lease_id=None, *, remote=None, input_id=None):
+    def end(self, device=None, lease_id=None, *, client=None, remote=None, input_id=None):
         with self.lock:
             current = self.current
             if (not current or (remote is not None and current['remote'] != remote)
                     or (device is not None and (current['device'] != device or current['id'] != lease_id))
                     or (input_id is not None and current['inputId']!=input_id)):
                 return
+            if client is not None and current['client'] != client:
+                raise PermissionError
             self.current = None
             stopped = False
             try:
@@ -2539,7 +2502,7 @@ class Sessions:
                 self.recovery_phase = 'clear'
 
     def retry_layout_recovery(self):
-        with self.lock:
+        with self.lock, release.installation_lock():
             if self.current is not None:
                 raise ValueError('Stop the active stream before restoring the saved display layout.')
             path = remote_layout.journal_path()
@@ -2550,7 +2513,7 @@ class Sessions:
             self.recovery_due = self.recovery_failures = 0
             # A user-requested retry gets a fresh bounded correction budget.
             # Keep the original snapshot intact until KDE verifies restoration.
-            if not self.recover_layout(force=True,reset_attempts=True):
+            if not self.recover_layout(force=True,capture_stopped=True,reset_attempts=True):
                 raise ValueError('KDE could not verify the saved layout. The recovery snapshot is still available for another retry.')
             return True
 
@@ -2628,6 +2591,8 @@ class Sessions:
             if etag and (len(etag) > 160 or '\r' in etag or '\n' in etag):
                 raise PermissionError
             with bridge(config, method, upstream, body=body or None, mime=mime or None, etag=etag) as response:
+                if response.status >= 400:
+                    return response.status,b'Local streaming request failed.','text/plain',{}
                 result = response.read(6_000_001)
                 if len(result) > 6_000_000:
                     raise ValueError('Streaming response is too large.')

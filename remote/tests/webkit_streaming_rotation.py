@@ -39,6 +39,7 @@ def run(previous=None, current=None):
             web.js('const pc='+json.dumps(pc)+''';
                 const storage=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
                 await storage.putPC({...pc,endpoint:location.origin});await storage.putSetting('selected',pc.id);
+                await storage.putSetting('streaming-layout:fixture',{virtualDisplay:true});
                 await storage.putSetting('streaming-ui:fixture',{positions:{portrait:{collapsed:{x:1,y:.97}},landscape:{collapsed:{x:.5,y:.03}}}});return true;
             ''')
             web.reload()
@@ -65,6 +66,7 @@ def run(previous=None, current=None):
                     document.getElementById('streaming-show-stats').closest('[data-stream-section]').dataset.streamSection==='video'&&
                     document.getElementById('streaming-retry-video').closest('[data-stream-section]').dataset.streamSection==='video';
             """)=='true'
+            assert web.js("return !document.getElementById('streaming-isolate').checked") == 'true'
             def section_is(name):
                 return web.js(f"""const picker=document.getElementById('streaming-settings-section');
                     const sections=[...document.querySelectorAll('[data-stream-section]')].filter(s=>!s.hidden);
@@ -417,6 +419,24 @@ def run(previous=None, current=None):
                 wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
             play_physical(count+1)
             applied_edges(0,120)
+            # Simulate the browser's PiP API without needing an OS compositor.
+            # The persistent mirror must release the old viewer on replacement.
+            assert web.js("""
+                window.mirror=document.getElementById('streaming-pip-video');
+                window.MediaStream=class {constructor(tracks){this.getVideoTracks=()=>tracks;}};
+                Object.defineProperties(mirror,{srcObject:{value:null,writable:true},
+                    readyState:{value:2},videoWidth:{value:1280},paused:{value:true}});
+                mirror.play=async()=>mirror.dispatchEvent(new Event('playing'));
+                window.attachMirror=()=>{
+                    const v=document.querySelector('iframe.streaming-stream').contentDocument.querySelector('video');
+                    const track={readyState:'live'};
+                    Object.defineProperty(v,'srcObject',{value:new MediaStream([track])});
+                    v.dispatchEvent(new Event('playing'));
+                    return mirror.srcObject?.getVideoTracks()[0]===track && mirror.dataset.ready==='1' &&
+                        ![v,mirror].some(video=>video.hasAttribute('data-bcm-pip-bound')||video.hasAttribute('data-bcm-pip-primed'));
+                };
+                return attachMirror();
+            """)=='true'
             open_settings()
             set_field('area-bottom-number',60)
             web.js("await new Promise(resolve=>setTimeout(resolve,900));return true")
@@ -427,7 +447,46 @@ def run(previous=None, current=None):
             play_physical(count+2)
             applied_edges(0,60)
             saved_margins(60,96)
+            assert web.js("""
+                if(mirror.srcObject||mirror.dataset.ready||!attachMirror())throw Error('Stale mirror');
+                const frame=document.querySelector('iframe.streaming-stream'),video=frame.contentDocument.querySelector('video');
+                const settings=document.getElementById('streaming-settings-content');
+                const minimize=()=>{
+                    document.getElementById('streaming-controls-toggle').click();
+                    const button=document.querySelector('#streaming-shortcuts [data-command=minimize]');
+                    if(!button||button.closest('[hidden]'))throw Error('Missing Picture-in-Picture command');
+                    button.click();
+                };
+                const next=()=>new Promise(resolve=>setTimeout(resolve,0));
+                let attempts=0,finish;
+                video.webkitSupportsPresentationMode=mirror.webkitSupportsPresentationMode=()=>false;
+                Object.defineProperty(frame.contentDocument,'pictureInPictureEnabled',{value:true});
+                Object.defineProperty(document,'pictureInPictureEnabled',{value:true});
+                video.requestPictureInPicture=()=>{attempts++;return new Promise(resolve=>{finish=resolve;});};
+                minimize();minimize();
+                if(attempts!==1)throw Error('PiP requests were not coalesced inside the gesture');
+                video.dispatchEvent(new Event('enterpictureinpicture'));finish();await next();
+                video.dispatchEvent(new Event('leavepictureinpicture'));
+                video.requestPictureInPicture=mirror.requestPictureInPicture=async()=>{throw Error('Declined');};
+                minimize();await next();
+                if(location.hash!=='#dashboard'||!frame.inert||document.documentElement.classList.contains('streaming-active'))
+                    throw Error('Mini Player did not release input and page controls');
+                document.getElementById('streaming-mini-expand').click();
+                if(location.hash!=='#streaming'||frame.inert||!frame.isConnected||
+                    document.querySelectorAll('#streaming-settings-content').length!==1||
+                    document.getElementById('streaming-settings-content')!==settings)throw Error('Expand lost viewer or settings');
+                window.pipExits=0;
+                Object.defineProperty(document,'pictureInPictureElement',{value:mirror,writable:true});
+                document.exitPictureInPicture=async()=>{pipExits++;};
+                mirror.dispatchEvent(new Event('enterpictureinpicture'));
+                document.dispatchEvent(new Event('visibilitychange'));
+                if(pipExits!==1)throw Error('Replacement mirror lost PiP events');
+                document.pictureInPictureElement=document.createElement('video');
+                return true;
+            """)=='true'
             stop()
+            assert web.js("return !mirror.srcObject && !mirror.dataset.ready && pipExits===1")=='true'
+            print('Simulated PiP, denied requests, same-lease mirror replacement and Mini Player expand verified.')
             print('Virtual scale is applied only by explicit restart, retained across rotations, and saved separately from pending edits.')
             print('Display navigation resets on entry and exit. Pending area survives rotation and dismissal, applies only on explicit restart, and is discarded on exit. Physical and virtual capture checked.')
             web.window.close()

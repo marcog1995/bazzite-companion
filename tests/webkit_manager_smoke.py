@@ -620,6 +620,7 @@ window.fetch = async (path, opts = {}) => {
   }
   if (path === '/api/screens/preview') return Response.json({command:'kscreen-doctor fixture preview'});
   if (path === '/api/screens/gamemode') return Response.json({supported:true,selected:'',sessionMode:'desktop',liveSwitchSupported:false,liveSwitchNote:'Applies on next Game Mode start.',outputs:['DP-1','HDMI-A-1']});
+  if (path === '/api/screens/cec?rescan=1') return Response.json({status:'enabled',actionsAvailable:true,supportedOperations:['active-source']});
   if (path === '/api/screens/cec') return Response.json({status:'hardware_unavailable',message:'No HDMI-CEC adapter attached.',cecMode:'native',devices:[],usbAdapters:[],detectedDevices:[],settings:{},supportedOperations:[],actionsAvailable:false,service:'cecd.service',serviceEnabled:'disabled',serviceActive:'inactive'});
   if (path === '/api/manager/quick-panel') return Response.json({order:['status','quick','favorites','displays','controllers','remote'],hidden:[]});
   if (path === '/api/lan/remote' && operation==='integrations') return Response.json({
@@ -1342,7 +1343,7 @@ def exercise(html, origin, width):
         "return document.querySelector('#remoteStreamingStatus').textContent"))
     assert run("return document.querySelector('#remotePairDevice').open") == 'true'
     assert run("return document.querySelector('#remoteQr').hidden && !document.querySelector('#remoteCode').value && !document.querySelector('#remoteLink').value && document.querySelector('#remoteCopyLink').disabled && document.querySelector('#remoteCopyCode').disabled") == 'true'
-    assert run("return document.querySelector('#toast').textContent") == 'Sunshine configured and paired.'
+    assert run("return document.querySelector('#toast').textContent") == 'Remote Streaming configured.'
     assert run("return !document.querySelector('#remoteStreamingManagedSettings').hidden && document.querySelector('#remoteStreamingEncoder').value === 'auto'") == 'true'
     assert run('''const sections=[...document.querySelectorAll('#remoteStreamingConfig > .streaming-section')];
       return sections.map(section=>section.id).join() ===
@@ -1359,7 +1360,7 @@ def exercise(html, origin, width):
         !!document.querySelector('#remoteStreamingServices #remoteStreamingStop') &&
         document.querySelector('#remoteStreamingSave').parentElement.contains(document.querySelector('#remoteStreamingDefaults')) &&
         /new streaming session/i.test(document.querySelector('#remoteStreamingSessionNote').textContent);''') == 'true'
-    assert run("return document.querySelector('#remoteStreamingHardware').textContent.includes('AMD Radeon RX 580 Series') && document.querySelector('#remoteStreamingHardware').textContent.includes('driver amdgpu') && document.querySelector('#remoteStreamingHardware').textContent.includes('VAAPI') && document.querySelector('#remoteStreamingHardware').textContent.includes('Wayland desktop') && document.querySelector('#remoteStreamingHardware').textContent.includes('H.264 supported') && document.querySelector('#remoteStreamingHardware').textContent.includes('Configured and paired')") == 'true'
+    assert run("return document.querySelector('#remoteStreamingHardware').textContent.includes('AMD Radeon RX 580 Series') && document.querySelector('#remoteStreamingHardware').textContent.includes('driver amdgpu') && document.querySelector('#remoteStreamingHardware').textContent.includes('VAAPI') && document.querySelector('#remoteStreamingHardware').textContent.includes('Wayland desktop') && document.querySelector('#remoteStreamingHardware').textContent.includes('H.264 supported') && document.querySelector('#remoteStreamingHardware').textContent.includes('Streaming configured')") == 'true'
     assert run("return document.querySelector('#remoteStreamingRenderNodes').textContent.includes('/dev/dri/renderD128') && document.querySelector('#remoteStreamingDiagnostics').textContent.includes('Wayland') && document.querySelector('#remoteStreamingDiagnostics').textContent.includes('Capture methods:')") == 'true'
     assert run("return [...document.querySelector('#remoteStreamingAdapter').options].some(option=>option.value==='/dev/dri/renderD128') && document.querySelector('#remoteStreamingCapture').options.length===7") == 'true'
     assert run("return ['remoteStreamingCodecs','remoteStreamingQuality','remoteStreamingEncoderTuning'].every(id=>{const el=document.getElementById(id);return el.tagName==='DETAILS'&&!el.open})") == 'true'
@@ -1405,7 +1406,7 @@ def exercise(html, origin, width):
     assert run("return document.querySelector('#remoteDevices label:last-of-type input').checked") == 'false'
     assert run("return [...document.querySelectorAll('#remoteDevices .device-permission-list label')].every(label=>!label.textContent.includes('Paired phone')) && document.querySelector('#remoteDevices .device-permission-list label:last-of-type').textContent.trim() === 'Remote Streaming' && document.querySelector('#remoteDevices .device-permission-list label').textContent.trim() === 'File Transfer'") == 'true'
     run("window.confirm=()=>true;document.querySelector('#remoteDevices label:last-of-type input').click();return true;")
-    wait_for(lambda: 'open Remote Streaming and select Start Streaming' in run(
+    wait_for(lambda: 'Remote Streaming is ready. Open Remote Streaming on your paired device and select Start Streaming.' == run(
         "return document.querySelector('#remoteStreamingStatus').textContent"))
     # All five Sunshine Service Management states have distinct labels and guidance.
     assert run("""return (()=>{
@@ -1418,9 +1419,9 @@ def exercise(html, origin, width):
       };
       const ok=[
         check({...base,installed:true,serviceState:'unconfigured',configured:false,paired:false,hostConfigured:false},
-          'Configure & Pair Sunshine',false,'Select Configure to prepare it'),
+          'Configure Remote Streaming',false,'Select Configure to prepare it'),
         check({...base,installed:true,serviceState:'unpaired',configured:false,paired:false,hostConfigured:true},
-          'Pair Sunshine Automatically',false,'Select Configure to finish setup'),
+          'Finish Streaming Setup',false,'Select Finish Streaming Setup to continue'),
         check({...base,installed:true,serviceState:'paired',configured:true,paired:true,hostConfigured:true},
           'Verify Sunshine Setup',false,'Remote Streaming is ready'),
         check({...base,installed:false,serviceState:'unavailable',configured:false,paired:false,
@@ -1428,11 +1429,11 @@ def exercise(html, origin, width):
           'Sunshine Unavailable',true,'missing or waiting for a reboot'),
       ];
       remoteConnection.streaming={...base,installed:true,serviceState:'paired',configured:true,paired:true,hostConfigured:true};
-      remoteStreamingError='Sunshine pairing failed. Retry after checking access.';
+      remoteStreamingError='Streaming setup failed. Retry after checking access.';
       renderRemoteStreaming();
       ok.push(document.querySelector('#remoteStreamingSetup').textContent==='Retry Sunshine Setup' &&
         !document.querySelector('#remoteStreamingSetup').disabled &&
-        document.querySelector('#remoteStreamingStatus').textContent==='Sunshine pairing failed. Retry after checking access.' &&
+        document.querySelector('#remoteStreamingStatus').textContent==='Streaming setup failed. Retry after checking access.' &&
         document.querySelector('#remoteStreamingServiceNote').textContent.includes('Remote Streaming access') &&
         document.querySelector('#remoteStreamingServiceNote').textContent.includes('Paired Devices'));
       remoteStreamingError='';remoteConnection.streaming=base;renderRemoteStreaming();
@@ -1946,6 +1947,35 @@ def exercise(html, origin, width):
         Number(row.querySelector('[data-f=scale]').value)===1.5 &&
         document.querySelector('#displayMonitorBar [data-monitor-select=HDMI-A-1]').getAttribute('aria-selected')==='true' &&
         document.querySelectorAll('#displayMonitorBar [aria-selected=true]').length===1;''') == 'true'
+    run("document.getElementById('hdmiCecRefresh').click();return true;")
+    wait_for(lambda: run("return document.getElementById('hdmiCecBadge').textContent") == 'Enabled')
+    assert run("""return [...document.querySelectorAll('[data-cec-action]')].filter(btn=>!btn.hidden)
+      .map(btn=>btn.dataset.cecAction).join(',')""") == 'active-source'
+    run("return loadGameModeAndCec().then(()=>true)")
+    assert run("return document.getElementById('hdmiCecDirectWrap').hidden") == 'true'
+    assert run("""const profile=screens.profiles[curScreen], id=selectedOutputId;
+      const saved=profile.outputs[id];
+      try {
+        profile.outputs[id]={enabled:true};
+        renderSelectedOutput(profile);
+        readScreen();
+        if(Object.keys(profile.outputs[id]).join(',')!=='enabled')return false;
+        profile.outputs[id]={enabled:true,scale:1.333333,hdr:false,mirror:'',mode:'1920x1080@75.5'};
+        renderSelectedOutput(profile);
+        const toggle=()=>document.querySelector('#screenOutputs [data-f=enabled]').click();
+        toggle();
+        if(JSON.stringify(profile.outputs[id])!==JSON.stringify({enabled:false}))return false;
+        toggle();
+        renderSelectedOutput(profile);
+        const label=document.querySelector('#screenOutputs [data-f=scale] option:checked').textContent;
+        readScreen();
+        const result=profile.outputs[id];
+        return label==='133.3333%' && result.scale===1.333333 && result.hdr===false &&
+          result.mirror==='' && result.mode==='1920x1080@75.5' && Object.keys(result).length===5;
+      } finally {
+        profile.outputs[id]=saved;
+        renderSelectedOutput(profile);
+      }""") == 'true'
     run("document.querySelector('#screenOutputs [data-f=posX]').value='222';document.querySelector('#screenOutputs [data-f=posX]').dispatchEvent(new Event('input',{bubbles:true}));return true;")
     run("document.querySelector('#screenOutputs [data-f=posX]').value='222';document.querySelector('#screenOutputs [data-f=posX]').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#screenOutputs [data-f=posX]').dispatchEvent(new Event('change',{bubbles:true}));return true;")
     run("document.querySelector('#displayMonitorBar [data-monitor-select=DP-2]').click();return true;")
@@ -2050,7 +2080,7 @@ def exercise(html, origin, width):
     run("document.querySelector('[data-tab=guides]').click();return true;")
     wait_for(lambda: run("return document.querySelector('#guideTopics').childElementCount>15") == 'true')
     assert run("""const labels=[...document.querySelectorAll('#guideTopics .guide-group-label')].map(item=>item.textContent);
-      return ['Getting Started','Remote & Streaming','Displays','Controllers & Input','Actions & Shortcuts','Maintenance & Reference']
+      return ['Getting Started','Remote & Streaming','Displays','Devices & Wake','Actions & Shortcuts','Maintenance & Reference']
         .every(label=>labels.includes(label)) &&
         document.querySelector('#guideTopics button[aria-current=page]') !== null;""") == 'true'
     run("""

@@ -5,6 +5,8 @@
   const resolution = /^(\d{1,5})x(\d{1,5})(?:@|$)/;
   const limit = 99999;
   const clamp = value => Math.max(-limit, Math.min(limit, Math.round(value)));
+  const scalePercent = new Intl.NumberFormat('en', {style:'percent', maximumFractionDigits:4});
+  const formatScale = value => scalePercent.format(value);
 
   function geometry(id, output, live = {}) {
     const mode = live.modes?.find(mode => mode.value === output.mode);
@@ -20,7 +22,7 @@
       w:Math.max(1,Math.ceil(liveSize?.[0] || (rotated ? height : width)/scale)),
       h:Math.max(1,Math.ceil(liveSize?.[1] || (rotated ? width : height)/scale)),
       primary:Boolean(output.primary), estimated:!dimensions, description:dimensions ?
-        width + '×' + height + ' · ' + scale + '×' : 'Estimated size'};
+        width + '×' + height + ' · ' + formatScale(scale) : 'Estimated size'};
   }
 
   function snap(dragged, others, x, y, distance) {
@@ -178,5 +180,5 @@
     }
   }
 
-  globalThis.CompanionDisplayLayout = {geometry,snap,render};
+  globalThis.CompanionDisplayLayout = {geometry,snap,render,formatScale};
 })();

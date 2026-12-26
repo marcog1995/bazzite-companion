@@ -570,29 +570,6 @@ def controller_sources(home=None, *, host=None):
     return known, connected
 
 
-def wake_device_sources(home=None, *, host=None):
-    """Known categorized devices (controllers and manually typed peripherals) for wake automations."""
-    home = Path(home) if home is not None else Path.home()
-    _, context = _detect(host or Host(), home, audio=False)
-    monitor = context['monitor']
-    aliases = monitor.get('aliases', {})
-    classifications = monitor.get('classifications', {})
-    categorized_types = {'Controller', 'Wireless Receiver', 'Mouse', 'Keyboard', 'Audio Device', 'Other Device'}
-    known, connected = {}, {}
-    for key, target in context['devices'].items():
-        cls = context['classes'].get(key)
-        override = str((classifications.get(key) or {}).get('deviceType') or '').strip()
-        is_controller = cls == CONTROLLER and getattr(target, 'steam_role', None) != 'receiver' and target.connection != RECEIVER
-        is_categorized = override in categorized_types
-        if not (is_controller or is_categorized):
-            continue
-        name = aliases.get(key) or target.name
-        known[key] = name
-        if target.present and target.connected is not False:
-            connected[key] = name
-    return known, connected
-
-
 def controller_status(home=None, *, host=None):
     """Return the shared controller identity and battery view used by Remote."""
     prepared = _battery_context(host=host, home=home)
@@ -1969,9 +1946,12 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
 
     resume_cancel = threading.Event()
     reconnected_cycle = set()
+    collect_cycle = False
+    switch_candidates = {}
+    detection_failed = False
 
     def trigger_wake_automations(pre_mode='desktop', detection_failed=False):
-        if not callable(on_resume_cycle):
+        if not collect_cycle or not callable(on_resume_cycle):
             return
         ids = set(reconnected_cycle)
         ev = resume_cancel
@@ -1988,6 +1968,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
         resume_cancel.set()
         resume_cancel = threading.Event()
         reconnected_cycle.clear()
+        switch_candidates.clear()
         for timer in (wake_timer, game_timer):
             if timer:
                 GLib.source_remove(timer)
@@ -2099,6 +2080,13 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
             game_timer = GLib.timeout_add(500,check_game_mode,key,observed,time.monotonic()+30,session[0],reconnected)
         return True
 
+    def consider_switch(session, source, key, *, receiver=None, reconnected=False):
+        if not collect_cycle:
+            return request_switch(session, source, key, receiver=receiver, reconnected=reconnected)
+        # Keep the first evidence for each controller until the window closes.
+        switch_candidates.setdefault(key, (source, receiver, reconnected))
+        return False
+
     def close_resume_inputs():
         for fd, _ in resume_inputs.values():
             os.close(fd)
@@ -2119,6 +2107,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
 
     def check_resume_activity(session, prior, retained_inputs, connections, counters, hubs, blockers,
                               adapter, possible, hub, ports, deadline, earliest, latest):
+        nonlocal detection_failed
         current_counters, advanced, peer_wake = None, set(), False
         live = {}
         try:
@@ -2150,13 +2139,17 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                         elapsed = time.monotonic() - (deadline-RESUME_WINDOW)
                         source = f'USB controller reconnected {elapsed:.2f} s after resume and took priority over '
                         source += ', '.join(sorted(conflicts))
-                    if key and classification(settings,key,CONTROLLER) == CONTROLLER and request_switch(
-                            session, prior + source,key,receiver=usb_receiver_key(identity),reconnected=True):
-                        return finish_resume()
+                    if key and classification(settings,key,CONTROLLER) == CONTROLLER:
+                        receiver = usb_receiver_key(identity)
+                        if allows_controller_wake(settings,key,receiver):
+                            reconnected_cycle.add(key)
+                        if consider_switch(session, prior + source,key,receiver=receiver,reconnected=True):
+                            return finish_resume()
 
             try:
                 objects = host.bluez()
             except (OSError,ValueError,subprocess.SubprocessError):
+                detection_failed = True
                 objects = {}
             inputs = host.gamepad_inputs()
             live = host.resume_devices(objects,settings,inputs)
@@ -2184,7 +2177,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                 if (not item.wake_allowed or item.path in retained_inputs or
                         (item.key,item.slot) in connected_slots):
                     continue
-                if item.key:
+                if item.key and allows_controller_wake(settings,item.key,item.receiver):
                     reconnected_cycle.add(item.key)
                 elapsed = now - (deadline-RESUME_WINDOW)
                 source = f'{item.name} reconnected via {item.transport} {elapsed:.2f} s after resume'
@@ -2196,8 +2189,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                     source += ' (Bluetooth adapter wake event counter)'
                 if conflicts:
                     source += ' and took priority over ' + ', '.join(sorted(conflicts))
-                if request_switch(session,prior + source,item.key,receiver=item.receiver,reconnected=True):
-                    trigger_wake_automations(pre_mode='desktop', detection_failed=False)
+                if consider_switch(session,prior + source,item.key,receiver=item.receiver,reconnected=True):
                     return finish_resume()
 
             for node, (fd, path) in tuple(resume_inputs.items()):
@@ -2221,29 +2213,30 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                         if error.errno not in (errno.EAGAIN,errno.EWOULDBLOCK) and node in resume_inputs:
                             os.close(resume_inputs.pop(node)[0])
         except (OSError,ValueError,subprocess.SubprocessError):
+            detection_failed = True
             conflicts.add('Wake evidence became unavailable')
         if time.monotonic() < deadline:
             return GLib.SOURCE_CONTINUE
 
         key = resume_decision(resume_activity, bool(conflicts))
-        if key:
-            reconnected_cycle.add(key)
+        trigger_wake_automations(detection_failed=detection_failed)
+        for candidate, (source, receiver, reconnected) in switch_candidates.items():
+            if request_switch(session,source,candidate,receiver=receiver,reconnected=reconnected):
+                return finish_resume()
         item = next((entry for entry in live.values() if entry.key == key), None)
         if item is not None and request_switch(
                 session, prior + f'Inferred controller wake: {item.name} via {item.transport} (gamepad button activity)',
                 item.key, receiver=item.receiver, reconnected=True):
-            trigger_wake_automations(pre_mode='desktop', detection_failed=False)
             return finish_resume()
         if not refused or armed_test:
             observation(None,None,None)
         if not refused:
             reason = ', '.join(sorted(conflicts)) or 'No eligible controller reconnected or provided unique button activity'
             record(prior + f'{reason}. Session left unchanged.')
-        trigger_wake_automations(pre_mode='desktop', detection_failed='Wake evidence became unavailable' in conflicts)
         return finish_resume()
 
     def on_sleep(_bus, _sender, _path, _interface, _member, args, _data=None):
-        nonlocal before_sleep, inhibitor, wake_timer, armed_test, topology_timer
+        nonlocal before_sleep, inhibitor, wake_timer, armed_test, topology_timer, collect_cycle, detection_failed
         sleeping, = args.unpack()
         try:
             if sleeping:
@@ -2254,7 +2247,9 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                 before_sleep = None
                 preferences = wake_monitor_settings(home)
                 armed_test = pending_wake_test(preferences)
-                if not switch_on_wake_path(home).is_file() and not armed_test:
+                detection_failed = False
+                collect_cycle = bool(not armed_test and wake_automation_check and wake_automation_check())
+                if not switch_on_wake_path(home).is_file() and not armed_test and not collect_cycle:
                     log.info('Controller wake: Wake on Controller is off. Session left unchanged.')
                     return
                 offset = sleep_offset()
@@ -2270,6 +2265,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                 try:
                     objects = host.bluez()
                 except (OSError,ValueError,subprocess.SubprocessError):
+                    detection_failed = True
                     log.info('Controller wake: BlueZ inventory unavailable.')
                 counters = evidence(wake_event_counters,{},host)
                 hubs = evidence(wake_event_counters,{},host,hubs=True)
@@ -2325,7 +2321,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                     index, address = device
                     key = bluetooth_device_key(objects,f'/org/bluez/hci{index}',address)
                 receiver = usb_receiver_key(eligible[device].usb) if isinstance(device,Path) else None
-                if request_switch(session,prior + label,key,receiver=receiver):
+                if consider_switch(session,prior + label,key,receiver=receiver):
                     close_resume_inputs()
                     return
 
@@ -2335,7 +2331,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                 device = event_wake_device(counters, after)
                 if irq is None and device in eligible and device in detected:
                     target = eligible[device]
-                    if request_switch(session, prior + 'USB controller (unique device wake event counter)',
+                    if consider_switch(session, prior + 'USB controller (unique device wake event counter)',
                                       target.key,receiver=usb_receiver_key(target.usb)):
                         close_resume_inputs()
                         return
