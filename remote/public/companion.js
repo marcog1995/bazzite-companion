@@ -47,6 +47,39 @@ globalThis.bcmCompanion = (()=>{
     for(const [key,name] of entries)n.add(new Option(name,key,false,key===current));
     return n;
   }
+  function actionPicker(getChoices,initialId,onSelect,labelText='Action',emptyLabel='Select an action or routine'){
+    const search=input('search','');
+    search.placeholder='Filter actions or routines';
+    const menu=el('select');
+    const hint=el('small');
+    let selected=initialId||'';
+    const fill=()=>{
+      const q=search.value.trim().toLowerCase();
+      const all=getChoices();
+      const filtered=all.filter(a=>!q||(a.group+' '+a.name+' '+(a.id||'')).toLowerCase().includes(q));
+      const hasSelected=selected&&filtered.some(a=>a.id===selected);
+      const next=hasSelected?selected:(q&&filtered.length?filtered[0].id:'');
+      const opts=filtered.length
+        ?[new Option(emptyLabel,''),...filtered.map(a=>new Option(a.group+' · '+a.name+(a.risk?' (confirmation required)':''),a.id))]
+        :[new Option('No matching actions or routines','')];
+      menu.replaceChildren(...opts);
+      menu.value=next;
+      if(next!==selected){selected=next;onSelect?.(next);}
+      if(q){
+        hint.textContent=filtered.length
+          ?(filtered.length===1?'1 matching action':'Showing '+filtered.length+' matching actions')
+          :'No actions or routines match "'+search.value.trim()+'".';
+      }else{
+        const fullText=menu.value&&menu.selectedOptions[0]?.text;
+        hint.textContent=fullText&&fullText.length>30?fullText:'';
+      }
+    };
+    search.oninput=fill;
+    menu.onchange=()=>{selected=menu.value;onSelect?.(selected);fill();};
+    fill();
+    const wrap=stack(field('Search Action / Routine',search),field(labelText,menu),hint);
+    return {wrap,search,menu,fill,value:()=>menu.value};
+  }
   function button(label,fn,primary=false){
     const n=el('button',label,'btn'+(primary?' primary':''));
     n.type='button';
@@ -316,14 +349,10 @@ globalThis.bcmCompanion = (()=>{
         available=state.actions.filter(a=>(kind!=='routine'||a.group!=='Routines') &&
           (kind!=='profile'||event.value!=='stream+'||a.safeAudio));
         sequence.replaceChildren(...steps.map((step,i)=>{
-          const menu=select([['','Select an action'],...available.map(a=>[a.id,a.group+' · '+a.name+(a.risk?' (confirmation required)':'')])],step.id);
-          const full=el('small');
-          const describe=()=>full.textContent=menu.value&&menu.selectedOptions[0].text.length>30?menu.selectedOptions[0].text:'';
-          menu.onchange=()=>{step.id=menu.value;describe();};
-          describe();
-          const part=stack(field(kind==='routine'?'Step '+(i+1):'Action',menu),full);
+          const picker=actionPicker(()=>available,step.id,id=>{step.id=id;},kind==='routine'?'Step '+(i+1):'Action','Select an action or routine');
+          const part=stack(picker.wrap);
           if(kind==='profile'&&event.value==='stream+')part.append(el('small','Only built-in audio actions can run during capture.'));
-          if(step.id&&!menu.value)part.append(el('small','Unavailable. Choose another action.'));
+          if(step.id&&!picker.value())part.append(el('small','Unavailable. Choose another action.'));
           if(kind==='routine'){
             const delay=input('number',step.delay);
             delay.min=0;delay.max=60;
@@ -373,7 +402,7 @@ globalThis.bcmCompanion = (()=>{
           target.disabled=false;
           target.replaceChildren(new Option('Any',''));
           if(needsWakeControllers){
-            wakeTargetWrap.replaceChildren(el('small','Loading controllers…'));
+            wakeTargetWrap.replaceChildren(el('small','Loading devices…'));
             wakeTargetBoxes=[];
             try{
               const data=await request({op:'targets',event:selected});
@@ -383,9 +412,9 @@ globalThis.bcmCompanion = (()=>{
               for(const id of savedIds)if(!known[id])known[id]=(item.targetNames?.[id]||id)+' (disconnected)';
               const entries=Object.entries(known);
               if(!entries.length){
-                wakeTargetWrap.replaceChildren(el('small','No known controllers found. Connect or classify a controller first.'));
+                wakeTargetWrap.replaceChildren(el('small','No categorized devices found. Connect a controller or assign a device type under Devices & Wake first.'));
               }else{
-                wakeTargetWrap.replaceChildren(el('strong','Allowed Controllers'),...entries.map(([k,v])=>{
+                wakeTargetWrap.replaceChildren(el('strong','Allowed Devices'),...entries.map(([k,v])=>{
                   const row=check(v,savedIds.has(k));
                   row.firstChild.value=k;
                   wakeTargetBoxes.push(row.firstChild);
@@ -424,7 +453,7 @@ globalThis.bcmCompanion = (()=>{
           if(WAKE_EVENTS.has(event.value)){
             const chosen=wakeTargetBoxes.filter(b=>b.checked).map(b=>b.value);
             if((event.value==='wake-selected'||event.value==='wake-none-selected')&&!chosen.length)
-              throw Error('Select at least one controller for this wake trigger.');
+              throw Error('Select at least one device for this wake trigger.');
             Object.assign(data,{event:event.value,targets:chosen,modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0});
           }else Object.assign(data,{event:event.value,target:target.value});
         }
@@ -474,11 +503,14 @@ globalThis.bcmCompanion = (()=>{
           if(item.executionDelay>0)extras.push(item.executionDelay+'s delay');
           const stepSummary=item.steps.map(s=>s.name).join(' → ');
           const block=box('automation-entry-copy',
-            el('strong',item.name),
-            el('small',trig+(extras.length?' · '+extras.join(' · '):'')+(item.enabled?'':' · Disabled')),
+            el('small',trig+(extras.length?' · '+extras.join(' · '):'')),
             stepSummary?el('small','Run: '+stepSummary):el('small','No action selected'));
           if(item.last)block.append(el('small',item.last+' · '+item.result));
-          list.append(box('automation-entry',block,controls));
+          const summary=el('summary','','automation-entry-summary');
+          summary.append(el('strong',item.name),el('small',trig+(item.enabled?'':' · Disabled')));
+          const card=el('details','','details-card compact-details automation-entry-details');
+          card.append(summary,box('automation-entry-body',block,controls));
+          list.append(card);
         }
         body.replaceChildren(line(...headBtns),list);
       }catch(error){
@@ -497,18 +529,7 @@ globalThis.bcmCompanion = (()=>{
       const event=select(wakeEntries,item.event||'wake-any');
       const targetWrap=stack();
       let targetBoxes=[];
-      const searchAction=input('search','');
-      searchAction.placeholder='Filter actions or routines';
-      const actionSelect=select([]);
-      const stepId=item.steps?.[0]?.id||'';
-      const fillActions=()=>{
-        const q=searchAction.value.trim().toLowerCase();
-        const cur=actionSelect.value||stepId;
-        const choices=state.actions.filter(a=>!q||(a.group+' '+a.name).toLowerCase().includes(q));
-        actionSelect.replaceChildren(new Option('Select an action or routine',''),...choices.map(a=>new Option(a.group+' · '+a.name+(a.risk?' (confirmation required)':''),a.id,false,a.id===cur)));
-      };
-      searchAction.oninput=fillActions;
-      fillActions();
+      const picker=actionPicker(()=>state.actions,item.steps?.[0]?.id||'',null,'Run (Action or Routine)','Select an action or routine');
       const modeFilter=select(MODE_FILTERS,item.modeFilter||'any');
       const execDelay=select(DELAY_CHOICES.map(([v,l])=>[String(v),l]),String(item.executionDelay||0));
       const adv=details('Advanced Options',field('Only run in',modeFilter),field('Execution delay',execDelay));
@@ -519,7 +540,7 @@ globalThis.bcmCompanion = (()=>{
         targetWrap.hidden=!needs;
         targetBoxes=[];
         if(!needs)return;
-        targetWrap.replaceChildren(el('small','Loading controllers…'));
+        targetWrap.replaceChildren(el('small','Loading devices…'));
         try{
           const data=await request({op:'targets',event:sel});
           if(event.value!==sel)return;
@@ -528,9 +549,9 @@ globalThis.bcmCompanion = (()=>{
           for(const tid of saved)if(!known[tid])known[tid]=(item.targetNames?.[tid]||tid)+' (disconnected)';
           const list=Object.entries(known);
           if(!list.length){
-            targetWrap.replaceChildren(el('small','No known controllers found.'));
+            targetWrap.replaceChildren(el('small','No categorized devices found. Connect a controller or assign a device type under Devices & Wake first.'));
           }else{
-            targetWrap.replaceChildren(el('strong','Select Controllers'),...list.map(([k,v])=>{
+            targetWrap.replaceChildren(el('strong','Select Devices'),...list.map(([k,v])=>{
               const row=check(v,saved.has(k));
               row.firstChild.value=k;
               targetBoxes.push(row.firstChild);
@@ -546,21 +567,21 @@ globalThis.bcmCompanion = (()=>{
         field('Name',name),
         field('When',event),
         targetWrap,
-        field('Search Action / Routine',searchAction),
-        field('Run (Action or Routine)',actionSelect),
+        picker.wrap,
         adv,
         enabled,
         line(button('Save',()=>{
-          if(!name.value.trim()||!actionSelect.value)throw Error('Enter a name and select an action or routine.');
+          const chosenAction=picker.value();
+          if(!name.value.trim()||!chosenAction)throw Error('Enter a name and select an action or routine.');
           const chosen=targetBoxes.filter(b=>b.checked).map(b=>b.value);
           if((event.value==='wake-selected'||event.value==='wake-none-selected')&&!chosen.length)
-            throw Error('Select at least one controller for this trigger.');
-          const act=state.actions.find(a=>a.id===actionSelect.value);
+            throw Error('Select at least one device for this trigger.');
+          const act=state.actions.find(a=>a.id===chosenAction);
           if(act?.risk&&!confirm('Allow this disruptive or custom action to run automatically after wake?'))return;
           return send({
             op:'save',id:item.id,kind:'profile',name:name.value,event:event.value,
             targets:chosen,modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0,
-            steps:[{id:actionSelect.value,delay:0}],enabled:enabled.firstChild.checked,confirm:true
+            steps:[{id:chosenAction,delay:0}],enabled:enabled.firstChild.checked,confirm:true
           });
         },true),button('Cancel',()=>load()))
       );

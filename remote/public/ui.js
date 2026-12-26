@@ -1397,7 +1397,9 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
         const bat = batteryOf(d);
         const batText = bat && Number.isInteger(bat.capacity) ? `${bat.capacity}%${bat.status ? ' · ' + bat.status : ''}` : '';
         const selectedType = d.manualClassification ? (d.deviceTypeOverride || d.deviceType || 'Controller') : 'Automatic';
-        const typeSelect = select(deviceTypes.map(opt => [opt, opt === 'Automatic' && d.detectedCategory ? `Automatic (${d.detectedCategory.replace(/s$/, '')})` : opt]),
+        const detectedLabel = d.detectedCategory === 'Controllers' ? 'Controller'
+          : d.detectedCategory === 'Wireless Receivers' ? 'Wireless Receiver' : 'Other Device';
+        const typeSelect = select(deviceTypes.map(opt => [opt, opt === 'Automatic' ? `Automatic (${detectedLabel})` : opt]),
           selectedType, {'aria-label':'Device type for ' + d.name, disabled:!d.canClassify,
             onchange:e => h.deviceAction({action:'classify', id:d.id, name:e.target.value})});
         const audio = d.audio || {};

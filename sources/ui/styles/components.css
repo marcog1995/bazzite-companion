@@ -385,3 +385,7 @@
 #controllerDetected .wake-tab-toolbar > div {flex:1 1 18rem;min-width:0}
 #controllerDetected,#controllerDetected .device-list {min-width:0}
 .automation-toolbar {align-items:end}
+.automation-entry-details{margin-top:.45rem}
+.automation-entry-summary{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
+.automation-entry-summary small{color:var(--muted);font-weight:400}
+.automation-entry-body{display:flex;align-items:center;justify-content:space-between;gap:.55rem .8rem;flex-wrap:wrap;padding-top:.55rem}

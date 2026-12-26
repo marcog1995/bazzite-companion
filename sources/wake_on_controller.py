@@ -106,14 +106,6 @@ def categorize_device(row):
         return 'Wireless Receivers'
     if row.get('deviceClass') == CONTROLLER or row.get('classification') == CONTROLLER:
         return 'Controllers'
-    names_text = ' '.join(str(x) for x in (row.get('names') or ()))
-    label = f"{row.get('name', '')} {row.get('originalName', '')} {row.get('product', '')} {row.get('kind', '')} {names_text}".lower()
-    if any(tok in label for tok in ('headset', 'headphone', 'earbud', 'airpod', 'speaker', 'audio', 'microphone', 'dac')):
-        return 'Audio Devices'
-    if 'keyboard' in label or 'keypad' in label or 'kbd' in label:
-        return 'Keyboards'
-    if 'mouse' in label or 'trackpad' in label or 'trackball' in label or 'pointer' in label:
-        return 'Mice'
     return 'Other Devices'
 INPUT_EVENT = struct.Struct("@llHHi")
 OBSERVED = {}
@@ -568,6 +560,29 @@ def controller_sources(home=None, *, host=None):
     for key, target in context['devices'].items():
         if (context['classes'].get(key)!=CONTROLLER or
                 getattr(target,'steam_role',None)=='receiver' or target.connection==RECEIVER):
+            continue
+        name = aliases.get(key) or target.name
+        known[key] = name
+        if target.present and target.connected is not False:
+            connected[key] = name
+    return known, connected
+
+
+def wake_device_sources(home=None, *, host=None):
+    """Known categorized devices (controllers and manually typed peripherals) for wake automations."""
+    home = Path(home) if home is not None else Path.home()
+    _, context = _detect(host or Host(), home, audio=False)
+    monitor = context['monitor']
+    aliases = monitor.get('aliases', {})
+    classifications = monitor.get('classifications', {})
+    categorized_types = {'Controller', 'Wireless Receiver', 'Mouse', 'Keyboard', 'Audio Device'}
+    known, connected = {}, {}
+    for key, target in context['devices'].items():
+        cls = context['classes'].get(key)
+        override = str((classifications.get(key) or {}).get('deviceType') or '').strip()
+        is_controller = cls == CONTROLLER and getattr(target, 'steam_role', None) != 'receiver' and target.connection != RECEIVER
+        is_categorized = override in categorized_types
+        if not (is_controller or is_categorized):
             continue
         name = aliases.get(key) or target.name
         known[key] = name

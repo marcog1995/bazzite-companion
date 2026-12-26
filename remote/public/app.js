@@ -605,12 +605,91 @@ function setStreamingTheme(active) {
   }
 }
 
+function applyMiniPlayerPosition(host, stream) {
+  if (!host) return;
+  if (!stream?.minimized || !stream.miniPos) {
+    host.style.left = '';
+    host.style.top = '';
+    host.style.right = '';
+    host.style.bottom = '';
+    return;
+  }
+  const margin = 8;
+  const rect = host.getBoundingClientRect();
+  const width = rect.width || Math.min(320, Math.max(210, window.innerWidth * 0.44));
+  const height = rect.height || Math.round(width * 9 / 16);
+  const maxX = Math.max(margin, window.innerWidth - width - margin);
+  const maxY = Math.max(margin, window.innerHeight - height - margin);
+  const left = Math.min(maxX, Math.max(margin, Math.round(stream.miniPos.x)));
+  const top = Math.min(maxY, Math.max(margin, Math.round(stream.miniPos.y)));
+  stream.miniPos = {x: left, y: top};
+  host.style.left = left + 'px';
+  host.style.top = top + 'px';
+  host.style.right = 'auto';
+  host.style.bottom = 'auto';
+}
+
+function attachMiniPlayerDrag(host) {
+  if (!host || host.dataset.miniDragBound === '1') return;
+  host.dataset.miniDragBound = '1';
+  let drag = null;
+  host.addEventListener('pointerdown', event => {
+    if (!host.classList.contains('streaming-minimized')) return;
+    if (event.button && event.button !== 0) return;
+    if (event.target?.closest?.('#streaming-mini-controls, button')) return;
+    const rect = host.getBoundingClientRect();
+    drag = {
+      id: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+      width: rect.width,
+      height: rect.height,
+      moved: false,
+    };
+    try { host.setPointerCapture(event.pointerId); } catch {}
+    event.preventDefault();
+  });
+  host.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.id || !host.classList.contains('streaming-minimized')) return;
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true;
+    host.classList.add('dragging');
+    const margin = 8;
+    const maxX = Math.max(margin, window.innerWidth - drag.width - margin);
+    const maxY = Math.max(margin, window.innerHeight - drag.height - margin);
+    const left = Math.min(maxX, Math.max(margin, Math.round(drag.origLeft + dx)));
+    const top = Math.min(maxY, Math.max(margin, Math.round(drag.origTop + dy)));
+    if (activeStream) activeStream.miniPos = {x: left, y: top};
+    host.style.left = left + 'px';
+    host.style.top = top + 'px';
+    host.style.right = 'auto';
+    host.style.bottom = 'auto';
+    event.preventDefault();
+  });
+  const finish = event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    host.classList.remove('dragging');
+    try { if (host.hasPointerCapture?.(drag.id)) host.releasePointerCapture(drag.id); } catch {}
+    drag = null;
+  };
+  host.addEventListener('pointerup', finish);
+  host.addEventListener('pointercancel', finish);
+  window.addEventListener('resize', () => {
+    if (activeStream?.minimized) applyMiniPlayerPosition(host, activeStream);
+  });
+}
+
 function ensureStreamingHost() {
   let host = document.getElementById('streaming-host');
   if (!host) {
     host = node('div', {id:'streaming-host', hidden:''});
     document.body.append(host);
   }
+  attachMiniPlayerDrag(host);
   let stage = document.getElementById('streaming-stage');
   if (!stage) {
     stage = streamingStage({
@@ -652,6 +731,7 @@ function updateStreaming() {
   if (host) {
     host.hidden = !active;
     host.classList.toggle('streaming-minimized', minimized);
+    applyMiniPlayerPosition(host, stream);
   }
   if (stage) {
     stage.hidden = !active;
@@ -791,6 +871,7 @@ function stopStreaming(message = '') {
     void exitNativePip(stream);
     const pipVideo = document.getElementById('streaming-pip-video');
     if (pipVideo) { pipVideo.pause(); pipVideo.srcObject = null; delete pipVideo.dataset.ready; }
+    try { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'none'; } catch {}
     try { navigator.mediaSession?.setActionHandler('enterpictureinpicture', null); } catch {}
     stream.keyboard?.viewerInput?.release();
     if (qualityField('statistics')) qualityField('statistics').hidden = true;
@@ -1220,7 +1301,7 @@ function saveStreamUI(value){
 }
 function applyViewerModes(stream){
   const app=stream?.frame?.contentWindow?.app;
-  const prefs=stream&&state(stream.pc.id).streamUI;
+  const prefs=stream&&streamingPreferences(state(stream.pc.id).streamUI);
   if(!prefs||!app?.setInputConfig||!app.getInputConfig)return;
   const current=app.getInputConfig();
   if(current.mouseMode!==prefs.mouseMode||current.touchMode!==prefs.touchMode){
@@ -1458,6 +1539,13 @@ function syncPipMirror(stream) {
   }
   try {
     if (navigator.mediaSession) {
+      if (typeof MediaMetadata === 'function') {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: stream.pc?.name || 'Remote Streaming',
+          artist: 'Bazzite Companion',
+        });
+      }
+      navigator.mediaSession.playbackState = 'playing';
       for (const action of ['seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack', 'pause', 'play']) {
         try { navigator.mediaSession.setActionHandler(action, null); } catch {}
       }
@@ -1466,6 +1554,37 @@ function syncPipMirror(stream) {
       });
     }
   } catch {}
+}
+
+function requestWebkitPip(stream, video) {
+  if (typeof video.webkitSupportsPresentationMode !== 'function' ||
+      !video.webkitSupportsPresentationMode('picture-in-picture')) {
+    return null;
+  }
+  if (video.webkitPresentationMode === 'picture-in-picture') {
+    stream.pipActive = true;
+    return Promise.resolve(true);
+  }
+  return new Promise(resolve => {
+    let done = false;
+    const finish = ok => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      video.removeEventListener('webkitpresentationmodechanged', onChange);
+      if (ok) stream.pipActive = true;
+      resolve(ok);
+    };
+    const onChange = () => finish(video.webkitPresentationMode === 'picture-in-picture');
+    const timer = setTimeout(() => finish(video.webkitPresentationMode === 'picture-in-picture'), 350);
+    video.addEventListener('webkitpresentationmodechanged', onChange);
+    try {
+      video.webkitSetPresentationMode('picture-in-picture');
+      if (video.webkitPresentationMode === 'picture-in-picture') finish(true);
+    } catch {
+      finish(false);
+    }
+  });
 }
 
 function startNativePipGesture(stream) {
@@ -1478,14 +1597,8 @@ function startNativePipGesture(stream) {
   for (const video of candidates) {
     const doc = video.ownerDocument || document;
     try {
-      if (typeof video.webkitSupportsPresentationMode === 'function' &&
-          video.webkitSupportsPresentationMode('picture-in-picture')) {
-        if (video.webkitPresentationMode !== 'picture-in-picture') {
-          video.webkitSetPresentationMode('picture-in-picture');
-        }
-        stream.pipActive = video.webkitPresentationMode === 'picture-in-picture';
-        if (stream.pipActive) return Promise.resolve(true);
-      }
+      const webkitAttempt = requestWebkitPip(stream, video);
+      if (webkitAttempt) return webkitAttempt;
       if (typeof video.requestPictureInPicture === 'function' && doc.pictureInPictureEnabled !== false) {
         if (doc.pictureInPictureElement === video) {
           stream.pipActive = true;
@@ -1561,19 +1674,13 @@ async function enterNativePip(stream) {
   const mirror = pipMirrorElement();
   const iframeVideo = streamVideoElement(stream);
   const candidates = [];
-  if (iframeVideo && iframeVideo.readyState >= 2 && iframeVideo.videoWidth > 0) candidates.push(iframeVideo);
   if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
+  if (iframeVideo && iframeVideo.readyState >= 2 && iframeVideo.videoWidth > 0) candidates.push(iframeVideo);
   for (const video of candidates) {
     const doc = video.ownerDocument || document;
     try {
-      if (typeof video.webkitSupportsPresentationMode === 'function' &&
-          video.webkitSupportsPresentationMode('picture-in-picture')) {
-        if (video.webkitPresentationMode !== 'picture-in-picture') {
-          video.webkitSetPresentationMode('picture-in-picture');
-        }
-        stream.pipActive = true;
-        return true;
-      }
+      const webkitAttempt = requestWebkitPip(stream, video);
+      if (webkitAttempt && await webkitAttempt) return true;
       if (typeof video.requestPictureInPicture === 'function' && doc.pictureInPictureEnabled !== false) {
         if (doc.pictureInPictureElement === video) {
           stream.pipActive = true;
@@ -1661,10 +1768,12 @@ async function openStreaming(stream, options) {
   if (options.virtualDisplay && options.turnOffMonitors!==false && !stream.exclusive) frame.inert = true;
   frame.addEventListener('load',() => {
     if (stream !== activeStream || stream.frame !== frame) return;
+    applyViewerModes(stream);
     const signal = stream.viewer.signal;
     const inputId = stream.inputId;
     const viewerGeometry=event=>{
       if(event.target.localName==='video'&&stream===activeStream&&stream.frame===frame){
+        applyViewerModes(stream);
         syncPipMirror(stream);
         stage.dispatchEvent(new Event('streaming-viewer-change'));
       }
@@ -1688,6 +1797,7 @@ async function openStreaming(stream, options) {
       if ((document.hidden && !stream.pipActive) || stream!==activeStream || stream.switching || frame!==stream.frame) return;
       const peer=frame.contentWindow?.bcmStreamingPeer;
       const video=frame.contentDocument?.querySelector('video');
+      applyViewerModes(stream);
       syncPipMirror(stream);
       stream.transportInterrupted=['disconnected','failed','closed'].includes(peer?.connectionState);
       if (videoEnded(stream.network,peer,video,Date.now())) {

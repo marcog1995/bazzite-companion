@@ -1663,7 +1663,8 @@ def exercise(html, origin, width):
     assert run("""const other=document.querySelector('#detectedOtherDevices').innerText;
       return other.includes('Fixture keyboard') && other.includes('Fixture receiver') &&
         document.querySelector('#detectedOtherDevices').open &&
-        [...document.querySelectorAll('#controller-devices select option')].some(option=>option.textContent.includes('Not a Controller')) &&
+        [...document.querySelectorAll('#controller-devices select option')].some(option=>option.textContent==='Mouse') &&
+        ![...document.querySelectorAll('#controller-devices select option')].some(option=>option.textContent.includes('Not a Controller')) &&
         document.querySelectorAll('#detectedOtherDevices [data-wake-toggle],#detectedOtherDevices [data-wake-session]').length === 0;""") == 'true'
     assert run("return document.querySelector('#wakeCount').textContent === 'Enabled · 1 of 2 wake sources' && document.querySelector('#wakeModeSummary').textContent === 'Game Mode after wake · On'") == 'true'
     run("document.querySelector('[data-tab=controller-wake]').click();return true;")

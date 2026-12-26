@@ -33,10 +33,10 @@ EVENTS = {'desktop':'Desktop Mode entered','game':'Game Mode entered',
           'stream+':'Remote Streaming started','stream-':'Remote Streaming ended',
           'game+':'Steam game started','game-':'Steam game closed',
           'wake':'Every wake',
-          'wake-any':'Any controller reconnects',
-          'wake-selected':'Selected controller reconnects',
-          'wake-none':'No controller reconnects',
-          'wake-none-selected':'No selected controller reconnects'}
+          'wake-any':'Any device reconnects',
+          'wake-selected':'Selected device reconnects',
+          'wake-none':'No device reconnects',
+          'wake-none-selected':'No selected device reconnects'}
 WAKE_TRIGGERS = ('wake', 'wake-any', 'wake-selected', 'wake-none', 'wake-none-selected')
 WAKE_EXECUTION_DELAYS = (0, 2, 5, 10, 30)
 WAKE_MODE_FILTERS = ('any', 'desktop', 'game')
@@ -165,16 +165,16 @@ def checked(data,records,owner,key):
                 raise ValueError('Choose a valid execution delay (0, 2, 5, 10, or 30 seconds).')
             raw_targets = data.get('targets', [])
             if not isinstance(raw_targets, list) or len(raw_targets) > 32 or any(not isinstance(t, str) or not t for t in raw_targets):
-                raise ValueError('Choose valid controllers for this wake automation.')
+                raise ValueError('Choose valid devices for this wake automation.')
             selected_targets = list(dict.fromkeys(raw_targets))
             known_targets = event_targets(event) if event in ('wake-selected', 'wake-none-selected') else {}
             prev_names = previous.get('targetNames') if isinstance(previous.get('targetNames'), dict) else {}
             if event in ('wake-selected', 'wake-none-selected'):
                 if not selected_targets:
-                    raise ValueError('Select at least one controller for this trigger.')
+                    raise ValueError('Select at least one device for this trigger.')
                 for tid in selected_targets:
                     if tid not in known_targets and tid not in prev_names:
-                        raise ValueError('Select an available controller.')
+                        raise ValueError('Select an available device.')
                 target_names = {tid: known_targets.get(tid) or prev_names.get(tid, tid) for tid in selected_targets}
             else:
                 selected_targets = []
@@ -241,7 +241,7 @@ def event_targets(event):
         return {access.digest(ascii(key)):name for key,name in known.items()}
     if event in ('wake-selected', 'wake-none-selected'):
         import wake_on_controller
-        known, _ = wake_on_controller.controller_sources(core.HOME)
+        known, _ = wake_on_controller.wake_device_sources(core.HOME)
         return dict(known)
     if event in ('game+','game-'):
         return {key:name for key,name,_ in pc_status.games()}

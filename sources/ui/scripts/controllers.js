@@ -123,14 +123,14 @@ const DETECTED_CLASSIFICATIONS=[
  ['Automatic','Automatic'],
  ['Controller','Controller'],
  ['Wireless Receiver','Wireless Receiver'],
- ['Mouse','Mouse (Not a Controller)'],
- ['Keyboard','Keyboard (Not a Controller)'],
- ['Audio Device','Audio Device (Not a Controller)'],
- ['Other Device','Other Device (Not a Controller)'],
- ['Generic Device','Not a Controller (Generic Device)'],
+ ['Mouse','Mouse'],
+ ['Keyboard','Keyboard'],
+ ['Audio Device','Audio Device'],
+ ['Other Device','Other Device'],
+ ['Generic Device','Generic Device'],
 ];
 function deviceConnected(device){return !(device.present===false||device.connected===false||device.state==='Disconnected');}
-function deviceEffectiveClassification(classification){return classification==='Controller'?'Controller':'Not a Controller ('+classification+')';}
+function deviceEffectiveClassification(classification){return classification||'Other Device';}
 function deviceIdentity(device){
  const id=String(device.id||'');
  const short=id.length>12?id.slice(0,6)+'…'+id.slice(-4):id;
@@ -171,7 +171,8 @@ function deviceBatteryHTML(device,allDevices){
 function classificationControl(device){
  if(!device.canClassify)return '<div class="device-row-classify"><span class="field-label">Device Type</span><span class="mini-note classification-static">Automatic</span></div>';
  const selected=device.manualClassification?(device.deviceTypeOverride||device.classification):'Automatic';
- const detectedHint=device.detectedCategory?`Automatic (${device.detectedCategory.replace(/s$/,'')})`:'Automatic';
+ const detectedLabel=device.detectedCategory==='Controllers'?'Controller':device.detectedCategory==='Wireless Receivers'?'Wireless Receiver':'Other Device';
+ const detectedHint='Automatic ('+detectedLabel+')';
  const opts=DETECTED_CLASSIFICATIONS.filter(([v])=>v!=='Generic Device'||selected==='Generic Device');
  return '<label class="device-row-classify"><span class="field-label">Device Type</span><select aria-label="Classification for '+esc(device.name)+
   '" data-wake-classify="'+esc(device.id)+'">'+opts.map(([value,label])=>
@@ -418,9 +419,7 @@ function renderWakeDevices(payload){
    esc(d.name)+'" data-wake-session="'+esc(d.id)+'"'+(d.gameModeEnabled?' checked':'')+'> <span>'+esc(d.name)+' <span class="mini-note">('+(deviceConnected(d)?'Connected':'Disconnected')+')</span></span></label>').join('');
  }
  if($('wakeAutomationsHost')&&window.bcmCompanion?.wakeAutomations){
-  bcmCompanion.wakeAutomations($('wakeAutomationsHost'),data=>api('/api/automation',data),{
-   onManageAll:()=>tab('automation')
-  });
+  bcmCompanion.wakeAutomations($('wakeAutomationsHost'),data=>api('/api/automation',data));
  }
  $('controllerWake').querySelectorAll('details[data-options]').forEach(el=>el.open=options.has(el.dataset.options));
  applyDetailsState($('controllerWake'));

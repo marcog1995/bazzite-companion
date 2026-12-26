@@ -313,7 +313,10 @@ printf '<input>'
 
         self.assertEqual(wake_on_controller.categorize_device({'classification':'Controller'}), 'Controllers')
         self.assertEqual(wake_on_controller.categorize_device({'connection':'Wireless receiver'}), 'Wireless Receivers')
-        self.assertEqual(wake_on_controller.categorize_device({'name':'Logitech MX Master Mouse'}), 'Mice')
-        self.assertEqual(wake_on_controller.categorize_device({'name':'Keychron Keyboard'}), 'Keyboards')
-        self.assertEqual(wake_on_controller.categorize_device({'name':'Sony WH-1000XM5 Headphones'}), 'Audio Devices')
+        # Non-controller peripherals stay in Other Devices until manually categorized.
+        self.assertEqual(wake_on_controller.categorize_device({'name':'Logitech MX Master Mouse'}), 'Other Devices')
+        self.assertEqual(wake_on_controller.categorize_device({'name':'Keychron Keyboard'}), 'Other Devices')
+        self.assertEqual(wake_on_controller.categorize_device({'name':'Sony WH-1000XM5 Headphones'}), 'Other Devices')
+        self.assertEqual(wake_on_controller.categorize_device({'name':'Logitech MX Master Mouse', 'deviceTypeOverride':'Mouse'}), 'Mice')
+        self.assertEqual(wake_on_controller.categorize_device({'name':'Keychron Keyboard', 'deviceTypeOverride':'Keyboard'}), 'Keyboards')
         self.assertEqual(wake_on_controller.categorize_device({'name':'Unknown HID', 'deviceTypeOverride':'Audio Device'}), 'Audio Devices')

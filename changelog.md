@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.5.3-experimental.11
+
+- **Manual peripheral categorization & clean Device Type labels:** Stop auto-categorizing non-controller peripherals by name in `wake_on_controller.categorize_device()` so only manual classification moves devices out of **Other Devices** (and unlocks them in **Wake Settings**); remove redundant `(Not a Controller)` suffixes from Manager and Remote **Device Type** menus and fix `Automatic (...)` hints.
+- **Wake Automations & Apps & Automation polish:** Remove the duplicate **Manage all automations** button in Manager **Wake Settings**, make saved Wake Automations collapsible, replace the broken action search with a shared live-filtering `actionPicker()` in both **Wake Automations** and **Apps & Automation**, and generalize Wake Automation `When` triggers and target pickers from `controller` to `device` using categorized devices (`wake_device_sources()`).
+- **Remote Streaming Trackpad default, PiP & draggable Mini Player:** Apply `applyViewerModes()` on iframe load, video metadata/playing, and watch ticks so **Trackpad** (`mouseRelative`) is consistently active by default on newly paired devices; handle Safari's asynchronous `webkitSetPresentationMode('picture-in-picture')` transition, register `mediaSession` playback metadata/state and mirror-first ordering for auto-PiP on swipe-home, and make the in-app Mini Player draggable with viewport clamping.
+
 ## 1.5.3-experimental.10
 
 - Align `tests/webkit_manager_smoke.py` with the new **Wake from Sleep** behavior so manually classified non-controller peripherals (e.g. `Keyboard`) are verified to appear in **Wake from Sleep** while remaining excluded from controller battery listings.
