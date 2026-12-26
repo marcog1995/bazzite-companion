@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.5.3-experimental.12
+
+- **Separate `Uncategorized` from `Other Devices`:** Keep unclassified non-controller peripherals in a collapsed **Uncategorized** section (`Automatic (Uncategorized)`) excluded from **Wake Settings** and **Wake Automations**, while making manually assigned **Other Device** its own **Other Devices** category eligible for both **Wake Settings** and **Wake Automations**.
+- **Streamlined Remote Streaming Touchscreen options:** Place **Trackpad** (`mouseRelative`) first and default in the Touchscreen selector, followed by **Direct Pointer**, removing redundant legacy options from the dropdown while preserving saved preferences.
+- **iOS Picture-in-Picture & Dynamic Island fix:** Remove `mediaSession.metadata`/`playbackState` so iOS Dynamic Island no longer shows audio-only `-10s`/`+10s` controls; prefer the live visible stream `<video>` (with video and audio tracks) first for Safari iOS WebRTC PiP, and fall back immediately to the draggable in-app Mini Player in iOS standalone Home Screen PWAs.
+
 ## 1.5.3-experimental.11
 
 - **Manual peripheral categorization & clean Device Type labels:** Stop auto-categorizing non-controller peripherals by name in `wake_on_controller.categorize_device()` so only manual classification moves devices out of **Other Devices** (and unlocks them in **Wake Settings**); remove redundant `(Not a Controller)` suffixes from Manager and Remote **Device Type** menus and fix `Automatic (...)` hints.

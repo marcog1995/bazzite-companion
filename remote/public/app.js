@@ -1518,6 +1518,7 @@ function syncPipMirror(stream) {
   try {
     iframeVideo.disablePictureInPicture = false;
     iframeVideo.setAttribute('playsinline', '');
+    iframeVideo.setAttribute('webkit-playsinline', '');
     if ('autoPictureInPicture' in iframeVideo) iframeVideo.autoPictureInPicture = true;
     bindPipLifecycle(stream, iframeVideo, signal);
   } catch {}
@@ -1531,6 +1532,7 @@ function syncPipMirror(stream) {
     }
     mirror.muted = true;
     mirror.playsInline = true;
+    mirror.setAttribute('webkit-playsinline', '');
     mirror.disablePictureInPicture = false;
     if ('autoPictureInPicture' in mirror) mirror.autoPictureInPicture = true;
     bindPipLifecycle(stream, mirror, signal);
@@ -1539,14 +1541,9 @@ function syncPipMirror(stream) {
   }
   try {
     if (navigator.mediaSession) {
-      if (typeof MediaMetadata === 'function') {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: stream.pc?.name || 'Remote Streaming',
-          artist: 'Bazzite Companion',
-        });
-      }
-      navigator.mediaSession.playbackState = 'playing';
-      for (const action of ['seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack', 'pause', 'play']) {
+      // Never set mediaSession.metadata or playbackState='playing': on iOS that
+      // spawns an audio-only Dynamic Island capsule with -10s/+10s controls.
+      for (const action of ['seekbackward', 'seekforward', 'seekto', 'previoustrack', 'nexttrack', 'pause', 'play', 'stop']) {
         try { navigator.mediaSession.setActionHandler(action, null); } catch {}
       }
       navigator.mediaSession.setActionHandler('enterpictureinpicture', () => {
@@ -1589,16 +1586,25 @@ function requestWebkitPip(stream, video) {
 
 function startNativePipGesture(stream) {
   if (!stream || stream !== activeStream) return null;
+  // iOS Home Screen standalone PWAs do not support OS-level Picture-in-Picture.
+  if (window.navigator?.standalone === true) return null;
   const mirror = pipMirrorElement();
   const iframeVideo = streamVideoElement(stream);
   const candidates = [];
-  if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
+  // Prefer the visible playing stream video (has both video + audio tracks,
+  // required by iOS Safari WebRTC PiP) before the muted mirror element.
   if (iframeVideo && iframeVideo.readyState >= 2 && iframeVideo.videoWidth > 0) candidates.push(iframeVideo);
-  for (const video of candidates) {
+  if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
+  if (!candidates.length) return null;
+  const tryAt = index => {
+    if (index >= candidates.length || stream !== activeStream) return Promise.resolve(false);
+    const video = candidates[index];
     const doc = video.ownerDocument || document;
     try {
       const webkitAttempt = requestWebkitPip(stream, video);
-      if (webkitAttempt) return webkitAttempt;
+      if (webkitAttempt) {
+        return webkitAttempt.then(ok => ok ? true : tryAt(index + 1));
+      }
       if (typeof video.requestPictureInPicture === 'function' && doc.pictureInPictureEnabled !== false) {
         if (doc.pictureInPictureElement === video) {
           stream.pipActive = true;
@@ -1607,11 +1613,12 @@ function startNativePipGesture(stream) {
         return Promise.resolve(video.requestPictureInPicture()).then(() => {
           stream.pipActive = true;
           return true;
-        }).catch(() => false);
+        }).catch(() => tryAt(index + 1));
       }
-    } catch { /* Try next candidate or fall back to in-app mini player. */ }
-  }
-  return null;
+    } catch { /* Try next candidate. */ }
+    return tryAt(index + 1);
+  };
+  return tryAt(0);
 }
 
 function minimizeStreaming({preferNativePip = false} = {}) {
@@ -1670,12 +1677,18 @@ function expandStreaming() {
 
 async function enterNativePip(stream) {
   if (!stream || stream !== activeStream) return false;
+  if (window.navigator?.standalone === true) return false;
   syncPipMirror(stream);
   const mirror = pipMirrorElement();
   const iframeVideo = streamVideoElement(stream);
   const candidates = [];
-  if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
-  if (iframeVideo && iframeVideo.readyState >= 2 && iframeVideo.videoWidth > 0) candidates.push(iframeVideo);
+  if (stream.minimized) {
+    if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
+    if (iframeVideo && iframeVideo.readyState >= 2 && iframeVideo.videoWidth > 0) candidates.push(iframeVideo);
+  } else {
+    if (iframeVideo && iframeVideo.readyState >= 2 && iframeVideo.videoWidth > 0) candidates.push(iframeVideo);
+    if (mirror && mirror.readyState >= 2 && mirror.videoWidth > 0) candidates.push(mirror);
+  }
   for (const video of candidates) {
     const doc = video.ownerDocument || document;
     try {

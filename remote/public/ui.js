@@ -420,7 +420,7 @@ export function streamingPage(h) {
       node('p',{id:'streaming-settings-status',class:'small',role:'status'}),
       node('p',{id:'streaming-diagnostic-values',class:'small',role:'status'})]],
     ['mouse','Mouse & Touch',[
-      field('Touchscreen',select([['directPointer','Direct Pointer'],['mouseRelative','Trackpad'],['touch','Direct Touch'],['localCursor','Local cursor'],['pointAndDrag','Point and Drag']],'mouseRelative',
+      field('Touchscreen',select([['mouseRelative','Trackpad'],['directPointer','Direct Pointer']],'mouseRelative',
         {id:'streaming-touch-mode',onchange:event=>h.inputMode?.('touchMode',event.target.value)})),
       node('p',{id:'streaming-touch-mode-note',class:'small muted'}),
       node('div',{id:'streaming-pointer-offset-settings',class:'stack'},
@@ -1378,12 +1378,12 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
 
   if (active === 'devices') {
     const categories = Array.isArray(inv.categories) && inv.categories.length ? inv.categories
-      : ['Controllers','Wireless Receivers','Mice','Keyboards','Audio Devices','Other Devices'];
+      : ['Controllers','Wireless Receivers','Mice','Keyboards','Audio Devices','Other Devices','Uncategorized'];
     const sortDevs = list => [...list].sort((a, b) => (isConnected(b) ? 1 : 0) - (isConnected(a) ? 1 : 0) || String(a.name || '').localeCompare(String(b.name || '')));
     const byCat = new Map(categories.map(c => [c, []]));
     for (const dev of sortDevs(devices)) {
-      const cat = dev.category || (dev.classification === 'Controller' ? 'Controllers' : 'Other Devices');
-      (byCat.get(cat) || byCat.get('Other Devices')).push(dev);
+      const cat = dev.category || (dev.classification === 'Controller' ? 'Controllers' : 'Uncategorized');
+      (byCat.get(cat) || byCat.get('Uncategorized') || byCat.get('Other Devices')).push(dev);
     }
     let renderedAny = false;
     for (const cat of categories) {
@@ -1398,7 +1398,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
         const batText = bat && Number.isInteger(bat.capacity) ? `${bat.capacity}%${bat.status ? ' · ' + bat.status : ''}` : '';
         const selectedType = d.manualClassification ? (d.deviceTypeOverride || d.deviceType || 'Controller') : 'Automatic';
         const detectedLabel = d.detectedCategory === 'Controllers' ? 'Controller'
-          : d.detectedCategory === 'Wireless Receivers' ? 'Wireless Receiver' : 'Other Device';
+          : d.detectedCategory === 'Wireless Receivers' ? 'Wireless Receiver' : 'Uncategorized';
         const typeSelect = select(deviceTypes.map(opt => [opt, opt === 'Automatic' ? `Automatic (${detectedLabel})` : opt]),
           selectedType, {'aria-label':'Device type for ' + d.name, disabled:!d.canClassify,
             onchange:e => h.deviceAction({action:'classify', id:d.id, name:e.target.value})});

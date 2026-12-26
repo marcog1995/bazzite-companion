@@ -59,6 +59,7 @@ DEVICE_CATEGORIES = (
     'Keyboards',
     'Audio Devices',
     'Other Devices',
+    'Uncategorized',
 )
 DEVICE_TYPE_OPTIONS = (
     'Automatic',
@@ -86,6 +87,7 @@ CATEGORY_TO_DEVICE_TYPE = {
     'Keyboards': 'Keyboard',
     'Audio Devices': 'Audio Device',
     'Other Devices': 'Other Device',
+    'Uncategorized': 'Uncategorized',
 }
 
 
@@ -106,7 +108,7 @@ def categorize_device(row):
         return 'Wireless Receivers'
     if row.get('deviceClass') == CONTROLLER or row.get('classification') == CONTROLLER:
         return 'Controllers'
-    return 'Other Devices'
+    return 'Uncategorized'
 INPUT_EVENT = struct.Struct("@llHHi")
 OBSERVED = {}
 OBSERVED_LOCK = threading.Lock()
@@ -575,7 +577,7 @@ def wake_device_sources(home=None, *, host=None):
     monitor = context['monitor']
     aliases = monitor.get('aliases', {})
     classifications = monitor.get('classifications', {})
-    categorized_types = {'Controller', 'Wireless Receiver', 'Mouse', 'Keyboard', 'Audio Device'}
+    categorized_types = {'Controller', 'Wireless Receiver', 'Mouse', 'Keyboard', 'Audio Device', 'Other Device'}
     known, connected = {}, {}
     for key, target in context['devices'].items():
         cls = context['classes'].get(key)

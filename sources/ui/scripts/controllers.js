@@ -171,7 +171,7 @@ function deviceBatteryHTML(device,allDevices){
 function classificationControl(device){
  if(!device.canClassify)return '<div class="device-row-classify"><span class="field-label">Device Type</span><span class="mini-note classification-static">Automatic</span></div>';
  const selected=device.manualClassification?(device.deviceTypeOverride||device.classification):'Automatic';
- const detectedLabel=device.detectedCategory==='Controllers'?'Controller':device.detectedCategory==='Wireless Receivers'?'Wireless Receiver':'Other Device';
+ const detectedLabel=device.detectedCategory==='Controllers'?'Controller':device.detectedCategory==='Wireless Receivers'?'Wireless Receiver':'Uncategorized';
  const detectedHint='Automatic ('+detectedLabel+')';
  const opts=DETECTED_CLASSIFICATIONS.filter(([v])=>v!=='Generic Device'||selected==='Generic Device');
  return '<label class="device-row-classify"><span class="field-label">Device Type</span><select aria-label="Classification for '+esc(device.name)+
@@ -284,12 +284,12 @@ function renderDetectedDevices(payload){
  $('detectedControllerRows').innerHTML=controllers.length?cards.join(''):
   '<p class="mini-note">No devices are currently classified as controllers. Classify a detected device or connect a controller, then refresh.</p>';
  if($('detectedControllersCatCount'))$('detectedControllersCatCount').textContent=physical.length?'('+physical.length+')':'';
- const midCats=['Wireless Receivers','Mice','Keyboards','Audio Devices'];
+ const midCats=['Wireless Receivers','Mice','Keyboards','Audio Devices','Other Devices'];
  const extraHost=$('detectedExtraCategories');
  const otherBucket=[];
  const midBuckets=new Map(midCats.map(c=>[c,[]]));
  for(const dev of sortDevices(others)){
-  const cat=dev.category||'Other Devices';
+  const cat=dev.category||'Uncategorized';
   if(midBuckets.has(cat))midBuckets.get(cat).push(dev);
   else otherBucket.push(dev);
  }
