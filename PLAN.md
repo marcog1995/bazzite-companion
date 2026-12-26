@@ -7,7 +7,8 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 ## 2026-12-26 · 1.5.3-experimental.15
 
 - [x] Prepared the authorized Experimental pre-release from the consolidation worktree. Ruff, 29 release and project tests and two byte-identical builds passed locally. Hardware and #26 acceptance remain open as described below.
-- [ ] Verify the branch, tag workflow, public downloads, embedded manifest and Manager feed.
+- [x] Published [1.5.3-experimental.15](https://github.com/marcog1995/bazzite-companion/releases/tag/v1.5.3-experimental.15) as a pre-release. Verified experimental and tag at 66de1944a73059f245a8ed60dd846f168b7a603e. [Branch CI](https://github.com/marcog1995/bazzite-companion/actions/runs/51952876490) and [Release](https://github.com/marcog1995/bazzite-companion/actions/runs/51952878976) passed.
+- [x] Both public downloads matched the local builds and GitHub sizes and SHA-256 digests. PYZ b74e5edd70e21e20f635f5ff091fd1f44658a690f63ddd9d342f4558ed0e98c4 and ZIP 41ead70a8bd3545a47fe41d8dd8d156f56b98bd49b0911c7399f5aaa803c0dca. Verified CRCs, enclosed launcher, manifest, excluded coordination files and Manager Experimental feed selection. No Latest Stable release before or after publication.
 
 ## 2026-12-26 · Consolidation audit
 

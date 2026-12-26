@@ -93,6 +93,10 @@ No jobs or agents need resuming in place. All edits, including untracked collabo
 - Updated the five open tracker entries and the wake ownership rule. The Italian report and manual matrix are saved locally in ~/Documents/Bazzite-Companion-audit-2026-12-26.md outside the repository. No version change, publication, installation, issue update or commit.
 - Acceptance requires a separate reviewer and real systems. Check #11 physical pointer release and uinput, #20–21 CEC state changes and saved bindings, #25 native PiP and restoration, #26 USB and Bluetooth reconnects, exclusions and transition count. Also verify PipeWire volume and mute, desktop integration, touch, real network and certificate lifecycle, and installation, rollback, Decky and removal on a disposable Bazzite host.
 
+### 2026-12-26 · Subsequent authorized publication
+
+Published 1.5.3-experimental.15 from 66de194 after the audit. See [release verification](../PLAN.md#2026-12-26--153-experimental15) for both workflows and public asset hashes. Earlier build hashes refer to the audit candidate. Hardware acceptance and #26 remain open.
+
 ### Exact restart point
 
 Prioritize a dedicated higher-reasoning session for #26. Trace session-changing steps and managed switching together, require at most one transition per cycle and cover suspend originating in Game Mode. Decide how to reconfirm legacy ownerless profiles and obsolete non-controller selections without guessing ownership. Then obtain independent review and record the manual matrix results. Preserve the local worktree and do not repeat completed checks unless affected by new changes.
