@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.5.3-experimental.18
+
+- **Function Bar icons & Shortcuts popover:** Use a distinct `keycap` icon for the **Keyboard** command group (reserving the full keyboard icon for the virtual keyboard toggle), a `command` (`⌘`) icon for the **Shortcuts** group, keep the four-corners `fullscreen` icon for **View**, and replace the clipboard-like `Ctrl+Shift+Esc` (`task-manager`) icon with an `activity` pulse icon. Fix the duplicated `Alt+F4Alt+F4` label in the **Shortcuts** popover so iconless list items render only their label.
+- **Virtual Pad analog stick tuning:** Synchronize **Remote Input** and **Streaming Overlay** through the shared `touchPad()` component and align `padContextMode()` for `wayland`, `x11`, and `desktop` sessions. Lower the central dead zone to `4%` with an explicit Scaled Radial Deadzone remapping `[deadzone, 1.0]` smoothly onto `[0.0, 1.0]`, soften progressive response exponents (`1.35` Game Mode, `1.48` Desktop Mode), and keep zero-inertia release (`pointerup` / `touchend` / `touchcancel`) including in calibration.
+- **Default shortcuts parity & Audio Cycle hold time:** Increase default **Cycle audio output** (`AudioCycle`) hold time from `180` ms to `500` ms across Steam, DualSense, DualShock 4, Xbox, and portable defaults. Align default keyboard shortcuts (`hotkeys.json`, `HOTKEY_DEFAULT`, `DEFAULT_BINDINGS`) with all 9 non-clipboard controller system and utility shortcuts (`AudioCycle`, `SteamQuitGame`, `SteamRefresh`, `SteamRestart`, `GamescopeRestart`, `PlasmaDesktop`, `PowerSuspend`, `PowerReboot`, `PowerOff`).
+
 ## 1.5.3-experimental.17
 
 - **iOS & streaming visual reliability:** Keep `html`, `body`, the streaming stage, iframe, and `<video>` synchronized to the active theme background (`--bg`) across connecting, reconnecting, and app resume (including early bootstrap styling in `stream.html`), eliminating white flashes on iOS Safari/PWA. Automatically hide interactive overlays (**Virtual Gamepad** and **Function Bar**) while connecting or reconnecting while keeping the floating menu toggle accessible for Settings/Disconnect, and pad the connection modal above the status toast. Replace the native `Section` dropdown in **Streaming Settings** with horizontal scrollable pill tabs.

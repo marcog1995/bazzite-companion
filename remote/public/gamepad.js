@@ -265,11 +265,11 @@ function padIcon(index) {
 }
 
 // Normalize against the rendered touch area, in PointerEvent client coordinates.
-// Non-linear progressive curve with central deadzone: fine precision near the
-// center (extra fine in Desktop Mode) and full deflection at the outer rim.
-export const stickDefaults = {dead:10,sensitivity:100,curve:'progressive'};
-const STICK_EXPONENT_GAME = 2.2;
-const STICK_EXPONENT_DESKTOP = 2.65;
+// Scaled radial deadzone with a soft progressive curve: immediate smooth response
+// right past the deadzone and full deflection at the outer rim.
+export const stickDefaults = {dead:4,sensitivity:100,curve:'progressive'};
+const STICK_EXPONENT_GAME = 1.35;
+const STICK_EXPONENT_DESKTOP = 1.48;
 export function stickGeometry(rect) {
   return {x:rect.left+rect.width/2,y:rect.top+rect.height/2,rx:rect.width/2,ry:rect.height/2};
 }
@@ -277,10 +277,12 @@ const testRadius = () => clamp(Math.min(innerWidth,innerHeight)*.18,58,96);
 export function stickAxes(dx,dy,radius,settings=stickDefaults) {
   const distance = Math.hypot(dx,dy);
   const dead = clamp(settings.dead ?? stickDefaults.dead,0,30)/100;
-  if (!Number.isFinite(distance) || radius<=0 || distance<=radius*dead) return [0,0];
+  if (!Number.isFinite(distance) || radius<=0) return [0,0];
   const clamped = Math.min(1,distance/radius);
-  const gain = clamp(settings.sensitivity ?? 100,50,175)/100;
-  const fraction = Math.min(1,((clamped-dead)/(1-dead))*Math.max(1,gain));
+  if (clamped<=dead) return [0,0];
+  const normalized = (clamped-dead)/(1-dead);
+  const gain = clamp(settings.sensitivity ?? stickDefaults.sensitivity,50,175)/100;
+  const fraction = Math.min(1,normalized*Math.max(1,gain));
   const exponent = settings.mode==='desktop' ? STICK_EXPONENT_DESKTOP : STICK_EXPONENT_GAME;
   const shaped = settings.curve==='linear' ? fraction : Math.pow(fraction,exponent);
   // Lower sensitivity softens the midrange while retaining full boundary travel.
@@ -574,6 +576,9 @@ export function calibrate(panel,preferences,signal,mode='game') {
     point=[e.clientX,e.clientY];paint();
   };
   field.onpointerup=field.onpointercancel=field.onlostpointercapture=e=>{if(touch?.id===e.pointerId)reset();};
+  for (const type of ['touchend','touchcancel']) field.addEventListener(type,e=>{
+    if (!e.targetTouches?.length) reset();
+  },{signal});
   const resize=()=>{if(measure())reset();};
   const observer=new ResizeObserver(resize);
   observer.observe(field);

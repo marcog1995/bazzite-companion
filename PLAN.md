@@ -4,8 +4,15 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
-## 2026-12-26 · 1.5.3-experimental.17
+## 2026-12-26 · 1.5.3-experimental.18
 
+- [x] **Function Bar icons, Analog Stick tuning & Default Shortcuts:**
+  - Added distinct `keycap`, `command` (`⌘`), and `activity` SVG icon paths in `remote/public/ui.js` (keeping `keyboard`, `shortcuts`, `fullscreen`, and `system` unchanged); updated `remote/public/streaming-controls.js` so `group:keyboard` uses `keycap`, `group:shortcuts` uses `command`, `group:view` retains `fullscreen`, `keyboard` keeps the virtual keyboard icon exclusively, and `task-manager` uses `activity`; fixed duplicate `Alt+F4Alt+F4` text in `secondaryMenu()` so iconless list-layout items render only their label (`Alt+F4`).
+  - Tuned Virtual Pad analog sticks in shared `remote/public/gamepad.js` (synchronized across Remote Input and Streaming Overlay): lowered default deadzone to `4%` (`0.04`) with explicit Scaled Radial Deadzone remapping `[deadzone, 1.0] → [0.0, 1.0]`, softened progressive exponents (`1.35` Game Mode / `1.48` Desktop Mode), added `touchend`/`touchcancel` reset listeners in `calibrate()`, and aligned `padContextMode()` in `remote/public/app.js` for `wayland`/`x11`/`desktop` sessions. Updated `documentation/remote_input.md`, `documentation/remote_streaming.md`, and `documentation/remote_app.md`.
+  - Updated default **Cycle audio output** (`target:builtin:AudioCycle`) hold time from `180` ms to `500` ms across `steam.json`, `generic.json` (`dualsense`, `dualshock4`, `xbox`), and `profiles/controller-defaults.json`; aligned default keyboard shortcuts (`hotkeys.json`, `manager_core.HOTKEY_DEFAULT`, `keyboard_hotkeys.DEFAULT_BINDINGS`) to cover all 9 non-clipboard controller default actions (`AudioCycle`, `SteamQuitGame`, `SteamRefresh`, `SteamRestart`, `GamescopeRestart`, `PlasmaDesktop`, `PowerSuspend`, `PowerReboot`, `PowerOff`).
+  - Verification passed: `python3 remote/build.py`, `remote/tests/jsc_model.py` (37/37), controller config checks (`steam.json` 11/11, `generic.json` 11×3), Python unit suite (`527` passed on full discovery + `6/6` `tests/test_project_rules.py` after switching to `manager_fixture.load_manager()`), `remote/tests/webkit_smoke.py`, `remote/tests/webkit_streaming_rotation.py`, `remote/tests/webkit_update_smoke.py`, and `tests/webkit_manager_smoke.py` (`xvfb-run`). Physical iOS/Android portrait & landscape and touchscreen feel verification pending. (`ruff`, `node`, `npm` unavailable locally.)
+
+## 2026-12-26 · 1.5.3-experimental.17
 - [x] **Fase 1 — Critical streaming & iOS fixes:**
   - Replaced hardcoded `#000` backgrounds on `html`, `body`, `#streaming-host`, `#streaming-stage`, `#streaming-viewer`, `.streaming-stream`, `.streaming-pip-video`, and the streaming iframe (`attachStreamingViewer()` + `stream.html` bootstrap in `sources/remote_streaming.py`) with the active theme's `--bg` token; added `syncStreamingFrameTheme()` on theme changes, `pageshow`, `visibilitychange`, and `prefers-color-scheme` changes; hid `.streaming-stream` until `data-loaded="1"`; updated `meta[name="theme-color"]` and `.streaming-live-status` / `#streaming-pan::after` to use theme tokens.
   - Added `pending` state in `trackStreamingControls()` (`setPending()`) and `.streaming-connecting` on `#streaming-stage` while `!ready || switching || transportInterrupted` to hide and disable `.pad-overlay`, `#streaming-function-bar`, and `#streaming-secondary` while keeping `#streaming-controls-toggle` (opening Quick Menu for Settings/Disconnect) usable; padded `#modal-parent` bottom inside the iframe so the connection modal clears the bottom status toast.
@@ -69,7 +76,7 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 ## GitHub Issues Tracker (`marcog1995/bazzite-companion`)
 
-Current version: `1.5.3-experimental.17` (next target bump: **`1.5.3-experimental.18`**).
+Current version: `1.5.3-experimental.18` (next target bump: **`1.5.3-experimental.19`**).
 
 See [current verification evidence for all 27 issues](.agents/issues-audit.md). The table records historical implementation milestones. Open issues #11, #20, #21, #25 and #26 await owner review. The lifecycle checks cover shared infrastructure and do not change issue acceptance.
 

@@ -11,7 +11,7 @@
           "LB"
         ],
         "action": "target:builtin:AudioCycle",
-        "hold_ms": 180,
+        "hold_ms": 500,
         "cooldown_ms": 1800,
         "enabled": true
       },
@@ -134,7 +134,7 @@
           "L1"
         ],
         "action": "target:builtin:AudioCycle",
-        "hold_ms": 180,
+        "hold_ms": 500,
         "cooldown_ms": 1800,
         "enabled": true
       },
@@ -257,7 +257,7 @@
           "L1"
         ],
         "action": "target:builtin:AudioCycle",
-        "hold_ms": 180,
+        "hold_ms": 500,
         "cooldown_ms": 1800,
         "enabled": true
       },
@@ -380,7 +380,7 @@
           "L1"
         ],
         "action": "target:builtin:AudioCycle",
-        "hold_ms": 180,
+        "hold_ms": 500,
         "cooldown_ms": 1800,
         "enabled": true
       },

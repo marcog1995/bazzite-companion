@@ -520,14 +520,14 @@ test('standard gamepad positions, analog ownership, Moonlight flags and teardown
 });
 
 test('touch sticks start at neutral and preserve signed circular travel after resizing',()=>{
-  assert.equal(stickDefaults.dead,10);
+  assert.equal(stickDefaults.dead,4);
   for (const radius of [34,68,125]) {
     assert.deepEqual(stickAxes(0,0,radius),[0,0]);
-    assert.deepEqual(stickAxes(radius*0.1,0,radius),[0,0]);
-    const samples=[.15,.3,.5,.75,1].map(f=>stickAxes(radius*f,0,radius)[0]);
-    assert.ok(samples[0]>0 && samples[0]<.03);
+    assert.deepEqual(stickAxes(radius*0.04,0,radius),[0,0]);
+    const samples=[.05,.15,.3,.5,.75,1].map(f=>stickAxes(radius*f,0,radius)[0]);
+    assert.ok(samples[0]>0 && samples[0]<.02);
     assert.ok(samples.every((v,i)=>!i || v>samples[i-1]));
-    assert.ok(Math.abs(samples[4]-1)<1e-8);
+    assert.ok(Math.abs(samples[5]-1)<1e-8);
     const [cx,cy]=stickAxes(radius*3,-radius*4,radius);
     assert.ok(Math.abs(Math.hypot(cx,cy)-1)<1e-8);
     const [x,y]=stickAxes(-radius,radius,radius);
@@ -629,6 +629,9 @@ test('validates floating control preferences and preserves independent orientati
   assert.ok(['up','down','left','right','home','end','pageup','pagedown'].every(k=>barGroups['group:navigation'].items.includes(k)));
   assert.ok(['copy','copy-device','paste-pc','paste-device'].every(k=>barGroups['group:clipboard'].items.includes(k)));
   assert.ok(['cut','undo','alt-tab'].every(k=>barGroups['group:shortcuts'].items.includes(k)));
+  assert.equal(barGroups['group:keyboard'].icon,'keycap');
+  assert.equal(barGroups['group:shortcuts'].icon,'command');
+  assert.equal(barGroups['group:view'].icon,'fullscreen');
 
 });
 
@@ -719,6 +722,9 @@ test('Analog stick non-linear response, desktop precision and strict radius clam
   const desktopMid=stickAxes(50,0,100,{...stickDefaults,mode:'desktop'})[0];
   const linearMid=stickAxes(50,0,100,{...stickDefaults,curve:'linear',mode:'game'})[0];
   assert.ok(desktopMid>0 && desktopMid<gameMid && gameMid<linearMid);
+  assert.ok(gameMid>0.30);
+  const justPast=stickAxes(4.1,0,100,{...stickDefaults,mode:'game'})[0];
+  assert.ok(justPast>0 && justPast<0.01);
   assert.ok(Math.abs(stickAxes(100,0,100,{...stickDefaults,mode:'desktop'})[0]-1)<1e-8);
   assert.ok(Math.abs(stickAxes(100,0,100,{...stickDefaults,mode:'game'})[0]-1)<1e-8);
   const geom=stickGeometry({left:10,top:20,width:100,height:100});

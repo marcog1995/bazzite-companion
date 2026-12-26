@@ -1,7 +1,14 @@
 {
   "version": 2,
   "bindings": [
-    {"id": "audio", "key": "A", "modifiers": ["CTRL", "ALT"], "action": "target:builtin:AudioCycle", "enabled": true},
-    {"id": "plasma", "key": "P", "modifiers": ["CTRL", "ALT"], "action": "target:builtin:PlasmaDesktop", "enabled": true}
+    {"id": "audio", "name": "Cycle audio output", "key": "A", "modifiers": ["CTRL", "ALT"], "action": "target:builtin:AudioCycle", "enabled": true},
+    {"id": "steam-quit-game", "name": "Force-close game", "key": "Q", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:SteamQuitGame", "enabled": true},
+    {"id": "steam-refresh", "name": "Recover Steam UI", "key": "U", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:SteamRefresh", "enabled": true},
+    {"id": "steam-restart", "name": "Restart Steam", "key": "S", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:SteamRestart", "enabled": true},
+    {"id": "gamescope-restart", "name": "Restart Gamescope", "key": "G", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:GamescopeRestart", "enabled": true},
+    {"id": "plasma", "name": "Switch to Plasma", "key": "P", "modifiers": ["CTRL", "ALT"], "action": "target:builtin:PlasmaDesktop", "enabled": true},
+    {"id": "power-suspend", "name": "Suspend PC", "key": "Z", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:PowerSuspend", "enabled": true},
+    {"id": "power-reboot", "name": "Reboot PC", "key": "R", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:PowerReboot", "enabled": true},
+    {"id": "power-off", "name": "Shut down PC", "key": "O", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:PowerOff", "enabled": true}
   ]
 }

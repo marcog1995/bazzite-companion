@@ -33,8 +33,15 @@ UNIVERSAL_CONF = bcm_paths.config_dir(HOME)/'controllers'
 CONFIG_KEYS = set('ABCDEFGHIJKLMNOPQRSTUVWXYZ') | {f'F{i}' for i in range(1, 13)}
 CONFIG_MODS = {'CTRL', 'ALT', 'SHIFT'}
 HOTKEY_DEFAULT = {'version':2, 'bindings':[
-    {'id':'audio', 'name':'Audio cycle', 'key':'A','modifiers':['CTRL','ALT'],'action':'target:builtin:AudioCycle','enabled':True},
-    {'id':'plasma','name':'Desktop mode','key':'P','modifiers':['CTRL','ALT'],'action':'target:builtin:PlasmaDesktop','enabled':True}
+    {'id':'audio', 'name':'Cycle audio output', 'key':'A','modifiers':['CTRL','ALT'],'action':'target:builtin:AudioCycle','enabled':True},
+    {'id':'steam-quit-game', 'name':'Force-close game', 'key':'Q','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:SteamQuitGame','enabled':True},
+    {'id':'steam-refresh', 'name':'Recover Steam UI', 'key':'U','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:SteamRefresh','enabled':True},
+    {'id':'steam-restart', 'name':'Restart Steam', 'key':'S','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:SteamRestart','enabled':True},
+    {'id':'gamescope-restart', 'name':'Restart Gamescope', 'key':'G','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:GamescopeRestart','enabled':True},
+    {'id':'plasma','name':'Switch to Plasma','key':'P','modifiers':['CTRL','ALT'],'action':'target:builtin:PlasmaDesktop','enabled':True},
+    {'id':'power-suspend', 'name':'Suspend PC', 'key':'Z','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:PowerSuspend','enabled':True},
+    {'id':'power-reboot', 'name':'Reboot PC', 'key':'R','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:PowerReboot','enabled':True},
+    {'id':'power-off', 'name':'Shut down PC', 'key':'O','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:PowerOff','enabled':True},
 ]}
 HOST_SYSTEM_UNITS = (
     'sshd.service', 'sshd.socket', 'ydotool.service', 'plugin_loader.service',

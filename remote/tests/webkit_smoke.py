@@ -1856,10 +1856,20 @@ def main():
             await new Promise(resolve=>setTimeout(resolve,30));
             if(edited)throw Error('Canceled editor wrote preferences');
             // Verify expandable groups on the live Function Bar popover.
-            control.update(streamingPreferences({...saved,bar:['esc','group:functions','group:navigation','group:clipboard','group:shortcuts']}));
+            control.update(streamingPreferences({...saved,bar:['esc','keyboard','group:functions','group:navigation','group:clipboard','group:shortcuts','group:keyboard','group:view']}));
             click();menu.querySelector('[data-command=bar]').click();
             const popover=stage.querySelector('#streaming-secondary');
             const safeRect=area.getBoundingClientRect();
+            const kbPath=bar.querySelector('[data-command="keyboard"] svg path')?.getAttribute('d');
+            const kbGroupPath=bar.querySelector('[data-command="group:keyboard"] svg path')?.getAttribute('d');
+            const scGroupPath=bar.querySelector('[data-command="group:shortcuts"] svg path')?.getAttribute('d');
+            const viewGroupPath=bar.querySelector('[data-command="group:view"] svg path')?.getAttribute('d');
+            if(!kbPath||!kbGroupPath||kbPath===kbGroupPath)
+              throw Error('Keyboard group icon must differ from virtual keyboard toggle icon');
+            if(scGroupPath!==icon('command').querySelector('path').getAttribute('d'))
+              throw Error('Shortcuts group icon must use command symbol');
+            if(viewGroupPath!==icon('fullscreen').querySelector('path').getAttribute('d'))
+              throw Error('View group icon must keep four-corners fullscreen symbol');
             calls.length=0;
             bar.querySelector('[data-command="group:functions"]').click();
             if(popover.hidden||popover.dataset.layout!=='grid'||popover.querySelectorAll('[data-command^="f"]').length!==12)
@@ -1887,6 +1897,15 @@ def main():
             bar.querySelector('[data-command="group:functions"]').click();
             bar.querySelector('[data-command="group:shortcuts"]').click();
             if(popover.hidden||!popover.querySelector('[data-command=alt-tab]'))throw Error('Group switch failed');
+            const altF4=popover.querySelector('[data-command=alt-f4]');
+            if(!altF4||altF4.textContent!=='Alt+F4'||altF4.querySelector('svg'))
+              throw Error('Alt+F4 popover label duplicated or unexpected icon');
+            const taskMgr=popover.querySelector('[data-command=task-manager]');
+            if(!taskMgr||taskMgr.textContent!=='Ctrl+Shift+Esc'||taskMgr.querySelector('svg path')?.getAttribute('d')!==icon('activity').querySelector('path').getAttribute('d'))
+              throw Error('Task Manager popover item should use activity icon');
+            const scRect=popover.getBoundingClientRect();
+            if(scRect.left<safeRect.left||scRect.right>safeRect.right+1||scRect.top<safeRect.top||scRect.bottom>safeRect.bottom+1)
+              throw Error('Shortcuts group popover clipped');
             shield.click();
             if(!popover.hidden)throw Error('Shield did not close group popover');
             bar.querySelector('[aria-label="Collapse Function Bar"]').click();

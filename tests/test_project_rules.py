@@ -1,12 +1,18 @@
 """Protect the 1.5.0 decisions listed in AGENTS.md from an accidental return to the old layout."""
+import json
 import re
+import runpy
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT/'sources'
 sys.path[:0] = [str(ROOT), str(SOURCES)]
+import build_release
+import manager_fixture
+import release_manager
 import remote_access
 
 
@@ -45,6 +51,48 @@ class ProjectRuleTests(unittest.TestCase):
         unit = (SOURCES/'bcm-components/bcm-toolkit/services/bcm-keyboard-hotkeys.service.in').read_text(encoding='utf-8')
         self.assertIn('User=@USERNAME@', unit)
         self.assertIn('SupplementaryGroups=input', unit)
+
+    def test_default_shortcuts_parity_and_audio_cycle_hold(self):
+        ctrl_dir = SOURCES/'bcm-components/bcm-controller-shortcuts/src'
+        steam = json.loads((ctrl_dir/'steam.json').read_text(encoding='utf-8'))
+        generic = json.loads((ctrl_dir/'generic.json').read_text(encoding='utf-8'))
+        portable = json.loads((ROOT/'profiles/controller-defaults.json').read_text(encoding='utf-8'))
+
+        for label, rows in (
+            ('steam', steam['bindings']),
+            *((kind, generic['profiles'][kind]) for kind in ('dualsense', 'dualshock4', 'xbox')),
+            *((f'portable:{kind}', portable['data'][kind]) for kind in ('steam', 'dualsense', 'dualshock4', 'xbox')),
+        ):
+            audio = [row for row in rows if row.get('action') == 'target:builtin:AudioCycle']
+            self.assertTrue(audio, label)
+            for row in audio:
+                self.assertEqual(row['hold_ms'], 500, label)
+
+        config_hotkeys = json.loads((SOURCES/'bcm-components/bcm-toolkit/config/hotkeys.json').read_text(encoding='utf-8'))
+        listener_defaults = runpy.run_path(str(SOURCES/'bcm-components/bcm-toolkit/root/keyboard_hotkeys.py'))['DEFAULT_BINDINGS']
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            archive = build_release.build_pyz(build_release.current_version(), directory)
+            payload = directory / 'payload'
+            release_manager.extract_payload(archive, payload)
+            manager = manager_fixture.load_manager(payload)
+            core = manager.core
+            self.assertEqual(config_hotkeys['bindings'], core.HOTKEY_DEFAULT['bindings'])
+            self.assertEqual(listener_defaults, core.HOTKEY_DEFAULT['bindings'])
+
+            expected_actions = {
+                row['action'] for row in steam['bindings']
+                if row['action'] not in ('target:builtin:ClipboardCopy', 'target:builtin:ClipboardPaste')
+            }
+            keyboard_actions = {row['action'] for row in config_hotkeys['bindings']}
+            self.assertEqual(keyboard_actions, expected_actions)
+
+            combos = [(row['key'], frozenset(row['modifiers'])) for row in config_hotkeys['bindings']]
+            self.assertEqual(len(combos), len(set(combos)))
+
+            aliases = {'target:builtin:' + name for name in core.ALIASES.DEFAULT_BUILTIN_ALIASES}
+            manager.manager_keyboard.validate_hotkeys(config_hotkeys, aliases=aliases, custom_actions={}, screen_profiles={})
 
 
 if __name__ == '__main__':

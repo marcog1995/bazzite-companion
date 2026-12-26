@@ -125,7 +125,8 @@ function bindInputPads() {
 
 function padContextMode(pcId, stream = null) {
   if (stream) return stream.game ? 'game' : 'desktop';
-  return state(pcId).session === 'desktop' ? 'desktop' : 'game';
+  const session = state(pcId).session;
+  return session === 'wayland' || session === 'x11' || session === 'desktop' ? 'desktop' : 'game';
 }
 
 function mountVirtualPad({surface, send, signal, overlay, pcId, stream = null, qam = false, onQam = () => {}}) {

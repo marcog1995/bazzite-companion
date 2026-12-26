@@ -23,9 +23,9 @@ export const barGroups={
     items:['up','down','left','right','home','end','pageup','pagedown']},
   'group:clipboard':{label:'Clipboard',short:'Clip',icon:'clipboard',layout:'list',summary:'Copy, Paste, Device',
     items:['copy','copy-device','paste-pc','paste-device']},
-  'group:shortcuts':{label:'Shortcuts',short:'Keys',icon:'shortcuts',layout:'list',summary:'Cut, Undo, Alt+Tab, Alt+F4, Task Mgr',
+  'group:shortcuts':{label:'Shortcuts',short:'Keys',icon:'command',layout:'list',summary:'Cut, Undo, Alt+Tab, Alt+F4, Task Mgr',
     items:['cut','select-all','undo','redo','alt-tab','alt-f4','task-manager']},
-  'group:keyboard':{label:'Keyboard',short:'Key',icon:'keyboard',layout:'grid',summary:'Keyboard, Esc, Tab, Enter, Backspace',
+  'group:keyboard':{label:'Keyboard',short:'Key',icon:'keycap',layout:'grid',summary:'Keyboard, Esc, Tab, Enter, Backspace',
     items:['keyboard','esc','tab','enter','backspace','delete','insert','space']},
   'group:modifiers':{label:'Modifiers',short:'Mod',icon:null,layout:'grid',keepOpen:true,summary:'Ctrl, Shift, Alt, Super, AltGr',
     items:['ctrl','shift','alt','super','altgr']},
@@ -95,7 +95,7 @@ const commandIcons={keyboard:'keyboard',gamepad:'controllers',bar:'function-bar'
   'zoom-in':'zoom-in','zoom-out':'zoom-out','reset-view':'sync',mouse:'mouse',touch:'touch',
   copy:'copy',cut:'cut',paste:'clipboard','paste-pc':'clipboard','paste-device':'paste-device','copy-device':'copy-device',
   up:'up',down:'down',left:'left',right:'right',enter:'enter',backspace:'backspace',delete:'clear',
-  'select-all':'select-all',undo:'undo',redo:'redo','alt-tab':'sessions','task-manager':'system'};
+  'select-all':'select-all',undo:'undo',redo:'redo','alt-tab':'sessions','task-manager':'activity'};
 const shortLabels={pageup:'PgUp',pagedown:'PgDn',insert:'Ins',space:'Space','alt-f4':'Alt+F4'};
 function commandContent(key,makeIcon){
   const group=barGroups[key];
@@ -448,7 +448,7 @@ export function trackStreamingControls(stage,signal,options={}){
         }
         refresh();
       };
-      const content=layout==='grid'?commandContent(id,options.icon):el('span',{},commandContent(id,options.icon),label);
+      const content=layout==='grid'?commandContent(id,options.icon):el('span',{},commandIcons[id]&&options.icon?options.icon(commandIcons[id]):null,label);
       const choice=button(content,()=>void triggerItem(false),label);
       choice.dataset.command=id;
       choice.disabled=options.available?!options.available(id):false;
