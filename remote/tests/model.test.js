@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
-import {standardPad,mergePads,streamingSink,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates,analogPointerStep,createGamepadPointerController} from '../public/gamepad.js';
+import {standardPad,mergePads,streamingSink,stickDefaults,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates} from '../public/gamepad.js';
 import {clampView, playbackState, connectionQuality, videoEnded, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle, captureViewportRectangle} from '../public/streaming-viewer.js';
-import {streamingPreferences,defaultQuick,defaultBar,nearestBarEdge} from '../public/streaming-controls.js';
+import {streamingPreferences,defaultQuick,defaultBar,barGroups,nearestBarEdge} from '../public/streaming-controls.js';
 import {directPointerGesture,directPointerPosition} from '../public/streaming-input.js';
 import {referencePDF} from '../public/pdf.js';
 import '../public/display-layout.js';
@@ -520,13 +520,16 @@ test('standard gamepad positions, analog ownership, Moonlight flags and teardown
 });
 
 test('touch sticks start at neutral and preserve signed circular travel after resizing',()=>{
+  assert.equal(stickDefaults.dead,10);
   for (const radius of [34,68,125]) {
     assert.deepEqual(stickAxes(0,0,radius),[0,0]);
-    assert.deepEqual(stickAxes(0,1,radius),[0,0]);
-    const samples=[.1,.25,.5,.75,1].map(f=>stickAxes(radius*f,0,radius)[0]);
-    assert.ok(samples[0]>0 && samples[0]<.05);
+    assert.deepEqual(stickAxes(radius*0.1,0,radius),[0,0]);
+    const samples=[.15,.3,.5,.75,1].map(f=>stickAxes(radius*f,0,radius)[0]);
+    assert.ok(samples[0]>0 && samples[0]<.03);
     assert.ok(samples.every((v,i)=>!i || v>samples[i-1]));
     assert.ok(Math.abs(samples[4]-1)<1e-8);
+    const [cx,cy]=stickAxes(radius*3,-radius*4,radius);
+    assert.ok(Math.abs(Math.hypot(cx,cy)-1)<1e-8);
     const [x,y]=stickAxes(-radius,radius,radius);
     assert.ok(x<0 && y===-x && Math.abs(Math.hypot(x,y)-1)<1e-8);
     assert.ok(stickAxes(0,-radius,radius)[1]<-.999);
@@ -619,6 +622,13 @@ test('validates floating control preferences and preserves independent orientati
   assert.deepEqual(streamingPreferences({quick:['ctrl','copy-device','paste-device','reset-view'],bar:['copy','copy-device','paste-pc','paste-device']}).bar,['copy','paste']);
   assert.deepEqual(streamingPreferences({quick:['ctrl','copy-device','paste-device','reset-view']}).quick,['copy','paste','bar','settings','disconnect']);
   assert.equal(streamingPreferences({defaultInterface:'bar'}).defaultInterface,'bar');
+  assert.deepEqual(streamingPreferences({bar:['esc','group:functions','group:navigation','group:clipboard','group:shortcuts','group:invalid','group:functions']}).bar,
+    ['esc','group:functions','group:navigation','group:clipboard','group:shortcuts']);
+  assert.ok(!streamingPreferences({quick:['group:functions','move']}).quick.includes('group:functions'));
+  assert.equal(barGroups['group:functions'].items.length,12);
+  assert.ok(['up','down','left','right','home','end','pageup','pagedown'].every(k=>barGroups['group:navigation'].items.includes(k)));
+  assert.ok(['copy','copy-device','paste-pc','paste-device'].every(k=>barGroups['group:clipboard'].items.includes(k)));
+  assert.ok(['cut','undo','alt-tab'].every(k=>barGroups['group:shortcuts'].items.includes(k)));
 
 });
 
@@ -704,33 +714,18 @@ test('Intentional physical Guide+A emits ordered button edges exactly once',()=>
   assert.deepEqual(orderedPadStates(neutral,{...neutral,buttons:65536}).map(report=>report.buttons),[65536]);
 });
 
-test('Gamepad analog pointer stepping, speed modifiers and Pointer Mode controller',()=>{
-  assert.deepEqual(analogPointerStep(0.05,0,16),[0,0]);
-  const slow=analogPointerStep(0.6,0,16,{multiplier:0.35})[0];
-  const normal=analogPointerStep(0.6,0,16)[0];
-  const fast=analogPointerStep(0.6,0,16,{multiplier:1.75})[0];
-  assert.ok(slow>0 && slow<normal && normal<fast);
-  assert.ok(Math.abs(analogPointerStep(0.8,0,16)[0]*2 - analogPointerStep(0.8,0,32)[0])<1e-8);
-  const padOut=[],mouseBtns=[],scrolls=[];
-  const ctrl=createGamepadPointerController({
-    setButtons:held=>mouseBtns.push([...held]),
-    scroll:(dx,dy)=>scrolls.push([dx,dy]),
-    passState:s=>padOut.push(s),
-  });
-  const active={buttons:1|(1<<12),axes:[12000,0,0,0],triggers:[0,0]};
-  ctrl.handle(active);
-  assert.equal(padOut.at(-1).buttons,active.buttons);
-  assert.equal(mouseBtns.length,0);
-  ctrl.toggle();
-  assert.equal(ctrl.isEnabled(),true);
-  assert.equal(padOut.at(-1).buttons,0);
-  ctrl.handle(active);
-  assert.deepEqual(mouseBtns.at(-1),['left']);
-  assert.deepEqual(scrolls.at(-1),[0,1]);
-  assert.deepEqual(padOut.at(-1),{buttons:0,axes:[0,0,0,0],triggers:[0,0]});
-  ctrl.toggle();
-  assert.equal(ctrl.isEnabled(),false);
-  assert.deepEqual(mouseBtns.at(-1),[]);
+test('Analog stick non-linear response, desktop precision and strict radius clamping',()=>{
+  const gameMid=stickAxes(50,0,100,{...stickDefaults,mode:'game'})[0];
+  const desktopMid=stickAxes(50,0,100,{...stickDefaults,mode:'desktop'})[0];
+  const linearMid=stickAxes(50,0,100,{...stickDefaults,curve:'linear',mode:'game'})[0];
+  assert.ok(desktopMid>0 && desktopMid<gameMid && gameMid<linearMid);
+  assert.ok(Math.abs(stickAxes(100,0,100,{...stickDefaults,mode:'desktop'})[0]-1)<1e-8);
+  assert.ok(Math.abs(stickAxes(100,0,100,{...stickDefaults,mode:'game'})[0]-1)<1e-8);
+  const geom=stickGeometry({left:10,top:20,width:100,height:100});
+  assert.deepEqual(stickOutput(geom.x+geom.rx*2.5,geom.y,geom,{...stickDefaults,mode:'game'}),[32767,0]);
+  assert.deepEqual(stickOutput(geom.x+geom.rx*2.5,geom.y,geom,{...stickDefaults,mode:'desktop'}),[32767,0]);
+  const [dx,dy]=stickOutput(geom.x+geom.rx*3,geom.y-geom.ry*3,geom,stickDefaults);
+  assert.ok(Math.hypot(dx,dy)<=32767+1);
 });
 
 test('CompanionDisplayLayout guards invalid geometry, missing viewBox, circular mirrors and empty outputs', () => {

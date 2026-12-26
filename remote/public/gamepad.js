@@ -265,9 +265,11 @@ function padIcon(index) {
 }
 
 // Normalize against the rendered touch area, in PointerEvent client coordinates.
-// Unified dual-purpose curve: fine precision in inner travel for pointer and
-// aiming, smooth ramp to full deflection at outer travel for gaming.
-const stickDefaults = {dead:7,sensitivity:100,curve:'progressive'};
+// Non-linear progressive curve with central deadzone: fine precision near the
+// center (extra fine in Desktop Mode) and full deflection at the outer rim.
+export const stickDefaults = {dead:10,sensitivity:100,curve:'progressive'};
+const STICK_EXPONENT_GAME = 2.2;
+const STICK_EXPONENT_DESKTOP = 2.65;
 export function stickGeometry(rect) {
   return {x:rect.left+rect.width/2,y:rect.top+rect.height/2,rx:rect.width/2,ry:rect.height/2};
 }
@@ -276,255 +278,25 @@ export function stickAxes(dx,dy,radius,settings=stickDefaults) {
   const distance = Math.hypot(dx,dy);
   const dead = clamp(settings.dead ?? stickDefaults.dead,0,30)/100;
   if (!Number.isFinite(distance) || radius<=0 || distance<=radius*dead) return [0,0];
+  const clamped = Math.min(1,distance/radius);
   const gain = clamp(settings.sensitivity ?? 100,50,175)/100;
-  const fraction = Math.min(1,(distance/radius-dead)/(1-dead)*Math.max(1,gain));
-  // Smooth dual-zone progressive response: gentle low-speed inner region for
-  // accurate desktop pointer control and micro-aiming, smooth midrange above
-  // Steam Input's deadzone, and full travel at the outer rim without a steep cliff.
-  const shaped = settings.curve==='linear' ? fraction :
-    0.52 * fraction * fraction + 0.48 * fraction;
+  const fraction = Math.min(1,((clamped-dead)/(1-dead))*Math.max(1,gain));
+  const exponent = settings.mode==='desktop' ? STICK_EXPONENT_DESKTOP : STICK_EXPONENT_GAME;
+  const shaped = settings.curve==='linear' ? fraction : Math.pow(fraction,exponent);
   // Lower sensitivity softens the midrange while retaining full boundary travel.
-  const scale = (shaped+Math.min(0,gain-1)*shaped*(1-shaped))/distance;
+  const magnitude = clamp(shaped+Math.min(0,gain-1)*shaped*(1-shaped),0,1);
+  const scale = magnitude/distance;
   return [dx*scale,dy*scale];
-}
-
-// Framerate-independent analog pointer stepping with dead zone, smooth dual-zone
-// precision floor + progressive response curve, speed modifiers, hard speed cap,
-// immediate reversal, and zero residual drift.
-const pointerStickDefaults = {dead:8,sensitivity:100,minSpeed:24,maxSpeed:760,curve:2.05};
-export function analogPointerStep(dx,dy,dtMs,settings=pointerStickDefaults) {
-  const dt = Math.min(33,Math.max(0,Number.isFinite(dtMs)?dtMs:0))/1000;
-  if (dt<=0) return [0,0];
-  const distance = Math.hypot(dx,dy);
-  const dead = clamp(settings.dead ?? pointerStickDefaults.dead,0,30)/100;
-  if (!Number.isFinite(distance) || distance<=dead) return [0,0];
-  const clamped = Math.min(1,distance);
-  const normalized = (clamped-dead)/(1-dead);
-  const exponent = clamp(settings.curve ?? pointerStickDefaults.curve,1,4);
-  const gain = clamp(settings.sensitivity ?? pointerStickDefaults.sensitivity,25,200)/100;
-  const mult = clamp(settings.multiplier ?? 1,0.2,2.5);
-  const minSpeed = clamp(settings.minSpeed ?? pointerStickDefaults.minSpeed,0,120)*gain*mult;
-  const maxSpeed = clamp(settings.maxSpeed ?? pointerStickDefaults.maxSpeed,150,1500);
-  const cap = Math.min(1500,maxSpeed*Math.max(1,mult));
-  const rawSpeed = minSpeed + Math.pow(normalized,exponent)*Math.max(0,maxSpeed*gain*mult - minSpeed);
-  const speed = Math.min(cap,rawSpeed);
-  const step = speed*dt/distance;
-  return [dx*step,dy*step];
-}
-
-export function createAnalogPointerLoop(sendMove,signal,settings=pointerStickDefaults) {
-  let sx = 0, sy = 0, mult = 1, remX = 0, remY = 0, raf = 0, last = 0;
-  const nowMs = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
-  function stop() {
-    if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
-    raf = 0;
-    last = 0;
-    sx = 0; sy = 0; mult = 1;
-    remX = 0; remY = 0;
-  }
-  function tick(now) {
-    raf = 0;
-    if (signal?.aborted || (sx === 0 && sy === 0)) { remX = 0; remY = 0; last = 0; return; }
-    const dt = last ? Math.min(33, Math.max(0, now - last)) : 16;
-    last = now;
-    const [stepX, stepY] = analogPointerStep(sx, sy, dt, {...settings, multiplier: mult});
-    if (stepX === 0 && stepY === 0) {
-      remX = 0; remY = 0; last = 0;
-      return;
-    }
-    // Immediate direction reversal: drop opposite-sign subpixel remainder.
-    if (stepX * remX < 0) remX = 0;
-    if (stepY * remY < 0) remY = 0;
-    remX += stepX;
-    remY += stepY;
-    const ix = Math.trunc(remX);
-    const iy = Math.trunc(remY);
-    remX -= ix;
-    remY -= iy;
-    if (ix !== 0 || iy !== 0) sendMove(ix, iy);
-    if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(tick);
-  }
-  function setAxis(x, y, speedMultiplier = 1) {
-    const nx = clamp(x, -1, 1);
-    const ny = clamp(y, -1, 1);
-    if (nx * sx < 0) remX = 0;
-    if (ny * sy < 0) remY = 0;
-    sx = nx; sy = ny;
-    mult = Number.isFinite(speedMultiplier) ? speedMultiplier : 1;
-    const dead = clamp(settings.dead ?? pointerStickDefaults.dead, 0, 30) / 100;
-    if (Math.hypot(sx, sy) <= dead) {
-      stop();
-      return;
-    }
-    if (!raf && !signal?.aborted && typeof requestAnimationFrame === 'function') {
-      last = nowMs();
-      raf = requestAnimationFrame(tick);
-    }
-  }
-  signal?.addEventListener?.('abort', stop, {once:true});
-  globalThis.window?.addEventListener?.('blur', stop, {signal});
-  globalThis.document?.addEventListener?.('visibilitychange', () => { if (globalThis.document?.hidden) stop(); }, {signal});
-  return {setAxis, stop};
-}
-
-export function createGamepadPointerController({move,setButtons,scroll,passState,onModeChange,signal,settings=pointerStickDefaults}) {
-  let enabled = false;
-  let heldMouse = new Set();
-  let scrollTimer = 0, scrollDx = 0, scrollDy = 0;
-  let viewHoldTimer = 0, viewHeldOnly = false, viewSwallowed = false;
-  const loop = createAnalogPointerLoop((dx, dy) => {
-    if (enabled) move?.(dx, dy);
-  }, signal, settings);
-  const stopScroll = () => {
-    if (scrollTimer && typeof clearInterval === 'function') clearInterval(scrollTimer);
-    scrollTimer = 0;
-    scrollDx = 0;
-    scrollDy = 0;
-  };
-  const clearViewHold = () => {
-    clearTimeout(viewHoldTimer);
-    viewHoldTimer = 0;
-    viewHeldOnly = false;
-  };
-  const releaseMouse = () => {
-    stopScroll();
-    if (heldMouse.size) {
-      const prev = heldMouse;
-      heldMouse = new Set();
-      setButtons?.(heldMouse, prev);
-    }
-  };
-  function setEnabled(next) {
-    const target = !!next;
-    if (target === enabled) return enabled;
-    enabled = target;
-    loop.stop();
-    releaseMouse();
-    if (enabled) passState?.(neutral());
-    try { globalThis.navigator?.vibrate?.(14); } catch {}
-    onModeChange?.(enabled);
-    return enabled;
-  }
-  function updateScroll(dx, dy) {
-    if (dx === scrollDx && dy === scrollDy) return;
-    stopScroll();
-    scrollDx = dx;
-    scrollDy = dy;
-    if (dx !== 0 || dy !== 0) {
-      scroll?.(dx, dy);
-      if (typeof setInterval === 'function') {
-        scrollTimer = setInterval(() => {
-          if (enabled && (scrollDx !== 0 || scrollDy !== 0)) scroll?.(scrollDx, scrollDy);
-          else stopScroll();
-        }, 95);
-      }
-    }
-  }
-  function handle(state, index = 0) {
-    if (index !== 0) return passState?.(state, index);
-    if (!state) {
-      clearViewHold();
-      viewSwallowed = false;
-      loop.stop();
-      releaseMouse();
-      return passState?.(null, index);
-    }
-    const viewMask = 1 << 8;
-    const onlyView = state.buttons === viewMask &&
-      state.axes.every(a => Math.abs(a) < 4500) &&
-      state.triggers.every(t => t < 30);
-    if (onlyView && !viewHeldOnly && !viewSwallowed) {
-      viewHeldOnly = true;
-      viewHoldTimer = setTimeout(() => {
-        viewHoldTimer = 0;
-        if (viewHeldOnly && !signal?.aborted) {
-          viewSwallowed = true;
-          setEnabled(!enabled);
-        }
-      }, 600);
-    } else if (!onlyView) {
-      clearViewHold();
-      if (!(state.buttons & viewMask)) viewSwallowed = false;
-    }
-    if (!enabled) {
-      if (viewSwallowed && (state.buttons & viewMask)) {
-        return passState?.({...state, buttons: state.buttons & ~viewMask}, index);
-      }
-      return passState?.(state, index);
-    }
-    const lx = (state.axes[0] || 0) / 32767, ly = (state.axes[1] || 0) / 32767;
-    const rx = (state.axes[2] || 0) / 32767, ry = (state.axes[3] || 0) / 32767;
-    const lMag = Math.hypot(lx, ly), rMag = Math.hypot(rx, ry);
-    const mult = (state.buttons & (1 << 4)) ? 0.35 : (state.buttons & (1 << 5)) ? 1.75 : 1;
-    const dualStickScroll = rMag > 0.08 && lMag > 0.22;
-    const [px, py] = dualStickScroll || rMag >= lMag ? [rx, ry] : [lx, ly];
-    loop.setAxis(px, py, mult);
-
-    const nextMouse = new Set();
-    if ((state.buttons & 1) || (state.triggers[1] || 0) > 110) nextMouse.add('left');
-    if ((state.buttons & 2) || (state.triggers[0] || 0) > 110) nextMouse.add('right');
-    if (state.buttons & 4) nextMouse.add('middle');
-    if (nextMouse.size !== heldMouse.size || [...nextMouse].some(b => !heldMouse.has(b))) {
-      const prev = heldMouse;
-      heldMouse = nextMouse;
-      setButtons?.(heldMouse, prev);
-    }
-
-    let sdx = (state.buttons & (1 << 15) ? 1 : 0) - (state.buttons & (1 << 14) ? 1 : 0);
-    let sdy = (state.buttons & (1 << 12) ? 1 : 0) - (state.buttons & (1 << 13) ? 1 : 0);
-    if (!sdx && !sdy && dualStickScroll) {
-      if (Math.abs(ly) > 0.25) sdy = ly < 0 ? 1 : -1;
-      else if (Math.abs(lx) > 0.25) sdx = lx > 0 ? 1 : -1;
-    }
-    updateScroll(sdx, sdy);
-    return passState?.(neutral(), index);
-  }
-  signal?.addEventListener?.('abort', () => {
-    clearViewHold();
-    loop.stop();
-    releaseMouse();
-  }, {once:true});
-  return {
-    handle,
-    setEnabled,
-    toggle: () => setEnabled(!enabled),
-    isEnabled: () => enabled,
-  };
-}
-
-export function makePointerToggleButton(controller, onActivate) {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'btn pad-pointer-toggle';
-  btn.setAttribute('aria-pressed', String(controller.isEnabled()));
-  btn.title = 'Toggle Gamepad Pointer Mode (or hold View for 0.6s). A/RT: click & drag · B/LT: right-click · LB: slow · RB: fast · D-pad: scroll';
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(svg.namespaceURI, 'path');
-  path.setAttribute('d', 'M5 3l14 8-6.5 2L9 20z');
-  svg.append(path);
-  const text = document.createElement('span');
-  const sync = active => {
-    btn.setAttribute('aria-pressed', String(active));
-    text.textContent = active ? 'Pointer: On' : 'Pointer';
-  };
-  sync(controller.isEnabled());
-  btn.append(svg, text);
-  btn.addEventListener('pointerdown', e => e.stopPropagation());
-  btn.addEventListener('click', e => {
-    e.preventDefault();
-    e.stopPropagation();
-    controller.toggle();
-    onActivate?.(controller.isEnabled());
-  });
-  return {button: btn, sync};
 }
 
 export function stickOutput(x,y,geometry,settings) {
   if (!geometry.rx || !geometry.ry) return [0,0];
-  return stickAxes((x-geometry.x)/geometry.rx,(y-geometry.y)/geometry.ry,1,settings)
-    .map(v=>Math.round(v*32767));
+  const nx = (x-geometry.x)/geometry.rx;
+  const ny = (y-geometry.y)/geometry.ry;
+  const mag = Math.hypot(nx,ny);
+  const cx = mag>1 ? nx/mag : nx;
+  const cy = mag>1 ? ny/mag : ny;
+  return stickAxes(cx,cy,1,settings).map(v=>Math.round(clamp(v,-1,1)*32767));
 }
 
 export function padDefaults(width,height,landscape) {
@@ -748,7 +520,7 @@ export function editLayout(root,bar,preferences,signal) {
 }
 
 // Preview uses the exact signed values sent to both input transports.
-export function calibrate(panel,preferences,signal) {
+export function calibrate(panel,preferences,signal,mode='game') {
   const picker=panel.querySelector('select'), field=panel.querySelector('[data-stick-test]');
   const inputs=[...panel.querySelectorAll('[data-setting]')];
   let touch,geometry,point,previewRadius;
@@ -764,7 +536,7 @@ export function calibrate(panel,preferences,signal) {
     const index=Number(picker.value);
     const settings={...stickDefaults,...preferences.sticks?.[index]};
     const [px,py]=point||[geometry.x,geometry.y];
-    const [x,y]=stickOutput(px,py,geometry,settings);
+    const [x,y]=stickOutput(px,py,geometry,{...settings,mode:typeof mode==='function'?mode():mode});
     const dx=geometry.rx?(px-geometry.x)/geometry.rx:0,dy=geometry.ry?(py-geometry.y)/geometry.ry:0;
     const magnitude=Math.hypot(dx,dy), ratio=Math.max(1,magnitude);
     field.style.setProperty('--dead',settings.dead+'%');
@@ -812,7 +584,7 @@ export function calibrate(panel,preferences,signal) {
   measure();load();
 }
 
-export function touchPad(root,send,signal,overlay=false,preferences={},qam=false,onQam=()=>{}) {
+export function touchPad(root,send,signal,overlay=false,preferences={},qam=false,onQam=()=>{},mode='game') {
   const touches = new Map();
   let timer, pending, hidden = false;
   root.classList.add('pad-surface');
@@ -856,6 +628,18 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
     }
     send(state);
   }
+  function releaseControl(control) {
+    let removed = false;
+    for (const [id,touch] of touches) {
+      if (touch.control === control) {
+        touches.delete(id);
+        removed = true;
+      }
+    }
+    if (!removed) return;
+    flush();
+    scheduleHide();
+  }
   function up(event) {
     const touch=touches.get(event.pointerId);
     if (!touches.delete(event.pointerId)) return;
@@ -874,18 +658,8 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
     const {box,index} = touch;
     if (index===17 || index===18) {
       const previous=touch.value;
-      let geom = touch.geometry;
-      if (touch.dynamic) {
-        const dx = event.clientX - touch.anchorX, dy = event.clientY - touch.anchorY;
-        const dist = Math.hypot(dx, dy);
-        if (dist > touch.leash) {
-          const pull = (dist - touch.leash) / dist;
-          touch.anchorX += dx * pull;
-          touch.anchorY += dy * pull;
-        }
-        geom = {x: touch.anchorX, y: touch.anchorY, rx: touch.leash, ry: touch.leash};
-      }
-      touch.value = stickOutput(event.clientX,event.clientY,geom,preferences.sticks?.[index-17]);
+      const activeMode=typeof mode==='function'?mode():mode;
+      touch.value = stickOutput(event.clientX,event.clientY,touch.geometry,{...preferences.sticks?.[index-17],mode:activeMode});
       if (previous?.some((v,i)=>v && v*touch.value[i]<=0) ||
           (previous?.some(Boolean) && !touch.value.some(Boolean))) return flush();
     } else if (index===6 || index===7) {
@@ -930,9 +704,7 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
       try { button.setPointerCapture(event.pointerId); } catch { if (event.isTrusted) return; }
       const box=button.getBoundingClientRect();
       const geom=stickGeometry(box);
-      const dynamic=(index===17||index===18)&&event.pointerType==='touch';
       touches.set(event.pointerId,{index,control:button,box,geometry:geom,
-        dynamic,anchorX:event.clientX,anchorY:event.clientY,leash:Math.max(geom.rx,geom.ry)*1.15,
         cross:index>=12 && index<=15 ? cross.getBoundingClientRect() : null,
         start:event.clientY});
       move(event);
@@ -942,6 +714,11 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
     },{signal});
     button.addEventListener('pointermove',move,{signal});
     for (const type of ['pointerup','pointercancel','lostpointercapture']) button.addEventListener(type,up,{signal});
+    if (index===17 || index===18) {
+      for (const type of ['touchend','touchcancel']) button.addEventListener(type,e=>{
+        if (!e.targetTouches?.length) releaseControl(button);
+      },{signal});
+    }
 
   }
   function reset() { touches.clear(); flush(); scheduleHide(); }
@@ -949,6 +726,8 @@ export function touchPad(root,send,signal,overlay=false,preferences={},qam=false
     if (touches.size) reset();
   });
   if (!send) return layout;
+  for (const type of ['pointerup','pointercancel']) window.addEventListener(type,e=>{if(touches.has(e.pointerId))up(e);},{signal});
+  for (const type of ['touchend','touchcancel']) root.addEventListener(type,e=>{if(!e.touches?.length&&touches.size)reset();},{signal});
   for (const event of ['orientationchange','pagehide','blur']) window.addEventListener(event,reset,{signal});
   document.addEventListener('visibilitychange',reset,{signal});
   root.addEventListener('contextmenu',event=>event.preventDefault(),{signal});

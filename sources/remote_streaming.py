@@ -2617,9 +2617,15 @@ class Sessions:
                 if route == 'stream.html':
                     # The upstream viewer logs keyboard events and clipboard payloads via console.debug.
                     result = result.replace(b'<script src=stream.js>', (
-                        # The parent samples standard pads once and sends named
-                        # buttons through the authenticated viewer control stream.
-                        b'<script>console.debug=()=>{};'
+                        # Keep the iframe background aligned with the active theme before first paint,
+                        # and let the parent sample standard pads once over the authenticated control stream.
+                        b'<style>html,body,#root,video,canvas,.video-stream{background:var(--bg,Canvas)!important}</style>'
+                        b'<script>try{const p=window.parent&&window.parent!==window?window.parent.document.documentElement:null;'
+                        b'const s=p&&getComputedStyle(p);const bg=s&&s.getPropertyValue("--bg").trim();'
+                        b'if(bg){document.documentElement.style.setProperty("--bg",bg);'
+                        b'document.documentElement.style.background=bg;}'
+                        b'if(s&&s.colorScheme)document.documentElement.style.colorScheme=s.colorScheme;}catch{}'
+                        b'console.debug=()=>{};'
                         b'Object.defineProperty(navigator,"getGamepads",{value:()=>[]});'
                         b'for(const t of ["gamepadconnected","gamepaddisconnected"])'
                         b'window.addEventListener(t,e=>e.stopImmediatePropagation(),true);'

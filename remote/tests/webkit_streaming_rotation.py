@@ -61,7 +61,8 @@ def run(previous=None, current=None):
             web.page('#streaming','Remote Streaming')
             wait_for(lambda:web.js("return !document.getElementById('streaming-start').disabled")=='true')
             assert web.js("""const picker=document.getElementById('streaming-settings-section');
-                return [...picker.options].map(option=>option.value).join(',')==='display,video,mouse,gamepad,floating'&&
+                return picker.tagName!=='SELECT'&&picker.getAttribute('role')==='tablist'&&
+                    [...picker.querySelectorAll('[role=tab]')].map(option=>option.dataset.section).join(',')==='display,video,mouse,gamepad,floating'&&
                     !document.querySelector('[data-stream-section=diagnostics],[id^=streaming-geometry-]')&&
                     document.getElementById('streaming-show-stats').closest('[data-stream-section]').dataset.streamSection==='video'&&
                     document.getElementById('streaming-retry-video').closest('[data-stream-section]').dataset.streamSection==='video';
@@ -69,11 +70,12 @@ def run(previous=None, current=None):
             assert web.js("return !document.getElementById('streaming-isolate').checked") == 'true'
             def section_is(name):
                 return web.js(f"""const picker=document.getElementById('streaming-settings-section');
+                    const active=[...picker.querySelectorAll('[role=tab]')].filter(t=>t.getAttribute('aria-selected')==='true');
                     const sections=[...document.querySelectorAll('[data-stream-section]')].filter(s=>!s.hidden);
-                    return picker.value==='{name}'&&sections.length===1&&sections[0].dataset.streamSection==='{name}';""")== 'true'
+                    return picker.dataset.value==='{name}'&&active.length===1&&active[0].dataset.section==='{name}'&&sections.length===1&&sections[0].dataset.streamSection==='{name}';""")== 'true'
 
             def select_section(name):
-                web.js(f"const picker=document.getElementById('streaming-settings-section');picker.value='{name}';picker.dispatchEvent(new Event('change'));return true")
+                web.js(f"const tab=document.querySelector('#streaming-settings-section [role=tab][data-section=\"{name}\"]');tab.click();return true")
 
             assert section_is('display')
             select_section('video')
@@ -279,14 +281,41 @@ def run(previous=None, current=None):
             wait_for(lambda:web.js("return !document.getElementById('streaming-stage').streamingArea.keyboard")=='true')
             assert geometry(phone=True)==phone_direct
             assert web.js("""const picker=document.getElementById('streaming-settings-section');
-                return [...picker.options].map(option=>option.value).join(',')==='display,video,mouse,keyboard,gamepad,floating,view,audio'&&
+                return picker.tagName!=='SELECT'&&picker.getAttribute('role')==='tablist'&&
+                    [...picker.querySelectorAll('[role=tab]')].map(option=>option.dataset.section).join(',')==='display,video,mouse,keyboard,gamepad,floating,view,audio'&&
                     !document.getElementById('streaming-show-stats').hidden;
+            """)=='true'
+            # Verify theme background propagation and connecting overlay hiding.
+            assert web.js("""
+                const bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+                const probe=document.createElement('div');probe.style.background=bg;probe.style.display='none';document.body.append(probe);
+                const expected=getComputedStyle(probe).backgroundColor;probe.remove();
+                const frame=document.querySelector('iframe.streaming-stream');
+                const fdoc=frame?.contentDocument;
+                const colors=[document.documentElement,document.body,document.getElementById('streaming-stage'),document.getElementById('streaming-viewer'),fdoc?.documentElement,fdoc?.body]
+                    .filter(Boolean).map(el=>getComputedStyle(el).backgroundColor);
+                const ok=expected && colors.length===6 && colors.every(c=>c===expected);
+                if(!ok) throw Error('Theme background mismatch: '+JSON.stringify({expected,colors}));
+                return true;
+            """)=='true'
+            assert web.js("""
+                const stage=document.getElementById('streaming-stage');
+                const trigger=document.getElementById('streaming-controls-toggle');
+                const bar=document.getElementById('streaming-function-bar');
+                const had=stage.classList.contains('streaming-connecting');
+                stage.classList.add('streaming-connecting');
+                const pad=document.createElement('div');pad.className='pad-overlay';stage.append(pad);
+                const padStyle=getComputedStyle(pad),barStyle=getComputedStyle(bar);
+                const hidden=padStyle.visibility==='hidden'&&padStyle.pointerEvents==='none'&&
+                    barStyle.visibility==='hidden'&&barStyle.pointerEvents==='none'&&!trigger.hidden;
+                pad.remove();if(!had)stage.classList.remove('streaming-connecting');
+                return hidden;
             """)=='true'
             stop()
             print('Replayed the physical iPhone report: root scroll recovered, portrait viewport and capture size restored, floating button hit target agrees.')
 
             assert web.js("""const picker=document.getElementById('streaming-settings-section');
-                return ![...picker.options].some(option=>option.value==='diagnostics')&&
+                return ![...picker.querySelectorAll('[role=tab]')].some(option=>option.dataset.section==='diagnostics')&&
                     !document.querySelector('[id^=streaming-geometry-]');
             """)=='true'
             # The editor and the active viewer must use different preferences.

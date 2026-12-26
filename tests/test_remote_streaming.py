@@ -1648,6 +1648,25 @@ class RemoteStreamingTests(unittest.TestCase):
             result = self.sessions.forward(cookie,peer,'GET',streaming.PREFIX+'stream.html',{},b'')
         self.assertEqual(result,(503,b'Local streaming request failed.','text/plain',{}))
 
+    def test_viewer_html_bootstraps_theme_background_with_valid_csp(self):
+        peer = '192.168.10.3'
+        _, cookie = self.sessions.begin('device',peer,self.preset)
+        html = b'<!doctype html><html><head></head><body><div id=root></div><script src=stream.js></script></body></html>'
+        response = io.BytesIO(html)
+        response.status = 200
+        response.headers = Mock()
+        response.headers.get_all.return_value = []
+        response.getheader = lambda name, default=None: 'text/html' if name == 'Content-Type' else default
+        with patch.object(streaming,'bridge',return_value=nullcontext(response)):
+            status, body, mime, extra = self.sessions.forward(cookie,peer,'GET',streaming.PREFIX+'stream.html',{},b'')
+        self.assertEqual(status,200)
+        self.assertEqual(mime,'text/html')
+        self.assertIn(b'background:var(--bg,Canvas)!important',body)
+        self.assertIn(b'getPropertyValue("--bg")',body)
+        self.assertIn('Content-Security-Policy',extra)
+        self.assertEqual(extra['Content-Security-Policy'],streaming.stream_csp(body))
+        self.assertIn("'sha256-",extra['Content-Security-Policy'])
+
     def test_bridge_errors_keep_service_responses_out_of_setup_and_logs(self):
         for status in (200,401,403,404,500):
             with self.subTest(status=status):

@@ -2,18 +2,18 @@ import {KINDS, destinations, destinationId, quickAccess, equal, merge, request, 
   importBackup, favoriteEntries, favoriteMap} from './model.js';
 import {pcs, putPC, patchPreferences, removePC, getSetting, putSetting} from './storage.js';
 import {node, chrome, dashboard, dashboardLayout, updateMedia, refreshVolume, mappings, shortcutsPage, devicesWakePage, actionPage, fileTransferPage, displaysPage, connectedDisplays, gameModeDisplayPanel, hdmiCecPanel, canApplyDisplay,
-  settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, streamingStage, streamingSettingsMode, streamingInputNotes, wakeInfo, permittedSection,
+  settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, streamingStage, streamingSettingsMode, selectStreamSection, streamingInputNotes, wakeInfo, permittedSection,
   clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel,
   controllerBatterySection,readPhoneClipboard,clipboardAvailable,icon} from './ui.js';
 import {commands,streamingPreferences,editFloatingPreferences} from './streaming-controls.js';
 import {referencePDF} from './pdf.js';
-import {playbackState,connectionQuality,videoEnded, attachStreamingViewer, streamingPan, exitStreamingFullscreen, toggleStreamingFullscreen,
+import {playbackState,connectionQuality,videoEnded, attachStreamingViewer, syncStreamingFrameTheme, streamingPan, exitStreamingFullscreen, toggleStreamingFullscreen,
   trackStreamingControls, trackStreamingViewport, readStreamingViewport, streamingDisplayArea, displayAreaPreference,
   customMargins, minimumAreaEdge, virtualDisplayDimensions, watchStreamingViewport} from './streaming-viewer.js';
 import {StreamingAudio} from './streaming-audio.js';
 import {scanInvitation} from './scanner.js';
 import {appUpdates} from './app-update.js';
-import {gamepads,streamingSink,touchPad,editLayout,calibrate,createGamepadPointerController,makePointerToggleButton} from './gamepad.js';
+import {gamepads,streamingSink,touchPad,editLayout,calibrate} from './gamepad.js';
 import {RemoteInputSession} from './remote-input.js';
 
 const view = document.getElementById('view');
@@ -116,19 +116,29 @@ function bindInputPads() {
   }
   const lifetime = new AbortController();
   const rawSend = value => session.send(value ? {type:'gamepad',...value} : {type:'gamepad-close'});
-  const pointer = createGamepadPointerController({
-    move: (dx, dy) => { if (session.state === 'Connected') session.send({type:'move', dx, dy}); },
-    setButtons: held => { if (session.state === 'Connected') session.send({type:'buttons', held:[...held]}); },
-    scroll: (_dx, dy) => { if (dy && session.state === 'Connected') session.send({type:'scroll', delta:dy}); },
-    passState: rawSend,
-    onModeChange: active => standalone?.pointerToggle?.sync(active),
-    signal: lifetime.signal,
-  });
-  const send = gamepads((value, index) => pointer.handle(value, index),
+  const send = gamepads(rawSend,
     lifetime.signal,{congested:()=>session.socket?.bufferedAmount>0,
       warning:message=>updateRemoteInputUI(session.state,message)});
-  inputPads = {lifetime,send,pointer,paused:false};
+  inputPads = {lifetime,send,paused:false};
   standalone?.pad?.reset();
+}
+
+function padContextMode(pcId, stream = null) {
+  if (stream) return stream.game ? 'game' : 'desktop';
+  return state(pcId).session === 'desktop' ? 'desktop' : 'game';
+}
+
+function mountVirtualPad({surface, send, signal, overlay, pcId, stream = null, qam = false, onQam = () => {}}) {
+  return touchPad(
+    surface,
+    send,
+    signal,
+    overlay,
+    state(pcId).padPreference,
+    qam,
+    onQam,
+    () => padContextMode(pcId, stream),
+  );
 }
 
 function closePad(back=true) {
@@ -232,7 +242,7 @@ function editPad() {
         node('output'),node('small',{},'Drag from the center. The ring shows touch and the solid dot shows output.'))));
   dialog.append(panel);
   panel.addEventListener('cancel',e=>e.stopPropagation());
-  calibrate(panel,draft,lifetime.signal);
+  calibrate(panel,draft,lifetime.signal,padContextMode(pc.id,stream));
   const measure=()=>dialog.style.setProperty('--editor-height',bar.offsetHeight+'px');
   measure();
   const observer=new ResizeObserver(measure);
@@ -288,31 +298,18 @@ function openPad() {
   if (!canOpenPad()) return;
   const {bar,surface,lifetime,message,dialog}=padDialog(false);
   if (!standalone.keepInput) startRemoteInput();
-  let toggleUI = null;
-  const proxyController = {
-    isEnabled: () => !!inputPads?.pointer?.isEnabled(),
-    toggle: () => {
-      const next = inputPads?.pointer ? inputPads.pointer.toggle() : false;
-      dialog.classList.toggle('pad-pointer-mode', next);
-      return next;
-    },
-  };
-  toggleUI = makePointerToggleButton(proxyController, active => {
-    dialog.classList.toggle('pad-pointer-mode', active);
-  });
-  standalone.pointerToggle = {
-    sync: active => {
-      toggleUI.sync(active);
-      dialog.classList.toggle('pad-pointer-mode', active);
-    },
-  };
-  // Keep padExit as the first <button> child in .pad-head for automated selectors; CSS order places toggle on the left.
-  bar.append(message, padExit(lifetime.signal), toggleUI.button);
+  bar.append(message, padExit(lifetime.signal));
   dialog.dataset.qamAvailable=String(state().session==='game');
-  standalone.pad = touchPad(surface, padState => {
-    inputPads?.send(padState);
-  }, lifetime.signal, false, state().padPreference, true, () => {
-    if(!remoteInputSession?.send({type:'qam'})) show('Quick Access Menu could not be sent.');
+  standalone.pad = mountVirtualPad({
+    surface,
+    send: padState => { inputPads?.send(padState); },
+    signal: lifetime.signal,
+    overlay: false,
+    pcId: current().id,
+    qam: true,
+    onQam: () => {
+      if(!remoteInputSession?.send({type:'qam'})) show('Quick Access Menu could not be sent.');
+    },
   });
   if (standalone.keepInput) updateRemoteInputUI(remoteInputSession.state,remoteInputSession.message);
 }
@@ -622,15 +619,7 @@ function setStreamingTheme(active) {
   if (document.documentElement.classList.contains('streaming-active') === active) return;
   document.documentElement.classList.toggle('streaming-active',active);
   if(active)window.scrollTo(0,0);
-  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
-    if (active) {
-      meta.dataset.normal = meta.content;
-      meta.content = '#000000';
-    } else if (meta.dataset.normal) {
-      meta.content = meta.dataset.normal;
-      delete meta.dataset.normal;
-    }
-  }
+  applyTheme();
 }
 
 function applyMiniPlayerPosition(host, stream) {
@@ -772,7 +761,12 @@ function updateStreaming() {
   const available = hasStreaming(current());
   const online = state().connection === 'Online';
   const webRTC = typeof globalThis.RTCPeerConnection === 'function';
-  const pending = active && !stream.ready;
+  const pending = active && (!stream.ready || !!stream.switching || !!stream.transportInterrupted);
+  if (stage) {
+    stage.classList.toggle('streaming-connecting', pending);
+  }
+  if (pending) stream?.pad?.reset();
+  stream?.controls?.setPending?.(pending);
   const runtime = state();
   const recoveryPending = !!recoveryMessages[runtime.displayRecovery];
   const waitingForSession = ['transition','unavailable'].includes(runtime.session);
@@ -960,29 +954,25 @@ function toggleStreamPad() {
 function setStreamPad(stream) {
   stream.padLife?.abort();
   stream.pad = null;
-  stream.padPointerToggle = null;
   document.getElementById('streaming-stage')?.classList.toggle('streaming-pad-active',!!stream.padEnabled);
   document.getElementById('streaming-gamepad')?.setAttribute('aria-pressed',String(!!stream.padEnabled));
-  if (!stream.padEnabled) {
-    stream.pointerCtrl?.setEnabled(false);
-    return;
-  }
+  if (!stream.padEnabled) return;
   const surface = node('div',{class:'pad-overlay'});
   document.getElementById('streaming-stage').append(surface);
   stream.padLife = new AbortController();
-  stream.pad = touchPad(surface,stream.padSend,stream.padLife.signal,true,state(stream.pc.id).padPreference,stream.game&&stream.qamAvailable,()=>{
-    if(stream!==activeStream||!stream.ready)return;
-    void request(stream.pc,'streaming-qam',{lease:stream.lease,inputId:stream.inputId}).catch(error=>streamNotice(error.message));
+  stream.pad = mountVirtualPad({
+    surface,
+    send: stream.padSend,
+    signal: stream.padLife.signal,
+    overlay: true,
+    pcId: stream.pc.id,
+    stream,
+    qam: stream.game && stream.qamAvailable,
+    onQam: () => {
+      if(stream!==activeStream||!stream.ready)return;
+      void request(stream.pc,'streaming-qam',{lease:stream.lease,inputId:stream.inputId}).catch(error=>streamNotice(error.message));
+    },
   });
-  if (stream.pointerCtrl) {
-    const toggleUI = makePointerToggleButton(stream.pointerCtrl, active => {
-      surface.classList.toggle('pad-pointer-mode', active);
-      stream.pad?.reveal();
-    });
-    surface.classList.toggle('pad-pointer-mode', stream.pointerCtrl.isEnabled());
-    surface.append(toggleUI.button);
-    stream.padPointerToggle = toggleUI;
-  }
 }
 
 function streamingKeyboard() {
@@ -1351,9 +1341,7 @@ function editStreamFloating(kind){
   editFloatingPreferences(activeStream?qualityField('stage'):document.body,kind,state().streamUI,saveStreamUI,icon);
 }
 function showStreamSection(section){
-  const picker=qualityField('settings-section');
-  if(!picker)return;
-  picker.value=section;picker.dispatchEvent(new Event('change'));
+  selectStreamSection(qualityField('settings-content'),section);
 }
 function streamNotice(text){
   const stream=activeStream;
@@ -1366,8 +1354,9 @@ function streamNotice(text){
 }
 function streamCommandAvailable(id){
   const stream=activeStream;
-  if(['settings','bar','menu','minimize','disconnect'].includes(id))return !!stream;
-  if(!stream?.ready)return false;
+  if(['settings','menu','minimize','disconnect'].includes(id))return !!stream;
+  if(!stream?.ready||stream.switching||stream.transportInterrupted)return false;
+  if(commands[id]?.group)return commands[id].items.some(item=>streamCommandAvailable(item));
   if(['paste-device','copy-device'].includes(id))return clipboardAvailable(stream.pc,state(stream.pc.id));
   if(id==='keyboard')return stream.textAvailable===true;
   if(id==='gamepad')return !!stream.padSend;
@@ -1376,6 +1365,7 @@ function streamCommandAvailable(id){
 }
 function streamCommandActive(id){
   const stream=activeStream;
+  if(commands[id]?.group)return commands[id].items.some(item=>Boolean(streamCommandActive(item)));
   if(commands[id]?.modifier)return stream?.keyboard?.viewerInput?.states.get(commands[id].modifier);
   if(id==='gamepad')return !!stream?.padEnabled;
   if(id==='keyboard')return !!stream?.keyboard?.active;
@@ -1833,7 +1823,11 @@ async function openStreaming(stream, options) {
       const video=frame.contentDocument?.querySelector('video');
       applyViewerModes(stream);
       syncPipMirror(stream);
-      stream.transportInterrupted=['disconnected','failed','closed'].includes(peer?.connectionState);
+      const interrupted=['disconnected','failed','closed'].includes(peer?.connectionState);
+      if (interrupted !== !!stream.transportInterrupted) {
+        stream.transportInterrupted=interrupted;
+        updateStreaming();
+      }
       if (videoEnded(stream.network,peer,video,Date.now())) {
         recoverStreaming(stream,'The video connection was interrupted.');
         return;
@@ -1841,42 +1835,7 @@ async function openStreaming(stream, options) {
       if (!document.hidden && !stream.minimized) void measureStream(stream);
     },2500);
     signal.addEventListener('abort',()=>{clearInterval(watch);qualityField('poor')?.setAttribute('hidden','');},{once:true});
-    const rawSink = streamingSink(frame);
-    const mouseBtnCode = {left: 0, middle: 1, right: 2};
-    stream.pointerCtrl = createGamepadPointerController({
-      move: (dx, dy) => {
-        const app = frame.contentWindow?.app, target = app?.stream?.getInput?.(), rect = app?.getStreamRect?.();
-        if (!target?.connected || !target.controlStream) return;
-        if (rect?.width > 0 && rect?.height > 0 && target.sendMouseMoveClientCoordinates) {
-          target.sendMouseMoveClientCoordinates(dx, dy, rect);
-        } else {
-          target.sendMouseMove?.(dx, dy);
-        }
-      },
-      setButtons: (held, prev) => {
-        const target = frame.contentWindow?.app?.stream?.getInput?.();
-        if (!target?.connected || !target.controlStream) return;
-        for (const [name, code] of Object.entries(mouseBtnCode)) {
-          const isDown = held.has(name), wasDown = prev.has(name);
-          if (isDown !== wasDown) target.sendMouseButton?.(isDown, code);
-        }
-      },
-      scroll: (dx, dy) => {
-        const target = frame.contentWindow?.app?.stream?.getInput?.();
-        if (target?.connected && target.controlStream) {
-          target.sendAccumulatedScroll?.(dx * 52, dy * 52);
-        }
-      },
-      passState: rawSink,
-      onModeChange: active => {
-        stream.padPointerToggle?.sync(active);
-        document.querySelector('#streaming-stage .pad-overlay')?.classList.toggle('pad-pointer-mode', active);
-      },
-      signal,
-    });
-    const pointerSink = (value, index) => stream.pointerCtrl.handle(value, index);
-    pointerSink.sample = (...args) => rawSink.sample?.(...args);
-    stream.padSend = gamepads(pointerSink,signal,{streaming:true,warning:message=>{
+    stream.padSend = gamepads(streamingSink(frame),signal,{streaming:true,warning:message=>{
       stream.inputNotice=message; updateStreaming();
     }});
     if (stream.minimized) stream.padSend.editing(true);
@@ -1902,6 +1861,7 @@ async function openStreaming(stream, options) {
     });
     stream.pan.attach(frame,signal);
     stream.audio.attach(frame,signal);
+    frame.dataset.loaded='1';
     stage.dispatchEvent(new Event('streaming-viewer-change'));
   },{once:true});
   document.getElementById('streaming-viewer').append(frame);
@@ -2129,6 +2089,7 @@ async function changeStreaming(kind,rollback) {
     if (stream === activeStream) stopStreaming(message(error));
   } finally {
     stream.switching = false;
+    if (stream === activeStream) updateStreaming();
   }
   return applied;
 }
@@ -2146,10 +2107,16 @@ function show(message, error = false) {
 
 function applyTheme(){
   document.documentElement.dataset.theme=theme;
+  const bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   for(const meta of document.querySelectorAll('meta[name="theme-color"]')){
-    const dark=theme==='dark'||theme==='auto'&&meta.getAttribute('media')?.includes('dark');
-    meta.content=dark?'#10121b':'#f3f4fa';
+    if(theme==='auto'){
+      const dark=meta.getAttribute('media')?.includes('dark');
+      meta.content=dark?'#10121b':'#f3f4fa';
+    }else if(bg){
+      meta.content=bg;
+    }
   }
+  if(activeStream?.frame)syncStreamingFrameTheme(activeStream.frame);
 }
 
 function completionNotice({returnToTop = false} = {}) {
@@ -3678,7 +3645,7 @@ async function load() {
     // The host lease expires independently if this page never returns.
     clearTimeout(activeStream?.timer); remoteInputSession?.suspend('Paused while Remote is in the background.'); scanner?.abort(); stopChangeMonitor(); clearRefresh();
   });
-  window.addEventListener('pageshow',() => { if(activeStream){clearTimeout(activeStream.timer);void keepStreaming(activeStream);} refreshOnReturn(); if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{}); });
+  window.addEventListener('pageshow',() => { if(activeStream){applyTheme();if(activeStream.frame)syncStreamingFrameTheme(activeStream.frame);clearTimeout(activeStream.timer);void keepStreaming(activeStream);} refreshOnReturn(); if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{}); });
   window.addEventListener('focus',() => { refreshOnReturn(); if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{}); });
   document.addEventListener('visibilitychange',() => {
     if (document.visibilityState === 'hidden') {
@@ -3701,6 +3668,8 @@ async function load() {
     if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{});
     if (activeStream?.network) activeStream.network.failedSince=null;
     if (activeStream) {
+      applyTheme();
+      if (activeStream.frame) syncStreamingFrameTheme(activeStream.frame);
       clearTimeout(activeStream.pipCloseTimer);
       if (activeStream.pipActive) void exitNativePip(activeStream);
       if (!activeStream.refreshing) {

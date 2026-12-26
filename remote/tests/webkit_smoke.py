@@ -223,11 +223,11 @@ def main():
               host.querySelector('input').value='Example';
               if(kind==='routine')click('Add step');
               if(kind==='schedule'){
-                pick(host.querySelectorAll('select')[1],'daily');
+                pick(host.querySelectorAll('select')[0],'daily');
                 host.querySelector('input[type=time]').value='08:30';
               }
               if(kind==='profile'){
-                pick(host.querySelectorAll('select')[1],'stream+');
+                pick(host.querySelectorAll('select')[0],'stream+');
                 if(host.querySelector('option[value=two]'))return 'unsafe action offered';
               }
               const actions=[...host.querySelectorAll('select')].filter(s=>s.querySelector('option[value=one]'));
@@ -241,7 +241,7 @@ def main():
             await bcmCompanion.actions(host,request,'profile');
             click('Add automation');
             host.querySelector('input').value='Controller profile';
-            pick(host.querySelectorAll('select')[1],'controller+');
+            pick(host.querySelectorAll('select')[0],'controller+');
             await new Promise(resolve=>setTimeout(resolve,0));
             const source=Array.from(host.querySelectorAll('select')).find(s=>s.querySelector('option[value=pad]'));
             if(!source)return 'controller sources missing';
@@ -608,13 +608,25 @@ def main():
         run("document.querySelector('#open-guide').click();return true;")
         wait_for(lambda: run("return document.querySelector('#bcm-guide h2')?.textContent") == 'Remote Guide')
         assert run("""const picker = document.querySelector('#bcm-guide select');
-          for (const id of ['shortcuts','remote-input']) {
-            picker.value=id;
-            picker.dispatchEvent(new Event('change'));
-            const body=document.querySelector('#bcm-guide article').textContent;
-            if (!body.includes('Open Virtual Pad') || !body.includes('Edit Pad Layout') ||
-                !body.includes('Reset to Default')) throw Error('Missing pad guide in '+id);
-          }
+          picker.value='remote-input';
+          picker.dispatchEvent(new Event('change'));
+          const inputBody=document.querySelector('#bcm-guide article').textContent;
+          if (!inputBody.includes('Open Virtual Pad') || !inputBody.includes('Edit Pad Layout') ||
+              !inputBody.includes('Reset to Default') || !inputBody.includes('zero inertia'))
+            throw Error('Missing updated Virtual Pad guide in remote-input');
+          picker.value='shortcuts';
+          picker.dispatchEvent(new Event('change'));
+          const shortcutsBody=document.querySelector('#bcm-guide article').textContent;
+          if (!shortcutsBody.includes('Controller Mappings') || !shortcutsBody.includes('Remote Input') ||
+              shortcutsBody.includes('Open Virtual Pad') || shortcutsBody.includes('Edit Pad Layout'))
+            throw Error('Obsolete Virtual Pad instructions remained in shortcuts');
+          picker.value='remote-streaming';
+          picker.dispatchEvent(new Event('change'));
+          const streamBody=document.querySelector('#bcm-guide article').textContent;
+          for (const required of ['Functions (F1–F12)','Expandable group','Navigation','Clipboard','Shortcuts'])
+            if (!streamBody.includes(required)) throw Error('Missing Function Bar group doc: '+required);
+          for (const obsolete of ['Gamepad Pointer Mode','Toggle Pointer','Pointer: On','dynamic leash'])
+            if (streamBody.includes(obsolete)) throw Error('Obsolete Pointer reference remained: '+obsolete);
           picker.value = 'clipboard';
           picker.dispatchEvent(new Event('change'));
           const text = document.querySelector('#bcm-guide article').textContent;
@@ -626,10 +638,10 @@ def main():
         check_context_guide(run, 'shortcuts', 'Controller Mappings')
         assert run("""const version=document.querySelector('[name=bcm-remote-build]').content;
           const {openGuide}=await import('./ui.js?b='+version);
-          for (const alias of ['controllers-and-shortcuts','keyboard','virtual-pad']) {
+          for (const [alias,expected] of [['controllers-and-shortcuts','shortcuts'],['keyboard','shortcuts'],['virtual-pad','remote-input']]) {
             openGuide(alias);
             const guide=document.querySelector('#bcm-guide');
-            if (guide.querySelector('select').value!=='shortcuts') throw Error('Wrong guide for '+alias);
+            if (guide.querySelector('select').value!==expected) throw Error('Wrong guide for '+alias);
             guide.close();
             await new Promise(resolve=>guide.addEventListener('close',resolve,{once:true}));
           }
@@ -921,6 +933,7 @@ def main():
         """)
         wait_for(lambda: run("return document.querySelector('#banner').textContent") == 'PC settings saved.')
         assert run("return document.querySelector('.alias-fields input')?.value") == 'Draft alias'
+        assert run("return getComputedStyle(document.querySelector('.alias-fields')).gridTemplateColumns.split(' ').length") == '1'
         assert run("""const editor = document.querySelector('#alias-editor');
           const close = [...editor.querySelectorAll('button')].find(b => b.textContent === 'Close');
           window.confirm = () => false;
@@ -1358,6 +1371,14 @@ def main():
                   if (!entries.length || entries.some(row=>row.scrollWidth>row.clientWidth+1))
                     throw Error('Quick Access row overflow '+innerWidth);
                 }
+                if (innerWidth===740 && innerHeight===360) {
+                  const orderEl=editor.querySelector('.quick-order');
+                  if (orderEl && getComputedStyle(orderEl).gridTemplateColumns.split(' ').length!==2)
+                    throw Error('Quick Access landscape 2-column order missing');
+                  const footerRect=editor.querySelector(':scope > .toolbar').getBoundingClientRect();
+                  if (footerRect.bottom>innerHeight+1)
+                    throw Error('Quick Access Save/Cancel footer clipped in landscape');
+                }
               } finally {
                 document.documentElement.dataset.theme='auto';
                 editor.close();
@@ -1440,6 +1461,14 @@ def main():
                   if (!first.matches('.system-volume') || !audio.querySelector('.action-entry') ||
                       quick.querySelectorAll('.system-volume').length!==1 ||
                       quick.querySelector('.system-volume').clientWidth<quick.clientWidth-1) throw Error('Volume row');
+                  if (innerWidth===740) {
+                    const mediaVol=demo.querySelector('.now-playing > .system-volume');
+                    if (mediaVol) {
+                      const expectedHidden=split!=='stack';
+                      if ((getComputedStyle(mediaVol).display==='none')!==expectedHidden)
+                        throw Error('Duplicate System volume mismatch for split '+split);
+                    }
+                  }
                   source.value=63;
                   source.dispatchEvent(new Event('input'));
                   ui.refreshVolume(demo,{volume:.12,muted:true});
@@ -1731,7 +1760,8 @@ def main():
           const shield=stage.querySelector('#streaming-controls-shield'),panel=stage.querySelector('#streaming-controls');
           const settings=element.querySelector('#streaming-settings-content');
           const settingsPicker=element.querySelector('#streaming-settings-section');
-          if([...settingsPicker.options].map(e=>e.value).join(',')!=='display,video,mouse,gamepad,floating')
+          if(settingsPicker.tagName==='SELECT'||settingsPicker.getAttribute('role')!=='tablist'||
+              [...settingsPicker.querySelectorAll('[role=tab]')].map(e=>e.dataset.section).join(',')!=='display,video,mouse,gamepad,floating')
             throw Error('Runtime action exposed before streaming');
           if(!settings.querySelector('#streaming-gamepad').hidden||!settings.querySelector('#streaming-show-stats').hidden)
             throw Error('Runtime buttons exposed before streaming');
@@ -1815,15 +1845,86 @@ def main():
             const orientationPicker=dialog.querySelector('select');
             orientationPicker.value='vertical';orientationPicker.dispatchEvent(new Event('change'));
             if(dialog.querySelector('.floating-preview').dataset.orientation!=='vertical')throw Error('Vertical preview');
+            const singlePicker=dialog.querySelector('select[aria-label="Single command"]');
+            const groupPicker=dialog.querySelector('select[aria-label="Command group"]');
+            if(!singlePicker||!groupPicker)throw Error('Missing single/group pickers in Function Bar editor');
+            groupPicker.value='group:functions';
+            dialog.querySelector('button[aria-label="Add group"]').click();
+            if(!dialog.querySelector('.bar-preview [data-command="group:functions"][data-group="true"]')||
+                !dialog.querySelector('.floating-group-badge'))throw Error('Group badge or preview missing');
             [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Cancel').click();
             await new Promise(resolve=>setTimeout(resolve,30));
             if(edited)throw Error('Canceled editor wrote preferences');
+            // Verify expandable groups on the live Function Bar popover.
+            control.update(streamingPreferences({...saved,bar:['esc','group:functions','group:navigation','group:clipboard','group:shortcuts']}));
+            click();menu.querySelector('[data-command=bar]').click();
+            const popover=stage.querySelector('#streaming-secondary');
+            const safeRect=area.getBoundingClientRect();
+            calls.length=0;
+            bar.querySelector('[data-command="group:functions"]').click();
+            if(popover.hidden||popover.dataset.layout!=='grid'||popover.querySelectorAll('[data-command^="f"]').length!==12)
+              throw Error('Functions group popover failed');
+            const pRect=popover.getBoundingClientRect();
+            if(pRect.left<safeRect.left||pRect.right>safeRect.right+1||pRect.top<safeRect.top||pRect.bottom>safeRect.bottom+1)
+              throw Error('Functions group popover clipped');
+            popover.querySelector('[data-command=f5]').click();
+            await new Promise(resolve=>setTimeout(resolve,10));
+            if(calls.at(-1)!=='f5'||!popover.hidden)throw Error('Functions group command or close failed');
+            bar.querySelector('[data-command="group:navigation"]').click();
+            if(popover.hidden||!popover.querySelector('[data-command=home]')||!popover.querySelector('[data-command=pagedown]'))
+              throw Error('Navigation group popover failed');
+            popover.querySelector('[data-command=up]').click();
+            await new Promise(resolve=>setTimeout(resolve,10));
+            if(calls.at(-1)!=='up'||popover.hidden)throw Error('Navigation keepOpen failed');
+            bar.querySelector('[data-command="group:navigation"]').click();
+            if(!popover.hidden)throw Error('Toggle group close failed');
+            bar.querySelector('[data-command="group:clipboard"]').click();
+            if(popover.hidden||!popover.querySelector('[data-command=paste-device]')||!popover.querySelector('[data-command=copy-device]'))
+              throw Error('Clipboard group popover failed');
+            popover.querySelector('[data-command=paste-device]').click();
+            await new Promise(resolve=>setTimeout(resolve,10));
+            if(calls.at(-1)!=='paste-device'||!popover.hidden)throw Error('Clipboard group action failed');
+            bar.querySelector('[data-command="group:functions"]').click();
+            bar.querySelector('[data-command="group:shortcuts"]').click();
+            if(popover.hidden||!popover.querySelector('[data-command=alt-tab]'))throw Error('Group switch failed');
+            shield.click();
+            if(!popover.hidden)throw Error('Shield did not close group popover');
+            bar.querySelector('[aria-label="Collapse Function Bar"]').click();
             editFloatingPreferences(stage,'quick',saved,value=>edited=value,icon);
             dialog=stage.querySelector('.floating-editor');
             if(dialog.querySelectorAll('.quick-preview svg').length!==saved.quick.length+1)throw Error('Circular preview');
+            const quickPicker=dialog.querySelector('select[aria-label="Available commands"]');
+            const kbOpt=[...quickPicker.options].find(o=>o.value==='keyboard');
+            const mvOpt=[...quickPicker.options].find(o=>o.value==='move');
+            if(!kbOpt?.disabled||!kbOpt.textContent.includes('(Added)')||!mvOpt?.disabled||!mvOpt.textContent.includes('(Added)'))
+              throw Error('Already-added Quick Menu items should be disabled with (Added)');
+            quickPicker.value='keyboard';
+            [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Add').click();
+            if(dialog.querySelectorAll('.floating-editor-row').length!==saved.quick.length)
+              throw Error('Duplicate command added to Quick Menu');
             [...dialog.querySelectorAll('button')].find(b=>b.textContent==='Save').click();
             await new Promise(resolve=>setTimeout(resolve,30));
             if(!edited||edited.quick.join(',')!==saved.quick.join(','))throw Error('Saved editor lost commands');
+            // Verify Remote App Launcher uses horizontal pill tabs and hides unresolved Steam names.
+            const launcherHost=document.createElement('div');document.body.append(launcherHost);
+            await globalThis.bcmCompanion.actions(launcherHost,async payload=>{
+              if(payload.op==='list')return {items:[],actions:[],events:{},zone:'UTC'};
+              if(payload.op==='apps')return {apps:[
+                {id:'steam-123456',name:'appid_123456',kind:'Game'},
+                {id:'steam-220',name:'Half-Life 2',kind:'Game'},
+              ]};
+              return {message:'ok'};
+            },'launch',false);
+            const toolTabs=[...launcherHost.querySelectorAll('.automation-subtabs [role=tab]')];
+            if(toolTabs.length!==4||toolTabs.map(t=>t.textContent).join('|')!=='App Launcher|Routines|Scheduled Actions|Automations'||
+                launcherHost.querySelector('.automation-toolbar select'))
+              throw Error('Remote App Launcher should use horizontal tabs instead of Tools dropdown');
+            if(launcherHost.textContent.includes('appid_123456')||!launcherHost.textContent.includes('Half-Life 2'))
+              throw Error('Unresolved Steam app name was not filtered');
+            toolTabs[1].click();
+            await new Promise(resolve=>setTimeout(resolve,20));
+            if(toolTabs[1].getAttribute('aria-selected')!=='true')throw Error('Automation tab switch failed');
+            launcherHost.remove();
             const iframe=document.createElement('iframe');stage.querySelector('#streaming-viewer').append(iframe);
             const move=panControl=streamingPan(stage,controller.signal,control);
             move.attach(iframe,controller.signal);
@@ -1897,6 +1998,7 @@ def main():
             touchPad(root,value=>reports.push(value),life.signal,false,prefs);
             await new Promise(resolve=>requestAnimationFrame(resolve));
             const left=root.querySelector('.pad-k17'),right=root.querySelector('.pad-k18');
+            if(root.querySelector('.pad-pointer-toggle'))throw Error('Unexpected Pointer button on Virtual Pad');
             if(left.getBoundingClientRect().width>=right.getBoundingClientRect().width)throw Error('Custom sizes');
             const sample=async(el,id,type,x,y)=>{
               const rect=el.getBoundingClientRect();
@@ -1909,7 +2011,12 @@ def main():
             const mid=await sample(left,71,'pointermove',.65,0);
             if(mid[0]<=0||mid[0]>=32767)throw Error('Linear midrange');
             if((await sample(left,71,'pointermove',1,0))[0]!==32767)throw Error('Small stick boundary');
-            await sample(left,71,'pointerup',1,0);
+            if((await sample(left,71,'pointermove',2.5,0))[0]!==32767)throw Error('Out-of-bounds clamp');
+            if((await sample(left,71,'pointermove',0,0))[0]!==0)throw Error('Origin drifted after clamp');
+            await sample(left,71,'pointermove',.9,0);
+            left.dispatchEvent(new Event('touchcancel',{bubbles:true}));
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            if(reports.at(-1).axes[0]!==0)throw Error('Stick did not zero immediately on touchcancel');
             await sample(right,72,'pointerdown',0,0);
             if((await sample(right,72,'pointermove',.65,0))[2]!==32767)throw Error('High sensitivity saturation');
             const diagonal=await sample(right,72,'pointermove',Math.SQRT1_2,-Math.SQRT1_2);

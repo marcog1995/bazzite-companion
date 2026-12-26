@@ -570,6 +570,7 @@ def exercise_pads(web,fixture):
             if(boxes.slice(0,i).some(c=>b.left<c.right-1 && b.right>c.left+1 && b.top<c.bottom-1 && b.bottom>c.top+1))
               throw Error('Overlapping key '+i);
           }
+          if(document.querySelector('.pad-pointer-toggle')) throw Error('Unexpected Pointer button on standalone Virtual Pad');
           for(const [i,type] of [[0,'pointerdown'],[1,'pointerdown'],[0,'pointercancel'],[1,'pointerup']]){
             const b=boxes[i];
             keys[i].dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:i+1,clientX:b.x+b.width/2,clientY:b.y+b.height/2}));
@@ -796,11 +797,15 @@ def run(legacy=None):
                     frame.contentWindow.app={stream:{getInput:()=>input}};
                     for (const theme of ['light','dark']) {
                       document.documentElement.dataset.theme=theme;
+                      const bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+                      const probe=document.createElement('div');probe.style.background=bg;probe.style.display='none';document.body.append(probe);
+                      const expected=getComputedStyle(probe).backgroundColor;probe.remove();
                       for(const selector of ['html','body','#streaming-screen','#streaming-stage','#streaming-viewer','iframe.streaming-stream']){
-                        if(getComputedStyle(document.querySelector(selector)).backgroundColor!=='rgb(0, 0, 0)') throw Error(selector);
+                        if(getComputedStyle(document.querySelector(selector)).backgroundColor!==expected) throw Error(selector+' '+theme);
                       }
                     }
                     document.getElementById('streaming-gamepad').click();
+                    if(document.querySelector('.pad-pointer-toggle')) throw Error('Unexpected Pointer button on streaming Virtual Pad');
                     window.pressPad=(type)=>document.querySelector('.pad-overlay .pad-k0').dispatchEvent(
                         new PointerEvent(type,{bubbles:true,button:0,pointerId:6}));
                     pressPad('pointerdown');
@@ -844,6 +849,7 @@ def run(legacy=None):
                     f.contentDocument.body.dispatchEvent(blank);
                     if(area.hasAttribute('data-asleep')||!blank.defaultPrevented||overlay.classList.contains('pad-asleep')||reports.length!==count)throw Error('Blank-video touch must reveal controls without moving the mouse under the active pad');
                     document.getElementById('streaming-gamepad').click();
+                    if(document.querySelector('.pad-pointer-toggle')) throw Error('Unexpected Pointer button on streaming Virtual Pad');
                     if (reports.at(-1)!=='remove') throw Error('Controller was not released');
                     if (document.querySelector('.pad-overlay')) throw Error('Virtual Pad remained visible');
                     const stage=document.getElementById('streaming-stage');

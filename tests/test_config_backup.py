@@ -572,6 +572,42 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 self.assertIn('--user',run.call_args.args[0])
                 kde.launch.assert_not_called()
 
+    def test_steam_unresolved_names_fallback_and_filter(self):
+        import pc_status as pc
+        from gi.repository import Gio
+        from unittest.mock import Mock
+        root = self.home/'steam_root'
+        steamapps = root/'steamapps'
+        steamapps.mkdir(parents=True)
+        (steamapps/'common/Hollow Knight').mkdir(parents=True)
+        (steamapps/'common/appid_999999').mkdir(parents=True)
+        (steamapps/'common/Proton - Experimental').mkdir(parents=True)
+        (steamapps/'appmanifest_123456.acf').write_text(
+            '"appid" "123456"\n"name" "appid_123456"\n"installdir" "Hollow Knight"\n"StateFlags" "4"\n')
+        (steamapps/'appmanifest_999999.acf').write_text(
+            '"appid" "999999"\n"name" "appid_999999"\n"installdir" "appid_999999"\n"StateFlags" "4"\n')
+        (steamapps/'appmanifest_1493710.acf').write_text(
+            '"appid" "1493710"\n"name" "Proton Experimental"\n"installdir" "Proton - Experimental"\n"StateFlags" "4"\n')
+        with patch.object(pc,'steam_roots',return_value=[root]):
+            found = {app:name for app,name,_ in pc.games()}
+        self.assertEqual(found,{'123456':'Hollow Knight'})
+        def desktop(identifier,name,command):
+            app = Mock()
+            app.get_id.return_value=identifier
+            app.get_display_name.return_value=name
+            app.get_commandline.return_value=command
+            app.get_executable.return_value=command.split()[0]
+            app.should_show.return_value=True
+            return app
+        tf2 = desktop('tf2.desktop','appid_440','steam steam://rungameid/440')
+        unknown = desktop('unknown.desktop','appid_777777','steam steam://rungameid/777777')
+        with patch.object(pc,'steam_roots',return_value=[root]), \
+                patch.object(pc,'shortcuts',return_value={'440':('Team Fortress 2','/usr/bin/tf2')}), \
+                patch.object(Gio.AppInfo,'get_all',return_value=[tf2,unknown]), \
+                patch.object(pc.shutil,'which',return_value='/usr/bin/steam'):
+            apps = {row['id']:row['name'] for row,_ in pc.applications()}
+        self.assertEqual(apps,{'steam-123456':'Hollow Knight','steam-440':'Team Fortress 2'})
+
     def test_restore_installs_only_saved_packages_and_waits_for_reboot(self):
         doc = self.backup.export_backup()
         doc['sections']['inventory'] = dict(installed=['controller-runtime','ssh'],connections=['tailscale'])

@@ -466,14 +466,32 @@ function bindViewerTools(frame, stage, controls, signal) {
   render();
 }
 
+export function syncStreamingFrameTheme(frame) {
+  const doc = frame?.contentDocument;
+  if (!doc?.documentElement) return;
+  const parentStyle = getComputedStyle(document.documentElement);
+  const target = doc.documentElement.style;
+  for (const token of ['--bg', '--panel', '--ink', '--line']) {
+    const value = parentStyle.getPropertyValue(token).trim();
+    if (value) target.setProperty(token, value);
+  }
+  const bg = parentStyle.getPropertyValue('--bg').trim();
+  if (bg) {
+    target.background = bg;
+    if (doc.body) doc.body.style.background = bg;
+  }
+  if (parentStyle.colorScheme) target.colorScheme = parentStyle.colorScheme;
+}
+
 export function attachStreamingViewer(frame, handlers) {
   const doc = frame.contentDocument;
   if (!doc?.getElementById('root')) return;
+  syncStreamingFrameTheme(frame);
   const style = doc.createElement('style');
   // Moonlight calculates absolute pointer and touch coordinates from this
   // element's rectangle corrected for the decoded track's actual aspect ratio.
   style.textContent = `
-    html,body,#root,.video-stream {background:#000!important;border:0!important;
+    html,body,#root,video,canvas,.video-stream {background:var(--bg)!important;border:0!important;
       margin:0!important;padding:0!important;border-radius:0!important;box-shadow:none!important}
     html,body {overflow:hidden;overscroll-behavior:none;touch-action:none}
     html,body,#root,#root * {user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none}
@@ -482,6 +500,8 @@ export function attachStreamingViewer(frame, handlers) {
       position:fixed;inset:0;transform:translate(var(--view-x,0px),var(--view-y,0px)) scale(var(--view-zoom,1));width:100%;height:100%;
       max-width:none;max-height:none;object-fit:contain;
     }
+    #modal-parent {padding:12px 12px 56px!important;box-sizing:border-box!important}
+    .modal-video-connect {max-height:calc(100% - 16px)!important;overflow:auto!important;box-sizing:border-box!important}
     #sidebar-root,.video-stats {display:none!important}
     html:not(.bcm-browser-pointer) #input,html:not(.bcm-browser-pointer) .video-stream {cursor:none!important}
     html.bcm-browser-pointer #input,html.bcm-browser-pointer .video-stream {cursor:default!important}
@@ -492,6 +512,8 @@ export function attachStreamingViewer(frame, handlers) {
     }
   `;
   doc.head.append(style);
+  const schemeQuery = matchMedia('(prefers-color-scheme: dark)');
+  schemeQuery.addEventListener('change', () => syncStreamingFrameTheme(frame), {signal:handlers.signal});
   const editable=target=>target?.closest?.('textarea,input,select,[contenteditable=true]');
   for(const type of ['contextmenu','selectstart','dragstart'])
     doc.addEventListener(type,event=>{if(!editable(event.target))event.preventDefault();},{capture:true,signal:handlers.signal});

@@ -10,7 +10,7 @@ Select the **Remote Input** permission when pairing a new device. Existing devic
 
 ## Connect and control
 
-Open **Remote Input** to connect automatically. Tap to click, drag with one finger to move the pointer or scroll vertically with two fingers. To drag, hold **Left click** or **Right click** while moving another finger on the touchpad. Release the button to drop. Open **Pointer** and use **Pointer sensitivity** to choose a multiplier from 0.5× to 3×. It applies as you move the slider. The chosen value stays with this paired PC in the current browser or installed app, including after reconnects and app updates.
+Open **Remote Input** to connect automatically. Tap to click, drag with one finger to move the pointer or scroll vertically with two fingers. To drag, hold **Left click** or **Right click** while moving another finger on the touchpad. Release the button to drop. Use the sensitivity slider beside the mouse controls to choose a multiplier from 0.5× to 3×. It applies as you move the slider. The chosen value stays with this paired PC in the current browser or installed app, including after reconnects and app updates.
 
 The touchpad fills the available space. Portrait puts evenly sized mouse and Clipboard controls below it, with both keyboard buttons on the next row. Landscape puts the gamepad, edit and Stop controls alongside the mouse, Clipboard and keyboard controls in a dedicated grid to the right of the touchpad. The status dot shows the connection state. The red square stops input.
 
@@ -27,7 +27,7 @@ Switch keyboards without reconnecting. Select **Stop input** to disconnect and *
 
 ## Gamepad
 
-Select **Open Virtual Pad** for fullscreen touch controls. Move from the rendered stick center toward its edge for fine or full movement, combine buttons or slide up from a trigger for partial pressure. Select **Edit Pad Layout** beside **Open Virtual Pad** to customize each orientation. [Virtual Pad controls](remote_app.md#virtual-pad) Hold **Close** for two seconds or use Back to leave. If input was already connected, use **Stop input** to disconnect.
+Select **Open Virtual Pad** for fullscreen touch controls. Move from the fixed rendered stick center toward its edge for fine or full movement, combine buttons or slide up from a trigger for partial pressure. Sticks clamp rigidly at the circular rim, apply a calibrated **10%** default central dead zone, use a non-linear progressive curve (transparently finer in Desktop Mode and responsive in Game Mode without an extra mode button), and recenter immediately with zero inertia on release or touch cancellation. Select **Edit Pad Layout** beside **Open Virtual Pad** to customize each orientation. [Virtual Pad controls](remote_app.md#virtual-pad) Hold **Close** for two seconds or use Back to leave. If input was already connected, use **Stop input** to disconnect.
 
 Pin **Virtual Pad** in Dashboard Quick Access to open it directly. In the editor, use **Multi-select** to move controls together. Under **Analog sticks**, tune each stick separately and try it locally. At 100% sensitivity, the edge of the rendered stick reaches full output at any size. Higher sensitivity reaches full output earlier. Lower sensitivity softens the middle of the range. Linear and Progressive responses both preserve the radial dead zone and diagonal direction. The tester uses the same calculation as the standalone and streaming pads. A receiving game or desktop controller profile may also apply a dead zone. Changes apply only to touch controls.
 

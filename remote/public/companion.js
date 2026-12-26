@@ -235,54 +235,49 @@ globalThis.bcmCompanion = (()=>{
     const page=stack();
     let state,kind=initial,serial=0;
     const refreshBtn=button('Refresh',()=>{if(!root.dataset.editing||confirm('Discard this unsaved editor?'))return load();});
-    const picker=manager?null:select(Object.entries(names),initial);
-    let tabBar=null,tabButtons=[];
+    const tabBar=box('subtabs automation-subtabs');
+    tabBar.setAttribute('role','tablist');
+    tabBar.setAttribute('aria-label','Apps and automation sections');
+    const tabButtons=Object.entries(names).map(([key,label])=>{
+      const btn=el('button',label);
+      btn.type='button';
+      btn.dataset.automationTab=key;
+      btn.setAttribute('role','tab');
+      btn.onclick=()=>{
+        if(key===kind)return;
+        if(root.dataset.editing&&!confirm('Discard this unsaved editor?'))return;
+        kind=key;
+        syncTabs();
+        load();
+      };
+      return btn;
+    });
     const syncTabs=()=>{
-      if(!manager)return;
       for(const btn of tabButtons){
         const active=btn.dataset.automationTab===kind;
         btn.setAttribute('aria-selected',String(active));
         btn.tabIndex=active?0:-1;
+        if(active)btn.scrollIntoView?.({block:'nearest',inline:'nearest'});
       }
     };
-    if(manager){
-      tabBar=box('subtabs automation-subtabs');
-      tabBar.setAttribute('role','tablist');
-      tabBar.setAttribute('aria-label','Apps and automation sections');
-      tabButtons=Object.entries(names).map(([key,label])=>{
-        const btn=el('button',label);
-        btn.type='button';
-        btn.dataset.automationTab=key;
-        btn.setAttribute('role','tab');
-        btn.onclick=()=>{
-          if(key===kind)return;
-          if(root.dataset.editing&&!confirm('Discard this unsaved editor?'))return;
-          kind=key;
-          syncTabs();
-          load();
-        };
-        return btn;
-      });
-      tabBar.append(...tabButtons);
-      tabBar.addEventListener('keydown',event=>{
-        if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
-        const idx=tabButtons.indexOf(document.activeElement);
-        if(idx<0)return;
-        event.preventDefault();
-        const next=event.key==='Home'?0:event.key==='End'?tabButtons.length-1:
-          (idx+(event.key==='ArrowRight'?1:-1)+tabButtons.length)%tabButtons.length;
-        tabButtons[next].click();
-        tabButtons[next].focus();
-      });
-      syncTabs();
-    }
+    tabBar.append(...tabButtons);
+    tabBar.addEventListener('keydown',event=>{
+      if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+      const idx=tabButtons.indexOf(document.activeElement);
+      if(idx<0)return;
+      event.preventDefault();
+      const next=event.key==='Home'?0:event.key==='End'?tabButtons.length-1:
+        (idx+(event.key==='ArrowRight'?1:-1)+tabButtons.length)%tabButtons.length;
+      tabButtons[next].click();
+      tabButtons[next].focus();
+    });
+    syncTabs();
     root.classList.add('tool-host');
-    root.replaceChildren(stack(box('tool-line automation-toolbar',manager?tabBar:field('Tools',picker),refreshBtn),page,out));
+    root.replaceChildren(stack(box('tool-line automation-toolbar',tabBar,refreshBtn),page,out));
     const launcherPrefs={search:'',filter:'',savedSearch:''};
     async function load(message=''){
       const id=++serial;
-      if(!manager)kind=picker.value;
-      else syncTabs();
+      syncTabs();
       root.dataset.editing='';
       page.replaceChildren(el('p','Loading…'));
       try{
@@ -350,11 +345,8 @@ globalThis.bcmCompanion = (()=>{
       const result=await request(data);
       await load(result.message);
     }
-    if(picker)picker.onchange=()=>{
-      if(root.dataset.editing&&!confirm('Discard this unsaved editor?')){picker.value=kind;return;}
-      load();
-    };
     function launcher(apps,saved){
+      const unresolvedSteamName=name=>/^(?:steam[-_\s]*)?(?:app(?:id)?[-_\s]*)?\d{1,20}$/i.test((name||'').trim());
       const search=input('search',launcherPrefs.search);
       search.placeholder='Search apps and games';
       const filter=select([['','Show All'],['App','Apps'],['Game','Steam games']],launcherPrefs.filter);
@@ -363,7 +355,8 @@ globalThis.bcmCompanion = (()=>{
       const draw=()=>{
         launcherPrefs.search=search.value;
         launcherPrefs.filter=filter.value;
-        const rows=apps.filter(a=>(!filter.value||a.kind===filter.value)&&a.name.toLowerCase().includes(search.value.trim().toLowerCase()));
+        const rows=apps.filter(a=>!(a.kind==='Game'&&(!a.name?.trim()||unresolvedSteamName(a.name)))&&
+          (!filter.value||a.kind===filter.value)&&a.name.toLowerCase().includes(search.value.trim().toLowerCase()));
         results.replaceChildren(...rows.slice(0,limit).map(a=>{
           const alreadySaved=saved.some(s=>s.app===a.id||a.legacyIds?.includes(s.app));
           const controls=box('automation-controls',button('Launch',async()=>{

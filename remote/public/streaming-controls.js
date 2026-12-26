@@ -16,13 +16,35 @@ export const commandGroups={
   Streaming:[['audio','Mute Audio'],['stats','Statistics'],['settings','Settings'],['menu','Quick Menu'],
     ['bar','Function Bar'],['minimize','Picture-in-Picture'],['disconnect','Disconnect']]
 };
+export const barGroups={
+  'group:functions':{label:'Functions (F1–F12)',short:'F1–12',icon:null,layout:'grid',summary:'F1–F12',
+    items:Array.from({length:12},(_,i)=>'f'+(i+1))},
+  'group:navigation':{label:'Navigation',short:'Nav',icon:'move',layout:'grid',keepOpen:true,summary:'Arrows, Home, End, PgUp, PgDn',
+    items:['up','down','left','right','home','end','pageup','pagedown']},
+  'group:clipboard':{label:'Clipboard',short:'Clip',icon:'clipboard',layout:'list',summary:'Copy, Paste, Device',
+    items:['copy','copy-device','paste-pc','paste-device']},
+  'group:shortcuts':{label:'Shortcuts',short:'Keys',icon:'shortcuts',layout:'list',summary:'Cut, Undo, Alt+Tab, Alt+F4, Task Mgr',
+    items:['cut','select-all','undo','redo','alt-tab','alt-f4','task-manager']},
+  'group:keyboard':{label:'Keyboard',short:'Key',icon:'keyboard',layout:'grid',summary:'Keyboard, Esc, Tab, Enter, Backspace',
+    items:['keyboard','esc','tab','enter','backspace','delete','insert','space']},
+  'group:modifiers':{label:'Modifiers',short:'Mod',icon:null,layout:'grid',keepOpen:true,summary:'Ctrl, Shift, Alt, Super, AltGr',
+    items:['ctrl','shift','alt','super','altgr']},
+  'group:view':{label:'View',short:'View',icon:'fullscreen',layout:'list',summary:'Zoom, Move View, Fullscreen',
+    items:['zoom-in','zoom-out','move','fullscreen']},
+  'group:input':{label:'Input',short:'In',icon:'controllers',layout:'list',summary:'Mouse, Touch, Gamepad',
+    items:['mouse','touch','gamepad']},
+  'group:streaming':{label:'Streaming',short:'Strm',icon:'settings',layout:'list',summary:'Audio, Stats, Settings, PiP, Disconnect',
+    items:['audio','stats','settings','minimize','disconnect']},
+};
+export const isBarGroup=id=>Object.hasOwn(barGroups,id);
 export const commands={...Object.fromEntries(Object.values(commandGroups).flat().map(([id,label,info])=>[id,{label,...info}])),
+  ...Object.fromEntries(Object.entries(barGroups).map(([id,info])=>[id,{label:info.label,group:true,items:info.items}])),
   'paste-pc':{label:'Paste',key:'KeyV',mods:['Ctrl']},'paste-device':{label:'Paste from Device'},
   'copy-device':{label:'Copy to Device'},'reset-view':{label:'Reset View'}};
 export const defaultQuick=['keyboard','gamepad','bar','move','minimize','settings','disconnect'];
 export const defaultBar=['esc','ctrl','copy','paste','tab','keyboard'];
 const quickLibrary=['keyboard','gamepad','bar','move','settings','minimize','disconnect','mouse','touch','zoom-in','zoom-out','fullscreen','audio','stats','copy','paste'];
-const barLibrary=Object.values(commandGroups).flat().map(([key])=>key).filter(key=>!['bar','menu'].includes(key));
+const barLibrary=[...Object.values(commandGroups).flat().map(([key])=>key).filter(key=>!['bar','menu'].includes(key)),...Object.keys(barGroups)];
 const mandatoryQuick=['bar','settings','disconnect'];
 const limit=(n,min,max)=>Math.min(max,Math.max(min,n));
 const point=(value,fallback)=>value&&Number.isFinite(value.x)&&Number.isFinite(value.y)?
@@ -76,7 +98,12 @@ const commandIcons={keyboard:'keyboard',gamepad:'controllers',bar:'function-bar'
   'select-all':'select-all',undo:'undo',redo:'redo','alt-tab':'sessions','task-manager':'system'};
 const shortLabels={pageup:'PgUp',pagedown:'PgDn',insert:'Ins',space:'Space','alt-f4':'Alt+F4'};
 function commandContent(key,makeIcon){
+  const group=barGroups[key];
+  if(group)return makeIcon&&group.icon?makeIcon(group.icon):group.short||group.label;
   return makeIcon&&commandIcons[key]?makeIcon(commandIcons[key]):shortLabels[key]||commands[key].label;
+}
+function groupSummary(id){
+  return barGroups[id]?.summary||'';
 }
 function structuralIcon(key,makeIcon){
   return makeIcon?makeIcon(key):({grip:'Drag','quick-menu':'Menu',collapse:'Hide'}[key]||key);
@@ -89,7 +116,8 @@ export function editFloatingPreferences(parent,kind,current,save,makeIcon){
   const previewFrame=el('div',{class:quick?'quick-preview-frame':'bar-preview-frame'},preview);
   const previewArea=el('div',{class:'floating-preview-area'},previewFrame);
   const selected=el('div',{class:'stack floating-editor-list'});
-  const library=el('select',{'aria-label':'Available commands'},el('option',{value:''},'Choose a command'));
+  const library=el('select',{'aria-label':quick?'Available commands':'Single command'},el('option',{value:''},'Choose a command'));
+  const groupLibrary=quick?null:el('select',{'aria-label':'Command group'},el('option',{value:''},'Choose a group'));
   const dialog=el('dialog',{class:'card preferences floating-editor','aria-label':quick?'Edit Quick Menu':'Edit Function Bar'});
   let dragging;
   const appearance=[];
@@ -103,7 +131,7 @@ export function editFloatingPreferences(parent,kind,current,save,makeIcon){
   function paint(updateOrder=true){
     for(const refresh of appearance)refresh();
     if(updateOrder)preview.replaceChildren(el('span',{},structuralIcon(quick?'quick-menu':'grip',makeIcon)),
-      ...order.map(key=>el('span',{'aria-label':commands[key].label,'data-command':key},commandContent(key,makeIcon))),
+      ...order.map(key=>el('span',{'aria-label':commands[key].label,'data-command':key,'data-group':isBarGroup(key)?'true':null},commandContent(key,makeIcon))),
       ...(!quick?[el('span',{},structuralIcon('quick-menu',makeIcon)),el('span',{},structuralIcon('collapse',makeIcon))]:[]));
     preview.dataset.orientation=quick?'horizontal':draft.orientation;
     preview.style.setProperty('--bar-size',draft.size+'px');
@@ -117,8 +145,10 @@ export function editFloatingPreferences(parent,kind,current,save,makeIcon){
       up.disabled=index===0;down.disabled=index===order.length-1;
       const remove=button(structuralIcon('clear',makeIcon),()=>{order.splice(index,1);paint();},'Remove '+commands[key].label);
       remove.disabled=quick&&mandatoryQuick.includes(key);
+      const iconKey=isBarGroup(key)?barGroups[key].icon:commandIcons[key];
+      const badge=isBarGroup(key)?el('span',{class:'pill floating-group-badge'},'Group'):null;
       const row=el('div',{class:'item toolbar floating-editor-row',draggable:'true'},
-        el('span',{class:'floating-editor-name'},commandIcons[key]&&makeIcon?makeIcon(commandIcons[key]):null,commands[key].label),up,down,remove);
+        el('span',{class:'floating-editor-name'},iconKey&&makeIcon?makeIcon(iconKey):null,commands[key].label,badge),up,down,remove);
       row.ondragstart=e=>{dragging=index;e.dataTransfer.setData('text/plain',String(index));};
       row.ondragover=e=>e.preventDefault();
       row.ondrop=e=>{e.preventDefault();if(Number.isInteger(dragging)){order.splice(index,0,order.splice(dragging,1)[0]);dragging=undefined;paint();}};
@@ -126,12 +156,31 @@ export function editFloatingPreferences(parent,kind,current,save,makeIcon){
     }));
     library.replaceChildren(el('option',{value:''},'Choose a command'));
     for(const [group,entries] of Object.entries(commandGroups)){
-      const options=entries.filter(([key])=>!order.includes(key)&&(quick?quickLibrary.includes(key):barLibrary.includes(key)));
-      if(options.length)library.append(el('optgroup',{label:group},options.map(([key,title])=>el('option',{value:key},title))));
+      const options=entries.filter(([key])=>quick?quickLibrary.includes(key):barLibrary.includes(key));
+      if(options.length)library.append(el('optgroup',{label:group},options.map(([key,title])=>{
+        const added=order.includes(key);
+        return el('option',{value:key,disabled:added},added?title+' (Added)':title);
+      })));
+    }
+    library.value='';
+    if(groupLibrary){
+      groupLibrary.replaceChildren(el('option',{value:''},'Choose a group'));
+      for(const [id,info] of Object.entries(barGroups)){
+        const added=order.includes(id);
+        const summary=groupSummary(id);
+        const label=summary&&!info.label.includes(summary)?info.label+' — '+summary:info.label;
+        groupLibrary.append(el('option',{value:id,disabled:added},added?label+' (Added)':label));
+      }
+      groupLibrary.value='';
     }
   }
   const add=button('Add',()=>{if(library.value&&!order.includes(library.value)){order.push(library.value);paint();}});
-  const body=el('div',{class:'stack floating-editor-body'},previewArea,el('div',{class:'toolbar'},library,add),selected);
+  const addControls=quick?el('div',{class:'toolbar'},library,add):
+    el('div',{class:'stack floating-add-controls'},
+      field('Single command',el('div',{class:'toolbar'},library,add)),
+      field('Expandable group',el('div',{class:'toolbar'},groupLibrary,
+        button('Add Group',()=>{if(groupLibrary.value&&!order.includes(groupLibrary.value)){order.push(groupLibrary.value);paint();}},'Add group'))));
+  const body=el('div',{class:'stack floating-editor-body'},previewArea,addControls,selected);
   if(!quick){
     const select=el('select',{},el('option',{value:'auto'},'Automatic'),el('option',{value:'horizontal'},'Horizontal'),el('option',{value:'vertical'},'Vertical'));
     appearance.push(()=>select.value=draft.orientation);
@@ -174,7 +223,7 @@ export function trackStreamingControls(stage,signal,options={}){
   const menu=stage.querySelector('#streaming-shortcuts'),bar=stage.querySelector('#streaming-function-bar');
   const settings=stage.querySelector('#streaming-controls'),shield=stage.querySelector('#streaming-controls-shield');
   const secondary=stage.querySelector('#streaming-secondary');
-  let prefs=streamingPreferences(options.preferences),mode='collapsed',modal='',returnMode='collapsed',press,timer,skipClick=false,renderLife,secondaryAnchor,dragFrame;
+  let prefs=streamingPreferences(options.preferences),mode='collapsed',modal='',returnMode='collapsed',press,timer,skipClick=false,renderLife,secondaryLife,secondaryAnchor,dragFrame,pending=false;
   let orientation=innerWidth>innerHeight?'landscape':'portrait';
   let pointOverride=null,barEdge,edgeOrientation,idleTimer,asleep=false;
   const interactions=new Set();
@@ -274,83 +323,79 @@ export function trackStreamingControls(stage,signal,options={}){
       clampBox(bar,p.x*width-bar.offsetWidth/2,p.y*height-bar.offsetHeight/2);
     }
     if(!settings.hidden)clampBox(settings,(width-settings.offsetWidth)/2,8);
-    if(!secondary.hidden&&secondaryAnchor?.isConnected){
-      const bounds=area.getBoundingClientRect(),anchor=secondaryAnchor.getBoundingClientRect();
-      const w=secondary.offsetWidth,h=secondary.offsetHeight;
-      const x=anchor.left-bounds.left,y=anchor.top-bounds.top;
-      const candidates=[[x,y+anchor.height+6],[x,y-h-6],[x+anchor.width+6,y],[x-w-6,y]];
-      const fits=([left,top])=>left>=8&&top>=8&&left+w<=width-8&&top+h<=height-8;
-      clampBox(secondary,...(candidates.find(fits)||candidates.sort((a,b)=>
-        Math.max(0,8-a[0])+Math.max(0,8-a[1])+Math.max(0,a[0]+w-width+8)+Math.max(0,a[1]+h-height+8)-
-        Math.max(0,8-b[0])-Math.max(0,8-b[1])-Math.max(0,b[0]+w-width+8)-Math.max(0,b[1]+h-height+8))[0]));
+    if(!secondary.hidden){
+      if(!secondaryAnchor?.isConnected||secondaryAnchor.closest('[hidden]')){
+        secondaryLife?.abort();secondaryLife=null;modal='';secondaryAnchor=null;secondary.hidden=true;
+        syncPopoverExpanded();
+      }else{
+        secondary.style.maxWidth=Math.max(160,width-16)+'px';
+        secondary.style.maxHeight=Math.max(120,height-16)+'px';
+        const anchor=secondaryAnchor.getBoundingClientRect();
+        const w=secondary.offsetWidth,h=secondary.offsetHeight;
+        const x=anchor.left-bounds.left,y=anchor.top-bounds.top;
+        const candidates=[[x,y+anchor.height+6],[x,y-h-6],[x+anchor.width+6,y],[x-w-6,y]];
+        const fits=([left,top])=>left>=8&&top>=8&&left+w<=width-8&&top+h<=height-8;
+        clampBox(secondary,...(candidates.find(fits)||candidates.sort((a,b)=>
+          Math.max(0,8-a[0])+Math.max(0,8-a[1])+Math.max(0,a[0]+w-width+8)+Math.max(0,a[1]+h-height+8)-
+          Math.max(0,8-b[0])-Math.max(0,8-b[1])-Math.max(0,b[0]+w-width+8)-Math.max(0,b[1]+h-height+8))[0]));
+      }
     }
   }
   let preferredInterface=prefs.defaultInterface;
+  function syncPopoverExpanded(){
+    for(const el of area.querySelectorAll('[aria-haspopup="true"]'))
+      el.setAttribute('aria-expanded',String(modal==='secondary'&&!secondary.hidden&&el===secondaryAnchor));
+  }
   function show(next){
-    if(next==='menu'||next==='bar')preferredInterface=next;
+    if(!pending&&(next==='menu'||next==='bar'))preferredInterface=next;
     const changed=mode!==next;
     mode=next;
     reveal();
-    trigger.hidden=mode==='bar'||modal==='settings';
+    if(pending||modal!=='secondary'){secondaryLife?.abort();secondaryLife=null;}
+    trigger.hidden=(!pending&&mode==='bar')||modal==='settings';
     menu.hidden=mode!=='menu'||modal==='settings';
-    bar.hidden=mode!=='bar'||modal==='settings';
+    bar.hidden=pending||mode!=='bar'||modal==='settings';
     settings.hidden=modal!=='settings';
-    secondary.hidden=modal!=='secondary';
+    secondary.hidden=pending||modal!=='secondary';
     shield.hidden=mode!=='menu'&&!modal;
     // The local shield owns dismissal taps. Making the iframe inert
     // would blur its native keyboard proxy and dismiss the OS keyboard.
     trigger.setAttribute('aria-expanded',String(mode==='menu'));
+    syncPopoverExpanded();
     area.dataset.view=modal||mode;
     if(changed){cancelPresses();options.modeChanged?.(mode);}
     position();refresh();
   }
+  function setPending(value){
+    const next=Boolean(value);
+    if(next===pending)return;
+    pending=next;
+    if(pending){
+      cancelPresses();
+      if(modal==='secondary'){secondaryLife?.abort();secondaryLife=null;modal='';secondaryAnchor=null;}
+    }
+    show(mode);
+  }
   function close(focus=false){
-    if(modal){modal='';show(returnMode);}
+    if(modal){
+      if(modal==='secondary'){secondaryLife?.abort();secondaryLife=null;secondaryAnchor=null;}
+      modal='';show(returnMode);
+    }
     else if(mode==='menu')show('collapsed');
     else return false;
     if(focus&&!trigger.hidden&&!stage.classList.contains('streaming-keyboard-open'))trigger.focus({preventScroll:true});
     return true;
   }
-  function toggle(){if(!close())show(mode==='bar'?'menu':preferredInterface);}
+  function toggle(){if(!close())show(mode==='bar'?'menu':pending?'menu':preferredInterface);}
   function openSettings(section){
     cancelPresses();options.release?.();
     returnMode=mode==='bar'?'bar':'collapsed';modal='settings';
     if(section)options.section?.(section);
     show(mode);
   }
-  function secondaryMenu(key,anchor){
-    returnMode=mode;modal='secondary';secondaryAnchor=anchor;
-    const items=key==='copy'?[['copy','Copy'],['copy-device','Copy to Device']]:
-      [['paste-pc','Paste'],['paste-device','Paste from Device']];
-    secondary.replaceChildren(...items.map(([id,label])=>{
-      const choice=button(el('span',{},commandContent(id,options.icon),label),async()=>{
-        const result=await options.command?.(id,false);
-        if(result!==false&&modal==='secondary'){modal='';show(returnMode);}
-        refresh();
-      },label);
-      choice.disabled=options.available?!options.available(id):false;
-      return choice;
-    }));
-    show(mode);
-  }
-  function run(id,hold=false){
-    if(id==='bar'){modal='';show('bar');return;}
-    if(id==='menu'){modal='';show('menu');return;}
-    if(id==='settings'){openSettings();return;}
-    if(id==='mouse'||id==='touch'){openSettings('mouse');return;}
-    if(id==='disconnect'&&!(options.confirmDisconnect?options.confirmDisconnect():window.confirm('Disconnect this stream?')))return;
-    if(mode==='menu'||(id==='gamepad'&&!options.active?.('gamepad')))show('collapsed');
-    options.command?.(id,hold);
-    refresh();
-  }
-  function control(id){
-    const info=commands[id], b=el('button',{class:'btn',type:'button','aria-label':info.label,title:info.label},commandContent(id,options.icon));
-    b.dataset.command=id;
-    b.onclick=()=>{
-      if(modal==='secondary'&&(secondaryAnchor===b||!['copy','paste'].includes(id))){close();return;}
-      if(id==='copy'||id==='paste')secondaryMenu(id,b);else run(id);
-    };
-    const controlSignal=renderLife.signal;
+  function bindHoldRepeat(b,id,onTrigger,controlSignal){
+    const info=commands[id];
+    if(!info)return;
     let held=false,down=false,holdTimer,repeatTimer;
     const clear=()=>{down=false;clearTimeout(holdTimer);clearInterval(repeatTimer);delete b.dataset.holding;pendingPresses.delete(cancel);};
     const cancel=()=>{if(down)held=true;clear();};
@@ -365,14 +410,84 @@ export function trackStreamingControls(stage,signal,options={}){
       b.style.setProperty('--hold-time',delay+'ms');
       holdTimer=setTimeout(()=>{
         held=true;
-        if(repeatable){run(id);repeatTimer=setInterval(()=>run(id),100);}
-        else run(id,true);
+        if(repeatable){onTrigger(false);repeatTimer=setInterval(()=>onTrigger(false),100);}
+        else onTrigger(true);
       },delay);
     },{signal:controlSignal});
     b.addEventListener('pointerup',clear,{signal:controlSignal});
     for(const event of ['pointercancel','pointerleave','lostpointercapture'])b.addEventListener(event,cancel,{signal:controlSignal});
     b.addEventListener('click',e=>{if(held){e.stopImmediatePropagation();held=false;}},{capture:true,signal:controlSignal});
     controlSignal.addEventListener('abort',clear,{once:true});
+  }
+  function secondaryMenu(key,anchor){
+    secondaryLife?.abort();
+    secondaryLife=new AbortController();
+    const popoverSignal=secondaryLife.signal;
+    if(modal!=='secondary')returnMode=mode;
+    modal='secondary';secondaryAnchor=anchor;
+    const group=barGroups[key];
+    const items=key==='copy'?[['copy','Copy'],['copy-device','Copy to Device']]:
+      key==='paste'?[['paste-pc','Paste'],['paste-device','Paste from Device']]:
+      group?group.items.map(id=>[id,commands[id].label]):[];
+    const layout=group?group.layout:'list';
+    const keepOpen=!!group?.keepOpen;
+    const title=group?group.label:key==='copy'?'Copy':'Paste';
+    secondary.dataset.layout=layout;
+    secondary.setAttribute('aria-label',title);
+    const itemsBox=el('div',{class:'streaming-popover-items'},items.map(([id,label])=>{
+      const triggerItem=async(hold=false)=>{
+        if(['settings','mouse','touch','disconnect'].includes(id)){
+          secondaryLife?.abort();secondaryLife=null;secondaryAnchor=null;
+          run(id,hold);
+          return;
+        }
+        const result=await options.command?.(id,hold);
+        if(!keepOpen&&result!==false&&modal==='secondary'){
+          secondaryLife?.abort();secondaryLife=null;secondaryAnchor=null;
+          modal='';show(returnMode);
+        }
+        refresh();
+      };
+      const content=layout==='grid'?commandContent(id,options.icon):el('span',{},commandContent(id,options.icon),label);
+      const choice=button(content,()=>void triggerItem(false),label);
+      choice.dataset.command=id;
+      choice.disabled=options.available?!options.available(id):false;
+      bindHoldRepeat(choice,id,hold=>void triggerItem(hold),popoverSignal);
+      return choice;
+    }));
+    const parts=[];
+    if(group){
+      parts.push(el('div',{class:'streaming-popover-head'},
+        el('span',{},title),
+        button(structuralIcon('clear',options.icon),()=>close(),'Close group')));
+    }
+    parts.push(itemsBox);
+    secondary.replaceChildren(...parts);
+    show(mode);
+  }
+  function run(id,hold=false){
+    if(id==='bar'){if(pending)return;modal='';show('bar');return;}
+    if(id==='menu'){modal='';show('menu');return;}
+    if(id==='settings'){openSettings();return;}
+    if(id==='mouse'||id==='touch'){openSettings('mouse');return;}
+    if(id==='disconnect'&&!(options.confirmDisconnect?options.confirmDisconnect():window.confirm('Disconnect this stream?')))return;
+    if(mode==='menu'||(id==='gamepad'&&!options.active?.('gamepad')))show('collapsed');
+    options.command?.(id,hold);
+    refresh();
+  }
+  function control(id){
+    const info=commands[id], b=el('button',{class:'btn',type:'button','aria-label':info.label,title:info.label},commandContent(id,options.icon));
+    b.dataset.command=id;
+    const opensPopover=id==='copy'||id==='paste'||isBarGroup(id);
+    if(isBarGroup(id))b.dataset.group='true';
+    if(opensPopover){b.setAttribute('aria-haspopup','true');b.setAttribute('aria-expanded','false');}
+    b.onclick=()=>{
+      if(modal==='secondary'&&secondaryAnchor===b){close();return;}
+      if(opensPopover){secondaryMenu(id,b);return;}
+      if(modal==='secondary'){close();return;}
+      run(id);
+    };
+    if(!isBarGroup(id))bindHoldRepeat(b,id,hold=>run(id,hold),renderLife.signal);
     return b;
   }
   function refresh(){
@@ -449,7 +564,7 @@ export function trackStreamingControls(stage,signal,options={}){
     stage.style.setProperty('--statistics-bar-offset',(prefs.size+24)+'px');
     position();refresh();
   }
-  listen(trigger,'click',e=>{if(!skipClick||!e.detail){if(mode==='menu')close();else show(preferredInterface);}skipClick=false;});
+  listen(trigger,'click',e=>{if(!skipClick||!e.detail){if(mode==='menu')close();else show(pending?'menu':preferredInterface);}skipClick=false;});
   listen(shield,'pointerdown',e=>e.preventDefault());
   listen(shield,'click',()=>close());
   listen(area,'pointerdown',event=>{
@@ -478,7 +593,7 @@ export function trackStreamingControls(stage,signal,options={}){
   });
   const observer=new ResizeObserver(position);
   observer.observe(area);observer.observe(menu);observer.observe(bar);observer.observe(settings);observer.observe(secondary);
-  signal.addEventListener('abort',()=>{cancelAnimationFrame(dragFrame);clearTimeout(idleTimer);cancelPresses();cancelDrag();renderLife?.abort();observer.disconnect();modal='';show('collapsed');},{once:true});
+  signal.addEventListener('abort',()=>{cancelAnimationFrame(dragFrame);clearTimeout(idleTimer);cancelPresses();cancelDrag();secondaryLife?.abort();renderLife?.abort();observer.disconnect();modal='';show('collapsed');},{once:true});
   render();show('collapsed');
-  return {close,toggle,reveal,collapse:()=>{modal='';show('collapsed');},openSettings,refresh,update(value){const next=streamingPreferences(value);const changed=JSON.stringify([prefs.quick,prefs.bar,prefs.orientation,prefs.size,prefs.opacity])!==JSON.stringify([next.quick,next.bar,next.orientation,next.size,next.opacity]);prefs=next;if(changed){barEdge=null;render();}else position();},get mode(){return mode;},get settingsOpen(){return modal==='settings';}};
+  return {close,toggle,reveal,setPending,collapse:()=>{modal='';show('collapsed');},openSettings,refresh,update(value){const next=streamingPreferences(value);const changed=JSON.stringify([prefs.quick,prefs.bar,prefs.orientation,prefs.size,prefs.opacity])!==JSON.stringify([next.quick,next.bar,next.orientation,next.size,next.opacity]);prefs=next;if(changed){barEdge=null;render();}else position();},get mode(){return mode;},get settingsOpen(){return modal==='settings';}};
 }

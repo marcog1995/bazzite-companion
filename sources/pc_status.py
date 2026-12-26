@@ -113,6 +113,17 @@ def steam_roots():
         Path.home()/'.local/share/Steam',Path.home()/'.var/app/com.valvesoftware.Steam/data/Steam') if p.is_dir()]
 
 
+_UNRESOLVED_STEAM_NAME = re.compile(r'^(?:steam[-_\s]*)?(?:app(?:id)?[-_\s]*)?\d{1,20}$', re.IGNORECASE)
+_STEAM_RUNTIME_PREFIXES = ('Proton ', 'Steam Linux Runtime', 'Steamworks Common', 'Steamworks SDK')
+
+
+def _valid_steam_name(name):
+    cleaned = (name or '').strip()
+    if not cleaned or _UNRESOLVED_STEAM_NAME.fullmatch(cleaned) or cleaned.startswith(_STEAM_RUNTIME_PREFIXES):
+        return ''
+    return cleaned[:128]
+
+
 def games(app_ids=None):
     libraries = set(steam_roots())
     for root in list(libraries):
@@ -126,15 +137,18 @@ def games(app_ids=None):
             data = dict(re.findall(r'"(appid|name|installdir|StateFlags)"\s+"([^"\n]+)"',text(manifest,32768)))
             app = data.get('appid','')
             folder = data.get('installdir','')
-            name = data.get('name','')
+            raw_name = data.get('name','').strip()
             if (not re.fullmatch('[1-9][0-9]{0,9}',app) or manifest.name!='appmanifest_'+app+'.acf'
-                    or not folder or '/' in folder or folder in ('.','..') or not name
-                    or name.startswith(('Proton ','Steam Linux Runtime','Steamworks Common','Steamworks SDK'))
+                    or not folder or '/' in folder or folder in ('.','..')
+                    or raw_name.startswith(_STEAM_RUNTIME_PREFIXES)
                     or not data.get('StateFlags','').isdigit() or not int(data['StateFlags'])&4):
+                continue
+            name = _valid_steam_name(raw_name) or _valid_steam_name(folder)
+            if not name:
                 continue
             directory = root/'steamapps/common'/folder
             if directory.is_dir():
-                yield app,name[:128],directory.resolve()
+                yield app,name,directory.resolve()
 
 
 def steam_id(value):
@@ -529,7 +543,8 @@ def _steam_shortcut(item):
 def applications():
     from gi.repository import Gio
     seen = set()
-    steam = {app:(name,[]) for app,name,_ in games()}
+    steam = {app:(name,[]) for app,name,_ in games() if _valid_steam_name(name)}
+    shortcut_names = {app:valid for app,(raw,_) in shortcuts().items() if (valid := _valid_steam_name(raw))}
     for item in Gio.AppInfo.get_all():
         identifier = item.get_id()
         name = item.get_display_name()
@@ -541,7 +556,12 @@ def applications():
         app = _steam_shortcut(item)
         if app:
             # Keep old desktop-entry hashes resolvable even after deduplication.
-            steam.setdefault(app,(name[:128],[]))[1].append(key)
+            if app in steam:
+                steam[app][1].append(key)
+            else:
+                resolved = _valid_steam_name(name) or shortcut_names.get(app,'')
+                if resolved:
+                    steam[app] = (resolved,[key])
             continue
         if identifier.startswith('steam_app_'):
             continue

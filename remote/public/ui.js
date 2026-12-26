@@ -282,16 +282,36 @@ export function streamingInputNotes(content){
   content.querySelector('#streaming-pointer-offset-value').textContent=content.querySelector('#streaming-pointer-offset').value+' CSS px';
 }
 
+export function selectStreamSection(content,sectionId){
+  const picker=content?.querySelector('#streaming-settings-section');
+  if(!picker)return;
+  const tabs=[...picker.querySelectorAll('[role=tab]')];
+  if(!tabs.length)return;
+  const target=tabs.find(tab=>tab.dataset.section===sectionId)||tabs[0];
+  const activeId=target.dataset.section;
+  picker.dataset.value=activeId;
+  for(const tab of tabs){
+    const selected=tab===target;
+    tab.setAttribute('aria-selected',String(selected));
+    tab.tabIndex=selected?0:-1;
+  }
+  for(const section of content.querySelectorAll('[data-stream-section]'))
+    section.hidden=section.dataset.streamSection!==activeId;
+  target.scrollIntoView?.({block:'nearest',inline:'nearest'});
+}
+
 export function streamingSettingsMode(content,active){
   streamingInputNotes(content);
   const picker=content.querySelector('#streaming-settings-section');
   if(picker.dataset.live===String(active))return;
   const choices=[...content.querySelectorAll('[data-stream-section]')].map(section=>[section.dataset.streamSection,section.dataset.streamLabel])
     .filter(([id])=>active||!['keyboard','view','audio'].includes(id));
-  picker.replaceChildren(...choices.map(([id,label])=>node('option',{value:id},label)));
-  picker.value='display';
+  picker.replaceChildren(...choices.map(([id,label])=>node('button',{
+    type:'button',class:'stream-section-tab',role:'tab','data-section':id,'aria-selected':'false',tabindex:'-1',
+    onclick:()=>selectStreamSection(content,id),
+  },label)));
   picker.dataset.live=String(active);
-  picker.dispatchEvent(new Event('change'));
+  selectStreamSection(content,'display');
   for(const id of ['gamepad','show-stats','retry-video','apply-display','apply-quality','live-display-note'])
     content.querySelector('#streaming-'+id).hidden=!active;
   if(!active)for(const id of ['lock-mouse','send-keycode'])content.querySelector('#streaming-'+id).hidden=true;
@@ -451,11 +471,21 @@ export function streamingPage(h) {
     ['audio','Audio',[button('Mute Audio',h.audio,{id:'streaming-audio'}),
       node('p',{id:'streaming-audio-status',class:'small',role:'status'})]],
   ];
-  const sectionPicker=select(sections.map(([id,label])=>[id,label]),'display',
-    {id:'streaming-settings-section','aria-label':'Streaming settings section',onchange:event=>{
-      for(const section of settingsContent.querySelectorAll('[data-stream-section]'))section.hidden=section.dataset.streamSection!==event.target.value;
-    }});
-  settingsContent.append(field('Section',sectionPicker),
+  const sectionPicker=node('div',{id:'streaming-settings-section',class:'stream-section-tabs',role:'tablist','aria-label':'Streaming settings section',onkeydown:event=>{
+    const tabs=[...event.currentTarget.querySelectorAll('[role=tab]')];
+    const index=tabs.indexOf(document.activeElement);
+    if(index<0||!tabs.length)return;
+    let next=index;
+    if(event.key==='ArrowRight')next=(index+1)%tabs.length;
+    else if(event.key==='ArrowLeft')next=(index-1+tabs.length)%tabs.length;
+    else if(event.key==='Home')next=0;
+    else if(event.key==='End')next=tabs.length-1;
+    else return;
+    event.preventDefault();
+    selectStreamSection(settingsContent,tabs[next].dataset.section);
+    tabs[next].focus();
+  }});
+  settingsContent.append(sectionPicker,
     ...sections.map(([id,label,children])=>node('section',{class:'stack','data-stream-section':id,'data-stream-label':label,hidden:id!=='display'},children)));
   streamingSettingsMode(settingsContent,false);
   return node('div',{id:'streaming-screen'},title('Remote Streaming'),
@@ -1134,7 +1164,7 @@ export function openGuide(topicId) {
   if (document.getElementById('bcm-guide')) return;
   const route = typeof topicId === 'string' ? topicId : location.hash.slice(1).replace(/^launch\//,'').split('/')[0];
   topicId = {controllers:'shortcuts',keyboard:'shortcuts','controllers-and-shortcuts':'shortcuts',
-    'devices-wake':'devices--wake','virtual-pad':'shortcuts',streaming:'remote-streaming'}[route] || route;
+    'devices-wake':'devices--wake','virtual-pad':'remote-input',streaming:'remote-streaming'}[route] || route;
   const topicIcons = {dashboard:'dashboard',actions:'actions',shortcuts:'shortcuts','devices--wake':'devices-wake',
     displays:'displays',clipboard:'clipboard','file-transfer':'file-transfer','remote-input':'remote-input',
     'remote-streaming':'streaming',settings:'settings','sync-permissions-and-offline-use':'sync'};
