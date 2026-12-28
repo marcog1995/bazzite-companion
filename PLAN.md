@@ -14,7 +14,9 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 - [x] Built and compared the local and staged trees byte for byte. Verified archive integrity, metadata, nested PYZ and private file exclusions.
   - `../bazzite-companion-1.6.0-experimental.1.pyz` (1,682,538 bytes) · `8592ac559f028f2a8c9565cdb5d119823dce340f16fbe37299e2f383e385ed56`
   - `../bazzite-companion-1.6.0-experimental.1.zip` (1,796,827 bytes) · `7631d7a52abc79aed2a5f6a609dcbd94bc81bbb740ae56096779c834304e6443`
-- [ ] Verify publication, downloads, CI and update discovery.
+- [x] Tested extracted GTK/WebKit under Xvfb with a simulated tray and live GitHub. Minimized launch fetched once before first presentation. The first window reused that result. Reopening with an artificially aged cache fetched once more.
+- [x] Pushed `359ffab5057fa61aee9f1ecf7412d9741fdf3bb2` to experimental and verified the matching tag. [Branch CI](https://github.com/marcog1995/bazzite-companion/actions/runs/52193693016) passed. [Release](https://github.com/marcog1995/bazzite-companion/actions/runs/52193727167) passed on retry after a WebKit IndexedDB read aborted in the offline draft scenario. Local Remote replay and both full GitHub suites passed without source changes.
+- [x] [v1.6.0-experimental.1](https://github.com/marcog1995/bazzite-companion/releases/tag/v1.6.0-experimental.1) is public, prerelease true, draft false. Both public downloads matched the local bytes, workflow sizes and SHA-256 values above. Verified embedded identity, package integrity and exclusions. In a private home, the verified public .19 launcher and feed discovered, downloaded and accepted 1.6.0-experimental.1. The current Manager saw no further update. Stable did not offer this release. No changes to main, Stable or GitHub Issues.
 - [ ] Test live suspend, USB and Bluetooth authorization, desktop tray behavior and iOS input on physical systems.
 
 ## 2026-12-27 · Local experimental release 1.5.3-experimental.33

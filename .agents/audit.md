@@ -2,7 +2,7 @@
 
 ### 1.6.0-experimental.1
 
-Resume from [acceptance](checklist-160.md) and PLAN.md. This milestone includes the unpublished .20 through .33 work. No GitHub Issues changes.
+Resume from [acceptance](checklist-160.md) and PLAN.md. The public 1.6.0-experimental.1 pre-release includes the previously local .20 through .33 work. Both downloads and update discovery from .19 were verified. No GitHub Issues changes.
 
 ### 1.5.3-experimental.33 · Local refinements and release channels
 
