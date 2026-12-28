@@ -13,7 +13,8 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 - [x] Two identical builds in the parent directory and a temporary directory. Verified archives, CRCs, nested PYZ, Manager, Remote and Decky versions and collaboration exclusions.
   - PYZ 1,723,931 bytes · `347c2037e1c84be200a278ebf2e3431dfa16c46ad76f4663a55c73fc189f094b`
   - ZIP 1,842,651 bytes · `d0b1618cc4b39d0c6a95f4c5e393e8d1f78090099e08ad718e3f2c02daf53a9c`
-- [ ] Verify tag workflow, public downloads and discovery by the previous Experimental Manager.
+- [x] Published [v1.6.2-experimental.1](https://github.com/marcog1995/bazzite-companion/releases/tag/v1.6.2-experimental.1) at `7a0ae444bd1ee740ca5c0c730643c12ce951f121` as a public pre-release. [CI](https://github.com/marcog1995/bazzite-companion/actions/runs/52309328108) and [Release](https://github.com/marcog1995/bazzite-companion/actions/runs/52309349121) succeeded. Both unauthenticated downloads matched GitHub sizes, SHA-256 values and the local builds above. Rechecked the packaged metadata and embedded PYZ.
+- [x] In an isolated HOME, the 1.6.1-experimental.2 Manager with its previous launcher reported available and canDownload on Experimental. Its downloader and inspector accepted the identical 1.6.2-experimental.1 PYZ. Stable, earlier releases and Issues were untouched.
 - [ ] Repeat [physical acceptance](.agents/checklist-161.md) on iPhone and iPad, two paired devices, Sunshine and KWin. Check system icons, safe area, actual mode switches, suspension, recovery, controller and audio on hardware. No host installation or physical uinput test.
 
 ## 2026-12-28 · 1.6.1-experimental.6 · Local only
