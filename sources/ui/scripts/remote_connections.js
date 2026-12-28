@@ -175,8 +175,8 @@ $('remoteConnections').onclick=event=>{
  run(async()=>{
   const operation=button.dataset.connectionAction;
   const confirmed=operation==='reconfigure-tailscale';
-  if(guidedDialog.open&&operation==='connection-http'&&remoteConnection.status.http?.configured&&!confirm('Apply the selected network to your existing Local HTTP connection?'))return;
-  if(confirmed&&!confirm('Sign this PC out of its current Tailscale account and start a new login? Other applications and connections using this tailnet may be interrupted. Local HTTP and Local HTTPS will stay available.'))return;
+  if(guidedDialog.open&&operation==='connection-http'&&remoteConnection.status.http?.configured&&!await bcmCompanion.ask('Apply the selected network to your existing Local HTTP connection?'))return;
+  if(confirmed&&!await bcmCompanion.ask('Sign this PC out of its current Tailscale account and start a new login? Other applications and connections using this tailnet may be interrupted. Local HTTP and Local HTTPS will stay available.'))return;
   remoteStatusGeneration++;
   remoteConnectionBusy=operation;
   $('remoteConnectionError').hidden=true;

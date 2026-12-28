@@ -2449,6 +2449,8 @@ class ControllerAudioTests(unittest.TestCase):
                 'supported': True, 'available': False, 'enabled': False,
                 'transport': 'bluetooth', 'mode': 'bluetooth_hid',
                 'sink_name': 'bcm_dualsense_bt_020000000101',
+                'outputTarget': 'auto',
+                'outputTargets': ['auto', 'jack', 'speaker'],
                 'note': wake.AUDIO_BLUETOOTH_UNAVAILABLE_NOTE,
             })
             with self.assertRaisesRegex(ValueError, 'not detected'):
@@ -2504,18 +2506,26 @@ class ControllerAudioTests(unittest.TestCase):
                         'supported': True, 'available': True, 'enabled': False,
                         'transport': 'bluetooth', 'mode': 'bluetooth_hid',
                         'sink_name': 'bcm_dualsense_bt_' + mac_hex,
+                        'outputTarget': 'auto',
+                        'outputTargets': ['auto', 'jack', 'speaker'],
                         'note': wake.AUDIO_BLUETOOTH_AVAILABLE_NOTE,
                     })
-                    result = wake.set_controller_audio(self.home, row['id'], True, host=self.host)
+                    result = wake.set_controller_audio(
+                        self.home, row['id'], True, output_target='speaker', host=self.host)
                     self.assertTrue(result['enabled'])
                     self.assertEqual(result['transport'], 'bluetooth')
+                    self.assertEqual(result['outputTarget'], 'speaker')
                     saved = wake.wake_monitor_settings(self.home)
                     self.assertTrue(saved['audioOutput'][row['id']])
+                    self.assertEqual(saved['audioOutputTarget'][row['id']], 'speaker')
                     self.assertEqual(wake.wake_monitor_path(self.home).stat().st_mode & 0o777, 0o600)
                     self.assertEqual(
-                        [(item['mac'], item['product']) for item in self.bt_active],
-                        [(self.host.objects[blue][wake.DEVICE]['Address'].lower(), product)])
+                        [(item['mac'], item['product'], item['output_target'])
+                         for item in self.bt_active],
+                        [(self.host.objects[blue][wake.DEVICE]['Address'].lower(), product, 'speaker')])
                     self.assertEqual(self.bt_active[0]['description'], description)
+                    refreshed = next(item for item in self.rows() if item['id'] == row['id'])
+                    self.assertEqual(refreshed['audio']['outputTarget'], 'speaker')
                     self.bt_active = []
                     self.bt_service_calls.clear()
                     result = wake.set_controller_audio(self.home, row['id'], False, host=self.host)
@@ -2542,6 +2552,27 @@ class ControllerAudioTests(unittest.TestCase):
                              return_value=(False, reason)), \
                 self.assertRaisesRegex(ValueError, 'libopus.so.0'):
             wake.set_controller_audio(self.home, row['id'], True, host=self.host)
+
+    def test_bluetooth_output_target_validation_and_rollback(self):
+        adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
+        blue = self.host.bluetooth(adapter, 1, appearance=0x03C4, connected=True, allowed=False)
+        self.add_bt_audio(blue, product='0ce6')
+        with patch.object(wake, '_run_pactl', side_effect=self.pactl):
+            row = next(item for item in self.rows() if item['id'].startswith('bt-'))
+            with self.assertRaises(ValueError):
+                wake.set_controller_audio(
+                    self.home, row['id'], True, output_target='invalid', host=self.host)
+            with self.assertRaises(ValueError):
+                wake.set_controller_audio(
+                    self.home, row['id'], True, output_target='off', host=self.host)
+            with patch.object(wake.controller_bt_audio, 'reconcile_service',
+                              side_effect=RuntimeError('boom')):
+                with self.assertRaisesRegex(ValueError, 'boom'):
+                    wake.set_controller_audio(
+                        self.home, row['id'], True, output_target='speaker', host=self.host)
+            saved = wake.wake_monitor_settings(self.home)
+            self.assertNotIn(row['id'], saved.get('audioOutput', {}))
+            self.assertNotIn(row['id'], saved.get('audioOutputTarget', {}))
 
     def test_reconcile_starts_and_stops_bluetooth_service_and_switches_to_usb_card(self):
         adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))

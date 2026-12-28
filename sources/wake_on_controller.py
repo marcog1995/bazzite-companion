@@ -136,8 +136,8 @@ DUALSHOCK_USB_ONLY_PAIRS = frozenset({
 AUDIO_USB_ONLY_NOTE = 'Audio output is available over USB only (not supported over Bluetooth on Linux).'
 AUDIO_DS4_BLUETOOTH_NOTE = 'DualShock 4 audio output is available over USB only (not supported over Bluetooth on Linux).'
 AUDIO_BLUETOOTH_AVAILABLE_NOTE = (
-    'Stereo audio is sent to the 3.5 mm headphone jack over Bluetooth through a managed '
-    'PipeWire audio output, without blocking gamepad input.')
+    'Routes audio output (3.5 mm headphone jack or built-in speaker) '
+    'over Bluetooth through a managed PipeWire output, without blocking gamepad input.')
 AUDIO_BLUETOOTH_UNAVAILABLE_NOTE = (
     'The Bluetooth controller audio device was not detected. Reconnect the controller over Bluetooth.')
 AUDIO_BLUETOOTH_OFFLINE_NOTE = 'Connect the controller over USB or Bluetooth to use controller audio output.'
@@ -553,21 +553,38 @@ def controller_batteries(root=None, *, host=None, home=None):
     return _controller_battery_records(prepared)
 
 
-def controller_sources(home=None, *, host=None):
-    """Known physical controllers and the currently connected subset for automation."""
-    home = Path(home) if home is not None else Path.home()
-    _, context = _detect(host or Host(), home, audio=False)
-    aliases = context['monitor'].get('aliases', {})
-    known, connected = {}, {}
-    for key, target in context['devices'].items():
-        if (context['classes'].get(key)!=CONTROLLER or
-                getattr(target,'steam_role',None)=='receiver' or target.connection==RECEIVER):
-            continue
-        name = aliases.get(key) or target.name
-        known[key] = name
-        if target.present and target.connected is not False:
-            connected[key] = name
-    return known, connected
+def device_sources(home, *, host=None):
+    # Share physical identity resolution without probing packages, audio or power policy.
+    return _detect(host or Host(), Path(home), audio=False, sources_only=True)
+
+
+class ResumeDevices:
+    def __init__(self):
+        self.previous = None
+        self.unseen = set()
+        self.types = {}
+        self.reconnected = set()
+        self.failed = False
+
+    def sample(self, home, host):
+        try:
+            rows, failed = device_sources(home, host=host)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            self.failed = True
+            return
+        self.failed |= bool(failed)
+        current = {key: row['instance'] for key, row in rows.items() if row['connected']}
+        self.types.update({key: row['deviceType'] for key, row in rows.items()})
+        if self.previous is not None:
+            for key, instance in current.items():
+                if key.startswith(tuple(self.unseen)):
+                    continue
+                if key not in self.previous or (instance and self.previous[key] and self.previous[key] != instance):
+                    self.reconnected.add(key)
+        self.unseen = failed if self.previous is None else self.unseen & failed
+        if failed:
+            current.update({k:v for k,v in (self.previous or {}).items() if k.startswith(tuple(failed))})
+        self.previous = current
 
 
 def controller_status(home=None, *, host=None):
@@ -750,7 +767,7 @@ def legacy_usb_keys(target, records):
 
 def migrate_usb_preferences(settings, key, legacy, receiver, records):
     candidates = [candidate for candidate in legacy if candidate != key]
-    maps = ('classifications','aliases','wakeDesired','audioOutput')
+    maps = ('classifications','aliases','wakeDesired','audioOutput','audioOutputTarget')
     for setting in maps:
         values = settings.get(setting,{})
         selected = [values[entry] for entry in (key,*candidates) if entry in values]
@@ -1187,6 +1204,12 @@ def _controller_audio_state(key, target, selected, card, monitor, summary=None,
         return unsupported
     prefs = monitor.get('audioOutput') if isinstance(monitor, dict) else {}
     saved = (bool(prefs.get(key)) if isinstance(prefs, dict) and type(prefs.get(key)) is bool else False)
+    targets = monitor.get('audioOutputTarget') if isinstance(monitor, dict) else {}
+    raw_target = targets.get(key) if isinstance(targets, dict) else None
+    saved_target = controller_bt_audio.normalize_output_target(
+        raw_target, default=controller_bt_audio.DEFAULT_OUTPUT_TARGET)
+    if saved_target == 'off':
+        saved_target = controller_bt_audio.DEFAULT_OUTPUT_TARGET
     capable = _controller_audio_capable(key, target, summary, objects)
     pair = _controller_audio_pair(target, summary, objects)
     bluetooth_capable = _bluetooth_audio_capable(target, summary, objects)
@@ -1196,24 +1219,29 @@ def _controller_audio_state(key, target, selected, card, monitor, summary=None,
         if capable:
             note = (AUDIO_BLUETOOTH_OFFLINE_NOTE if bluetooth_capable and bluetooth
                     else AUDIO_OFFLINE_NOTE)
-            return {'supported': True, 'available': False, 'enabled': saved,
-                    'transport': 'offline', 'note': note}
+            payload = {'supported': True, 'available': False, 'enabled': saved,
+                       'transport': 'offline', 'note': note}
+            if bluetooth_capable and bluetooth:
+                payload['outputTarget'] = saved_target
+                payload['outputTargets'] = ['auto', 'jack', 'speaker']
+            return payload
         return unsupported
     if bluetooth:
         if bluetooth_capable:
             sink_name = _controller_audio_bluetooth_sink(target, bt_device, objects)
+            common = {
+                'supported': True, 'enabled': saved,
+                'transport': 'bluetooth', 'mode': 'bluetooth_hid',
+                'sink_name': sink_name,
+                'outputTarget': saved_target,
+                'outputTargets': ['auto', 'jack', 'speaker'],
+            }
             if bt_device is None:
-                return {'supported': True, 'available': False, 'enabled': saved,
-                        'transport': 'bluetooth', 'mode': 'bluetooth_hid',
-                        'sink_name': sink_name, 'note': AUDIO_BLUETOOTH_UNAVAILABLE_NOTE}
+                return {**common, 'available': False, 'note': AUDIO_BLUETOOTH_UNAVAILABLE_NOTE}
             available, reason = controller_bt_audio.check_prerequisites(bt_device)
             if not available:
-                return {'supported': True, 'available': False, 'enabled': saved,
-                        'transport': 'bluetooth', 'mode': 'bluetooth_hid',
-                        'sink_name': sink_name, 'note': reason}
-            return {'supported': True, 'available': True, 'enabled': saved,
-                    'transport': 'bluetooth', 'mode': 'bluetooth_hid',
-                    'sink_name': sink_name, 'note': AUDIO_BLUETOOTH_AVAILABLE_NOTE}
+                return {**common, 'available': False, 'note': reason}
+            return {**common, 'available': True, 'note': AUDIO_BLUETOOTH_AVAILABLE_NOTE}
         if capable:
             note = (AUDIO_DS4_BLUETOOTH_NOTE if pair in DUALSHOCK_USB_ONLY_PAIRS
                     else AUDIO_USB_ONLY_NOTE)
@@ -1229,10 +1257,11 @@ def _controller_audio_state(key, target, selected, card, monitor, summary=None,
     return unsupported
 
 
-def _bluetooth_active_devices(result, context, prefs):
+def _bluetooth_active_devices(result, context, prefs, targets=None):
     active = []
     if not isinstance(prefs, dict):
         return active
+    targets = targets if isinstance(targets, dict) else {}
     matches = context.get('audio_bt_matches') if isinstance(context, dict) else {}
     for row in result.get('devices', []):
         key = row.get('id')
@@ -1247,15 +1276,23 @@ def _bluetooth_active_devices(result, context, prefs):
             continue
         device = (matches or {}).get(key)
         if device is not None:
-            active.append(device)
+            target = controller_bt_audio.normalize_output_target(
+                targets.get(key), default=controller_bt_audio.DEFAULT_OUTPUT_TARGET)
+            if target == 'off':
+                target = controller_bt_audio.DEFAULT_OUTPUT_TARGET
+            active.append({**device, 'output_target': target})
     return active
 
 
-def _reconcile_bluetooth_service(home, result, context, prefs=None):
-    if prefs is None:
-        prefs = wake_monitor_settings(home).get('audioOutput')
+def _reconcile_bluetooth_service(home, result, context, prefs=None, targets=None):
+    if prefs is None or targets is None:
+        settings = wake_monitor_settings(home)
+        if prefs is None:
+            prefs = settings.get('audioOutput')
+        if targets is None:
+            targets = settings.get('audioOutputTarget')
     return controller_bt_audio.reconcile_service(
-        home, _bluetooth_active_devices(result, context, prefs))
+        home, _bluetooth_active_devices(result, context, prefs, targets))
 
 
 def _audio_error_text(value, limit=200):
@@ -1307,12 +1344,17 @@ def _apply_controller_audio_card(key, enabled, card, home, *, persist):
     return {'changed': True, 'enabled': enabled, 'profile': profile, 'restoredDefault': restored}
 
 
-def set_controller_audio(home, key, enabled, *, host=None):
+def set_controller_audio(home, key, enabled, *, output_target=None, host=None):
     home = Path(home)
     if not isinstance(key, str) or not KEY.fullmatch(key) or not key.startswith(('bt-', 'usb-')):
         raise ValueError('Choose a detected controller.')
     if type(enabled) is not bool:
         raise ValueError('Choose whether to enable controller audio output.')
+    normalized_target = None
+    if output_target is not None:
+        normalized_target = controller_bt_audio.normalize_output_target(output_target, strict=True)
+        if normalized_target == 'off' and enabled is True:
+            raise ValueError('Disable audio output instead of selecting off while enabled.')
     host = host or Host()
     result, context = _detect(host, home)
     row = next((item for item in result['devices'] if item['id'] == key), None)
@@ -1327,33 +1369,54 @@ def set_controller_audio(home, key, enabled, *, host=None):
     if transport == 'bluetooth':
         if audio.get('mode') != 'bluetooth_hid':
             raise ValueError(audio.get('note') or AUDIO_DS4_BLUETOOTH_NOTE)
-        previous = wake_monitor_settings(home).get('audioOutput')
+        current_settings = wake_monitor_settings(home)
+        previous = current_settings.get('audioOutput')
         previous_value = previous.get(key) if isinstance(previous, dict) else None
+        previous_targets = current_settings.get('audioOutputTarget')
+        previous_target_value = previous_targets.get(key) if isinstance(previous_targets, dict) else None
         with edit_wake_monitor(home) as state:
             prefs = state.get('audioOutput')
             if not isinstance(prefs, dict):
                 prefs = {}
                 state['audioOutput'] = prefs
             prefs[key] = enabled
+            if normalized_target in ('auto', 'jack', 'speaker'):
+                targets = state.get('audioOutputTarget')
+                if not isinstance(targets, dict):
+                    targets = {}
+                    state['audioOutputTarget'] = targets
+                targets[key] = normalized_target
         try:
             service = _reconcile_bluetooth_service(home, result, context)
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             with edit_wake_monitor(home) as state:
-                prefs = state.get('audioOutput')
-                if isinstance(prefs, dict):
-                    if type(previous_value) is bool:
-                        prefs[key] = previous_value
-                    else:
-                        prefs.pop(key, None)
+                for map_name, old_val, expected_type in (
+                    ('audioOutput', previous_value, bool),
+                    ('audioOutputTarget', previous_target_value, str),
+                ):
+                    mapping = state.get(map_name)
+                    if isinstance(mapping, dict):
+                        if isinstance(old_val, expected_type) and (
+                                expected_type is not bool or type(old_val) is bool):
+                            mapping[key] = old_val
+                        else:
+                            mapping.pop(key, None)
             detail = _audio_error_text(str(exc))
-            message = ('Bluetooth controller audio output could not be started.'
-                       if enabled else 'Bluetooth controller audio output could not be stopped.')
+            message = ('Bluetooth controller audio could not be started.' if enabled
+                       else 'Bluetooth controller audio could not be stopped.')
             raise ValueError(message + (' ' + detail if detail else '')) from exc
+        saved_target = (normalized_target if normalized_target in ('auto', 'jack', 'speaker')
+                        else controller_bt_audio.normalize_output_target(
+                            previous_target_value, default=controller_bt_audio.DEFAULT_OUTPUT_TARGET))
+        if saved_target == 'off':
+            saved_target = controller_bt_audio.DEFAULT_OUTPUT_TARGET
         message = ('Controller audio output enabled over Bluetooth.' if enabled
                    else 'Controller audio output disabled over Bluetooth.')
         return {
             'changed': True, 'enabled': enabled, 'transport': 'bluetooth',
-            'sink': audio.get('sink_name'), 'service': service, 'message': message,
+            'outputTarget': saved_target,
+            'sink': audio.get('sink_name'),
+            'service': service, 'message': message,
         }
     card = (context.get('audio_matches') or {}).get(key)
     if card is None or not card.get('profile'):
@@ -1416,7 +1479,8 @@ def reconcile_controller_audio(home, host=None):
             continue
     bt_changed = False
     try:
-        bridge = _reconcile_bluetooth_service(home, result, context, prefs)
+        bridge = _reconcile_bluetooth_service(
+            home, result, context, prefs, settings.get('audioOutputTarget'))
         bt_changed = bool(bridge.get('changed'))
         if bt_changed and bridge.get('active'):
             for key in [row.get('id') for row in result.get('devices', [])
@@ -1946,6 +2010,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
 
     resume_cancel = threading.Event()
     reconnected_cycle = set()
+    sources = ResumeDevices()
     collect_cycle = False
     switch_candidates = {}
     detection_failed = False
@@ -1953,12 +2018,12 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
     def trigger_wake_automations(pre_mode='desktop', detection_failed=False):
         if not collect_cycle or not callable(on_resume_cycle):
             return
-        ids = set(reconnected_cycle)
+        ids = reconnected_cycle | sources.reconnected
         ev = resume_cancel
         threading.Thread(
             target=on_resume_cycle,
             args=(ids,),
-            kwargs={'pre_mode': pre_mode, 'detection_failed': detection_failed, 'cancel_event': ev},
+            kwargs={'pre_mode': pre_mode, 'device_types': dict(sources.types), 'detection_failed': detection_failed or sources.failed, 'cancel_event': ev},
             name='bcm-wake-automations',
             daemon=True,
         ).start()
@@ -2108,6 +2173,8 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
     def check_resume_activity(session, prior, retained_inputs, connections, counters, hubs, blockers,
                               adapter, possible, hub, ports, deadline, earliest, latest):
         nonlocal detection_failed
+        if collect_cycle and time.monotonic() <= deadline:
+            sources.sample(home, host)
         current_counters, advanced, peer_wake = None, set(), False
         live = {}
         try:
@@ -2236,7 +2303,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
         return finish_resume()
 
     def on_sleep(_bus, _sender, _path, _interface, _member, args, _data=None):
-        nonlocal before_sleep, inhibitor, wake_timer, armed_test, topology_timer, collect_cycle, detection_failed
+        nonlocal sources, before_sleep, inhibitor, wake_timer, armed_test, topology_timer, collect_cycle, detection_failed
         sleeping, = args.unpack()
         try:
             if sleeping:
@@ -2249,6 +2316,9 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                 armed_test = pending_wake_test(preferences)
                 detection_failed = False
                 collect_cycle = bool(not armed_test and wake_automation_check and wake_automation_check())
+                if collect_cycle:
+                    sources = ResumeDevices()
+                    sources.sample(home, host)
                 if not switch_on_wake_path(home).is_file() and not armed_test and not collect_cycle:
                     log.info('Controller wake: Wake on Controller is off. Session left unchanged.')
                     return
@@ -3436,6 +3506,17 @@ def _adapter_rows(adapters, records, counters, scans, uid):
     return adapter_rows, radios
 
 
+def device_override(target, monitor, selected):
+    saved_cls = monitor.get('classifications', {}).get(target.key, {})
+    device_type_override = saved_cls.get('deviceType', '') if isinstance(saved_cls, dict) else ''
+    if not device_type_override and target.key in monitor.get('classifications', {}):
+        if selected == CONTROLLER:
+            device_type_override = 'Wireless Receiver' if target.connection == RECEIVER or target.steam_role == 'receiver' else 'Controller'
+        elif selected == UNCLASSIFIED:
+            device_type_override = 'Other Device'
+    return device_type_override
+
+
 def _device_row(target, view):
     """Describe one controller or receiver for the Manager and Remote."""
     row = target.public(view.records.get(target.hardware_key or target.key), view.uid)
@@ -3444,13 +3525,7 @@ def _device_row(target, view):
     if target.steam_role == 'receiver':
         row['steamReceiver'] = True
     selected = view.classes[target.key]
-    saved_cls = view.monitor.get('classifications', {}).get(target.key, {})
-    device_type_override = saved_cls.get('deviceType', '') if isinstance(saved_cls, dict) else ''
-    if not device_type_override and target.key in view.monitor.get('classifications', {}):
-        if selected == CONTROLLER:
-            device_type_override = 'Wireless Receiver' if target.connection == RECEIVER or target.steam_role == 'receiver' else 'Controller'
-        elif selected == UNCLASSIFIED:
-            device_type_override = 'Other Device'
+    device_type_override = device_override(target, view.monitor, selected)
     wake_eligible = selected == CONTROLLER or bool(device_type_override)
     if not wake_eligible:
         row.update(state='Disabled', enabled=False, canToggle=False)
@@ -3547,7 +3622,7 @@ def _device_row(target, view):
     return row
 
 
-def _detect(host, home, *, uid=None, rescan=False, audio=True):
+def _detect(host, home, *, uid=None, rescan=False, audio=True, sources_only=False):
     if uid is None:
         uid = os.getuid()
     records = bt_records(home) | usb_records(host)
@@ -3608,6 +3683,19 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True):
             monitor.setdefault('pairedDevices',{}).update(paired)
     links = _receiver_links(devices,adapters,known)
     hubs, restored_rows = _restore_standby_receivers(host,monitor,devices,adapters,known)
+    if sources_only:
+        rows = {}
+        for key, target in devices.items():
+            selected = classification(monitor, key, target.automatic)
+            category = categorize_device(dict(classification=selected, connection=target.connection,
+                steamReceiver=target.steam_role == 'receiver', deviceTypeOverride=device_override(target, monitor, selected)))
+            rows[key] = dict(name=monitor.get('aliases', {}).get(key) or target.name,
+                             deviceType=CATEGORY_TO_DEVICE_TYPE[category],
+                             connected=target.present and target.connected is not False,
+                             instance=usb_device_instance(target) if isinstance(target.path, Path) else None)
+        failed = {prefix for prefix, label in [('bt-', 'Bluetooth:'), ('usb-', 'USB:')]
+                  if any(message.startswith(label) for message in diagnostics)}
+        return rows, failed
     counters = wake_event_counters(host)
     classes = {key: classification(monitor, key, target.automatic) for key, target in devices.items()}
     audio_cards, audio_matches, audio_bt_devices, audio_bt_matches = (
@@ -3741,6 +3829,27 @@ def change_rule(host, path, text, previous):
     host.reload_rules()
 
 
+def hub_requires_admin(hub, action):
+    return (action == 'restore' or action == 'enable' and (not hub['enabled'] or hub.get('requiresUpstream'))
+                       or action == 'disable' and hub['enabled'] and hub['canChange'] and not hub['shared'])
+
+
+def remote_requires_admin(row, action, settings, records):
+    enable = action == 'enable'
+    key = row['id']
+    if key.startswith('bt-'):
+        return bool(row.get('usesAdapter') or (enable and row.get('adapterSetup')))
+    if not enable:
+        hardware = set(settings.get('usbDevices', {}).get(key, {}).get('hardware', []))
+        hardware.update((key, row.get('hardwareId')))
+        if any(record.get('owner') == os.getuid() and record.get('uses_rule')
+               for item, record in records.items() if item in hardware):
+            return True
+    if row.get('hubWake'):
+        return hub_requires_admin(row['hubWake'], action)
+    return row.get('hardwareEnabled') is not enable or (enable and row.get('requiresWakeConfirmation'))
+
+
 def change_controller_hub_wake(home, row, action, *, confirmed=False, interactive=False):
     """Use the controller permission on shared hubs and hardware control when safe."""
     hub = row['hubWake']
@@ -3748,8 +3857,7 @@ def change_controller_hub_wake(home, row, action, *, confirmed=False, interactiv
         raise ValueError('No saved dedicated USB hub wake setting to restore.')
     if action != 'restore' and not row['canToggle'] and not (action == 'enable' and hub.get('requiresUpstream')):
         raise ValueError('This controller wake setting is unavailable.')
-    hardware_change = (action == 'restore' or action == 'enable' and (not hub['enabled'] or hub.get('requiresUpstream'))
-                       or action == 'disable' and hub['enabled'] and hub['canChange'] and not hub['shared'])
+    hardware_change = hub_requires_admin(hub, action)
     if hardware_change:
         if action == 'enable' and hub['shared'] and not confirmed:
             raise ValueError('Confirm enabling wake on the shared USB hub.')
@@ -4018,7 +4126,7 @@ def privileged_radio_command(key,action):
             '--radio',key,action]
 
 
-def change_device(home, key, action, *, host=None, confirmed=False, interactive=False, apply_usb=None):
+def change_device(home, key, action, *, host=None, confirmed=False, interactive=False, apply_usb=None, remote=False):
     host = host or Host()
     row = next((item for item in inventory(host,home)['devices'] if item['id'] == key),None)
     if row is None:
@@ -4026,6 +4134,11 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
     if action == 'remove' and not confirmed:
         raise ValueError('Confirm removing the saved wake settings for this device.')
     settings = wake_monitor_settings(home)
+    if remote:
+        if action not in ('enable', 'disable') or not row.get('canToggle') or not row.get('present'):
+            raise ValueError('Wake is unavailable for this device. Refresh Devices & Wake.')
+        if remote_requires_admin(row, action, settings, usb_records(host)):
+            raise PermissionNeeded('Change this hardware setting in Manager.')
     previous_hardware = set(settings.get('usbDevices',{}).get(key,{}).get('hardware',[]))
     previous_hardware.update((key,row.get('hardwareId')))
     if apply_usb is None:
@@ -4063,7 +4176,8 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
             state['wakeDisabledReceivers'] = [item for item in state.get('wakeDisabledReceivers',[]) if item != receiver]
             if action == 'remove':
                 for setting in ('classifications','aliases','observations','reconnections',
-                                'usbDevices','pairedDevices','audioOutput'):
+                                'usbDevices','pairedDevices','audioOutput','audioOutputTarget',
+                                'audioInput','audioInputSource','audioMuteSync'):
                     state.get(setting,{}).pop(key,None)
                 state.get('hubReceivers',{}).pop(receiver,None)
                 state['excluded'] = [item for item in state.get('excluded',[]) if item != key]

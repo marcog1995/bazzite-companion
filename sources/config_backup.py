@@ -229,9 +229,11 @@ def _validate_document(document):
     import remote_streaming
     if 'appearance' in raw_sections:
         prefs = raw_sections['appearance']
-        if not isinstance(prefs,dict) or prefs.get('theme') not in manager_preferences.THEMES or type(prefs.get('startMaximized')) is not bool:
+        if (not isinstance(prefs,dict) or prefs.get('theme') not in manager_preferences.THEMES
+                or type(prefs.get('startMaximized')) is not bool
+                or any(type(prefs.get(key,True)) is not bool for key in ('updateCheck','startupCheck'))):
             raise ValueError('Invalid Manager preferences.')
-        validated['appearance'] = {k:prefs[k] for k in ('theme','startMaximized','updateCheck') if k in prefs}
+        validated['appearance'] = {k:prefs[k] for k in ('theme','startMaximized','updateCheck','startupCheck') if k in prefs}
     if 'desktop' in raw_sections:
         if not isinstance(raw_sections['desktop'],dict):
             raise ValueError('Invalid desktop preferences.')

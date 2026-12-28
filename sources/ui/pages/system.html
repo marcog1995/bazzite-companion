@@ -7,9 +7,16 @@
  <div class="install-summary-grid">
   <div class="install-summary"><span class="field-label">Running version</span><strong id="runningVersion">Loading…</strong></div>
   <div class="install-summary"><span class="field-label">Installed version</span><strong id="installedAppVersion">Checking…</strong></div>
+  <div class="install-summary"><span class="field-label">Installed channel</span><strong id="installedChannel">Checking…</strong></div>
   <div class="install-summary"><span class="field-label">Installation status</span><span class="badge neutral" id="kdeLauncherState">Checking installation…</span></div>
  </div>
- <div class="controls"><span class="mini-note" id="releaseCheckStatus" role="status">Not checked yet.</span><button class="btn tiny" id="checkForUpdates" type="button">Check Now</button><button class="btn primary" id="downloadManagerUpdate" type="button" hidden>Download Update</button><button class="btn tiny" id="openReleasesPage" type="button" hidden>Open Releases Page</button></div>
+ <div class="controls">
+  <label><input id="updateCheck" type="checkbox" checked> Use GitHub to find new versions and check update files</label>
+  <label><input id="startupCheck" type="checkbox" checked> Check for updates on startup</label>
+ </div>
+ <div class="controls">
+  <label>Release channel<select id="releaseChannel" disabled><option value="stable">Stable</option><option value="experimental">Experimental</option></select></label>
+  <span class="mini-note" id="releaseCheckStatus" role="status">Not checked yet.</span><button class="btn tiny" id="checkForUpdates" type="button">Check Now</button><button class="btn primary" id="downloadManagerUpdate" type="button" hidden>Download Update</button><button class="btn tiny" id="openReleasesPage" type="button" hidden>Open Releases Page</button></div>
  <details class="details-card" id="releaseNotes" hidden><summary>Release Notes</summary><pre id="releaseNotesText"></pre></details>
  <p class="mini-note" id="kdeInstallDetails"></p>
  <div class="controls">
@@ -108,19 +115,20 @@
  <div class="component-management">
   <section class="panel"><h3>System Features</h3><div id="systemFeatureSettings" class="feature-list"></div></section>
   <section class="panel"><h3>Additional Interfaces</h3><div id="interfaceSettings" class="feature-list"></div>
-    <details id="remoteFeatureSettingsPanel" open hidden><summary>Remote features</summary><div id="remoteFeatureSettings" class="feature-list"></div></details>
+    <details id="remoteFeatureSettingsPanel" open data-default-open="1" hidden><summary>Remote features</summary><div id="remoteFeatureSettings" class="feature-list"></div></details>
   </section>
   <section class="panel"><h3>Input Methods</h3><div id="inputMethodSettings" class="feature-list"></div></section>
  </div>
  <div class="settings-preferences">
  <div class="panel"><h3>Desktop &amp; Appearance</h3>
-  <label class="field" for="managerTheme">Theme<select id="managerTheme"><option value="system">System Default</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-  <div class="controls"><label><input id="startMaximized" type="checkbox" checked> Start maximized</label></div>
-  <div class="controls"><label><input id="updateCheck" type="checkbox" checked> Use GitHub to find new versions and check update files</label></div>
-  <p class="mini-note">Enabled services start independently. The login option starts only the KDE interface.</p>
-  <div id="desktopTools"></div>
+  <div class="desktop-groups"><section><h4>Appearance</h4><div class="appearance-grid"><label class="field" for="managerTheme">Theme<select id="managerTheme"><option value="system">System Default</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  </div>
+  </section>
+
+  <div id="startupHolder" hidden><label class="tool-line"><input id="startMaximized" type="checkbox" checked> Start maximized</label></div>
+  <div id="desktopTools"></div></div>
  </div>
- <details class="panel details-card"><summary>Configuration Backup</summary>
+ <details class="panel details-card"><summary>Configuration Backup · Export &amp; Restore</summary>
   <p class="mini-note">Back up profiles, shortcuts, desktop settings, streaming preferences and automation. Review restored automations before enabling them. Device credentials and custom scripts stay on the original PC.</p>
   <input type="file" id="configBackupFile" accept=".json,application/json" hidden>
   <div class="controls">
@@ -169,7 +177,7 @@
  <div class="details-body">
   <p class="mini-note">Describe the problem and include only the sanitized system summary if useful. Never include passwords, tokens, keys, pairing links or other private data in a public issue.</p>
   <div class="grid2">
-   <label class="field" for="bugArea">Area<select id="bugArea"><option value="Controllers &amp; Wake">Controllers &amp; Wake</option><option value="Bluetooth Controller Audio">Bluetooth Controller Audio</option><option value="Remote &amp; Pairing">Remote &amp; Pairing</option><option value="Remote Streaming">Remote Streaming</option><option value="Displays &amp; Audio">Displays &amp; Audio</option><option value="File Transfer">File Transfer</option><option value="Actions &amp; Shortcuts">Actions &amp; Shortcuts</option><option value="Install &amp; Updates">Install &amp; Updates</option><option value="Guides &amp; UI">Guides &amp; UI</option><option value="Other">Other</option></select></label>
+   <label class="field" for="bugArea">Area<select id="bugArea"><option value="Devices &amp; Wake">Devices &amp; Wake</option><option value="Bluetooth Controller Audio">Bluetooth Controller Audio</option><option value="Remote &amp; Pairing">Remote &amp; Pairing</option><option value="Remote Streaming">Remote Streaming</option><option value="Displays &amp; Audio">Displays &amp; Audio</option><option value="File Transfer">File Transfer</option><option value="Actions &amp; Shortcuts">Actions &amp; Shortcuts</option><option value="Install &amp; Updates">Install &amp; Updates</option><option value="Guides &amp; UI">Guides &amp; UI</option><option value="Other">Other</option></select></label>
    <label class="field" for="bugTitle">Short summary<input id="bugTitle" type="text" maxlength="120" placeholder="Briefly describe what went wrong"></label>
   </div>
   <label class="field" for="bugSteps">Steps to reproduce<textarea id="bugSteps" rows="3" placeholder="List the actions that led to the problem"></textarea></label>

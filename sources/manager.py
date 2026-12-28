@@ -98,6 +98,7 @@ def serve(no_browser=False, port=0, restart_fd=-1, force_browser=False, page='',
         if not dedicated_window:
             if login:
                 return
+            manager_window.start_update_check(http)
             if not no_browser:
                 threading.Timer(0.6,lambda:webbrowser.open(http.browser_url(url))).start()
             http.serve_forever(poll_interval=.2)

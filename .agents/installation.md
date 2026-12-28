@@ -1,5 +1,21 @@
 # Components, Ethernet wake, installation, Decky, cleanup, service state and File Transfer
 
+### 1.6.0-experimental.1
+
+Channel switches require switchCompatibility 2. A reader that ignores deviceType can misfire negative wake rules. Never bypass source identity, target preview, package digest, backup or rollback.
+
+### 1.5.3-experimental.33 · Startup checks and release channels
+
+Keep startupCheck independent of updateCheck in saved preferences and backups. Automatic startup needs both. Foreground and minimized login run one forced check per process. Only periodic checks honor the daily interval. Track failed attempts separately from successful checks. See [channel switch requirements](checklist-33.md). A manual check remains an explicit request.
+
+### 1.5.3-experimental.30 · Shared launcher and controls
+
+Decky resolves generated custom targets through Manager action names. Keep aliases available to the command interpreter and preserve controller target IDs.
+
+### 1.5.3-experimental.25 · Interface acceptance
+
+Start dependency groups collapsed. Verify install and removal outcomes after status refresh, including partial failure and cancellation. Keep retry errors visible in the wizard.
+
 7. **Ethernet and uninstall.** Configure Ethernet wake from the Manager and show only authorized read-only physical adapter observations in the web app. Never send Magic Packets or ask for elevated access from the web API. Distinguish the saved NetworkManager profile, a previous authorized driver readback and a live driver read. Reuse configuration notifications for the Remote Settings panel. Ordinary uninstall keeps saved user data and certificates. Complete Cleanup uses the existing dependency and service ledger, exact unit identity and saved DNS changes. Preserve unknown external resources and keep the recovery records needed to retry. Classify managed packages by comparing booted and next rpm-ostree deployments, never reinstall pending installations, repair pending removals individually without discarding unrelated staged changes, and require xclip for Game Mode and X11 clipboard reads even when KDE Wayland tools are available. Scope reboot impact to the pending capability and advertise only verified active services or listeners. Install Lego on explicit automatic Local HTTPS setup or maintenance of configured ACME only. Keep setup drafts free of secrets.
 
 12. **KDE launcher and shared Decky Loader.** Ordinary uninstall keeps user data and certificates and removes the KDE launcher. Complete Cleanup also removes Manager data. Verify desktop files and links by marker or an owned executable reference in the actual user and system locations. Unlink only Manager entries, icons and autostart registrations. Remove the Manager's KDE menu and Favorites references and rebuild the service index as the desktop user. The canonical ID must reinstall without duplicates. Decky Loader is permanently shared. No Manager uninstall, component removal, reset or cleanup may stop, restart, disable, uninstall or otherwise compromise Decky Loader, even if it was originally installed by a Manager workflow. Restrict removal to the verified Bazzite Companion plugin and its own data. Preserve other plugins, their settings, global Decky settings, shared dependencies and integration with Steam. Keep shared BlueZ, NetworkManager and the stock ydotool integration when applying optional cleanup. The Manager-specific ydotool unit is independently removable. Bazzite Portal's installed status is insufficient. Verify the service stays running and enabled, and verify Quick Access and another plugin in live Game Mode after each removal mode on an isolated test installation.

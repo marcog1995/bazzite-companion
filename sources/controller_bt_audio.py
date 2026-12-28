@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Bluetooth 3.5 mm headphone audio for DualSense and DualSense Edge controllers.
+"""Bluetooth audio output for DualSense and DualSense Edge controllers.
 
+Supports routing audio to the 3.5 mm headphone jack, the built-in controller
+speaker, or automatically switching between them on jack insert/removal.
 This module is self-contained and uses only the Python standard library,
 PipeWire/PulseAudio command-line tools, libopus through ctypes and the Linux
 hidraw interface. It never uses shell command strings or elevated privileges.
@@ -19,6 +21,7 @@ if _script_directory and _script_directory not in _bootstrap_sys.path:
     _bootstrap_sys.path.insert(0, _script_directory)
 
 import argparse
+import array
 import ctypes
 import errno
 import json
@@ -40,6 +43,7 @@ import zlib
 UNIT = 'bcm-controller-bt-audio.service'
 UNIT_NAME = 'bcm-controller-bt-audio'
 SINK_PREFIX = 'bcm_dualsense_bt_'
+SOURCE_PREFIX = 'bcm_dualsense_bt_mic_'
 STATE_FILENAME = 'controller-bt-audio.json'
 CONFIG_DIRNAME = 'bazzite-companion-manager'
 DEV_ROOT = Path('/dev')
@@ -76,6 +80,36 @@ SILENCE_GATE_SECONDS = 1.5
 HEADPHONE_REFRESH_SECONDS = 5.0
 REQUEST_TIMEOUT = 5
 CAPTURE_CHUNK = OPUS_PCM_BYTES * 4
+OUTPUT_TARGETS = ('off', 'auto', 'jack', 'speaker')
+DEFAULT_OUTPUT_TARGET = 'auto'
+VALID_FLAG0_HEADPHONE_VOL = 0x10
+VALID_FLAG0_SPEAKER_VOL = 0x20
+VALID_FLAG0_AUDIO_CONTROL = 0x80
+VALID_FLAG1_AUDIO_CONTROL2 = 0x80
+AUDIO_CONTROL_OUTPUT_JACK = 0x00
+AUDIO_CONTROL_OUTPUT_SPEAKER = 0x30
+HEADPHONE_HARDWARE_VOLUME = 0x7F
+SPEAKER_HARDWARE_VOLUME = 0x64
+SPEAKER_PRE_GAIN = 0x01
+SPEAKER_PCM_GAIN = 0.75
+INPUT_REPORT_ID = 0x31
+INPUT_REPORT_STATUS1_OFFSET = 55
+DS_STATUS1_HP_DETECT = 0x01
+AUDIO_SUBPACKET_HEADPHONE = 0x96  # 0x80 | 0x16 (3.5 mm stereo jack)
+AUDIO_SUBPACKET_SPEAKER = 0x93    # 0x80 | 0x13 (built-in controller speaker)
+
+
+def normalize_output_target(value, *, default=DEFAULT_OUTPUT_TARGET, strict=False):
+    """Normalize a DualSense Bluetooth audio output routing target."""
+    if value is None or value == '':
+        return default
+    if isinstance(value, str):
+        candidate = value.strip().lower()
+        if candidate in OUTPUT_TARGETS:
+            return candidate
+    if strict:
+        raise ValueError('Choose off, auto, jack or speaker for Bluetooth controller audio output.')
+    return default
 
 
 def user_audio_env():
@@ -157,22 +191,20 @@ def supported_pair(vendor, product):
 
 def _read_uevent(path, limit=4096):
     try:
-        if not path.is_file():
-            return ''
-        with path.open(encoding='utf-8', errors='replace') as stream:
+        with open(path, 'r', encoding='utf-8', errors='replace') as stream:
             return stream.read(limit)
-    except (OSError, UnicodeError):
+    except OSError:
         return ''
 
 
 def _parse_uevent(text):
-    result = {}
-    for line in text.splitlines():
+    values = {}
+    for line in str(text or '').splitlines():
         if '=' not in line:
             continue
         key, value = line.split('=', 1)
-        result[key.strip()] = value.strip()
-    return result
+        values[key.strip()] = value.strip()
+    return values
 
 
 def discover_devices(sysfs=None, dev_root=None):
@@ -289,7 +321,84 @@ def build_headphone_report(seq=0):
     return bytes(packet)
 
 
-def build_audio_report(bt_seq, frame_seq, opus_frame):
+def build_audio_config_report(seq=0, *, output_target='jack',
+                              headphone_volume=HEADPHONE_HARDWARE_VOLUME,
+                              speaker_volume=SPEAKER_HARDWARE_VOLUME,
+                              speaker_pre_gain=SPEAKER_PRE_GAIN):
+    """Build a 78-byte report 0x31 configuring DualSense audio routing and gain."""
+    target = normalize_output_target(output_target, strict=True)
+    if target == 'auto':
+        target = 'jack'
+    if target not in ('off', 'jack', 'speaker'):
+        raise ValueError('Choose off, jack or speaker for the Bluetooth audio config report.')
+    packet = bytearray(HEADPHONE_REPORT_LENGTH)
+    packet[0] = 0x31
+    packet[1] = (int(seq) << 4) & 0xF0
+    packet[2] = 0x10
+    packet[3] = VALID_FLAG0_HEADPHONE_VOL | VALID_FLAG0_SPEAKER_VOL | VALID_FLAG0_AUDIO_CONTROL
+    packet[4] = VALID_FLAG1_AUDIO_CONTROL2
+    if target == 'jack':
+        packet[7] = max(0, min(0x7F, int(headphone_volume)))
+        packet[8] = 0x00
+        packet[10] = AUDIO_CONTROL_OUTPUT_JACK
+        packet[40] = 0x00
+    elif target == 'speaker':
+        packet[7] = 0x00
+        packet[8] = max(0, min(0xFF, int(speaker_volume)))
+        packet[10] = AUDIO_CONTROL_OUTPUT_SPEAKER
+        packet[40] = max(0, min(0x07, int(speaker_pre_gain)))
+    else:
+        packet[7] = 0x00
+        packet[8] = 0x00
+        packet[10] = AUDIO_CONTROL_OUTPUT_JACK
+        packet[40] = 0x00
+    struct.pack_into('<I', packet, 74, crc32_seeded(packet[:74]))
+    return bytes(packet)
+
+
+def parse_jack_status(report):
+    """Extract 3.5 mm headphone jack detection from a Bluetooth 0x31 input report."""
+    if not isinstance(report, (bytes, bytearray, memoryview)):
+        return None
+    if len(report) <= INPUT_REPORT_STATUS1_OFFSET or report[0] != INPUT_REPORT_ID:
+        return None
+    if (report[1] & 0x0F) != 0x01:
+        return None
+    status1 = report[INPUT_REPORT_STATUS1_OFFSET]
+    return {
+        'headphone': bool(status1 & DS_STATUS1_HP_DETECT),
+    }
+
+
+def mix_pcm_for_speaker(pcm, gain=SPEAKER_PCM_GAIN):
+    """Downmix stereo s16le PCM to calibrated mono mirrored on both channels.
+
+    DualSense OUTPUT_PATH_SEL = 3 routes the Right channel to the built-in
+    speaker, so mirroring the calibrated mono mix preserves both L and R
+    channels while keeping headroom against clipping.
+    """
+    data = bytes(pcm)
+    if len(data) != OPUS_PCM_BYTES:
+        raise ValueError('Captured audio frames must contain 480 stereo 16-bit samples (1920 bytes).')
+    samples = array.array('h')
+    samples.frombytes(data)
+    if sys.byteorder != 'little':
+        samples.byteswap()
+    scale = 0.5 * float(gain)
+    for index in range(0, len(samples), 2):
+        mixed = int(round((samples[index] + samples[index + 1]) * scale))
+        if mixed > 32767:
+            mixed = 32767
+        elif mixed < -32768:
+            mixed = -32768
+        samples[index] = mixed
+        samples[index + 1] = mixed
+    if sys.byteorder != 'little':
+        samples.byteswap()
+    return samples.tobytes()
+
+
+def build_audio_report(bt_seq, frame_seq, opus_frame, *, output_target='jack'):
     """Build the 334-byte report 0x35 carrying one 200-byte Opus frame."""
     if not isinstance(opus_frame, (bytes, bytearray, memoryview)):
         raise ValueError('The Opus frame must be bytes.')
@@ -300,12 +409,14 @@ def build_audio_report(bt_seq, frame_seq, opus_frame):
     packet[0] = 0x35
     packet[1] = (int(bt_seq) << 4) & 0xF0
     # Sub-packet 0x11 (audio/session config): header 0x91 = (0x80 | 0x11), length 0x07.
-    # Byte 0xFE clears bit 0 (mic duplex OFF) so input reports stay clean for gamepads.
+    # Session mask 0xFE keeps microphone capture off (output-only).
     packet[2:11] = bytes((
         0x91, 0x07, 0xFE, 0x00, 0x00, 0x00, 0x00, 0xFF, int(frame_seq) & 0xFF,
     ))
-    # Sub-packet 0x16 (3.5 mm stereo headphone jack): header 0x96 = (0x80 | 0x16), length 0xC8 (200).
-    packet[11:213] = b'\x96\xC8' + frame
+    # Sub-packet 0x16 (0x96) targets the 3.5 mm jack; 0x13 (0x93) targets the built-in speaker.
+    sub_header = (AUDIO_SUBPACKET_SPEAKER if output_target == 'speaker'
+                  else AUDIO_SUBPACKET_HEADPHONE)
+    packet[11:213] = bytes((sub_header, OPUS_FRAME_BYTES)) + frame
     # bytes 213..329 stay zero padding
     struct.pack_into('<I', packet, 330, crc32_seeded(packet[:330]))
     return bytes(packet)
@@ -398,33 +509,34 @@ class OpusEncoder:
 
 
 def _run_pactl(args, timeout=REQUEST_TIMEOUT):
-    if shutil.which('pactl') is None:
-        return 1, '', 'pactl is not installed'
+    command = ['pactl', *args]
     try:
         result = subprocess.run(
-            ['pactl', *args], capture_output=True, text=True,
-            encoding='utf-8', errors='replace', env=user_audio_env(),
-            timeout=timeout, stdin=subprocess.DEVNULL,
+            command, capture_output=True, text=True, encoding='utf-8',
+            errors='replace', timeout=timeout, stdin=subprocess.DEVNULL,
+            env=user_audio_env(),
         )
-        return result.returncode, result.stdout, result.stderr
+        return result.returncode, result.stdout or '', result.stderr or ''
     except (OSError, subprocess.TimeoutExpired) as exc:
         return 1, '', str(exc)
 
 
 def _pactl_call(pactl, args, timeout=REQUEST_TIMEOUT):
-    if pactl is not None:
-        return pactl(list(args), timeout)
-    return _run_pactl(list(args), timeout)
+    if pactl is None:
+        return _run_pactl(args, timeout=timeout)
+    return pactl(list(args), timeout=timeout)
 
 
 def _error_text(value, limit=180):
     text = ' '.join(str(value or '').split())
-    return ''.join(ch for ch in text if ch.isprintable())[:limit]
+    return text[:limit]
 
 
 def _escape_sink_description(description):
     text = str(description or '').replace('\\', '\\\\').replace('"', '\\"')
-    return (text.replace(' ', '\\ ').replace('(', '\\(').replace(')', '\\)'))
+    for ch in (' ', '(', ')'):
+        text = text.replace(ch, '\\' + ch)
+    return text
 
 
 def sink_properties_argument(description):
@@ -487,7 +599,7 @@ def unload_module(module_id, *, pactl=None):
 
 
 def cleanup_stale_modules(*, pactl=None, keep=(), strict=False):
-    """Unload managed bcm_dualsense_bt_* null-sink modules."""
+    """Unload managed bcm_dualsense_bt_* null-sink and leftover mic modules."""
     keep = set(keep)
     rc, out, _err = _pactl_call(pactl, ['list', 'short', 'modules'], timeout=4)
     if rc != 0:
@@ -503,17 +615,25 @@ def cleanup_stale_modules(*, pactl=None, keep=(), strict=False):
         if len(parts) < 2:
             continue
         module_id, module_name = parts[0].strip(), parts[1].strip()
-        if not module_id.isdigit() or module_name != 'module-null-sink':
+        if not module_id.isdigit():
             continue
         arguments = ' '.join(parts[2:])
-        match = re.search(r'sink_name=(bcm_dualsense_bt_[A-Za-z0-9_]+)', arguments)
-        if not match:
-            if 'bcm_dualsense_bt_' not in arguments:
+        if module_name == 'module-null-sink':
+            match = re.search(r'sink_name=(bcm_dualsense_bt_[A-Za-z0-9_]+)', arguments)
+            if not match:
+                if 'bcm_dualsense_bt_' not in arguments:
+                    continue
+                device_name = ''
+            else:
+                device_name = match.group(1)
+        elif module_name == 'module-pipe-source':
+            match = re.search(r'source_name=(bcm_dualsense_bt_mic_[A-Za-z0-9_]+)', arguments)
+            if not match:
                 continue
-            sink_name = ''
+            device_name = match.group(1)
         else:
-            sink_name = match.group(1)
-        if sink_name and sink_name in keep:
+            continue
+        if device_name and device_name in keep:
             continue
         rc_unload, _out, _err = _pactl_call(pactl, ['unload-module', module_id], timeout=4)
         if rc_unload == 0:
@@ -525,11 +645,29 @@ def cleanup_stale_modules(*, pactl=None, keep=(), strict=False):
     return removed
 
 
+def build_parec_command(sink_name):
+    """Build the parec command pinned to the DualSense monitor source."""
+    return [
+        'parec',
+        f'--device={sink_name}.monitor',
+        f'--rate={CAPTURE_RATE}',
+        '--channels=2',
+        '--format=s16le',
+        f'--latency-msec={CAPTURE_LATENCY_MS}',
+        '--client-name=bcm-controller-bt-audio',
+        f'--stream-name={sink_name}',
+        '--property=node.dont-move=true',
+        '--property=node.dont-reconnect=true',
+        '--property=stream.dont-move=true',
+    ]
+
+
 class AudioBridge:
     """Encode PCM from a virtual sink into DualSense Bluetooth HID reports."""
 
     def __init__(self, device, *, stop_event=None, writer=None, pactl=None,
-                 popen=None, encoder_factory=None, clock=None, log=None):
+                 popen=None, encoder_factory=None, clock=None, log=None,
+                 output_target=None):
         self.device = dict(device)
         self.stop_event = stop_event or threading.Event()
         self._writer = writer
@@ -551,6 +689,38 @@ class AudioBridge:
         self.silence_gate_active = False
         self._last_headphone_sent = None
         self._closed = False
+        self._config_lock = threading.Lock()
+        initial_target = output_target if output_target is not None else self.device.get('output_target')
+        self.output_target = normalize_output_target(initial_target, default=DEFAULT_OUTPUT_TARGET)
+        self.jack_plugged = None
+        self._last_applied_target = None
+        self._routing_dirty = True
+        self._hidraw_readable = False
+
+    def effective_output_target(self):
+        with self._config_lock:
+            if self.output_target in ('off', 'jack', 'speaker'):
+                return self.output_target
+            return 'speaker' if self.jack_plugged is False else 'jack'
+
+    def set_output_target(self, target):
+        normalized = normalize_output_target(target, strict=True)
+        with self._config_lock:
+            if normalized == self.output_target:
+                return False
+            self.output_target = normalized
+            self._routing_dirty = True
+            return True
+
+    def update_jack_status(self, report):
+        status = parse_jack_status(report)
+        if status is not None:
+            with self._config_lock:
+                if status['headphone'] != self.jack_plugged:
+                    self.jack_plugged = status['headphone']
+                    if self.output_target == 'auto':
+                        self._routing_dirty = True
+        return status
 
     def _write_all(self, packet):
         if self._writer is not None:
@@ -560,20 +730,40 @@ class AudioBridge:
             raise OSError(errno.EBADF, 'The controller audio device is not open.')
         view = memoryview(packet)
         while view:
-            written = os.write(self.fd, view)
+            try:
+                written = os.write(self.fd, view)
+            except BlockingIOError:
+                _, writable, _ = select.select([], [self.fd], [], 0.05)
+                if not writable:
+                    raise OSError(errno.EAGAIN, 'The controller audio device write timed out.')
+                continue
+            except OSError as exc:
+                if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    _, writable, _ = select.select([], [self.fd], [], 0.05)
+                    if not writable:
+                        raise
+                    continue
+                raise
             if written <= 0:
                 raise OSError(errno.EIO, 'The controller audio device did not accept the audio report.')
             view = view[written:]
 
     def _send_headphone_report(self):
-        self._write_all(build_headphone_report(self.headphone_seq))
+        target = self.effective_output_target()
+        self._write_all(build_audio_config_report(self.headphone_seq, output_target=target))
         self.headphone_seq = (self.headphone_seq + 1) & 0x0F
         self._last_headphone_sent = self._clock()
+        self._last_applied_target = target
+        with self._config_lock:
+            self._routing_dirty = False
         return True
 
     def maybe_refresh_headphone(self, now=None):
         now = self._clock() if now is None else now
-        if (self._last_headphone_sent is None
+        target = self.effective_output_target()
+        if (self._routing_dirty
+                or target != self._last_applied_target
+                or self._last_headphone_sent is None
                 or now - self._last_headphone_sent >= HEADPHONE_REFRESH_SECONDS):
             self._send_headphone_report()
             self._last_headphone_sent = now
@@ -586,6 +776,11 @@ class AudioBridge:
         if len(data) != OPUS_PCM_BYTES:
             raise ValueError('Captured audio frames must contain 480 stereo 16-bit samples (1920 bytes).')
         now = self._clock() if now is None else now
+        target = self.effective_output_target()
+        if self._routing_dirty or target != self._last_applied_target:
+            self._send_headphone_report()
+        if target == 'off':
+            return False
         silent = not any(data)
         if silent:
             if not self.silence_gate_active:
@@ -605,8 +800,9 @@ class AudioBridge:
                 self.silence_started = None
         if self.encoder is None:
             raise RuntimeError('The Opus audio encoder is not ready.')
-        frame = self.encoder.encode(data)
-        packet = build_audio_report(self.bt_seq, self.frame_seq, frame)
+        pcm_for_opus = mix_pcm_for_speaker(data) if target == 'speaker' else data
+        frame = self.encoder.encode(pcm_for_opus)
+        packet = build_audio_report(self.bt_seq, self.frame_seq, frame, output_target=target)
         self._write_all(packet)
         self.bt_seq = (self.bt_seq + 1) & 0x0F
         self.frame_seq = (self.frame_seq + 1) & 0xFF
@@ -616,23 +812,34 @@ class AudioBridge:
         if self._writer is None:
             if not os.path.exists(self.device['node']):
                 raise OSError(errno.ENODEV, 'The controller audio device is unavailable.')
-            flags = os.O_WRONLY | getattr(os, 'O_CLOEXEC', 0) | getattr(os, 'O_NOCTTY', 0)
-            self.fd = os.open(self.device['node'], flags)
+            base_flags = getattr(os, 'O_CLOEXEC', 0) | getattr(os, 'O_NOCTTY', 0)
+            try:
+                rdwr_flags = os.O_RDWR | getattr(os, 'O_NONBLOCK', 0) | base_flags
+                self.fd = os.open(self.device['node'], rdwr_flags)
+                self._hidraw_readable = True
+            except PermissionError:
+                wronly_flags = os.O_WRONLY | base_flags
+                self.fd = os.open(self.device['node'], wronly_flags)
+                self._hidraw_readable = False
+            except OSError as exc:
+                if exc.errno != errno.EACCES:
+                    raise
+                wronly_flags = os.O_WRONLY | base_flags
+                self.fd = os.open(self.device['node'], wronly_flags)
+                self._hidraw_readable = False
         try:
+            self.encoder = self._encoder_factory()
             sink = load_null_sink(
                 self.device['sink_name'], self.device['description'], pactl=self._pactl)
             self.module_id = sink['module']
             self.previous_default = sink['previous_default']
             self.restored_default = sink['restored_default']
             self.parec = self._popen(
-                ['parec', f"--device={self.device['sink_name']}.monitor",
-                 f'--rate={CAPTURE_RATE}', '--channels=2', '--format=s16le',
-                 f'--latency-msec={CAPTURE_LATENCY_MS}'],
+                build_parec_command(self.device['sink_name']),
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, bufsize=0, env=user_audio_env(),
                 close_fds=True,
             )
-            self.encoder = self._encoder_factory()
             self._send_headphone_report()
             self.log.info('Bluetooth controller audio started for %s.', self.device.get('model', 'controller'))
         except Exception:
@@ -640,39 +847,50 @@ class AudioBridge:
             raise
         return self
 
+    def _poll_hidraw_input(self, limit=16):
+        if not self._hidraw_readable or self.fd is None:
+            return
+        for _ in range(limit):
+            try:
+                packet = os.read(self.fd, 512)
+            except BlockingIOError:
+                break
+            except OSError as exc:
+                if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                    break
+                raise
+            if not packet:
+                break
+            self.update_jack_status(packet)
+
     def _drain_parec(self):
-        buffer = bytearray()
         stdout = self.parec.stdout if self.parec is not None else None
         if stdout is None:
-            return
+            raise RuntimeError('The Bluetooth controller audio capture stream is unavailable.')
         fd = stdout.fileno()
-        try:
-            while not self.stop_event.is_set():
-                now = self._clock()
-                if not self.silence_gate_active:
-                    self.maybe_refresh_headphone(now)
-                ready, _, _ = select.select([fd], [], [], 0.2)
-                if not ready:
-                    continue
-                chunk = os.read(fd, CAPTURE_CHUNK)
-                if not chunk:
-                    raise OSError(errno.ENODEV, 'The Bluetooth controller audio capture ended.')
-                buffer.extend(chunk)
-                max_backlog = OPUS_PCM_BYTES * 6
-                if len(buffer) > max_backlog:
-                    keep = OPUS_PCM_BYTES * 2
-                    drop = ((len(buffer) - keep) // OPUS_PCM_BYTES) * OPUS_PCM_BYTES
-                    if drop > 0:
-                        del buffer[:drop]
-                while len(buffer) >= OPUS_PCM_BYTES and not self.stop_event.is_set():
-                    frame = bytes(buffer[:OPUS_PCM_BYTES])
-                    del buffer[:OPUS_PCM_BYTES]
-                    self.process_frame(frame, self._clock())
-        finally:
-            try:
-                stdout.close()
-            except OSError:
-                pass
+        buffer = bytearray()
+        while not self.stop_event.is_set():
+            self._poll_hidraw_input()
+            now = self._clock()
+            if not self.silence_gate_active or self._routing_dirty:
+                self.maybe_refresh_headphone(now)
+            ready, _, _ = select.select([fd], [], [], 0.1)
+            if not ready:
+                continue
+            chunk = os.read(fd, CAPTURE_CHUNK)
+            if not chunk:
+                raise OSError(errno.ENODEV, 'The Bluetooth controller audio capture ended.')
+            buffer.extend(chunk)
+            max_backlog = OPUS_PCM_BYTES * 6
+            if len(buffer) > max_backlog:
+                keep = OPUS_PCM_BYTES * 2
+                drop = ((len(buffer) - keep) // OPUS_PCM_BYTES) * OPUS_PCM_BYTES
+                if drop > 0:
+                    del buffer[:drop]
+            while len(buffer) >= OPUS_PCM_BYTES and not self.stop_event.is_set():
+                frame = bytes(buffer[:OPUS_PCM_BYTES])
+                del buffer[:OPUS_PCM_BYTES]
+                self.process_frame(frame, self._clock())
 
     def run(self):
         self.start()
@@ -685,6 +903,7 @@ class AudioBridge:
         if self._closed:
             return
         self._closed = True
+        self.stop_event.set()
         parec, self.parec = self.parec, None
         if parec is not None:
             try:
@@ -699,11 +918,14 @@ class AudioBridge:
                     parec.wait(timeout=1.0)
                 except (OSError, subprocess.TimeoutExpired):
                     pass
-            if getattr(parec, 'stdout', None) is not None:
+            if parec.stdout is not None:
                 try:
                     parec.stdout.close()
                 except OSError:
                     pass
+        module_id, self.module_id = self.module_id, None
+        if module_id:
+            unload_module(module_id, pactl=self._pactl)
         fd, self.fd = self.fd, None
         if fd is not None:
             try:
@@ -716,9 +938,6 @@ class AudioBridge:
                 encoder.close()
             except (OSError, ValueError):
                 pass
-        module_id, self.module_id = self.module_id, None
-        if module_id:
-            unload_module(module_id, pactl=self._pactl)
 
 
 def _run_command(args, *, timeout=6, runner=None, env=None):
@@ -778,11 +997,17 @@ def _normalize_service_devices(devices):
         pair = supported_pair('054c', product)
         if not mac or pair is None:
             continue
-        normalized[(mac, product)] = {
+        target = normalize_output_target(device.get('output_target'), default=DEFAULT_OUTPUT_TARGET)
+        if target == 'off':
+            continue
+        entry = {
             'mac': mac,
             'product': product,
             'model': SUPPORTED[pair]['model'],
         }
+        if target != DEFAULT_OUTPUT_TARGET:
+            entry['output_target'] = target
+        normalized[(mac, product)] = entry
     return [normalized[key] for key in sorted(normalized)]
 
 
@@ -918,6 +1143,7 @@ def cleanup(home=None, *, runner=None, pactl=None):
 def _start_bridge_thread(device, stop_event, log, bridge_factory=None):
     factory = bridge_factory or (lambda value, event: AudioBridge(value, stop_event=event, log=log))
     bridge = factory(device, stop_event)
+
     def runner():
         try:
             bridge.run()
@@ -928,9 +1154,10 @@ def _start_bridge_thread(device, stop_event, log, bridge_factory=None):
                 bridge.stop()
             except (OSError, ValueError, RuntimeError):
                 pass
+
     thread = threading.Thread(target=runner, name='bcm-bt-audio', daemon=True)
     thread.start()
-    return thread
+    return thread, bridge
 
 
 def run_service(state_path, *, stop_event=None, log=None, discover=None,
@@ -968,9 +1195,14 @@ def run_service(state_path, *, stop_event=None, log=None, discover=None,
                     current['thread'].join(timeout=2.0)
             now = time.monotonic()
             for key, spec in desired.items():
+                target = normalize_output_target(spec.get('output_target'), default=DEFAULT_OUTPUT_TARGET)
                 current = bridges.get(key)
                 if current is not None:
                     if current['thread'].is_alive():
+                        bridge_obj = current.get('bridge')
+                        target_setter = getattr(bridge_obj, 'set_output_target', None)
+                        if target_setter is not None:
+                            target_setter(target)
                         continue
                     bridges.pop(key, None)
                 device = discovered.get(key)
@@ -985,11 +1217,13 @@ def run_service(state_path, *, stop_event=None, log=None, discover=None,
                              spec.get('model', 'controller'), reason)
                     continue
                 bridge_stop = threading.Event()
-                thread = _start_bridge_thread(device, bridge_stop, log, bridge_factory)
+                bridge_device = {**device, 'output_target': target}
+                thread, bridge = _start_bridge_thread(bridge_device, bridge_stop, log, bridge_factory)
                 bridges[key] = {
                     'stop': bridge_stop, 'thread': thread, 'node': device.get('node'),
+                    'bridge': bridge,
                 }
-            if stop_event.wait(0.35):
+            if stop_event.wait(0.15):
                 break
     finally:
         for key in list(bridges):
@@ -1013,8 +1247,10 @@ def main(argv=None):
         parser.error('Choose --serve or --cleanup')
     logging.basicConfig(level=logging.INFO, format='bcm-controller-bt-audio: %(message)s')
     stop = threading.Event()
+
     def handle(_signum, _frame):
         stop.set()
+
     for signum in (signal.SIGTERM, signal.SIGINT):
         try:
             signal.signal(signum, handle)

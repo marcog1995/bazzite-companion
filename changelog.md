@@ -1,6 +1,139 @@
 # Release notes
 
+## 1.6.0-experimental.1
+
+### Experimental release · 2026-12-28
+
+- Filter device connections and After Wake reconnections by device type and persistent source in Manager and Remote. Existing controller and audio rules retain their scope.
+- Match peripheral icons to their classifications, separate component cards and group startup preferences. Remote features starts expanded.
+- Show hardware wake permissions in Remote and identify changes that require local authorization before submitting them.
+- Refresh release information on startup and when reopening a stale tray window. Keep published Experimental and Stable results separate.
+
+## 1.5.3-experimental.33
+
+### Local experimental release · 2026-12-27
+
+- Fix Remote wake requests and keyboard holds. Show one connection and session indicator and shorten streaming settings.
+- Compact device cards, align Quick Panel controls and arrange apps, editors and desktop settings responsively.
+- Check GitHub once per enabled startup. Preview and confirm compatible channel changes in Manager & Updates.
+
+## 1.5.3-experimental.32
+
+### Local experimental release · 2026-12-27
+
+- Share icons and local application thumbnails across Manager, Remote and both launchers. Compact Settings, SSH commands and device controls.
+- Choose whether Manager checks the current release channel on startup. Keep manual checks and file verification separate.
+- Choose Suspend or Shut down in Run Actions and show the actual timer action across clients. Refresh connected displays from Actions.
+
+## 1.5.3-experimental.31
+
+### Local experimental release · 2026-12-27
+
+- Keep keyboard focus inside controls, separate device cards and compact File Transfer, Settings and Quick Panel buttons. Warn about Linux TTY and KDE shortcuts beside Keybind.
+- Open Select Display from Display Actions. Distinguish Remote icons and start the gamepad editor with tools folded.
+- Align Function Bar buttons, cover connection progress until video is ready and position the hidden Mini Player independently.
+
+## 1.5.3-experimental.30
+
+### Local experimental release · 2026-12-27
+
+- Share saved apps and readable action names across Manager, Remote and Quick Panel. Filter Saved or All Applications and launch from compact lists.
+- Move the hidden Mini Player, edit controls over the gamepad surface and preview Function Bar keys with the live spacing.
+- Use themed confirmations, open relevant device and diagnostic groups and refresh display status on entry. Separate streaming diagnostics from connection errors.
+
+## 1.5.3-experimental.29
+
+### Local experimental release · 2026-12-27
+
+- App Launcher accepts desktop and Steam launch requests while the streaming bridge is active. Pending recovery still blocks launch after capture stops. Search saved and installed apps together and check launch status.
+- Quick Access opens a launch-only picker. Select Audio combines playback and microphone choices and replaces the separate Microphone pin. Select Display distinguishes desktop switching from the next Game Mode default.
+- Remote keeps notices dismissible, protects overlay interactions and uses clearer Function Bar groups and display estimates. The Mini Player follows the video shape and can be hidden without ending the session.
+- Gamepad appearance controls are separate from layout editing. Selected controls stay visible at low opacity.
+
+## 1.5.3-experimental.28
+
+### Local experimental release · 2026-12-27
+
+- Remote Streaming lets you drag the desktop past any edge in Move View, even at 100%. Lift a bottom field above the device keyboard, leave Move View and type without losing your position or zoom.
+- Pan limits keep a piece of the picture reachable within the visible safe area. Reset View restores centered Fit. Physical Display and Virtual Display share the same local controls.
+
+## 1.5.3-experimental.27
+
+### Local experimental release · 2026-12-27
+
+- Remote on the Apple Home Screen uses one video player during ordinary viewing. The second player receives the live track only while the in-app Mini Player is open. Expanding it releases the extra video output.
+- Statistics now separate received, decoded and presented frames. Compare average and P95 frame intervals with media timestamps, buffer delay, decode time, freezes and drops. A dash marks unavailable measurements.
+- The viewer skips pan and zoom recalculation for unrelated DOM updates. Stream quality, adaptive delivery for stationary scenes and capture settings are unchanged. Motion and latency on physical iPads still need verification.
+
+## 1.5.3-experimental.26
+
+### Local experimental release · 2026-12-27
+
+- Manager gives Controllers the same header and focus indicator as other device categories. Wide windows show device cards side by side within an expanded category.
+- Devices & Wake and Shortcuts now have separate guides. The Guide button opens the relevant section for hardware, controller mappings, keyboard shortcuts or PDF exports.
+- The contents list fills the article width and keeps keyboard focus clear of nearby links.
+
+## 1.5.3-experimental.25
+
+### Local experimental release · 2026-12-26
+
+- Manager and Remote reopen pages on their default sections. Explicit links still select their targets. User-opened panels scroll into view without focusing text fields.
+- Streaming Profiles now use aligned controls, a responsive editor and proportional read-only previews. Operation feedback keeps failed edits available for correction.
+
+## 1.5.3-experimental.24
+
+### Local experimental release · 2026-12-26
+
+- Streaming Settings reopen with the applied layout selected and all expandable panels closed. The pencil opens the selected layout without focusing the name field. Temporary edits retain their source profile.
+- Save & Apply confirms the saved profile on the PC before applying it, including when automatic sync is off. Live application rejects stale saved layouts.
+
+## 1.5.3-experimental.23
+
+### Local experimental release · 2026-12-26
+
+- **Fixed editor autofocus / automatic mobile keyboard:** Focused the non-editable `.sp-header` when opening the Streaming Profile editor instead of the profile name `<input>`, so mobile keyboards open only on explicit user interaction.
+- **Eliminated involuntary background reconnections:** Prevented `Sessions.refresh()` from duplicating a `realign` already returned by `Sessions.update_layout()` (`realignFromLayout`), paused `resizeVirtual()` while a modal `<dialog>`, input focus or layout apply is active, stopped `draw()` from dispatching viewport events while settings or dialogs are open, and preserved local dropdown choices during active streaming instead of overwriting or persisting unapplied drafts.
+- **Separated Display Settings and Streaming Profile controls:** Grouped the Display tab into two independent `.streaming-group` sections: **Display Settings** with the original **Apply and Restart** button (for Display Area, resolution, refresh rate and scale only) and **Streaming Profile** with **Apply Layout** (enabled only when a valid layout or same-ID profile-content change is pending, with persistent progress/error status). Removed the temporary unified `Apply`/`Reset` pair.
+- **Unified editor live actions & visual polish:** Restored **Cancel**, **Apply temporarily**, and **Save & Apply** in the sticky responsive `.sp-footer` (with loading labels and clear error recovery), all sharing the single `applyLiveStreamingLayout()` → `POST /bcm/v1/streaming-layout` path. Tightened `.sp-map` and `.sp-map-compact` vertical height and improved portrait button layout.
+
+## 1.5.3-experimental.22
+
+### Local experimental release · 2026-12-26
+
+- **Fixed live Streaming Profile API v1 calls:** Corrected Remote's live layout request to use the `streaming-layout` Remote API v1 route (`POST /bcm/v1/streaming-layout`) with a 45 s timeout and structured JSON body instead of the invalid `/api/streaming/layout` path that returned HTTP 404 (`"This endpoint needs a Manager with Remote API v1."`). Enabled specific `ValueError` message forwarding for `streaming-layout` in `remote_server.py`.
+- **Smart hot-apply vs capture realignment:** Added `_needs_stream_realign()` in `sources/remote_layout.py` so live layout changes skip unnecessary stream restarts/reconnections whenever the virtual display origin, mode, scale, rotation and total logical/physical desktop bounds stay unchanged. Keeps `record['original']` untouched and rolls back on failure.
+- **Simplified Streaming Profile editor:** Removed **Save & Apply** and moved editor buttons into a sticky responsive footer (`.sp-footer`, mobile portrait safe-area friendly) containing only **Cancel**, **Apply temporarily** (active Virtual Display stream only; does not overwrite saved profiles) and **Save** (saves without auto-applying).
+- **Unified Display tab controls:** Replaced separate **Apply layout** and **Apply and Restart** buttons in **Remote Streaming → Display** with a single **Apply** and **Reset** pair, enabled only when display settings or layout changes are pending. **Reset** discards unapplied edits cleanly without affecting the original physical desktop; combined layout + settings changes apply in one flow without double realignment.
+
+## 1.5.3-experimental.21
+
+### Local experimental release · 2026-12-26
+
+- **Streaming Profiles UI alignment:** Reorganized **Streaming Profiles** in both Manager and Remote to match **Standard Display Profiles** with a clearly separated **Base layout** creation section (**Current physical layout** or a Standard profile, paired with **New Profile**), saved profile cards showing primary, active physical screen and anchor summaries, visible **Edit**, **Duplicate** and **Delete** controls, and compact collapsible read-only **Layout preview** panels. Existing Safe Area dialog rules and layout editing controls are preserved.
+- **Streaming Profiles default primary display:** New streaming profiles now inherit the primary display from the chosen **Base layout** instead of automatically making **Virtual Display** primary. If the original primary is disabled, mirrored or unavailable, the first active physical screen becomes primary; **Virtual Display** is used automatically only when no active physical display remains, and can always be selected explicitly. Existing saved profiles keep their explicit primary choices during editing, duplication and application.
+- **DualSense / DualSense Edge Bluetooth audio output:** Refined Bluetooth audio to output-only (**Auto**, **3.5 mm Jack**, **Built-in Speaker**) and pinned `parec` to the managed DualSense monitor source (`node.dont-move`, `node.dont-reconnect`, `stream.dont-move`) so switching system output to PC speakers never routes speaker audio to the controller. Bluetooth microphone input is deferred until the kernel `hid-playstation` driver ignores `0x31` mic reports (`tag 0x02`).
+
+## 1.5.3-experimental.20
+
+### Local experimental release · 2026-12-26
+
+- Prepare Streaming Profiles from the current desktop or a copy of a Standard profile in Manager and Remote. Drag the temporary screen to an edge and choose its primary status. Desktop actions continue to use Standard profiles.
+- Remote remembers **Keep Current Layout**, **Turn Off** or **Custom Layout** per paired PC on each device. The previous checkbox migrates automatically. Open the compact display settings, area and layout previews independently.
+- Custom Layout checks monitor identities, modes and anchor geometry on KDE Plasma Wayland. It waits for verified virtual video before switching physical screens and retains the original recovery snapshot through rotations. Real KWin, Sunshine and iOS acceptance remains pending.
+- Includes the local Quick Panel, Select Audio and Select Display changes described below.
+
 ## 1.5.3-experimental.19
+
+### Local rebuild · 2026-12-26
+
+- **Quick Panel** opens App Launcher, Sleep Timer, Select Audio and Select Display in matching windows. Close or press Esc to return without shifting the dashboard.
+- **Manager layout** groups the device selectors, Sleep Timer and registered commands alongside the action form on wide screens. Quick Panel uses evenly spaced shortcuts and shows available CPU, GPU, memory and storage percentages. File Transfer stays hidden when removed from Quick Access.
+- **Select Audio** replaces Audio Output in Remote Quick Access. Manager and Remote show current playback and recording devices in one window. Choose either or both and leave the other on **Keep unchanged**. Existing shortcuts still work.
+- **Select Display** in Manager activates one physical screen on Desktop or saves the default for the next Game Mode start. Saved display profiles remain separate.
+- **Run Actions and Quick Panel** in Manager offer both selectors. Pin either under **Edit → Quick Access**. In routines, scheduled actions and automations, choose devices when saving the step. An unavailable or ambiguous target stops the sequence.
+- **DualSense and DualSense Edge Bluetooth audio** settings in Manager and Remote let you choose the speaker or headphone jack, use the built-in or headset microphone and sync the physical mute button and LED. Verification on physical controllers is still pending.
+
+### Published changes
 
 - **Virtual Gamepad Relative Touch Origin & analog stick response:** Anchor the relative `(0, 0)` origin at the `pointerdown` coordinates in both `touchPad()` and `calibrate()` so touching anywhere inside a stick area (even near the rim) emits strictly `(0, 0)`, snaps the visual knob to the clamped touch origin inside the ring, computes `pointermove` purely from relative CSS-pixel deltas without leash drift, and immediately zeros output and resets the knob to resting center on release (`pointerup` / `pointercancel` / `lostpointercapture` / `touchend` / `touchcancel`). Soften progressive curve exponents to `1.25` (Game Mode) and `1.35` (Desktop Mode) with true Scaled Radial Deadzone (`0%` starts immediately), explicitly set `absfuzz = 0` and `absflat = 0` in `VirtualPad.descriptor()` (`sources/remote_input.py`), and preserve exact sub-pixel remainders in `#remote-touchpad` (`motionX -= dx; motionY -= dy;`).
 - **Function Bar `Input` group icon:** Replace the duplicate controller icon on the `Input` command group with the distinct `pointer` cursor icon (inheriting active theme tokens via `stroke="currentColor"`), keeping the controller icon exclusively for **Virtual Gamepad**.

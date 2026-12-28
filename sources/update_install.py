@@ -5,6 +5,7 @@ The KDE application copy is placed in ~/.local/opt/bazzite-companion-manager.
 """
 from __future__ import annotations
 import argparse
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -97,16 +98,24 @@ def inspect_package(path):
     return {**release.inspect_archive(path), 'kind': 'zip'}
 
 
-def preview(path, mode, *, allow_legacy=False, newer_only=False):
+def preview(path, mode, *, allow_legacy=False, newer_only=False, switch_from=None):
     if mode!='manager':
         raise ValueError('Only full Manager updates are supported')
     info=inspect_package(path)
-    current=release.check_update_version(info, allow_legacy=allow_legacy, newer_only=newer_only)
+    current=release.check_update_version(info, allow_legacy=allow_legacy, newer_only=newer_only,
+                                         switch_from=switch_from)
+    if switch_from is not None:
+        if not newer_only or info['kind'] != 'pyz' or release.VERSION != switch_from:
+            raise ValueError('Switch channels from the installed Manager using a verified GitHub release.')
+        with zipfile.ZipFile(path) as archive:
+            if json.loads(archive.read('release.json')).get('switchCompatibility') != 2:
+                raise ValueError('This release lacks compatible configuration and return-channel support. '
+                                 'Keep your current channel until a compatible release is available.')
     parts=set(installed_components()).union(SYSTEM_FEATURES)
     if 'bcm-remote' in parts:
         parts.update(PACKAGE_CHOICES['bcm-remote'])
     return {'version':info['version'],'channel':info['channel'],'currentVersion':current,'scope':'manager',
-            'fullUpdate':True,'components':sorted(required_modules(parts)),'kind':info.get('kind','zip'),'sha256':info['sha256'],
+            'switchFrom':switch_from,'fullUpdate':True,'components':sorted(required_modules(parts)),'kind':info.get('kind','zip'),'sha256':info['sha256'],
             'description':'Update the permanent KDE app, required System Features and installed options.'}
 
 
@@ -117,10 +126,41 @@ def apply(package, mode, **options):
         return apply_locked(package, mode, **options)
 
 
-def apply_locked(package, mode, *, expected_sha256=None, allow_legacy=False, newer_only=False):
-    plan=preview(package, mode, allow_legacy=allow_legacy, newer_only=newer_only)
+def verify_switch_offer(plan):
+    # Only switch jobs stage the feed and logging modules.
+    import release_feed
+    try:
+        offer = release_feed.newest(release_feed.fetch(), plan['channel'])
+    except (OSError, ValueError, HTTPException) as exc:
+        raise ValueError('Could not reconfirm the channel release on GitHub. No changes made.') from exc
+    if not offer or any(offer[key] != plan[key] for key in ('version', 'channel', 'sha256')):
+        raise ValueError('The selected channel release changed. Check for updates again.')
+
+
+def validate_switch_settings(source, backup, parts):
+    # Use the verified destination's own configuration reader before touching installed files.
+    probe = (
+        "import sys,json;sys.path.insert(0,sys.argv[1]);"
+        "import config_backup,update_install;"
+        "config_backup.preview_backup(json.load(sys.stdin));"
+        "sys.exit(0 if set(sys.argv[2:]) <= update_install.ALLOWED else 1)"
+    )
+    with backup.open('rb') as settings:
+        result = subprocess.run([sys.executable, '-I', '-B', '-c', probe, str(source), *sorted(parts)],
+                                stdin=settings, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+    if result.returncode:
+        raise ValueError('The target Manager could not validate the settings or installed components. No changes made.')
+
+
+def apply_locked(package, mode, *, expected_sha256=None, allow_legacy=False, newer_only=False,
+                 switch_from=None, backup=None):
+    plan=preview(package, mode, allow_legacy=allow_legacy, newer_only=newer_only, switch_from=switch_from)
+    if switch_from and (not expected_sha256 or not backup or allow_legacy):
+        raise ValueError('A verified download and configuration backup are required to switch channels.')
     if expected_sha256 and plan['sha256'] != expected_sha256:
         raise ValueError('The selected release changed after verification. Select it again.')
+    if switch_from:
+        verify_switch_offer(plan)
     parts=set(plan['components'])
     check_remote_maintenance(parts)
     print('Manager update',flush=True)
@@ -142,6 +182,8 @@ def apply_locked(package, mode, *, expected_sha256=None, allow_legacy=False, new
             raise ValueError('Selected release changed during the update. Select it again.')
         source=directory/'source'
         release.extract_payload(candidate,source)
+        if switch_from:
+            validate_switch_settings(source, backup, parts)
         with zipfile.ZipFile(candidate) as archive:
             _,icon_path=release.icon_identity(archive.read('assets/bcm-icon.png'))
         launcher_paths=(release.APP_FILE,release.DESKTOP_FILE,icon_path)
@@ -151,6 +193,8 @@ def apply_locked(package, mode, *, expected_sha256=None, allow_legacy=False, new
             core=source/'BCM-Components/BCM-Toolkit/install-components.py'
             print('\n=== Update installed action modules and dependencies ===',flush=True)
             command = [sys.executable, str(core), '--components', ','.join(sorted(parts)), '--upgrade']
+            if switch_from:
+                command.extend(['--switch-from', switch_from])
             if allow_legacy:
                 command.append('--migrate-legacy-experimental')
             subprocess.run(command, check=True)
@@ -162,7 +206,20 @@ def apply_locked(package, mode, *, expected_sha256=None, allow_legacy=False, new
                 print('\n=== Update installed Decky plugin ===',flush=True)
                 subprocess.run([sys.executable,str(source/'decky_installer.py'),'--upgrade','--strict'],check=True)
             print('\n=== Install/update permanent KDE application ===',flush=True)
-            installed=release.install_launcher(candidate, allow_legacy=allow_legacy)
+            installed=release.install_launcher(candidate, allow_legacy=allow_legacy, switch_from=switch_from)
+            if switch_from and set(release.installed_versions()) != {plan['version']}:
+                raise ValueError('Installed component versions do not match the target release.')
+            if switch_from and 'decky' in parts:
+                plugin = HOME/'homebrew/plugins'/bcm_paths.DECKY_FOLDER/'package.json'
+                if json.loads(plugin.read_bytes()).get('version') != plan['version']:
+                    raise ValueError('The Decky plugin does not match the target release.')
+            if switch_from and 'bcm-remote' in parts:
+                for asset in release.REMOTE_ASSETS:
+                    if (APP/'remote-app'/asset).read_bytes() != (source/'BCM-Remote'/asset).read_bytes():
+                        raise ValueError('Installed Remote files do not match the target release.')
+                # The backend directory belongs to the same rollback transaction.
+                receipt = {'from': switch_from, 'to': plan['version']}
+                release._atomic_bytes(APP/'backend/channel-switch.json', json.dumps(receipt).encode(), 0o600)
             print(installed['path'],flush=True)
     print('\nSUCCESS: version',plan['version'],'installed.',flush=True)
     return 0
@@ -173,11 +230,14 @@ def main():
     ap.add_argument('--apply',type=Path,required=True)
     ap.add_argument('--mode',choices=['manager'],required=True)
     ap.add_argument('--expected-sha256')
+    ap.add_argument('--switch-from')
+    ap.add_argument('--backup', type=Path)
     ap.add_argument('--newer-only', action='store_true')
     ap.add_argument('--migrate-legacy-experimental', action='store_true')
     args=ap.parse_args()
     try:
         return apply(args.apply, args.mode, expected_sha256=args.expected_sha256,
+                     switch_from=args.switch_from, backup=args.backup,
                      newer_only=args.newer_only, allow_legacy=args.migrate_legacy_experimental)
     except (OSError,ValueError,RuntimeError,subprocess.CalledProcessError) as exc:
         print('UPDATE FAILED:',exc,file=sys.stderr)

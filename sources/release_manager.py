@@ -386,8 +386,24 @@ def installed_versions():
     return installed
 
 
-def check_update_version(candidate, *, allow_legacy=False, newer_only=False):
+def check_channel_switch(candidate, source, *, finishing=False):
+    """Allow only an explicit transition from one coherent installed release."""
+    target = candidate.get('version')
+    if (candidate.get('app_id') != APP_ID or version_channel(target) != candidate.get('channel')
+            or version_channel(source) == candidate['channel'] or VERSION not in (source, target)
+            or installed_version() != source):
+        raise ValueError('Open the installed Manager and select the other channel again.')
+    versions = installed_versions()
+    expected = {source, target} if finishing else {source}
+    if set(versions) != expected:
+        raise ValueError('The installed components changed or have mixed versions. Repair them before switching.')
+    return source
+
+
+def check_update_version(candidate, *, allow_legacy=False, newer_only=False, switch_from=None):
     """Keep automatic updates on one channel and protect all installed versions."""
+    if switch_from is not None:
+        return check_channel_switch(candidate, switch_from)
     version = candidate.get('version')
     if (candidate.get('app_id') != APP_ID or candidate.get('channel') != CHANNEL
             or version_channel(version) != CHANNEL):
@@ -680,10 +696,13 @@ def _remove_obsolete_versioned_bundles():
     return removed
 
 
-def install_launcher(pyz, *, allow_legacy=False):
+def install_launcher(pyz, *, allow_legacy=False, switch_from=None):
     pyz=Path(pyz).resolve()
     metadata=inspect_pyz(pyz)
-    check_update_version(metadata, allow_legacy=allow_legacy)
+    if switch_from is not None:
+        check_channel_switch(metadata, switch_from, finishing=True)
+    else:
+        check_update_version(metadata, allow_legacy=allow_legacy)
     _safe_parent(APP_FILE)
     if DESKTOP_FILE.is_symlink() and DESKTOP_FILE in launcher_artifacts(Path.home()):
         DESKTOP_FILE.unlink()

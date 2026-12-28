@@ -34,6 +34,108 @@ class LayoutTests(unittest.TestCase):
             'HDMI-A-1':{'6':[1920,1080,60]},
         }
 
+    def streaming_fixture(self):
+        with patch.object(sys,'path',[str(Path(layout.__file__).parent/'bcm-components'/'bcm-toolkit'/'bin'),*sys.path]):
+            profiles = import_module('display_profiles')
+        screen = output([1920,1080,60],[0,0],1,modeId='a',edid='example')
+        key = layout.discovery.monitor_key('DP-1','example',None)
+        profile = dict(name='Couch',outputs={'DP-1':dict(enabled=True,position='0,0',mode='1920x1080@60')},
+                       identities={'DP-1':key},virtualPrimary=True,
+                       anchor=dict(reference='DP-1',side='left',align='end',offset=0))
+        virtual = output([1112,2160,120],[1920,0],2,scale=1.5,modeId='b')
+        return profiles,profile,screen,virtual
+
+    def test_streaming_profile_schema_and_separate_desktop_targets(self):
+        profiles,p,_,_ = self.streaming_fixture()
+        standard = {'Couch':{'outputs':{'DP-1':{'enabled':True}}}}
+        doc = dict(version=1,profiles=standard,streamingProfiles={'a'*32:p})
+        self.assertEqual(profiles.canonical_document(doc),doc)
+        self.assertEqual(profiles.validate({'profiles':standard})['profiles'],standard)
+        for invalid in [dict(p,virtualPrimary=False),dict(p,scale=1),
+                        dict(p,anchor=dict(p['anchor'],reference='unknown')),
+                        dict(p,outputs={'DP-1':{'enabled':True,'primary':True}}),
+                        dict(p,outputs={'DP-1':{'enabled':True,'mode':'1'}})]:
+            with self.assertRaises(ValueError):
+                profiles.validate_streaming({'a'*32:invalid})
+        with self.assertRaises(ValueError):
+            profiles.validate_streaming({'a'*32:p,'b'*32:p})
+
+    def test_streaming_anchor_rotation_identity_and_preflight(self):
+        profiles,p,screen,v = self.streaming_fixture()
+        before = {'DP-1':screen}
+        modes = {'DP-1':{'a':screen['mode']}}
+        def plan():
+            return layout.streaming_plan(before,modes,p,profiles.output_positions,'Virtual-test',v)
+        self.assertEqual(plan()['DP-1']['position'],[741,360])
+        self.assertEqual(plan()['Virtual-test']['priority'],1)
+        v['mode'] = [2160,1112,120]
+        self.assertEqual(plan()['DP-1']['position'],[1440,0])
+        self.assertEqual(plan()['Virtual-test']['position'],[0,339])
+        v.update(logicalSize=[1440,742],logicalFor=[[2160,1112],1.5,'none'])
+        self.assertEqual(plan()['Virtual-test']['position'],[0,338])
+        self.assertEqual(screen['position'],[0,0])
+        before['DP-2']=output([1920,1080,60],[1920,0],2)
+        p['anchor']['side']='right'
+        with self.assertRaisesRegex(ValueError,'overlap'):
+            plan()
+        p['anchor']['side']='top'
+        self.assertEqual(plan()['DP-2']['position'],[1920,742])
+        screen['edid']='replacement'
+        controller=layout.Layout(profiles,lambda:'wayland')
+        with (patch.object(controller,'snapshot',return_value=({},before,modes)),
+              patch.object(controller,'settled',return_value=({},before,modes)),
+              patch.object(layout,'journal_path',return_value=Path.home()/'absent-journal'),
+              patch.object(layout,'write_journal') as write,patch.object(layout.kwin_virtual,'connect') as connect,
+              patch.object(controller,'invoke') as invoke):
+            with self.assertRaisesRegex(ValueError,'missing or has changed'):
+                controller.open_virtual('test',(1280,720),custom=p)
+            invoke.assert_not_called()
+            write.assert_not_called()
+            connect.assert_not_called()
+
+    def test_streaming_custom_apply_resize_and_restore(self):
+        profiles,p,screen,v = self.streaming_fixture()
+        controller=layout.Layout(profiles,lambda:'wayland')
+        name='Virtual-BCM123456789abc'
+        original={'DP-1':deepcopy(screen)}
+        live={'DP-1':screen,name:v}
+        modes={'DP-1':{'a':screen['mode']},name:{'b':v['mode'],'c':[2160,1112,120]}}
+        def snapshot(*_):
+            return {},deepcopy(live),modes
+        def apply(_,argv,fd):
+            for arg in argv:
+                _,key,field,value=arg.split('.',3)
+                if field=='position':
+                    live[key][field]=list(map(int,value.split(',')))
+                elif field=='priority':
+                    live[key][field]=int(value)
+                elif field=='mode':
+                    live[key].update(modeId=value,mode=modes[key][value])
+                else:
+                    self.fail(arg)
+        def close():
+            self.assertEqual(live['DP-1'],original['DP-1'])
+            del live[name]
+        controller.virtual_socket=Mock(close=Mock(side_effect=close))
+        with tempfile.TemporaryDirectory(dir=Path.home()) as work:
+            path=Path(work)/'journal'
+            layout.write_journal(path,dict(version=4,session='test',boot=layout.boot_identity(),original=original,
+                                          planned=original,virtual='BCM123456789abc',streamingProfile=p,virtualPhase='extended'))
+            with (patch.object(layout,'journal_path',return_value=path),
+                  patch.object(controller,'snapshot',side_effect=snapshot),
+                  patch.object(layout.time,'sleep'),patch.object(layout.kwin_virtual,'alive',return_value=True),
+                  patch.object(layout,'saved_kwin_setups',return_value=[]),
+                  patch.object(controller,'invoke',side_effect=apply) as invoke):
+                self.assertTrue(controller.change_virtual('test',{'id':name}))
+                self.assertFalse(controller.change_virtual('test',{'id':name}))
+                self.assertEqual(invoke.call_count,1)
+                controller.change_virtual('test',{'id':name},(2160,1112),120,1.5)
+                self.assertEqual(live[name]['position'],[0,339])
+                self.assertEqual(layout.access.read(path,{})['original'],original)
+                self.assertTrue(controller.restore())
+                self.assertFalse(path.exists())
+                self.assertEqual(live,original)
+
     def test_virtual_display_releases_only_after_capture_and_physical_checks(self):
         controller = layout.Layout(None,lambda:'wayland')
         with tempfile.TemporaryDirectory(dir=Path.home()) as work:
@@ -813,3 +915,130 @@ class LayoutTests(unittest.TestCase):
         for option in ('DP-1.hdr.enable','DP-1.wcg.enable','DP-1.vrrpolicy.always','DP-1.scale.1.375',
                        'DP-1.position.-810,0','DP-1.rotation.left','DP-1.priority.1','HDMI-A-1.disable'):
             self.assertIn('output.'+option,commands)
+
+    def test_update_virtual_layout_switches_modes_preserves_original_and_rolls_back(self):
+        profiles,p,screen,v = self.streaming_fixture()
+        controller = layout.Layout(profiles,lambda:'wayland')
+        name = 'Virtual-BCM123456789abc'
+        original = {'DP-1':deepcopy(screen)}
+        live = {'DP-1':deepcopy(screen),name:deepcopy(v)}
+        live[name]['position'] = [1920,0]
+        live[name]['priority'] = 2
+        modes = {'DP-1':{'a':screen['mode']},name:{'b':v['mode']}}
+        journal = {
+            'session':'sess1',
+            'virtual':'BCM123456789abc',
+            'original':deepcopy(original),
+            'virtualPhase':'extended',
+        }
+        journal_file = Path.home() / '.cache' / 'test-live-layout-journal.json'
+        layout.write_journal(journal_file,journal)
+        state = {'current':deepcopy(live),'fail_next':False}
+        applied_cmds = []
+
+        def fake_snapshot(env=None):
+            return {},deepcopy(state['current']),modes
+
+        def fake_invoke(env,cmds,lock_fd):
+            if state['fail_next']:
+                state['fail_next'] = False
+                raise RuntimeError('kscreen failed')
+            applied_cmds.append(list(cmds))
+            # Apply position/enabled/priority mutations simulated by target
+            for cmd in cmds:
+                parts = cmd.split('.')
+                if parts[0] != 'output' or len(parts) < 3:
+                    continue
+                out_name,field = parts[1],parts[2]
+                if out_name not in state['current']:
+                    continue
+                if field == 'disable':
+                    state['current'][out_name]['enabled'] = False
+                elif field == 'enable':
+                    state['current'][out_name]['enabled'] = True
+                elif field == 'priority' and len(parts) >= 4:
+                    state['current'][out_name]['priority'] = int(parts[3])
+                elif field == 'position' and len(parts) >= 4:
+                    state['current'][out_name]['position'] = [int(n) for n in parts[3].split(',')]
+
+        def fake_settled(env,target,restoring=False):
+            return {},deepcopy(target),modes
+
+        try:
+            with (patch.object(layout,'journal_path',return_value=journal_file),
+                  patch.object(layout.kwin_virtual,'alive',return_value=True),
+                  patch.object(controller,'snapshot',side_effect=fake_snapshot),
+                  patch.object(controller,'settled',side_effect=fake_settled),
+                  patch.object(controller,'invoke',side_effect=fake_invoke)):
+                # Switch keep -> custom (with virtualPrimary=True)
+                res_custom = controller.update_virtual_layout('sess1',{'id':name},'custom',custom=p)
+                self.assertEqual(res_custom['physicalMode'],'custom')
+                self.assertEqual(res_custom['virtualPhase'],'custom')
+                self.assertTrue(res_custom['realign'])
+                saved = layout.access.read(journal_file,{})
+                self.assertEqual(saved['original'],original)
+                self.assertEqual(saved['exclusive'],name)
+                self.assertEqual(saved['streamingProfile'],p)
+
+                # Switch custom -> off
+                res_off = controller.update_virtual_layout('sess1',{'id':name},'off')
+                self.assertEqual(res_off['physicalMode'],'off')
+                self.assertEqual(res_off['virtualPhase'],'isolated')
+                saved = layout.access.read(journal_file,{})
+                self.assertEqual(saved['original'],original)
+                self.assertNotIn('streamingProfile',saved)
+                self.assertEqual(saved['exclusive'],name)
+
+                # Switch off -> keep (restores physical from original)
+                res_keep = controller.update_virtual_layout('sess1',{'id':name},'keep')
+                self.assertEqual(res_keep['physicalMode'],'keep')
+                self.assertEqual(res_keep['virtualPhase'],'extended')
+                saved = layout.access.read(journal_file,{})
+                self.assertEqual(saved['original'],original)
+                self.assertNotIn('exclusive',saved)
+                self.assertNotIn('applied',saved)
+
+                # Failed KScreen apply rolls back journal to previous state
+                prev = deepcopy(saved)
+                state['fail_next'] = True
+                with self.assertRaises(RuntimeError):
+                    controller.update_virtual_layout('sess1',{'id':name},'off')
+                self.assertEqual(layout.access.read(journal_file,{}),prev)
+
+                # Invalid custom profile rejected before touching journal or KScreen
+                bad_p = dict(p,virtualPrimary=False)
+                before_cmds = len(applied_cmds)
+                with self.assertRaises(ValueError):
+                    controller.update_virtual_layout('sess1',{'id':name},'custom',custom=bad_p)
+                self.assertEqual(len(applied_cmds),before_cmds)
+                self.assertEqual(layout.access.read(journal_file,{}),prev)
+        finally:
+            journal_file.unlink(missing_ok=True)
+
+    def test_needs_stream_realign_checks_virtual_geometry_and_desktop_bounds(self):
+        v = {'enabled': True, 'mirror': '', 'position': [1920, 0], 'mode': [1280, 720, 60.0], 'scale': 1.0, 'rotation': 'none', 'priority': 2}
+        d1 = {'enabled': True, 'mirror': '', 'position': [0, 0], 'mode': [1920, 1080, 60.0], 'scale': 1.0, 'rotation': 'none', 'priority': 1}
+        name = 'Virtual-BCM1'
+        before = {'DP-1': deepcopy(d1), name: deepcopy(v)}
+
+        # Primary/priority/HDR-only change with same virtual position & desktop bounds -> no realign
+        after_same = deepcopy(before)
+        after_same['DP-1']['priority'] = 2
+        after_same[name]['priority'] = 1
+        after_same['DP-1']['hdr'] = True
+        self.assertFalse(layout._needs_stream_realign(before, after_same, name))
+
+        # Moving virtual display origin -> realign required
+        after_moved = deepcopy(before)
+        after_moved[name]['position'] = [2560, 0]
+        self.assertTrue(layout._needs_stream_realign(before, after_moved, name))
+
+        # Changing physical display bounds (enlarging desktop) -> realign required
+        after_bounds = deepcopy(before)
+        after_bounds['DP-1']['position'] = [-500, 0]
+        self.assertTrue(layout._needs_stream_realign(before, after_bounds, name))
+
+        # Changing virtual scale -> realign required
+        after_scale = deepcopy(before)
+        after_scale[name]['scale'] = 1.5
+        self.assertTrue(layout._needs_stream_realign(before, after_scale, name))

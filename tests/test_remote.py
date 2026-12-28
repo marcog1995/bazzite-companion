@@ -140,6 +140,42 @@ class RemoteTests(unittest.TestCase):
         (self.manager.core.BIN/'gamescope_keyboard.py').touch()
         return 8766
 
+    def test_remote_wake_writes_manager_preferences_without_desktop_prompts(self):
+        port = self.start_https()
+        authorized, _ = self.pair(port, configuration=True)
+        restricted, _ = self.pair(port, control=True, configuration=False)
+        wake = self.backend.wake_on_controller
+        rows = [dict(id=key, classification=wake.CONTROLLER, present=True, canToggle=True, requiresWakeConfirmation=False)
+                for key in ('bt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'bt-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')]
+        def update(host, home, key, action, **kwargs):
+            next(d for d in rows if d['id']==key).update(enabled=action=='enable',hardwareEnabled=action=='enable')
+            return 'Updated'
+        with (patch.object(wake, 'inventory', return_value={'devices': rows}),
+              patch.object(wake, 'change_bluetooth', side_effect=update) as radio,
+              patch.object(self.backend.manager_wake, 'wake_terminal') as terminal):
+            def toggle(key, action, auth=authorized):
+                return self.send(port, 'device-action', dict(id=key, action=action, confirmed=True), auth=auth)
+            self.assertEqual(toggle('bt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'enable', restricted)[0], 403)
+            radio.assert_not_called()
+            for key, enabled in [('bt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', True), ('bt-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', True), ('bt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', False)]:
+                status, result, _ = toggle(key, 'enable' if enabled else 'disable')
+                self.assertEqual((status, result), (200, {'message': 'Updated', 'enabled': enabled}))
+                self.assertFalse(radio.call_args.kwargs['elevated'])
+                self.assertIs(wake.wake_monitor_settings(self.manager.core.HOME)['wakeDesired'][key], enabled)
+            self.assertEqual(toggle('bt-cccccccccccccccccccccccccccccccc', 'enable')[0], 422)
+            usb = 'usb-'+'a'*32
+            rows.append(dict(id=usb,hardwareId=usb,classification=wake.CONTROLLER,canToggle=True,present=True))
+            for enabled in (False,True):
+                rows[-1].update(enabled=enabled,hardwareEnabled=enabled)
+                self.assertEqual(toggle(usb,'disable' if enabled else 'enable')[0],422)
+                self.assertNotIn(usb,wake.wake_monitor_settings(self.manager.core.HOME)['wakeDesired'])
+            radio.side_effect = wake.PermissionNeeded('Denied')
+            status, result, _ = toggle('bt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'enable')
+            self.assertEqual(status, 422)
+            self.assertIn('Devices & Wake', result['error'])
+            self.assertFalse(wake.wake_monitor_settings(self.manager.core.HOME)['wakeDesired']['bt-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'])
+            terminal.assert_not_called()
+
     def test_public_installation_resources_on_https(self):
         import struct
         port = self.start_https()
@@ -1438,6 +1474,16 @@ class RemoteTests(unittest.TestCase):
                     status, result, cookie = check(server,'POST',route,{},auth)
                     self.assertEqual(status,200)
                     self.assertEqual(cookie,f'bcmStreamingHttp={lease}; Path=/bcm-streaming/; HttpOnly; SameSite=Strict')
+                with patch.object(server.streaming,'update_layout',return_value={'ok':True,'realign':False,'physicalMode':'keep','streamingProfile':'','temporary':False}) as upd:
+                    layout_route = '/bcm/v1/streaming-layout'
+                    status, result, _ = check(server,'POST',layout_route,{'lease':'id','physicalMode':'keep'},auth)
+                    self.assertEqual(status,200,result)
+                    self.assertFalse(result['realign'])
+                    upd.assert_called_once()
+                    upd.side_effect = ValueError('Live layout changes require an active Virtual Display stream.')
+                    status, result, _ = check(server,'POST',layout_route,{'lease':'id','physicalMode':'keep'},auth)
+                    self.assertEqual(status,422)
+                    self.assertIn('Virtual Display',result['error'])
                 with patch.object(server.streaming,'forward',return_value=(200,{},'application/json',{})) as forward:
                     route = '/bcm-streaming/stream.html'
                     check(server,'GET',route,extra={'Cookie':'bcmStreaming='+lease})
@@ -2243,6 +2289,42 @@ class RemoteTests(unittest.TestCase):
             self.assertIn('did not confirm text insertion',result['error'])
             self.assertFalse(injected.exists())
 
+    def test_output_profile_cannot_remove_the_input(self):
+        audio = self.manager.core.DISPLAY_AUDIO
+        candidate = dict(target=dict(card_name='card',port_name='speakers'),profiles=['output:stereo'])
+        card = dict(name='card',active_profile='input:mic',profiles={'output:stereo':dict(sinks=1)})
+        with (patch.object(audio,'_pactl_json',return_value=[card]),
+              patch.object(audio,'_run_pactl') as command):
+            with self.assertRaisesRegex(ValueError,'preserves the current input'):
+                audio._activate_candidate(candidate,exact=True)
+            command.assert_not_called()
+
+    def test_manager_game_display_saves_only_the_verified_connector(self):
+        displays = self.manager.manager_displays
+        monitor = dict(name='DP-1',output='DP-1',id='card0-DP-1',enabled=False)
+        live = dict(connected=[monitor],sessionMode='game',gameModeDisplay='',message='',canSelect=True)
+        with (patch.object(displays,'connected_displays',return_value=live),
+              patch.object(displays,'save_gamemode_display',return_value={'selected':'DP-1'}) as save,
+              patch.object(self.manager.core,'script_check') as shell):
+            choice = displays.selection_inventory('display')['display'][0]
+            result = displays.apply_selection('display',{'display':choice['id']})
+            self.assertIn('next Game Mode start',result['message'])
+            save.assert_called_once_with('DP-1')
+            shell.assert_not_called()
+            live['connected'].append(dict(monitor,id='card1-DP-1'))
+            with self.assertRaisesRegex(ValueError,'ambiguous'):
+                displays.apply_selection('display',{'display':choice['id']})
+            save.assert_called_once()
+
+    def test_missing_port_does_not_redirect_to_another_output(self):
+        audio = self.manager.core.DISPLAY_AUDIO
+        candidate = dict(target=dict(sink_name='sink',port_name='headphones'))
+        with (patch.object(audio,'_pactl_json',return_value=[dict(name='sink',ports=[dict(name='line-out')])]),
+              patch.object(audio,'_set_default_sink') as switch):
+            with self.assertRaisesRegex(ValueError,'port'):
+                audio._activate_candidate(candidate,exact=True)
+            switch.assert_not_called()
+
     def test_live_and_saved_audio_output_selection(self):
         from components import SCRIPTS
         bcm = self.manager
@@ -2261,7 +2343,16 @@ class RemoteTests(unittest.TestCase):
             activate.assert_not_called()
             self.assertEqual(self.send(port,'select-audio-output',{'id':item['id']},auth=auth)[:2],
                              (200,{'message':'Switched'}))
-            activate.assert_called_once_with(item,True)
+            activate.assert_called_once_with(item,True,exact=True)
+            with (patch.object(bcm.core.DISPLAY_AUDIO,'microphone_inventory',return_value=[dict(id='mic',label='Mic')]),
+                  patch.object(bcm.core.DISPLAY_AUDIO,'select_microphone') as mic,
+                  patch.object(bcm.core.DISPLAY_AUDIO,'_run_pactl',return_value=(0,'mic',''))):
+                choices = self.send(port,'audio',auth=auth)[1]['selection']
+                params = {field:rows[0]['id'] for field,rows in choices.items()}
+                self.assertEqual(self.send(port,'select-audio-output',{'params':params},auth=edit_only)[0],403)
+                self.assertEqual(self.send(port,'select-audio-output',{'params':params},auth=auth)[0],200)
+                mic.assert_called_once_with('mic')
+                self.assertEqual(activate.call_count,2)
         _, initial, _ = self.send(port,'snapshot',auth=auth)
         config = deepcopy(initial['configuration'])
         profile = {'description':'Portrait on left','audio':{'mode':'device','move_streams':True,'target':target},
@@ -2412,6 +2503,69 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(profile['outputs']['DP-1']['position'],positions['DP-1'])
         with self.assertRaisesRegex(ValueError,'Duplicate profile name'):
             screens.validate({'profiles':{'Living Room':profile,'living room':profile}})
+
+    def test_live_layout_reads_profile_committed_by_sync(self):
+        port = self.start_https()
+        auth, _ = self.pair(port, streaming=True, configuration=True)
+        _, first, _ = self.send(port, 'snapshot', auth=auth)
+        profile = dict(name='Couch', outputs={'DP-1':dict(enabled=True, primary=True)},
+                       identities={'DP-1':'a'*64}, virtualPrimary=False,
+                       anchor=dict(reference='DP-1', side='right', align='start', offset=0))
+        key = 'b'*32
+        config = deepcopy(first['configuration'])
+        config['streamingProfiles'][key] = profile
+        self.enterContext(patch.object(self.manager.core.SCREENS, 'CONF', self.manager.core.CONF/'displays.json'))
+        layout = SimpleNamespace(profiles=self.manager.core.SCREENS,
+                                 update_virtual_layout=Mock(return_value={'realign':False}))
+        capture = self.backend.capture
+        sessions = capture.Sessions({}, layout=layout)
+        self.server.streaming = sessions
+        sessions.current = dict(id='lease', device=auth.split('.')[0].split()[1], client='127.0.0.1',
+                                remote=self.config, inputId='input', resource='viewer', mode='wayland',
+                                deadline=time.monotonic()+60, virtual={'id':'Virtual-fixture'})
+        body = dict(lease='lease', inputId='input', physicalMode='custom',
+                    streamingProfile=key, streamingSnapshot=profile, temporary=False)
+        with (patch.object(capture, 'local_app', return_value=True),
+              patch.object(capture, 'active', return_value=True),
+              patch.object(sessions, 'authorized', return_value=True),
+              patch.object(self.manager.manager_components, 'component_enabled', return_value=True)):
+            self.assertEqual(self.send(port, 'streaming-layout', body, auth=auth)[0], 422)
+            code, saved, _ = self.send(port, 'sync', dict(configuration=config,
+                revision=first['revision'], transaction='c'*32), auth=auth)
+            self.assertEqual(code, 200, saved)
+            self.assertEqual(saved['configuration']['streamingProfiles'][key], profile)
+            stale = dict(body, streamingSnapshot=dict(profile, name='Stale'))
+            self.assertEqual(self.send(port, 'streaming-layout', stale, auth=auth)[0], 422)
+            layout.update_virtual_layout.assert_not_called()
+            code, result, _ = self.send(port, 'streaming-layout', body, auth=auth)
+            self.assertEqual(code, 200, result)
+            self.assertEqual(result['streamingProfile'], key)
+            layout.update_virtual_layout.assert_called_once_with(
+                'lease', sessions.current['virtual'], 'custom', custom=profile)
+
+    def test_shared_streaming_profiles_and_legacy_configuration(self):
+        port=self.start_https()
+        auth,_=self.pair(port)
+        _,first,_=self.send(port,'snapshot',auth=auth)
+        config=deepcopy(first['configuration'])
+        profiles=config['streamingProfiles']
+        profiles['d'*32]=dict(name='Tablet',outputs={'DP-1':{'enabled':True}},
+            identities={'DP-1':'a'*64},virtualPrimary=True,
+            anchor=dict(reference='DP-1',side='right',align='center',offset=0))
+        for index in range(4):
+            request={'configuration':config,'revision':first['revision'],'transaction':str(index+1)*32}
+            code,response,_=self.send(port,'sync',request,auth=auth)
+            self.assertEqual(code,200,response)
+            _,first,_=self.send(port,'snapshot',auth=auth)
+            self.assertEqual(first['configuration']['streamingProfiles'],profiles)
+            self.assertEqual(first['configuration']['displays'],config['displays'])
+            if index==0:
+                profiles['d'*32]['name']='Renamed'
+            elif index==1:
+                del config['streamingProfiles']
+            else:
+                profiles.clear()
+                config['streamingProfiles']=profiles
 
     def test_atomic_write_revision_receipt_and_offline_retry(self):
         port = self.start_https()
@@ -3203,6 +3357,13 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(fetch('/app.js'), (200, 'no-store'))
         self.assertEqual(fetch('/index.html?b=0123456789abcdef'), (200, 'no-store'))
         self.assertEqual(fetch('/sw.js?b=0123456789abcdef'), (200, 'no-store'))
+        previous = '2.0.0' if release_manager.CHANNEL == 'experimental' else '2.0.0-experimental.2'
+        receipt = self.manager.core.BIN.parent/'backend/channel-switch.json'
+        receipt.parent.mkdir(exist_ok=True)
+        for old in (current_version(), previous):
+            receipt.write_text(json.dumps({'from':old, 'to':current_version()}))
+            _, _, headers = self.send(port,'/index.html',origin=None,raw_response=True)
+            self.assertEqual(headers.get('X-BCM-Switch-From'), previous if old==previous else None)
 
     def test_https_manage_dns_uses_netlink_without_overlapping_refreshes(self):
         runtime = self.backend.Listeners()

@@ -1,5 +1,5 @@
 $('refreshState').onclick=()=>run(loadState);
-$('restartManagedServices').onclick=()=>run(async()=>{if(!confirm('Restart installed Bazzite Companion services?\n\nIntentionally disabled services will remain stopped. Controllers and Remote may briefly disconnect. SSH, Steam and the display manager will not be restarted.'))return;const r=await api('/api/services/restart',{});notify(r.message);if(r.jobToken)watchOperation(r,'Service restart');});
+$('restartManagedServices').onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Restart installed Bazzite Companion services?\n\nIntentionally disabled services will remain stopped. Controllers and Remote may briefly disconnect. SSH, Steam and the display manager will not be restarted.'))return;const r=await api('/api/services/restart',{});notify(r.message);if(r.jobToken)watchOperation(r,'Service restart');});
 async function waitForComponentJob(token, progress){
  while(true){
   await new Promise(resolve=>setTimeout(resolve,1500));
@@ -76,7 +76,10 @@ async function watchComponentOperation(result,label,{announce=true,refresh=true,
  if(log.dataset.dismissed!==token&&!status.success)log.open=true;
  output('operationLog',status.output||summary);
  finishOperationLog(status.success||status.cancelled);
- if(announce)notify(summary+'. See the operation log above.',!status.success&&!status.cancelled);
+ if(announce){
+  if(status.success)completed(summary+'. See the operation log above.');
+  else notify(summary+'. See the operation log above.',!status.cancelled);
+ }
  if(refresh){
   await loadState();
   if(currentTab==='install'&&epoch===installDraftEpoch)resetInstallDraft();
@@ -194,7 +197,7 @@ async function openInstallWizard(fresh,repair=false){
  if(wizardBusy||wizard.open)return;
  const generation=++wizardGeneration;
  wizardFresh=fresh;wizardRepair=repair;wizardResultsSuccessful=false;wizardPlanning=false;wizardLoading=true;
- setComponentMode('install');wizard.showModal();wizardShow(fresh?1:2);
+ setComponentMode('install');bcmCompanion.showDialog(wizard);wizardShow(fresh?1:2);
  try{
   const state=await loadState();
   if(generation!==wizardGeneration)return;
@@ -203,7 +206,7 @@ async function openInstallWizard(fresh,repair=false){
   setComponentMode('install');wizardShow(wizardFresh?1:2);
  }catch(error){
   if(generation!==wizardGeneration)return;
-  $('wizardError').hidden=false;$('wizardError').textContent=error.message;
+  bcmCompanion.showError($('wizardError'),error.message);
   $('componentSelectionNote').textContent='Component status is unavailable. Reopen to retry.';
  }
 }
@@ -241,7 +244,7 @@ $('installPreview').onclick=()=>run(async()=>{
   output('installLog',plan.output);
   $('installLog').closest('details').open=removal;
   wizardShow(3);
- }catch(error){if(generation===wizardGeneration){$('wizardError').hidden=false;$('wizardError').textContent=error.message;}}
+ }catch(error){if(generation===wizardGeneration){bcmCompanion.showError($('wizardError'),error.message);}}
  finally{if(generation===wizardGeneration){wizardPlanning=false;renderComponentInventory();}}
 });
 $('installNow').onclick=()=>run(async()=>{

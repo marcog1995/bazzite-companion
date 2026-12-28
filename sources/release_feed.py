@@ -5,6 +5,7 @@ import hashlib
 from http.client import HTTPException
 import json
 import re
+import threading
 import time
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -174,42 +175,73 @@ def _cached_release(channel, now):
         checked, latest = saved['checked'], saved['latest']
         if (saved['channel'] == channel and type(checked) in (int, float) and 0 <= checked <= now
                 and (latest == '' or release.version_channel(latest) == channel)):
-            return checked, latest, str(saved.get('notes', ''))[:NOTES_LIMIT], bool(saved.get('failed'))
+            failed = bool(saved.get('failed'))
+            attempt = saved.get('attempt', checked)
+            if type(attempt) in (int, float) and checked <= attempt <= now:
+                # Earlier failed entries timestamped the attempt as a successful check.
+                success = 0 if failed and 'attempt' not in saved else checked
+                return success, latest, str(saved.get('notes', ''))[:NOTES_LIMIT], failed, attempt
     except (OSError, ValueError, KeyError, TypeError):
         pass
-    return 0, '', '', False
+    return 0, '', '', False, 0
 
 
-def status(enabled, *, force=False, now=None):
+_check_lock = threading.Lock()
+
+
+def status(enabled, *, force=False, now=None, channel=None, reopen=False):
+    # The login tray and the first WebView can start at the same time.
+    requested = time.time() if now is None else now
+    with _check_lock:
+        return _status(enabled, force=force, now=now, channel=channel, reopen=reopen, requested=requested)
+
+
+def _status(enabled, *, force=False, now=None, channel=None, reopen=False, requested=None):
     """Refresh release metadata daily on the running Manager's channel."""
-    now = time.time() if now is None else now
-    channel = release.CHANNEL
-    checked, latest, notes, failed = _cached_release(channel, now)
-    if force or (enabled and (not checked or now - checked >= (RETRY if failed else INTERVAL))):
+    live_clock = now is None
+    now = time.time() if live_clock else now
+    installed = release.installed_version() or release.VERSION
+    current = release.version_channel(installed)
+    if channel is None:
+        channel = current
+    if channel not in ('stable', 'experimental'):
+        raise ValueError('Choose Stable or Experimental.')
+    switching = channel != current
+    checked, latest, notes, failed, attempt = _cached_release(channel, now)
+    interval = (300 if failed else 60) if reopen else (RETRY if failed else INTERVAL)
+    # A request queued behind another real check can consume its result.
+    refreshed = bool(attempt and live_clock and requested and attempt >= requested)
+    if (force and not refreshed) or (enabled and (not attempt or now - attempt >= interval)):
         try:
             package = newest(fetch(), channel)
             latest, notes = (package['version'], package['notes']) if package else ('', '')
             failed = False
+            now = time.time() if live_clock else now
+            checked = now
         except (OSError, ValueError, HTTPException) as error:
+            now = time.time() if live_clock else now
             failed = True
             bcm_log.record('updates', 'release-check-failed', error)
-        checked = now
         try:
             path = cache_path(channel)
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            data = {'channel': channel, 'checked': checked, 'latest': latest, 'notes': notes, 'failed': failed}
+            data = {'channel': channel, 'checked': checked, 'attempt': now, 'latest': latest, 'notes': notes, 'failed': failed}
             release._atomic_bytes(path, json.dumps(data).encode(), 0o600)
         except OSError as error:
             bcm_log.record('updates', 'release-cache-failed', error)
-    available = bool(latest) and release.version_order(latest) > release.version_order(release.VERSION)
+    baseline = release.version_order(installed)
+    if channel == release.CHANNEL:
+        baseline = max(baseline, release.version_order(release.VERSION))
+    available = bool(latest) and (switching or release.version_order(latest) > baseline)
     can_download = False
     if available:
         try:
             release.check_update_version({'app_id': release.APP_ID, 'version': latest, 'channel': channel},
-                                         newer_only=True)
+                                         newer_only=True, switch_from=installed if switching else None)
             can_download = True
         except (OSError, ValueError):
             pass
     return {'enabled': enabled, 'channel': channel, 'latest': latest, 'notes': notes,
-            'available': available, 'canDownload': can_download,
+            'available': available, 'canDownload': can_download and not failed and (enabled or not switching),
+            'switching': switching, 'installedChannel': current,
             'checked': int(checked), 'failed': failed, 'page': PAGE}

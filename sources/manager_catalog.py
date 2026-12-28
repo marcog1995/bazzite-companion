@@ -25,9 +25,12 @@ def get_aliases(*, commands=False):
     result['targets']=[t for t in result['targets']
                        if manager_actions.visible_target(t['target'],t.get('category'),state)
                        and (not t['target'].startswith('custom:') or t['target'] in custom)]
-    names=manager_actions.custom_action_names(result)
+    kinds = {}
+    names=manager_actions.custom_action_names(result,app_kinds=kinds)
     for target in result['targets']:
         if target['target'].startswith('custom:'):
+            if target['target'][7:] in kinds:
+                target['appKind']=kinds[target['target'][7:]]
             target['label']=names.get(target['target'][7:],'Custom action')
         target['minHoldMs']=core.CONTROLLER.minimum_hold_ms('target:'+target['target'])
         target['defaultAlias']=core.ALIASES.default_alias(target['target'])
@@ -258,13 +261,16 @@ def ssh_command_catalog(known=None):
     add('custom','Custom Actions',custom)
     if known is None:
         known=core.ALIASES.alias_listing(outputs=manager_displays.installed_display_names())
-    names=manager_actions.custom_action_names(known)
+    kinds = {}
+    names=manager_actions.custom_action_names(known,app_kinds=kinds)
     for group in groups:
         if group['id']=='custom':
             for entry in group['entries']:
                 action=entry['name']
                 entry['customAction']=action
                 entry['name']=names[action]
+                if action in kinds:
+                    entry['appKind']=kinds[action]
                 entry['generated']=shlex.split(entry['command'])[0]==str(core.CUSTOM_BIN/'bcm-automation.py')
     by_target={t['target']:t for t in known['targets']}
     alias_commands=[]
@@ -388,6 +394,7 @@ def actions_test_catalog(source=None):
                 continue  # Read sensitive clipboard contents only via an SSH terminal.
             high_risk=test_action_requires_confirmation(group,item)
             entries.append({k:item[k] for k in ('id','name','command','description','component','input','risk')}
+                           |({'appKind':item['appKind']} if 'appKind' in item else {})
                            |{'requiresText':((group['id'],item['name']) in TEXT_TEST_ENTRIES or
                                              (group['id']=='aliases' and core.ALIASES.accepts_clipboard_arguments(item['name']))),
                              'highRisk':high_risk,

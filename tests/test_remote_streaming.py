@@ -487,6 +487,31 @@ class RemoteStreamingTests(unittest.TestCase):
                 replaceInputId=result['inputId'],virtualScale=150,reuseCapture=False))
         manager.change_virtual.assert_not_called()
 
+    def test_custom_layout_requires_current_profile_and_decoded_frame(self):
+        self.config['managed'] = True
+        manager = self.sessions.layout = Mock()
+        profile = {'name':'Desk'}
+        manager.profiles.load.return_value = {'streamingProfiles':{'a'*32:profile}}
+        self.enterContext(patch.object(streaming,'unit_state',return_value='inactive'))
+        self.enterContext(patch.object(streaming.kwin_virtual,'supported',return_value=True))
+        self.enterContext(patch.object(streaming,'_log_marker',return_value=None))
+        manager.open_virtual.return_value = dict(id='Virtual-unique',virtual=True,refresh=60,mode='1280x720@60')
+        streaming.capture_log.return_value = ("[kwingrab] Screencasting output name Virtual-unique position "
+                                              "[pipewire] Streaming display 'Virtual-unique'")
+        options = dict(self.preset,virtualDisplay=True,automaticResolution=False,virtualResolution='720p',
+                       streamingProfile='a'*32,turnOffMonitors=False)
+        with self.assertRaisesRegex(ValueError,'changed or unavailable'):
+            self.sessions.begin('device','peer',options)
+        manager.open_virtual.assert_not_called()
+        result,_ = self.sessions.begin('device','peer',dict(options,streamingSnapshot=profile))
+        manager.open_virtual.assert_called_once_with(result['lease'],(1280,720),60,1,custom=profile)
+        self.sessions.current['resource']='webrtc'
+        self.sessions.refresh('device',result['lease'],video=['stale',1280,720])
+        manager.change_virtual.assert_not_called()
+        self.sessions.refresh('device',result['lease'],video=[result['inputId'],*self.sessions.current['dimensions']])
+        manager.change_virtual.assert_called_once_with(result['lease'],result['display'])
+        self.sessions.current['resource']=None
+
     def test_virtual_isolation_keeps_transport_for_unchanged_capture_geometry(self):
         self.config['managed'] = True
         manager = self.sessions.layout = Mock()
@@ -1754,3 +1779,76 @@ class RemoteStreamingTests(unittest.TestCase):
             result = streaming.status(remote={})
         self.assertEqual(result['serviceState'],'error')
         self.assertIn('could not be read',result['serviceMessage'])
+
+    def test_update_layout_live_virtual_and_rejects_physical_or_game_mode(self):
+        calls = []
+
+        class FakeLayout:
+            class FakeProfiles:
+                def load(self):
+                    return {'streamingProfiles': {'a' * 32: {'name': 'Saved'}}}
+            profiles = FakeProfiles()
+
+            def update_virtual_layout(self, session, display, physical_mode, custom=None):
+                calls.append((session, display['id'], physical_mode, custom))
+                return {'realign': physical_mode == 'custom', 'physicalMode': physical_mode, 'virtualPhase': physical_mode}
+
+        sessions = streaming.Sessions({}, layout=FakeLayout())
+        sessions.current = {
+            'id': 'lease-1',
+            'device': 'dev-1',
+            'client': '127.0.0.1',
+            'remote': None,
+            'inputId': 'inp-1',
+            'resource': 'res-1',
+            'deadline': streaming.time.monotonic() + 60,
+            'mode': 'wayland',
+            'virtual': {'id': 'Virtual-BCM1'},
+            'physicalMode': 'keep',
+            'streamingProfile': '',
+            'isolate': False,
+            'exclusive': False,
+        }
+        with (patch.object(sessions, 'authorized', return_value=True),
+              patch.object(streaming, 'active', return_value=True)):
+            # Live temporary custom layout works without altering saved profile ID
+            res = sessions.update_layout('dev-1', '127.0.0.1', {
+                'lease': 'lease-1', 'inputId': 'inp-1', 'physicalMode': 'custom',
+                'streamingSnapshot': {'name': 'Temporary'}, 'temporary': True,
+            })
+            self.assertTrue(res['ok'])
+            self.assertTrue(res['realign'])
+            self.assertTrue(res['temporary'])
+            self.assertEqual(sessions.current['physicalMode'], 'custom')
+            self.assertEqual(sessions.current['streamingProfile'], '')
+            self.assertTrue(sessions.current['isolate'])
+            self.assertTrue(sessions.current['realign'])
+            self.assertTrue(sessions.current['realignFromLayout'])
+            self.assertEqual(len(calls), 1)
+            # Subsequent heartbeat must NOT duplicate realign already returned by update_layout.
+            report = {}
+            self.assertTrue(sessions.refresh('dev-1', 'lease-1', client='127.0.0.1', report=report, input_id='inp-1'))
+            self.assertTrue(report['exclusive'])
+            self.assertNotIn('realign', report)
+
+            # Reject on physical display stream
+            sessions.current['virtual'] = None
+            with self.assertRaisesRegex(ValueError, 'Virtual Display'):
+                sessions.update_layout('dev-1', '127.0.0.1', {
+                    'lease': 'lease-1', 'inputId': 'inp-1', 'physicalMode': 'keep',
+                })
+
+            # Reject in Game Mode
+            sessions.current['virtual'] = {'id': 'Virtual-BCM1'}
+            sessions.current['mode'] = 'game'
+            with self.assertRaisesRegex(ValueError, 'KDE Plasma Wayland'):
+                sessions.update_layout('dev-1', '127.0.0.1', {
+                    'lease': 'lease-1', 'inputId': 'inp-1', 'physicalMode': 'keep',
+                })
+
+            # Unauthorized caller rejected
+            sessions.current['mode'] = 'wayland'
+            with self.assertRaises(PermissionError):
+                sessions.update_layout('other', '127.0.0.1', {
+                    'lease': 'lease-1', 'inputId': 'inp-1', 'physicalMode': 'keep',
+                })

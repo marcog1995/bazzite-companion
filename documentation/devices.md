@@ -1,16 +1,18 @@
 # Devices & Wake
 
-Open **Devices & Wake → Devices** to identify hardware. Open **Wake Settings** to manage suspend and resume. To assign buttons, see [Shortcuts → Controller Mappings](desktop.md#controller-mappings).
+Open **Devices & Wake → Devices** to identify hardware. Open **Wake Settings** to manage suspend and resume. To assign buttons, see [Shortcuts → Controller Mappings](shortcuts.md#controller-mappings).
 
 ## Devices
 
+Use **All**, **Connected only** or **Wake enabled** to filter devices. Select **Refresh Devices** after connecting a peripheral. Populated categories open automatically except **Uncategorized**. Expand a closed category to see its devices. Wide windows show two cards side by side when space allows.
+
 Compare the hardware name, port or Bluetooth connection under **Device details** before editing a row. A receiver can stay connected while its controller is off.
 
-**Controllers** opens by default. Expand **Wireless Receivers**, **Mice**, **Keyboards**, **Audio Devices**, **Other Devices** or **Uncategorized** to find other devices. Empty groups may be hidden. If Linux cannot identify a device, look in **Uncategorized** and choose the correct **Device Type**. Choose **Automatic** to clear an override. Use **Other Device** for an identified peripheral outside the listed types.
+Expand **Controllers** to review gamepads. Open **Wireless Receivers**, **Mice**, **Keyboards**, **Audio Devices**, **Other Devices** or **Uncategorized** to find other devices. Empty groups may be hidden. If Linux cannot identify a device, look in **Uncategorized** and choose the correct **Device Type**. Choose **Automatic** to clear an override. Use **Other Device** for an identified peripheral outside the listed types.
 
-Changing the type does not switch on hardware wake. Supported controllers and explicitly classified peripherals can have wake controls. A keyboard or mouse cannot trigger controller-only Game Mode switching or supply a controller battery reading.
+Your effective device type controls the icon and the automation source list in Manager and Remote. Changing the type does not switch on hardware wake. Supported controllers and explicitly classified peripherals can have wake controls. A keyboard or mouse cannot trigger controller-only Game Mode switching or supply a controller battery reading.
 
-Each **Device details** area starts collapsed. While you stay on the same page or tab, background refreshes keep sections you opened or closed and preserve unsaved edits. Leaving the page or switching tabs resets all expandable sections, including nested device details and action categories, to their defaults; collapsed groups start collapsed again when you return. **Audio Configuration** appears first and starts expanded within opened device details when controller audio is applicable, and **Profile Audio Output** in Displays remains expanded by default. **Technical Device Info** preserves the original hardware name, stable device ID, USB model, detected inputs and diagnostics. **Adapter Info** and **Classification Details** follow as compact collapsed sections. Information already shown in the header is not duplicated.
+Each **Device details** area starts collapsed. While you stay on the same page or tab, background refreshes keep sections you opened or closed and preserve unsaved edits. Returning to this page or tab collapses the categories and their nested details. Saved device settings stay in effect. **Audio Configuration** appears first when controller audio is available. Expand it separately to change the output. **Technical Device Info** preserves the original hardware name, stable device ID, USB model, detected inputs and diagnostics. **Adapter Info** and **Classification Details** follow as compact collapsed sections. Information already shown in the header is not duplicated.
 
 Choose the pencil **Rename** button beside a detected device name in **Devices** to give it a custom name in Bazzite Companion. Clear the name to restore the detected label. The custom name appears consistently in **Devices**, **Wake Settings**, battery information and paired Remote apps, and updates synchronize through the existing change feed without re-pairing. The hardware name remains in **Technical Device Info**, and renaming does not change stable device identifiers, classification, wake settings, audio settings or controller mappings.
 
@@ -22,7 +24,7 @@ For a Steam Controller Puck, keep Controller Input running to receive wireless c
 
 ## Controller Audio Output
 
-Each controller row's **Device details → Audio Configuration** subsection opens expanded by default within the device details and shows **Enable Audio Output** for a classified controller when Linux exposes a real USB audio card for it. This includes DualSense, DualSense Edge, DualShock 4 and the official Sony USB Wireless Adaptor over USB. Enabling the switch turns on the controller's Linux audio device as a standard PC audio output and keeps your current default output unchanged. Choose the controller output in **Displays** profile audio, Remote **Audio actions**, or cycle to it with **Cycle audio output**. Turning the switch off disables the card and removes it from audio output lists.
+Each controller row's **Device details → Audio Configuration** subsection shows **Enable Audio Output** for a classified controller when Linux exposes a real USB audio card for it. This includes DualSense, DualSense Edge, DualShock 4 and the official Sony USB Wireless Adaptor over USB. Enabling the switch turns on the controller's Linux audio device as a standard PC audio output and keeps your current default output unchanged. Choose the controller output in **Displays** profile audio, Remote **Audio actions**, or cycle to it with **Cycle audio output**. Turning the switch off disables the card and removes it from audio output lists.
 
 DualSense and DualSense Edge also support stereo output to their 3.5 mm headphone jack over Bluetooth. The managed **DualSense Wireless Controller (Bluetooth Headphones)** or **DualSense Edge Wireless Controller (Bluetooth Headphones)** PipeWire output sends encoded audio through the controller's hidraw interface while gamepad input continues normally. This needs the Bluetooth controller connected, write access to its hidraw device, and the host tools `libopus.so.0`, `pactl`, `parec` and `systemd-run`; **Audio Configuration** shows the exact missing requirement if one is unavailable. A transient user service stops and removes the managed output when the controller disconnects or **Enable Audio Output** is turned off. KDE, Steam and `wpctl` volume and mute controls change headphone loudness through the PipeWire output, and your default audio output is preserved when the bridge starts.
 
@@ -32,7 +34,9 @@ DualShock 4 audio output remains USB-only. Over Bluetooth, and when a supported 
 
 In **Wake Settings**, use **Wake from Sleep** for hardware wake. Under **After Wake**, choose allowed controllers for the Game Mode switch and review **Wake Automations**. Select **Manage All Automations** to edit the same rules in **Apps & Automation**. Expand **Advanced Wake Settings** for diagnostics.
 
-Wake Automations can run after a completed Desktop Mode suspend even when automatic Game Mode switching is off. Choose every wake, any controller, selected controllers, no controller, or none of the selected controllers. The monitor collects eligible physical controller reconnections for six seconds. Button activity alone does not count as a reconnection. If the controller inventory cannot be checked, rules that require no reconnection are skipped.
+Wake Automations can run after a completed Desktop Mode suspend even when automatic Game Mode switching is off. **Every wake** has no device filter. For **Any device reconnects** or **No device reconnects**, choose a type or **Any device type**. For **Selected device reconnects** or **No selected device reconnects**, also select one or more devices under **Source**. One matching reconnection is enough. Negative conditions require a complete six-second observation window without a match. An inventory failure suppresses negative results. Button activity alone does not count. A connected receiver does not establish that its controller reconnected. Existing wake rules keep their Controller filter.
+
+Remote shows the current permission. Change USB hardware settings, dedicated hub settings and Bluetooth adapter setup in Manager when indicated. Remote can change permitted BlueZ settings and the per-device preference on an already enabled shared hub. The hub itself may remain enabled. Enabling a permission does not prove that the device can physically wake the PC.
 
 Execution delays start together after the observation window. Actions run one at a time. Suspending again cancels pending steps. A rule saved from Remote needs the saving device to retain its automation permissions. Review older rules in the Manager and save them again from the device that should authorize them.
 
@@ -59,6 +63,8 @@ If a controller is missing, power it on and select **Refresh Devices**. Look und
 | Unknown | Bazzite Companion lacks enough information to verify the current hardware state. |
 
 ### Bluetooth adapters
+
+In Remote, **Enable Wake** needs configuration permission. The checkbox waits for the PC to confirm the change. If administrator approval is required, use **Devices & Wake → Wake Settings** in Manager. A connected Steam Controller Puck can appear under a disconnected controller. Expand the receiver to access its own settings.
 
 **Enable wake** also enables wake on the controller's adapter when Linux exposes a dedicated USB wake control and the upstream path is ready. This can let other paired devices with wake permission wake the PC. A powered-off adapter must be turned on first.
 

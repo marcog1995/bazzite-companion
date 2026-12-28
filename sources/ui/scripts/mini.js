@@ -13,6 +13,8 @@
  const QUICK_ACCESS_META=[
   ['app-launcher','App Launcher'],
   ['sleep-timer','Sleep Timer'],
+  ['select-audio','Select Audio'],
+  ['select-display','Select Display'],
   ['qr-pairing','QR Pairing'],
   ['file-transfer','File Transfer'],
   ['settings','Settings'],
@@ -22,14 +24,18 @@
  let miniTimer=null;
  let panelLayout={order:PANEL_META.map(([id])=>id),hidden:[],quickAccess:['app-launcher','sleep-timer','qr-pairing','file-transfer','settings']};
  let editMode=false;
- let activeTool='';
  let installedState={};
 
+ bindDeviceSelectors(panel,miniMessage);
+
+ let toastTimeout;
  function miniMessage(text,bad=false){
+  clearTimeout(toastTimeout);
   const el=$('miniToast');
   if(!el)return;
   el.textContent=text||'';
   el.classList.toggle('bad',Boolean(bad));
+  toastTimeout=setTimeout(()=>{el.textContent='';},bad?8000:4000);
  }
 
  function miniPill(text,cls=''){
@@ -55,6 +61,7 @@
  }
 
  function quickItemAvailable(id){
+  if(id==='select-audio'||id==='select-display')return installedState[id]===true;
   if(id==='sleep-timer')return installedState.power!==false;
   if(id==='qr-pairing')return installedState['bcm-remote']!==false;
   if(id==='file-transfer')return installedState.fileTransfer!==false;
@@ -150,79 +157,42 @@
   if(editMode)renderEditRows();
  }
 
- async function openMiniTool(tool){
-  const area=$('miniToolArea');
-  if(!area)return;
-  if(activeTool===tool){
-   activeTool='';
-   area.hidden=true;
-   area.replaceChildren();
-   return;
-  }
-  activeTool=tool;
-  area.hidden=false;
-  area.replaceChildren(Object.assign(document.createElement('small'),{className:'dim',textContent:'Loading…'}));
-  if(tool==='app-launcher'){
-   if(!window.bcmCompanion?.actions){
-    area.replaceChildren(Object.assign(document.createElement('small'),{className:'dim',textContent:'App Launcher unavailable.'}));
-    return;
-   }
-   area.replaceChildren();
-   const closeRow=document.createElement('div');closeRow.className='mini-card-head';
-   const h=document.createElement('strong');h.textContent='App Launcher';
-   const close=document.createElement('button');close.type='button';close.className='btn tiny ghost';close.textContent='Close';
-   close.onclick=()=>openMiniTool(tool);
-   closeRow.append(h,close);
-   const host=document.createElement('div');
-   area.append(closeRow,host);
-   await bcmCompanion.actions(host,data=>api('/api/automation',data),'launch',true);
-   return;
-  }
-  if(tool==='sleep-timer'){
-   await renderMiniSleepTimer(area);
-  }
- }
-
  async function renderMiniSleepTimer(area){
   try{
    const timer=await api('/api/sleep-timer');
-   const head=document.createElement('div');head.className='mini-card-head';
-   const title=document.createElement('strong');title.textContent='Sleep Timer';
-   const close=document.createElement('button');close.type='button';close.className='btn tiny ghost';close.textContent='Close';
-   close.onclick=()=>openMiniTool('sleep-timer');
-   head.append(title,close);
    const statusEl=document.createElement('small');statusEl.className='dim';
-   if(timer?.active&&Number.isFinite(timer.deadline)){
-    const mins=Math.max(1,Math.ceil((timer.deadline*1000-Date.now())/60000));
-    statusEl.textContent=`${timer.action==='shutdown'?'Shut down':'Suspend'} in ~${mins} min`;
-   }else{
-    statusEl.textContent='No active sleep timer.';
-   }
+   statusEl.textContent=timer.active?sleepTimerLabel(timer):'No active sleep timer.';
    const actionSel=document.createElement('select');actionSel.setAttribute('aria-label','Timer action');
    actionSel.append(new Option('Suspend','suspend',false,timer?.action!=='shutdown'),
     new Option('Shut down','shutdown',false,timer?.action==='shutdown'));
    const btns=document.createElement('div');btns.className='mini-quick-row';
-   for(const mins of [15,30,60,90,120]){
-    const b=document.createElement('button');b.type='button';b.className='btn tiny';b.textContent=`${mins}m`;
-    b.onclick=async()=>{
-     try{
-      await api('/api/sleep-timer',{minutes:mins,action:actionSel.value});
-      miniMessage(`Sleep timer set (${mins}m).`);
-      await renderMiniSleepTimer(area);
-     }catch(err){miniMessage(err.message,true);}
-    };
+   for(const mins of bcmCompanion.timerMinutes){
+    const b=document.createElement('button');b.type='button';b.className='btn tiny';b.textContent=`${mins} min`;
+    b.onclick=()=>updateTimer({minutes:mins,action:actionSel.value});
     btns.append(b);
    }
    const cancelBtn=document.createElement('button');cancelBtn.type='button';cancelBtn.className='btn tiny warning';
    cancelBtn.textContent='Cancel timer';cancelBtn.disabled=!timer?.active;
-   cancelBtn.onclick=async()=>{
+   cancelBtn.onclick=()=>updateTimer({cancel:true});
+   const feedback=document.createElement('output');
+   feedback.className='error';
+   async function updateTimer(data){
+    area.inert=true;
     try{
-     await api('/api/sleep-timer',{cancel:true});
-     miniMessage('Sleep timer cancelled.');
-     await renderMiniSleepTimer(area);
-    }catch(err){miniMessage(err.message,true);}
+     await api('/api/sleep-timer',data);
+     miniMessage(data.cancel?'Sleep timer cancelled.':`Sleep timer set (${data.minutes}m).`);
+     if(area.isConnected)await renderMiniSleepTimer(area);
+    }catch(err){feedback.textContent=err.message;}
+    finally{area.inert=false;}
+   }
+   area.updateTimer=state=>{
+    if(area.inert||!statusEl.isConnected)return;
+    statusEl.textContent=state.active?sleepTimerLabel(state):'No active sleep timer.';
+    cancelBtn.disabled=!state.active;
+    if(state.active&&timer.deadline!==state.deadline)actionSel.value=state.action||'suspend';
+    timer.deadline=state.deadline;
    };
-   area.replaceChildren(head,statusEl,actionSel,btns,cancelBtn);
+   area.replaceChildren(statusEl,actionSel,btns,cancelBtn,feedback);
   }catch(err){
    area.replaceChildren(Object.assign(document.createElement('small'),{className:'dim',textContent:err.message||'Sleep Timer unavailable.'}));
   }
@@ -232,16 +202,35 @@
  $('miniClose')?.addEventListener('click',miniCompact);
  $('enterMini')?.addEventListener('click',miniCompact);
  $('miniEditBtn')?.addEventListener('click',()=>setEditMode(!editMode));
- $('miniQuickEditLink')?.addEventListener('click',()=>setEditMode(!editMode));
+ $('miniQuickEditLink')?.addEventListener('click',()=>{
+  setEditMode(true);
+  bcmCompanion.reveal($('miniEditQuickAccess'));
+ });
  $('miniEditDone')?.addEventListener('click',()=>setEditMode(false));
  $('miniEditReset')?.addEventListener('click',()=>saveMiniLayout({reset:true}));
- $('miniAppLauncherBtn')?.addEventListener('click',()=>openMiniTool('app-launcher'));
- $('miniSleepTimerBtn')?.addEventListener('click',()=>openMiniTool('sleep-timer'));
+ $('miniAppLauncherBtn').onclick=async event=>{
+  const {body,close}=quickControlDialog(event.currentTarget);
+  try{
+   const loading=bcmCompanion.actions(body,data=>api('/api/automation',data),'launch',true,true);
+   const refresh=body.querySelector('.automation-toolbar > .btn');
+   if(refresh){
+    refresh.classList.add('tiny');
+    close.before(refresh);
+   }
+   await loading;
+  }catch(error){body.textContent=error.message||'App Launcher unavailable.';}
+ };
+ $('miniSleepTimerBtn').onclick=event=>renderMiniSleepTimer(quickControlDialog(event.currentTarget).body);
  panel.querySelectorAll('[data-mini-expand]').forEach(btn=>{
   btn.addEventListener('click',()=>miniExpand(btn.dataset.miniExpand||''));
  });
  document.addEventListener('keydown',ev=>{
-  if(ev.key==='Escape'&&document.documentElement.dataset.mode==='mini')miniCompact();
+  if(ev.key!=='Escape'||ev.defaultPrevented||document.documentElement.dataset.mode!=='mini')return;
+  ev.preventDefault();
+  if(ev.repeat)return;
+  const dialog=[...document.querySelectorAll('dialog[open]')].at(-1);
+  if(dialog)dialog.close();
+  else miniCompact();
  });
 
  $('miniStopStream')?.addEventListener('click',async()=>{
@@ -254,6 +243,8 @@
 
  async function refreshMini(){
   if(document.documentElement.dataset.mode!=='mini')return;
+  const popup=document.querySelector('.quick-control-dialog[open] .quick-control-body');
+  if(popup?.updateTimer&&!popup.inert)api('/api/sleep-timer').then(popup.updateTimer).catch(()=>{});
   const [layoutRes,stateRes,remoteRes,screensRes,actionsRes,filesRes,pcRes]=await Promise.allSettled([
    api('/api/manager/quick-panel'),
    api('/api/state'),
@@ -272,8 +263,10 @@
   if(pills)pills.replaceChildren();
   if(stateRes.status==='fulfilled'){
    const st=stateRes.value||{};
-   installedState=st.installed||{};
+   installedState={...st.installed,'select-audio':selectorAvailable(st,'audio'),
+    'select-display':selectorAvailable(st,'display')};
    if($('miniVersion'))$('miniVersion').textContent=st.version?`v${st.version}`:'';
+   if(sessionLabel(st.session)&&pills)pills.append(miniPill(sessionLabel(st.session),'good'));
    if(st.needsSelfUpdate&&pills)pills.append(miniPill('Update','accent'));
 
    const ctrls=$('miniControllers');
@@ -300,12 +293,11 @@
    const pc=pcRes.value||{};
    const host=$('miniStatusSummary');
    if(host){
-    const m=pc.metrics||{};
     const items=[];
-    if(m.cpu)items.push(['CPU',m.cpu.value||m.cpu.summary||'—']);
-    if(m.gpu)items.push(['GPU',m.gpu.value||m.gpu.summary||'—']);
-    if(m.memory)items.push(['RAM',m.memory.value||m.memory.summary||'—']);
-    if(m.storage)items.push(['Disk',m.storage.value||m.storage.summary||'—']);
+    for(const group of ['cpu','gpu','memory','storage']){
+     const row=pc.rows?.find(item=>item.group===group&&Number.isFinite(item.percent)&&!item.name.includes('VRAM'));
+     if(row)items.push([row.name,row.percent+'%']);
+    }
     if(!items.length)items.push(['Status','Online']);
     host.replaceChildren(...items.map(([k,v])=>{
      const box=document.createElement('div');box.className='mini-metric';
@@ -371,7 +363,7 @@
       b.textContent=id;
       b.title=prof?.description||id;
       b.onclick=async()=>{
-       if(!confirm(`Apply display profile "${id}"?`))return;
+       if(!await bcmCompanion.ask(`Apply display profile "${id}"?`))return;
        try{
         await api('/api/screens/apply',{name:id,confirmed:true});
         miniMessage(`Applied ${id}.`);
@@ -388,10 +380,15 @@
    const favEl=$('miniFavorites');
    const data=actionsRes.value||{};
    const favMap=data.favorites&&typeof data.favorites==='object'&&!Array.isArray(data.favorites)?data.favorites:{};
-   const byId=new Map((data.groups||[]).flatMap(g=>(g.entries||[]).map(e=>[e.id,e])));
+   const byId=new Map(bcmCompanion.actionGroups(data.groups||[]).flatMap(g=>(g.entries||[]).map(e=>[e.id,e])));
+   const sessions=new Set(data.groups?.find(group=>group.id==='sessions')?.entries.map(entry=>entry.id));
    const list=Object.entries(favMap).filter(([id])=>byId.has(id)).map(([id,customLabel])=>{
     const entry=byId.get(id);
-    return {id,label:customLabel||entry.name||id,highRisk:Boolean(entry.highRisk)};
+    const desktop=sessions.has(id)&&entry.name==='Switch to Desktop Mode';
+    const modeIcon=desktop?'M3 4h18v13H3z M8 21h8m-4-4v4':sessions.has(id)&&entry.name==='Switch to Game Mode'?
+     bcmCompanion.paths.controllers:bcmCompanion.paths[bcmCompanion.actionIcon(entry)];
+    const label=customLabel||(desktop?'Switch to Desktop Mode':entry.name)||id;
+    return {id,modeIcon,label,highRisk:Boolean(entry.highRisk)};
    });
    if(favEl){
     if(!list.length){
@@ -402,8 +399,15 @@
       b.type='button';
       b.className='btn tiny';
       b.textContent=item.label;
+      if(byId.get(item.id).command?.endsWith('/display-profiles configure')){
+       b.disabled=true;b.title='PC terminal only';
+      }
+      if(currentSessionAction(byId.get(item.id),stateRes.value?.session)){
+       b.disabled=true;b.title='Already active';
+      }
+      if(item.modeIcon)b.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="'+item.modeIcon+'"/></svg>');
       b.onclick=async()=>{
-       if(item.highRisk&&!confirm(`Run "${item.label}" now?`))return;
+       if(item.highRisk&&!await bcmCompanion.ask(`Run "${item.label}" now?`))return;
        try{
         await api('/api/actions-test/run',{action:item.id,confirmed:true});
         miniMessage(`Ran ${item.label}.`);
@@ -417,13 +421,14 @@
 
   if(filesRes.status==='fulfilled'&&$('miniFilesBtn')){
    const f=filesRes.value||{};
-   $('miniFilesBtn').hidden=f.available===false;
+   if(f.available===false)$('miniFilesBtn').hidden=true;
    const pending=Array.isArray(f.pending)?f.pending:[];
-   $('miniFilesBtn').textContent=pending.length?`Files (${pending.length})`:'File Transfer';
+   $('miniFilesBtn').querySelector('span').textContent=pending.length?`Files (${pending.length})`:'File Transfer';
   }
  }
 
  window.setManagerMode=function(mode,page=''){
+  document.querySelector('.quick-control-dialog[open]')?.close();
   if(mode==='mini'){
    document.documentElement.dataset.mode='mini';
    panel.hidden=false;
@@ -437,6 +442,7 @@
    if(miniTimer){clearInterval(miniTimer);miniTimer=null;}
    if(page&&typeof tab==='function')tab(page);
    if(typeof loadState==='function')loadState().catch(()=>{});
+   if(typeof loadReleaseCheck==='function')void loadReleaseCheck();
   }
  };
 

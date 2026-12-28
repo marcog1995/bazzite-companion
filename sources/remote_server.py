@@ -66,7 +66,7 @@ ROUTES = {
     'GET': {'status', 'snapshot', 'audio', 'audio-outputs', 'displays', 'connected-displays', 'gamemode-display', 'hdmi-cec', 'devices-wake', 'changes',
             'streaming-displays', 'aliases', 'host-info', 'wake-on-lan', 'files', 'catalog', 'sleep-timer'},
     'POST': {'pc-status','automation','notifications','integrations','pair', 'sync', 'action', 'clipboard', 'apply-display', 'custom-details', 'select-audio-output', 'select-microphone', 'select-display', 'gamemode-display', 'hdmi-cec', 'device-action',
-             'streaming-start', 'streaming-refresh', 'streaming-stop', 'streaming-recover', 'streaming-keep-layout', 'streaming-text', 'streaming-qam', 'aliases-update', 'profile-exchange',
+             'streaming-start', 'streaming-refresh', 'streaming-stop', 'streaming-layout', 'streaming-recover', 'streaming-keep-layout', 'streaming-text', 'streaming-qam', 'aliases-update', 'profile-exchange',
              'file-upload', 'file-ticket', 'file-decline', 'diagnostics', 'action-preview', 'display-preview', 'display-audio-test','keyboard-defaults','sleep-timer','media'},
 }
 # Scope needed before a route looks at its input. Other routes check their own.
@@ -92,7 +92,7 @@ ROUTE_FEATURES = {
     'clipboard':'remote-clipboard','files':'file-transfer','file-upload':'file-transfer',
     'file-ticket':'file-transfer','file-decline':'file-transfer',
     'streaming-displays':'remote-streaming','streaming-start':'remote-streaming',
-    'streaming-refresh':'remote-streaming','streaming-stop':'remote-streaming',
+    'streaming-refresh':'remote-streaming','streaming-stop':'remote-streaming','streaming-layout':'remote-streaming',
     'streaming-recover':'remote-streaming','streaming-keep-layout':'remote-streaming','streaming-text':'remote-streaming','streaming-qam':'remote-streaming',
     'media':'system-audio','audio':'system-audio','select-audio-output':'system-audio','select-microphone':'system-audio',
     'displays':'display-hdr','connected-displays':'display-hdr','gamemode-display':'display-hdr','hdmi-cec':'display-hdr','select-display':'display-hdr',
@@ -355,8 +355,11 @@ def media_audio(action=None, value=None):
 
 
 def audio():
-    return {'output': audio_read('pactl', 'get-default-sink'), **output_levels(),
-            'inventory': manager_displays.screen_audio_outputs(), 'microphones': core.DISPLAY_AUDIO.microphone_inventory(), 'microphone': audio_read('pactl', 'get-default-source'),
+    inventory = manager_displays.screen_audio_outputs()
+    microphones = core.DISPLAY_AUDIO.microphone_inventory()
+    source = audio_read('pactl', 'get-default-source')
+    return {'selection': manager_displays.audio_choices(inventory, microphones, source), 'output': audio_read('pactl', 'get-default-sink'), **output_levels(),
+            'inventory': inventory, 'microphones': microphones, 'microphone': source,
             'micMute': audio_read('pactl', 'get-source-mute', '@DEFAULT_SOURCE@'),
             'media': audio_read('playerctl', 'status')}
 
@@ -591,6 +594,17 @@ class RemoteHandler(BaseHTTPRequestHandler):
             and bool(VERSIONED_STATIC.fullmatch(parsed.query))
         )
         extra = {'Cache-Control': 'public, max-age=31536000, immutable'} if immutable else None
+        if route == 'index.html':
+            # Only a completed channel switch can authorize a lower PWA version.
+            try:
+                receipt = json.loads((core.BIN.parent/'backend/channel-switch.json').read_text())
+                source, target = receipt['from'], receipt['to']
+                if (release_manager.version_channel(source) != release_manager.CHANNEL
+                        and release_manager.version_channel(target) == release_manager.CHANNEL
+                        and release_manager.version_order(target) <= release_manager.version_order(core.APP_VERSION)):
+                    extra = {'X-BCM-Switch-From': source, 'X-BCM-Switch-To': core.APP_VERSION}
+            except (OSError, KeyError, ValueError, TypeError):
+                pass
         self.send(200, data, mime, extra)
 
     def do_POST(self):
@@ -947,8 +961,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return self.send(409, {'error': 'Configuration changed. Read the latest revision.'})
         except (ValueError, KeyError, TypeError, RecursionError, RuntimeError) as error:
             message = str(error)[:350] if route in {'sync', 'select-audio-output', 'select-microphone', 'apply-display', 'select-display',
-                'streaming-start','streaming-stop','streaming-recover','streaming-keep-layout','streaming-text','streaming-qam','aliases-update','profile-exchange','action-preview','display-preview',
-                'display-audio-test'} and isinstance(error, ValueError) else 'Manager rejected the request. Check the action, session and configuration.'
+                'streaming-start','streaming-stop','streaming-layout','streaming-recover','streaming-keep-layout','streaming-text','streaming-qam','aliases-update','profile-exchange','action-preview','display-preview',
+                'display-audio-test','device-action'} and isinstance(error, ValueError) else 'Manager rejected the request. Check the action, session and configuration.'
             return self.send(422, {'error': message})
         except (OSError, HTTPException) as error:
             bcm_log.record('remote-api',route,error)
@@ -1072,6 +1086,15 @@ class RemoteHandler(BaseHTTPRequestHandler):
             result = self.server.streaming.insert_text(device,self.media_peer(),data.get('lease'),
                 lambda: clipboard(payload,plain=True),input_id=data.get('inputId'),remote=config)
             return self.send(200,result)
+        if route == 'streaming-layout':
+            if not self.server.action_gate.acquire(blocking=False):
+                raise ValueError('Another action is running.')
+            try:
+                result = self.server.streaming.update_layout(
+                    device, self.media_peer(), data, remote=config)
+            finally:
+                self.server.action_gate.release()
+            return self.send(200, result)
         if route == 'streaming-refresh':
             report = {}
             active = self.server.streaming.refresh(device,data.get('lease'),client=self.media_peer(),
@@ -1294,7 +1317,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 raise PermissionError
             query = parse_qs(urlsplit(self.path).query, max_num_fields=3)
             rescan = query.get('rescan', ['0'])[0] == '1'
-            inventory = manager_wake.wake_inventory(rescan=rescan)
+            inventory = manager_wake.remote_wake_inventory(rescan=rescan)
             controller_status = wake_on_controller.controller_status(home=core.HOME)
             return {
                 **inventory,
@@ -1427,17 +1450,14 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 if action == 'wake-session':
                     return manager_wake.set_wake_switch(data.get('enabled'), data.get('confirmed') is True)
                 if action == 'audio':
-                    return manager_wake.controller_audio_action(data.get('id'), data.get('enabled'))
+                    return manager_wake.controller_audio_action(
+                        data.get('id'), data.get('enabled'), output_target=data.get('outputTarget'))
                 if action in ('rename', 'classify', 'session', 'test'):
                     return manager_wake.wake_device_action(
                         data.get('id'), action, data.get('enabled'), data.get('name'), data.get('confirmed') is True)
                 if action in ('enable', 'disable'):
-                    try:
-                        return wake_on_controller.change_device(
-                            wake_on_controller.Host(), core.HOME, data.get('id'), action,
-                            interactive=False, confirmed=data.get('confirmed') is True)
-                    except wake_on_controller.PermissionNeeded as exc:
-                        raise ValueError('This hardware wake change requires desktop authorization in Manager → Devices & Wake.') from exc
+                    return manager_wake.wake_device_setup(
+                        data.get('id'), action, data.get('confirmed') is True, desktop=False)
                 raise ValueError('Unsupported device operation.')
             if route == 'select-microphone':
                 if 'control' not in scopes:
@@ -1446,6 +1466,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if route == 'select-audio-output':
                 if 'control' not in scopes:
                     raise PermissionError
+                if 'params' in data:
+                    return manager_displays.apply_selection('audio', data['params'])
                 return core.DISPLAY_AUDIO.select_output(data.get('id'))
             with core.controller_config_lock():
                 config_transaction.recover()

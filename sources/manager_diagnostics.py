@@ -302,9 +302,12 @@ def support_bundle():
 
 
 def open_document(key):
+    input_docs=core.BASE/'BCM-Controller-Shortcuts/docs'
     allowed={'iphone':core.BASE/'BCM-Toolkit/docs/IOS_SSH_GUIDE.txt',
              'android':core.BASE/'BCM-Toolkit/docs/ANDROID_SSH_GUIDE.txt',
-             'controllers':core.BASE/'BCM-Controller-Shortcuts/docs/CONTROLLER_GUIDE.txt',
+             'controllers':input_docs/'DEVICES_GUIDE.txt',
+             'devices':input_docs/'DEVICES_GUIDE.txt',
+             'shortcuts':input_docs/'SHORTCUTS_GUIDE.txt',
              'remote':core.BASE/'BCM-Toolkit/docs/REMOTE_GUIDE.txt',
              'start':core.BASE/'QUICK_START.txt'}
     if key not in allowed:

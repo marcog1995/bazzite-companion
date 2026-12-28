@@ -528,6 +528,86 @@ with (patch.dict(g,{'setup_power':Mock(),'setup_display_manager':Mock(),'setup_s
                 self.assertTrue(remote.issubset(updater.preview(None, 'manager')['components']))
                 marker.unlink()
 
+    def test_channel_switch_roundtrip_with_isolated_launcher_and_restore(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        stable = build_pyz('1.5.2', directory)
+        experimental = build_pyz('1.5.3-experimental.33', directory)
+        home = directory / 'home'
+        home.mkdir()
+        runtime = directory / 'runtime'
+        runtime.mkdir(mode=0o700)
+        for previous, incoming in ((experimental, stable), (stable, experimental)):
+            source = directory / previous.stem
+            release_manager.extract_payload(previous, source)
+            subprocess.run([sys.executable, '-I', '-B', '-c', """
+from pathlib import Path
+import json, shutil, subprocess, sys
+from unittest.mock import patch
+source, previous, incoming = map(Path, sys.argv[1:])
+sys.path.insert(0,str(source))
+import manager, config_backup, release_manager as release, update_install as updater
+from install_selected import snapshot_paths
+import install_selected, release_feed
+launcher=release.APP_FILE
+if not launcher.exists():
+    launcher.parent.mkdir(parents=True)
+    shutil.copyfile(previous,launcher)
+assert release.installed_version()==release.VERSION
+conf=updater.CONF
+conf.mkdir(parents=True,exist_ok=True)
+stamp=conf/'version'
+stamp.write_text(release.VERSION)
+backend=updater.APP/'backend'
+backend.mkdir(parents=True,exist_ok=True)
+(backend/'release.json').write_bytes((source/'release.json').read_bytes())
+backup=conf/'portable.json'
+backup.write_text(json.dumps(config_backup.export_backup()))
+pair=conf/'remote-devices.json'
+pair.write_text('{}')
+pair.chmod(0o600)
+target=release.inspect_pyz(incoming)
+options=dict(switch_from=release.VERSION,backup=backup,expected_sha256=target['sha256'],newer_only=True)
+try:
+    updater.preview(incoming,'manager',newer_only=True)
+except ValueError:
+    pass
+else:
+    raise AssertionError('Cross-channel update without explicit switch')
+run=subprocess.run
+def simulate(argv,**kwargs):
+    if len(argv)>1 and str(argv[1]).endswith('install-components.py'):
+        assert argv[argv.index('--switch-from')+1]==release.VERSION
+        stamp.write_text(target['version'])
+        shutil.copytree(Path(argv[1]).parents[2]/'BCM-Remote',updater.APP/'remote-app',dirs_exist_ok=True)
+        (backend/'release.json').write_bytes((Path(argv[1]).parents[2]/'release.json').read_bytes())
+        if fail:
+            raise subprocess.CalledProcessError(1,argv)
+        return subprocess.CompletedProcess(argv,0)
+    return run(argv,**kwargs)
+with (patch.object(release_feed,'fetch',return_value=[]),
+      patch.object(release_feed,'newest',return_value=target),
+      patch.object(updater,'installed_components',return_value=['bcm-remote']),
+      patch.object(updater,'check_remote_maintenance'),
+      patch.object(install_selected,'snapshot_paths',side_effect=lambda parts,*a,**kw:snapshot_paths({'bcm-remote'},*a,**kw)),
+      patch.object(install_selected,'snapshot_services',return_value=[]),
+      patch.object(subprocess,'run',side_effect=simulate),
+      patch.object(release,'refresh_kde_menu',return_value={'refreshed':True,'message':''})):
+    for fail in (True,False):
+        try:
+            updater.apply_locked(incoming,'manager',**options)
+        except subprocess.CalledProcessError:
+            assert fail
+        else:
+            assert not fail
+        expected=release.VERSION if fail else target['version']
+        assert set(release.installed_versions())=={expected}
+        assert release_feed.status(False)['channel']==release.version_channel(expected)
+        assert pair.read_text()=='{}'
+    assert json.loads((backend/'channel-switch.json').read_text())=={'from':release.VERSION,'to':target['version']}
+""", str(source), str(previous), str(incoming)], check=True,
+                env={**os.environ, 'HOME':str(home), 'XDG_RUNTIME_DIR':str(runtime),
+                     **{'XDG_'+key+'_HOME':str(home/key.lower()) for key in ('DATA','STATE','CONFIG','CACHE')}})
+
     def test_staged_manager_update_preserves_pairing_and_active_streams(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         archive = build_pyz(current_version(), directory)

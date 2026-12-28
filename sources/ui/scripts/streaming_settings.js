@@ -287,7 +287,7 @@ $('remoteStreamingSave').onclick=()=>run(async()=>{
   streamingSettingsDirty=false;
   await refreshRemote();
   $('remoteStreamingSaveStatus').textContent='Saved for the next stream start.';
-  notify('Sunshine settings saved.');
+  completed('Sunshine settings saved.',$('remoteStreamingConfiguration'));
  }catch(error){
   remoteStreamingError=error.message;
   $('remoteStreamingSaveStatus').textContent=error.message;
@@ -308,7 +308,7 @@ $('remoteStreamingDefaults').onclick=()=>run(async()=>{
   streamingSettingsDirty=false;
   await refreshRemote();
   $('remoteStreamingSaveStatus').textContent='Recommended defaults restored.';
-  notify('Recommended Sunshine settings restored.');
+  completed('Recommended Sunshine settings restored.',$('remoteStreamingConfiguration'));
  }catch(error){
   remoteStreamingError=error.message;
   $('remoteStreamingSaveStatus').textContent=error.message;
@@ -349,7 +349,7 @@ for(const [id,operation] of [['remoteStreamingSetup','streaming-configure'],['re
    if(!pairing.open)resetPairPermissions();
    clearRemoteInvite();
    pairing.open=true;
-   pairing.scrollIntoView({block:'nearest'});
+   revealContext(pairing);
   }
   await refreshRemote();
  });

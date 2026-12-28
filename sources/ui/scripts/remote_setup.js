@@ -74,21 +74,21 @@ async function installRemoteCertificateSupport(){
   if(currentTab==='remote-connections'&&remoteCertificateSupport?.available&&!remoteCertificateError){
    $('remoteAutomatic').open=true;
    refreshHostnamePreview();
-   $('remoteAutomatic').scrollIntoView({block:'nearest'});
+   revealContext($('remoteAutomatic'));
   }
  }
 }
 $('remoteProvision').onclick=()=>run(async()=>{
  const token=$('remoteDnsToken');
  if(!token.value.trim()){
-  token.focus();
+  revealContext(token);
   throw Error('Enter the DNS API token.');
  }
  if(!automaticHostname()){
-  $('remoteDnsName').focus();
+  revealContext($('remoteDnsName'));
   throw Error('Enter your DNS name.');
  }
- if(guidedDialog.open&&remoteConnection.status.https?.configured&&!confirm('Replace the existing Local HTTPS configuration with these certificate and DNS settings?'))return;
+ if(guidedDialog.open&&remoteConnection.status.https?.configured&&!await bcmCompanion.ask('Replace the existing Local HTTPS configuration with these certificate and DNS settings?'))return;
  const setup={operation:'provision',provider:$('remoteProvider').value,
       hostname:automaticHostname(),suffix:$('remoteSuffix').value,token:token.value,confirmed:$('remoteAgreement').checked,
       interface:$('remoteHttpsNetwork').value,manageDns:$('remoteManageDns').checked};
@@ -117,11 +117,11 @@ $('remoteProvision').onclick=()=>run(async()=>{
 $('remoteEnable').onclick=()=>run(async()=>{
  const fields=Object.fromEntries(remoteFields.map(key=>[key,remoteField(key).value.trim()]));
  if(fields.endpoint.includes('<dns-name>')){
-  $('remoteEndpoint').focus();
+  revealContext($('remoteEndpoint'));
   throw Error('Enter the DNS name on your HTTPS certificate.');
  }
  fields.endpoint=remoteOrigin(fields.endpoint);
- if(!confirm('Apply these Remote HTTPS settings?'))return;
+ if(!await bcmCompanion.ask('Apply these Remote HTTPS settings?'))return;
  clearRemoteInvite();
  await api('/api/lan/remote',{operation:'enable',...fields});
  if(remoteSetupRequested){
@@ -152,7 +152,7 @@ $('remoteInvite').onclick=()=>run(async()=>{
  clearRemoteInvite();
  const connection=$('remotePairConnection').value;
  const exposed=connection==='http'?selectedSensitiveScopes():[];
- if(exposed.length&&!confirm('Local HTTP is not encrypted.\n\nAnyone who can read traffic on this network could use: '+exposed.join(', ')+'.\n\nCreate this pairing code anyway? Local HTTPS or Tailscale avoids this risk.'))return;
+ if(exposed.length&&!await bcmCompanion.ask('Local HTTP is not encrypted.\n\nAnyone who can read traffic on this network could use: '+exposed.join(', ')+'.\n\nCreate this pairing code anyway? Local HTTPS or Tailscale avoids this risk.'))return;
  const address=remoteConnection.status[connection].address;
  const version=remoteInviteVersion;
  remoteInviteBusy=true;

@@ -13,11 +13,11 @@ function devicePermissionLabel(device,permission,label,operation,confirmEnable='
  check.onchange=()=>run(async()=>{
   const enabled=check.checked;
   if(enabled&&device.realm==='http'&&UNENCRYPTED_CONFIRMATIONS[permission]
-   &&!confirm(device.name+' uses Local HTTP, which is not encrypted. '+UNENCRYPTED_CONFIRMATIONS[permission]+' Continue?')){
+   &&!await bcmCompanion.ask(device.name+' uses Local HTTP, which is not encrypted. '+UNENCRYPTED_CONFIRMATIONS[permission]+' Continue?')){
    check.checked=false;return;
   }
-  if(enabled&&confirmEnable&&!confirm(confirmEnable.replace('{name}',device.name))){check.checked=false;return;}
-  if(!enabled&&permission==='integrations'&&!confirm('Delete all integrations created by '+device.name+' and remove its management permission?')){
+  if(enabled&&confirmEnable&&!await bcmCompanion.ask(confirmEnable.replace('{name}',device.name))){check.checked=false;return;}
+  if(!enabled&&permission==='integrations'&&!await bcmCompanion.ask('Delete all integrations created by '+device.name+' and remove its management permission?')){
    check.checked=true;return;
   }
   check.disabled=true;
@@ -45,7 +45,7 @@ function renderPairedDevices(devices,streaming){
   button.setAttribute('aria-label','Revoke access for '+device.name);
   button.onclick=()=>run(async()=>{
    const effect=device.scopes.includes('integrations')?' This also deletes integrations created by this device.':'';
-   if(!confirm('Revoke access for '+device.name+'?'+effect))return;
+   if(!await bcmCompanion.ask('Revoke access for '+device.name+'?'+effect))return;
    await api('/api/lan/remote',{operation:'revoke',id:device.id});
    await refreshRemote();
   });

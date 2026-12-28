@@ -26,10 +26,10 @@ class ManagerSettingsTests(TestCase):
 
     def test_theme_and_window_preferences_are_independent_and_persistent(self):
         self.assertEqual(preferences.settings(),{'theme':'system','startMaximized':True,
-                                                  'updateCheck':True})
+                                                  'updateCheck':True,'startupCheck':True})
         # Pages from earlier releases send only the first two fields.
         preferences.save({'theme':'dark','startMaximized':False})
-        selected = {'theme':'dark','startMaximized':False,'updateCheck':True}
+        selected = {'theme':'dark','startMaximized':False,'updateCheck':True,'startupCheck':True}
         self.assertEqual(preferences.settings(),selected)
         self.assertFalse((bcm_paths.config_dir()/'remote-settings.json').exists())
         with self.assertRaises(ValueError):
@@ -215,7 +215,11 @@ printf '<input>'
         guides = manual['guides']
         registry = (build_release.SRC_DIR / 'ui/scripts/navigation.js').read_text()
         topics = re.findall(r"guide:\['([^']+)'(?:,'([^']+)')?\]",registry)
-        self.assertIn(('docs-desktop','controller-mappings'),topics)
+        self.assertNotIn('docs-controllers',guides)
+        self.assertIn(('docs-devices','wake-on-controller'),topics)
+        for anchor in ('controller-mappings','keyboard-shortcuts','shortcut-reference'):
+            self.assertIn(('docs-shortcuts',anchor),topics)
+            self.assertNotIn(f'id="guide-{anchor}"',guides['docs-desktop']['html'])
         for guide in guides.values():
             topics.extend(re.findall(r'data-guide="([^"]+)" data-anchor="([^"]*)"',guide['html']))
         for topic, anchor in topics:
@@ -252,11 +256,11 @@ printf '<input>'
         saved = preferences.save_quick_panel_layout({
             'order':['favorites','displays','status'],
             'hidden':['remote'],
-            'quickAccess':['app-launcher','automation','shortcuts'],
+            'quickAccess':['app-launcher','automation','shortcuts','select-audio','select-display'],
         })
         self.assertEqual(saved['order'][:3], ['favorites','displays','status'])
         self.assertEqual(saved['hidden'], ['remote'])
-        self.assertEqual(saved['quickAccess'], ['app-launcher','automation','shortcuts'])
+        self.assertEqual(saved['quickAccess'], ['app-launcher','automation','shortcuts','select-audio','select-display'])
         self.assertEqual(preferences.quick_panel_layout(), saved)
         for key in ('order','hidden','quickAccess'):
             with self.assertRaises(ValueError):

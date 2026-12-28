@@ -12,28 +12,28 @@ export const commandGroups={
     ['redo','Redo',{key:'KeyY',mods:['Ctrl']}],['alt-tab','Alt+Tab',{key:'Tab',mods:['Alt']}],
     ['alt-f4','Alt+F4',{key:'F4',mods:['Alt']}],['task-manager','Ctrl+Shift+Esc',{key:'Escape',mods:['Ctrl','Shift']}]],
   View:[['zoom-in','Zoom In'],['zoom-out','Zoom Out'],['move','Move View'],['fullscreen','Fullscreen']],
-  Input:[['mouse','Mouse Mode'],['touch','Touch Mode'],['gamepad','Virtual Gamepad']],
+  Input:[['mouse','Mouse Mode'],['touch','Touch Mode'],['gamepad','Gamepad']],
   Streaming:[['audio','Mute Audio'],['stats','Statistics'],['settings','Settings'],['menu','Quick Menu'],
-    ['bar','Function Bar'],['minimize','Picture-in-Picture'],['disconnect','Disconnect']]
+    ['bar','Function Bar'],['minimize','Picture-in-Picture'],['disconnect','Stop Streaming']]
 };
 export const barGroups={
   'group:functions':{label:'Functions (F1–F12)',short:'F1–12',icon:null,layout:'grid',summary:'F1–F12',
     items:Array.from({length:12},(_,i)=>'f'+(i+1))},
-  'group:navigation':{label:'Navigation',short:'Nav',icon:'move',layout:'grid',keepOpen:true,summary:'Arrows, Home, End, PgUp, PgDn',
+  'group:navigation':{label:'Navigation',short:'Nav',icon:null,layout:'grid',keepOpen:true,summary:'Arrows, Home, End, PgUp, PgDn',
     items:['up','down','left','right','home','end','pageup','pagedown']},
   'group:clipboard':{label:'Clipboard',short:'Clip',icon:'clipboard',layout:'list',summary:'Copy, Paste, Device',
     items:['copy','copy-device','paste-pc','paste-device']},
-  'group:shortcuts':{label:'Shortcuts',short:'Keys',icon:'command',layout:'list',summary:'Cut, Undo, Alt+Tab, Alt+F4, Task Mgr',
+  'group:shortcuts':{label:'Shortcuts',short:'Shortcuts',icon:'command',layout:'list',summary:'Cut, Undo, Alt+Tab, Alt+F4, Task Mgr',
     items:['cut','select-all','undo','redo','alt-tab','alt-f4','task-manager']},
-  'group:keyboard':{label:'Keyboard',short:'Key',icon:'keycap',layout:'grid',summary:'Keyboard, Esc, Tab, Enter, Backspace',
+  'group:keyboard':{label:'Special Keys',short:'Keys',icon:null,layout:'grid',summary:'Keyboard, Esc, Tab, Enter, Backspace',
     items:['keyboard','esc','tab','enter','backspace','delete','insert','space']},
   'group:modifiers':{label:'Modifiers',short:'Mod',icon:null,layout:'grid',keepOpen:true,summary:'Ctrl, Shift, Alt, Super, AltGr',
     items:['ctrl','shift','alt','super','altgr']},
-  'group:view':{label:'View',short:'View',icon:'fullscreen',layout:'list',summary:'Zoom, Move View, Fullscreen',
+  'group:view':{label:'View Controls',short:'View',icon:'view-controls',layout:'list',summary:'Zoom, Move View, Fullscreen',
     items:['zoom-in','zoom-out','move','fullscreen']},
   'group:input':{label:'Input',short:'In',icon:'pointer',layout:'list',summary:'Mouse, Touch, Gamepad',
     items:['mouse','touch','gamepad']},
-  'group:streaming':{label:'Streaming',short:'Strm',icon:'settings',layout:'list',summary:'Audio, Stats, Settings, PiP, Disconnect',
+  'group:streaming':{label:'Streaming',short:'Stream',icon:'streaming',layout:'list',summary:'Audio, Stats, Settings, PiP, Stop',
     items:['audio','stats','settings','minimize','disconnect']},
 };
 export const isBarGroup=id=>Object.hasOwn(barGroups,id);
@@ -91,7 +91,7 @@ function el(tag,attrs={},...children){
 const button=(text,handler,label=text)=>el('button',{class:'btn',type:'button','aria-label':label,title:label,onclick:handler},text);
 const field=(label,control)=>el('label',{class:'field'},label,control);
 const commandIcons={keyboard:'keyboard',gamepad:'controllers',bar:'function-bar',menu:'quick-menu',
-  move:'move',minimize:'minimize',fullscreen:'fullscreen',audio:'audio',settings:'gear',stats:'stats',disconnect:'power',
+  move:'move',minimize:'minimize',fullscreen:'fullscreen',audio:'audio',settings:'gear',stats:'stats',disconnect:'stop',
   'zoom-in':'zoom-in','zoom-out':'zoom-out','reset-view':'sync',mouse:'mouse',touch:'touch',
   copy:'copy',cut:'cut',paste:'clipboard','paste-pc':'clipboard','paste-device':'paste-device','copy-device':'copy-device',
   up:'up',down:'down',left:'left',right:'right',enter:'enter',backspace:'backspace',delete:'clear',
@@ -101,6 +101,11 @@ function commandContent(key,makeIcon){
   const group=barGroups[key];
   if(group)return makeIcon&&group.icon?makeIcon(group.icon):group.short||group.label;
   return makeIcon&&commandIcons[key]?makeIcon(commandIcons[key]):shortLabels[key]||commands[key].label;
+}
+function commandButton(id,makeIcon){
+  const label=commands[id].label;
+  return el('button',{class:'btn',type:'button','aria-label':label,title:label,
+    'data-command':id,'data-group':isBarGroup(id)?'true':null},commandContent(id,makeIcon));
 }
 function groupSummary(id){
   return barGroups[id]?.summary||'';
@@ -130,9 +135,16 @@ export function editFloatingPreferences(parent,kind,current,save,makeIcon){
   }
   function paint(updateOrder=true){
     for(const refresh of appearance)refresh();
-    if(updateOrder)preview.replaceChildren(el('span',{},structuralIcon(quick?'quick-menu':'grip',makeIcon)),
-      ...order.map(key=>el('span',{'aria-label':commands[key].label,'data-command':key,'data-group':isBarGroup(key)?'true':null},commandContent(key,makeIcon))),
-      ...(!quick?[el('span',{},structuralIcon('quick-menu',makeIcon)),el('span',{},structuralIcon('collapse',makeIcon))]:[]));
+    if(updateOrder){
+      if(quick)preview.replaceChildren(el('span',{},structuralIcon('quick-menu',makeIcon)),
+        ...order.map(key=>el('span',{'aria-label':commands[key].label,'data-command':key},commandContent(key,makeIcon))));
+      else {
+        const fixed=key=>el('button',{type:'button',class:'btn'},structuralIcon(key,makeIcon));
+        preview.replaceChildren(fixed('grip'),el('div',{class:'function-bar-items'},order.map(key=>commandButton(key,makeIcon))),
+          fixed('quick-menu'),fixed('collapse'));
+        for(const key of preview.querySelectorAll('button'))key.inert=true;
+      }
+    }
     preview.dataset.orientation=quick?'horizontal':draft.orientation;
     preview.style.setProperty('--bar-size',draft.size+'px');
     preview.style.setProperty('--bar-opacity',String(draft.opacity/100));
@@ -214,7 +226,7 @@ export function editFloatingPreferences(parent,kind,current,save,makeIcon){
   }
   const observer=new ResizeObserver(fitPreview);
   dialog.addEventListener('close',()=>{observer.disconnect();dialog.remove();},{once:true});
-  parent.append(dialog);paint();dialog.showModal();dialog.querySelector('h2').focus({preventScroll:true});
+  parent.append(dialog);paint();bcmCompanion.showDialog(dialog);
   observer.observe(previewArea);fitPreview();
 }
 
@@ -284,11 +296,32 @@ export function trackStreamingControls(stage,signal,options={}){
     const minimum=3*prefs.size+28;
     const axis=preferred==='vertical'&&height>=minimum||width<minimum&&height>width?'vertical':'horizontal';
     if(bar.dataset.orientation!==axis)bar.dataset.orientation=axis;
-    bar.toggleAttribute('data-compact',(axis==='vertical'?height:width)<minimum+prefs.size);
+    // Reserve the outer margins, border and padding, then show whole command slots.
+    const length=axis==='vertical'?height:width;
+    const step=prefs.size+4;
+    const slots=Math.floor((length-26+4)/step)-3;
+    bar.style.setProperty('--bar-span',(Math.max(1,slots)*step-4)+'px');
+    bar.toggleAttribute('data-compact',slots<1);
     area.dataset.edge=barEdge;
     const anchor=prefs.positions[orientation].collapsed;
     const x=limit(anchor.x*width,30,Math.max(30,width-30)),y=limit(anchor.y*height,30,Math.max(30,height-30));
-    clampBox(trigger,x-trigger.offsetWidth/2,y-trigger.offsetHeight/2);
+    const half=trigger.offsetWidth/2;
+    let center=[x,y];
+    if(!press&&!trigger.hidden&&stage.classList.contains('streaming-pad-active')){
+      const keys=[...stage.querySelectorAll('.pad-overlay .pad-key')].map(key=>key.getBoundingClientRect()).filter(r=>r.width);
+      const free=([cx,cy])=>keys.every(r=>cx+half+4<r.left-bounds.left||cx-half-4>r.right-bounds.left||
+        cy+half+4<r.top-bounds.top||cy-half-4>r.bottom-bounds.top);
+      if(!free(center)){
+        const points=[];
+        for(let i=0;i<=10;i++){
+          const dx=30+(width-60)*i/10,dy=30+(height-60)*i/10;
+          points.push([dx,30],[dx,height-30],[30,dy],[width-30,dy]);
+        }
+        const distance=([cx,cy])=>Math.hypot(cx-x,cy-y);
+        center=points.sort((a,b)=>distance(a)-distance(b)).find(free)||center;
+      }
+    }
+    clampBox(trigger,center[0]-half,center[1]-trigger.offsetHeight/2);
     if(!menu.hidden){
       // The former circular tools expanded from the saved anchor. Select
       // an adjoining region that fits the ordered controls, or scroll there.
@@ -328,16 +361,17 @@ export function trackStreamingControls(stage,signal,options={}){
         secondaryLife?.abort();secondaryLife=null;modal='';secondaryAnchor=null;secondary.hidden=true;
         syncPopoverExpanded();
       }else{
-        secondary.style.maxWidth=Math.max(160,width-16)+'px';
-        secondary.style.maxHeight=Math.max(120,height-16)+'px';
         const anchor=secondaryAnchor.getBoundingClientRect();
+        const cx=anchor.left-bounds.left+anchor.width/2,cy=anchor.top-bounds.top+anchor.height/2;
+        const edge=(bar.hidden?anchor:bar.getBoundingClientRect());
+        const above=edge.top-bounds.top-14,below=bounds.bottom-edge.bottom-14;
+        const left=edge.left-bounds.left-14,right=bounds.right-edge.right-14;
+        const side=axis==='vertical'&&Math.max(left,right)>=180||Math.max(above,below)<96&&Math.max(left,right)>=180;
+        secondary.style.maxWidth=Math.max(1,side?Math.max(left,right):width-16)+'px';
+        secondary.style.maxHeight=Math.max(1,side||Math.max(above,below)<64?height-16:Math.max(above,below))+'px';
         const w=secondary.offsetWidth,h=secondary.offsetHeight;
-        const x=anchor.left-bounds.left,y=anchor.top-bounds.top;
-        const candidates=[[x,y+anchor.height+6],[x,y-h-6],[x+anchor.width+6,y],[x-w-6,y]];
-        const fits=([left,top])=>left>=8&&top>=8&&left+w<=width-8&&top+h<=height-8;
-        clampBox(secondary,...(candidates.find(fits)||candidates.sort((a,b)=>
-          Math.max(0,8-a[0])+Math.max(0,8-a[1])+Math.max(0,a[0]+w-width+8)+Math.max(0,a[1]+h-height+8)-
-          Math.max(0,8-b[0])-Math.max(0,8-b[1])-Math.max(0,b[0]+w-width+8)-Math.max(0,b[1]+h-height+8))[0]));
+        clampBox(secondary,side?(left>right?left+8-w:width-right-8):cx-w/2,
+          side?cy-h/2:(above>below?above+8-h:height-below-8));
       }
     }
   }
@@ -355,9 +389,16 @@ export function trackStreamingControls(stage,signal,options={}){
     trigger.hidden=(!pending&&mode==='bar')||modal==='settings';
     menu.hidden=mode!=='menu'||modal==='settings';
     bar.hidden=pending||mode!=='bar'||modal==='settings';
+    const settingsChanged=settings.hidden===(modal==='settings');
     settings.hidden=modal!=='settings';
+    if(settingsChanged)options.settingsChanged?.(!settings.hidden);
     secondary.hidden=pending||modal!=='secondary';
-    shield.hidden=mode!=='menu'&&!modal;
+    const blocking=mode==='menu'||!!modal;
+    if(shield.hidden===blocking){
+      if(blocking)options.release?.();
+      shield.hidden=!blocking;
+      options.blockingChanged?.(blocking);
+    }
     // The local shield owns dismissal taps. Making the iframe inert
     // would blur its native keyboard proxy and dismiss the OS keyboard.
     trigger.setAttribute('aria-expanded',String(mode==='menu'));
@@ -470,16 +511,14 @@ export function trackStreamingControls(stage,signal,options={}){
     if(id==='menu'){modal='';show('menu');return;}
     if(id==='settings'){openSettings();return;}
     if(id==='mouse'||id==='touch'){openSettings('mouse');return;}
-    if(id==='disconnect'&&!(options.confirmDisconnect?options.confirmDisconnect():window.confirm('Disconnect this stream?')))return;
+    if(id==='disconnect'&&!(options.confirmDisconnect?options.confirmDisconnect():window.confirm('Stop streaming?')))return;
     if(mode==='menu'||(id==='gamepad'&&!options.active?.('gamepad')))show('collapsed');
     options.command?.(id,hold);
     refresh();
   }
   function control(id){
-    const info=commands[id], b=el('button',{class:'btn',type:'button','aria-label':info.label,title:info.label},commandContent(id,options.icon));
-    b.dataset.command=id;
+    const b=commandButton(id,options.icon);
     const opensPopover=id==='copy'||id==='paste'||isBarGroup(id);
-    if(isBarGroup(id))b.dataset.group='true';
     if(opensPopover){b.setAttribute('aria-haspopup','true');b.setAttribute('aria-expanded','false');}
     b.onclick=()=>{
       if(modal==='secondary'&&secondaryAnchor===b){close();return;}
@@ -515,7 +554,9 @@ export function trackStreamingControls(stage,signal,options={}){
       if(state==='collapsed'&&mode==='collapsed')timer=setTimeout(()=>{
         if(!press||press.moved)return;
         skipClick=true;
-        if(prefs.hold!=='none')run(prefs.hold);
+        // WebKit needs the native keyboard focus inside a user gesture.
+        if(prefs.hold==='keyboard')press.keyboard=true;
+        else if(prefs.hold!=='none')run(prefs.hold);
       },550);
     });
     listen(element,'pointermove',e=>{
@@ -530,6 +571,7 @@ export function trackStreamingControls(stage,signal,options={}){
     const end=e=>{
       if(press?.id!==e.pointerId)return;
       clearTimeout(timer);
+      if(press.keyboard&&!press.moved&&e.type==='pointerup')run('keyboard');
       if(press.moved&&e.type==='pointerup'){
         const p=state==='bar'?pointOverride:prefs.positions[orientation].collapsed;
         if(prefs.snap){
@@ -564,7 +606,7 @@ export function trackStreamingControls(stage,signal,options={}){
     stage.style.setProperty('--statistics-bar-offset',(prefs.size+24)+'px');
     position();refresh();
   }
-  listen(trigger,'click',e=>{if(!skipClick||!e.detail){if(mode==='menu')close();else show(pending?'menu':preferredInterface);}skipClick=false;});
+  listen(trigger,'click',e=>{if(!skipClick||(!e.detail&&!e.pointerType)){if(mode==='menu')close();else show(pending?'menu':preferredInterface);}skipClick=false;});
   listen(shield,'pointerdown',e=>e.preventDefault());
   listen(shield,'click',()=>close());
   listen(area,'pointerdown',event=>{
@@ -588,12 +630,14 @@ export function trackStreamingControls(stage,signal,options={}){
   listen(document,'visibilitychange',()=>{if(document.hidden){cancelPresses();cancelDrag();interactions.clear();clearTimeout(idleTimer);}else armIdle();});
   listen(window,'blur',()=>queueMicrotask(()=>{if(!document.hasFocus()){cancelPresses();cancelDrag();interactions.clear();armIdle();}}));
   listen(document,'keydown',e=>{
+    if(document.querySelector('dialog[open]'))return;
     if(e.key==='Escape'&&close(true)){e.preventDefault();return;}
     if(e.code==='F10'&&e.ctrlKey&&e.shiftKey){e.preventDefault();if(!e.repeat)toggle();}
   });
+  listen(stage,'pad-layout-change',position);
   const observer=new ResizeObserver(position);
   observer.observe(area);observer.observe(menu);observer.observe(bar);observer.observe(settings);observer.observe(secondary);
   signal.addEventListener('abort',()=>{cancelAnimationFrame(dragFrame);clearTimeout(idleTimer);cancelPresses();cancelDrag();secondaryLife?.abort();renderLife?.abort();observer.disconnect();modal='';show('collapsed');},{once:true});
   render();show('collapsed');
-  return {close,toggle,reveal,setPending,collapse:()=>{modal='';show('collapsed');},openSettings,refresh,update(value){const next=streamingPreferences(value);const changed=JSON.stringify([prefs.quick,prefs.bar,prefs.orientation,prefs.size,prefs.opacity])!==JSON.stringify([next.quick,next.bar,next.orientation,next.size,next.opacity]);prefs=next;if(changed){barEdge=null;render();}else position();},get mode(){return mode;},get settingsOpen(){return modal==='settings';}};
+  return {close,toggle,reveal,setPending,collapse:()=>{modal='';show('collapsed');},openSettings,refresh,update(value){const next=streamingPreferences(value);const changed=JSON.stringify([prefs.quick,prefs.bar,prefs.orientation,prefs.size,prefs.opacity])!==JSON.stringify([next.quick,next.bar,next.orientation,next.size,next.opacity]);prefs=next;if(changed){barEdge=null;render();}else position();},get mode(){return mode;},get blocking(){return !shield.hidden;},get settingsOpen(){return modal==='settings';}};
 }

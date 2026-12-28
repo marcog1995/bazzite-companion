@@ -63,6 +63,11 @@ class Fixture:
         self.token = 'a'*43
         self.keyboard_edits = []
         self.clipboard_requests = []
+        self.layout_requests = []
+        self.sync_order = []
+        self.reject_sync = False
+        self.config = None
+        self.revision = 'pad'
         self.scopes = ['control','streaming','clipboard']
         self.record = {self.device:{'name':'Fixture browser','digest':digest(self.token),
                                     'scopes':self.scopes,'realm':'https'}}
@@ -142,7 +147,7 @@ class Fixture:
                     return self.reply({'files':[{'id':'a'*32,'name':'Download.txt','size':128,'created':1700000000}]})
                 if path == 'bcm/v1/status':
                     return self.reply({'protocol':1,'manager':fixture.manager,'streaming':'streaming' in fixture.scopes,
-                                       'components':{'remote-input':True,'clipboard':True,'audio':True},'revision':'pad',
+                                       'components':{'remote-input':True,'clipboard':True,'audio':True},'revision':fixture.revision,
                                        'componentEnabled':{'remote-input':fixture.input_enabled},
                                        'fileTransfer':'file-transfer' in fixture.scopes,
                                        'gamepadReady':fixture.input_enabled,'remoteInputReady':fixture.input_enabled,
@@ -152,8 +157,39 @@ class Fixture:
                                        'nowPlaying':fixture.media is not None,
                                        'cursor':'55' if fixture.media is not None else str(fixture.input_cursor) if fixture.input_cursor is not None else None,
                                        'displayRecovery':fixture.recovery})
+                if path == 'bcm/v1/snapshot' and fixture.config is not None:
+                    return self.reply({
+                        'protocol':1,'manager':fixture.manager,'revision':fixture.revision,'catalogStamp':'fixture',
+                        'scopes':fixture.scopes,'configuration':fixture.config,
+                        'catalog':{'groups':[],'targets':[],'selectable':[]},
+                        'defaults':{},'components':{'remote-streaming':True},
+                        'componentEnabled':{'remote-streaming':True},
+                        'controllers':{k:{'buttons':[]} for k in ('steam','dualsense','dualshock4','xbox')},
+                        'glyphs':{},
+                        'displays':[dict(name='DP-1',connected=True,enabled=True,primary=True,position='0,0',
+                                         scale=1,orientation='normal',currentMode='1920x1080@60',
+                                         modes=[{'value':'1920x1080@60'}],monitorKey='a'*64)],
+                    })
+                if path == 'bcm/v1/sync' and fixture.config is not None:
+                    fixture.sync_order.append('sync')
+                    if fixture.reject_sync:
+                        return self.reply({'error':'Test sync rejection'}, code=422)
+                    fixture.config = body['configuration']
+                    fixture.revision = 'rev-' + str(len(fixture.sync_order))
+                    return self.reply({
+                        'protocol':1,'manager':fixture.manager,'revision':fixture.revision,'catalogStamp':'fixture',
+                        'scopes':fixture.scopes,'configuration':fixture.config,
+                        'catalog':{'groups':[],'targets':[],'selectable':[]},
+                        'defaults':{},'components':{'remote-streaming':True},
+                        'componentEnabled':{'remote-streaming':True},
+                        'controllers':{k:{'buttons':[]} for k in ('steam','dualsense','dualshock4','xbox')},
+                        'glyphs':{},'receipt':body.get('transaction',''),
+                    })
                 if path == 'bcm/v1/streaming-displays':
-                    layouts = {'adaptive':True,'virtual':True,'profiles':['Fixture']} if fixture.session == 'wayland' else {
+                    sp = (fixture.config or {}).get('streamingProfiles', {}) if fixture.config is not None else {}
+                    layouts = {'adaptive':True,'virtual':True,'profiles':['Fixture'],'streamingProfiles':sp,
+                               'physical':[dict(name='DP-1',enabled=True,primary=True,position='0,0',
+                                                currentMode='1920x1080@60',monitorKey='a'*64)]} if fixture.session == 'wayland' else {
                         'adaptive':False,'profiles':[]}
                     return self.reply({'displays':[],'layouts':layouts,'session':fixture.session,
                                        'captureIssue':fixture.capture_issue,
@@ -191,6 +227,17 @@ class Fixture:
                 if path == 'bcm/v1/streaming-text':
                     fixture.keyboard_edits.extend(body['edits'])
                     return self.reply({'ok':True})
+                if path == 'bcm/v1/streaming-layout':
+                    fixture.sync_order.append('streaming-layout')
+                    fixture.layout_requests.append(body)
+                    if (body.get('physicalMode') == 'custom' and not body.get('temporary')
+                            and body.get('streamingProfile') and fixture.config is not None):
+                        saved = fixture.config.get('streamingProfiles', {})
+                        if body['streamingProfile'] not in saved:
+                            return self.reply({'error':'Streaming profile unavailable. Synchronize before applying.'}, code=422)
+                    return self.reply({'ok':True,'realign':False,'physicalMode':body.get('physicalMode','keep'),
+                                       'streamingProfile':body.get('streamingProfile',''),
+                                       'temporary':bool(body.get('temporary'))})
                 if path == 'bcm/v1/streaming-refresh':
                     if getattr(fixture,'virtual_requests',None):
                         if len(fixture.virtual_requests)==1:
@@ -409,7 +456,7 @@ def exercise_pads(web,fixture):
                       const {icon}=await import('./ui.js?b='+document.querySelector('[name=bcm-remote-build]').content);
                       const [local,device]=menu.querySelectorAll('button');
                       if(local.textContent!==(kind==='copy'?'Copy':'Paste')||device.textContent!==(kind==='copy'?'Copy to Device':'Paste from Device')||
-                         local.querySelector('svg').outerHTML!==icon('displays').outerHTML||device.querySelector('svg').outerHTML!==icon('remote-input').outerHTML)
+                         local.querySelector('svg').outerHTML!==icon(kind==='copy'?'copy':'clipboard').outerHTML||device.querySelector('svg').outerHTML!==icon(kind+'-device').outerHTML)
                         throw Error('Clipboard labels or icons changed');
                       menu.querySelector('button').click();
                       if(menu.open)throw Error('Clipboard menu remained open');
@@ -469,6 +516,7 @@ def exercise_pads(web,fixture):
                 const count=padEvents.length;
                 open.click();
                 const editor=document.querySelector('.pad-editor'), stick=editor.querySelector('.pad-k17');
+                editor.querySelector('.pad-head [aria-expanded=false]').click();
                 editor.querySelector('[data-multiple]').click();
                 const group=[0,1,2,3].map(i=>editor.querySelector('.pad-k'+i));
                 const point=(key,type,dx=0)=>key.dispatchEvent(new PointerEvent(type,{bubbles:true,
@@ -639,8 +687,11 @@ def exercise_pads(web,fixture):
                 fire('pointerdown'); fire(end);
                 if (close.classList.contains('holding') || !close.isConnected) return false;
               }
-              fire('pointerdown');
-              return close.classList.contains('holding');
+              const schedule=window.setTimeout;
+              let delay;
+              window.setTimeout=(fn,ms,...args)=>{delay=ms;return schedule(fn,ms,...args);};
+              try{fire('pointerdown');}finally{window.setTimeout=schedule;}
+              return delay===2000 && close.classList.contains('holding');
             """)=='true'
             started=time.monotonic()
         wait_for(lambda:web.js("return !document.querySelector('.pad-screen') && !history.state?.virtualPad")=='true')
@@ -772,7 +823,7 @@ def run(legacy=None):
                     input.dispatchEvent(new Event('input',{bubbles:true}));
                     return true;""")
                 web.js('globalThis.RTCPeerConnection ??= class {}; return true')
-                web.page('#streaming','Remote Streaming')
+                web.page('#streaming','Streaming')
                 wait_for(lambda: web.js('return document.getElementById("streaming-start").disabled') == 'false')
                 web.js('document.getElementById("streaming-start").click(); return true')
                 video = 'document.querySelector("iframe.streaming-stream")?.contentDocument?.querySelector("video")'
@@ -813,7 +864,19 @@ def run(legacy=None):
                 """)=='true'
                 assert web.js("""
                     const frame=document.querySelector('iframe.streaming-stream');
+                    const geometry=root=>[...root.querySelectorAll('.pad-key')].map(key=>{
+                      const r=key.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round);
+                    });
+                    const before=geometry(document.querySelector('.pad-overlay'));
                     document.getElementById('streaming-edit-pad').click();
+                    const editor=document.querySelector('.pad-editor');
+                    if(JSON.stringify(before)!==JSON.stringify(geometry(editor)))throw Error('Pad preview geometry mismatch');
+                    const tools=editor.querySelector('.pad-head [aria-expanded=false]');
+                    if(!tools||editor.querySelector('select').offsetWidth)throw Error('Editor tools open on entry');
+                    tools.click();
+                    if(!editor.querySelector('select').offsetWidth)throw Error('Editor tools did not expand');
+                    editor.querySelector('details').open=true;
+                    if(JSON.stringify(before)!==JSON.stringify(geometry(editor)))throw Error('Pad tools displaced keys');
                     if(!frame.inert || reports.at(-1)!==false || reports.includes('remove')) throw Error('Editor release');
                     const e=document.querySelector('.pad-editor');
                     const count=reports.length;
@@ -1027,7 +1090,7 @@ def run(legacy=None):
             assert fixture.counts['bcm/v1/pair'] == 0
             assert fixture.counts['sw.js'] < 14, fixture.counts
             starts=fixture.counts['bcm/v1/streaming-start']
-            web.page('#launch/streaming','Remote Streaming')
+            web.page('#launch/streaming','Streaming')
             assert fixture.counts['bcm/v1/streaming-start']==starts
             fixture.recovery = 'pending'
             web.js("for (const event of ['focus','pageshow','online']) window.dispatchEvent(new Event(event)); return true;")
@@ -1160,7 +1223,7 @@ def run(legacy=None):
                 input.value=44;
                 input.dispatchEvent(new Event('input'));
                 input.dispatchEvent(new Event('change'));
-                return document.querySelector('.now-playing .system-volume input').value;
+                return !document.querySelector('.now-playing .system-volume') && input.value;
             """)=='44'
             wait_for(lambda:fixture.media['systemVolume']['volume']==.44)
             web.js("location.hash='#actions/audio';return true")
@@ -1194,7 +1257,7 @@ def run(legacy=None):
             wait_for(lambda:web.js(files)=='true')
             web.page('#dashboard','Dashboard')
             exercise_secure_tools(web)
-            web.page('#streaming','Remote Streaming')
+            web.page('#streaming','Streaming')
             web.js("globalThis.RTCPeerConnection ??= class {};window.dispatchEvent(new Event('pageshow'));return true")
             wait_for(lambda:web.js("return !document.querySelector('#streaming-virtual option[value=virtual]').disabled && !document.getElementById('streaming-start').disabled")=='true')
             # Real browser resize and quality controls, simulated video and host.
@@ -1205,7 +1268,7 @@ def run(legacy=None):
             assert web.js("""const mode=document.getElementById('streaming-area-mode');
                 return mode.value==='safe' && document.getElementById('streaming-area-custom').hidden""")=='true'
             web.js("""const source=document.getElementById('streaming-virtual');source.value='virtual';source.dispatchEvent(new Event('change'));
-                const isolate=document.getElementById('streaming-isolate');isolate.checked=true;isolate.dispatchEvent(new Event('change'));
+                const isolate=document.getElementById('streaming-isolate');isolate.value='off';isolate.dispatchEvent(new Event('change'));
                 const size=document.getElementById('streaming-virtual-size');
                 size.value='auto';size.dispatchEvent(new Event('change'));
                 const streamSize=document.getElementById('streaming-size');streamSize.value='display';streamSize.dispatchEvent(new Event('change'));
@@ -1319,8 +1382,26 @@ def run(legacy=None):
             wait_for(lambda:web.js("return !!document.querySelector('iframe.streaming-stream')?.contentDocument?.getElementById('modal-parent')")=='true')
             web.js("""const doc=document.querySelector('iframe.streaming-stream').contentDocument;
                 const modal=doc.createElement('div');modal.className='modal-video-connect';
-                const p=doc.createElement('p');p.textContent='Tried all configured transport options but no connection was possible';
-                modal.append(p);doc.getElementById('modal-parent').append(modal);return true""")
+                const p=doc.createElement('p');p.textContent='received data channel with label: moonlight.control';
+                const log=doc.createElement('div');log.className='modal-video-connect-debug';log.textContent=p.textContent;
+                const options=doc.createElement('div');options.className='modal-video-connect-options';
+                const show=doc.createElement('button');show.textContent='Show Logs';show.onclick=()=>modal.append(log);
+                options.append(show);modal.append(p,options);doc.getElementById('modal-parent').append(modal);
+                await new Promise(resolve=>setTimeout(resolve,50));
+                const stage=document.getElementById('streaming-stage');
+                p.textContent='ice gathering finished';
+                const cover=getComputedStyle(stage,'::before');
+                if(!stage.classList.contains('streaming-connecting')||cover.position!=='absolute'||cover.backgroundColor==='rgba(0, 0, 0, 0)')
+                  throw Error('Missing connection cover');
+                stage.querySelector('#streaming-live-status button').click();
+                const logs=stage.querySelector('dialog[open]');
+                if(!logs?.textContent.includes('moonlight.control'))throw Error('Logs unavailable');
+                logs.close();
+                p.textContent=log.textContent;
+                await new Promise(resolve=>setTimeout(resolve,50));
+                if(doc.defaultView.getComputedStyle(p).display!=='none'||!log.innerText.includes('moonlight.control')||
+                    doc.defaultView.getComputedStyle(log).display==='none')throw Error('Viewer diagnostics visibility');
+                p.textContent='Tried all configured transport options but no connection was possible';return true""")
             wait_for(lambda:web.js("""return !document.querySelector('iframe.streaming-stream') &&
                 document.getElementById('streaming-status').textContent.includes('WebRTC could not establish a connection') &&
                 !document.getElementById('streaming-start').disabled""")=='true')

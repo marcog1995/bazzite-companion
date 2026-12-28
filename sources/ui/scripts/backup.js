@@ -75,7 +75,7 @@ $('restoreConfigBackup').onclick=()=>run(async()=>{
   const request={components:requirements.components,choice:'none'};
   const plan=await api('/api/install/preview',request);
   const fresh=!lastState?.application?.installed;
-  if(!confirm(['Install missing components and dependencies, then replace saved configuration?',plan.output,
+  if(!await bcmCompanion.ask(['Install missing components and dependencies, then replace saved configuration?',plan.output,
     ...Object.entries(requirements.services).map(([name,on])=>(on?'Enable ':'Pause ')+name),
     requirements.connections.length?'Restore connections: '+requirements.connections.join(', '):'',
     requirements.streaming?'Set up managed Sunshine if needed.':'',
@@ -86,7 +86,7 @@ $('restoreConfigBackup').onclick=()=>run(async()=>{
   output('configBackupPreview',messages.join('\n'));
   await Promise.all([loadManagerPreferences(),loadState()]);
   await bcmCompanion.desktop($('desktopTools'),data=>api('/api/desktop',data),data=>{desktopPreferences=data;});
-  notify('Configuration restored. Review the restore summary.');
+  completed('Configuration restored. Review the restore summary.');
   pendingConfigBackup=null;
   $('configBackupFile').value='';
  }catch(error){

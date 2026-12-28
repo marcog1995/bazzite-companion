@@ -17,35 +17,35 @@ const NAV_REGISTRY={
    {id:'remote-streaming',title:'Streaming',gate:'bcm-remote',guide:['docs-remote_streaming']},
   ]},
  screens:{title:'Displays',gate:'displays',defaultTab:'screens-profiles',guide:['docs-displays_and_audio'],
-  icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="19" height="14" rx="2"/><path d="M8 21h8m-4-3.5V21"/></svg>',
+  icon:bcmCompanion.symbol('displays','nav-icon').outerHTML,
   tabs:[
    {id:'screens-profiles',title:'Display Profiles',gate:'displays',guide:['docs-displays_and_audio']},
    {id:'screens-gamemode',title:'Game Mode Display',gate:'displays',guide:['docs-displays_and_audio']},
    {id:'screens-cec',title:'HDMI-CEC',gate:'displays',guide:['docs-displays_and_audio','native-bazzite-hdmi-cec']},
   ]},
- controllers:{title:'Devices & Wake',gate:'controllers',defaultTab:'controller-devices',guide:['docs-controllers'],
-  icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h10c2.5 0 4 2 4.5 6.5.3 2.3-1 4-3 3.5l-3.5-2H9l-3.5 2c-2 .5-3.3-1.2-3-3.5C3 10 4.5 8 7 8Z"/><path d="M7 11v5m-2.5-2.5h5m7.5-.5h.01m2 2h.01"/></svg>',
+ controllers:{title:'Devices & Wake',gate:'controllers',defaultTab:'controller-devices',guide:['docs-devices'],
+  icon:bcmCompanion.symbol('devices-wake','nav-icon').outerHTML,
   tabs:[
-   {id:'controller-devices',title:'Devices',gate:'controllers',guide:['docs-controllers']},
-   {id:'controller-wake',title:'Wake Settings',gate:'controllers',guide:['docs-controllers','wake-on-controller']},
+   {id:'controller-devices',title:'Devices',gate:'controllers',guide:['docs-devices']},
+   {id:'controller-wake',title:'Wake Settings',gate:'controllers',guide:['docs-devices','wake-on-controller']},
   ]},
  clipboard:{title:'File Transfer',gate:'fileTransfer',guide:['docs-desktop','file-transfer'],
-  icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v18m-4-4 4 4 4-4M16 21V3m-4 4 4-4 4 4"/></svg>'},
+  icon:bcmCompanion.symbol('file-transfer','nav-icon').outerHTML},
  actions:{title:'Actions',gate:null,defaultTab:'steam',guide:['docs-desktop','run-actions'],
-  icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/></svg>',
+  icon:bcmCompanion.symbol('actions','nav-icon').outerHTML,
   tabs:[
    {id:'steam',title:'Run Actions',gate:'testActions',guide:['docs-desktop','run-actions']},
    {id:'custom',title:'Custom Actions',gate:null,guide:['docs-custom_actions']},
    {id:'aliases',title:'Aliases & SSH',gate:'actions',guide:['docs-action_aliases']},
   ]},
  automation:{title:'Apps & Automation',gate:null,guide:['docs-desktop','apps-and-automation'],
-  icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h8l-1 8 10-12h-8l1-8Z"/></svg>'},
- shortcuts:{title:'Shortcuts',gate:null,defaultTab:'controller-mappings',guide:['docs-desktop','keyboard-shortcuts'],
-  icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="10" rx="2"/><path d="M5 5.5h.2m3 0h.2m3 0h.2m3 0h.2m3 0h.2M7 9h10"/><path fill="var(--panel)" d="M8 11h8q3 0 4 4l1 5q0 4-5-1H8q-5 5-5 1l1-5q1-4 4-4Z"/><path d="M6 15.5h4M8 13.5v4m7-2h.1m2-1h.1"/></svg>',
+  icon:bcmCompanion.symbol('automation','nav-icon').outerHTML},
+ shortcuts:{title:'Shortcuts',gate:null,defaultTab:'controller-mappings',guide:['docs-shortcuts','controller-mappings'],
+  icon:bcmCompanion.symbol('shortcuts','nav-icon').outerHTML,
   tabs:[
-   {id:'controller-mappings',title:'Controller Mappings',gate:'controllers',guide:['docs-desktop','controller-mappings']},
-   {id:'keyboard',title:'Keyboard',gate:'keyboard',guide:['docs-desktop','keyboard-shortcuts']},
-   {id:'reference',title:'Reference & PDF',gate:'reference',guide:['docs-desktop','shortcut-reference']},
+   {id:'controller-mappings',title:'Controller Mappings',gate:'controllers',guide:['docs-shortcuts','controller-mappings']},
+   {id:'keyboard',title:'Keyboard',gate:'keyboard',guide:['docs-shortcuts','keyboard-shortcuts']},
+   {id:'reference',title:'Reference & PDF',gate:'reference',guide:['docs-shortcuts','shortcut-reference']},
   ]},
  system:{title:'System Management',gate:null,defaultTab:'install',guide:['docs-desktop','manager-settings'],
   icon:'<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-6 3v4"/></svg>',
@@ -231,6 +231,11 @@ function routeFromLocationHash(){
  if(!raw||raw.startsWith('guide-'))return null;
  return routeForToken(raw);
 }
+function selectorAvailable(state,selector){
+ const audio=selector==='audio';
+ const info=state.componentState?.[audio?'system-audio':'display-hdr'];
+ return Boolean(state.components?.[audio?'audio':'displays'])&&info?.enabled!==false;
+}
 let sleepTimerAvailable=false;
 function powerControlsAvailable(state){
  const components=state?.components||{}, enabled=state?.componentEnabled||{};
@@ -252,6 +257,9 @@ function updateNavigation(state){
   fileTransfer:state.fileTransfer===true,reference:controllers||Boolean(components.keyboard||components.ssh&&actions)};
  if(installedModules.fileTransfer&&!transferWasAvailable)queueLiveTransfers();
  document.querySelectorAll('[data-module-panel]').forEach(panel=>{panel.hidden=!installedModules[panel.dataset.modulePanel]});
+ const selectors=$('deviceSelectionPanel');
+ for(const button of selectors.querySelectorAll('button'))button.hidden=!selectorAvailable(state,button.dataset.deviceSelect);
+ selectors.hidden=!selectors.querySelector('button:not([hidden])');
  sleepTimerAvailable=powerControlsAvailable(state);
  $('sleepTimerPanel').hidden=!sleepTimerAvailable;
  if(!sleepTimerAvailable)renderSleepTimer(null);
@@ -311,6 +319,10 @@ function resetInstallDraft(){
   }
   $('managerUpdateZip').value='';
   pendingManagerRelease=null;
+  channelPreview=null;
+  channelRequest++;
+  if(releaseCheck)renderReleaseCheck();
+  $('applyManagerUpdate').textContent='Install Selected Update';
   $('applyManagerUpdate').disabled=true;
   resetToken=null;cleanupMode=null;
   $('resetConfirmArea').hidden=true;
@@ -358,7 +370,7 @@ function resetSection(which){
   $('lanWakeMessage').hidden=true;
  }
  if(which==='reference')refSelected.clear();
- if(which==='screens'||which==='screens-profiles'){curScreen='';selectedOutputId='';$('screenSnap').checked=true;$('displayLayoutSvg').replaceChildren();$('displayLayoutSvg').hidden=false;$('displayLayoutDetails').textContent='';const fb=$('displayLayoutFallback');if(fb){fb.textContent='';fb.hidden=true;}$('displayMonitorBar')?.replaceChildren();}
+ if(which==='screens'||which==='screens-profiles'){setProfileVisibility(false);$('streamProfiles').replaceChildren();curScreen='';selectedOutputId='';$('screenSnap').checked=true;$('displayLayoutSvg').replaceChildren();$('displayLayoutSvg').hidden=false;$('displayLayoutDetails').textContent='';const fb=$('displayLayoutFallback');if(fb){fb.textContent='';fb.hidden=true;}$('displayMonitorBar')?.replaceChildren();}
  if(which==='steam'){
   $('actionTestCommand').value='';
   $('actionSearch').value='';
@@ -383,7 +395,7 @@ function resetSection(which){
  $('toast').style.display='none';
  changedSections.delete(which);
 }
-function tab(which,guide,anchor){
+function tab(which,guide,anchor,discard=false){
  const route=routeForToken(which);
  if(!route){notify('This page is unavailable.','notice');return false;}
  const {page:pageId,tab:tabId}=route;
@@ -398,11 +410,17 @@ function tab(which,guide,anchor){
   return true;
  }
  const oldTab=currentTab;
- if(oldTab==='automation'&&$('automationTools').dataset.editing&&!confirm('Discard this unsaved editor?'))return false;
+ if(oldTab==='automation'&&$('automationTools').dataset.editing&&!discard){
+   bcmCompanion.ask('Discard this unsaved editor?').then(ok=>{if(ok&&currentTab===oldTab)tab(which,guide,anchor,true);});
+   return false;
+  }
  const pageChanged=Boolean(oldPage&&oldPage!==pageId);
  if(pageChanged){
   const dirty=[...changedSections].filter(id=>pageOfTab(id)===oldPage);
-  if(dirty.length&&!confirm('Leave this section and discard unsaved changes?'))return false;
+  if(dirty.length&&!discard){
+   bcmCompanion.ask('Leave this section and discard unsaved changes?').then(ok=>{if(ok&&currentTab===oldTab)tab(which,guide,anchor,true);});
+   return false;
+  }
   const oldDef=NAV_REGISTRY[oldPage];
   const sectionsToReset=new Set([...(oldDef?.tabs?.map(item=>item.id)||[oldPage]),...dirty]);
   for(const id of sectionsToReset)resetSection(id);
@@ -425,7 +443,7 @@ function tab(which,guide,anchor){
   bcmIntegrations(root,manage,(endpoint,credential)=>manage({op:'probe',endpoint,credential}),()=>tab('remote-connections'));
  }
  applyNavigationState(pageId,tabId);
- window.scrollTo(0,0);
+ window.scrollTo({top:0,left:0,behavior:'instant'});
  syncHash(tabId);
  if(installedModules.controllers){
   if(tabId==='controller-mappings'&&!changedSections.has(tabId)){

@@ -9,8 +9,22 @@ function rowShortcutValues(row){
  const get=key=>row.querySelector(`[data-f="${key}"]`);
  return {name:get('name')?.value.trim()||'',key:get('key')?.value||'',action:get('action')?.value||'',enabled:Boolean(get('enabled')?.checked),modifiers:[...row.querySelectorAll('[data-mod]')].filter(e=>e.checked).map(e=>e.dataset.mod)};
 }
+function shortcutRisk({key,modifiers}){
+ if(!modifiers.includes('CTRL')||!modifiers.includes('ALT'))return '';
+ if(/^F([1-9]|1[0-2])$/.test(key))return 'Linux reserves Ctrl + Alt + F1–F12 for TTY switching. You may lose access to the graphical session.';
+ return {Escape:'KDE may let you force-close a window and lose unsaved work.',
+  Backspace:'This can terminate the graphical session and discard unsaved work.',
+  Delete:'This may open the system logout or shutdown dialog.'}[key]||'';
+}
+function showShortcutRisk(row,values){
+ const warning=row.querySelector('[data-key-risk]');
+ const risk=shortcutRisk(values);
+ warning.textContent=risk?'Warning: '+risk:'';
+ warning.hidden=!risk;
+}
 function updateShortcutRowSummary(row){
  const values=rowShortcutValues(row);
+ showShortcutRisk(row,values);
  const name=row.querySelector('[data-shortcut-name]');if(name)name.textContent=values.name||actionLabel(values.action);
  const action=row.querySelector('[data-shortcut-action]');if(action)action.textContent=actionLabel(values.action);
  const keycaps=row.querySelector('[data-keycaps]');if(keycaps)keycaps.innerHTML=shortcutKeycapsHTML(values);
@@ -38,10 +52,15 @@ function startShortcutRecording(index){
  const button=row.querySelector('[data-krecord]');
  if(button){button.textContent='Press keys… (Esc to cancel)';button.setAttribute('aria-pressed','true');}
  row.classList.add('recording');row.dataset.recording='true';
- shortcutRecordingStatus(row,'Recording… press a letter or F1–F12 with at least two modifiers. Escape cancels.');
+ shortcutRecordingStatus(row,'Recording… Avoid Ctrl + Alt with F1–F12 (Linux TTY switch), Esc, Backspace or Del (system actions). Escape cancels.');
  const handler=event=>{
   if(!shortcutRecorder||shortcutRecorder.rowIndex!==index)return;
   event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
+  if(event.ctrlKey&&event.altKey&&['Escape','Backspace','Delete'].includes(event.key)){
+   stopShortcutRecording('System shortcut ignored. The binding is unchanged.');
+   showShortcutRisk(row,{key:event.key,modifiers:['CTRL','ALT']});
+   return;
+  }
   if(event.key==='Escape'){stopShortcutRecording('');return;}
   if(['Control','Alt','Shift','Meta','OS','AltGraph','CapsLock','Tab'].includes(event.key))return;
   const code=String(event.code||'');
@@ -56,6 +75,7 @@ function startShortcutRecording(index){
   if(event.shiftKey)modifiers.push('SHIFT');
   if(modifiers.length<2){shortcutRecordingStatus(row,'Use at least two of Ctrl, Alt or Shift. Escape cancels.');return;}
   const combo=key+'|'+modifiers.slice().sort().join('+');
+  showShortcutRisk(row,{key,modifiers});
   const conflict=[...document.querySelectorAll('#keyboardRows [data-krow]')]
    .filter(other=>Number(other.dataset.krow)!==index)
    .map(other=>({row:other,values:rowShortcutValues(other)}))
@@ -80,9 +100,10 @@ function renderKeyboard(openRows){
  if(shortcutRecorder)stopShortcutRecording('');
  const open=openRows instanceof Set?openRows:new Set([...document.querySelectorAll('#keyboardRows [data-krow][open]')].map(row=>Number(row.dataset.krow)));
  const actionOptions=aliasOptions().map(x=>x.id);
- $('keyboardRows').innerHTML=keyboard.bindings.map((b,i)=>`<details class="shortcut-row controller-card" data-krow="${i}" data-details-key="keyboard-row:${esc(b.id||i)}" data-default-open="0" ${open.has(i)?'open':''}><summary><span class="shortcut-summary"><strong data-shortcut-name>${esc(b.name??b.id??'Shortcut')}</strong><small class="action-label" data-shortcut-action>${esc(actionLabel(b.action))}</small></span><span class="key-combo" data-keycaps>${shortcutKeycapsHTML(b)}</span><span class="badge ${b.enabled!==false?'success':'neutral'}" data-enabled-state>${b.enabled!==false?'Enabled':'Disabled'}</span></summary><div class="controller-card-body"><div class="grid2"><div class="field"><label>Shortcut name</label><input class="keyboard-name" data-f="name" aria-label="Shortcut name" maxlength="70" value="${esc(b.name??b.id??'Shortcut')}" placeholder="Shortcut name"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,actionOptions)}${actionOptions.map(a=>`<option value="${esc(a)}" ${a===b.action?'selected':''}>${esc(actionLabel(a))}</option>`).join('')}</select></div></div><div class="shortcut-recorder"><button class="btn tiny" type="button" data-krecord="${i}" aria-pressed="false">Record Shortcut</button><span class="mini-note" data-krecord-status role="status">Press the button, then press a letter or F1–F12 with at least two modifiers. Escape cancels.</span></div><div class="grid2 shortcut-key-grid"><div class="field"><label>Key</label><select data-f="key">${keyOptions(b.key)}</select></div><div class="field"><span class="field-label">Modifiers</span><div class="check-row modifier-row">${['CTRL','ALT','SHIFT'].map(m=>`<label class="modifier-option"><input data-mod="${m}" type="checkbox" ${b.modifiers.includes(m)?'checked':''}><span>${m==='CTRL'?'Ctrl':m==='ALT'?'Alt':'Shift'}</span></label>`).join('')}</div></div></div><div class="controls shortcut-toggle-row"><label class="check"><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" type="button" data-kdel="${i}">Remove shortcut</button></div></div></details>`).join('');
+ $('keyboardRows').innerHTML=keyboard.bindings.map((b,i)=>`<details class="shortcut-row controller-card" data-krow="${i}" data-details-key="keyboard-row:${esc(b.id||i)}" data-default-open="0" ${open.has(i)?'open':''}><summary><span class="shortcut-summary"><strong data-shortcut-name>${esc(b.name??b.id??'Shortcut')}</strong><small class="action-label" data-shortcut-action>${esc(actionLabel(b.action))}</small></span><span class="key-combo" data-keycaps>${shortcutKeycapsHTML(b)}</span><span class="badge ${b.enabled!==false?'success':'neutral'}" data-enabled-state>${b.enabled!==false?'Enabled':'Disabled'}</span></summary><div class="controller-card-body"><div class="grid2"><div class="field"><label>Shortcut name</label><input class="keyboard-name" data-f="name" aria-label="Shortcut name" maxlength="70" value="${esc(b.name??b.id??'Shortcut')}" placeholder="Shortcut name"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,actionOptions)}${actionOptions.map(a=>`<option value="${esc(a)}" ${a===b.action?'selected':''}>${esc(actionLabel(a))}</option>`).join('')}</select></div></div><div class="shortcut-recorder"><button class="btn tiny" type="button" data-krecord="${i}" aria-pressed="false">Record Shortcut</button><span class="mini-note" data-krecord-status role="status">Press the button, then press a letter or F1–F12 with at least two modifiers. Escape cancels.</span></div><div class="grid2 shortcut-key-grid"><div class="field"><label for="keybind-${i}">Keybind</label><select id="keybind-${i}" data-f="key" aria-describedby="risk-${i}">${keyOptions(b.key)}</select><div class="chord-warning" role="alert" data-key-risk id="risk-${i}" hidden></div></div><div class="field"><span class="field-label">Modifiers</span><div class="check-row modifier-row">${['CTRL','ALT','SHIFT'].map(m=>`<label class="modifier-option"><input data-mod="${m}" type="checkbox" ${b.modifiers.includes(m)?'checked':''}><span>${m==='CTRL'?'Ctrl':m==='ALT'?'Alt':'Shift'}</span></label>`).join('')}</div></div></div><div class="controls shortcut-toggle-row"><label class="check"><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" type="button" data-kdel="${i}">Remove shortcut</button></div></div></details>`).join('');
  document.querySelectorAll('#keyboardRows [data-krow]').forEach((row,i)=>{
   wireShortcutName(row,keyboard.bindings[i]);
+  showShortcutRisk(row,rowShortcutValues(row));
   row.querySelectorAll('input,select').forEach(field=>{field.addEventListener('input',()=>updateShortcutRowSummary(row));field.addEventListener('change',()=>updateShortcutRowSummary(row));});
   row.querySelector('[data-kdel]')?.addEventListener('click',()=>{
    stopShortcutRecording('');
@@ -106,7 +127,7 @@ $('keyboardAdd').onclick=()=>run(async()=>{
  if(!defaultAction)throw Error('Create an action alias before adding a shortcut.');
  readKeyboard();
  const binding={id:'shortcut-'+Date.now().toString(36),name:suggestedShortcutName(defaultAction),
-   key:'F10',modifiers:['CTRL','ALT'],action:defaultAction.id,enabled:true};
+   key:'K',modifiers:['CTRL','SHIFT'],action:defaultAction.id,enabled:true};
  autoNamedShortcuts.add(binding);
  keyboard.bindings.push(binding);changedSections.add('keyboard');
  const open=new Set([...document.querySelectorAll('#keyboardRows [data-krow][open]')].map(item=>Number(item.dataset.krow)));
@@ -121,9 +142,9 @@ $('keyboardSave').onclick=()=>run(async()=>{
  const r=await api('/api/hotkeys/save',{hotkeys:keyboard});changedSections.delete('keyboard');
  bindings.forEach(binding=>autoNamedShortcuts.delete(binding));
  renderConflicts(r.conflicts||[]);
- notify(r.message);
+ completed(r.message,$('keyboardRows'));
 });
-$('keyboardRestoreDefaults').onclick=()=>run(async()=>{if(!confirm('Restore the default keyboard shortcuts? All currently saved keyboard mappings will be replaced. Controller mappings, aliases and custom actions will be kept.'))return;const r=await api('/api/hotkeys/defaults',{confirmed:true});await loadKeyboard();notify(r.message)});
+$('keyboardRestoreDefaults').onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Restore the default keyboard shortcuts? All currently saved keyboard mappings will be replaced. Controller mappings, aliases and custom actions will be kept.'))return;const r=await api('/api/hotkeys/defaults',{confirmed:true});await loadKeyboard();notify(r.message)});
 
 const autoNamedShortcuts=new WeakSet();
 function suggestedShortcutName(action){return (action.label||action.alias).slice(0,70)}

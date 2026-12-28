@@ -1,5 +1,57 @@
 # Experimental consolidation audit
 
+### 1.6.0-experimental.1
+
+Resume from [acceptance](checklist-160.md) and PLAN.md. This milestone includes the unpublished .20 through .33 work. No GitHub Issues changes.
+
+### 1.5.3-experimental.33 · Local refinements and release channels
+
+Continue from [the local checklist](checklist-33.md) and PLAN.md. The transition tests use compatible fixture packages. Verify official release availability separately. No system installation or publication.
+
+### 1.5.3-experimental.32 · Interface consistency
+
+Resume from [the local checklist](checklist-32.md) and PLAN.md. The previous working tree is included. No remote publication or installation.
+
+### 1.5.3-experimental.31 · Local interface and streaming checks
+
+Continue from [the acceptance checklist](checklist-31.md) and PLAN.md. Keep the existing .30 changes. The packaged WebKit scenarios simulate video and input. Physical touch, controller and desktop acceptance remain separate.
+
+### 1.5.3-experimental.30 · Shared launcher and controls
+
+Resume from .agents/checklist-30.md and PLAN.md. This local build includes the in-progress .29 working tree. Shared app visibility and names, launcher layout, editors, Mini Player input, diagnostic presentation and defaults are in scope. No publication or issue change.
+
+### 1.5.3-experimental.29 · Remote and streaming
+
+Both launch paths used rollback file presence as a recovery test. The active bridge now distinguishes ongoing capture for app launches. A stale journal after capture still blocks requests. The release includes the existing experimental working tree. See PLAN.md for scope and evidence.
+
+### 1.5.3-experimental.28 · Move View
+
+The old clamp removed all travel on fitted axes. The local transform now allows empty space up to a reachable edge. See PLAN.md for keyboard and coordinate checks. Host capture and display handling are unchanged.
+
+### 1.5.3-experimental.27 · PWA video presentation
+
+The .26 Home Screen path played a nearly transparent second video despite skipping native PiP. A WebKitGTK canvas track reached both sinks. The .27 full viewer keeps the mirror detached. This confirms redundant rendering. The onset and physical iPad outcome remain unconfirmed. See PLAN.md for the comparison.
+
+### 1.5.3-experimental.26 · Devices and guides
+
+Promoted the device and manual preview to a separate local release. The .25 packages and preview remain intact. See PLAN.md for hashes and tests.
+
+### 2026-12-27 · Local Manager preview after .25
+
+Shared device categories and responsive guide contents. Devices and Shortcuts are separate manual topics. Check PLAN.md for the isolated preview build and tests. The .25 release files are unchanged.
+
+### 1.5.3-experimental.25 · Interface acceptance
+
+Continued from the local .24 tree. Shared disclosure handling now distinguishes user activation from replacement during refresh. Check PLAN.md for automated coverage and open hardware tests.
+
+### 1.5.3-experimental.24 · Streaming Settings
+
+Resumed the uncommitted .23 work on experimental at 9bf78ab. Completed the Streaming Settings and Streaming Profiles follow-up only. See PLAN.md for .24 evidence and remaining physical checks. The unrelated audit restart point remains unchanged.
+
+### 1.5.3-experimental.20 · Streaming Profiles
+
+The local milestone extends the shared display document, KScreen planner, viewing lease and recovery journal. The editor and preview perform no display writes. See PLAN.md for package hashes and test evidence. Real KWin, Sunshine, hotplug and iOS acceptance remain open. No remote branch or issue changes.
+
 Baseline 325c0e9, clean experimental tracking origin/experimental, 1.5.3-experimental.14. No publication or version change. Historical Done labels in PLAN describe development milestones. Check the current evidence before recommending acceptance.
 
 ## Work order and coverage
@@ -96,6 +148,10 @@ No jobs or agents need resuming in place. All edits, including untracked collabo
 ### 2026-12-26 · Subsequent authorized publication
 
 Published 1.5.3-experimental.15 from 66de194 after the audit. See [release verification](../PLAN.md#2026-12-26--153-experimental15) for both workflows and public asset hashes. Earlier build hashes refer to the audit candidate. Hardware acceptance and #26 remain open.
+
+### 2026-12-26 · Local .19 rebuild
+
+The local packages in `~/Projects` include Select Audio, Select Display and the pending DualSense changes. See [PLAN.md](../PLAN.md) for local digests, test results and outstanding hardware checks. The published .19 assets are unchanged. Keep the existing DualSense edits intact when resuming work. The #19 entry records the new action and automation coverage.
 
 ### Exact restart point
 

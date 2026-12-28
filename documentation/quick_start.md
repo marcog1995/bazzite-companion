@@ -26,7 +26,7 @@ You need the **Controller Input** component.
 3. Select **Add mapping**. Choose the buttons and the action, for example **Volume up**.
 4. Select **Save controller mappings**. Hold the buttons to run the action.
 
-Use **Safe controller input test** to see which buttons the Manager detects. The test never runs an action. [Controller mappings](desktop.md#controller-mappings)
+Use **Safe controller input test** to see which buttons the Manager detects. The test never runs an action. [Controller mappings](shortcuts.md#controller-mappings)
 
 ## Stream your PC to another device
 

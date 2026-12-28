@@ -49,10 +49,11 @@ def site_files(version=VERSION):
         files['icons/' + name] = icon(size, apple=name == 'apple-touch-icon.png')
     files['icons/maskable-512.png'] = icon(512,maskable=True)
     # Reuse the Remote toolbar artwork on launcher tiles.
+    symbols = files['ui.js'].decode()+'\n'+files['companion.js'].decode()
     for shortcut in json.loads(files['manifest.webmanifest'])['shortcuts']:
         key = shortcut['url'].split('/')[-1]
         symbol = 'controllers' if key=='virtual-pad' else key
-        path = re.search(r"^  '?"+re.escape(symbol)+r"'?:'([^']+)'",files['ui.js'].decode(),re.M)[1]
+        path = re.search(r"^ +'?"+re.escape(symbol)+r"'?:'([^']+)'",symbols,re.M)[1]
         svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 32 32">'
                '<rect width="32" height="32" rx="8" fill="#5737a5"/>'
                '<path transform="translate(4 4)" stroke="white" fill="none" stroke-width="2" '

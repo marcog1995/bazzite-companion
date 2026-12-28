@@ -108,7 +108,7 @@ function readController(){if(!controller)return;controller.bindings=[...document
 $('wakeGameMode').onchange=event=>run(async()=>{
  const control=event.target,enabled=control.checked;
  if(wakeLoading||wakeBusy){control.checked=!enabled;return;}
- if(enabled&&!confirm('A controller wake or an enabled controller reconnecting within six seconds after resume can end the Plasma session and start Game Mode, even when Plasma is locked. Open apps and unsaved work may be lost. Enable this option?')){
+ if(enabled&&!await bcmCompanion.ask('A controller wake or an enabled controller reconnecting within six seconds after resume can end the Plasma session and start Game Mode, even when Plasma is locked. Open apps and unsaved work may be lost. Enable this option?')){
   control.checked=false;return;
  }
  control.disabled=true;
@@ -228,11 +228,12 @@ function renderDetectedDevices(payload){
   const audio=device.audio||{};
   let audioHTML='';
   if(audio.supported||audio.note||audio.enabled){
+   const isBtHid=audio.transport==='bluetooth'&&audio.mode==='bluetooth_hid';
    const notes=[];
    if(audio.note)notes.push(audio.note);
-   if(audio.transport==='bluetooth'&&audio.mode==='bluetooth_hid'&&audio.available&&
+   if(isBtHid&&audio.available&&
        !notes.some(note=>note.toLowerCase().includes('headphone jack'))){
-    notes.push('Stereo audio is sent to the 3.5 mm headphone jack over Bluetooth through a managed PipeWire audio output, without blocking gamepad input.');
+    notes.push('Routes audio output (3.5 mm headphone jack or built-in speaker) over Bluetooth through a managed PipeWire output, without blocking gamepad input.');
    }
    if(device.classification!=='Controller')notes.push('Classify this device as a Controller to configure controller audio output.');
    else if(audio.supported&&!audio.available&&!audio.note){
@@ -244,12 +245,25 @@ function renderDetectedDevices(payload){
      notes.push(device.connection==='Bluetooth'?'Audio output is available over USB only (not supported over Bluetooth on Linux).':'No Linux audio output was detected for this USB controller.');
     }
    }
-   const toggle=device.classification==='Controller'&&audio.supported&&audio.available?
-    '<label><input type="checkbox" role="switch" aria-label="Enable Audio Output for '+esc(device.name)+
-    '" data-controller-audio="'+esc(device.id)+'"'+(audio.enabled?' checked':'')+'> Enable Audio Output</label>':'';
-   audioHTML='<details class="device-detail-section device-audio-details" data-device-detail-section="audio" data-device-details="audio" data-details-key="device-audio:'+esc(device.id)+'" data-default-open="1" open><summary>Audio Configuration</summary>'+
+   const canConfigure=device.classification==='Controller'&&audio.supported&&audio.available;
+   let rowsHTML='';
+   if(canConfigure){
+    const currentTarget=['auto','jack','speaker'].includes(audio.outputTarget)?audio.outputTarget:'auto';
+    const targetSelect=isBtHid&&audio.enabled?
+     '<label class="device-audio-inline"><span>Output Target</span><select class="device-audio-select" aria-label="Output Target for '+esc(device.name)+
+     '" data-controller-audio-target="'+esc(device.id)+'">'+
+     '<option value="auto"'+(currentTarget==='auto'?' selected':'')+'>Auto</option>'+
+     '<option value="jack"'+(currentTarget==='jack'?' selected':'')+'>3.5 mm Jack</option>'+
+     '<option value="speaker"'+(currentTarget==='speaker'?' selected':'')+'>Built-in Speaker</option>'+
+     '</select></label>':'';
+    rowsHTML+='<div class="device-audio-row">'+
+     '<label><input type="checkbox" role="switch" aria-label="Enable Audio Output for '+esc(device.name)+
+     '" data-controller-audio="'+esc(device.id)+'"'+(audio.enabled?' checked':'')+'> Enable Audio Output</label>'+
+     targetSelect+'</div>';
+   }
+   audioHTML='<details class="device-detail-section device-audio-details" data-device-detail-section="audio" data-device-details="audio" data-details-key="device-audio:'+esc(device.id)+'" data-default-open="0"><summary>Audio Configuration</summary>'+
     '<div class="device-audio-body">'+notes.map(note=>'<p class="mini-note">'+esc(note)+'</p>').join('')+
-    (toggle?'<div class="controls">'+toggle+'</div>':'')+'</div></details>';
+    rowsHTML+'</div></details>';
   }
   const technical=infoList([
    ['Hardware name',device.originalName||device.name],
@@ -278,11 +292,14 @@ function renderDetectedDevices(payload){
   const detailsId='device-details-'+device.id;
   const rename=device.present!==false?'<button class="btn tiny ghost rename-icon-button" type="button" data-wake-rename="'+esc(device.id)+
    '" data-name="'+esc(device.alias||device.name)+'" aria-label="Rename '+esc(device.name)+'" title="Rename controller"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10.5-10.5-4-4L4 16v4z"/><path d="M13.5 5.5l4 4"/></svg></button>':'';
-  return '<article class="wake-device device-row" data-device-id="'+esc(device.id)+'" data-classification="'+esc(device.classification)+'">'+
-   '<div class="device-row-main"><div class="device-row-info"><div class="device-row-head"><div class="device-row-name"><strong title="'+esc(device.name)+'">'+esc(device.name)+
+  return '<article class="wake-device device-row '+(connected?'is-connected':'')+'" data-device-id="'+esc(device.id)+'" data-classification="'+esc(device.classification)+'">'+
+   '<div class="device-row-main"><div class="device-row-info"><div class="device-row-head"><div class="device-row-name">'+bcmCompanion.deviceSymbol(device).outerHTML+'<strong title="'+esc(device.name)+'">'+esc(device.name)+
    '</strong>'+rename+'</div></div>'+
+   (payload.devices.some(other=>other.id!==device.id&&other.name===device.name)&&device.location?
+    '<small>'+esc(device.location)+'</small>':'')+
    '<div class="device-row-meta"><span class="chip neutral" data-device-connection data-device-role>'+esc(device.connection||'Unknown')+'</span>'+
    '<span class="badge '+(connected?'success':'neutral')+'" data-device-state>'+esc(connected?'Connected':'Disconnected')+'</span>'+
+   (device.state==='Error'?'<span class="badge error">Error</span>':'')+
    deviceBatteryHTML(device,payload.devices)+'</div>'+
    '</div>'+
    '<div class="device-row-controls">'+classificationControl(device)+
@@ -299,13 +316,16 @@ function renderDetectedDevices(payload){
  const orderedControllers=sortDevices(controllers);
  const cards=controllerGroups(orderedControllers).map(({device,children})=>{
   if(device.connection!=='Wireless receiver')return renderDevice(device);
-  const state=device.present===false?'Disconnected':'Connected';
+  const state=deviceConnected(device)?'Connected':'Disconnected';
   const heading=children.length?children.map(renderDevice).join(''):
-   device.steamReceiver?'<p>Steam Controller · No active connection</p>':'';
-  return '<section class="controller-family">'+heading+
+   device.steamReceiver?'<div class="device-row-name">'+bcmCompanion.symbol('controllers').outerHTML+'<strong>Steam Controller</strong><span class="badge neutral">Disconnected</span></div>':'';
+  return '<section class="controller-family '+(children.some(deviceConnected)?'is-connected':'')+'">'+heading+
    '<details class="receiver-settings" data-details-key="receiver:'+esc(device.id)+'" data-default-open="0">'+
-   '<summary>Receiver · '+esc(device.name)+' · '+state+'</summary>'+renderDevice(device)+'</details></section>';
+   '<summary>'+bcmCompanion.deviceSymbol(device).outerHTML+' Receiver · '+esc(device.name)+' <span class="badge '+(deviceConnected(device)?'success':'neutral')+'">'+state+'</span></summary>'+renderDevice(device)+'</details></section>';
  });
+ const group=$('detectedCategoryControllers');
+ group.dataset.defaultOpen=controllers.length?'1':'0';
+ group.open=detailsState.get('device-cat:Controllers')??Boolean(controllers.length);
  $('detectedControllerRows').innerHTML=controllers.length?cards.join(''):
   (detectedDeviceFilter==='all'?
    '<p class="mini-note">No devices are currently classified as controllers. Classify a detected device or connect a controller, then refresh.</p>':
@@ -323,7 +343,7 @@ function renderDetectedDevices(payload){
  if(extraHost){
   extraHost.innerHTML=midCats.filter(c=>midBuckets.get(c).length).map(cat=>{
    const items=midBuckets.get(cat);
-   return '<details class="wake-category wake-other-devices" data-details-key="device-cat:'+esc(cat)+'" data-default-open="0">'+
+   return '<details class="wake-category" data-details-key="device-cat:'+esc(cat)+'" open data-default-open="1">'+
     '<summary>'+esc(cat)+' <span class="mini-note">('+items.length+')</span></summary>'+
     '<div class="device-list">'+items.map(renderDevice).join('')+'</div></details>';
   }).join('');
@@ -491,22 +511,27 @@ $('wakeRefresh').onclick=()=>run(async()=>{await loadWakeDevices(true);await loa
 $('detectedRefresh').onclick=()=>run(async()=>{await loadWakeDevices(true);await loadState();});
 $('wakeInstallDependencies').onclick=()=>run(()=>runWakeOperation('/api/controller/wake/dependencies',{}));
 $('controllerDetected').onchange=event=>{
- const {wakeClassify,controllerAudio}=event.target.dataset;
+ const {wakeClassify,controllerAudio,controllerAudioTarget}=event.target.dataset;
  if(controllerAudio){
   const enabled=event.target.checked;
   event.target.checked=!enabled;
   run(()=>runWakeOperation('/api/controller/audio',{id:controllerAudio,enabled}));
   return;
  }
+ if(controllerAudioTarget){
+  run(()=>runWakeOperation('/api/controller/audio',{id:controllerAudioTarget,enabled:true,outputTarget:event.target.value}));
+  return;
+ }
  if(!wakeClassify)return;
  run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeClassify,action:'classify',name:event.target.value}));
 };
-$('controllerDetected').onclick=event=>{
+$('controllerDetected').onclick=async event=>{
  const toggle=event.target.closest('[data-device-details-toggle]');
  if(toggle){
   const details=toggle.closest('.device-row')?.querySelector('details.device-detail');
   if(!details)return;
   details.open=!details.open;
+  if(details.open)revealContext(details);
   toggle.setAttribute('aria-expanded',details.open?'true':'false');
   const key=details.dataset.detailsKey;
   if(key)detailsState.set(key,details.open);
@@ -514,7 +539,7 @@ $('controllerDetected').onclick=event=>{
  }
  const button=event.target.closest('[data-wake-rename]');
  if(!button)return;
- const label=prompt('Controller name in Bazzite Companion. Leave empty to restore the detected name.',button.dataset.name||'');
+ const label=await bcmCompanion.ask('Controller name in Bazzite Companion. Leave empty to restore the detected name.',button.dataset.name||'');
  if(label!==null)run(()=>runWakeOperation('/api/controller/wake/device',{id:button.dataset.wakeRename,action:'rename',name:label}));
 };
 $('wakeAllowedControllers')?.addEventListener('change',event=>{
@@ -524,7 +549,7 @@ $('wakeAllowedControllers')?.addEventListener('change',event=>{
  event.target.checked=!enabled;
  run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeSession,action:'session',enabled}));
 });
-$('wakeDevices').onchange=event=>{
+$('wakeDevices').onchange=async event=>{
  const {wakeSession}=event.target.dataset;
  if(wakeSession){
   const enabled=event.target.checked;
@@ -537,23 +562,23 @@ $('wakeDevices').onchange=event=>{
  const action=event.target.checked?'enable':'disable';
  event.target.checked=!event.target.checked;
  const shared=action==='enable'&&event.target.dataset.wakeConfirmShared==='1';
- if(shared&&!confirm('Enable wake on this shared USB hub? Other devices on the hub may also be able to wake the PC.'))return;
+ if(shared&&!await bcmCompanion.ask('Enable wake on this shared USB hub? Other devices on the hub may also be able to wake the PC.'))return;
  run(()=>runWakeOperation('/api/controller/wake',{id,action,confirmed:shared}));
 };
-$('wakeDevices').onclick=event=>{
+$('wakeDevices').onclick=async event=>{
  const {wakeRestore,wakeTest,wakeRetry,wakeRemove,wakeConfirmShared}=event.target.dataset;
  if(wakeRetry){
-  if(wakeConfirmShared&&!confirm('Enable wake on this shared USB path? Other devices on it may also be able to wake the PC.'))return;
+  if(wakeConfirmShared&&!await bcmCompanion.ask('Enable wake on this shared USB path? Other devices on it may also be able to wake the PC.'))return;
   run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRetry,action:'retry',confirmed:Boolean(wakeConfirmShared)}));
  }
- if(wakeRemove&&confirm('Remove this device and its saved Wake on Controller settings from Bazzite Companion?')){
+ if(wakeRemove&&await bcmCompanion.ask('Remove this device and its saved Wake on Controller settings from Bazzite Companion?')){
   run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRemove,action:'remove',confirmed:true}));
  }
  if(wakeRestore)run(()=>runWakeOperation('/api/controller/wake',{id:wakeRestore,action:'restore'}));
  if(wakeTest)run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeTest,action:'test'}));
 };
-$('wakeAdapterRows').oninput=event=>{event.target.dataset.dirty='1';};
-$('wakeAdapterRows').onclick=event=>{
+$('wakeAdapterRows').oninput=async event=>{event.target.dataset.dirty='1';};
+$('wakeAdapterRows').onclick=async event=>{
  const {adapterEnable,adapterRestore,applyScan,resetScan,setupScan}=event.target.dataset;
  if(setupScan){
   run(()=>runWakeOperation('/api/controller/wake',{id:setupScan,action:'setup'}));
@@ -567,7 +592,7 @@ $('wakeAdapterRows').onclick=event=>{
   return;
  }
  if(adapterEnable){
-  if(confirm('Enable wake on this Bluetooth adapter? Any paired device that BlueZ allows to wake the PC may then wake it.')){
+  if(await bcmCompanion.ask('Enable wake on this Bluetooth adapter? Any paired device that BlueZ allows to wake the PC may then wake it.')){
    run(()=>runWakeOperation('/api/controller/wake',{id:adapterEnable,action:'enable',confirmed:true}));
   }
  }else if(adapterRestore){
@@ -603,7 +628,7 @@ async function loadControllerReference(which){
 }
 function controllerTitle(which){return ({steam:'Steam Controller',dualsense:'DualSense',dualshock4:'DualShock 4',xbox:'Xbox'})[which]||which;}
 $('controllerSelect').onchange=()=>run(async()=>{
- if(changedSections.has('controller-mappings')&&!confirm('Discard unsaved controller changes?')){
+ if(changedSections.has('controller-mappings')&&!await bcmCompanion.ask('Discard unsaved controller changes?')){
   $('controllerSelect').value=controllerKind;return;
  }
  changedSections.delete('controller-mappings');
@@ -629,6 +654,6 @@ $('controllerAdd').onclick=()=>run(async()=>{
  renderController(controller.bindings.length-1);
  revealContext($('controllerRows').querySelector('[data-crow="'+(controller.bindings.length-1)+'"]')||$('controllerRows').lastElementChild,{focus:true,initial:true});
 });
-$('controllerSave').onclick=()=>run(async()=>{readController();let r=await api('/api/controller/save',{which:controllerKind,bindings:controller.bindings,sync:$('controllerSync').checked});changedSections.delete('controller-mappings');notify(r.message);await loadController()});
-$('controllerRestoreDefaults').onclick=()=>run(async()=>{if(!confirm('Restore the default mappings for Steam Controller, DualSense, DualShock 4 and Xbox? All currently saved controller mappings will be replaced. Keyboard shortcuts, aliases and custom actions will be kept.'))return;const r=await api('/api/controller/defaults',{confirmed:true});await loadController();notify(r.message)});
+$('controllerSave').onclick=()=>run(async()=>{readController();let r=await api('/api/controller/save',{which:controllerKind,bindings:controller.bindings,sync:$('controllerSync').checked});changedSections.delete('controller-mappings');await loadController();completed(r.message,$('controllerRows'))});
+$('controllerRestoreDefaults').onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Restore the default mappings for Steam Controller, DualSense, DualShock 4 and Xbox? All currently saved controller mappings will be replaced. Keyboard shortcuts, aliases and custom actions will be kept.'))return;const r=await api('/api/controller/defaults',{confirmed:true});await loadController();completed(r.message,$('controllerRows'))});
 $('controllerTest').onclick=()=>run(async()=>{const which='universal';let r=await api('/api/controller/test',{which,seconds:Number($('testSeconds').value)});notify(r.message)});

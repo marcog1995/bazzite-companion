@@ -69,6 +69,32 @@ class ReleaseFeedTests(unittest.TestCase):
         self.assertTrue(result['failed'] and result['available'])
         self.assertNotIn('private.example.test', '\n'.join(bcm_log.tail()))
 
+    def test_new_startups_ignore_daily_cache_and_keep_last_success(self):
+        with patch.object(release_feed, 'fetch', return_value=[github_release('1.5.1')]) as fetch:
+            release_feed.status(True, now=100)
+            for now in (101, 102):
+                self.assertEqual(release_feed.status(True, force=True, now=now)['checked'], now)
+                self.assertEqual(release_feed.status(False, now=now)['checked'], now)
+            self.assertEqual(fetch.call_count, 3)
+            fetch.side_effect = TimeoutError()
+            failure = release_feed.status(True, force=True, now=103)
+            self.assertTrue(failure['failed'])
+            self.assertEqual(failure['checked'], 102)
+            self.assertEqual(release_feed.status(True, now=104)['latest'], '1.5.1')
+            self.assertEqual(fetch.call_count, 4)
+
+    def test_tray_reopen_and_running_version_floor(self):
+        with (patch.object(release_manager,'installed_version',return_value='1.4.0'),
+              patch.object(release_feed,'fetch',return_value=[github_release('1.4.9')]) as fetch):
+            self.assertFalse(release_feed.status(True,force=True,now=100)['available'])
+            self.assertEqual(release_feed.status(True,reopen=True,now=159)['checked'],100)
+            self.assertEqual(release_feed.status(True,reopen=True,now=160)['checked'],160)
+            self.assertEqual(fetch.call_count,2)
+            fetch.side_effect=TimeoutError()
+            self.assertTrue(release_feed.status(True,reopen=True,now=220)['failed'])
+            self.assertEqual(release_feed.status(True,reopen=True,now=400)['checked'],160)
+            self.assertEqual(fetch.call_count,3)
+
     def test_cache_isolation_and_no_downgrade(self):
         rows = [github_release('1.5.3'), github_release('1.5.1-experimental.1')]
         with patch.object(release_feed, 'fetch', return_value=rows) as fetch:
@@ -137,6 +163,31 @@ class ReleaseFeedTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     manager_updates.download_release(http, version)
                 self.assertEqual(list(self.home.glob('release-*.pyz')), [])
+
+    def test_switch_uses_verified_offer_and_requires_distinct_confirmation(self):
+        version = '1.4.0-experimental.2'
+        pyz = build_pyz(version, self.home)
+        data = pyz.read_bytes()
+        updates = self.update_module(pyz)
+        http = SimpleNamespace(update_lock=threading.Lock(), update_dir=self.home,
+                               pending_update=None, update_job_token=None)
+        with (patch.object(release_manager, 'installed_versions', return_value=['1.5.0']),
+              patch.object(release_manager, 'installed_version', return_value='1.5.0'),
+              patch.object(release_feed, 'fetch', return_value=[github_release(version, data)]),
+              patch.object(release_feed, 'build_opener') as opener,
+              patch.object(updates.manager_preferences, 'settings', return_value={'updateCheck':True}),
+              patch.object(updates, 'launch_manager_update', return_value={'jobToken':'ok'}) as launch):
+            opener.return_value.open.side_effect = lambda *a, **kw: io.BytesIO(data)
+            with self.assertRaises(ValueError):
+                updates.download_release(http, version)
+            plan = updates.download_release(http, version, switch_to='experimental')
+            self.assertEqual(plan['switchFrom'], '1.5.0')
+            for confirmed, target in [(False, 'experimental'), (True, None), (True, 'stable')]:
+                with self.assertRaises(ValueError):
+                    updates.start_release_update(http, plan['token'], confirmed, switch_to=target)
+            launch.assert_not_called()
+            updates.start_release_update(http, plan['token'], True, switch_to='experimental')
+            launch.assert_called_once()
 
     def test_verified_download_still_requires_matching_embedded_channel(self):
         pyz = build_pyz('1.5.1-experimental.1', self.home)

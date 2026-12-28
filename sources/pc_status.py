@@ -2,6 +2,7 @@
 import base64
 import json
 import fcntl
+from functools import lru_cache
 import hashlib
 import os
 from pathlib import Path
@@ -568,6 +569,124 @@ def applications():
         yield dict(id=key,name=name[:128],kind='App'),item
     for app,(name,legacy) in steam.items():
         yield dict(id='steam-'+app,name=name,kind='Game',legacyIds=legacy),app
+
+
+@lru_cache(maxsize=512)
+def _thumbnail(path, modified):
+    """Decode bounded local raster art and return only a re-encoded thumbnail."""
+    try:
+        import gi
+        gi.require_version('GdkPixbuf','2.0')
+        from gi.repository import GdkPixbuf, GLib
+    except (ImportError, ValueError):
+        return ''
+    try:
+        with path.open('rb') as source:
+            data = source.read(512*1024+1)
+        dimensions = image_dimensions(data)
+        if not dimensions or len(data)>512*1024 or not all(1<=n<=2048 for n in dimensions[1:]):
+            return ''
+        loader = GdkPixbuf.PixbufLoader.new_with_type(dimensions[0])
+        scale = 32/max(dimensions[1:])
+        loader.set_size(*(max(1, round(n*scale)) for n in dimensions[1:]))
+        loader.write(data)
+        loader.close()
+        pixels = loader.get_pixbuf()
+        if pixels:
+            ok, png = pixels.save_to_bufferv('png',[],[])
+            if ok:
+                return 'data:image/png;base64,'+base64.b64encode(png).decode()
+    except (OSError, GLib.Error, ValueError):
+        pass
+    return ''
+
+
+def _launcher_icon(item, game):
+    # Only use icon namespaces. Never follow arbitrary desktop entry file paths.
+    roots = [Path.home()/'.local/share',Path('/usr/share'),Path('/usr/local/share'),
+             Path.home()/'.local/share/flatpak/exports/share',Path('/var/lib/flatpak/exports/share')]
+    if game:
+        if steam_id(item)!=item:
+            return ''
+        names = ['steam_icon_'+item]
+    else:
+        icon = item.get_icon() if hasattr(item,'get_icon') else None
+        names = icon.get_names() if hasattr(icon,'get_names') else []
+        if not isinstance(names,(list,tuple)):
+            return ''
+        if not names and hasattr(icon,'get_file'):
+            # Treat a FileIcon as a lookup hint, never a path to expose.
+            filename = icon.get_file().get_basename()
+            if isinstance(filename,str):
+                names = [Path(filename).stem]
+    def candidates():
+        for name in names[:3]:
+            if not isinstance(name,str) or not re.fullmatch(r'[\w.+-]{1,160}',name):
+                continue
+            filename = name.removesuffix('.png')+'.png'
+            for root in roots:
+                for size in (32,48,64,128,256):
+                    yield root/'icons', root/f'icons/hicolor/{size}x{size}/apps'/filename
+                yield root/'pixmaps', root/'pixmaps'/filename
+        if game:
+            for root in steam_roots():
+                cache = root/'appcache/librarycache'
+                yield cache, cache/(item+'_icon.jpg')
+                for file in sorted((cache/item).glob('*.jpg'))[:32]:
+                    if file.name=='icon.jpg' or re.fullmatch(r'[a-f0-9]{40}\.jpg',file.name):
+                        yield cache, file
+                yield cache, cache/item/'header.jpg'
+                yield cache, cache/(item+'_header.jpg')
+    for root,path in candidates():
+        try:
+            if not path.is_file():
+                continue
+            resolved = path.resolve()
+            # Flatpak exports point into the installed application's export tree.
+            flatpak = root.parent.parent
+            exported = (flatpak.name=='exports' and flatpak.parent.name=='flatpak'
+                        and resolved.is_relative_to(flatpak.parent/'app')
+                        and '/export/share/icons/' in str(resolved))
+            if exported or resolved.is_relative_to(root.resolve()):
+                image = _thumbnail(resolved,resolved.stat().st_mtime_ns)
+                if image:
+                    return image
+        except (OSError,RuntimeError):
+            continue
+    return ''
+
+
+def launcher_inventory():
+    """Return catalog identities and bounded thumbnails without exposing local paths."""
+    import remote_streaming
+    desktop = remote_streaming.session_kind() in ('wayland','x11')
+    game = sample(False,True).get('game') or {}
+    executables = set()
+    for process in list(PROC.glob('[0-9]*'))[:4096]:
+        try:
+            if process.stat().st_uid == os.getuid():
+                executables.add((process/'exe').readlink())
+        except OSError:
+            continue
+    remaining = 1024*1024
+    for row,item in applications():
+        if remaining>0:
+            icon = _launcher_icon(item,row['kind']=='Game')
+            if icon and len(icon)<=remaining:
+                row['icon'] = icon
+                remaining -= len(icon)
+        if row['kind']=='Game':
+            row['running'] = game.get('id')==item
+            if row['running']:
+                row['art'] = game.get('art','')
+        else:
+            binary = shutil.which(item.get_executable())
+            row['desktopOnly'] = not desktop
+            # A common interpreter or launcher cannot identify an application.
+            row['running'] = bool(binary and Path(binary).name not in
+                ('env','flatpak','sh','bash','python','python3','java','gio','xdg-open')
+                and Path(binary).resolve() in executables)
+        yield row
 
 
 def launch(target):

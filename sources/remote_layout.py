@@ -90,6 +90,11 @@ def screen_state(document):
             'identity':[row.get(key) for key in ('vendor','model','sizeMM')],
             'edid':row.get('edidHash') or row.get('serialNumber'),
         }
+        geometry = row.get('geometry')
+        if (isinstance(geometry,dict) and states[name]['mode'] and
+                all(type(geometry.get(k)) is int and geometry[k]>0 for k in ('width','height'))):
+            states[name]['logicalSize'] = [geometry['width'],geometry['height']]
+            states[name]['logicalFor'] = [states[name]['mode'][:2],row['scale'],states[name]['rotation']]
     for row in states.values():
         if row['mirror'] not in states:
             row['mirror'] = ''
@@ -211,6 +216,86 @@ def profile_plan(before, modes, profile, positions, *, legacy_ids=False):
         src = row['mirror']
         if src and (src == name or src not in plan or not plan[src]['enabled'] or plan[src]['mirror']):
             row['mirror'] = ''
+    return plan
+
+
+def logical_size(row):
+    if not row.get('mode'):
+        raise ValueError('Choose a supported resolution for every enabled display.')
+    reported = row.get('logicalSize')
+    if reported and row.get('logicalFor') == [row['mode'][:2],row['scale'],row['rotation']]:
+        return reported
+    pixels = row['mode'][:2]
+    if row['rotation'] in ('left','right'):
+        pixels = pixels[::-1]
+    return [math.floor(side/row['scale']+.5) for side in pixels]
+
+
+def extension_position(state):
+    active = [row for row in state.values() if row['enabled'] and not row['mirror']]
+    right = max(row['position'][0]+logical_size(row)[0] for row in active)
+    top = min(row['position'][1] for row in active if row['position'][0]+logical_size(row)[0]==right)
+    return [right,top]
+
+
+def streaming_plan(before, modes, profile, positions, name, virtual, *, observed=None):
+    """Resolve the same anchor against estimated or compositor-confirmed geometry."""
+    for key,identity in profile['identities'].items():
+        row = before.get(key)
+        if not row or identity != discovery.monitor_key(key,row.get('edid'),row.get('identity')):
+            raise ValueError('A saved monitor is missing or has changed. Review the streaming profile.')
+    plan = profile_plan({**before,name:virtual},modes,profile,positions)
+    # A physical mode requested by the profile may have its own compositor rounding.
+    for key,actual in (observed or {}).items():
+        if key in plan and actual.get('logicalSize'):
+            plan[key].update(logicalSize=actual['logicalSize'],logicalFor=actual.get('logicalFor'))
+    for key,opt in profile['outputs'].items():
+        if opt.get('mirror') and not plan[key].get('mirror'):
+            raise ValueError('The selected mirror source is unavailable.')
+    active = {k:r for k,r in plan.items() if r['enabled'] and not r['mirror']}
+    anchor = profile['anchor']
+    ref = anchor['reference']
+    point = [0,0]
+    if ref:
+        if ref not in active:
+            raise ValueError('The anchor is not an independent display.')
+        base = active[ref]
+        side = anchor['side']
+        axis = int(side in ('top','bottom'))
+        cross = 1-axis
+        dims,size = logical_size(base),logical_size(virtual)
+        point = list(base['position'])
+        point[axis] += dims[axis] if side in ('right','bottom') else -size[axis]
+        free = dims[cross]-size[cross]
+        shift = {'start':0,'center':free//2,'end':free}[anchor['align']]+anchor['offset']
+        point[cross] += max(1-size[cross],min(dims[cross]-1,shift))
+    elif len(active)>1:
+        raise ValueError('Include an active reference display or explicitly disable all physical displays.')
+    plan[name]['position'] = point
+    if profile['virtualPrimary']:
+        plan[name]['priority'] = -1
+    order_outputs(plan)
+    origin = [min(r['position'][axis] for r in active.values()) for axis in (0,1)]
+    for row in plan.values():
+        if row['enabled']:
+            row['position'] = [v-origin[i] for i,v in enumerate(row['position'])]
+    links = {k:set() for k in active}
+    for key,row in active.items():
+        for other,peer in active.items():
+            if key>=other:
+                continue
+            overlap = [min(x+w,y+h)-max(x,y) for x,w,y,h in zip(
+                row['position'],logical_size(row),peer['position'],logical_size(peer))]
+            if min(overlap)>0:
+                raise ValueError('Displays overlap. Choose another anchor or use mirroring.')
+            if min(overlap)==0 and max(overlap)>0:
+                links[key].add(other)
+                links[other].add(key)
+    reached = {name}
+    for _ in active:
+        reached.update(set().union(*(links[k] for k in reached)))
+    if reached!=active.keys():
+        raise ValueError('Arrange active displays so their edges touch.')
     return plan
 
 
@@ -497,6 +582,49 @@ def display_log(session, message, data):
     print(f'Bazzite Companion streaming display {session} {message} {json.dumps(data,sort_keys=True)}',flush=True)
 
 
+def _desktop_bounds(state, logical=False):
+    active = [row for row in state.values() if row.get('enabled') and not row.get('mirror')]
+    if not active:
+        return None
+    min_x = min_y = float('inf')
+    max_x = max_y = float('-inf')
+    for row in active:
+        x, y = row['position']
+        if logical:
+            w, h = logical_size(row)
+        else:
+            mode = row.get('mode')
+            if not mode:
+                return None
+            w, h = mode[:2]
+            if row.get('rotation') in ('left', 'right'):
+                w, h = h, w
+        min_x = min(min_x, x)
+        min_y = min(min_y, y)
+        max_x = max(max_x, x + w)
+        max_y = max(max_y, y + h)
+    return (min_x, min_y, max_x, max_y)
+
+
+def _needs_stream_realign(before, after, virtual_name):
+    old_v = before.get(virtual_name)
+    new_v = after.get(virtual_name)
+    if not old_v or not new_v or not old_v.get('enabled') or not new_v.get('enabled'):
+        return True
+    if (old_v.get('position') != new_v.get('position')
+            or old_v.get('rotation') != new_v.get('rotation')
+            or not old_v.get('mode') or not new_v.get('mode')
+            or old_v['mode'][:2] != new_v['mode'][:2]
+            or not matches('scale', old_v.get('scale'), new_v.get('scale'))):
+        return True
+    try:
+        if _desktop_bounds(before, logical=True) != _desktop_bounds(after, logical=True):
+            return True
+    except ValueError:
+        return True
+    return _desktop_bounds(before, logical=False) != _desktop_bounds(after, logical=False)
+
+
 class Layout:
     """Apply and verify one change, with a durable compare-and-restore journal."""
 
@@ -505,7 +633,7 @@ class Layout:
         self.session = session
         self.virtual_socket = None
 
-    def snapshot(self, selected=None):
+    def snapshot(self, selected=None, *, inventory=None):
         for env in (selected,) if selected is not None else discovery.discovery_environments():
             if env.get('QT_QPA_PLATFORM') != 'wayland':
                 continue
@@ -515,6 +643,12 @@ class Layout:
                     document = json.loads(result.stdout[result.stdout.index('{'):])
                     state,modes = screen_state(document)
                     if valid_snapshot(state):
+                        if inventory is not None:
+                            for device in discovery.parse_kscreen_json(result.stdout):
+                                key = device['name']
+                                if key in state and not key.startswith('Virtual-'):
+                                    device['logicalSize'] = state[key].get('logicalSize')
+                                    inventory.append(device)
                         return env,state,modes
             except (*LIFECYCLE_ERRORS,KeyError,TypeError,AttributeError):
                 continue
@@ -566,7 +700,8 @@ class Layout:
         if self.session() != 'wayland':
             return result
         try:
-            env,state,modes = self.snapshot()
+            inventory = []
+            env,state,modes = self.snapshot(inventory=inventory) if probe_virtual else self.snapshot()
         except LIFECYCLE_ERRORS:
             return result
         if not any(row['enabled'] for row in state.values()):
@@ -574,6 +709,12 @@ class Layout:
         result['adaptive'] = True
         if probe_virtual:
             result['virtual'] = kwin_virtual.supported(env)
+            if result['virtual']:
+                result['physical'] = inventory
+                try:
+                    result['streamingProfiles'] = self.profiles.load().get('streamingProfiles',{})
+                except (OSError,ValueError,RuntimeError):
+                    result['streamingProfiles'] = {}
         for name,profile in self.saved().items():
             try:
                 profile_plan(state,modes,profile,self.profiles.output_positions)
@@ -582,7 +723,7 @@ class Layout:
             result['profiles'].append(name)
         return result
 
-    def open_virtual(self, session, dimensions, refresh=60, scale=1):
+    def open_virtual(self, session, dimensions, refresh=60, scale=1, *, custom=None, extend=False):
         with discovery.display_operation_lock() as lock_fd:
             if not journal_path().exists() and self.virtual_socket is not None and not kwin_virtual.alive(self.virtual_socket):
                 self.virtual_socket.close()
@@ -590,15 +731,21 @@ class Layout:
             if self.session()!='wayland' or journal_path().exists() or self.virtual_socket is not None:
                 raise ValueError('Virtual Display requires an idle Plasma Wayland desktop.')
             env,_,_ = self.snapshot()
-            _,before,_ = self.settled(env,restoring=True)
+            _,before,modes = self.settled(env,restoring=True)
             if any(re.fullmatch(r'Virtual-BCM[0-9a-f]{12}',name) for name in before):
                 raise ValueError('Waiting for KDE to remove the previous temporary display.')
             if not any(row['enabled'] and not name.startswith('Virtual-') for name,row in before.items()):
                 raise ValueError('Keep a physical display active for recovery.')
             label = 'BCM'+uuid.uuid4().hex[:12]
+            if custom:
+                simulated = dict(enabled=True,priority=len(before)+1,position=[0,0],mode=[*dimensions,refresh],
+                                 rotation='none',mirror='',scale=scale)
+                streaming_plan(before,modes,custom,self.profiles.output_positions,'Virtual-'+label,simulated)
             setups = saved_kwin_setups(env)
             record = dict(version=4,session=session,boot=boot_identity(),compositor=compositor_identity(env),
                           original=before,planned=before,virtual=label,virtualPhase='creating')
+            if custom:
+                record['streamingProfile'] = custom
             write_journal(journal_path(),record)
             if access.read(journal_path(),{})!=record:
                 raise ValueError('Could not verify the saved streaming display snapshot.')
@@ -640,6 +787,16 @@ class Layout:
                     or not matches('scale',row['scale'],scale) or row['rotation']!='none' or tuple(row['mode'][:2])!=dimensions
                     or abs(row['mode'][2]-refresh)>1 or not kwin_virtual.alive(self.virtual_socket)):
                 raise ValueError('KDE did not provide the requested virtual display.')
+            # Use a predictable extension without rewriting the physical layout.
+            if extend and row['position']!=extension_position(before):
+                target = deepcopy(after)
+                target[name]['position'] = extension_position(before)
+                _,latest,modes = self.snapshot(env)
+                if not verified_layout(latest,after,restoring=True,equivalent_modes=True):
+                    raise ValueError('The desktop changed while placing the virtual display.')
+                self.invoke(env,changes(latest,target,modes),lock_fd)
+                _,after,_ = self.settled(env,target)
+                row = after[name]
             record.pop('applied',None)
             record.pop('setupAttempted',None)
             record['virtualPhase'] = 'extended'
@@ -659,10 +816,7 @@ class Layout:
         if name is not None:
             # Place our output outside the restored desktop. The stored
             # virtual-inclusive setup may have placed it beside an old layout.
-            active = [row for row in desired.values() if row['enabled']]
-            right = max(row['position'][0]+math.ceil(row['mode'][1 if row['rotation'] in ('left','right') else 0]/row['scale'])
-                        for row in active)
-            target[name].update(position=[right,min(row['position'][1] for row in active)],priority=999)
+            target[name].update(position=extension_position(desired),priority=999)
             order_outputs(target,live)
         self.invoke(env,changes(live,target,modes),lock_fd)
         _,after,modes = self.settled(env,restoring=True)
@@ -785,22 +939,34 @@ class Layout:
                     return False
                 if not original_is_active(physical,record['original']):
                     raise ValueError('The monitor layout changed before capture.')
-                target = deepcopy(state)
-                target[name].update(priority=1,position=[0,0])
-                for key in physical:
-                    target[key].update(enabled=False,priority=0,mirror='')
+                custom = record.get('streamingProfile')
+                if custom:
+                    target = streaming_plan(physical,modes,custom,self.profiles.output_positions,name,row)
+                else:
+                    target = deepcopy(state)
+                    target[name].update(priority=1,position=[0,0])
+                    for key in physical:
+                        target[key].update(enabled=False,priority=0,mirror='')
+                if custom:
+                    _,latest,_ = self.snapshot(env)
+                    if not verified_layout(latest,state,restoring=True,equivalent_modes=True):
+                        raise ValueError('The display layout changed before the profile could be applied.')
                 record.update(exclusive=name,planned=target,extended=row,virtualPhase='isolating')
                 record.pop('applied',None)
                 write_journal(journal_path(),record)
                 if access.read(journal_path(),{})!=record:
                     raise ValueError('Could not save monitor recovery data.')
                 self.invoke(env,changes(state,target,modes),lock_fd)
-                _,after,_ = self.settled(env,target)
-                record.update(applied=after,virtualPhase='isolated')
+                _,after,modes = self.settled(env,target)
+                if custom:
+                    after = self._align_custom(record,env,name,after,modes,lock_fd)
+                record.update(applied=after,virtualPhase='custom' if custom else 'isolated')
                 write_journal(journal_path(),record)
                 # Sunshine's KWin/PipeWire backend snapshots the output
                 # origin and full physical/logical desktop bounds. Reuse its
                 # input geometry only if neither can have changed.
+                if custom:
+                    return not verified_layout(after,state,restoring=True,equivalent_modes=True)
                 width,height = after[name]['mode'][:2]
                 contained = row['scale']==1 and all(not entry['enabled'] or (entry['mode'] and
                     entry['scale'] == 1 and entry['rotation'] == 'none' and
@@ -808,12 +974,147 @@ class Layout:
                     0 <= entry['position'][1] <= height-entry['mode'][1])
                     for entry in physical.values())
                 return row['position'] != after[name]['position'] or not contained
+            custom = record.get('streamingProfile') if record.get('exclusive') else None
+            if custom:
+                expected = {k:v for k,v in record['applied'].items() if k!=name}
+                if not verified_layout(physical,expected,equivalent_modes=True):
+                    raise ValueError('The physical layout changed. Reconnect to use the new layout.')
             after = self._virtual_mode(env,name,dimensions,refresh,state,modes,lock_fd,scale)
             if not verified_layout({k:v for k,v in after.items() if k!=name},physical,
                                    restoring=True,equivalent_modes=True):
                 raise ValueError('KDE changed the physical layout.')
+            if custom:
+                _,latest,modes = self.snapshot(env)
+                if not verified_layout(latest,after,equivalent_modes=True):
+                    raise ValueError('The layout changed during the virtual resize.')
+                after = self._align_custom(record,env,name,latest,modes,lock_fd)
+                record.update(applied=after)
+                write_journal(journal_path(),record)
             row=after[name]
             return dict(display,mode='%dx%d@%g'%tuple(row['mode']),refresh=row['mode'][2],scale=row['scale'])
+
+    def update_virtual_layout(self, session, display, physical_mode, custom=None):
+        """Switch physical display layout during an active virtual stream.
+
+        Preserves record['original'] untouched so stream teardown always restores
+        the pre-stream physical desktop.
+        """
+        if physical_mode not in ('keep', 'off', 'custom'):
+            raise ValueError('Choose Keep Current Layout, Turn Off or Custom Layout.')
+        if physical_mode == 'custom':
+            if not isinstance(custom, dict):
+                raise ValueError('Choose a valid streaming profile or layout.')
+            self.profiles.validate_streaming({'0' * 32: custom})
+        with discovery.display_operation_lock() as lock_fd:
+            record = access.read(journal_path(), {})
+            name = display['id']
+            if (self.session() != 'wayland' or record.get('session') != session
+                    or not record.get('virtual') or not name.endswith(record['virtual'])
+                    or not kwin_virtual.alive(self.virtual_socket)):
+                raise ValueError('The virtual display is no longer available.')
+            env, state, modes = self.snapshot()
+            if name not in state or not state[name]['enabled']:
+                raise ValueError('KDE lost the virtual display.')
+            original = record.get('original')
+            if not isinstance(original, dict) or not original:
+                raise ValueError('Original physical layout recovery data is missing.')
+            physical = {k: v for k, v in state.items() if k != name}
+            if physical_mode == 'off':
+                target = deepcopy(state)
+                target[name].update(priority=1, position=[0, 0])
+                for key in physical:
+                    target[key].update(enabled=False, priority=0, mirror='')
+            elif physical_mode == 'keep':
+                if any(key not in state for key in original):
+                    raise ValueError('An original physical monitor is no longer connected.')
+                target = deepcopy(state)
+                for key, orig in original.items():
+                    target[key] = deepcopy(orig)
+                phys_priorities = [r['priority'] for r in original.values()
+                                   if r.get('enabled') and not r.get('mirror') and r.get('priority')]
+                ext_pos = extension_position(original)
+                target[name].update(
+                    enabled=True,
+                    position=ext_pos,
+                    priority=(max(phys_priorities) + 1) if phys_priorities else 2,
+                    mirror='',
+                )
+                order_outputs(target)
+            else:
+                target = streaming_plan(original, modes, custom, self.profiles.output_positions,
+                                        name, state[name])
+            prev_record = deepcopy(record)
+            record['planned'] = target
+            record['virtualPhase'] = 'isolating'
+            record.pop('applied', None)
+            if physical_mode == 'custom':
+                record['streamingProfile'] = deepcopy(custom)
+                record['exclusive'] = name
+            elif physical_mode == 'off':
+                record.pop('streamingProfile', None)
+                record['exclusive'] = name
+            else:
+                record.pop('streamingProfile', None)
+                record.pop('exclusive', None)
+            write_journal(journal_path(), record)
+            if access.read(journal_path(), {}) != record:
+                raise ValueError('Could not save monitor recovery data.')
+            delta = changes(state, target, modes)
+            after = state
+            if delta:
+                try:
+                    self.invoke(env, delta, lock_fd)
+                    _, after, modes = self.settled(env, target)
+                    if physical_mode == 'custom':
+                        after = self._align_custom(record, env, name, after, modes, lock_fd)
+                except LIFECYCLE_ERRORS:
+                    # Best-effort rollback to previous state while preserving original journal.
+                    try:
+                        _, latest, latest_modes = self.snapshot(env)
+                        rollback = changes(latest, state, latest_modes)
+                        if rollback:
+                            self.invoke(env, rollback, lock_fd)
+                            self.settled(env, state)
+                    except LIFECYCLE_ERRORS:
+                        pass
+                    try:
+                        write_journal(journal_path(), prev_record)
+                    except OSError:
+                        pass
+                    raise
+            if physical_mode in ('off', 'custom'):
+                record['applied'] = after
+                record['virtualPhase'] = 'custom' if physical_mode == 'custom' else 'isolated'
+            else:
+                record.pop('applied', None)
+                record['virtualPhase'] = 'extended'
+            write_journal(journal_path(), record)
+            realign = _needs_stream_realign(state, after, name)
+            return {
+                'realign': realign,
+                'physicalMode': physical_mode,
+                'virtualPhase': record['virtualPhase'],
+            }
+
+    def _align_custom(self, record, env, name, state, modes, lock_fd):
+        # Resolve against the immutable reference layout. Only positions may change here.
+        plan = streaming_plan(record['original'],modes,record['streamingProfile'],self.profiles.output_positions,
+                              name,state[name],observed=state)
+        target = {k:dict(row,position=plan[k]['position']) if row['enabled'] else row for k,row in state.items()}
+        delta = changes(state,target,modes)
+        if not delta:
+            return state
+        _,latest,_ = self.snapshot(env)
+        if not verified_layout(latest,state,restoring=True,equivalent_modes=True):
+            raise ValueError('The desktop changed while aligning the virtual display.')
+        record.update(applied=state,planned=target,aligning=True)
+        write_journal(journal_path(),record)
+        if access.read(journal_path(),{})!=record:
+            raise ValueError('Could not save monitor recovery data.')
+        self.invoke(env,delta,lock_fd)
+        _,after,_ = self.settled(env,target)
+        record.pop('aligning',None)
+        return after
 
     def _virtual_mode(self, env, name, dimensions, refresh, state, modes, lock_fd, scale=1):
         width,height = dimensions
@@ -1074,7 +1375,7 @@ class Layout:
         compositor = compositor_identity(env)
         restarted = bool((boot and record.get('boot') != boot) or
                          (compositor and record.get('compositor') and record['compositor'] != compositor))
-        if (exclusive and restarted and exclusive not in current and self.working_physical(current)
+        if (exclusive and not record.get('streamingProfile') and restarted and exclusive not in current and self.working_physical(current)
                 and not missing_active_outputs(current,original)
                 and all(current[name]['enabled'] for name,row in original.items() if row['enabled'])):
             # KWin restored visible physical outputs on the new login. Keep
@@ -1101,8 +1402,15 @@ class Layout:
             record.update(recoveryGeneration=generation,attempts={})
         if fields is None or new_recovery_session or reset_attempts or exclusive:
             if exclusive:
-                fields = restore_fields(current,original,record.get('applied') or record.get('planned',{}),
-                                        verified=True,owned_only=True)
+                applied = record.get('applied') or record.get('planned',{})
+                if record.get('aligning'):
+                    # The last position delta may have reached KWin before a crash.
+                    applied = deepcopy(applied)
+                    for key,row in applied.items():
+                        point = record['planned'][key]['position']
+                        if current.get(key,{}).get('position')==point:
+                            row['position'] = point
+                fields = restore_fields(current,original,applied,verified=True,owned_only=True)
             elif restarted or reset_attempts:
                 fields = {name:known_fields(row) for name,row in original.items()
                           if row['enabled'] or (name in current and output_matches(row,current[name]))}

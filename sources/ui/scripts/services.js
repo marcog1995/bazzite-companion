@@ -48,10 +48,10 @@ function dependencyRow(entry){
  const details=[parts.join(' '),assoc].filter(Boolean).join(' · ');
  return `<li data-dependency="${esc(entry.id)}" data-status="${esc(entry.status)}" data-state="${esc(stateKey)}" data-requirement="${esc(entry.requirement)}"><span><strong>${esc(entry.name)}</strong>${entry.package?` <small>${esc(entry.package)}</small>`:''}${details?`<small class="dependency-note">${esc(details)}</small>`:''}</span><span class="dependency-status ${esc(entry.status)}" data-state-label="${esc(stateKey)}">${esc(statusLabel)}</span></li>`;
 }
-function dependencyGroup(id,label,entries,open,emptyText,prefix=''){
+function dependencyGroup(id,label,entries,emptyText,prefix=''){
  const rows=entries.map(entry=>dependencyRow(entry)).join('');
  const key=prefix?id+':'+prefix:id;
- return `<details class="dependency-group" data-dependency-group="${esc(key)}" data-default-open="${open?'1':'0'}" ${open?'open':''}><summary>${esc(label)} <span class="mini-note">(${entries.length})</span></summary>${rows?`<ul class="dependency-list">${rows}</ul>`:`<p class="mini-note" style="padding:0 10px 7px;margin:0">${esc(emptyText)}</p>`}</details>`;
+ return `<details class="dependency-group" data-dependency-group="${esc(key)}"><summary>${esc(label)} <span class="mini-note">(${entries.length})</span></summary>${rows?`<ul class="dependency-list">${rows}</ul>`:`<p class="mini-note" style="padding:0 10px 7px;margin:0">${esc(emptyText)}</p>`}</details>`;
 }
 function renderDependencyInventory(report,rootId='dependencyInventory'){
  const root=$(rootId);
@@ -77,14 +77,14 @@ function renderDependencyInventory(report,rootId='dependencyInventory'){
   setBadge(badge,text,(missingRequired.length||pendingRemoval.length||failed.length)?'danger':pendingInstall.length?'warning':'success');
  }
  root.innerHTML=`<div class="dependency-summary" role="status"><span class="chip ${missingRequired.length?'bad':'ok'}">Missing required · ${missingRequired.length}</span><span class="chip ${pendingRemoval.length?'bad':'ok'}">Pending removal · ${pendingRemoval.length}</span><span class="chip ${pendingInstall.length?'bad':'ok'}">Pending install · ${pendingInstall.length}</span><span class="chip">Installed required · ${installedRequired.length}</span><span class="chip">Optional · ${optional.length}</span>${configuration.length?`<span class="chip bad">Configuration required · ${configuration.length}</span>`:''}${failed.length?`<span class="chip bad">Failed · ${failed.length}</span>`:''}${disabled.length?`<span class="chip">Disabled · ${disabled.length}</span>`:''}</div>`+
-  dependencyGroup('missing','Missing (required)',missingRequired,missingRequired.length>0,'All required dependencies are installed.',prefix)+
-  dependencyGroup('pending-removal','Pending removal — reboot required',pendingRemoval,pendingRemoval.length>0,'No dependencies are scheduled for removal.',prefix)+
-  dependencyGroup('pending-install','Pending installation — reboot required',pendingInstall,pendingInstall.length>0,'No dependencies are waiting for a reboot.',prefix)+
-  dependencyGroup('configuration-required','Configuration required',configuration,configuration.length>0,'No dependencies require configuration.',prefix)+
-  dependencyGroup('failed','Failed',failed,failed.length>0,'No dependencies have failed checks.',prefix)+
-  dependencyGroup('disabled','Disabled',disabled,disabled.length>0,'No dependencies are disabled.',prefix)+
-  dependencyGroup('installed','Installed',installedRequired,false,'No required dependencies are installed yet.',prefix)+
-  dependencyGroup('optional','Optional',optional,false,'No optional dependencies are listed.',prefix);
+  dependencyGroup('missing','Missing (required)',missingRequired,'All required dependencies are installed.',prefix)+
+  dependencyGroup('pending-removal','Pending removal — reboot required',pendingRemoval,'No dependencies are scheduled for removal.',prefix)+
+  dependencyGroup('pending-install','Pending installation — reboot required',pendingInstall,'No dependencies are waiting for a reboot.',prefix)+
+  dependencyGroup('configuration-required','Configuration required',configuration,'No dependencies require configuration.',prefix)+
+  dependencyGroup('failed','Failed',failed,'No dependencies have failed checks.',prefix)+
+  dependencyGroup('disabled','Disabled',disabled,'No dependencies are disabled.',prefix)+
+  dependencyGroup('installed','Installed',installedRequired,'No required dependencies are installed yet.',prefix)+
+  dependencyGroup('optional','Optional',optional,'No optional dependencies are listed.',prefix);
  applyDetailsState(root);
 }
 function serviceDisplayModel({dependencies=[],managed=[]}={}){
@@ -193,7 +193,7 @@ function renderFeatureRows(containerId,rows,s){
   toggle.disabled=pendingFeatures.has(key)||(missing&&!desired);
   toggle.addEventListener('change',()=>run(async()=>{
    const enabled=toggle.checked;
-   if(!enabled&&featureDisableWarnings[key]&&!confirm(featureDisableWarnings[key])){
+   if(!enabled&&featureDisableWarnings[key]&&!await bcmCompanion.ask(featureDisableWarnings[key])){
     toggle.checked=desired;
     return;
    }

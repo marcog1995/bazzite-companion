@@ -37,12 +37,22 @@ def fingerprint(manager):
 
 def controller_options(manager, actions):
     # Do not probe KDE displays from Game Mode just to render action labels.
-    targets = manager.core.ALIASES.alias_listing().get('targets', [])
+    registry = manager.core.ALIASES.alias_listing()
+    targets = registry.get('targets', [])
+    kinds = {}
+    names = manager.manager_actions.custom_action_names(registry, app_kinds=kinds) if any(
+        item.get('target','').startswith('custom:') for item in targets) else {}
     labels = {}
     for item in targets:
         if isinstance(item, dict) and item.get('target'):
             alias = (item.get('aliases') or [None])[0]
             label = str(item.get('label', item['target']))
+            key = item['target'].removeprefix('custom:')
+            if key in names:
+                label = names[key]
+                if key in kinds:
+                    label = ('🎮 ' if kinds[key]=='Game' else '▣ ')+label
+                alias = None
             labels['target:' + item['target']] = {
                 'name': label,
                 'label': label + (f' ({alias})' if alias else ''),

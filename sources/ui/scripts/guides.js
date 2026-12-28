@@ -3,8 +3,9 @@ const GUIDE_GROUPS=[
  {id:'getting-started',label:'Getting Started',ids:['readme','docs-readme','docs-quick_start','docs-desktop','docs-installation_and_updates','docs-configuration_files']},
  {id:'remote-streaming',label:'Remote & Streaming',ids:['docs-remote','docs-remote_streaming','docs-remote_app','docs-remote_input']},
  {id:'displays',label:'Displays',ids:['docs-displays_and_audio']},
- {id:'controllers-input',label:'Devices & Wake',ids:['docs-controllers','docs-decky_loader']},
- {id:'actions-shortcuts',label:'Actions & Shortcuts',ids:['docs-custom_actions','docs-action_aliases','docs-GAMEMODE']},
+ {id:'devices',label:'Devices & Wake',ids:['docs-devices']},
+ {id:'actions',label:'Actions',ids:['docs-custom_actions','docs-action_aliases']},
+ {id:'shortcuts',label:'Shortcuts',ids:['docs-shortcuts','docs-decky_loader','docs-GAMEMODE']},
  {id:'maintenance-reference',label:'Maintenance & Reference',ids:['docs-maintenance','docs-dependencies','docs-android_ssh','docs-ios_ssh','changelog']},
 ];
 async function loadGuides(guide,anchor=''){
@@ -46,7 +47,7 @@ function enhanceGuideArticle(id,article){
  const guide=manuals[id];if(!guide)return;
  const headings=Array.isArray(guide.headings)?guide.headings:[];
  if(headings.length<3)return;
- const toc=document.createElement('details');toc.className='guide-toc';toc.id='guideToc';toc.dataset.detailsKey='guide-toc';toc.dataset.defaultOpen='0';
+ const toc=document.createElement('details');toc.className='guide-toc';toc.id='guideToc';toc.dataset.detailsKey='guide-toc:'+id;toc.dataset.defaultOpen='0';
  const label=document.createElement('summary');label.textContent='In this guide';toc.append(label);
  const list=document.createElement('ul');
  for(const heading of headings){

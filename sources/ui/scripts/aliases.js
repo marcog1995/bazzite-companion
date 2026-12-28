@@ -1,7 +1,7 @@
 async function loadAliasData(){aliasRegistry=await api('/api/aliases')}
 function aliasTargets(){return aliasRegistry?.targets||[]}
 function assignedAliases(){return aliasTargets().filter(t=>t.aliases?.length)}
-function aliasOptions(){return assignedAliases().map(t=>({id:'target:'+t.target,alias:t.aliases[0],category:t.category,label:t.label,risk:t.risk}))}
+function aliasOptions(){return assignedAliases().map(t=>({id:'target:'+t.target,alias:t.aliases[0],category:t.category,label:t.appKind?bcmCompanion.appLabel(t.appKind,t.label):t.label,risk:t.risk}))}
 function captureAliasEdits(){if(!aliasRegistry)return;for(const input of document.querySelectorAll('[data-alias-primary]')){
  const target=input.dataset.aliasPrimary,name=input.value.trim();
  if(target.startsWith('hdr:')){for(const [key,value] of Object.entries(aliasRegistry.preferences.extra))if(value===target)delete aliasRegistry.preferences.extra[key];if(name)aliasRegistry.preferences.extra[name]=target;}
@@ -46,7 +46,7 @@ function renderAliases(){
  return `<div class="alias-row ${saved?'has-alias':''}${pending?' has-pending':''}" data-alias-row data-alias-search="${esc(search)}" data-saved-alias="${esc(saved)}">
   <div class="alias-main">
    <div class="alias-identity"><strong>${esc(t.label)}</strong>${statusBadge}</div>
-   <label class="field alias-field"><span class="field-label">Alias</span><input data-alias-primary="${esc(t.target)}" aria-label="Alias for ${esc(t.label)}" placeholder="No alias" maxlength="71" value="${esc(value)}"><span class="alias-field-meta" data-alias-pending${pendingMessage?'':' hidden'}>${esc(pendingMessage)}</span></label>
+   <label class="field alias-field"><span class="field-label">Alias</span>${saved.length>18?`<code class="alias-full">${esc(saved)}</code>`:''}<input data-alias-primary="${esc(t.target)}" aria-label="Alias for ${esc(t.label)}" placeholder="No alias" maxlength="71" value="${esc(value)}"><span class="alias-field-meta" data-alias-pending${pendingMessage?'':' hidden'}>${esc(pendingMessage)}</span></label>
    <div class="alias-copy-controls">${copyButtons}</div>
   </div>
   ${technical}
@@ -54,7 +54,7 @@ function renderAliases(){
  }).join('')}</div></details>`;}).join('');
  applyDetailsState($('aliasActionRows'));
  const covered=new Set(targets.map(target=>target.command));
- const additionalGroups=(aliasRegistry.commands||[]).filter(group=>group.id!=='aliases')
+ const additionalGroups=bcmCompanion.actionGroups(aliasRegistry.commands||[]).filter(group=>group.id!=='aliases')
   .map(group=>({...group,entries:group.entries.filter(entry=>!covered.has(entry.command)||entry.input)}))
   .filter(group=>group.entries.length);
  $('sshAdditional').hidden=!additionalGroups.length;
@@ -123,7 +123,7 @@ function filterAliasRows(){
  if(status)status.textContent=query?(matches?matches+' matching '+(matches===1?'action':'actions'):'No actions match this search.'):'';
 }
 function sshCommandHTML(command){
- return `<code class="ssh-command">${esc(command)}</code><button class="btn tiny" type="button" data-copy-ssh="${esc(command)}">Copy command</button>`;
+ return `<code class="ssh-command">${esc(command)}</code><button class="btn tiny" type="button" data-copy-ssh="${esc(command)}">Copy Command</button>`;
 }
 async function loadAliases(live=false){const result=await api('/api/aliases?commands=1');if(live&&!editorIdle('aliases')){deferredEditors.add('aliases');return;}aliasRegistry=result;renderAliases()}
 $('aliasSearch').oninput=filterAliasRows;
@@ -172,7 +172,7 @@ $('aliasSave').onclick=()=>run(async()=>{
   }
   changedSections.delete('aliases');
   if(currentTab==='aliases'){aliasRegistry=result;renderAliases();}
-  notify(r.message);
+  completed(r.message,$('aliasActionRows'));
  }finally{$('aliasSave').disabled=false;}
 });
-$('aliasRestoreDefaults').onclick=()=>run(async()=>{if(!confirm('Restore default action aliases? Customized alias names and unassigned optional aliases will be removed. If a mapping needs a custom alias, you will be asked to reassign it first. Controller and keyboard mappings will not be changed.'))return;const r=await api('/api/aliases/defaults',{confirmed:true});await loadAliases();notify(r.message)});
+$('aliasRestoreDefaults').onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Restore default action aliases? Customized alias names and unassigned optional aliases will be removed. If a mapping needs a custom alias, you will be asked to reassign it first. Controller and keyboard mappings will not be changed.'))return;const r=await api('/api/aliases/defaults',{confirmed:true});await loadAliases();notify(r.message)});

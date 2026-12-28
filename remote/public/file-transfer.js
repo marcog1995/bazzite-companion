@@ -223,7 +223,7 @@ export function filePanels(pc, state, h, node) {
       else if (incoming.isConnected) incoming.focus({preventScroll:true});
     },{once:true});
     document.body.append(dialog);
-    dialog.showModal();
+    bcmCompanion.showDialog(dialog);
     close.focus({preventScroll:true});
 
     if (!canPreview && (!canShare || file.size>16*1024**2)) {

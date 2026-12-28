@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
 import re
@@ -136,7 +137,14 @@ def get_screens():
 def save_screens(data, baseline=None):
     if baseline is not None and baseline != get_screens()['doc']:
         raise ValueError('The saved display profiles changed. Keep this editor open to review your edits before reloading.')
+    if isinstance(data,dict) and 'streamingProfiles' not in data and baseline is None:
+        previous=get_screens()['doc']
+        if 'streamingProfiles' in previous:
+            data={**data,'streamingProfiles':previous['streamingProfiles']}
     data=core.SCREENS.canonical_document(data)
+    if baseline is not None and data.get('profiles')==baseline.get('profiles'):
+        backup=core.backup_atomic(core.CONF/'displays.json',data)
+        return {'message':'Display profiles saved.','backup':backup,'doc':data}
     core.ALIASES.validate_aliases(profiles=data)
     backup=core.backup_atomic(core.CONF/'displays.json',data)
     aliases=core.ALIASES.sync_aliases(profiles=data)
@@ -163,6 +171,77 @@ def screen_preview(name, doc=None):
 
 def screen_audio_outputs():
     return core.DISPLAY_AUDIO.inventory()
+
+
+def _selection_key(*parts):
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def audio_choices(inventory, microphones, microphone):
+    """A card port keeps its identity when its profile becomes active."""
+    outputs = []
+    for row in inventory['outputs']:
+        target = row.get('target', {})
+        card, port = target.get('card_name'), target.get('port_name')
+        key = _selection_key('port', card, port) if card and port else _selection_key('sink', row['id'])
+        outputs.append(dict(id=key, live=row['id'], label=row['label'], available=row['available'],
+                            current=row.get('active', False)))
+    inputs = [dict(id=_selection_key('source', row['id']), live=row['id'], label=row['label'],
+                   available=True, current=row['id']==microphone) for row in microphones]
+    return dict(output=outputs, input=inputs)
+
+
+def selection_inventory(kind):
+    if kind == 'audio':
+        _, source, _ = core.DISPLAY_AUDIO._run_pactl(['get-default-source'])
+        return audio_choices(screen_audio_outputs(), core.DISPLAY_AUDIO.microphone_inventory(), source.strip())
+    if kind != 'display':
+        raise ValueError('Unknown selector.')
+    data = connected_displays()
+    game = data['sessionMode']=='game'
+    rows = []
+    for row in data['connected']:
+        connector = row['name']
+        unique = sum(other['name']==connector for other in data['connected'])==1
+        rows.append(dict(id=_selection_key('display', connector, row.get('edidHash')),
+                         live=row['id'], label=' · '.join(filter(None, (row.get('label'), connector, row.get('mode')))),
+                         available=bool(unique and data['canSelect'] and row.get('output')),
+                         current=connector==data['gameModeDisplay'] if game else row['enabled']))
+    return dict(display=rows, sessionMode=data['sessionMode'], message=data['message'])
+
+
+def selection_params(kind, params):
+    fields = {'output','input'} if kind=='audio' else {'display'}
+    if (not isinstance(params,dict) or not params or set(params)-fields
+            or any(not isinstance(value,str) or not re.fullmatch('[a-f0-9]{64}',value)
+                   for value in params.values())):
+        raise ValueError('Choose an available device.')
+    return params
+
+
+def resolve_selection(kind, params):
+    selection_params(kind, params)
+    inventory = selection_inventory(kind)
+    result = {}
+    for field,key in params.items():
+        matches = [row for row in inventory[field] if row['id']==key and row['available']]
+        if len(matches)!=1:
+            raise ValueError(f'The selected {field} is unavailable or ambiguous. Scan again.')
+        result[field] = matches[0]
+    return result
+
+
+def apply_selection(kind, params):
+    with core.controller_config_lock():
+        selected = resolve_selection(kind, params)
+        if kind=='display':
+            result = select_display(selected['display']['live'])
+            return {'message':result.get('message') or 'Display selection verified.'}
+        if 'output' in selected:
+            core.DISPLAY_AUDIO.select_output(selected['output']['live'])
+        if 'input' in selected:
+            core.DISPLAY_AUDIO.select_microphone(selected['input']['live'])
+        return {'message':'Audio selection applied.'}
 
 
 def screen_test_audio(name, doc=None):

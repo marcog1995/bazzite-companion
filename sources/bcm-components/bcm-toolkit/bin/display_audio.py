@@ -854,7 +854,14 @@ def _set_default_sink(sink_name: str, live_sink: dict) -> str:
     return effective
 
 
-def _activate_candidate(cand: dict, move_streams: bool = True) -> dict:
+def _has_port(sink, name):
+    ports = sink.get('ports') or []
+    if isinstance(ports, dict):
+        return name in ports
+    return any(isinstance(port, dict) and port.get('name') == name for port in ports)
+
+
+def _activate_candidate(cand: dict, move_streams: bool = True, *, exact=False) -> dict:
     target = cand['target']
     card_name = target.get('card_name', '')
     port_name = target.get('port_name', '')
@@ -868,7 +875,16 @@ def _activate_candidate(cand: dict, move_streams: bool = True) -> dict:
             cprofiles = card.get('profiles') or {}
             cports = card.get('ports') or {}
             port_profiles = (cports.get(port_name, {}) if isinstance(cports, dict) else {}).get('profiles') or cand.get('profiles') or []
-            chosen = _pick_card_profile(port_profiles, cprofiles, card.get('active_profile', ''))
+            active = card.get('active_profile') or ''
+            if exact:
+                # A playback-only profile can remove the card's current capture device.
+                inputs = {part for part in active.split('+') if part.startswith('input:')}
+                port_profiles = [name for name in port_profiles if name in cprofiles
+                                 and _is_profile_available(cprofiles[name])
+                                 and inputs.issubset(name.split('+'))]
+                if not port_profiles:
+                    raise ValueError('No available output profile preserves the current input.')
+            chosen = _pick_card_profile(port_profiles, cprofiles, active)
             if chosen and chosen != card.get('active_profile'):
                 rc, _, err = _run_pactl(['set-card-profile', card_name, chosen])
                 if rc != 0:
@@ -880,12 +896,12 @@ def _activate_candidate(cand: dict, move_streams: bool = True) -> dict:
                     matched = next((
                         s for s in sinks
                         if (s.get('properties') or {}).get('device.name') == card_name
-                        and (not port_name or any(p.get('name') == port_name for p in (s.get('ports') or [])))
+                        and (not port_name or _has_port(s, port_name))
                     ), None)
                     if matched and matched.get('name'):
                         sink_name = matched['name']
                         break
-                if not sink_name:
+                if not sink_name and not exact:
                     sinks = _pactl_json(['list', 'sinks'])
                     matched = next((s for s in sinks if (s.get('properties') or {}).get('device.name') == card_name), None)
                     if matched and matched.get('name'):
@@ -900,14 +916,17 @@ def _activate_candidate(cand: dict, move_streams: bool = True) -> dict:
     if not live_sink:
         raise RuntimeError(f'Audio sink is not currently available: {sink_name}')
     if port_name and live_sink.get('active_port') != port_name:
-        sink_ports = live_sink.get('ports') or []
-        if any(isinstance(p, dict) and p.get('name') == port_name for p in sink_ports):
+        if _has_port(live_sink, port_name):
             rc, _, err = _run_pactl(['set-sink-port', sink_name, port_name])
             if rc != 0:
                 raise RuntimeError(f'Failed to select audio port {port_name}: {err.strip()}')
+        elif exact:
+            raise ValueError('The selected audio port is no longer available.')
 
     # 3. Set default sink and align WirePlumber configured default.
-    _set_default_sink(sink_name, live_sink)
+    effective = _set_default_sink(sink_name, live_sink)
+    if exact and effective != sink_name:
+        raise ValueError('The audio service kept a different default output.')
 
     # 4. Move already-playing audio streams (excluding pinned keep-alive streams).
     moved = 0
@@ -986,7 +1005,7 @@ def select_output(output_id, move_streams=True):
                       if item['id'] == output_id and item['available']), None)
     if candidate is None:
         raise ValueError('This audio output is no longer available. Scan again.')
-    return _activate_candidate(candidate, move_streams)
+    return _activate_candidate(candidate, move_streams, exact=True)
 
 
 def _settle_audio_after_switch(mode: str, target: dict | None, enabled_displays: list[str],

@@ -17,6 +17,7 @@ import bcm_paths
 import manager_core as core
 import manager_preferences
 import release_manager
+import release_feed
 
 
 @contextmanager
@@ -123,13 +124,13 @@ class _AnchoredPopup:
 def _run_qt_dedicated_window(http, url):
     """Open Bazzite Companion in a native Qt6 (PySide6 / PyQt6) desktop window."""
     try:
-        from PySide6.QtCore import Qt, QTimer, QUrl
+        from PySide6.QtCore import QTimer, QUrl
         from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMenu, QSystemTrayIcon
         from PySide6.QtWebEngineCore import QWebEngineSettings
         from PySide6.QtWebEngineWidgets import QWebEngineView
     except ImportError:
-        from PyQt6.QtCore import Qt, QTimer, QUrl  # type: ignore
+        from PyQt6.QtCore import QTimer, QUrl  # type: ignore
         from PyQt6.QtGui import QIcon  # type: ignore
         from PyQt6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMenu, QSystemTrayIcon  # type: ignore
         from PyQt6.QtWebEngineCore import QWebEngineSettings  # type: ignore
@@ -183,12 +184,6 @@ def _run_qt_dedicated_window(http, url):
                 self.hide()
                 return
             super().closeEvent(event)
-
-        def keyPressEvent(self, event):
-            if state['mode'] == 'mini' and event.key() == Qt.Key.Key_Escape:
-                self.hide()
-                return
-            super().keyPressEvent(event)
 
     win = ManagerMainWindow()
     win.setWindowTitle(f'Manager {core.APP_VERSION_LABEL}')
@@ -325,6 +320,7 @@ def _run_qt_dedicated_window(http, url):
     stop_timer.timeout.connect(check_server_stopped)
     stop_timer.start(150)
 
+    start_update_check(http)
     with _serve_desktop_window(http):
         if login_start and tray_available and desktop_tools.settings()['minimized']:
             # Keep the WebView unloaded until the user clicks the tray icon.
@@ -479,6 +475,8 @@ def _run_webkit_desktop_window(http, url):
     window_hooks = {'show': None, 'compact': None}
 
     def activate(application):
+        # Only the primary GTK process owns the persistent server and the tray.
+        start_update_check(http)
         if window_hooks['show'] is not None:
             window_hooks['show']('')
             return
@@ -674,6 +672,7 @@ def _run_app_mode_browser_window(http, url):
                 candidates.append(['flatpak', 'run', app_id, *common_flags])
     if not candidates:
         return False
+    start_update_check(http)
     with _serve_desktop_window(http):
         proc = subprocess.Popen(candidates[0], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -685,11 +684,27 @@ def _run_app_mode_browser_window(http, url):
     return True
 
 
+def start_update_check(http):
+    if getattr(http, 'startup_check', None) is None:
+        http.startup_check = threading.Thread(target=_tray_update_check, daemon=True)
+        http.startup_check.start()
+
+
+def _tray_update_check():
+    import desktop_tools
+    prefs = manager_preferences.settings()
+    if prefs['updateCheck'] and prefs['startupCheck']:
+        result = release_feed.status(True, force=True)
+        if result['available'] and not result['failed'] and desktop_tools.settings()['notify']:
+            desktop_tools.notify('Update available · '+result['latest'], 'overview')
+
+
 def _launch_dedicated_window(http, url):
     if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
         return False
     import desktop_tools
-    launchers = (_run_webkit_desktop_window, _run_qt_dedicated_window) if getattr(http,'login',False) and desktop_tools.settings()['minimized'] else (
+    minimized = getattr(http,'login',False) and desktop_tools.settings()['minimized']
+    launchers = (_run_webkit_desktop_window, _run_qt_dedicated_window) if minimized else (
         _run_webkit_desktop_window, _run_qt_dedicated_window, _run_app_mode_browser_window)
     for launch_window in launchers:
         try:
@@ -721,7 +736,7 @@ def _run_layer_shell_popup():
     gi.require_version('Gdk', '3.0')
     gi.require_version('WebKit2', '4.1')
     gi.require_version('GtkLayerShell', '0.1')
-    from gi.repository import Gdk, GLib, Gtk, GtkLayerShell, WebKit2
+    from gi.repository import GLib, Gtk, GtkLayerShell, WebKit2
 
     Gtk.init([])
     if not GtkLayerShell.is_supported():
@@ -788,12 +803,6 @@ def _run_layer_shell_popup():
         Gtk.main_quit()
         return False
 
-    def on_key(_win, event):
-        if event.keyval == Gdk.KEY_Escape:
-            Gtk.main_quit()
-            return True
-        return False
-
     def on_focus_out(_win, event):
         # Ignore transient focus-out caused by native <select> popups or internal grab menus.
         if getattr(event, 'send_event', False):
@@ -803,13 +812,13 @@ def _run_layer_shell_popup():
         return False
 
     win.connect('destroy', close_popup)
-    win.connect('key-press-event', on_key)
     win.connect('focus-out-event', on_focus_out)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, close_popup)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, close_popup)
 
     view.load_uri(url)
     win.show_all()
+    view.grab_focus()
     shown_at['t'] = time.monotonic()
     Gtk.main()
     return 0

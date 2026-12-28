@@ -201,7 +201,7 @@ async function openGuidedSetup(){
   guidedMount('remotePairDevice','guidedPairControls');
   guidedMount('remoteDevicePanel','guidedPairControls');
   $('remoteStreamingServices').open=true;
-  guidedDialog.showModal();
+  bcmCompanion.showDialog(guidedDialog);
   if(guidedState.connection==='http')$('remoteNetwork').closest('details').open=true;
   guidedShow(guidedFirstStep(remoteConnection,guidedState));
   // The change feed normally observes pairing immediately. Recheck while this step is open.
@@ -231,19 +231,19 @@ $('guidedRepairStreaming').onclick=()=>guidedAction(async()=>{
  const request={components:['bcm-remote'],choice:'none',preferredController};
  const plan=await api('/api/install/preview',request);
  if(!plan.components.length)throw Error('No package repair is needed. Recheck Sunshine setup or review System Management → Diagnostics.');
- if(!confirm('Install or repair Remote and its required streaming resources?'+(plan.dependencies?.length?' System packages: '+plan.dependencies.join(', '):'')))return;
+ if(!await bcmCompanion.ask('Install or repair Remote and its required streaming resources?'+(plan.dependencies?.length?' System packages: '+plan.dependencies.join(', '):'')))return;
  const button=$('guidedRepairStreaming');
  button.textContent='Working — follow Konsole prompts…';
  try{await prepareApplication(request,plan,false);}
  finally{button.textContent='Install or repair streaming';await refreshGuidedSetup();}
 });
 $('guidedEnableRemote').onclick=()=>guidedAction(async()=>{
- if(!confirm('Resume the Remote service using the saved settings?'))return;
+ if(!await bcmCompanion.ask('Resume the Remote service using the saved settings?'))return;
  await api('/api/components/activation',{feature:'bcm-remote',enabled:true,confirmed:true});
  await refreshGuidedSetup();
 });
 $('guidedEnableStreaming').onclick=()=>guidedAction(async()=>{
- if(!confirm('Enable Remote Streaming?'))return;
+ if(!await bcmCompanion.ask('Enable Remote Streaming?'))return;
  await api('/api/components/activation',{feature:'remote-streaming',enabled:true,confirmed:true});
  await refreshGuidedSetup();
 });
@@ -255,7 +255,7 @@ $('guidedNext').onclick=()=>guidedAction(async()=>{
 });
 $('guidedClose').onclick=()=>guidedDialog.close();
 $('guidedRestart').onclick=()=>guidedAction(async()=>{
- if(confirm('Restart this PC now to finish the pending Remote setup? Save open work first.'))await api('/api/system/reboot',{confirmed:true});
+ if(await bcmCompanion.ask('Restart this PC now to finish the pending Remote setup? Save open work first.'))await api('/api/system/reboot',{confirmed:true});
 });
 guidedDialog.addEventListener('click',event=>{
  const button=event.target.closest('button');

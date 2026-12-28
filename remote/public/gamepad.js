@@ -453,13 +453,13 @@ function padLayout(root,controls,cross,preferences,signal,onResize) {
   };
 }
 
-export function editLayout(root,bar,preferences,signal) {
+export function editLayout(root,bar,preferences,signal,qam=true) {
   let drag,multiple=false;
   const selected=new Set([17]);
   const select=bar.querySelector('select'), visibility=bar.querySelector('[data-hide]');
   const size=bar.querySelector('input[type=range]'), note=bar.querySelector('[role=status]');
   const multi=bar.querySelector('[data-multiple]'), clear=bar.querySelector('[data-clear]');
-  const layout=touchPad(root,null,signal,false,preferences,true);
+  const layout=touchPad(root,null,signal,false,preferences,qam);
   function refresh(ok=true) {
     for (const [id,el] of layout.elements) {
       el.classList.toggle('selected',selected.has(id));

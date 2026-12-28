@@ -18,7 +18,7 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
       el.disabled=true;
       status.textContent='';
       try {await fn();}
-      catch (error) {status.textContent=error.message || 'Check HTTPS and permissions.';}
+      catch (error) {bcmCompanion.showError(status,error.message || 'Check HTTPS and permissions.');}
       finally {el.disabled=false;}
     };
     return el;
@@ -48,6 +48,7 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
     status.textContent='';
     if (result.secret) return instructions(result.items.find(item=>item.id===result.key));
     overview();
+    if(data.op!=='list')bcmCompanion.result(root,'Integration settings updated.');
   }
   function overview() {
     const {enabled,items,endpoints}=current;
@@ -77,6 +78,7 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
     }
   }
   function edit(item) {
+    bcmCompanion.reveal(body);
     const platform=select(Object.entries(platforms),item?.platform);
     const name=element('input');
     name.maxLength=64;
@@ -111,6 +113,7 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
     },true),button('Cancel',overview)));
   }
   function instructions(item) {
+    bcmCompanion.reveal(body);
     const host=select(current.endpoints.map(e=>[e,e]));
     const actions=select(current.choices.filter(a=>item.actions.includes(a.id)).map(a=>[a.id,a.name]));
     const values=element('div','','integration-stack');
@@ -151,7 +154,6 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
         step('3. Paste this line into Headers. Leave Body empty and save.',copy('header','Authorization: '+auth));
       }
       const advanced=element('details');
-      advanced.open=item.platform==='Generic HTTP';
       const body=JSON.stringify({action:actions.value});
       advanced.append(element('summary','API details'),element('p','POST · '+base+'execute'),
         element('code',body),line(copy('endpoint',base+'execute'),copy('JSON body',body),

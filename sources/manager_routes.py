@@ -287,6 +287,16 @@ def post_pc_status(server, data):
     return pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'))
 
 
+def post_device_selection(server, data):
+    kind = data.get('selector')
+    if kind not in ('audio','display'):
+        raise ValueError('Unknown selector.')
+    manager_components.require_component_enabled('audio' if kind=='audio' else 'displays')
+    if 'params' in data:
+        return manager_displays.apply_selection(kind, data['params'])
+    return manager_displays.selection_inventory(kind)
+
+
 def post_automation(server, data):
     import automation
     return automation.manage(data)
@@ -552,7 +562,8 @@ def post_controller_wake_device(server, data):
 
 
 def post_controller_audio(server, data):
-    return manager_wake.controller_audio_action(data.get('id'),data.get('enabled'))
+    return manager_wake.controller_audio_action(
+        data.get('id'), data.get('enabled'), output_target=data.get('outputTarget'))
 
 
 def post_controller_defaults(server, data):
@@ -654,11 +665,15 @@ def post_update_self(server, data):
 
 
 def post_update_start(server, data):
-    return manager_updates.start_release_update(server,data.get('token'),data.get('confirmed'))
+    return manager_updates.start_release_update(server,data.get('token'),data.get('confirmed'),
+                                                switch_to=data.get('switchTo'))
 
 
 def post_update_download(server, data):
-    return manager_updates.download_release(server, data.get('version'))
+    target = data.get('switchTo')
+    if target is not None and not manager_preferences.settings()['updateCheck']:
+        raise ValueError('Enable GitHub checks before switching channels.')
+    return manager_updates.download_release(server, data.get('version'), switch_to=target)
 
 
 def post_diagnose(server, data):
@@ -762,12 +777,26 @@ def post_stop(server, data):
 
 def get_update_check(server, query):
     import release_feed
-    return release_feed.status(manager_preferences.settings()['updateCheck'])
+    prefs = manager_preferences.settings()
+    if query == 'periodic=1':
+        return release_feed.status(prefs['updateCheck'])
+    # A recreated window reads the result of this process's single startup job.
+    if worker := getattr(server, 'startup_check', None):
+        worker.join()
+    automatic = bool(worker and prefs['startupCheck'] and prefs['updateCheck'])
+    # First presentation can be hours after minimized login. Reuse a fresh attempt.
+    result = release_feed.status(True, reopen=True) if automatic else release_feed.status(False)
+    return {**result, 'enabled': prefs['updateCheck'], 'startupChecked': automatic}
 
 
 def post_update_check(server, data):
     import release_feed
-    return release_feed.status(manager_preferences.settings()['updateCheck'],force=True)
+    enabled = manager_preferences.settings()['updateCheck']
+    if 'channel' in data:
+        if not enabled:
+            raise ValueError('Enable GitHub checks before selecting another channel.')
+        return release_feed.status(True, force=True, channel=data['channel'])
+    return release_feed.status(enabled, force=True)
 
 
 def post_update_page(server, data):
@@ -828,6 +857,7 @@ POST_ROUTES = {
     '/api/manager/quick-panel': post_manager_quick_panel,
     '/api/manager/remote-setup': post_manager_remote_setup,
     '/api/pc-status': post_pc_status,
+    '/api/device-selection': post_device_selection,
     '/api/automation': post_automation,
     '/api/desktop': post_desktop,
     '/api/window/expand': post_window_expand,

@@ -286,7 +286,39 @@ function displayPreviewDebug(event,info){
   }
  }catch(_){}
 }
+function showStreamProfiles(){
+ if(!screens||$('streamProfiles').hidden)return;
+ const baseline=screenBaseline;
+ CompanionDisplayLayout.streamingList($('streamProfiles'),{
+  profiles:baseline.streamingProfiles||{},standard:screens.profiles,inventory:detectedDisplays,live:!!detectedDisplays.length,
+  async save(id,p){
+   const next={...baseline.streamingProfiles};
+   if(p)next[id]=p;else delete next[id];
+   const r=await api('/api/screens/save',{doc:{...baseline,streamingProfiles:next},baseline});
+   screenBaseline=r.doc;
+   screens.streamingProfiles=structuredClone(r.doc.streamingProfiles);
+   const preview=$('streamProfiles').querySelector('[data-stream-preview="'+CSS.escape(id)+'"]');
+   if(preview)preview.open=false;
+   detailsState.delete('stream-preview:'+id);
+   showStreamProfiles();completed(r.message);
+  }
+ });
+}
+function setProfileVisibility(stream){
+ $('standardProfiles').hidden=stream;
+ $('streamProfiles').hidden=!stream;
+ $('standardType').setAttribute('aria-pressed',String(!stream));
+ $('streamType').setAttribute('aria-pressed',String(stream));
+}
+function switchProfileType(stream){
+ if(stream&&screens&&!$('standardProfiles').hidden)readScreen();
+ setProfileVisibility(stream);
+ if(stream)showStreamProfiles();else if(screens)displayScreen();
+}
+$('streamType').onclick=()=>switchProfileType(true);
+$('standardType').onclick=()=>switchProfileType(false);
 function screenEditorIdle(){
+ if(document.querySelector(".sp-dialog[open]"))return false;
  return (currentTab==='screens'||currentTab==='screens-profiles')&&
   !changedSections.has('screens')&&!changedSections.has('screens-profiles')&&
   !document.activeElement?.closest('#screens-profiles input,#screens-profiles select,#screens-profiles textarea');
@@ -376,7 +408,7 @@ function displayScreen(){screenChoices();const p=screens.profiles[curScreen];$('
  renderSelectedOutput(p);
  layoutPreview();}
 async function loadDetectedAudio(){try{detectedAudio=await api('/api/screens/audio')}catch(_){detectedAudio={available:false,outputs:[],current:null}}if(screens&&screenEditorIdle())renderAudioControls(screens.profiles[curScreen]);return detectedAudio}
-async function loadDetected(refreshEditor=true){let r=await api('/api/screens/detect');detectedDisplays=r.displays||[];$('displayDiscovery').innerHTML=`<p>${esc(r.message)}</p>`+(detectedDisplays.length?`<div class="display-detected">${detectedDisplays.map(d=>`<div class="display-token"><strong>${esc(d.name)}</strong><div>${esc(d.currentMode||'No mode')} · ${d.modes.length} modes · ${d.enabled?'enabled':'disabled'}</div></div>`).join('')}</div>`:'');if(screens&&refreshEditor&&(currentTab==='screens'||currentTab==='screens-profiles')){readScreen();displayScreen()}return r}
+async function loadDetected(refreshEditor=true){let r=await api('/api/screens/detect');detectedDisplays=r.displays||[];$('connectedSummary').textContent=String(detectedDisplays.length);if(refreshEditor)showStreamProfiles();$('displayDiscovery').innerHTML=`<p>${esc(r.message)}</p>`+(detectedDisplays.length?`<div class="display-detected">${detectedDisplays.map(d=>`<div class="display-token"><strong>${esc(d.name)}</strong><div>${esc(d.currentMode||'No mode')} · ${d.modes.length} modes · ${d.enabled?'enabled':'disabled'}</div></div>`).join('')}</div>`:'');if(screens&&refreshEditor&&(currentTab==='screens'||currentTab==='screens-profiles')){readScreen();displayScreen()}return r}
 async function loadScreens(live=false){
  const epoch=++screensLoadEpoch;
  if(!screens&&(currentTab==='screens'||currentTab==='screens-profiles')){
@@ -403,6 +435,7 @@ async function loadScreens(live=false){
  if(live&&!screenEditorIdle()){deferredEditors.add('screens-profiles');return;}
  screens=r.doc;
  screenBaseline=JSON.parse(JSON.stringify(r.doc));
+ showStreamProfiles();
  curScreen=Object.hasOwn(screens.profiles,curScreen)?curScreen:Object.keys(screens.profiles)[0]||'';
  if(currentTab==='screens'||currentTab==='screens-profiles')displayScreen();
 }
@@ -420,9 +453,9 @@ if($('screenAudioMoveStreams'))$('screenAudioMoveStreams').onchange=()=>{readScr
 if($('screenAudioRefresh'))$('screenAudioRefresh').onclick=()=>run(async()=>{readScreen();const inv=await loadDetectedAudio();notify(inv.available?inv.message:'Audio daemon unavailable.',!inv.available)});
 if($('screenAudioCapture'))$('screenAudioCapture').onclick=()=>run(async()=>{readScreen();if(!screens?.profiles?.[curScreen])throw Error('Select a display profile first.');const inv=await loadDetectedAudio();if(!inv.available||!inv.current?.target)throw Error('No active audio output detected on this PC.');const curMode=$('screenAudioMode').value;screens.profiles[curScreen].audio={mode:curMode==='device'?'device':'auto',move_streams:$('screenAudioMoveStreams').checked,target:JSON.parse(JSON.stringify(inv.current.target))};syncScreenDraftState();displayScreen();notify('Captured active audio output: '+inv.current.label+'. Click Save profiles to keep it.')});
 if($('screenAudioTest'))$('screenAudioTest').onclick=()=>run(async()=>{readScreen();if(!screens?.profiles?.[curScreen])throw Error('Select a display profile first.');const r=await api('/api/screens/audio/test',{name:curScreen,doc:screens});output('screenLog',r.message);notify(r.message,r.status==='warning'||r.status==='unavailable')});
-$('screenNew').onclick=()=>run(async()=>{readScreen();if(Object.keys(screens.profiles).length>=10)throw Error('Maximum 10 display profiles.');let name=prompt('Choose a short profile name:',uniqueProfile('my-layout'));if(!name)return;if(!validNewProfile(name))throw Error('Invalid or duplicate profile name');screens.profiles[name]={description:'',outputs:{},audio:{mode:'auto',move_streams:true}};curScreen=name;syncScreenDraftState();displayScreen();revealContext($('screenDescription'),{focus:true})});
-$('screenCapture').onclick=()=>run(async()=>{readScreen();if(Object.keys(screens.profiles).length>=10)throw Error('Maximum 10 display profiles.');if(!detectedDisplays.length)await loadDetected();if(!detectedDisplays.length)throw Error('No connected KDE displays. Open this manager in Plasma and refresh.');const inv=await loadDetectedAudio();let name=prompt('Name for the captured KDE layout:',uniqueProfile('current-layout'));if(!name)return;if(!validNewProfile(name))throw Error('Invalid or duplicate profile name');const audioCfg={mode:'auto',move_streams:true};if(inv.available&&inv.current?.target)audioCfg.target=JSON.parse(JSON.stringify(inv.current.target));screens.profiles[name]={description:'Captured from KDE Plasma',outputs:Object.fromEntries(detectedDisplays.map(d=>[d.name,fromLive(d)])),audio:audioCfg};curScreen=name;syncScreenDraftState();displayScreen();revealContext($('screenDescription'),{focus:true});notify(audioCfg.target?`Current KDE layout and audio (${audioCfg.target.label||audioCfg.target.sink_name}) captured. Click Save profiles to keep them.`:'Current KDE layout captured (Automatic display audio). Click Save profiles to keep it.')});
-$('screenRemove').onclick=()=>run(async()=>{readScreen();if(!confirm(`Remove profile "${curScreen}" from this editor? Save to persist.`))return;delete screens.profiles[curScreen];syncScreenDraftState();curScreen=Object.keys(screens.profiles)[0]||'';displayScreen()});
+$('screenNew').onclick=()=>run(async()=>{readScreen();if(Object.keys(screens.profiles).length>=10)throw Error('Maximum 10 display profiles.');let name=await bcmCompanion.ask('Choose a short profile name:',uniqueProfile('my-layout'));if(!name)return;if(!validNewProfile(name))throw Error('Invalid or duplicate profile name');screens.profiles[name]={description:'',outputs:{},audio:{mode:'auto',move_streams:true}};curScreen=name;syncScreenDraftState();displayScreen();revealContext($('screenDescription'),{focus:true})});
+$('screenCapture').onclick=()=>run(async()=>{readScreen();if(Object.keys(screens.profiles).length>=10)throw Error('Maximum 10 display profiles.');if(!detectedDisplays.length)await loadDetected();if(!detectedDisplays.length)throw Error('No connected KDE displays. Open this manager in Plasma and refresh.');const inv=await loadDetectedAudio();let name=await bcmCompanion.ask('Name for the captured KDE layout:',uniqueProfile('current-layout'));if(!name)return;if(!validNewProfile(name))throw Error('Invalid or duplicate profile name');const audioCfg={mode:'auto',move_streams:true};if(inv.available&&inv.current?.target)audioCfg.target=JSON.parse(JSON.stringify(inv.current.target));screens.profiles[name]={description:'Captured from KDE Plasma',outputs:Object.fromEntries(detectedDisplays.map(d=>[d.name,fromLive(d)])),audio:audioCfg};curScreen=name;syncScreenDraftState();displayScreen();revealContext($('screenDescription'),{focus:true});notify(audioCfg.target?`Current KDE layout and audio (${audioCfg.target.label||audioCfg.target.sink_name}) captured. Click Save profiles to keep them.`:'Current KDE layout captured (Automatic display audio). Click Save profiles to keep it.')});
+$('screenRemove').onclick=()=>run(async()=>{readScreen();if(!await bcmCompanion.ask(`Remove profile "${curScreen}" from this editor? Save to persist.`))return;delete screens.profiles[curScreen];syncScreenDraftState();curScreen=Object.keys(screens.profiles)[0]||'';displayScreen()});
 $('screenAddOutput').onclick=()=>run(async()=>addOutputToProfile($('screenOutputChoice').value));
 function arrangeScreens(vertical){
  readScreen();
@@ -440,9 +473,9 @@ function arrangeScreens(vertical){
 }
 $('screenArrangeH').onclick=()=>run(async()=>arrangeScreens(false));
 $('screenArrangeV').onclick=()=>run(async()=>arrangeScreens(true));
-$('screenSave').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});changedSections.delete('screens');changedSections.delete('screens-profiles');notify(r.message);await loadScreens()});
+$('screenSave').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});changedSections.delete('screens');changedSections.delete('screens-profiles');await loadScreens();completed(r.message,$('standardProfiles'))});
 $('screenPreview').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',r.command);notify('Preview generated. No profile saved or applied.')});
-$('screenApply').onclick=()=>run(async()=>{readScreen();let preview=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',preview.command);if(!confirm(`Apply display profile "${curScreen}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;const saved=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=saved.doc;changedSections.delete('screens');changedSections.delete('screens-profiles');let r=await api('/api/screens/apply',{name:curScreen,confirmed:true});output('screenLog',r.message||'Command executed');notify(r.exit===0?'Display profile applied.':'Display command returned an error.',r.exit!==0)});
+$('screenApply').onclick=()=>run(async()=>{readScreen();let preview=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',preview.command);if(!await bcmCompanion.ask(`Apply display profile "${curScreen}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;const saved=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=saved.doc;changedSections.delete('screens');changedSections.delete('screens-profiles');let r=await api('/api/screens/apply',{name:curScreen,confirmed:true});output('screenLog',r.message||'Command executed');if(r.exit===0)completed('Display profile applied.',$('standardProfiles'));else notify('Display command returned an error.',true)});
 $('screenStatus').onclick=()=>run(async()=>{let r=await loadDetected();output('screenStatusLog',r.available?'Connected outputs and resolution lists refreshed.':r.message)});
 async function loadGameModeAndCec(rescan=false){
  try{
@@ -451,6 +484,7 @@ async function loadGameModeAndCec(rescan=false){
   if(badge)badge.textContent=gm.sessionMode==='game'?'Game Mode':'Desktop Mode';
   if(sel){
    const cur=gm.selected||'';
+   $('gmSummary').textContent=cur||'Automatic';
    const opts=['',...new Set([...(gm.outputs||[]),...(cur?[cur]:[])])];
    sel.replaceChildren(...opts.map(v=>new Option(v||'Automatic (Bazzite default)',v,false,v===cur)));
    sel.disabled=!gm.supported;
@@ -464,6 +498,7 @@ async function loadGameModeAndCec(rescan=false){
   }));
   const badge=$('hdmiCecBadge'),st=$('hdmiCecStatus'),diag=$('hdmiCecDiagnostics');
   const labels={enabled:'Enabled',disabled:'Disabled',hardware_unavailable:'No hardware',unsupported_operation:'Unsupported',error:'Error'};
+  $('cecSummary').textContent=labels[cec.status]||cec.status;
   if(badge)badge.textContent=labels[cec.status]||cec.status;
   if(st)st.textContent=cec.message||'';
   if(diag)diag.textContent=JSON.stringify({
@@ -509,7 +544,7 @@ async function loadGameModeAndCec(rescan=false){
 }
 $('gameModeDisplaySave')?.addEventListener('click',()=>run(async()=>{
  const res=await api('/api/screens/gamemode',{output:$('gameModeDisplaySelect').value});
- notify(res.message||'Game Mode display saved.',false);
+ completed(res.message||'Game Mode display saved.');
  loadGameModeAndCec();
 }));
 $('gameModeDisplayRefresh')?.addEventListener('click',()=>run(loadGameModeAndCec));

@@ -1,5 +1,30 @@
 # Remote Input, Gamescope, keyboards, gamepads, controller wake, audio and hardware acceptance
 
+### 1.6.0-experimental.1
+
+Use device_sources for both event paths and keep receiver slots distinct. Compare against a baseline and suppress negative triggers on probe failure. Maintain the separate evidence gates for Game Mode. Check both hardware and effective wake state.
+
+### 1.5.3-experimental.33
+
+Route Remote Enable Wake through manager_wake.wake_device_setup with desktop=False. Preserve the configuration scope, installation lock and device ID checks. Read back the live inventory after each attempt.
+
+
+### 1.5.3-experimental.32 · Interface consistency
+
+The standalone gamepad already uses 2000 ms. Exercise early release, pointer cancellation, input teardown and both orientations in the upgrade fixture. Keep streaming controls independent.
+
+### 1.5.3-experimental.30 · Shared launcher and controls
+
+Use the live pad surface and the same QAM availability in the editor. Keep tools above the surface and verify geometry after unfolding Appearance. Open populated named device groups on entry. Preserve explicit disclosure changes on refresh.
+
+### 1.5.3-experimental.29 · Remote and streaming
+
+Keep the shared gamepad layout per orientation. Apply opacity to unselected controls during editing. Preserve saved anchors when avoiding the visible pad. A separate automatic portrait preset is deferred pending physical reach and collision checks with customized layouts.
+
+### 1.5.3-experimental.25 · Interface acceptance
+
+Device categories and nested audio settings start closed. Restore same-page disclosures by device ID. Check keyboard and controller traversal separately from pointer scrolling.
+
 11. **Controller wake.** Keep one monitor in the existing gamepad reader. Use verified kernel, USB and BlueZ paths for attribution. After a completed suspend, an authorized physical controller qualifies if it reconnects within six seconds, including hardware Unsupported, including when another source woke the PC or multiple controllers reconnect. A reused evdev number can belong to a new physical input instance. For inference based only on button activity, require meaningful gamepad input from a single controller and reject credible competing wake evidence. A counter reset or replacement is ambiguous evidence. Reject late input and virtual mirrors. Store manual classification by stable paired device or USB identity with the original metadata for disconnected devices. Classification overrides affect matching and never apply hardware wake flags. Use Devices & Wake → Devices as the single classification source. Keep automatically unclassified peripherals in the collapsed Uncategorized group and ineligible for wake. Keep explicit Other Devices separate. Explicitly classified peripherals can use hardware wake where supported. Limit Allowed Controllers and battery reporting to eligible controller identities with safe physical correlation. Show the hub name and port in the controller's single row. Keep Bluetooth adapter controls in their own section. Keep the per-device Game Mode switch and display name independent. Store Enable wake and Game Mode after wake independently of the USB route. Prefer a verified hardware serial, then unambiguous descriptors. Keep ambiguous devices and conflicting legacy preferences separate. Rediscover current USB device, HID interface, hub and verified USB host controls before writes. Keep an authorized desired wake setting when the path is unavailable. Reuse the hardware ledger for restoration and reference counts. Keep a previously identified receiver configurable in standby without treating that display association as resume evidence. Never disable a shared hub in response to an individual exclusion. Revalidate a dedicated single-port hub and its attached receiver under the hardware transaction before disabling it. Keep the saved per-receiver exclusion even if the kernel resets hardware wake. Retry through existing authorization. Remove a device’s saved wake data and suppress only the current connection until it is rediscovered. Restore only logged Manager-owned USB wake changes and udev rules. Use one decision per resume and log evidence without storing input events. Log attribution, request acceptance, Steam Game Mode startup, and return to Desktop Mode separately. Confirm Steam after it is using the Gamescope display socket. An active session-launcher process alone can represent Bazzite's recovery. Leave that recovery under Bazzite's control. Use supported Bazzite mechanisms and leave the Display Manager running.
 
 11a. **Steam Controller receiver and batteries.** Treat 28de:1304 as a Puck. Use the existing passive Triton reader for live slot, charge and disconnect reports. Distinguish a Steam Controller wireless USB receiver from the physical Steam Controller. Keep the receiver row independently configurable for Wake on Controller, and report the physical controller as connected only when Linux exposes its live input or battery state. Match wired and wireless Steam Controller batteries through the existing controller identity and custom name, use Linux power_supply or the private Steam reader runtime state without adding a competing HID reader, and report unavailable battery honestly without inventing values or relying on hardcoded serials. Exclude wireless receivers, disconnected controllers and non-controller devices from Remote Controller batteries, and refresh connect, disconnect, battery, charging and rename changes through the existing change feed.

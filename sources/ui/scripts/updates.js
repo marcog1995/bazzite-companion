@@ -3,6 +3,9 @@ let pendingManagerRelease=null;
 let updateRefreshTimer=null;
 let releaseCheck=null;
 let downloadingUpdate=false;
+let channelPreview=null;
+let channelRequest=0;
+const channelLabel=value=>value==='experimental'?'Experimental':'Stable';
 
 function showManagerUpdate(status){
  const result=beginOperationLog(status.operation||'update');
@@ -54,6 +57,7 @@ async function selectManagerRelease(){
 }
 function showReleasePreview(result, name){
  pendingManagerRelease=result;
+ $('applyManagerUpdate').textContent=result.switchFrom?'Switch to '+channelLabel(result.channel):'Install Selected Update';
  $('applyManagerUpdate').disabled=false;
  output('managerUpdatePreview',[
   `Selected: ${name}\nCurrent: ${result.currentVersion}\nRelease: ${result.version} (${result.channel})`,
@@ -67,7 +71,7 @@ async function triggerSelfUpdate(){
  const currentVer=$('runningVersion')?.textContent||'this release';
  const migrateLegacy=lastState?.legacyExperimentalUpdate===true;
  const choice=migrateLegacy?'Switch this legacy installation to the Experimental update channel?\n\n':'';
- if(!confirm(`${choice}Update the installed Manager and all installed components to v${currentVer}?\n\n${updateScope}`))return;
+ if(!await bcmCompanion.ask(`${choice}Update the installed Manager and all installed components to v${currentVer}?\n\n${updateScope}`))return;
  const result=await api('/api/update/self',{confirmed:true,migrateLegacy});
  showManagerUpdate({running:true,operation:result.jobToken,output:result.message});
  void watchManagerUpdate({reload:true});
@@ -76,35 +80,83 @@ if($('selfUpdateNow'))$('selfUpdateNow').onclick=$('managerUpdatePrimary').oncli
 if($('overviewSelfUpdate'))$('overviewSelfUpdate').onclick=()=>run(triggerSelfUpdate);
 $('chooseManagerUpdate').onclick=()=>$('managerUpdateZip').click();
 $('managerUpdateZip').onchange=()=>run(selectManagerRelease);
-$('applyManagerUpdate').onclick=()=>run(async()=>{
+async function confirmManagerRelease(){
  const prepared=pendingManagerRelease;if(!prepared)throw Error('Select and validate a ZIP or PYZ first');
+ const switching=Boolean(prepared.switchFrom);
+ if(switching&&!$('updateCheck').checked)throw Error('Enable GitHub checks before switching channels.');
  const caution=prepared.origin.state==='published'?'':prepared.origin.message+'\n\n';
- if(!confirm(`${caution}Install release ${prepared.version} and update the Manager and all installed components?\n\n${updateScope} Follow any prompts in Konsole. The Manager will show the operation log.`))return;
- const result=await api('/api/update/start',{token:prepared.token,confirmed:true});
+ const question=switching?
+  `Switch from ${channelLabel(releaseCheck.channel)} ${prepared.switchFrom} to ${channelLabel(prepared.channel)} ${prepared.version}?\n\nThis can install an older version. Experimental releases may be unstable. Manager will back up portable settings and validate them with the target before updating all installed components. Pairings remain on this PC. Follow the prompts in Konsole.`:
+  `${caution}Install release ${prepared.version} and update the Manager and all installed components?\n\n${updateScope} Follow any prompts in Konsole. The Manager will show the operation log.`;
+ if(!await bcmCompanion.ask(question)||prepared!==pendingManagerRelease)return;
+ const result=await api('/api/update/start',{token:prepared.token,confirmed:true,...(switching?{switchTo:prepared.channel}:{})});
  $('applyManagerUpdate').disabled=true;pendingManagerRelease=null;
  showManagerUpdate({running:true,operation:result.jobToken,output:result.message});
  void watchManagerUpdate({reload:true});
-});
+}
+$('applyManagerUpdate').onclick=()=>run(confirmManagerRelease);
 function renderReleaseCheck(){
- const check=releaseCheck||{};
- const channel=check.channel==='experimental'?'Experimental':'Stable';
- $('releaseCheckStatus').textContent=downloadingUpdate?'Downloading and verifying the update…':
-  check.available?`${channel} version ${check.latest} is available.`:
-  check.failed?'Could not reach GitHub. The Manager will try again later.':
-  check.checked?`No newer ${channel} update. Checked ${new Date(check.checked*1000).toLocaleString()}.`:
-  check.enabled===false?'Automatic checks are off.':'Not checked yet.';
+ const check=channelPreview||releaseCheck||{};
+ const selector=$('releaseChannel');
+ if(!channelPreview&&releaseCheck)selector.value=releaseCheck.channel;
+ selector.disabled=!releaseCheck||!$('updateCheck').checked||downloadingUpdate;
+ const channel=channelLabel(check.channel);
+ const last=check.checked?new Date(check.checked*1000).toLocaleString():'Never';
+ const status=downloadingUpdate?'Downloading and verifying…':check.loading?'Checking…':
+  check.failed?'GitHub unavailable. Showing saved information.':
+  check.checked&&!check.latest?'No valid release found.':
+  check.switching?(check.canDownload?'Review compatibility before switching.':'Open the installed Manager with matching component versions to switch.'):
+  check.available?'Update available.':'';
+ $('releaseCheckStatus').textContent=[channel+' · Latest: '+(check.latest||'—'),'Last successful check: '+last,status].filter(Boolean).join(' · ');
  $('openReleasesPage').hidden=!check.available;
  $('downloadManagerUpdate').hidden=!check.canDownload;
- $('downloadManagerUpdate').disabled=downloadingUpdate;
- $('releaseNotes').hidden=!check.available||!check.notes;
+ $('downloadManagerUpdate').textContent=check.switching?'Switch to '+channel:'Download Update';
+ $('downloadManagerUpdate').disabled=downloadingUpdate||!!check.loading;
+ $('checkForUpdates').disabled=downloadingUpdate||!!check.loading;
+ $('releaseNotes').hidden=!check.notes;
  $('releaseNotesText').textContent=check.notes||'';
  renderDashboardAlerts();
 }
-async function loadReleaseCheck(){
- try{releaseCheck=await api('/api/update/check');renderReleaseCheck();}
+async function loadReleaseCheck(periodic=false){
+ if(!$('updateCheck').checked){channelRequest++;channelPreview=null;}
+ const previous=releaseCheck;
+ try{const result=await api('/api/update/check'+(periodic?'?periodic=1':''));
+  if(previous!==releaseCheck&&result.checked<=releaseCheck?.checked)return;
+  releaseCheck=result;
+  renderReleaseCheck();
+  if(!periodic&&previous?.checked!==result.checked&&releaseCheck.startupChecked&&releaseCheck.available&&!releaseCheck.failed)
+   notify('Update available · '+releaseCheck.latest,'notice');
+ }
  catch(_){/* The check is optional. Installation and updates from a file keep working. */}
 }
-$('checkForUpdates').onclick=()=>run(async()=>{releaseCheck=await api('/api/update/check',{});renderReleaseCheck();});
+async function previewChannel(){
+ const channel=$('releaseChannel').value;
+ const request=++channelRequest;
+ pendingManagerRelease=null;
+ $('applyManagerUpdate').disabled=true;
+ $('applyManagerUpdate').textContent='Install Selected Update';
+ $('managerUpdatePreview').hidden=true;
+ channelPreview={channel,loading:true};
+ renderReleaseCheck();
+ try{
+  const result=await api('/api/update/check',{channel});
+  if(request!==channelRequest)return;
+  channelPreview=result.switching?result:null;
+  if(!result.switching)releaseCheck=result;
+ }catch(error){
+  if(request===channelRequest)channelPreview=null;
+  throw error;
+ }finally{renderReleaseCheck();}
+}
+$('releaseChannel').onchange=()=>run(previewChannel);
+$('checkForUpdates').onclick=()=>run(async()=>{
+ if(channelPreview)return previewChannel();
+ const button=$('checkForUpdates');
+ button.disabled=true;
+ button.textContent='Checking…';
+ try{releaseCheck=await api('/api/update/check',{});renderReleaseCheck();}
+ finally{button.disabled=false;button.textContent='Check Now';}
+});
 $('dashboardCheckUpdates')?.addEventListener('click',()=>run(async()=>{
  const btn=$('dashboardCheckUpdates');
  const prev=btn.textContent;
@@ -113,8 +165,8 @@ $('dashboardCheckUpdates')?.addEventListener('click',()=>run(async()=>{
  try{
   releaseCheck=await api('/api/update/check',{});
   renderReleaseCheck();
-  const msg=releaseCheck.available?`Update available: v${releaseCheck.latest}.`:
-   releaseCheck.failed?'Could not reach GitHub. Try again later.':
+  const msg=releaseCheck.failed?'Could not reach GitHub. Try again later.':
+   releaseCheck.available?`Update available: v${releaseCheck.latest}.`:
    'Manager is up to date.';
   notify(msg,releaseCheck.failed?'notice':false);
  }finally{
@@ -125,14 +177,16 @@ $('dashboardCheckUpdates')?.addEventListener('click',()=>run(async()=>{
 $('openReleasesPage').onclick=()=>run(()=>api('/api/update/page',{}));
 $('downloadManagerUpdate').onclick=()=>run(async()=>{
  const epoch=installDraftEpoch;
- if(downloadingUpdate||!releaseCheck?.available)return;
+ const check=channelPreview||releaseCheck;
+ if(downloadingUpdate||!check?.canDownload)return;
  downloadingUpdate=true;
  renderReleaseCheck();
  try{
-  const result=await api('/api/update/download',{version:releaseCheck.latest});
+  const result=await api('/api/update/download',{version:check.latest,...(check.switching?{switchTo:check.channel}:{})});
   if(epoch!==installDraftEpoch||currentTab!=='install')return;
   showReleasePreview(result,result.name);
-  $('applyManagerUpdate').focus();
+  if(result.switchFrom)await confirmManagerRelease();
+  else $('applyManagerUpdate').focus();
  }finally{
   downloadingUpdate=false;
   renderReleaseCheck();

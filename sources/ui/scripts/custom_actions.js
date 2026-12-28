@@ -1,4 +1,4 @@
-function actionLabel(id){if(id.startsWith('target:')){const t=aliasOptions().find(x=>x.id===id);return t?t.category.charAt(0).toUpperCase()+t.category.slice(1)+' · '+t.alias:'Assign an alias';}if(id.startsWith('user-bcm-'))return customRegistry?.names?.[id]||'Saved automation';return id.replace(/^audio:/,'Audio · ').replace(/^steam:/,'Steam · ').replace(/^screen:/,'Display profile · ').replace(/^user-/,'Custom · ').replace(/-/g,' ').replace(/\b\w/g,m=>m.toUpperCase())}
+function actionLabel(id){if(id.startsWith('target:')){const t=aliasOptions().find(x=>x.id===id);if(t?.category==='custom')return t.label;return t?t.category.charAt(0).toUpperCase()+t.category.slice(1)+' · '+t.alias:'Assign an alias';}if(id.startsWith('user-bcm-'))return customRegistry?.names?.[id]||'Saved automation';return id.replace(/^audio:/,'Audio · ').replace(/^steam:/,'Steam · ').replace(/^screen:/,'Display profile · ').replace(/^user-/,'Custom · ').replace(/-/g,' ').replace(/\b\w/g,m=>m.toUpperCase())}
 function customEntry(entry){return typeof entry==='string'?{script:entry,args:[]}:{script:entry.script,args:entry.args||[]}}
 function displayArg(arg){return /^[a-zA-Z0-9_./:@+-]+$/.test(arg)?arg:"'"+arg.replace(/'/g,"'\\''")+"'"}
 function customArgPreview(args){return args.map(displayArg).join(' ')}
@@ -40,7 +40,7 @@ async function loadCustomActions(){
  const select=$('variantScript'),preferred=select.value;
  select.innerHTML=scripts.length?scripts.map(f=>`<option value="${esc(f)}">${esc(f)}</option>`).join(''):'<option value="">Import or register a script first</option>';
  if(scripts.includes(preferred))select.value=preferred;
- document.querySelectorAll('[data-remove-custom]').forEach(el=>el.onclick=()=>run(async()=>{if(!confirm('Remove '+(customRegistry.names?.[el.dataset.removeCustom]||'this action')+'? Its managed script will also be deleted if no other action uses it.'))return;const result=await api('/api/actions/delete',{action:el.dataset.removeCustom});await loadCustomActions();notify(result.message) }));
+ document.querySelectorAll('[data-remove-custom]').forEach(el=>el.onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Remove '+(customRegistry.names?.[el.dataset.removeCustom]||'this action')+'? Its managed script will also be deleted if no other action uses it.'))return;const result=await api('/api/actions/delete',{action:el.dataset.removeCustom});await loadCustomActions();completed(result.message) }));
 }
 $('browseCustomScript').onclick=()=>$('customImportFile').click();
 // Only replace a filename-generated suggestion. User-entered action names win.
@@ -67,22 +67,22 @@ $('customActionSubmit').onclick=()=>run(async()=>{
   const file=$('customImportFile').files[0];
   if(!file)throw Error('Choose a script file using the file picker first.');
   if(file.size>384*1024)throw Error('Script exceeds the 384 KiB import limit.');
-  if(!confirm(`Install a copy of ${file.name} into the dedicated actions directory and register user-${slug}?\n\nOnly import code you trust. The script will be executable by your Linux user account.`))return;
+  if(!await bcmCompanion.ask(`Install a copy of ${file.name} into the dedicated actions directory and register user-${slug}?\n\nOnly import code you trust. The script will be executable by your Linux user account.`))return;
   const r=await api('/api/actions/import',{slug,filename:file.name,content_b64:await readFileBase64(file),args,category});
   $('customImportFile').value='';$('customImportFileLabel').textContent='No file selected';$('customActionName').value='';$('customActionArgs').value='';customSuggestedName='';
   await loadCustomActions();
   if(r.script){const options=[...$('variantScript').options];if(options.some(option=>option.value===r.script))$('variantScript').value=r.script;}
-  notify(r.message);
+  completed(r.message,$('customAddPanel'));
  }else if(method==='variant'){
   const script=$('variantScript').value;if(!script)throw Error('Choose an installed script first.');
   const r=await api('/api/actions/register',{slug,script,args,category});
   $('customActionName').value='';$('customActionArgs').value='';
-  await loadCustomActions();notify(r.message);
+  await loadCustomActions();completed(r.message,$('customAddPanel'));
  }else{
   const script=$('customActionScript').value.trim();if(!script)throw Error('Enter an executable filename in the actions directory.');
   const r=await api('/api/actions/register',{slug,script,args,category});
   $('customActionName').value='';$('customActionScript').value='';$('customActionArgs').value='';
-  await loadCustomActions();notify(r.message);
+  await loadCustomActions();completed(r.message,$('customAddPanel'));
  }
 });
 selectCustomMethod('import');

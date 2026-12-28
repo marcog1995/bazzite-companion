@@ -2216,6 +2216,16 @@ class Sessions:
         reuse = options.get('reuseCapture',False)
         if type(isolate) is not bool or type(reuse) is not bool:
             raise ValueError('Invalid display or capture preference.')
+        custom = options.get('streamingProfile','')
+        expected = 'custom' if custom else 'off' if isolate else 'keep'
+        requested_mode = options.get('physicalMode',expected)
+        allow_temp_custom = (replacement is not None and virtual and not isolate
+                             and not custom and requested_mode == 'custom')
+        if virtual and not allow_temp_custom and requested_mode != expected:
+            raise ValueError('Check the physical display mode and streaming profile.')
+        if (not isinstance(custom,str) or custom and
+                (not virtual or isolate or not re.fullmatch('[a-f0-9]{32}',custom))):
+            raise ValueError('Choose a valid streaming profile for Virtual Display.')
         return (match_display,preset,selection,output,virtual,virtual_refresh,virtual_scale,replacement,
                 isolate,reuse)
 
@@ -2244,6 +2254,14 @@ class Sessions:
             mode = session_kind()
             if mode in ('transition','unavailable'):
                 raise ValueError(stream_session_issue(mode,{}))
+            custom_id = options.get('streamingProfile','')
+            custom = None
+            if custom_id and replacement is None:
+                custom = self.layout.profiles.load().get('streamingProfiles',{}).get(custom_id)
+                if not custom or custom!=options.get('streamingSnapshot'):
+                    raise ValueError('Streaming profile changed or unavailable. Synchronize before starting.')
+            isolate = isolate or bool(custom_id) or (
+                replacement is not None and virtual and options.get('physicalMode')=='custom')
             if virtual and mode != 'wayland':
                 raise ValueError('Virtual Display requires KDE Plasma Wayland Desktop Mode.')
             if mode == 'game':
@@ -2256,7 +2274,12 @@ class Sessions:
                         or time.monotonic() >= current['deadline'] or mode != current['mode']
                         or options.get('replaceInputId',current['inputId'])!=current['inputId']):
                     raise PermissionError
-                if bool(current.get('virtual')) != virtual or virtual and isolate!=current.get('isolate',False):
+                same_temp_custom = (virtual and options.get('physicalMode')=='custom'
+                                    and current.get('physicalMode')=='custom'
+                                    and custom_id==current.get('streamingProfile',''))
+                if (bool(current.get('virtual')) != virtual
+                        or (not same_temp_custom and custom_id!=current.get('streamingProfile',''))
+                        or (virtual and isolate!=current.get('isolate',False))):
                     raise ValueError('Stop streaming before changing Virtual Display.')
                 if virtual:
                     if output and output != current['virtual']['id']:
@@ -2329,7 +2352,9 @@ class Sessions:
                             current['modePending'] = True
                             targeted = self.layout.change_virtual(lease_id,current['virtual'],virtual_size,virtual_refresh,virtual_scale/100),[],''
                     elif virtual:
-                        targeted = self.layout.open_virtual(lease_id,dimensions,virtual_refresh,virtual_scale/100),[],''
+                        targeted = self.layout.open_virtual(lease_id,dimensions,virtual_refresh,virtual_scale/100,
+                                                            **({'custom':custom} if custom else
+                                                               {'extend':True} if not isolate and options.get('physicalMode')=='keep' else {})),[],''
                     elif self.layout and mode != 'game' and selection != 'current':
                         if selection != 'current' and mode == 'wayland' and not config.get('managed'):
                             if selection == 'profile':
@@ -2371,7 +2396,10 @@ class Sessions:
                     raise
             token = secrets.token_urlsafe(32)
             input_id = secrets.token_urlsafe(18)
-            self.current = {'virtual':display if virtual else None,'virtualSize':virtual_size if virtual else None,
+            applied_physical_mode = ('custom' if (custom_id or options.get('physicalMode')=='custom')
+                                     else 'off' if isolate else 'keep')
+            self.current = {'streamingProfile':custom_id,'physicalMode':applied_physical_mode,
+                            'virtual':display if virtual else None,'virtualSize':virtual_size if virtual else None,
                             'display':display,'isolate':isolate,'virtualRefresh':virtual_refresh if virtual else None,
                             'virtualScale':virtual_scale if virtual else None,
                             'exclusive':bool(replacement and current.get('exclusive')),'device':device,'digest':approved['digest'],'token':token,'client':client,'id':lease_id,
@@ -2408,6 +2436,59 @@ class Sessions:
 
     insert_text = authorized_input
 
+    def update_layout(self, device, client, options, *, remote=None):
+        """Change or edit the physical display layout during an active Virtual Display stream."""
+        if not isinstance(options, dict):
+            raise ValueError('Invalid layout update request.')
+        lease_id = options.get('lease')
+        input_id = options.get('inputId')
+        physical_mode = options.get('physicalMode')
+        if physical_mode not in ('keep', 'off', 'custom'):
+            raise ValueError('Choose Keep Current Layout, Turn Off or Custom Layout.')
+        custom_id = options.get('streamingProfile', '') or ''
+        if not isinstance(custom_id, str) or (custom_id and not re.fullmatch('[a-f0-9]{32}', custom_id)):
+            raise ValueError('Choose a valid streaming profile.')
+        snapshot = options.get('streamingSnapshot')
+        temporary = bool(options.get('temporary'))
+        with self.lock:
+            current = self.current
+            if (not current or current['device'] != device or current['client'] != client
+                    or (remote is not None and current['remote'] != remote)
+                    or current['id'] != lease_id or (input_id is not None and current['inputId'] != input_id)
+                    or not current['resource'] or not self.authorized(current)
+                    or time.monotonic() >= current['deadline'] or not active(BRIDGE_UNIT)):
+                raise PermissionError
+            if not current.get('virtual') or current.get('mode') != 'wayland' or not self.layout:
+                raise ValueError('Live layout changes require an active Virtual Display stream in KDE Plasma Wayland.')
+            if not active(HOST_UNIT):
+                raise ValueError('Sunshine closed before the display layout update.')
+            custom = None
+            if physical_mode == 'custom':
+                if temporary:
+                    if not isinstance(snapshot, dict) or not snapshot:
+                        raise ValueError('Choose a valid temporary layout.')
+                    custom = snapshot
+                else:
+                    custom = self.layout.profiles.load().get('streamingProfiles', {}).get(custom_id)
+                    if not custom or (snapshot is not None and snapshot != custom):
+                        raise ValueError('Streaming profile changed or unavailable. Review the saved layout and try again.')
+            result = self.layout.update_virtual_layout(
+                current['id'], current['virtual'], physical_mode, custom=custom)
+            current['physicalMode'] = physical_mode
+            current['streamingProfile'] = custom_id if (physical_mode == 'custom' and not temporary) else ''
+            current['isolate'] = physical_mode in ('off', 'custom')
+            current['exclusive'] = physical_mode in ('off', 'custom')
+            current['realign'] = bool(result['realign'])
+            current['realignFromLayout'] = bool(result['realign'])
+            current['deadline'] = time.monotonic() + LEASE_SECONDS
+            return {
+                'ok': True,
+                'realign': bool(result['realign']),
+                'physicalMode': physical_mode,
+                'streamingProfile': current['streamingProfile'],
+                'temporary': temporary and physical_mode == 'custom',
+            }
+
     def refresh(self, device, lease_id, *, client=None, remote=None, report=None, video=None, input_id=None):
         with self.lock:
             current = self.current
@@ -2431,7 +2512,8 @@ class Sessions:
                         raise
                 if current.get('exclusive') and report is not None:
                     report['exclusive'] = True
-                    report['realign'] = current.get('realign',False)
+                    if not current.get('realignFromLayout'):
+                        report['realign'] = current.get('realign',False)
                 # Only inspect the managed host during Game Mode viewer startup.
                 # Never expose raw logs or interpret an old disconnect as a fault.
                 if (report is not None and current['mode'] == 'game' and current['config'].get('managed')

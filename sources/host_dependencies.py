@@ -88,7 +88,7 @@ GROUP_LABELS = {
     'clipboard': 'Clipboard and input',
     'streaming': 'Remote Streaming',
     'remote': 'Remote, HTTPS and networking',
-    'controllers': 'Controllers and Wake on Controller',
+    'controllers': 'Devices & Wake',
     'audio-display': 'Audio, displays and media',
     'system': 'System, power and session',
     'ssh': 'SSH',

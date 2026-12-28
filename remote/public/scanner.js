@@ -245,7 +245,7 @@ export async function scanInvitation(decode, signal) {
   document.body.append(dialog);
   dialog.addEventListener('close',() => finish(null),{once:true});
   signal.addEventListener('abort',stop,{once:true});
-  dialog.showModal();
+  bcmCompanion.showDialog(dialog);
   if (hasCamera) void startCamera();
   else if (matchMedia('(any-pointer:coarse)').matches || /iPhone|iPad|Android/.test(navigator.userAgent)) photo();
   try {

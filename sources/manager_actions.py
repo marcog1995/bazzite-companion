@@ -45,7 +45,11 @@ def selectable_actions():
                   if t.get('aliases') and visible_target(t['target'],t.get('category'),available))
 
 
-def custom_action_names(aliases=None):
+def saved_app_kind(row):
+    return row.get('appKind') or ('Game' if row.get('app','').startswith('steam-') else 'App')
+
+
+def custom_action_names(aliases=None, *, app_kinds=None):
     """Display names are independent of stored action identities and arguments."""
     import remote_access
     aliases = aliases if aliases is not None else core.ALIASES.alias_listing()
@@ -58,6 +62,11 @@ def custom_action_names(aliases=None):
     for action,entry in load_custom_actions()['actions'].items():
         filename,args = custom_action_entry(entry)
         row = records.get(args[0],{}) if filename=='bcm-automation.py' and len(args)==2 else {}
+        if row.get('name') and row.get('kind') in ('launch','routine'):
+            if app_kinds is not None and row['kind']=='launch':
+                app_kinds[action] = saved_app_kind(row)
+            names[action] = ('Apps: ' if row['kind']=='launch' else 'Routines: ')+row['name']
+            continue
         fallback = row.get('name')
         if not fallback:
             label = action.removeprefix('user-')

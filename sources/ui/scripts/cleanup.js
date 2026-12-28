@@ -18,7 +18,7 @@ async function previewCleanup(mode){
    reset:'Remove settings and components while keeping the KDE application.'
   }[mode];
   $('resetNow').textContent={uninstall:'Confirm Uninstall',complete:'Confirm Complete Cleanup',reset:'Confirm Component Reset'}[mode];
-  $('resetConfirmArea').hidden=false;
+  $('resetConfirmArea').hidden=false;revealContext($('resetConfirmArea'));
   updateResetEnabled();notify('Cleanup preview generated. No changes made.');
 }
 $('resetPreview').onclick=()=>run(()=>previewCleanup('reset'));
@@ -39,12 +39,12 @@ $('resetNow').onclick=()=>run(async()=>{
   const phrase={uninstall:'UNINSTALL',complete:'CLEANUP',reset:'RESET'}[cleanupMode];
   if($('resetWord').value!==phrase||!$('resetCheck').checked)throw Error('Type '+phrase+' and confirm the cleanup.');
   const warning=$('cleanupDescription').textContent+' Continue with removal?';
-  if(!confirm(warning))return;
+  if(!await bcmCompanion.ask(warning))return;
   const mode=cleanupMode;
   const r=await api('/api/reset/start',{resetToken,mode,confirmation:phrase,confirmed:true,removeDependencies:mode==='complete'&&$('removeDependencies').checked});
   resetToken=null;cleanupMode=null;
   selectionState();
-  notify(r.message);$('resetConfirmArea').hidden=true;
+  completed(r.message,$('resetPanel'));$('resetConfirmArea').hidden=true;
   output('resetLog','Follow any administrator prompts in Konsole. The operation log will appear above when cleanup finishes.');
   const status=await watchComponentOperation(r,{reset:'Component reset',uninstall:'Uninstall',complete:'Complete Cleanup'}[mode],{refresh:false});
   if(status?.success)output('resetLog','Cleanup finished. You can close the Manager.');

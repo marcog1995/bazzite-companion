@@ -62,6 +62,77 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual(struct.unpack_from('<I', packet, 74)[0], expected)
                 self.assertEqual(audio.crc32_seeded(packet[:74]), expected)
 
+    def test_audio_config_report_supports_jack_speaker_and_off(self):
+        jack = audio.build_audio_config_report(2, output_target='jack')
+        self.assertEqual(len(jack), 78)
+        self.assertEqual(jack[0], 0x31)
+        self.assertEqual(jack[1], 0x20)
+        self.assertEqual(jack[2], 0x10)
+        self.assertEqual(jack[3], 0xB0)
+        self.assertEqual(jack[4], 0x80)
+        self.assertEqual(jack[7], audio.HEADPHONE_HARDWARE_VOLUME)
+        self.assertEqual(jack[8], 0x00)
+        self.assertEqual(jack[10], audio.AUDIO_CONTROL_OUTPUT_JACK)
+        self.assertEqual(jack[40], 0x00)
+        self.assertEqual(struct.unpack_from('<I', jack, 74)[0], audio.crc32_seeded(jack[:74]))
+
+        speaker = audio.build_audio_config_report(3, output_target='speaker')
+        self.assertEqual(len(speaker), 78)
+        self.assertEqual(speaker[0], 0x31)
+        self.assertEqual(speaker[1], 0x30)
+        self.assertEqual(speaker[3], 0xB0)
+        self.assertEqual(speaker[4], 0x80)
+        self.assertEqual(speaker[7], 0x00)
+        self.assertEqual(speaker[8], audio.SPEAKER_HARDWARE_VOLUME)
+        self.assertEqual(speaker[10], audio.AUDIO_CONTROL_OUTPUT_SPEAKER)
+        self.assertEqual(speaker[40], audio.SPEAKER_PRE_GAIN)
+        self.assertEqual(struct.unpack_from('<I', speaker, 74)[0], audio.crc32_seeded(speaker[:74]))
+
+        off = audio.build_audio_config_report(4, output_target='off')
+        self.assertEqual(off[7], 0x00)
+        self.assertEqual(off[8], 0x00)
+        self.assertEqual(off[10], audio.AUDIO_CONTROL_OUTPUT_JACK)
+        self.assertEqual(off[40], 0x00)
+        self.assertEqual(struct.unpack_from('<I', off, 74)[0], audio.crc32_seeded(off[:74]))
+
+        with self.assertRaises(ValueError):
+            audio.build_audio_config_report(0, output_target='hdmi')
+
+    def test_parse_jack_status_reads_0x31_status1_flags(self):
+        report = bytearray(78)
+        report[0] = 0x31
+        report[1] = 0x01
+        report[55] = audio.DS_STATUS1_HP_DETECT
+        self.assertEqual(audio.parse_jack_status(report), {'headphone': True})
+        report[55] = 0x00
+        self.assertEqual(audio.parse_jack_status(report), {'headphone': False})
+        report[1] = 0x02  # non-gamepad tag
+        self.assertIsNone(audio.parse_jack_status(report))
+        report[0] = 0x01
+        report[1] = 0x01
+        self.assertIsNone(audio.parse_jack_status(report))
+        self.assertIsNone(audio.parse_jack_status(b'\x31' * 20))
+        self.assertIsNone(audio.parse_jack_status(None))
+
+    def test_mix_pcm_for_speaker_downmixes_and_applies_gain_without_clipping(self):
+        left_only = struct.pack('<' + str(480 * 2) + 'h',
+                                *[val for _ in range(480) for val in (20000, 0)])
+        mixed = audio.mix_pcm_for_speaker(left_only, gain=0.75)
+        self.assertEqual(len(mixed), 1920)
+        samples = struct.unpack('<' + str(480 * 2) + 'h', mixed)
+        self.assertEqual(samples[0], 7500)
+        self.assertEqual(samples[1], 7500)
+
+        hot = struct.pack('<' + str(480 * 2) + 'h',
+                          *[val for _ in range(480) for val in (32767, 32767)])
+        hot_mixed = audio.mix_pcm_for_speaker(hot, gain=2.0)
+        hot_samples = struct.unpack('<' + str(480 * 2) + 'h', hot_mixed)
+        self.assertEqual(hot_samples[0], 32767)
+        self.assertEqual(hot_samples[1], 32767)
+
+        with self.assertRaisesRegex(ValueError, '1920'):
+            audio.mix_pcm_for_speaker(b'\x00' * 100)
+
     def test_audio_report_has_no_mic_duplex_and_stereo_jack_lane(self):
         frame = bytes(range(200))
         packet = audio.build_audio_report(5, 17, frame)
@@ -250,6 +321,8 @@ class SinkTests(unittest.TestCase):
             '102\tmodule-null-sink\tsink_name=other_sink\n'
             '103\tmodule-echo-cancel\tsink_name=bcm_dualsense_bt_ignored\n'
             '104\tmodule-null-sink\tsink_name=bcm_dualsense_bt_001122334455\n'
+            '105\tmodule-pipe-source\tsource_name=bcm_dualsense_bt_mic_aabbccddee01\n'
+            '106\tmodule-pipe-source\tsource_name=other_mic\n'
         )
         calls = []
 
@@ -262,10 +335,9 @@ class SinkTests(unittest.TestCase):
             return 1, '', 'Unexpected'
 
         removed = audio.cleanup_stale_modules(pactl=pactl)
-        self.assertEqual(removed, ['101', '104'])
+        self.assertEqual(removed, ['101', '104', '105'])
         self.assertEqual([call for call in calls if call[0] == 'unload-module'],
-                         [['unload-module', '101'], ['unload-module', '104']])
-
+                         [['unload-module', '101'], ['unload-module', '104'], ['unload-module', '105']])
 
 class BridgeLogicTests(unittest.TestCase):
     class FakeEncoder:
@@ -328,6 +400,125 @@ class BridgeLogicTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '1920'):
             bridge.process_frame(b'\x00' * 1919, 0.0)
 
+    def test_hot_swap_output_target_and_auto_jack_detection(self):
+        packets = []
+        encoded_inputs = []
+
+        class RecordingEncoder:
+            def encode(self, pcm):
+                encoded_inputs.append(pcm)
+                return bytes([0x5A]) * 200
+
+            def close(self):
+                pass
+
+        device = {
+            'node': '/dev/null', 'sink_name': 'bcm_dualsense_bt_aabbccddee01',
+            'description': 'DualSense Wireless Controller (Bluetooth Headphones)',
+            'model': 'DualSense', 'product': '0ce6', 'mac': 'aa:bb:cc:dd:ee:01',
+            'output_target': 'jack',
+        }
+        bridge = audio.AudioBridge(device, writer=packets.append,
+                                   encoder_factory=RecordingEncoder)
+        bridge.encoder = RecordingEncoder()
+        stereo = struct.pack('<' + str(480 * 2) + 'h',
+                             *[val for _ in range(480) for val in (16000, -4000)])
+
+        self.assertTrue(bridge.process_frame(stereo, 0.0))
+        self.assertEqual(packets[0][0], 0x31)
+        self.assertEqual(packets[0][10], audio.AUDIO_CONTROL_OUTPUT_JACK)
+        self.assertEqual(packets[1][0], 0x35)
+        self.assertEqual(encoded_inputs[-1], stereo)
+
+        # Hot-swap to built-in speaker without restarting.
+        self.assertTrue(bridge.set_output_target('speaker'))
+        self.assertTrue(bridge.process_frame(stereo, 0.01))
+        self.assertEqual(packets[2][0], 0x31)
+        self.assertEqual(packets[2][10], audio.AUDIO_CONTROL_OUTPUT_SPEAKER)
+        self.assertEqual(packets[2][8], audio.SPEAKER_HARDWARE_VOLUME)
+        self.assertEqual(packets[2][40], audio.SPEAKER_PRE_GAIN)
+        self.assertEqual(packets[3][0], 0x35)
+        self.assertEqual(packets[3][11], audio.AUDIO_SUBPACKET_SPEAKER)
+        expected_speaker_pcm = audio.mix_pcm_for_speaker(stereo)
+        self.assertEqual(encoded_inputs[-1], expected_speaker_pcm)
+
+        # Switch to auto with jack unplugged -> speaker.
+        unplugged = bytearray(78)
+        unplugged[0] = 0x31
+        unplugged[1] = 0x01
+        unplugged[55] = 0x00
+        bridge.update_jack_status(unplugged)
+        bridge.set_output_target('auto')
+        self.assertEqual(bridge.effective_output_target(), 'speaker')
+        self.assertTrue(bridge.process_frame(stereo, 0.02))
+        self.assertEqual(packets[-2][10], audio.AUDIO_CONTROL_OUTPUT_SPEAKER)
+
+        # Plugging in 3.5 mm jack in auto mode flips routing to jack.
+        plugged = bytearray(78)
+        plugged[0] = 0x31
+        plugged[1] = 0x01
+        plugged[55] = audio.DS_STATUS1_HP_DETECT
+        bridge.update_jack_status(plugged)
+        self.assertEqual(bridge.effective_output_target(), 'jack')
+        self.assertTrue(bridge.process_frame(stereo, 0.03))
+        self.assertEqual(packets[-2][10], audio.AUDIO_CONTROL_OUTPUT_JACK)
+        self.assertEqual(encoded_inputs[-1], stereo)
+
+        # Off suppresses 0x35 streaming and sends muted 0x31 routing.
+        bridge.set_output_target('off')
+        self.assertFalse(bridge.process_frame(stereo, 0.04))
+        self.assertEqual(packets[-1][0], 0x31)
+        self.assertEqual(packets[-1][7], 0x00)
+        self.assertEqual(packets[-1][8], 0x00)
+
+    def test_start_pins_parec_to_dualsense_monitor(self):
+        spawned = []
+
+        class FakeProc:
+            stdout = None
+
+            def terminate(self):
+                pass
+
+            def wait(self, timeout=None):
+                return 0
+
+            def kill(self):
+                pass
+
+        def fake_popen(cmd, **kwargs):
+            spawned.append(list(cmd))
+            return FakeProc()
+
+        def fake_pactl(args, timeout=4):
+            if args == ['get-default-sink']:
+                return 0, 'alsa_output.default\n', ''
+            if args[:2] == ['load-module', 'module-null-sink']:
+                return 0, '777\n', ''
+            return 0, '', ''
+
+        sink = 'bcm_dualsense_bt_aabbccddee01'
+        device = {
+            'node': '/dev/null', 'sink_name': sink,
+            'description': 'DualSense Wireless Controller (Bluetooth Headphones)',
+            'model': 'DualSense', 'product': '0ce6', 'mac': 'aa:bb:cc:dd:ee:01',
+        }
+        bridge = audio.AudioBridge(
+            device, writer=lambda pkt: None, pactl=fake_pactl,
+            popen=fake_popen, encoder_factory=self.FakeEncoder,
+        )
+        bridge.start()
+        try:
+            self.assertEqual(len(spawned), 1)
+            cmd = spawned[0]
+            self.assertIn(f'--device={sink}.monitor', cmd)
+            self.assertIn('--client-name=bcm-controller-bt-audio', cmd)
+            self.assertIn(f'--stream-name={sink}', cmd)
+            self.assertIn('--property=node.dont-move=true', cmd)
+            self.assertIn('--property=node.dont-reconnect=true', cmd)
+            self.assertIn('--property=stream.dont-move=true', cmd)
+        finally:
+            bridge.stop()
 
 class ServiceReconcileTests(unittest.TestCase):
     def setUp(self):
@@ -466,6 +657,69 @@ class ServiceReconcileTests(unittest.TestCase):
         self.assertIn(('start', '/dev/hidraw9'), events)
         self.assertIn(('stop', '/dev/hidraw9'), events)
 
+    def test_run_service_hot_reloads_output_target_without_restart(self):
+        state = audio.state_file(self.home)
+        audio._write_private_json(state, {
+            'devices': [{'mac': 'aa:bb:cc:dd:ee:01', 'product': '0ce6',
+                         'model': 'DualSense', 'output_target': 'jack'}],
+        })
+        events = []
+        started = threading.Event()
+        switched = threading.Event()
+        stop_service = threading.Event()
+
+        class FakeBridge:
+            def __init__(self, device, stop_event):
+                self.device = device
+                self.stop_event = stop_event
+                self.target = device.get('output_target')
+
+            def set_output_target(self, target):
+                if target != self.target:
+                    self.target = target
+                    events.append(('target', target))
+                    switched.set()
+                    return True
+                return False
+
+            def run(self):
+                events.append(('start', self.target))
+                started.set()
+                self.stop_event.wait(3.0)
+
+            def stop(self):
+                events.append(('stop', self.target))
+
+        def discover():
+            return [{
+                'mac': 'aa:bb:cc:dd:ee:01', 'product': '0ce6', 'model': 'DualSense',
+                'node': '/dev/hidraw9', 'sink_name': 'bcm_dualsense_bt_aabbccddee01',
+                'description': audio.description_for_product('0ce6'),
+            }]
+
+        with patch.object(audio, 'check_prerequisites', return_value=(True, '')):
+            worker = threading.Thread(
+                target=audio.run_service, args=(state,),
+                kwargs={
+                    'stop_event': stop_service, 'discover': discover,
+                    'bridge_factory': FakeBridge,
+                    'pactl': lambda args, timeout=4: (0, '', ''),
+                },
+                daemon=True,
+            )
+            worker.start()
+            self.assertTrue(started.wait(2.0))
+            audio._write_private_json(state, {
+                'devices': [{'mac': 'aa:bb:cc:dd:ee:01', 'product': '0ce6',
+                             'model': 'DualSense', 'output_target': 'speaker'}],
+            })
+            self.assertTrue(switched.wait(2.0))
+            stop_service.set()
+            worker.join(timeout=2.0)
+        self.assertEqual([item for item in events if item[0] == 'start'], [('start', 'jack')])
+        self.assertIn(('target', 'speaker'), events)
+        self.assertEqual([item for item in events if item[0] == 'stop'], [('stop', 'speaker')])
+
 
 @unittest.skipUnless(pipewire_available(), 'PipeWire/PulseAudio runtime is not available')
 class LivePipeWireTests(unittest.TestCase):
@@ -508,9 +762,7 @@ class LivePipeWireTests(unittest.TestCase):
                      '--channels=2', '--format=s16le'], stdin=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, env=audio.user_audio_env())
                 record = subprocess.Popen(
-                    ['parec', f'--device={self.SINK}.monitor', f'--rate={audio.CAPTURE_RATE}',
-                     '--channels=2', '--format=s16le',
-                     f'--latency-msec={audio.CAPTURE_LATENCY_MS}'],
+                    audio.build_parec_command(self.SINK),
                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=audio.user_audio_env())
                 def feed():
                     try:
@@ -523,6 +775,24 @@ class LivePipeWireTests(unittest.TestCase):
                 feeder.start()
                 try:
                     time.sleep(0.35)
+                    so_res = subprocess.run(
+                        ['pactl', '--format=json', 'list', 'source-outputs'],
+                        capture_output=True, text=True, timeout=5, env=audio.user_audio_env())
+                    src_res = subprocess.run(
+                        ['pactl', '--format=json', 'list', 'sources'],
+                        capture_output=True, text=True, timeout=5, env=audio.user_audio_env())
+                    if so_res.returncode == 0 and src_res.returncode == 0:
+                        sources = json.loads(src_res.stdout)
+                        expected_src = next(
+                            (s for s in sources if s.get('name') == f'{self.SINK}.monitor'), None)
+                        self.assertIsNotNone(expected_src)
+                        outputs = json.loads(so_res.stdout)
+                        mine = next(
+                            (o for o in outputs
+                             if (o.get('properties') or {}).get('application.name') == 'bcm-controller-bt-audio'),
+                            None)
+                        self.assertIsNotNone(mine)
+                        self.assertEqual(mine.get('source'), expected_src.get('index'))
                     data = record.stdout.read(90000)
                 finally:
                     play.terminate()
@@ -553,6 +823,7 @@ class LivePipeWireTests(unittest.TestCase):
             if module:
                 audio.unload_module(module)
             audio.cleanup_stale_modules()
+
 
 
 if __name__ == '__main__':

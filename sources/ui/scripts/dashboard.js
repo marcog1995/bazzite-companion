@@ -45,13 +45,15 @@ let sleepTimer={active:false,deadline:null,minutes:null};
 function sleepTimerLabel(status){
  if(!status||!status.active||typeof status.deadline!=='number')return 'No timer set.';
  const remaining=Math.max(0,status.deadline*1000-Date.now());
- const minutes=Math.max(1,Math.ceil(remaining/60000));
+ if(!remaining)return 'Due now';
+ const minutes=Math.ceil(remaining/60000);
  const at=new Date(status.deadline*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
- return 'Suspends in '+minutes+' min (at '+at+')';
+ return (status.action==='shutdown'?'Shuts down in ':'Suspends in ')+minutes+' min (at '+at+')';
 }
 function renderSleepTimer(status){
  const active=Boolean(status&&status.active&&typeof status.deadline==='number');
- sleepTimer=active?{active:true,deadline:status.deadline,minutes:status.minutes??null}:{active:false,deadline:null,minutes:null};
+ if(active&&(sleepTimer.deadline!==status.deadline||sleepTimer.action!==status.action))$('sleepTimerAction').value=status.action||'suspend';
+ sleepTimer=active?{active:true,action:status.action,deadline:status.deadline,minutes:status.minutes??null}:{active:false,deadline:null,minutes:null};
  if(!$('sleepTimerStatus'))return;
  $('sleepTimerStatus').textContent=sleepTimerLabel(sleepTimer);
  $('sleepTimerState').textContent=active?'Active':'Off';
@@ -60,6 +62,13 @@ function renderSleepTimer(status){
 async function refreshSleepTimer(){
  if(!sleepTimerAvailable){renderSleepTimer(null);return;}
  renderSleepTimer(await api('/api/sleep-timer'));
+}
+function sessionLabel(value){
+ return {'Plasma: 1 | Game Mode: 0':'Desktop Mode','Plasma: 0 | Game Mode: 1':'Game Mode'}[value]||'';
+}
+function currentSessionAction(entry,value){
+ const mode=sessionLabel(value);
+ return mode&&entry?.component==='session'&&entry.command?.endsWith('/session-switch '+(mode==='Game Mode'?'game':'plasma'));
 }
 let lastManagerState;
 let lastState=null;
@@ -124,7 +133,7 @@ function renderCleanupRecovery(s){
 $('rebootLater').onclick=()=>{rebootCollapsed=true;renderRebootBanner(lastState||{});};
 $('rebootShowDetails').onclick=()=>{rebootCollapsed=false;renderRebootBanner(lastState||{});};
 $('rebootNow').onclick=()=>run(async()=>{
- if(!confirm('Restart this PC now?\n\nSave your work first. Bazzite Companion and every open application will close while the PC restarts.'))return;
+ if(!await bcmCompanion.ask('Restart this PC now?\n\nSave your work first. Bazzite Companion and every open application will close while the PC restarts.'))return;
  const button=$('rebootNow');button.disabled=true;
  try{
   const r=await api('/api/system/reboot',{confirmed:true});
@@ -132,7 +141,7 @@ $('rebootNow').onclick=()=>run(async()=>{
  }finally{button.disabled=false;}
 });
 $('retryCleanup').onclick=()=>run(async()=>{
- if(!confirm('Retry the incomplete cleanup operation? Administrator prompts may appear in Konsole.'))return;
+ if(!await bcmCompanion.ask('Retry the incomplete cleanup operation? Administrator prompts may appear in Konsole.'))return;
  const r=await api('/api/reset/retry',{confirmed:true});
  notify(r.message);
  const status=await watchComponentOperation(r,'Cleanup retry',{refresh:false});
@@ -158,6 +167,8 @@ function renderManagerInstallState(s){
  $('dashboardComponentCount').textContent=componentCount===1?'1 component':componentCount+' components';
  setBadge($('overviewComponentsBadge'),componentCount?'Installed':'None',componentCount?'primary':'neutral');
  if($('runningVersion'))$('runningVersion').textContent=running;
+ const installedVersion=s.application?.version||s.installedCoreVersion;
+ $('installedChannel').textContent=installedVersion?(installedVersion.includes('-experimental.')?'Experimental':'Stable'):'Not installed';
  if($('installedAppVersion'))$('installedAppVersion').textContent=installed;
  if($('kdeLauncherState')){
   $('kdeLauncherState').textContent=appInstalled?'Installed (menu entry registered)':'Not installed';
@@ -305,7 +316,11 @@ function renderDashboardAlerts(){
 }
 async function loadState(){
  const s=await api('/api/state');
+ const previousSession=lastState?.session;
  lastState=s;
+ $('overviewSession').textContent=sessionLabel(s.session);
+ $('overviewSession').hidden=!sessionLabel(s.session);
+ if(previousSession!==s.session&&testEntry())renderTestAction();
  const signature=JSON.stringify(s);
  if(signature===lastManagerState)return s;
  lastManagerState=signature;

@@ -297,7 +297,10 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
     const area=streamingDisplayArea(base,fullLayout,fullInsets,preference());
     const visibleBottom=overlayHeight?Math.min(visible.bottom,keyboardBounds.top):visible.bottom;
     const controls=intersect(area.controls,rectangle(visibleLeft,visibleTop,visibleWidth,Math.max(0,visibleBottom-visibleTop)));
-    stage.streamingArea={...area,keyboard:active};
+    // Keep the full controls bounds for saved positions. Pan limits use
+    // the currently reachable part in iframe-local CSS pixels.
+    const visibleArea=rectangle(controls.left-area.usable.left,controls.top-area.usable.top,controls.width,controls.height);
+    stage.streamingArea={...area,keyboard:active,visibleArea};
     setGeometry('area-top',area.usable.top-bounds.top);
     setGeometry('area-left',area.usable.left-bounds.left);
     setGeometry('area-right',bounds.right-area.usable.right);
@@ -354,20 +357,35 @@ import {trackStreamingControls as createControls} from './streaming-controls.js'
 export function trackStreamingControls(...args){return createControls(...args);}
 const clamp=(value,min,max)=>Math.min(Math.max(value,min),max);
 
-export function clampView(position,width,height,imageWidth,imageHeight,visibleTop,visibleHeight,zoom=1){
+// Allow empty space on either side while keeping one touch target reachable.
+function panAxis(offset,frame,image,start,available){
+  // Even with a very shallow keyboard viewport, leave room to lift the bottom edge.
+  const keep=Math.min(48,image,Math.max(28,available/2),available);
+  const center=frame/2;
+  return clamp(offset,start+keep-center-image/2,start+available-keep-center+image/2);
+}
+
+export function clampView(position,width,height,imageWidth,imageHeight,visible,zoom=1){
   const fit=Math.min(width/(imageWidth||width),height/(imageHeight||height));
   const w=(imageWidth||width)*fit*zoom, h=(imageHeight||height)*fit*zoom;
-  const maxX=Math.max(0,(w-width)/2), maxY=Math.max(0,(h-visibleHeight)/2);
-  const centerY=visibleTop+visibleHeight/2-height/2;
-  return {x:clamp(position.x,-maxX,maxX),y:h<=visibleHeight?centerY:clamp(position.y,centerY-maxY,centerY+maxY)};
+  const bounds=visible?.width&&visible.height?visible:rectangle(0,0,width,height);
+  return {
+    x:panAxis(position.x,width,w,bounds.left,bounds.width),
+    y:panAxis(position.y,height,h,bounds.top,bounds.height),
+  };
 }
 
 export function streamingPan(stage,signal,controls){
   const pad=stage.querySelector('#streaming-pan');
   const button=stage.querySelector('#streaming-move');
   const reset=stage.querySelector('#streaming-reset-view');
-  let frame,video,active=false,x=0,y=0,zoom=1,pointers=new Map(),pinch,changed=false;
-  function fit(){
+  let frame,video,active=false,zoom=1,pointers=new Map(),pinch,changed=false;
+  // A transient keyboard or rotation constraint must not overwrite the
+  // chosen position. Start the next gesture from the actual painted position.
+  let chosen={x:0,y:0},painted=chosen;
+  function fit(){render(chosen,false);}
+  function moveTo(x,y){render({x,y},true);}
+  function render(position,commit){
     if(!frame?.contentDocument)return;
     const root=frame.contentDocument.documentElement;
     if(stage.classList.contains('streaming-minimized')){
@@ -378,13 +396,16 @@ export function streamingPan(stage,signal,controls){
     }
     const area=frame.getBoundingClientRect();
     if(!area.width||!area.height)return;
-    ({x,y}=clampView({x,y},area.width,area.height,video?.videoWidth,video?.videoHeight,0,area.height,zoom));
-    root.style.setProperty('--view-x',x+'px');
-    root.style.setProperty('--view-y',y+'px');
+    painted=position.x||position.y||zoom!==1
+      ?clampView(position,area.width,area.height,video?.videoWidth,video?.videoHeight,stage.streamingArea?.visibleArea,zoom)
+      :position;
+    if(commit)chosen=painted;
+    root.style.setProperty('--view-x',painted.x+'px');
+    root.style.setProperty('--view-y',painted.y+'px');
     root.style.setProperty('--view-zoom',String(zoom));
     const value=stage.querySelector('#streaming-zoom-level');
     if(value)value.textContent=Math.round(zoom*100)+'%';
-    const modified=zoom!==1||Math.abs(x)>.5||Math.abs(y)>.5;
+    const modified=zoom!==1||chosen.x!==0||chosen.y!==0;
     if(reset)reset.hidden=!modified;
     if(modified!==changed){changed=modified;controls.refresh();}
   }
@@ -395,16 +416,15 @@ export function streamingPan(stage,signal,controls){
     stage.dispatchEvent(new Event('input-mode-change'));
   }
   function toggle(){setMode(!active);if(active)controls.close();}
-  function center(){zoom=1;x=y=0;setMode(false);fit();}
+  function center(){zoom=1;chosen={x:0,y:0};setMode(false);fit();}
   function resize(value,point){
     const next=clamp(value,1,4),factor=next/zoom;
     const bounds=frame?.getBoundingClientRect();
-    if(bounds){
-      const cx=(point?.x??(bounds.left+bounds.width/2))-bounds.left-bounds.width/2;
-      const cy=(point?.y??(bounds.top+bounds.height/2))-bounds.top-bounds.height/2;
-      x=cx+(x-cx)*factor;y=cy+(y-cy)*factor;
-    }
-    zoom=next;fit();
+    if(!bounds||next===zoom)return;
+    const cx=(point?.x??(bounds.left+bounds.width/2))-bounds.left-bounds.width/2;
+    const cy=(point?.y??(bounds.top+bounds.height/2))-bounds.top-bounds.height/2;
+    zoom=next;
+    moveTo(cx+(painted.x-cx)*factor,cy+(painted.y-cy)*factor);
   }
   pad.addEventListener('pointerdown',event=>{
     if(event.button!==0)return;
@@ -423,7 +443,7 @@ export function streamingPan(stage,signal,controls){
     if(pinch&&pointers.size===2){
       const [a,b]=pointers.values();
       resize(pinch.zoom*Math.hypot(a.x-b.x,a.y-b.y)/pinch.distance,{x:(a.x+b.x)/2,y:(a.y+b.y)/2});
-    }else if(pointers.size===1){x+=point.x-old.x;y+=point.y-old.y;fit();}
+    }else if(pointers.size===1)moveTo(painted.x+point.x-old.x,painted.y+point.y-old.y);
   },{signal});
   for(const type of ['pointerup','pointercancel','lostpointercapture'])
     pad.addEventListener(type,event=>{pointers.delete(event.pointerId);pinch=null;},{signal});
@@ -436,7 +456,10 @@ export function streamingPan(stage,signal,controls){
       const doc=frame.contentDocument;
       const readVideo=()=>{
         const next=doc.querySelector('video.video-stream');
-        if(next!==video){video?.removeEventListener('resize',fit);video=next;video?.addEventListener('resize',fit,{signal:viewerSignal});}
+        if(next===video)return;
+        video?.removeEventListener('resize',fit);
+        video=next;
+        video?.addEventListener('resize',fit,{signal:viewerSignal});
         fit();
       };
       const observer=new MutationObserver(readVideo);
@@ -471,7 +494,7 @@ export function syncStreamingFrameTheme(frame) {
   if (!doc?.documentElement) return;
   const parentStyle = getComputedStyle(document.documentElement);
   const target = doc.documentElement.style;
-  for (const token of ['--bg', '--panel', '--ink', '--line']) {
+  for (const token of ['--bg', '--panel', '--ink', '--line', '--accent']) {
     const value = parentStyle.getPropertyValue(token).trim();
     if (value) target.setProperty(token, value);
   }
@@ -500,9 +523,22 @@ export function attachStreamingViewer(frame, handlers) {
       position:fixed;inset:0;transform:translate(var(--view-x,0px),var(--view-y,0px)) scale(var(--view-zoom,1));width:100%;height:100%;
       max-width:none;max-height:none;object-fit:contain;
     }
-    #modal-parent {padding:12px 12px 56px!important;box-sizing:border-box!important}
-    .modal-video-connect {max-height:calc(100% - 16px)!important;overflow:auto!important;box-sizing:border-box!important}
-    #sidebar-root,.video-stats {display:none!important}
+    #modal-parent {padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
+      max(56px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))!important;box-sizing:border-box!important}
+    #modal-parent :is(.modal,.modal-video-connect,.modal-video-connect-debug,button) {
+      font:500 .94rem/1.45 system-ui!important;color:var(--ink)!important;background:var(--panel)!important;
+      border:1px solid var(--line)!important;border-radius:14px!important;padding:12px!important;
+      max-height:100%!important;max-width:100%!important;overflow:auto!important;box-sizing:border-box!important;
+      box-shadow:none!important;text-shadow:none!important;touch-action:pan-y;overflow-wrap:anywhere}
+    #modal-parent .modal-video-connect {width:min(24rem,82vw);gap:10px}
+    #modal-parent .modal-video-connect p {font:inherit!important;color:inherit!important;margin:0!important}
+    #modal-parent .modal-video-connect[data-progress] > p {display:none!important}
+    #modal-parent .modal-video-connect[data-progress]::before {content:'Connecting…'}
+    #modal-parent .modal-video-connect-debug {font: .82rem/1.45 monospace!important;white-space:pre-wrap;max-height:38dvh!important}
+    #modal-parent button {border-radius:9px!important;padding:8px 12px!important;min-height:40px}
+    #modal-parent button:focus-visible {outline:2px solid var(--accent)}
+    #modal-parent .modal-video-connect-options {gap:8px;flex-wrap:wrap}
+    #sidebar-root,.video-stats,#notification-list {display:none!important}
     html:not(.bcm-browser-pointer) #input,html:not(.bcm-browser-pointer) .video-stream {cursor:none!important}
     html.bcm-browser-pointer #input,html.bcm-browser-pointer .video-stream {cursor:default!important}
     .stream-keyboard-native button {display:none!important}
@@ -522,6 +558,15 @@ export function attachStreamingViewer(frame, handlers) {
     const selection=doc.getSelection();
     if(selection&&!selection.isCollapsed&&!editable(selection.anchorNode?.parentElement))selection.removeAllRanges();
   },{capture:true,signal:handlers.signal});
+  // Intercept before the native keyboard proxy and the viewer's document handlers.
+  const blocked=()=>handlers.controls.blocking||document.querySelector('dialog[open]');
+  for(const type of ['keydown','keyup','beforeinput','input','compositionend','paste','wheel','mousedown','mouseup','click']){
+    frame.contentWindow.addEventListener(type,event=>{
+      if(!blocked()||event.code==='Escape'||controlsShortcut(event))return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },{capture:true,passive:false,signal:handlers.signal});
+  }
   const input=viewerInput(frame,handlers.signal,()=>handlers.inputChanged?.(),handlers.blockTouch,handlers.touchPreferences);
   const cursor=()=>doc.documentElement.classList.toggle('bcm-browser-pointer',handlers.cursor?.()==='browser');
   cursor();
@@ -537,10 +582,28 @@ export function attachStreamingViewer(frame, handlers) {
   bindViewerTools(frame,handlers.stage,handlers.controls,handlers.signal);
   // The pinned viewer reports final transport failure in this connection
   // dialog. Observe that result instead of leaving an inert "Connecting" UI.
+  const diagnostics=doc.getElementById('notification-list');
+  if(diagnostics){
+    // Retain viewer diagnostics locally without copying host data into Remote logs.
+    const observer=new MutationObserver(records=>{
+      for(const record of records)for(const item of record.addedNodes){
+        const text=item.textContent||'';
+        const topic=['audio','video','network','input','decoder','connection'].find(key=>text.toLowerCase().includes(key));
+        console.debug('Streaming viewer notification',topic||'client',/error|fail/i.test(text)?'error':'notice');
+      }
+    });
+    observer.observe(diagnostics,{childList:true});
+    handlers.signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
+  }
   const modalParent=doc.getElementById('modal-parent');
   if(modalParent){
     const connectionResult=()=>{
-      const message=modalParent.querySelector('.modal-video-connect > p')?.textContent||'';
+      const modal=modalParent.querySelector('.modal-video-connect');
+      const message=modal?.querySelector(':scope > p')?.textContent||'';
+      // Moonlight Web copies addDebugLine into the progress paragraph as well
+      // as Show Logs. Leave both the original text and fatal results intact.
+      const progress=/received data channel with label:|^(?:\[?(?:debug|info|trace)\]?[: ]|connecting|gathering|received (?:track|offer)|ice (?:state|candidate)|setting (?:local|remote) description)/i;
+      modal?.toggleAttribute('data-progress',progress.test(message.trim())&&!/warn|error|fail|lost|unable|denied|fatal|timeout|could not|no connection/i.test(message));
       if(message.includes('Tried all configured transport options but no connection was possible')){
         connectionObserver.disconnect();handlers.failure?.('WebRTC could not establish a connection. Check the PC connection and try again.',true);
       }else if(message.includes('The stream connection was lost')){
@@ -630,6 +693,87 @@ export function attachStreamingViewer(frame, handlers) {
   }
   keyboard.viewerInput=input;
   return keyboard;
+}
+
+// Report interval values only for comparable snapshots of the same inbound stream.
+export function videoDiagnostics(previous,row){
+  const comparable=previous&&previous.id===row.id&&previous.ssrc===row.ssrc&&
+    Number.isFinite(previous.timestamp)&&Number.isFinite(row.timestamp);
+  const elapsed=comparable?row.timestamp-previous.timestamp:NaN;
+  function delta(key){
+    if(!(elapsed>0)||!Number.isFinite(previous[key])||!Number.isFinite(row[key]))return NaN;
+    const change=row[key]-previous[key];
+    return change>=0?change:NaN;
+  }
+  function average(time,count){
+    const frames=delta(count);
+    return frames>0?1000*delta(time)/frames:NaN;
+  }
+  const fps=key=>1000*delta(key)/elapsed;
+  const decoded=fps('framesDecoded');
+  const packets=delta('packetsReceived'),lost=delta('packetsLost');
+  return {
+    received:fps('framesReceived'),
+    decoded:Number.isFinite(decoded)?decoded:row.framesPerSecond,
+    rendered:fps('framesRendered'),
+    bitrate:.008*delta('bytesReceived')/elapsed,
+    buffer:average('jitterBufferDelay','jitterBufferEmittedCount'),
+    decode:average('totalDecodeTime','framesDecoded'),
+    loss:packets+lost>0?100*lost/(packets+lost):NaN
+  };
+}
+
+// A callback describes a frame submitted to the compositor, not panel scanout.
+// Never divide a skipped callback across frames: that would hide uneven pacing.
+export function presentationMeter(video){
+  let handle,previous,missed=0,stopped=false;
+  const intervals=[],media=[];
+  function schedule(){
+    try{handle=video.requestVideoFrameCallback(observe);}
+    catch{stopped=true;}
+  }
+  function change(frame,key){
+    return Number.isFinite(frame[key])&&Number.isFinite(previous[key])?frame[key]-previous[key]:NaN;
+  }
+  function observe(now,frame){
+    if(stopped)return;
+    if(previous){
+      const step=change(frame,'presentedFrames');
+      if(step>1)missed+=step-1;
+      if(step===1||!Number.isFinite(step)){
+        const dt=change(frame,'expectedDisplayTime');
+        const pts=1000*change(frame,'mediaTime');
+        if(intervals.length<1024&&dt>=0)intervals.push(dt);
+        if(media.length<1024&&pts>=0)media.push(pts);
+      }
+    }
+    previous=frame;
+    schedule();
+  }
+  if(typeof video.requestVideoFrameCallback==='function')schedule();
+  function p95(samples){
+    if(!samples.length)return NaN;
+    samples.sort((a,b)=>a-b);
+    return samples[Math.ceil(samples.length*.95)-1];
+  }
+  let baseline,started;
+  return {
+    video,
+    stop(){
+      stopped=true;
+      if(handle!==undefined)video.cancelVideoFrameCallback?.(handle);
+    },
+    sample(now){
+      const count=stopped?undefined:previous?.presentedFrames;
+      const presented=Number.isFinite(count)&&Number.isFinite(baseline)&&count>=baseline&&now>started?1000*(count-baseline)/(now-started):NaN;
+      baseline=count;
+      started=now;
+      const mean=intervals.reduce((sum,n)=>sum+n,0)/intervals.length;
+      const report={presented,mean,p95:p95(intervals),mediaP95:p95(media),missed};
+      intervals.length=media.length=missed=0;
+      return report;
+    }
+  };
 }
 
 // Sample deltas on the active inbound video stream, never infer loss from frame rate.

@@ -92,7 +92,7 @@ def detect_system_color_scheme(home=None):
 
 
 QUICK_PANEL_QUICK_ACCESS = (
-    'app-launcher', 'sleep-timer', 'qr-pairing', 'file-transfer', 'settings', 'automation', 'shortcuts',
+    'app-launcher', 'sleep-timer', 'qr-pairing', 'file-transfer', 'settings', 'automation', 'shortcuts', 'select-audio', 'select-display',
 )
 DEFAULT_QUICK_ACCESS = ('app-launcher', 'sleep-timer', 'qr-pairing', 'file-transfer', 'settings')
 
@@ -138,18 +138,19 @@ def settings(path=None):
     values = access.read(Path(path), {})
     return {'theme':values.get('theme') if values.get('theme') in THEMES else 'system',
             'startMaximized':values.get('startMaximized') is not False,
+            'startupCheck':values.get('startupCheck') is not False,
             'updateCheck':values.get('updateCheck') is not False}
 
 
 def save(values, path=None):
     # Backups and pages from earlier releases do not send the newer field.
-    values = {'updateCheck':True, **values}
+    values = {**settings(path), **values}
     if values.get('theme') not in THEMES or type(values.get('startMaximized')) is not bool:
         raise ValueError('Choose a supported theme and window preference.')
-    if type(values['updateCheck']) is not bool:
+    if any(type(values[key]) is not bool for key in ('updateCheck','startupCheck')):
         raise ValueError('Choose whether to check for new versions.')
     path = path or bcm_paths.config_dir()/'manager-ui.json'
-    document = {key:values[key] for key in ('theme','startMaximized','updateCheck')}
+    document = {key:values[key] for key in ('theme','startMaximized','updateCheck','startupCheck')}
     access.write(Path(path),document)
     return document
 

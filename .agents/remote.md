@@ -1,5 +1,38 @@
 # Listeners, pairing, TLS, DNS, ACME, integrations, push, PWA updates and offline sync
 
+### 1.6.0-experimental.1
+
+Remote may use noninteractive BlueZ and permitted hub preferences only. Require Configuration, check the fresh device and operation before writes, and read back effective permissions. Present privileged changes in Manager.
+
+### 1.5.3-experimental.33
+
+Only a completed full channel switch can authorize an older cross-channel shell through the private backend receipt. Check the source, destination and worker integrity. Preserve the same-channel version floor, pairing and browser storage.
+
+
+### 1.5.3-experimental.30 · Shared launcher and controls
+
+Use the existing catalog stamp and automatic foreground sync for active automation hosts. Keep app mutations online and independent from offline shortcut drafts. Refresh display status on entry with the existing permission checks.
+
+### 1.5.3-experimental.29 · Remote and streaming
+
+Normalize microphone pins on read through quickAccess, including imported preferences. Preserve other pins, permissions and the original pairing. The combined input and output picker uses the existing scoped selection API.
+
+### 1.5.3-experimental.27 · PWA video presentation
+
+Verify package upgrades using the previous and current PYZ in the same paired PWA profile. Include Apple standalone playback and the browser PiP path in streaming checks.
+
+### 1.5.3-experimental.25 · Interface acceptance
+
+Keep transient disclosure keys scoped to the current page and PC. Keep unrelated dirty forms through same-page redraws. Show local and synchronized save outcomes separately.
+
+### 1.5.3-experimental.24 · Streaming Settings
+
+Join the current PC sync before sending a Streaming Settings save. Confirm matching profile ID and content in the accepted PC snapshot before live application. Preserve unrelated pending edits when automatic sending is off. Leave the editor retryable after sync failure. Revalidate the saved snapshot at the live endpoint. Never send a temporary entry as a saved ID.
+
+### 1.5.3-experimental.20 · Streaming Profiles
+
+Sync streamingProfiles as a sibling collection keyed by persistent random ID. Preserve it when a legacy write omits it. The streaming-layout setting is local to the paired PC in this browser. Never synchronize its physicalMode or selected profile ID. A missing profile blocks Custom Layout until the user chooses again.
+
 2. **Independent Remote listeners.** The configuration stores HTTP, HTTPS and Tailscale under `connections` in `remote-settings.json`. One user service runs the shared application, configuration watcher, security limits and viewing lease. Reconcile only the listener that changed. Local HTTP binds to the trusted LAN, Local HTTPS serves its configured certificate and Tailscale Serve proxies to loopback. Tailscale uses Serve with its proxy bound to loopback. Authorize requests against their listener's current configuration. Check the installed backend release before writing the independent connection map from a portable Manager. Keep configuration health checks separate from desired enablement.
 
 4. **Tailscale and DNS.** Verify tailnet status and local bind ownership. Use the official foreground Serve consent flow for missing HTTPS capability and keep consent URLs out of job logs. Treat listen failures as recoverable while the selected address is unavailable. Leave unrelated Serve configurations and tailnet settings under their respective owners. Reconfigure Tailscale explicitly confirms whole-device logout, removes the matching Bazzite Companion route, leaves both local listeners intact and starts official sign-in again. Keep the Tailnet WebRTC candidates scoped to the authorized peer and the PC's Tailnet address. Verify the served application over trusted TLS before reporting success. Avoid Funnel, router changes, UPnP and public listeners. DNS providers receive an explicitly selected local IPv4 and a least-privilege token; prefer single-token providers, pass credentials only through private files, and keep record writes bounded and ownership-safe. Diagnose resolver mismatches with no credential forwarding.

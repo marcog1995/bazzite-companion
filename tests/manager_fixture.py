@@ -5,7 +5,7 @@ import sys
 
 
 def isolated(name):
-    return name == 'manager' or name == 'config_transaction' or (
+    return name in ('manager', 'config_transaction', 'config_backup') or (
         name.startswith('manager_') and name != 'manager_preferences')
 
 

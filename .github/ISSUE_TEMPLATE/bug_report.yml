@@ -15,7 +15,7 @@ body:
       label: Area
       description: Which part of Bazzite Companion is affected?
       options:
-        - Controllers & Wake
+        - Devices & Wake
         - Bluetooth Controller Audio
         - Remote & Pairing
         - Remote Streaming

@@ -119,7 +119,7 @@ class BugReportTests(unittest.TestCase):
         for marker in ('name: Bug report', 'labels: ["bug"]', 'type: dropdown', 'id: area',
                        'type: input', 'id: version', 'id: session', 'id: happened',
                        'id: steps', 'id: expected', 'tokens', 'pairing links',
-                       'Controllers & Wake', 'Bluetooth Controller Audio', 'Remote & Pairing',
+                       'Devices & Wake', 'Bluetooth Controller Audio', 'Remote & Pairing',
                        'Remote Streaming', 'Displays & Audio', 'File Transfer',
                        'Actions & Shortcuts', 'Install & Updates', 'Guides & UI', 'Other'):
             self.assertIn(marker, bug)

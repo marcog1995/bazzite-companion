@@ -15,6 +15,8 @@ from pathlib import Path
 import secrets
 
 import bcm_log
+import config_backup
+import manager_preferences
 import manager_core as core
 import manager_jobs
 import release_feed
@@ -68,6 +70,20 @@ def launch_manager_update(http, package, plan, *, allow_legacy=False, newer_only
         launcher = jobdir / 'run-update.sh'
         args = [sys.executable, str(jobdir / 'update_install.py'), '--apply', str(staged),
                 '--mode', plan['scope'], '--expected-sha256', plan['sha256']]
+        if plan.get('switchFrom'):
+            for script in ('release_feed.py', 'bcm_log.py'):
+                shutil.copy2(Path(__file__).parent / script, jobdir / script)
+            document = config_backup.export_backup()
+            config_backup.preview_backup(document)
+            payload = json.dumps(document, ensure_ascii=False).encode()
+            if len(payload) > config_backup.MAX_BACKUP_BYTES:
+                raise ValueError('The settings exceed the configuration restore limit.')
+            folder = core.CONF / 'channel-backups'
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            backup = folder / (plan['switchFrom'] + '-' + time.strftime('%Y%m%d-%H%M%S') +
+                               '-' + secrets.token_hex(4) + '.json')
+            release_manager._atomic_bytes(backup, payload, 0o600)
+            args.extend(['--switch-from', plan['switchFrom'], '--backup', str(backup)])
         if allow_legacy:
             args.append('--migrate-legacy-experimental')
         if newer_only:
@@ -108,14 +124,18 @@ def prepare_release(http, path, plan, origin, *, online=False):
         Path(old['path']).unlink(missing_ok=True)
     token = secrets.token_urlsafe(24)
     http.pending_update = {'path': str(path), 'scope': plan['scope'], 'token': token,
-                           'created': time.monotonic(), 'sha256': plan['sha256'], 'online': online}
+                           'created': time.monotonic(), 'sha256': plan['sha256'], 'online': online,
+                           'switchFrom': plan.get('switchFrom'),
+                           'switchTo': plan['channel'] if plan.get('switchFrom') else None}
     labels = dict.fromkeys(core._component_label('system-features' if part in SYSTEM_FEATURES else part)
                            for part in plan['components'])
     return {**plan, 'componentLabels': list(labels), 'token': token, 'origin': origin}
 
 
-def download_release(http, version):
-    if not isinstance(version, str) or release_manager.version_channel(version) != release_manager.CHANNEL:
+def download_release(http, version, *, switch_to=None):
+    channel = release_manager.CHANNEL if switch_to is None else switch_to
+    source = release_manager.VERSION if switch_to is not None else None
+    if not isinstance(version, str) or release_manager.version_channel(version) != channel:
         raise ValueError('Check for a newer release on this Manager’s channel.')
     if not http.update_lock.acquire(blocking=False):
         raise ValueError('Another update is being prepared.')
@@ -123,9 +143,9 @@ def download_release(http, version):
         if http.update_job_token:
             raise ValueError('A Manager update is already running.')
         release_manager.check_update_version({'app_id': release_manager.APP_ID, 'version': version,
-                                              'channel': release_manager.CHANNEL}, newer_only=True)
+                                              'channel': channel}, newer_only=True, switch_from=source)
         try:
-            offer = release_feed.newest(release_feed.fetch(), release_manager.CHANNEL)
+            offer = release_feed.newest(release_feed.fetch(), channel)
         except (OSError, ValueError, HTTPException) as error:
             bcm_log.record('updates', 'download-release-check-failed', error)
             raise ValueError('Could not check the release on GitHub. Try again when online.') from error
@@ -138,7 +158,7 @@ def download_release(http, version):
             except (OSError, HTTPException) as error:
                 bcm_log.record('updates', 'release-download-failed', error)
                 raise ValueError('The download failed. Check your connection and try again.') from error
-            plan = update_install.preview(path, 'manager', newer_only=True)
+            plan = update_install.preview(path, 'manager', newer_only=True, switch_from=source)
             if any(plan[key] != offer[key] for key in ('version', 'channel', 'sha256')):
                 raise ValueError('The downloaded package does not match the GitHub release.')
             origin = {'state': 'published', 'message': release_feed.ORIGINS['published']}
@@ -151,7 +171,7 @@ def download_release(http, version):
         http.update_lock.release()
 
 
-def start_release_update(http,token,confirmed):
+def start_release_update(http,token,confirmed, *, switch_to=None):
     if confirmed is not True:
         raise ValueError('Confirm the release update')
     with http.update_lock:
@@ -162,7 +182,11 @@ def start_release_update(http,token,confirmed):
         # Verify the staged package immediately before use; do not use paths
         # received from the browser as executable commands.
         online = record['online']
-        plan=update_install.preview(package, record['scope'], newer_only=online)
+        if record.get('switchTo') != switch_to:
+            raise ValueError('Confirm the selected channel change explicitly.')
+        if switch_to and (not online or not manager_preferences.settings()['updateCheck']):
+            raise ValueError('Switching channels requires GitHub verification.')
+        plan=update_install.preview(package, record['scope'], newer_only=online, switch_from=record.get('switchFrom'))
         if plan['sha256'] != record['sha256']:
             raise ValueError('The staged package changed. Prepare the update again.')
         result=launch_manager_update(http, package, plan, newer_only=online)

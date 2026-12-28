@@ -48,12 +48,12 @@ let retainSeconds = 604800;
 let activity = [];
 const droppedUploads = [];
 const screenDisplays = [
- {name:'DP-1',currentMode:'1920x1080@60',enabled:true,scale:1,orientation:'normal',position:'0,0',hdr:false,primary:true,
+ {name:'DP-1',monitorKey:'1111111111111111111111111111111111111111111111111111111111111111',currentMode:'1920x1080@60',enabled:true,scale:1,orientation:'normal',position:'0,0',hdr:false,primary:true,
   modes:[{value:'1920x1080@60',label:'1920×1080 @ 60 Hz',resolution:'1920x1080',refresh:60,preferred:true,current:true},
          {value:'2560x1440@75',label:'2560×1440 @ 75 Hz',resolution:'2560x1440',refresh:75,preferred:false,current:false}]},
- {name:'HDMI-A-1',currentMode:'1920x1080@60',enabled:true,scale:1,orientation:'normal',position:'1920,0',hdr:false,primary:false,
+ {name:'HDMI-A-1',monitorKey:'2222222222222222222222222222222222222222222222222222222222222222',currentMode:'1920x1080@60',enabled:true,scale:1,orientation:'normal',position:'1920,0',hdr:false,primary:false,
   modes:[{value:'1920x1080@60',label:'1920×1080 @ 60 Hz',resolution:'1920x1080',refresh:60,preferred:true,current:true}]},
- {name:'DP-3',currentMode:'1280x720@60',enabled:false,scale:1,orientation:'normal',position:'0,0',hdr:false,primary:false,
+ {name:'DP-3',monitorKey:'3333333333333333333333333333333333333333333333333333333333333333',currentMode:'1280x720@60',enabled:false,scale:1,orientation:'normal',position:'0,0',hdr:false,primary:false,
   modes:[{value:'1280x720@60',label:'1280×720 @ 60 Hz',resolution:'1280x720',refresh:60,preferred:true,current:true}]},
 ];
 const initialScreenDoc = {profiles:{
@@ -235,11 +235,17 @@ window.fetch = async (path, opts = {}) => {
   let operation = '';
   try { operation = JSON.parse(opts.body || '{}').operation || ''; } catch (_) { operation = ''; }
   requests.push(operation || path);
+  if (path === '/api/desktop') return Response.json({categories:[],metrics:[],autostart:true});
+  if (path === '/api/update/check' && JSON.parse(opts.body||'{}').channel==='stable')
+    return Response.json({channel:'stable',switching:true,available:true,canDownload:true,latest:'1.5.2',checked:1});
   if (path === '/api/update/check') return Response.json(fixtureReleaseAvailable ? {
     channel:'experimental',available:true,canDownload:true,latest:'9.0.0-experimental.2',notes:'Fixture release notes',
   } : {channel:'experimental',available:false,canDownload:false,checked:1});
   if (path === '/api/update/download') {
     const {version} = JSON.parse(opts.body);
+    if(version==='1.5.2'&&JSON.parse(opts.body).switchTo==='stable')
+      return Response.json({name:'fixture.pyz',version,currentVersion:'9.0.0-experimental.1',channel:'stable',
+        switchFrom:'9.0.0-experimental.1',componentLabels:['System Features'],origin:{state:'published',message:'GitHub'},token:'cross'});
     if (version !== '9.0.0-experimental.2') return Response.json({error:'Wrong release'},{status:400});
     return Response.json({name:'fixture.pyz',version,currentVersion:'9.0.0-experimental.1',channel:'experimental',
       description:'Install the verified package.',componentLabels:['System Features'],
@@ -270,12 +276,26 @@ window.fetch = async (path, opts = {}) => {
     ],
     commands:fixtureAliasCommands,
   });
+  if (path === '/api/automation') {
+    const body=JSON.parse(opts.body);
+    if(body.op==='devices')return Response.json({display:[{id:'monitor',label:'Monitor',available:true}]});
+    if(body.op==='save'){window.savedSelector=body;return Response.json({message:'Saved'});}
+    return Response.json({apps:Array.from({length:10},(_,i)=>({id:String(i),name:'Example application '+i,kind:'App'})),events:{},items:[],actions:[
+      {id:'selector',name:'Select Display',group:'Devices',selector:'display',risk:false}]});
+  }
+  if (path === '/api/device-selection') {
+    const body=JSON.parse(opts.body);
+    if(body.selector==='display')return Response.json({display:[{id:'monitor',label:'Monitor',available:true}]});
+    if(body.params){window.fixtureSelection=body;return Response.json({message:'Applied'});}
+    return Response.json({output:[{id:'speaker',label:'Speakers',available:true,current:true}],
+                          input:[{id:'mic',label:'Microphone',available:true}]});
+  }
   if (path === '/api/sleep-timer') {
     if (opts.body) {
       const body = JSON.parse(opts.body);
       fixtureSleepRequests.push(body);
       if (body.cancel) fixtureSleepTimer = {active:false,deadline:null,minutes:null};
-      else fixtureSleepTimer = {active:true,deadline:Math.floor(Date.now()/1000)+body.minutes*60,minutes:body.minutes};
+      else fixtureSleepTimer = {active:true,action:body.action,deadline:Math.floor(Date.now()/1000)+body.minutes*60,minutes:body.minutes};
     }
     return Response.json(fixtureSleepTimer);
   }
@@ -459,9 +479,17 @@ window.fetch = async (path, opts = {}) => {
     audioRequests.push(body);
     if (body.id === 'usb-fixture') usbAudio = body.enabled;
     if (body.id === 'bt-audio-fixture') {
-      btAudio = body.enabled;
       const item=extraWakeDevices.find(device=>device.id==='bt-audio-fixture');
-      if(item)item.audio={...item.audio,enabled:body.enabled};
+      if(item){
+        const next={...item.audio};
+        if(typeof body.enabled==='boolean'){btAudio=body.enabled;next.enabled=body.enabled;}
+        if(typeof body.outputTarget==='string')next.outputTarget=body.outputTarget;
+        if(typeof body.micEnabled==='boolean')next.micEnabled=body.micEnabled;
+        if(typeof body.micSource==='string')next.micSource=body.micSource;
+        if(typeof body.muteSync==='boolean')next.muteSync=body.muteSync;
+        if(typeof body.micMuted==='boolean')next.micMuted=body.micMuted;
+        item.audio=next;
+      }
     }
     return Response.json({message:body.enabled?'Controller audio output enabled.':'Controller audio output disabled.'});
   }
@@ -614,6 +642,7 @@ window.fetch = async (path, opts = {}) => {
       target:{sink_name:'alsa_output.fixture',label:'Fixture display audio'}}],
     current:{label:'Fixture display audio',target:{sink_name:'alsa_output.fixture',label:'Fixture display audio'}}});
   if (path === '/api/screens/save') {
+    if(window.rejectDisplaySave)return Response.json({error:'Review this layout.'},{status:409});
     const body = JSON.parse(opts.body || '{}');
     if (body.doc) liveScreenDoc = JSON.parse(JSON.stringify(body.doc));
     return Response.json({message:'Display profiles saved.',doc:JSON.parse(JSON.stringify(liveScreenDoc))});
@@ -622,7 +651,10 @@ window.fetch = async (path, opts = {}) => {
   if (path === '/api/screens/gamemode') return Response.json({supported:true,selected:'',sessionMode:'desktop',liveSwitchSupported:false,liveSwitchNote:'Applies on next Game Mode start.',outputs:['DP-1','HDMI-A-1']});
   if (path === '/api/screens/cec?rescan=1') return Response.json({status:'enabled',actionsAvailable:true,supportedOperations:['active-source']});
   if (path === '/api/screens/cec') return Response.json({status:'hardware_unavailable',message:'No HDMI-CEC adapter attached.',cecMode:'native',devices:[],usbAdapters:[],detectedDevices:[],settings:{},supportedOperations:[],actionsAvailable:false,service:'cecd.service',serviceEnabled:'disabled',serviceActive:'inactive'});
-  if (path === '/api/manager/quick-panel') return Response.json({order:['status','quick','favorites','displays','controllers','remote'],hidden:[]});
+  if (path === '/api/pc-status') return Response.json({rows:[
+    {group:'cpu',name:'CPU',percent:0},{group:'gpu',name:'GPU 0',percent:45},
+    {group:'memory',name:'RAM',percent:51},{group:'storage',name:'Home',percent:84}]});
+  if (path === '/api/manager/quick-panel') return Response.json({quickAccess:[...document.querySelectorAll('[data-mini-quick]')].map(b=>b.dataset.miniQuick),order:['status','quick','favorites','displays','controllers','remote'],hidden:[]});
   if (path === '/api/lan/remote' && operation==='integrations') return Response.json({
     enabled:true,endpoints:['https://pc.example.test'],items:[],
     choices:[{id:'audio-fixture',name:'Volume up',risk:false,group:'Audio'}]});
@@ -677,7 +709,7 @@ def verify_visual_layout(run, view, window):
     """Visit every page and internal tab across themes, sizes and zoom."""
     run(r"""
         window.__pageErrors.length=0;
-        window.confirm=()=>true;
+        bcmCompanion.ask=async()=>true;
         fixtureModules={'bcm-remote':true,audio:true,displays:true,clipboard:true,keyboard:true,ssh:true,power:true,session:true,steam:true,system:true};
         fixtureControllers=true;fixtureTransfer=true;
         wakeRemoved=false;wakeAlias='';wakeTest=null;wakeGameMode=true;wakeEnabled=true;usbAudio=false;
@@ -1064,6 +1096,57 @@ def verify_visual_layout(run, view, window):
     run("document.documentElement.dataset.theme='light';document.querySelector('#managerTheme').value='system';return true;")
 
 
+def exercise_quick_layout(html, origin):
+    view = WebKit.WebView(network_session=WebKit.NetworkSession.new_ephemeral())
+    window = Gtk.Window(default_width=380, default_height=540)
+    window.set_child(view)
+    window.present()
+    try:
+        view.load_html(html.replace('__SESSION_TOKEN__','fixture').replace('__CONTROLLER_GLYPHS__','{}')
+                       .replace('<head>','<head>'+FIXTURE,1), origin+'?mode=mini')
+        run = browser_script(view)
+        wait_for(lambda: not view.is_loading())
+        run("fixtureModules.power=true;fixtureActionFavorites={desktop:'',game:''};fixtureActionCatalog.groups.push({id:'sessions',entries:[{id:'desktop',name:'Switch to KDE Plasma'},{id:'game',name:'Switch to Game Mode'}]});setManagerMode('mini');return true;")
+        wait_for(lambda:run("return document.querySelectorAll('#miniStatusSummary strong').length")=='4')
+        assert run("""const buttons=[...document.querySelectorAll('[data-mini-quick]:not([hidden])')];
+          return buttons.filter(b=>['select-audio','select-display','app-launcher'].includes(b.dataset.miniQuick)).every(b=>b.querySelector('span').offsetHeight<20) && buttons.length===9 && document.querySelectorAll('#miniFavorites svg').length===2 &&
+            document.querySelector('#miniFavorites').textContent.includes('Switch to Desktop Mode') &&
+            buttons.every(b=>b.offsetHeight===buttons[0].offsetHeight&&Math.abs(b.querySelector('svg').getBoundingClientRect().left-b.getBoundingClientRect().left-5)<2)&&
+            buttons.every(b=>b.querySelectorAll('svg').length===1 && Math.abs(b.offsetWidth-buttons[0].offsetWidth)<=1&&b.scrollWidth<=b.clientWidth)
+            && document.querySelector('#miniStatusSummary strong').textContent==='0%'
+            && document.querySelector('#miniBody').scrollWidth<=innerWidth;""")=='true'
+        run("window.panelHeight=document.querySelector('#miniBody').scrollHeight;return true;")
+        for key,title,ready in [('select-display','Select Display','select'),
+                                ('select-audio','Select Audio','select'),
+                                ('app-launcher','App Launcher','.app-results'),
+                                ('sleep-timer','Sleep Timer','[aria-label="Timer action"]')]:
+            run(f"document.querySelector('[data-mini-quick={key}]').click();return true;")
+            wait_for(lambda:run(f"return !!document.querySelector('.quick-control-dialog[open] {ready}')")=='true')
+            assert run("""const dialog=document.querySelector('.quick-control-dialog[open]');
+              const body=dialog.querySelector('.quick-control-body');
+              body.scrollTop=body.scrollHeight;
+              return getComputedStyle(dialog.querySelector('h3')).outlineStyle==='none' &&
+                body.scrollWidth<=body.clientWidth && dialog.offsetWidth<=innerWidth &&
+                dialog.offsetHeight<=innerHeight && dialog.querySelector('.topline button:last-child').getBoundingClientRect().top>0 &&
+                document.querySelector('#miniBody').scrollHeight===panelHeight && dialog.querySelector('h3').textContent;""")==title,key
+            if key=='sleep-timer':
+                run("document.querySelector('.quick-control-body .mini-quick-row button').click();return true;")
+                wait_for(lambda:run("return document.querySelector('.quick-control-body small')?.textContent.includes('15 min')")=='true')
+                run("document.querySelector('.quick-control-body .warning').click();return true;")
+                wait_for(lambda:run("return document.querySelector('.quick-control-body small')?.textContent")=='No active sleep timer.')
+            if key=='app-launcher':
+                assert run("""const body=document.querySelector('.quick-control-body');
+                  return !body.querySelector('[role=tab]') && !body.textContent.includes('Save as action') &&
+                    body.querySelector('.app-results').scrollHeight>body.querySelector('.app-results').clientHeight && body.querySelectorAll('.app-results .automation-entry').length===10;""")=='true'
+                run("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',cancelable:true}));return true;")
+            else:
+                run("document.querySelector('.quick-control-dialog .topline button').click();return true;")
+            wait_for(lambda:run("return !document.querySelector('.quick-control-dialog')")=='true')
+            assert run("return document.documentElement.dataset.mode==='mini'&&!requests.includes('/api/window/compact')")=='true'
+    finally:
+        window.destroy()
+
+
 def exercise(html, origin, width):
     session = WebKit.NetworkSession.new_ephemeral()
     view = WebKit.WebView(network_session=session)
@@ -1079,13 +1162,14 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return document.querySelector('#dependencyInventory').textContent.includes('Sunshine')") == 'true')
     assert run("return document.querySelector('#dependencyInventory').textContent.includes('Missing (required)') && document.querySelector('#dependencyInventory').textContent.includes('Installed') && document.querySelector('#dependencyInventory').textContent.includes('Optional')") == 'true'
     assert run("return document.querySelector('#dependencyInventory [data-dependency=sunshine]').dataset.status === 'missing' && document.querySelector('#dependencyInventory [data-dependency=python3]').dataset.status === 'installed' && document.querySelector('#dependencyInventory [data-dependency=ethtool]').dataset.status === 'not-required'") == 'true'
+    assert run(Path(__file__).with_name('ui_interactions.js').read_text())=='true'
     assert run("""const container=document.createElement('div');
       container.style.cssText='position:fixed;top:10px;left:10px;width:220px;height:110px;overflow:auto;z-index:9999';
       const gap=document.createElement('div');gap.style.height='300px';
       const field=document.createElement('input');container.append(gap,field);document.body.append(container);
       try{
         revealContext(field,{focus:true});
-        const revealed=()=>document.activeElement===field&&container.scrollTop>=200&&field.getBoundingClientRect().bottom<=container.getBoundingClientRect().bottom+1;
+        const revealed=()=>document.activeElement!==field&&container.scrollTop>=200&&field.getBoundingClientRect().bottom<=container.getBoundingClientRect().bottom+1;
         const deadline=performance.now()+2000;
         while(!revealed()&&performance.now()<deadline)await new Promise(resolve=>setTimeout(resolve,40));
         if(!revealed())throw Error('Context reveal: '+JSON.stringify({active:document.activeElement?.id,scroll:container.scrollTop,field:field.getBoundingClientRect().bottom,bottom:container.getBoundingClientRect().bottom}));
@@ -1137,13 +1221,12 @@ def exercise(html, origin, width):
         !!document.querySelector('#dashboardSystemDependencies') &&
         !!document.querySelector('#dashboardSystemDependencies #dependencyInventory') &&
         !!document.querySelector('#dashboardManagerServices #managedServices');''') == 'true'
-    assert run('''const expanded=['screenAudioPanel','remoteFeatureSettingsPanel'];
-      const collapsed=['remotePairDevice','remoteAutomatic','remoteAdvanced','remoteStreamingDiagnosticsDetails','remoteStreamingCodecs',
+    assert run("return $('remoteFeatureSettingsPanel').open") == 'true'
+    assert run('''const collapsed=['screenAudioPanel','remotePairDevice','remoteAutomatic','remoteAdvanced','remoteStreamingDiagnosticsDetails','remoteStreamingCodecs',
         'remoteStreamingQuality','remoteStreamingEncoderTuning','wakeAdvanced','controllerTestDetails',
         'actionCommandDetails','fileStoragePanel','resetPanel','diagnosticRawDetails',
         'bugReportDetails','detectedOtherDevices'];
-      return expanded.every(id=>document.getElementById(id).open) &&
-        collapsed.every(id=>{const el=document.getElementById(id);return el&&el.tagName==='DETAILS'&&!el.open;});''') == 'true'
+      return collapsed.every(id=>{const el=document.getElementById(id);return el&&el.tagName==='DETAILS'&&!el.open;});''') == 'true'
     assert run("return document.querySelector('[data-tab=steam]').textContent.trim()") == 'Run Actions'
     assert run("return document.querySelector('#actions > .page-heading h2').textContent === 'Actions' && !document.querySelector('#steam h2') && !document.querySelector('#steam .page-heading')") == 'true'
     assert run("return !!document.querySelector('#steam #sleepTimerPanel') && !!document.querySelector('#steam #actionTestCommand')") == 'true'
@@ -1163,6 +1246,17 @@ def exercise(html, origin, width):
     leave = "document.querySelector('[data-tab=overview]').click();return true;"
     run("document.querySelector('[data-tab=install]').click();return true;")
     assert run("return !document.querySelector('#install [data-package]:checked')") == 'true'
+    assert run("""const grid=$('componentInventory');
+        const fixture=grid.cloneNode(true);
+        fixture.style.cssText='position:fixed;left:0;top:0;width:310px';
+        document.body.append(fixture);
+        try{
+          const cards=[...fixture.children];
+          if(cards.length<2||cards.some(c=>getComputedStyle(c).borderTopWidth!=='1px'||c.scrollWidth>c.clientWidth+1))return false;
+          if(cards[0].offsetTop===cards[1].offsetTop)return false;
+          fixture.style.width='980px';
+          return cards[0].offsetTop===cards[1].offsetTop && cards[0].offsetHeight===cards[1].offsetHeight;
+        }finally{fixture.remove();}""") == 'true'
     assert run("""return !!document.querySelector('#componentInventory [data-installed="system-features"]') &&
         !document.querySelector('#componentInventory input[type=checkbox]') &&
         document.querySelectorAll('#installWizard [data-package]').length===5 &&
@@ -1221,12 +1315,13 @@ def exercise(html, origin, width):
       document.querySelector('[data-tab=custom]').click();
       if (!document.querySelector('#custom').classList.contains('visible') || draft.value !== 'phase-one-draft')
         throw Error('Internal tab draft was not preserved.');
-      window.confirm=()=>false;
+      bcmCompanion.ask=async()=>false;
       document.querySelector('#mainNav [data-tab=overview]').click();
       if (currentTab !== 'custom' || !document.querySelector('#custom').classList.contains('visible'))
         throw Error('Page change ignored dirty editor confirmation.');
-      window.confirm=()=>true;
+      bcmCompanion.ask=async()=>true;
       document.querySelector('#mainNav [data-tab=overview]').click();
+      await Promise.resolve();
       return currentTab === 'overview' && document.querySelector('#customActionName').value === '';''') == 'true'
     assert run("""const before=installedModules.controllers;
       try {
@@ -1367,7 +1462,7 @@ def exercise(html, origin, width):
         !!document.querySelector('#remoteStreamingCompatibility #remoteStreamingDiagnosticsDetails') &&
         document.querySelector('#remoteStreamingDiagnosticsDetails').tagName === 'DETAILS' &&
         !document.querySelector('#remoteStreamingDiagnosticsDetails').open &&
-        document.querySelector('#remoteStreamingServices').open && !!document.querySelector('#remoteStreamingServices #remoteStreamingSetup') &&
+        !document.querySelector('#remoteStreamingServices').open && !!document.querySelector('#remoteStreamingServices #remoteStreamingSetup') &&
         !!document.querySelector('#remoteStreamingServices #remoteStreamingRestart') &&
         !!document.querySelector('#remoteStreamingServices #remoteStreamingStop') &&
         document.querySelector('#remoteStreamingSave').parentElement.contains(document.querySelector('#remoteStreamingDefaults')) &&
@@ -1417,7 +1512,7 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return !document.querySelector('#remoteStreamingManagedSettings').hidden && document.querySelector('#remoteStreamingExternalNote').hidden") == 'true')
     assert run("return document.querySelector('#remoteDevices label:last-of-type input').checked") == 'false'
     assert run("return [...document.querySelectorAll('#remoteDevices .device-permission-list label')].every(label=>!label.textContent.includes('Paired phone')) && document.querySelector('#remoteDevices .device-permission-list label:last-of-type').textContent.trim() === 'Remote Streaming' && document.querySelector('#remoteDevices .device-permission-list label').textContent.trim() === 'File Transfer'") == 'true'
-    run("window.confirm=()=>true;document.querySelector('#remoteDevices label:last-of-type input').click();return true;")
+    run("bcmCompanion.ask=async()=>true;document.querySelector('#remoteDevices label:last-of-type input').click();return true;")
     wait_for(lambda: 'Remote Streaming is ready. Open Remote Streaming on your paired device and select Start Streaming.' == run(
         "return document.querySelector('#remoteStreamingStatus').textContent"))
     # All five Sunshine Service Management states have distinct labels and guidance.
@@ -1523,7 +1618,7 @@ def exercise(html, origin, width):
       return values[0]===document.querySelector('#remoteLink').value&&values[1]===document.querySelector('#remoteCode').value;""") == 'true'
     assert run("return document.querySelector('#remoteQr').hidden") == 'false'
     assert run("const qr=document.querySelector('#remoteQr');return qr.getContext('2d').getImageData(25,25,1,1).data[0]") == '0'
-    run('window.confirm=()=>true;' + leave)
+    run('bcmCompanion.ask=async()=>true;' + leave)
     assert run("return document.querySelector('#remoteCode').value.length") == '0'
     assert run("return document.querySelector('#remoteQr').hidden") == 'true'
     assert run("return !document.querySelector('#remoteAdvanced').open") == 'true'
@@ -1545,6 +1640,47 @@ def exercise(html, origin, width):
     assert run("""return document.querySelectorAll('#controller-devices .classification-note').length === 1 &&
       document.querySelector('#controller-devices .classification-note').textContent.includes('Changing a classification does not enable wake') &&
       ![...document.querySelectorAll('#detectedControllerRows .device-row')].some(row=>row.textContent.includes('Changing a classification does not enable wake'));""") == 'true'
+    assert run("""const fixture=document.createElement('div'),page=document.createElement('section'),host=document.createElement('div');
+      fixture.style.cssText='position:fixed;left:0;top:0;container-type:inline-size;visibility:hidden';
+      page.id='automation';fixture.append(page);page.append(host);document.body.append(fixture);
+      try{
+        const items=Array.from({length:42},(_,i)=>({id:'item'+i,name:'VeryLongApplication'.repeat(7)+i,
+          kind:'launch',enabled:true,local:true,registered:true,steps:[],app:'app'+i}));
+        const request=async()=>({items,apps:[],actions:[],zone:'UTC',events:{}});
+        await bcmCompanion.actions(host,request,'launch',true);
+        for(const [width,columns] of [[1200,2],[365,1]]){
+          fixture.style.width=width+'px';
+          const rows=host.querySelectorAll('.saved-app-results .automation-entry');
+          if(rows.length!==42||rows[0].scrollWidth>rows[0].clientWidth+1||
+             (rows[0].offsetTop===rows[1].offsetTop)!==(columns===2))throw Error('App columns '+width);
+        }
+        await bcmCompanion.actions(host,request,'schedule',true);
+        [...host.querySelectorAll('button')].find(b=>b.textContent==='Add schedule').click();
+        const date=host.querySelector('input[type=date]'),time=host.querySelector('input[type=time]');
+        if(!date||!time||date.offsetTop===time.offsetTop)return false;
+        fixture.style.width='1200px';
+        return date.offsetTop===time.offsetTop&&date.offsetLeft<time.offsetLeft;
+      }finally{fixture.remove();}""")=='true'
+    for device_width,columns in [(2300,2),(760,1),(1180,1)]:
+        window.set_default_size(device_width,900)
+        wait_for(lambda:run("return innerWidth")==str(device_width))
+        assert run("""const list=document.querySelector('#detectedDevices');
+          const cats=[...list.querySelectorAll('.wake-category:not([hidden])')];
+          const bounds=c=>c.querySelector('summary').getBoundingClientRect();
+          if(cats.length<2||cats.some(c=>c.open!==(c.id!=='detectedOtherDevices')||bounds(c).height<38||
+            Math.abs(bounds(c).height-bounds(cats[0]).height)>1||getComputedStyle(c).borderTopWidth!=='1px')||
+            document.documentElement.scrollWidth>innerWidth)throw Error('Device categories at '+innerWidth);
+          return cats.filter(c=>bounds(c).top===bounds(cats[0]).top).length;""")=='1'
+        assert run("""const group=document.querySelector('#detectedCategoryControllers');
+          const summary=group.querySelector('summary');
+          if(!group.open)return false;
+          const rows=[...group.querySelectorAll('.device-row')];
+          const count=rows.filter(row=>row.offsetTop===rows[0].offsetTop).length;
+          const fits=group.scrollWidth<=group.clientWidth+1&&rows.every(row=>row.scrollWidth<=row.clientWidth+1);
+          if(rows.some(row=>getComputedStyle(row).backgroundColor===getComputedStyle(row.parentElement).backgroundColor))
+            throw Error('Device cards blend into category');
+          return fits&&count;""")==str(columns)
+
     assert run("""const rows=[...document.querySelectorAll('#detectedControllerRows .device-row')];
       const details=document.querySelectorAll('#detectedControllerRows details.device-detail');
       const selects=[...document.querySelectorAll('#detectedControllerRows [data-wake-classify]')].map(el=>el.getBoundingClientRect());
@@ -1568,7 +1704,7 @@ def exercise(html, origin, width):
         row.querySelector('[data-device-classification]').textContent.includes('Effective: Controller') &&
         row.querySelector('[data-device-battery]').textContent.includes('72%') &&
         row.querySelector('[data-wake-rename]') && row.querySelector('[data-wake-rename]').getAttribute('aria-label').startsWith('Rename ') &&
-        audio && audio.tagName === 'DETAILS' && audio.open &&
+        audio && audio.tagName === 'DETAILS' && !audio.open &&
         audio.querySelector('[data-controller-audio=usb-fixture]') !== null &&
         !audio.querySelector('[data-controller-audio=usb-fixture]').checked &&
         technical && technical.tagName === 'DETAILS' && !technical.open &&
@@ -1593,17 +1729,25 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return audioRequests.length === 1 && audioRequests[0].id === 'usb-fixture' && audioRequests[0].enabled === true && document.querySelector('[data-controller-audio=usb-fixture]').checked") == 'true')
     run("""document.querySelector('[data-device-id=usb-fixture] [data-controller-audio=usb-fixture]').click();return true;""")
     wait_for(lambda: run("return audioRequests.length === 2 && audioRequests[1].enabled === false && !document.querySelector('[data-controller-audio=usb-fixture]').checked") == 'true')
-    run("""extraWakeDevices=[{id:'bt-audio-fixture',name:'DualSense Wireless Controller',state:'Disabled',connection:'Bluetooth',present:true,classification:'Controller',manualClassification:false,automaticClassification:'Controller',names:[],enabled:false,canToggle:true,canRetry:true,canClassify:true,audio:{supported:true,available:true,enabled:false,transport:'bluetooth',mode:'bluetooth_hid',sink_name:'bcm_dualsense_bt_020000000101',note:'Stereo audio is sent to the 3.5 mm headphone jack over Bluetooth through a managed PipeWire audio output, without blocking gamepad input.'},diagnostic:'',canTest:false,gameModeEnabled:true}];
+    run("""extraWakeDevices=[{id:'bt-audio-fixture',name:'DualSense Wireless Controller',state:'Disabled',connection:'Bluetooth',present:true,classification:'Controller',manualClassification:false,automaticClassification:'Controller',names:[],enabled:false,canToggle:true,canRetry:true,canClassify:true,audio:{supported:true,available:true,enabled:false,outputTarget:'auto',transport:'bluetooth',mode:'bluetooth_hid',sink_name:'bcm_dualsense_bt_020000000101',note:'Routes audio output (3.5 mm headphone jack or built-in speaker) over Bluetooth through a managed PipeWire output, without blocking gamepad input.'},diagnostic:'',canTest:false,gameModeEnabled:true}];
       document.querySelector('#detectedRefresh').click();return true;""")
     wait_for(lambda: run("return document.querySelectorAll('#detectedControllerRows .device-row').length === 3 && !!document.querySelector('[data-device-id=bt-audio-fixture] [data-controller-audio=bt-audio-fixture]')") == 'true')
     assert run("""const btRow=document.querySelector('[data-device-id=bt-audio-fixture]');
       const section=btRow.querySelector('[data-device-detail-section=audio]');
       return section.textContent.includes('3.5 mm headphone jack') && section.textContent.includes('without blocking gamepad input') &&
-        !section.querySelector('[data-controller-audio]').checked;""") == 'true'
+        !section.querySelector('[data-controller-audio]').checked &&
+        !section.querySelector('[data-controller-audio-target]') &&
+        !section.querySelector('[data-controller-mic]') &&
+        !section.querySelector('[data-controller-mic-source]') &&
+        !section.querySelector('[data-controller-mute-sync]') &&
+        !section.querySelector('.device-audio-demux-note');""") == 'true'
     run("""const row=document.querySelector('[data-device-id=bt-audio-fixture]');
       row.querySelector('[data-device-details-toggle]').click();
       row.querySelector('[data-controller-audio=bt-audio-fixture]').click();return true;""")
-    wait_for(lambda: run("return audioRequests.length === 3 && audioRequests[2].id === 'bt-audio-fixture' && audioRequests[2].enabled === true && document.querySelector('[data-controller-audio=bt-audio-fixture]').checked") == 'true')
+    wait_for(lambda: run("return audioRequests.length === 3 && audioRequests[2].id === 'bt-audio-fixture' && audioRequests[2].enabled === true && document.querySelector('[data-controller-audio=bt-audio-fixture]').checked && !!document.querySelector('[data-controller-audio-target=bt-audio-fixture]')") == 'true')
+    run("""const sel=document.querySelector('[data-controller-audio-target=bt-audio-fixture]');
+      sel.value='speaker';sel.dispatchEvent(new Event('change',{bubbles:true}));return true;""")
+    wait_for(lambda: run("return audioRequests.length === 4 && audioRequests[3].outputTarget === 'speaker' && document.querySelector('[data-controller-audio-target=bt-audio-fixture]').value === 'speaker'") == 'true')
     run("extraWakeDevices=[];document.querySelector('#detectedRefresh').click();return true;")
     wait_for(lambda: run("return document.querySelectorAll('#detectedControllerRows .device-row').length === 2") == 'true')
     run("await new Promise(resolve=>setTimeout(resolve,0));return true;")
@@ -1618,6 +1762,7 @@ def exercise(html, origin, width):
       row.querySelector('[data-device-details-toggle]').click();
       const technical=row.querySelector('[data-device-detail-section=technical]');
       technical.querySelector('summary').click();
+      row.querySelector('[data-device-detail-section=audio] summary').click();
       await new Promise(resolve=>setTimeout(resolve,0));
       return row.querySelector('details.device-detail').open && technical.open &&
         row.querySelector('[data-device-detail-section=audio]').open &&
@@ -1666,7 +1811,11 @@ def exercise(html, origin, width):
         family.querySelector('.receiver-settings [data-device-id=usb-fixture-copy]') &&
         document.querySelector('#detectedCount').textContent==='1 controller';
       renderDetectedDevices({...saved,devices:[receiver]});
-      const standby=document.querySelector('#detectedCount').textContent==='0 controllers' &&
+      const card=document.querySelector('#detectedControllerRows .controller-family');
+      const receiverDetails=card.querySelector('.receiver-settings'),height=card.offsetHeight;
+      if(receiverDetails.open||getComputedStyle(card).borderTopWidth!=='1px'||!card.querySelector('.badge.neutral').textContent.includes('Disconnected'))return false;
+      receiverDetails.open=true;
+      const standby=card.offsetHeight>height&&document.querySelector('#detectedCount').textContent==='0 controllers' &&
         document.querySelector('.receiver-settings summary').textContent.includes('Connected');
       renderDetectedDevices(saved);
       return grouped&&standby;''') == 'true'
@@ -1743,7 +1892,7 @@ def exercise(html, origin, width):
       !document.querySelector('#detectedOtherDevices').open &&
       [...document.querySelectorAll('#detectedControllerRows details.device-detail')].every(item=>!item.open);""") == 'true'
     run("""
-      window.prompt = () => 'Living Room DS4';
+      bcmCompanion.ask = async () => 'Living Room DS4';
       document.querySelector('[data-device-id=bt-fixture] [data-wake-rename]').click();
       return true;
     """)
@@ -1902,7 +2051,7 @@ def exercise(html, origin, width):
         receive.querySelector('#transferFolder') !== null &&
         receive.querySelector('#transferDirectory') !== null &&
         receive.querySelector('#transferOpen') !== null &&
-        sr.width>s.width+r.width && Math.abs(s.top-r.top)<3 && s.right<=r.left+1 &&
+        r.height<s.height && sr.width>s.width+r.width && Math.abs(s.top-r.top)<3 && s.right<=r.left+1 &&
         p.width>s.width*1.4 && a.width>s.width*1.4 &&
         storage.tagName==='DETAILS' && !storage.open &&
         storage.querySelector('summary').textContent.includes('Storage Settings') &&
@@ -1932,6 +2081,38 @@ def exercise(html, origin, width):
 
     run("document.querySelector('[data-tab=screens]').click();return true;")
     wait_for(lambda: run("return document.querySelectorAll('#displayMonitorBar [data-monitor-select]').length") == '4')
+    assert run("""document.querySelector('#streamType').click();
+      const host=document.querySelector('#streamProfiles');
+      const hasBase=host.textContent.includes('Base layout')&&host.textContent.includes('Current physical layout');
+      host.querySelector('button').click();
+      const dlg=document.querySelector('.sp-dialog');
+      const primarySelect=dlg.querySelector('select[aria-label="Primary"]');
+      const inheritedPhysical=primarySelect&&primarySelect.value!=='Virtual Display';
+      const fields=[...dlg.querySelectorAll('.sp-grid select,.sp-grid input')];
+      const svg=dlg.querySelector('svg');
+      const ok=fields.length===6&&fields.every(f=>Math.abs(f.offsetWidth-fields[0].offsetWidth)<2)&&
+        !document.activeElement.matches('input,textarea,select')&&svg.getBoundingClientRect().height>145&&
+        svg.querySelector('rect').getBoundingClientRect().width>100&&dlg.scrollWidth<=dlg.clientWidth+1&&
+        hasBase&&inheritedPhysical&&dlg.open&&dlg.textContent.includes('Illustrative')&&
+        dlg.querySelector('[data-layout-output="Virtual Display"]')&&
+        document.querySelector('#standardProfiles').hidden&&!host.textContent.includes('Apply');
+      window.rejectDisplaySave=true;
+      dlg.querySelector('input').value='Tablet';
+      dlg.querySelector('.sp-footer button:last-child').click();
+      return !!ok;""")=='true'
+    wait_for(lambda:run("""const dlg=document.querySelector('.sp-dialog[open]');
+      return dlg?.querySelector('[role=alert]').textContent==='Review this layout.' &&
+        dlg.querySelector('input').value==='Tablet'&&!dlg.querySelector('.sp-footer button:last-child').disabled;""")=='true')
+    assert run("""window.dispatchEvent(new Event('resize'));
+      const dlg=document.querySelector('.sp-dialog');
+      window.rejectDisplaySave=false;
+      if(dlg.querySelector('[role=alert]').textContent!=='Review this layout.')return false;
+      dlg.querySelector('.sp-footer button:last-child').click();return true;""")=='true'
+    wait_for(lambda:run("""return !document.querySelector('.sp-dialog')&&scrollY===0&&
+      document.querySelector('#toast').textContent==='Display profiles saved.'&&
+      document.querySelector('#streamProfiles').textContent.includes('Tablet')&&
+      !document.querySelector('#streamProfiles details').open;""")=='true')
+    run("document.querySelector('#standardType').click();return true;")
     assert run('''const editor=document.querySelector('#screens .display-editor');
       const toolbar=editor.querySelector('.profile-toolbar');
       const preview=editor.querySelector('.layout-preview.display-preview-hero');
@@ -1945,7 +2126,7 @@ def exercise(html, origin, width):
          preview.getBoundingClientRect().bottom <= outputs.getBoundingClientRect().top) &&
         document.querySelectorAll('#screenOutputs [data-output]').length === 1 &&
         document.querySelector('#screenOutputs [data-output]').dataset.output === 'DP-1' &&
-        audio.tagName === 'DETAILS' && audio.open &&
+        audio.tagName === 'DETAILS' && !audio.open &&
         audio.querySelector('summary').textContent.includes('Profile Audio Output') &&
         audio.querySelector('#screenAudioMode') !== null &&
         audio.querySelector('#screenAudioDevice') !== null &&
@@ -2032,8 +2213,8 @@ def exercise(html, origin, width):
       return rotated.w===720 && rotated.h===1280 && rotated.x===10 && rotated.y===20 &&
         right.w===864 && right.h===1536;''') == 'true'
     run("document.querySelector('#displayMonitorBar [data-monitor-select=DP-1]').click();return true;")
-    assert run("return document.querySelector('#screenAudioPanel').open && document.querySelector('#screenAudioMode').value==='auto' && document.querySelector('#screenAudioStatusChip').textContent==='Automatic' && document.querySelector('#screenAudioDevice').options.length===2 && document.querySelector('#displayMonitorBar [data-monitor-select=DP-1]').getAttribute('aria-selected')==='true'") == 'true'
-    run("const panel=document.querySelector('#screenAudioPanel');panel.querySelector('summary').click();return true;")
+    assert run("return !document.querySelector('#screenAudioPanel').open && document.querySelector('#screenAudioMode').value==='auto' && document.querySelector('#screenAudioStatusChip').textContent==='Automatic' && document.querySelector('#screenAudioDevice').options.length===2 && document.querySelector('#displayMonitorBar [data-monitor-select=DP-1]').getAttribute('aria-selected')==='true'") == 'true'
+
     assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
     run("await loadScreens();displayScreen();return true;")
     assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
@@ -2043,11 +2224,10 @@ def exercise(html, origin, width):
     assert run("return document.querySelector('#screenAudioPanel').open") == 'true'
     run("changedSections.delete('screens');changedSections.delete('screens-profiles');document.querySelector('[data-tab=overview]').click();return true;")
     run("document.querySelector('[data-tab=screens]').click();return true;")
-    assert run("return currentTab==='screens-profiles' && document.querySelector('#screenAudioPanel').open") == 'true'
-    run("document.querySelector('#screenAudioPanel summary').click();return true;")
-    assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
-    run("document.querySelector('[data-tab=overview]').click();document.querySelector('[data-tab=screens]').click();return true;")
-    assert run("return currentTab==='screens-profiles' && document.querySelector('#screenAudioPanel').open") == 'true'
+    assert run("return currentTab==='screens-profiles' && !document.querySelector('#screenAudioPanel').open") == 'true'
+    run("document.querySelector('#streamType').click();document.querySelector('[data-tab=overview]').click();document.querySelector('[data-tab=screens]').click();return true;")
+    assert run("return document.querySelector('#streamProfiles').hidden&&!document.querySelector('#standardProfiles').hidden")=='true'
+    assert run("return currentTab==='screens-profiles' && !document.querySelector('#screenAudioPanel').open") == 'true'
     run("document.querySelector('#screenAudioPanel summary').click();document.querySelector('[data-tab=overview]').click();return true;")
     # Regression guard for intermittent empty Layout preview on rapid tab / page switches.
     assert run('''
@@ -2083,6 +2263,18 @@ def exercise(html, origin, width):
         tabs[0].getAttribute('aria-selected')==='true';''') == 'true'
     run("document.querySelector('#automationTools .automation-subtabs [data-automation-tab=routine]').click();return true;")
     assert run("return document.querySelector('#automationTools .automation-subtabs [data-automation-tab=routine]').getAttribute('aria-selected')==='true'") == 'true'
+    wait_for(lambda:run("return document.querySelector('#automationTools .primary')?.textContent")=='Add routine')
+    run("""const root=document.querySelector('#automationTools');
+      root.querySelector('.primary').click();
+      root.querySelector('input[type=text]').value='Monitor';
+      const action=root.querySelector('.tool-entry select');
+      action.value='selector';action.dispatchEvent(new Event('change'));return true;""")
+    wait_for(lambda:run("return document.querySelectorAll('#automationTools .tool-entry select').length")=='2')
+    run("""const root=document.querySelector('#automationTools');
+      const screen=root.querySelectorAll('.tool-entry select')[1];
+      screen.value='monitor';screen.dispatchEvent(new Event('change'));
+      root.querySelector('.primary').click();return true;""")
+    wait_for(lambda:run("return window.savedSelector?.steps[0].params.display")=='monitor')
     run("document.querySelector('[data-tab=overview]').click();return true;")
 
     run("""
@@ -2107,12 +2299,24 @@ def exercise(html, origin, width):
     run("""$('downloadManagerUpdate').click();return true;""")
     wait_for(lambda: run("""return !$('applyManagerUpdate').disabled &&
         $('managerUpdatePreview').textContent.includes('GitHub')""") == 'true')
-    assert run("""const previous=window.confirm;window.confirm=()=>false;
-        $('applyManagerUpdate').click();window.confirm=previous;
+    assert run("""const previous=bcmCompanion.ask;bcmCompanion.ask=async()=>false;
+        $('applyManagerUpdate').click();bcmCompanion.ask=previous;
         return !requests.includes('/api/update/start')""") == 'true'
+    assert run("""const previous=bcmCompanion.ask;let question='';
+      bcmCompanion.ask=async text=>{question=text;return false;};
+      try{
+        $('releaseChannel').value='stable';await previewChannel();
+        if($('downloadManagerUpdate').textContent!=='Switch to Stable'||!$('applyManagerUpdate').disabled)return false;
+        $('downloadManagerUpdate').click();
+        for(let i=0;i<60&&!question;i++)await new Promise(r=>setTimeout(r,25));
+        return question.includes('Experimental 9.0.0-experimental.1')&&question.includes('Stable 1.5.2')&&!requests.includes('/api/update/start');
+      }finally{bcmCompanion.ask=previous;}""")=='true'
     run("""fixtureReleaseAvailable=false;await loadReleaseCheck();tab('manager-settings');return true;""")
+    assert run("""const [appearance,backup]=document.querySelector('.settings-preferences').children;
+      const a=appearance.getBoundingClientRect(),b=backup.getBoundingClientRect();
+      return a.height>0&&b.top>=a.bottom&&Math.abs(a.left-b.left)<1&&Math.abs(a.width-b.width)<1;""")=='true'
     run('''
-      window.confirm=()=>true;
+      bcmCompanion.ask=async()=>true;
       const theme=document.querySelector('#managerTheme');
       theme.value='dark';theme.dispatchEvent(new Event('change'));
       document.querySelector('[data-tab=clipboard]').click();
@@ -2127,11 +2331,15 @@ def exercise(html, origin, width):
         document.querySelector('#interfaceSettings').textContent.includes('Disabled')""") == 'true')
     assert run("""return !!document.querySelector('[data-feature="remote-input"]:checked') &&
         document.querySelector('#remoteFeatureSettings').textContent.includes('Unavailable')""") == 'true'
-    run("""window.confirm=()=>false;
+    run("""bcmCompanion.ask=async()=>false;
       document.querySelector('[data-feature="clipboard"]').click();return true;""")
     wait_for(lambda: run("""return !clipboardActive && !document.querySelector('[data-feature="clipboard"]').disabled""") == 'true')
-    run("window.confirm=()=>true;return true;")
+    run("bcmCompanion.ask=async()=>true;return true;")
     assert run("return !$('resetAppearance')") == 'true'
+    assert run("""const features=$('remoteFeatureSettingsPanel');
+      features.open=false;
+      await loadState();
+      return !features.open && $('startMaximized').closest('details').querySelector('summary').textContent==='System tray and startup';""") == 'true'
     run("""if ($('startMaximized').checked) $('startMaximized').click();return true;""")
     wait_for(lambda: run("return preferences.startMaximized===false") == 'true')
     run("""const theme=$('managerTheme');theme.value='system';
@@ -2140,7 +2348,7 @@ def exercise(html, origin, width):
     run("document.querySelector('[data-tab=guides]').click();return true;")
     wait_for(lambda: run("return document.querySelector('#guideTopics').childElementCount>15") == 'true')
     assert run("""const labels=[...document.querySelectorAll('#guideTopics .guide-group-label')].map(item=>item.textContent);
-      return ['Getting Started','Remote & Streaming','Displays','Devices & Wake','Actions & Shortcuts','Maintenance & Reference']
+      return ['Getting Started','Remote & Streaming','Displays','Devices & Wake','Actions','Shortcuts','Maintenance & Reference']
         .every(label=>labels.includes(label)) &&
         document.querySelector('#guideTopics button[aria-current=page]') !== null;""") == 'true'
     run("""
@@ -2194,7 +2402,11 @@ def exercise(html, origin, width):
       toc.querySelector('summary').click();
       await new Promise(resolve=>setTimeout(resolve,0));
       const height=toc.getBoundingClientRect().height;
-      const ok=toc.open && height>0 && height<innerHeight*0.65 && height<340;
+      const header=toc.querySelector('summary');
+      const list=toc.querySelector('ul');
+      const ok=toc.open && height>0 && height<innerHeight*0.65 && height<340 &&
+        toc.clientWidth>toc.parentElement.clientWidth*.9 && list.scrollWidth<=list.clientWidth+1 &&
+        list.querySelector('a').getBoundingClientRect().top>header.getBoundingClientRect().bottom;
       toc.querySelector('summary').click();
       return ok;
     """) == 'true'
@@ -2222,9 +2434,11 @@ def exercise(html, origin, width):
         !document.querySelector('#diagnostics [data-doc], [data-tab=ssh]');
     """) == 'true'
     for tab_id, topic, anchor in (
+        ('controller-devices','docs-devices',''),('controller-wake','docs-devices','wake-on-controller'),
+        ('controller-mappings','docs-shortcuts','controller-mappings'),
         ('steam','docs-desktop','run-actions'),('custom','docs-custom_actions',''),
-        ('aliases','docs-action_aliases',''),('keyboard','docs-desktop','keyboard-shortcuts'),
-        ('reference','docs-desktop','shortcut-reference'),('install','docs-installation_and_updates',''),
+        ('aliases','docs-action_aliases',''),('keyboard','docs-shortcuts','keyboard-shortcuts'),
+        ('reference','docs-shortcuts','shortcut-reference'),('install','docs-installation_and_updates',''),
         ('manager-settings','docs-desktop','manager-settings'),('diagnostics','docs-maintenance','diagnostics'),
     ):
         run(f"document.querySelector('[data-tab={tab_id}]').click();return true;")
@@ -2257,6 +2471,13 @@ def exercise(html, origin, width):
     run("document.querySelector('[data-tab=steam]').click();return true;")
     wait_for(lambda: run("return document.querySelectorAll('#actionTestOperation option').length===1 && document.querySelector('#actionTestDescription').textContent.includes('Volume up')") == 'true')
     wait_for(lambda: run("return document.querySelector('#sleepTimerPanel').hidden===false") == 'true')
+    run("document.querySelector('#steam [data-device-select=audio]').click();return true;")
+    wait_for(lambda:run("return document.querySelectorAll('.device-selector select').length")=='2')
+    assert run("""const [output,input]=document.querySelectorAll('.device-selector select');
+      if(output.value||input.value||!document.querySelector('.device-selector').textContent.includes('Current: Speakers'))return false;
+      input.value='mic';input.dispatchEvent(new Event('change'));
+      document.querySelector('.device-selector .primary').click();return true;""")=='true'
+    wait_for(lambda:run("return window.fixtureSelection?.params.input==='mic'&&!fixtureSelection.params.output&&!document.querySelector('.device-selector')")=='true')
     assert run("""const page=document.querySelector('#steam');
       return currentTab==='steam' && !/Test an operation/i.test(page.textContent) && !/Test a complete command/i.test(page.textContent) &&
         page.querySelector('#actionRunPanel h3').textContent==='Run an Action' &&
@@ -2277,6 +2498,8 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return document.querySelector('#actionTestOperation').value==='power-222222222222' && document.querySelector('#actionTestExecute').classList.contains('warning') && document.querySelector('#actionTestDescription').textContent.includes('WARNING')") == 'true')
     run("document.querySelector('[data-sleep-timer=\"15\"]').click();return true;")
     wait_for(lambda: run("return fixtureSleepRequests.length>=1 && fixtureSleepTimer.active && document.querySelector('#sleepTimerState').textContent==='Active' && document.querySelector('#sleepTimerStatus').textContent.includes('Suspends in 15 min') && document.querySelector('#sleepTimerCancel').disabled===false") == 'true')
+    run("document.querySelector('#sleepTimerAction').value='shutdown';document.querySelector('[data-sleep-timer=\"30\"]').click();return true;")
+    wait_for(lambda: run("return fixtureSleepTimer.action==='shutdown' && document.querySelector('#sleepTimerStatus').textContent.includes('Shuts down in 30 min')") == 'true')
     run("document.querySelector('#sleepTimerCancel').click();return true;")
     wait_for(lambda: run("return fixtureSleepTimer.active===false && document.querySelector('#sleepTimerState').textContent==='Off' && document.querySelector('#sleepTimerCancel').disabled===true") == 'true')
     run("document.querySelector('#actionCommandDetails summary').click();return true;")
@@ -2335,7 +2558,7 @@ def exercise(html, origin, width):
       input.dispatchEvent(new Event('change',{bubbles:true}));
       return true;""")
     assert run("return document.querySelector('#customActionName').value==='my-task' && document.querySelector('#customImportFileLabel').textContent.includes('my-task.sh')") == 'true'
-    run("window.confirm=()=>true;document.querySelector('#customActionSubmit').click();return true;")
+    run("bcmCompanion.ask=async()=>true;document.querySelector('#customActionSubmit').click();return true;")
     wait_for(lambda: run("return fixtureCustomRequests.some(r=>r.path==='/api/actions/import'&&r.slug==='my-task'&&r.filename==='my-task.sh') && document.querySelectorAll('#customActionsList [data-custom-action]').length===4") == 'true')
 
     run("document.querySelector('[data-tab=keyboard]').click();return true;")
@@ -2352,6 +2575,19 @@ def exercise(html, origin, width):
         !!document.querySelector('#keyboardImport') && !!document.querySelector('#keyboardRestoreDefaults');""") == 'true'
     run("document.querySelector('#keyboardRows details.shortcut-row summary').click();return true;")
     assert run("""const row=document.querySelector('#keyboardRows [data-krow="0"]');
+      const key=row.querySelector('[data-f=key]'), warning=row.querySelector('[data-key-risk]');
+      for(let n=1;n<=12;n++){
+        key.value='F'+n;key.dispatchEvent(new Event('change'));
+        if(warning.hidden||!warning.textContent.includes('TTY'))return false;
+      }
+      key.value='K';key.dispatchEvent(new Event('change'));
+      if(!warning.hidden)return false;
+      key.value='F10';key.dispatchEvent(new Event('change'));
+      for(const name of ['Escape','Backspace','Delete']){
+        row.querySelector('[data-krecord]').click();
+        document.body.dispatchEvent(new KeyboardEvent('keydown',{key:name,ctrlKey:true,altKey:true,bubbles:true,cancelable:true}));
+        if(warning.hidden||warning.textContent.includes('TTY')||key.value!=='F10'||row.classList.contains('recording'))return false;
+      }
       return row.open && !!row.querySelector('[data-f=name]') && !!row.querySelector('[data-f=action]') &&
         !!row.querySelector('[data-f=key]') && row.querySelectorAll('[data-mod]').length===3 &&
         !!row.querySelector('[data-f=enabled]') && !!row.querySelector('[data-krecord]') && !!row.querySelector('[data-kdel]');""") == 'true'
@@ -2659,17 +2895,17 @@ def exercise(html, origin, width):
         counts.failed>=1 && issueCats.length>=1 && issueCats.every(item=>item.open) &&
         sunshine.tagName==='DETAILS' && sunshine.open &&
         sunshine.querySelector('.check-list').contains([...sunshine.querySelectorAll('.check-row')].find(row=>['failed','warning'].includes(row.dataset.status))) &&
-        deps.tagName==='DETAILS' && !deps.open &&
+        deps.tagName==='DETAILS' && deps.open===issueCats.includes(deps) &&
         !/(Failed|Passed|Warning|Warnings|Unavailable|Unsupported|Disabled|Not checked)\\s*·\\s*\\1/.test(document.documentElement.textContent) &&
         !document.querySelector('#diagnosticCategories').textContent.includes('No issues') &&
         !document.querySelector('#diagnosticRawDetails').open &&
         !!document.querySelector('#diagnosticLog').closest('details#diagnosticRawDetails') &&
         !document.querySelector('#diagnosticCategories .check-passed');""") == 'true'
-    run("const cat=document.querySelector('[data-diagnostic-category=sunshine-streaming]');cat.querySelector(':scope>summary').click();await new Promise(resolve=>setTimeout(resolve,0));return !cat.open;")
-    assert run("return !document.querySelector('[data-diagnostic-category=sunshine-streaming]').open") == 'true'
+    run("const cat=document.querySelector('[data-diagnostic-category=sunshine-streaming]');cat.querySelector(':scope>summary').click();await new Promise(resolve=>setTimeout(resolve,0));return cat.open;")
+    assert run("return document.querySelector('[data-diagnostic-category=sunshine-streaming]').open") == 'false'
     run("renderDiagnostics();await new Promise(resolve=>setTimeout(resolve,0));return true;")
-    assert run("return !document.querySelector('[data-diagnostic-category=sunshine-streaming]').open") == 'true'
-    run("const cat=document.querySelector('[data-diagnostic-category=dependencies]');cat.querySelector(':scope>summary').click();await new Promise(resolve=>setTimeout(resolve,0));return cat.open;")
+    assert run("return document.querySelector('[data-diagnostic-category=sunshine-streaming]').open") == 'false'
+    run("const cat=document.querySelector('[data-diagnostic-category=dependencies]');if(!cat.open)cat.querySelector(':scope>summary').click();await new Promise(resolve=>setTimeout(resolve,0));return cat.open;")
     assert run("return document.querySelector('[data-diagnostic-category=dependencies]').open") == 'true'
     run("renderDiagnostics();await new Promise(resolve=>setTimeout(resolve,0));return true;")
     assert run("return document.querySelector('[data-diagnostic-category=dependencies]').open") == 'true'
@@ -2726,7 +2962,7 @@ def exercise(html, origin, width):
       const issueCats=categories.filter(item=>item.querySelector('.check-row[data-status=failed],.check-row[data-status=warning]'));
       const deps=document.querySelector('[data-diagnostic-category=dependencies]');
       return currentTab==='diagnostics' && issueCats.length>=1 && issueCats.every(item=>item.open) &&
-        deps && !deps.open && !document.querySelector('#diagnosticRawDetails').open &&
+        deps && deps.open===issueCats.includes(deps) && !document.querySelector('#diagnosticRawDetails').open &&
         !document.querySelector('#bugReportDetails').open;""") == 'true'
     view.set_zoom_level(1.0)
     window.set_default_size(1180,760)
@@ -2763,7 +2999,7 @@ def exercise(html, origin, width):
       const original=api,steps=[],watch=watchComponentOperation;
       tab('manager-settings');
       lastState={application:{installed:false}};
-      window.confirm=()=>true;
+      bcmCompanion.ask=async()=>true;
       const requirements={components:['bcm-remote'],services:{'bcm-remote':true},connections:['tailscale'],streaming:true};
       pendingConfigBackup={doc:{},preview:{requirements,skippedCustomActions:{}}};
       api=async(path,data)=>{
@@ -2980,6 +3216,7 @@ if __name__ == '__main__':
             worker = Thread(target=server.serve_forever,kwargs={'poll_interval':.05},daemon=True)
             worker.start()
             try:
+                exercise_quick_layout(html,origin)
                 exercise(html,origin,1180)
                 exercise_fresh_aliases(html,origin)
             finally:

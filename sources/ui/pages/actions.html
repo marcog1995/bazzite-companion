@@ -4,16 +4,27 @@
 <div class="tab-panel" id="steam" role="tabpanel" data-section="steam" aria-labelledby="tab-steam">
 <div class="panel action-run-panel" id="actionRunPanel">
  <h3>Run an Action</h3>
-<input type="search" id="actionSearch" placeholder="Search actions or commands" aria-label="Search actions or commands">
+ <input type="search" id="actionSearch" placeholder="Search actions or commands" aria-label="Search actions or commands">
  <div class="grid2"><div class="field"><label for="actionTestCategory">Category</label><select id="actionTestCategory"></select></div><div class="field"><label for="actionTestOperation">Action</label><select id="actionTestOperation"></select></div></div>
  <div id="actionTestDescription" class="notice">Loading available actions…</div>
  <div class="controls"><button class="btn primary" id="actionTestExecute" type="button">Run Action</button><button class="btn" id="actionTestPreview" type="button">Preview</button><button class="btn" id="actionTestFavorite" type="button" aria-pressed="false" disabled>Add favorite</button><button class="btn" id="actionTestRefresh" type="button">Refresh Actions</button></div>
  <p class="mini-note">Ordinary actions run immediately. Only Display Manager restart, power-off and reboot ask for confirmation in the browser. Preview never runs a command.</p>
  <pre id="actionTestLog" hidden></pre>
 </div>
+<div class="action-tools">
+<div class="panel" id="deviceSelectionPanel" hidden>
+ <h3>Audio &amp; Display</h3>
+ <button class="btn" type="button" data-device-select="audio" aria-label="Select Audio">
+  <span>Select Audio<small>Choose the playback device, microphone or both.</small></span>
+ </button>
+ <button class="btn" type="button" data-device-select="display" aria-label="Select Display">
+  <span>Select Display<small>Use one screen on Desktop or set the next Game Mode display.</small></span>
+ </button>
+</div>
 <div class="panel sleep-timer-card" id="sleepTimerPanel" hidden>
  <div class="topline"><h3>Sleep Timer</h3><span class="chip" id="sleepTimerState">Off</span></div>
  <p class="mini-note" id="sleepTimerStatus" role="status">No timer set.</p>
+ <label>Action <select id="sleepTimerAction"><option value="suspend">Suspend</option><option value="shutdown">Shut down</option></select></label>
  <div class="controls" id="sleepTimerButtons">
   <button class="btn tiny" type="button" data-sleep-timer="15">15 min</button>
   <button class="btn tiny" type="button" data-sleep-timer="30">30 min</button>
@@ -33,6 +44,7 @@
   <p class="mini-note">Only registered commands and aliases are accepted. Confirmation is requested for destructive operations.</p>
  </div>
 </details>
+</div>
 </div>
 <div class="tab-panel" id="custom" role="tabpanel" data-section="custom" aria-labelledby="tab-custom">
 <div class="panel" id="customRegisteredPanel">

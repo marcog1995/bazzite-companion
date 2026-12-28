@@ -26,7 +26,7 @@ For Game Mode capture, installing or updating **Remote** on a supported Bazzite 
 
 The restart notice lists pending packages and the capabilities they affect. **Active now** shows verified running input services and reachable Remote connections. An installed feature may still need configuration. For example, while `xclip` is staged, KDE Wayland can still read text through `wl-paste`.
 
-Configure optional Wake on Controller in **Devices & Wake → Wake Settings**. A Manager update keeps controller choices for Game Mode and existing USB wake rules. [Wake on Controller](controllers.md#wake-on-controller)
+Configure optional Wake on Controller in **Devices & Wake → Wake Settings**. A Manager update keeps controller choices for Game Mode and existing USB wake rules. [Wake on Controller](devices.md#wake-on-controller)
 
 For browser access, follow [Remote setup and pairing](remote.md). Use a trusted HTTPS address for the widest browser support. Installing a web app is optional.
 
@@ -42,7 +42,17 @@ Remote applies the new web app when it is safe to reload. Keep using the paired 
 
 ### New versions
 
-The Manager checks GitHub daily for a newer published package on its own channel. Stable looks for official releases. Experimental looks for numbered pre-releases such as `1.5.1-experimental.1`. Checking downloads release metadata. Installing requires your confirmation. Turn off periodic checks with **Use GitHub to find new versions and check update files** in **System Management → Settings**. **Check Now** remains available.
+Open **System Management → Install & Updates → Manager & Updates**. **Check for updates on startup** makes a fresh background request each time the Manager starts, including KDE login to the tray. It requires **Use GitHub to find new versions and check update files**. Reopening the window from the tray refreshes the installed channel if the last attempt is at least a minute old. After a network or GitHub error, reopening waits five minutes before retrying. The Dashboard shows new versions and desktop alerts follow your notification preference. Nothing installs automatically.
+
+Periodic checks reuse a successful result for 24 hours and wait at least an hour after a failed attempt. A failed check keeps the last successful time, version and release notes. Each channel has its own cache. Turning off startup checks leaves periodic checks available. **Check Now** explicitly requests a fresh GitHub check.
+
+### Switch release channels
+
+1. Open the installed Manager, enable GitHub checks and choose **Stable** or **Experimental** under **Release channel**. The selector previews the latest valid published package on that channel. Stable uses published regular releases from `main`. Experimental uses published numbered pre-releases from `experimental`. Drafts, branch commits and packages without a verifiable GitHub download are excluded. Channel changes require a release that understands typed device automations. The installed channel stays active during preview.
+2. Select **Switch to Stable** or **Switch to Experimental** to download and verify the official package. Review both versions before confirming. Experimental builds may be unstable. A confirmed switch can install a lower version. Ordinary updates and local files keep their same-channel and version checks.
+3. Manager requires matching installed versions and a target supporting the same configuration and return-switch protocol. If no compatible release exists, keep the current channel. Older Stable packages may lack this support. Stop streaming before switching.
+4. After confirmation, Manager saves a private portable backup under `~/.config/bazzite-companion-manager/channel-backups/`. The target checks the backup and component selection before installation. Pairing credentials and custom scripts stay on the PC, outside the backup. Installed Remote and Decky components follow the full update. Allow open Remote sessions to finish editing and reload.
+5. On failure check the Operation log for rollback results. If you need to restore portable settings, open **Settings → Configuration Backup · Export & Restore**, choose the dated JSON file and review the preview before restoring. After success the restarted Manager checks the new channel.
 
 ### Update from a local package
 

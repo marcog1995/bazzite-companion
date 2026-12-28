@@ -8,8 +8,8 @@ function referenceSectionHTML(section){
   const body=entries.length?[...groups].map(([title,rows])=>`<section class="ref-ssh-group" data-ssh-preview-group="${esc(title)}"><h5>${esc(title)}</h5>${rows.map(entry=>{
    const prefix=title+' · ';const name=entry.action.startsWith(prefix)?entry.action.slice(prefix.length):entry.action;
    const full=entry.fallback||'';
-   const buttons=full?`<button class="btn tiny primary" type="button" data-copy-alias="${esc(entry.buttons)}">Copy alias</button><button class="btn tiny" type="button" data-copy-ssh="${esc(full)}">Copy command</button>`:`<button class="btn tiny" type="button" data-copy-ssh="${esc(entry.buttons)}">Copy command</button>`;
-   return `<div class="ref-ssh-row" data-ssh-preview-row="${esc(entry.id||name)}"><strong>${esc(name)}</strong><code>${esc(entry.buttons)}</code>${full?`<small>Full command: <code>${esc(full)}</code></small>`:''}${entry.input?`<small>${esc(entry.input)}</small>`:''}${entry.description?`<small>${esc(entry.description)}</small>`:''}<div class="controls">${buttons}</div></div>`;
+   const buttons=full?`<button class="btn tiny primary" type="button" data-copy-alias="${esc(entry.buttons)}">Copy Alias</button><button class="btn tiny" type="button" data-copy-ssh="${esc(full)}">Copy Command</button>`:`<button class="btn tiny" type="button" data-copy-ssh="${esc(entry.buttons)}">Copy Command</button>`;
+   return `<div class="ref-ssh-row" data-ssh-preview-row="${esc(entry.id||name)}"><div class="ref-ssh-heading"><strong>${esc(name)}</strong><div class="controls">${buttons}</div></div><code>${esc(entry.buttons)}</code>${full?`<small>Full command: <code>${esc(full)}</code></small>`:''}${entry.input?`<small>${esc(entry.input)}</small>`:''}${entry.description?`<small>${esc(entry.description)}</small>`:''}</div>`;
   }).join('')}</section>`).join(''):'<span class="mini-note">No assigned shortcuts</span>';
   return `<div class="ref-group" data-reference-section="ssh"><h4>${esc(section.title)}</h4>${body}</div>`;
  }
@@ -86,9 +86,9 @@ async function importConfiguration(section){
  try{doc=JSON.parse(await file.text())}catch(e){throw Error('Not a valid JSON configuration file.')}
  if(doc.format!=='bazzite-companion-manager-profile'||doc.schema!==1||doc.section!==section)throw Error('This file is not a '+section+' configuration archive.');
  const description=section==='controllers'?'ALL FOUR controllers':section==='displays'?'ALL saved display profiles':'ALL keyboard shortcuts';
- if(!confirm('Import '+file.name+'?\n\nThis REPLACES '+description+' on this computer. Existing settings in this section will be overwritten.\n\nExport your current settings first if you want a copy.'))return;
+ if(!await bcmCompanion.ask('Import '+file.name+'?\n\nThis REPLACES '+description+' on this computer. Existing settings in this section will be overwritten.\n\nExport your current settings first if you want a copy.'))return;
  const response=await api('/api/profile/import',{section,document:doc});
- notify(response.message);
+ completed(response.message);
  if(section==='displays'){await loadScreens();await loadAliases()}
  if(section==='controllers'){await loadController()}
  if(section==='keyboard'){await loadKeyboard()}

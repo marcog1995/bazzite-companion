@@ -61,12 +61,6 @@ function detailsKeyFor(el){
  if(el.dataset.detailKey)return 'detail:'+el.dataset.detailKey;
  return '';
 }
-function detailsDefaultFor(el){
- if(el.dataset.detailsDefault!==undefined)return el.dataset.detailsDefault==='1';
- const open=el.dataset.defaultOpen!==undefined?el.dataset.defaultOpen==='1':el.open;
- el.dataset.detailsDefault=open?'1':'0';
- return open;
-}
 function detailsScopeFor(el){
  const panel=el?.closest?.('.tab-panel');
  if(panel?.id)return panel.id;
@@ -86,7 +80,6 @@ function applyDetailsState(root=document){
  for(const el of list){
   const key=detailsKeyFor(el);if(!key)continue;
   el.dataset.detailsKey=key;
-  detailsDefaultFor(el);
   if(el.dataset.detailsTracked!=='1'){
    el.dataset.detailsTracked='1';
    el.addEventListener('toggle',()=>{
@@ -109,8 +102,7 @@ function resetDetailsForRoute(oldPage,oldTab,pageChanged){
      const panel=el.closest('.tab-panel');
      if(panel&&panel.id!==oldTab)continue;
     }
-    if(!detailsKeyFor(el))continue;
-    const open=detailsDefaultFor(el);
+    const open=el.dataset.defaultOpen==='1';
     if(el.open!==open)el.open=open;
    }
   }
@@ -123,6 +115,7 @@ function resetDetailsForRoute(oldPage,oldTab,pageChanged){
 // kind: false for success, true for a failure, 'notice' for a blocked or incomplete request.
 function notify(message,kind=false){
  const bad=kind===true;
+ if(bad&&!$('guidedDialog').open)bcmCompanion.modalError(message);
  if(bad&&$('guidedDialog').open){$('guidedError').textContent=message;$('guidedError').hidden=false;}
  const toast=$('toast');
  toast.textContent=message;
@@ -132,31 +125,23 @@ function notify(message,kind=false){
  notify.h=setTimeout(()=>toast.style.display='none',5000);
 }
 async function api(path,data,keepalive=false,signal){const opts={keepalive,signal,headers:{'X-Bazzite-Token':TOKEN}};if(data!==undefined){opts.method='POST';opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(data)}let res=await fetch(path,opts),r=await res.json();if(!res.ok)throw Error(r.error||'Request failed');return r}
-function revealContext(target,{focus=false,initial=false}={}){
- if(!target)return;
- requestAnimationFrame(()=>requestAnimationFrame(()=>{
-  if(!target.isConnected||!target.getClientRects().length)return;
-  const control=focus?(target.matches('input:not([type=hidden]),textarea,select')?target:
-    target.querySelector('input:not([type=hidden]):not([disabled]),textarea:not([disabled]),select:not([disabled])')):null;
-  let scroll=target.parentElement;
-  while(scroll&&scroll!==document.body&&!/(auto|scroll)/.test(getComputedStyle(scroll).overflowY))scroll=scroll.parentElement;
-  const root=!scroll||scroll===document.body?document.scrollingElement:scroll;
-  const bounds=root===document.scrollingElement?{top:0,bottom:innerHeight}:root.getBoundingClientRect();
-  const rect=target.getBoundingClientRect();
-  const visibleTop=bounds.top+8,visibleBottom=bounds.bottom-8;
-  const bottom=control?Math.min(control.getBoundingClientRect().bottom,rect.top+visibleBottom-visibleTop):initial?Math.min(rect.bottom,rect.top+Math.min(190,visibleBottom-visibleTop)):Math.min(rect.bottom,rect.top+visibleBottom-visibleTop);
-  const delta=rect.top<visibleTop?rect.top-visibleTop:bottom>visibleBottom?bottom-visibleBottom:0;
-  if(delta)root.scrollBy({top:delta,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
-  if(control)control.focus({preventScroll:true});
- }));
+const revealContext=bcmCompanion.reveal;
+function completed(message,section){
+ if(section){
+  for(const detail of section.querySelectorAll('details[open]'))detail.open=false;
+  if(section.matches('details'))section.open=false;
+ }
+ notify(message);
+ const tab=currentTab;
+ requestAnimationFrame(()=>{
+  if(tab===currentTab&&!document.querySelector('dialog[open]')&&$('toast').textContent===message)window.scrollTo(0,0);
+ });
 }
-document.addEventListener('click',event=>{
- const summary=event.target.closest('summary');
- if(summary?.parentElement.matches('details')&&!summary.parentElement.open)
-  revealContext(summary.parentElement,{initial:true});
-},true);
-document.addEventListener('invalid',event=>revealContext(event.target,{focus:true}),true);
-document.addEventListener('bcm-reveal',event=>revealContext(event.target,{focus:event.detail?.focus,initial:true}));
+document.addEventListener('bcm-result',event=>{
+ const {message,error}=event.detail;
+ if(error)notify(message,true);
+ else completed(message);
+});
 async function run(fn){try{await fn()}catch(e){notify(e.message,true)}}
 function output(id,txt){const el=$(id),view=el.closest('.view');if(view&&!view.classList.contains('visible'))return;el.hidden=false;el.textContent=txt}
 let currentTab='overview';

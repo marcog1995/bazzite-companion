@@ -221,8 +221,8 @@ function renderDiagnostics(state=lastState,live=lastDashboardRemote){
  }
  $('diagnosticCounts').replaceChildren(...totalBadges);
  $('diagnosticSummaryText').textContent=
-  `${counts.failed} failed · ${counts.warning} ${counts.warning===1?'warning':'warnings'} · ${counts.passed} passed · ${counts['not-checked']} not checked.`+
-  (diagnosticHostChecks?' Includes live service and dependency checks.':' Host checks have not been run; select Run Checks to verify host commands.');
+  `${counts.failed} failed · ${counts.warning} ${counts.warning===1?'warning':'warnings'} · ${counts.passed} passed · ${counts['not-checked']} not checked · ${counts['not-needed']+counts.unsupported} not applicable.`+
+  (diagnosticHostChecks?' Includes live service and dependency checks.':' Host checks have not been run. Select Run Checks to verify host commands.');
  const alerts=$('diagnosticAlerts');
  const alertItems=all.filter(item=>item.status==='failed'||item.status==='warning');
  alerts.replaceChildren();
@@ -246,8 +246,8 @@ function renderDiagnostics(state=lastState,live=lastDashboardRemote){
   section.className='details-card diagnostic-category';
   section.dataset.diagnosticCategory=category.id;
   section.dataset.detailsKey='diagnostic:'+category.id;
-  section.dataset.defaultOpen=issueCount>0?'1':'0';
-  if(issueCount>0)section.open=true;
+  section.dataset.defaultOpen=issueCount?'1':'0';
+  section.open=Boolean(issueCount);
   const summaryEl=document.createElement('summary');
   const title=document.createElement('span');title.className='diagnostic-category-title';title.textContent=category.title;
   const badge=document.createElement('span');badge.className='badge '+summary.kind;badge.textContent=summary.text;
@@ -273,7 +273,7 @@ $('runDiagnostic').onclick=()=>run(async()=>{
  await loadState();
  try{await refreshConnectionStatus();}catch(_){}
  renderDiagnostics();
- notify('Diagnostics checks completed.');
+ completed('Diagnostics checks completed.');
 });
 $('refreshDiagnosticState').onclick=()=>run(async()=>{
  await loadState();
@@ -319,7 +319,7 @@ async function ensureBugReportContext(){
 }
 $('openBugReport').onclick=()=>run(async()=>{
  $('bugReportDetails').open=true;
- $('bugReportDetails').scrollIntoView({block:'nearest'});
+ revealContext($('bugReportDetails'));
  await ensureBugReportContext();
  updateBugPreview();
 });

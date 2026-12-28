@@ -4,24 +4,24 @@
 <div class="tab-panel" id="controller-devices" role="tabpanel" data-section="controller-devices" aria-labelledby="tab-controller-devices">
 <section class="panel" id="controllerDetected">
  <div class="wake-tab-toolbar">
-  <div>
-   <div class="topline"><h3>Detected Devices</h3><span id="detectedCount" class="chip" role="status">Checking devices…</span></div>
-   <p class="mini-note classification-note" id="detectedSummary">Devices Linux reports on this PC. Assign device types manually for non-controller peripherals. Changing a classification does not enable wake. Categorized devices appear under Wake Settings; only Controllers show controller batteries.</p>
+  <div class="topline"><h3>Detected Devices</h3><span id="detectedCount" class="chip" role="status">Checking devices…</span></div>
+  <div class="controls">
+   <div class="controls device-filter-bar" id="detectedDeviceFilters" role="group" aria-label="Filter detected devices">
+    <button class="btn tiny primary" type="button" data-device-filter="all" aria-pressed="true">All</button>
+    <button class="btn tiny" type="button" data-device-filter="connected" aria-pressed="false">Connected only</button>
+    <button class="btn tiny" type="button" data-device-filter="wake" aria-pressed="false">Wake enabled</button>
+   </div>
+   <button class="btn tiny" type="button" id="detectedRefresh">Refresh Devices</button>
   </div>
-  <button class="btn tiny" type="button" id="detectedRefresh">Refresh Devices</button>
  </div>
- <div class="controls device-filter-bar" id="detectedDeviceFilters" role="group" aria-label="Filter detected devices">
-  <button class="btn tiny primary" type="button" data-device-filter="all" aria-pressed="true">All</button>
-  <button class="btn tiny" type="button" data-device-filter="connected" aria-pressed="false">Connected only</button>
-  <button class="btn tiny" type="button" data-device-filter="wake" aria-pressed="false">Wake enabled</button>
- </div>
+ <p class="mini-note classification-note" id="detectedSummary">Assign device types here and configure wake in Wake Settings. Changing a classification does not enable wake. Only controllers show battery levels.</p>
  <div id="detectedDevices" class="device-list" aria-live="polite">
-  <details id="detectedCategoryControllers" class="wake-category" data-details-key="device-cat:Controllers" data-default-open="1" open>
+  <details id="detectedCategoryControllers" class="wake-category" data-details-key="device-cat:Controllers" data-default-open="0">
    <summary>Controllers <span id="detectedControllersCatCount" class="mini-note"></span></summary>
    <div id="detectedControllerRows" class="device-list"><p class="mini-note">Looking for controllers…</p></div>
   </details>
   <div id="detectedExtraCategories" class="device-list"></div>
-  <details id="detectedOtherDevices" class="wake-other-devices" data-details-key="device-cat:Uncategorized" data-default-open="0" hidden>
+  <details id="detectedOtherDevices" class="wake-category" data-details-key="device-cat:Uncategorized" data-default-open="0" hidden>
    <summary>Uncategorized <span id="detectedOtherCount" class="mini-note"></span></summary>
    <div id="detectedOtherRows" class="device-list"></div>
   </details>

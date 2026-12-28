@@ -4,6 +4,7 @@ No changes to display settings. Never invent outputs or modes.
 """
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -60,6 +61,11 @@ def _make_modes(raw_modes, current_id=None):
     return result,selected
 
 
+def monitor_key(name, edid, identity):
+    # No KScreen IDs or DRM card indices. Preserve the connector for identical panels.
+    return hashlib.sha256(json.dumps([name,edid or identity],sort_keys=True).encode()).hexdigest()
+
+
 def parse_kscreen_json(text):
     try:
         obj=json.loads(text[text.index('{'):text.rindex('}')+1])
@@ -104,7 +110,9 @@ def parse_kscreen_json(text):
         mirror = id_to_name.get(rep_id, '') if rep_id else ''
         vrr_supported = 'vrrPolicy' in d
         vrr = {0:'never',1:'always',2:'automatic'}.get(d.get('vrrPolicy'), 'automatic') if vrr_supported else ''
-        found.append({'name':d['name'],'label':label,'connected':bool(d.get('connected')),'enabled':bool(d.get('enabled')),
+        found.append({'name':d['name'],'label':label,
+          'monitorKey':monitor_key(d['name'],d.get('edidHash') or d.get('serialNumber'),
+                                   [d.get(k) for k in ('vendor','model','sizeMM')]),'connected':bool(d.get('connected')),'enabled':bool(d.get('enabled')),
           'primary':d.get('priority')==1 or d.get('primary') is True,'modes':modes,
           'currentMode':current or (modes[0]['value'] if modes else ''),
           'position':f'{x},{y}','scale':float(d.get('scale') or 1),
@@ -278,7 +286,10 @@ def physical_displays(sysfs=Path('/sys/class/drm'), *, parse_edid=None):
         row = {'id':entry.name, 'name':name, 'enabled':enabled == 'enabled'}
         if parse_edid is not None:
             try:
-                monitor = parse_edid((entry/'edid').read_bytes()).get('monitor_name')
+                edid = (entry/'edid').read_bytes()
+                if edid:
+                    row['edidHash'] = hashlib.sha256(edid).hexdigest()
+                monitor = parse_edid(edid).get('monitor_name')
                 if monitor:
                     row['label'] = monitor
             except OSError:

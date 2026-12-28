@@ -1,7 +1,7 @@
 const livePending=new Set(), deferredEditors=new Set();
 let liveTimer, liveWatch, liveCursor='', liveRunning=false;
 let liveTransferTimer, liveTransferRunning=false, liveTransferPending=false;
-const catalogKeys=['actions','action-aliases.json','ssh-aliases.json','custom-actions.json','components.json','component-state.json'];
+const catalogKeys=['actions','automations.json','action-aliases.json','ssh-aliases.json','custom-actions.json','components.json','component-state.json'];
 const transferKeys=['*','heartbeat','file-transfer-changes.json','file-transfer-progress.json',
  'components.json','component-state.json','remote-devices.json'];
 function editorIdle(view){
@@ -110,6 +110,7 @@ async function flushLive(){
  if(page==='keyboard'&&(catalog||has('hotkeys.json','displays.json')||deferredEditors.has(page)))
   tasks.push(loadLiveEditor(page,loadKeyboard));
  if(page==='aliases'&&(catalog||deferredEditors.has(page)))tasks.push(loadLiveEditor(page,loadAliases));
+ if(page==='automation'&&catalog)$('automationTools').refreshCatalog?.();
  if(page==='custom'&&(catalog||deferredEditors.has(page)))tasks.push(loadLiveEditor(page,loadCustomActions));
  if(page==='reference'&&(catalog||has('steam.json','generic.json','hotkeys.json')))tasks.push(loadReference());
  if(page==='steam'&&(catalog||has('action-favorites.json')||deferredEditors.has(page)))
@@ -160,9 +161,9 @@ document.addEventListener('focusout',()=>{
  if(deferredEditors.has(currentTab))queueLive(['retry-editor']);
 });
 
- $('quit').onclick=()=>run(async()=>{if(!confirm('Close Manager?'))return;await api('/api/stop',{});document.body.innerHTML='<main style="padding:4rem;color:white;font:20px system-ui">Manager closed. You can close this window.</main>';try{window.close()}catch(_){}});
+ $('quit').onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Close Manager?'))return;await api('/api/stop',{});document.body.innerHTML='<main style="padding:4rem;color:white;font:20px system-ui">Manager closed. You can close this window.</main>';try{window.close()}catch(_){}});
 document.querySelectorAll('[data-sleep-timer]').forEach(button=>button.onclick=()=>run(async()=>{
- const result=await api('/api/sleep-timer',{minutes:Number(button.dataset.sleepTimer)});
+ const result=await api('/api/sleep-timer',{minutes:Number(button.dataset.sleepTimer),action:$('sleepTimerAction').value});
  renderSleepTimer(result);notify('Sleep timer set.');
 }));
 $('sleepTimerCancel').onclick=()=>run(async()=>{
@@ -201,6 +202,6 @@ run(async()=>{
  queueLive(['*']);
  watchLocalChanges();
  void loadReleaseCheck();
- setInterval(()=>void loadReleaseCheck(),6*60*60*1000);
+ setInterval(()=>void loadReleaseCheck(true),6*60*60*1000);
 });
 void watchManagerUpdate();

@@ -1,3 +1,7 @@
+export function physicalMode(pref){
+  return ['off','keep','custom'].includes(pref?.physicalMode)?pref.physicalMode:pref?.isolate===true?'off':'keep';
+}
+
 export const KINDS = ['steam', 'xbox', 'dualsense', 'dualshock4'];
 export const LABELS = {steam:'Steam Controller', xbox:'Xbox', dualsense:'DualSense', dualshock4:'DualShock 4', keyboard:'Keyboard', ssh:'SSH Commands'};
 export const MODIFIERS = ['CTRL', 'ALT', 'SHIFT'];
@@ -59,6 +63,9 @@ export function merge(base, local, remote, choices = {}) {
     preferred: reconcile(base.preferred, local.preferred, remote.preferred, ['preferred'], conflicts, choices),
     controllerSync: reconcile(base.controllerSync, local.controllerSync, remote.controllerSync, ['controllerSync'], conflicts, choices),
   };
+  if (remote.streamingProfiles || local.streamingProfiles || base.streamingProfiles)
+    config.streamingProfiles = collection(base.streamingProfiles ?? {},local.streamingProfiles ?? {},
+      remote.streamingProfiles ?? {},['streamingProfiles'],conflicts,choices);
   if (remote.favorites) config.favorites = collection(base.favorites ?? {},local.favorites ?? {},
     remote.favorites,['favorites'],conflicts,choices);
   return {config, conflicts};
@@ -100,7 +107,7 @@ function text(value, limit) { return typeof value === 'string' && value.length <
 function number(value, min, max) { return Number.isInteger(value) && value >= min && value <= max; }
 
 export function validateConfig(config, snapshot, previous) {
-  object(config, ['controllers', 'keyboard', 'displays', 'preferred', 'controllerSync', 'favorites']);
+  object(config, ['controllers', 'keyboard', 'displays', 'preferred', 'controllerSync', 'favorites', 'streamingProfiles']);
   if (Object.hasOwn(config,'favorites')) {
     object(config.favorites,null,256);
     if (Object.entries(config.favorites).some(([id,label]) => !FAVORITE_ID.test(id) || !text(label,64)))
@@ -141,11 +148,32 @@ export function validateConfig(config, snapshot, previous) {
   }
   object(config.displays, null, 10);
   const names = new Set();
-  for (const [name, profile] of Object.entries(config.displays)) {
+  const streams = config.streamingProfiles === undefined ? {} : config.streamingProfiles;
+  object(streams,null,10);
+  for (const [id,p] of [...Object.entries(config.displays),...Object.entries(streams)]) {
+    const streaming = Object.hasOwn(streams,id) && streams[id]===p;
+    const name = streaming ? p?.name : id;
+    const profile = streaming ? {outputs:p?.outputs} : p;
+    if (streaming) {
+      object(p,['name','outputs','identities','virtualPrimary','anchor']);
+      object(p.identities,null,32);
+      object(p.outputs,null,32);
+      object(p.anchor,['reference','side','align','offset']);
+      const {reference,side,align,offset}=p.anchor;
+      const refs=Object.keys(p.outputs).filter(k=>p.outputs[k]?.enabled&&!p.outputs[k].mirror);
+      if(!Object.keys(p.outputs).length||!ID.test(id)||typeof name!=='string'||typeof p.virtualPrimary!=='boolean'||
+         !(refs.length?refs:['']).includes(reference)||!['left','right','top','bottom'].includes(side)||
+         !['start','center','end'].includes(align)||!Number.isInteger(offset)||Math.abs(offset)>99999||
+         Object.keys(p.outputs).length!==Object.keys(p.identities).length||
+         Object.keys(p.outputs).some(k=>!/^[A-Za-z]/.test(k)||k.startsWith('Virtual-')||
+          !/^[a-f0-9]{64}$/.test(p.identities[k])||p.outputs[k]?.mirror&&p.outputs[k]?.primary))
+        throw Error('Review the streaming profile displays and anchor.');
+    }
     object(profile, ['description','outputs','audio']);
     if (name.trim() !== name || !PROFILE.test(name) || !text(profile.description ?? '', 300)) throw Error('Use a profile name that starts with a letter and contains letters, digits, spaces, - or _.');
-    if (names.has(name.toLowerCase())) throw Error('A profile already uses this name.');
-    names.add(name.toLowerCase());
+    const uniqueKey=(streaming?'stream:':'standard:')+name.toLowerCase();
+    if (names.has(uniqueKey)) throw Error('A profile already uses this name.');
+    names.add(uniqueKey);
     object(profile.outputs, null, 32);
     let primary = 0;
     for (const [output, opt] of Object.entries(profile.outputs)) {
@@ -153,7 +181,7 @@ export function validateConfig(config, snapshot, previous) {
       if (!/^[A-Za-z0-9_-]{1,60}$/.test(output) || typeof opt.enabled !== 'boolean' ||
           (opt.primary != null && typeof opt.primary !== 'boolean') || (opt.primary && !opt.enabled) ||
           (opt.mode != null && !/^\d{3,5}x\d{3,5}@\d+(?:\.\d+)?$/.test(opt.mode) &&
-           opt.mode !== previous?.displays[name]?.outputs[output]?.mode) ||
+           (streaming || opt.mode !== previous?.displays[name]?.outputs[output]?.mode)) ||
           (opt.orientation != null && !['normal','left','right','inverted'].includes(opt.orientation)) ||
           (opt.position != null && !/^-?\d+,-?\d+$/.test(opt.position)) ||
           (opt.scale != null && (typeof opt.scale !== 'number' || opt.scale < 0.5 || opt.scale > 4)) ||
@@ -169,7 +197,7 @@ export function validateConfig(config, snapshot, previous) {
       }
       if (opt.primary) primary++;
     }
-    if (primary > 1 || !Object.values(profile.outputs).some(output => output.enabled)) throw Error('Enable a display and choose at most one primary output.');
+    if (streaming ? primary+Number(p.virtualPrimary)!==1 : primary > 1 || !Object.values(profile.outputs).some(output => output.enabled)) throw Error('Enable a display and choose at most one primary output.');
     if (profile.audio != null) {
       object(profile.audio, ['mode','move_streams','target']);
       if (!['auto','display','device','keep'].includes(profile.audio.mode ?? 'auto') ||
@@ -195,10 +223,10 @@ export const destinations = {
   dashboard:{name:'Dashboard',essential:true}, displays:{name:'Displays',pin:5},
   shortcuts:{name:'Shortcuts',pin:1}, 'devices-wake':{name:'Devices & Wake',pin:2},
   'file-transfer':{name:'File Transfer'},
-  streaming:{name:'Remote Streaming',pin:6}, clipboard:{name:'Clipboard',pin:3},
-  'remote-input':{name:'Remote Input'}, actions:{name:'Actions and Automation',pin:4}, settings:{name:'Settings',essential:true},
+  streaming:{name:'Streaming',pin:6}, clipboard:{name:'Clipboard',pin:3},
+  'remote-input':{name:'Remote Input'}, actions:{name:'Actions',pin:4}, settings:{name:'Settings',essential:true},
   guide:{name:'Guide',dialog:true},
-  'virtual-pad':{name:'Virtual Pad',dialog:true,icon:'controllers'},
+  'virtual-pad':{name:'Gamepad',dialog:true,icon:'controllers'},
 };
 
 export function destinationId(key) {
@@ -215,8 +243,8 @@ export function quickChoices(permitted) {
 
 export function quickAccess(values) {
   const valid = Array.isArray(values) ? values.map(key =>
-    typeof key === 'string' && /^run:custom-[a-f0-9]{12}$/.test(key) ? 'category:custom' : destinationId(key)).filter(key =>
-    typeof key === 'string' && (Object.hasOwn(destinations,key) || ['system-volume','audio-output','microphone','display-profile','launcher','app-launcher','sleep-timer'].includes(key) || /^category:.{1,256}$/.test(key))) :
+    typeof key === 'string' && /^run:custom-[a-f0-9]{12}$/.test(key) ? 'category:custom' : key==='microphone'?'audio-output':destinationId(key)).filter(key =>
+    typeof key === 'string' && (Object.hasOwn(destinations,key) || ['system-volume','audio-output','display-profile','launcher','app-launcher','sleep-timer'].includes(key) || /^category:.{1,256}$/.test(key))) :
     quickChoices(key => destinations[key].pin).sort((a,b) => destinations[a].pin-destinations[b].pin);
   return [...new Set(valid)];
 }
@@ -277,7 +305,8 @@ function portableProfile(file, current) {
   if (file.schema !== 1) throw Error('Unsupported Manager profile version.');
   const result = structuredClone(current);
   if (file.section === 'displays') {
-    object(file.data, ['version','profiles']);
+    object(file.data, ['version','profiles','streamingProfiles']);
+    if(file.data.streamingProfiles)result.streamingProfiles=file.data.streamingProfiles;
     object(file.data.profiles, null, 10);
     result.displays = file.data.profiles;
     for (const profile of Object.values(result.displays)) {
@@ -323,6 +352,7 @@ export function importBackup(file, current, snapshot) {
   for (const [name, profile] of Object.entries(candidate.displays)) {
     if (current.displays[name]?.audio !== undefined) profile.audio = current.displays[name].audio;
   }
+  if(current.streamingProfiles&&!candidate.streamingProfiles)candidate.streamingProfiles=current.streamingProfiles;
   if (current.favorites && !candidate.favorites) {
     candidate.favorites = file.preferences?.favorites ? favoriteMap(file.preferences.favorites) : current.favorites;
   } else if (!current.favorites) delete candidate.favorites;
@@ -342,7 +372,7 @@ export async function request(pc, route, body, fetcher = fetch, signal) {
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, {once:true});
   const wait = route === 'streaming-start' ? 95_000 : route.startsWith('changes?') ? 60_000 :
-    ['sync','streaming-stop','streaming-recover','streaming-keep-layout'].includes(route) ? 45_000 :
+    ['sync','streaming-stop','streaming-layout','streaming-recover','streaming-keep-layout'].includes(route) ? 45_000 :
     route === 'status' || route === 'streaming-refresh' ? 5_000 : 30_000;
   const timeout = setTimeout(abort, wait);
   try {

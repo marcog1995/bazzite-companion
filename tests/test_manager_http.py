@@ -40,6 +40,29 @@ class ManagerHttpTests(unittest.TestCase):
         reply = connection.getresponse()
         return reply.status, dict(reply.getheaders()), reply.read()
 
+    def test_startup_fetch_once_per_server_even_with_a_warm_cache(self):
+        routes = self.manager.manager_routes
+        feed = self.manager.manager_http.release_feed
+        prefs = {'startupCheck':True, 'updateCheck':True}
+        def serve(server, **kwargs):
+            for _ in range(2):
+                result = routes.get_update_check(server, '')
+                self.assertTrue(result['checked'])
+            routes.get_update_check(server, 'periodic=1')
+        with (patch.object(self.manager.manager_http.LocalServer, 'serve_forever', serve),
+              patch.object(self.manager.manager_state,'reconcile_after_reboot'),
+              patch.object(self.manager.core.ALIASES,'sync_aliases'),
+              patch.object(routes.manager_preferences,'settings',return_value=prefs),
+              patch.object(feed,'fetch',return_value=[]) as fetch):
+            for index in (1, 2):
+                self.manager.serve(no_browser=True)
+                self.assertEqual(fetch.call_count, index)
+            prefs['startupCheck']=False
+            self.manager.serve(no_browser=True)
+            self.assertEqual(fetch.call_count, 2)
+            routes.post_update_check(None,{})
+            self.assertEqual(fetch.call_count, 3)
+
     def test_failed_get_returns_private_error_and_shutdown_releases_socket(self):
         http = self.manager.manager_http
         with (patch.dict(http.manager_routes.GET_ROUTES, {'/api/test':Mock(side_effect=AssertionError('private'))}),

@@ -2,11 +2,12 @@
 
 ![Manager icon](assets/bcm-icon.png)
 
-Bazzite Companion (BC) is an independent community tool for managing, automating and remotely controlling a Bazzite PC. **Bazzite Companion Manager** (BCM), the host application for Bazzite KDE, includes an offline manual and brings together system actions, display profiles, audio devices and controller mappings. Run actions from keyboard or controller shortcuts, custom commands or SSH. The optional Decky plugin provides controller mapping controls in Steam Game Mode.
+Bazzite Companion (BC) is an independent community tool for managing, automating and remotely controlling a Bazzite PC. **Bazzite Companion Manager** (BCM), the host application for Bazzite KDE, includes an offline manual and brings together system actions, display profiles, audio devices and controller mappings. Run actions from [keyboard or controller shortcuts](documentation/shortcuts.md), custom commands or SSH. The optional Decky plugin provides controller mapping controls in Steam Game Mode.
 
 - **Remote** pairs trusted browsers for configuration, actions, clipboard and file transfers. Local HTTP, Local HTTPS and Tailscale HTTPS can run at the same time. [Remote guide](documentation/remote.md) · [Notifications and Android shortcuts](documentation/remote.md#notifications-and-installed-shortcuts) · [HTTPS automation](documentation/remote.md#external-integrations)
+- [Streaming Profiles](documentation/displays_and_audio.md) let you arrange a simulated Virtual Display alongside physical monitors before starting a KDE Plasma Wayland stream. Each Remote device chooses its own layout.
 - **Remote Streaming** adds a Sunshine and WebRTC viewer with adaptive display settings and keyboard, mouse and touch input. [Remote Streaming](documentation/remote_streaming.md) · [Picture-in-Picture](documentation/remote_streaming.md#picture-in-picture)
-- **Devices & Wake and Wake-on-LAN** help compatible hardware wake from suspend. Configure per-controller wake and Game Mode preferences in the desktop app. [Wake on Controller](documentation/controllers.md#wake-on-controller) · [Wake on LAN](documentation/remote.md#wake-on-lan)
+- **Devices & Wake and Wake-on-LAN** help compatible hardware wake from suspend. Configure per-controller wake and Game Mode preferences in the desktop app. [Wake on Controller](documentation/devices.md#wake-on-controller) · [Wake on LAN](documentation/remote.md#wake-on-lan)
 - **Desktop Mode and Game Mode** support different sets of actions and display options. [Game Mode compatibility](documentation/GAMEMODE.md)
 
 ![Manager Dashboard with sample data](documentation/images/manager_dashboard.png)

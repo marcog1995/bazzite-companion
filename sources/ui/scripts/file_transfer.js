@@ -244,7 +244,7 @@ $('transferRetention').onchange=()=>run(async()=>{
  await refreshTransfers(true);
 });
 $('clearStaged').onclick=()=>run(async()=>{
- if(!confirm('Cancel waiting file offers and remove their temporary copies? Files already saved and original files stay in place.'))return;
+ if(!await bcmCompanion.ask('Cancel waiting file offers and remove their temporary copies? Files already saved and original files stay in place.'))return;
  await api(transferEndpoint,{operation:'clear-staged',confirmed:true});
  await refreshTransfers(true);
 });

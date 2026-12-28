@@ -308,6 +308,59 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         self.enterContext(patch.object(a.bcm_paths,'runtime_dir',return_value=self.home))
         return a,entry
 
+    def test_device_steps_resolve_live_targets_and_preserve_unselected_audio(self):
+        a,_ = self.automation_fixture()
+        displays = a.manager_displays
+        audio = a.core.DISPLAY_AUDIO
+        port = dict(card_name='card',port_name='headphones')
+        output = dict(id='card:card::headphones',label='Headphones',available=True,target=port)
+        inputs = [dict(id='source',label='Microphone')]
+        monitor = dict(id='card0-DP-1',name='DP-1',edidHash='monitor',enabled=True,output='DP-1')
+        live = dict(sessionMode='desktop',connected=[monitor],canSelect=True,gameModeDisplay='',message='')
+        with (patch.object(a.manager_components,'component_enabled',return_value=True),
+              patch.object(a.remote_streaming,'require_capture_idle'),
+              patch.object(displays,'connected_displays',return_value=live),
+              patch.object(displays,'select_display',return_value={}) as screen,
+              patch.object(audio,'inventory',return_value=dict(outputs=[output])),
+              patch.object(audio,'_run_pactl',return_value=(0,'source','')),
+              patch.object(audio,'microphone_inventory',return_value=inputs),
+              patch.object(audio,'select_output') as sink,
+              patch.object(audio,'select_microphone') as mic):
+            ids = {item['selector']:key for key,item in a.choices({},None,'routine').items() if 'selector' in item}
+            data = a.manage(dict(op='devices',action=ids['audio']))
+            params = {key:rows[0]['id'] for key,rows in data.items()}
+            self.assertTrue(data['input'][0]['current'])
+            displays.apply_selection('audio',dict(input=params['input']))
+            sink.assert_not_called()
+            mic.assert_called_once_with('source')
+            mic.reset_mock()
+            displays.apply_selection('audio',dict(output=params['output']))
+            mic.assert_not_called()
+            sink.reset_mock()
+            display = displays.selection_inventory('display')['display'][0]['id']
+            steps = [dict(id=ids['audio'],params=params),dict(id=ids['display'],params=dict(display=display))]
+            a.manage(dict(op='save',kind='routine',name='Devices',steps=steps,confirm=True))
+            saved, = a.store().values()
+            restored, = a.imported(a.portable()).values()
+            self.assertFalse(restored['enabled'])
+            self.assertEqual(restored['steps'][0]['params'],params)
+            monitor['id']='card2-DP-1'
+            output['id']='active-sink::headphones'
+            self.assertTrue(a.submit(saved,True))
+            sink.assert_called_once_with(output['id'])
+            mic.assert_called_once_with('source')
+            screen.assert_called_once_with(monitor['id'])
+            monitor['edidHash']='replacement'
+            with self.assertRaisesRegex(ValueError,'unavailable'):
+                displays.apply_selection('display',dict(display=display))
+            inputs.clear()
+            self.assertFalse(a.submit(saved,True))
+            sink.assert_called_once()
+            screen.assert_called_once()
+            for invalid in ({},{'output':'42'},{'input':params['input']},{'display':display}):
+                with self.assertRaises(ValueError):
+                    displays.apply_selection('audio',invalid)
+
     def test_cec_routine_survives_disable_and_reenable(self):
         import automation
         from components import SCRIPTS
@@ -467,12 +520,12 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             def catalog():
                 return next(e for g in bcm.manager_catalog.ssh_command_catalog()['groups'] if g['id']=='custom' for e in g['entries'] if e['customAction']==name)
             original = catalog()
-            self.assertEqual(original['name'],'launch-half-life-2')
+            self.assertEqual(original['name'],'Apps: Half-Life 2')
             prefs = bcm.core.ALIASES.load_preferences()
             prefs['overrides']['custom:'+name]='PlayHalfLife'
             bcm.manager_catalog.save_alias_settings(prefs)
             named = catalog()
-            self.assertEqual(named['name'],'PlayHalfLife')
+            self.assertEqual(named['name'],'Apps: Half-Life 2')
             self.assertEqual(named['id'],original['id'])
             self.assertEqual(bcm.manager_catalog.resolve_test_action(named['id'])[1],bcm.manager_actions.custom_script_command(name))
             bcm.manager_catalog.save_action_favorites({named['id']:''})
@@ -502,12 +555,70 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.assertFalse(bcm.manager_actions.load_custom_actions()['actions'])
             self.assertFalse((self.custom_bin/'bcm-automation.py').exists())
 
+    def test_device_condition_migration_and_wake_matching(self):
+        a,item = self.automation_fixture()
+        pointer, radio = 'usb-'+'a'*32, 'usb-'+'b'*32
+        rows = {pointer:dict(name='Same',deviceType='Mouse'),radio:dict(name='Same',deviceType='Wireless Receiver')}
+        base = dict(op='save',kind='profile',name='Pointer',steps=[dict(id=item['id'])])
+        with patch.object(a.wake,'device_sources',return_value=(rows,set())):
+            self.assertEqual(a.manage(dict(op='targets',event='wake-selected',deviceType='Mouse'))['targets'],{pointer:'Same'})
+            self.assertEqual(len(a.manage(dict(op='targets',event='device+',deviceType='any'))['targets']),2)
+            for targets in ([],[radio]):
+                with self.assertRaises(ValueError):
+                    a.manage(dict(base,event='wake-selected',deviceType='Mouse',targets=targets))
+            a.manage(dict(base,event='wake-selected',deviceType='Mouse',targets=[pointer]))
+            rule, = a.store().values()
+            a.manage(dict(base,id=rule['id'],event='wake-none-selected',deviceType='Mouse',targets=[pointer]))
+            a.manage(dict(base,name='Radio',event='wake-any',deviceType='Wireless Receiver'))
+            a.manage(dict(base,name='Legacy negative',event='wake-none'))
+        with patch.object(a,'submit') as submit:
+            a.dispatch_wake_cycle({radio},device_types={radio:'Wireless Receiver'})
+            self.assertEqual({call.args[0]['name'] for call in submit.call_args_list},{'Pointer','Radio','Legacy negative'})
+            submit.reset_mock()
+            a.dispatch_wake_cycle({pointer,'pad'},device_types={pointer:'Mouse','pad':'Controller'})
+            a.dispatch_wake_cycle(set(),detection_failed=True)
+            submit.assert_not_called()
+        restored=a.imported(a.portable())
+        self.assertEqual(restored[rule['id']]['deviceType'],'Mouse')
+        self.assertEqual(restored[rule['id']]['targets'],[pointer])
+        for old,kind in [('controller+','Controller'),('audio-','Audio Device'),('wake-none-selected','Controller')]:
+            saved=dict(rule,event=old,target='a'*64,enabled=False)
+            saved.pop('deviceType')
+            a.access.write(a.access.ROOT/a.FILE,{rule['id']:saved})
+            migrated,=a.store().values()
+            self.assertEqual(migrated['deviceType'],kind)
+            self.assertEqual(migrated['event'],old if old.startswith('wake') else 'device'+old[-1])
+            for key in ('enabled','targets','steps','owner','target'):
+                self.assertEqual(migrated[key],saved[key])
+
+    def test_device_baseline_reclassification_disconnect_and_reconnect(self):
+        a,item=self.automation_fixture()
+        key='usb-'+'a'*32
+        def snapshot(connected=True,kind='Mouse',instance='one'):
+            return {key:dict(name='Peripheral',deviceType=kind,connected=connected,instance=instance)},set()
+        for event in ('device+','device-'):
+            a.manage(dict(op='save',name=event,kind='profile',event=event,deviceType='Keyboard',steps=[dict(id=item['id'])]))
+        trigger=a.Triggers()
+        keyboard=snapshot(kind='Keyboard')
+        samples=[({}, {'usb-'}),snapshot(),keyboard,keyboard,({}, {'usb-'}),snapshot(False),keyboard,keyboard]
+        with patch.object(a.wake,'device_sources',side_effect=samples),patch.object(a,'submit') as submit:
+            for i in range(len(samples)):
+                trigger.check(None,list(a.store().values()),100+i)
+            self.assertEqual([call.args[0]['event'] for call in submit.call_args_list],['device-','device+'])
+        resume=a.wake.ResumeDevices()
+        with patch.object(a.wake,'device_sources',side_effect=[snapshot(),keyboard,snapshot(instance='two'),snapshot(False),snapshot()]):
+            for i in range(5):
+                resume.sample(None,None)
+                self.assertEqual(resume.reconnected,set() if i<2 else {key})
+
     def test_controller_profiles_offer_disconnected_sources_and_trigger_on_edges(self):
         import wake_on_controller as wake
         a,item = self.automation_fixture()
         known = {'first':'Controller One','second':'Controller Two'}
         second = a.access.digest(ascii('second'))
-        with patch.object(wake,'controller_sources',return_value=(known,{})):
+        def snapshot(connected):
+            return {k:dict(name=v,deviceType='Controller',connected=k in connected) for k,v in known.items()}, set()
+        with patch.object(wake,'device_sources',return_value=snapshot({})):
             self.assertEqual(a.event_targets('controller+')[second],'Controller Two')
             a.manage(dict(op='save',kind='profile',event='controller+',target=second,name='Second controller',
                           steps=[dict(id=item['id'])]))
@@ -515,7 +626,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                           steps=[dict(id=item['id'])]))
         trigger = a.Triggers()
         samples = [(known,{}),(known,{'first':'Controller One'}),(known,known),(known,known)]
-        with patch.object(wake,'controller_sources',side_effect=samples),patch.object(a,'submit') as submit:
+        with patch.object(wake,'device_sources',side_effect=[snapshot(c) for _,c in samples]),patch.object(a,'submit') as submit:
             for i in range(len(samples)):
                 trigger.check(None,list(a.store().values()),100+i)
             self.assertEqual([call.args[0]['name'] for call in submit.call_args_list],
@@ -571,6 +682,152 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 self.assertEqual(run.call_args.args[0][-2:],['launch',str(path)])
                 self.assertIn('--user',run.call_args.args[0])
                 kde.launch.assert_not_called()
+
+            with patch.object(remote_streaming,'session_kind',return_value='game'), \
+                    patch.object(Gio.AppInfo,'launch_default_for_uri',return_value=True) as launch:
+                self.assertTrue(pc.launch(game['legacyIds'][0]))
+                launch.assert_called_once_with('steam://rungameid/220',None)
+                with self.assertRaisesRegex(ValueError,'desktop session'):
+                    pc.launch(app['id'])
+
+    def test_shared_apps_both_directions(self):
+        import automation as a
+        target = dict(id='steam-620',name='Portal 2',kind='Game',legacyIds=['legacy'])
+        (self.custom_bin.parent/'backend').mkdir()
+        (self.custom_bin.parent/'backend/automation.py').touch()
+        save = dict(op='save',kind='launch',app='legacy',name='Portal 2',register=True)
+        with patch.object(a.pc_status,'applications',return_value=[(target,'620')]), \
+                patch.object(a,'authority',return_value=['control','custom']):
+            for writer,reader in [(None,'phone'),('phone',None)]:
+                a.manage(save,writer)
+                catalog = a.manage({},reader)
+                item, = catalog['items']
+                key = item['id']
+                binding = a.signature(a.store()[key])
+                self.assertEqual(a.manage({'op':'version'},writer)['catalogVersion'],catalog['catalogVersion'])
+                self.assertIn(key,{c['id'] for c in catalog['actions']})
+                self.assertIn(key,a.choices(a.store(),reader,'routine'))
+                self.assertIn(key,a.choices(a.store(),reader,'profile'))
+                with self.assertRaises(ValueError):
+                    a.manage(dict(save,app=target['id']),reader)
+                rename = dict(op='rename',id=key,stamp=item['stamp'],name='Portal Two')
+                a.manage(rename,reader)
+                with self.assertRaises(ValueError):
+                    a.manage(rename,writer)
+                self.assertEqual(a.manage({},writer)['items'][0]['name'],'Portal Two')
+                self.assertEqual(a.signature(a.store()[key]),binding)
+                self.assertNotEqual(a.manage({'op':'version'},writer)['catalogVersion'],catalog['catalogVersion'])
+                generated, = a.registrations(key)
+                choice = next(t for t in a.manager_catalog.get_aliases()['targets'] if t['target']=='custom:'+generated)
+                self.assertEqual((choice['label'],choice['appKind']),('Apps: Portal Two','Game'))
+                a.manage(dict(op='remove',id=key),reader)
+                self.assertFalse(a.manage({},writer)['items'])
+                with self.assertRaises(PermissionError):
+                    a.manage(rename,writer)
+                self.assertFalse(a.store())
+                with self.assertRaisesRegex(ValueError,'Refresh'):
+                    a.manage(dict(save,catalogVersion=catalog['catalogVersion']),writer)
+            a.manage(save)
+            records=a.store()
+            original, = records.values()
+            records['second']=dict(original,id='second',owner='phone')
+            a.access.write(a.access.ROOT/a.FILE,records)
+            item, = a.manage({},'phone')['items']
+            self.assertEqual(item['copies'],2)
+            with self.assertRaises(ValueError):
+                a.manage(dict(op='remove',id=item['id']))
+            a.manage(dict(op='remove',id=item['id'],copies=2))
+            self.assertFalse(a.store())
+
+    def test_startup_check_requires_github_and_preserves_manual_checks(self):
+        import manager_routes
+        import manager_preferences as preferences
+        import release_feed
+        prefs = preferences.settings()
+        with patch.object(release_feed, 'status') as status:
+            for github in (False, True):
+                for startup in (False, True):
+                    preferences.save({**prefs, 'updateCheck':github, 'startupCheck':startup})
+                    manager_routes.get_update_check(None,'')
+                    status.assert_called_with(False)
+                    manager_routes.get_update_check(None,'periodic=1')
+                    status.assert_called_with(github)
+                    manager_routes.post_update_check(None,{})
+                    status.assert_called_with(github,force=True)
+
+    def test_minimized_startup_notification(self):
+        import desktop_tools
+        import manager_preferences
+        import manager_window
+        import release_feed
+        prefs = manager_preferences.settings()
+        with (patch.object(manager_preferences,'settings',return_value=prefs),
+              patch.object(release_feed,'status',return_value={'available':True,'latest':'2.0.0','failed':False}) as status,
+              patch.object(desktop_tools,'settings',return_value={'notify':True}),
+              patch.object(desktop_tools,'notify') as notify):
+            prefs.update(updateCheck=True,startupCheck=False)
+            manager_window._tray_update_check()
+            status.assert_not_called()
+            prefs['startupCheck']=True
+            manager_window._tray_update_check()
+            status.assert_called_once_with(True, force=True)
+            notify.assert_called_once_with('Update available · 2.0.0','overview')
+            status.return_value['failed']=True
+            manager_window._tray_update_check()
+            self.assertEqual(notify.call_count,1)
+
+    def test_launcher_icons_use_local_rasters_only(self):
+        import pc_status as pc
+        from unittest.mock import Mock
+        try:
+            import gi
+            gi.require_version('GdkPixbuf','2.0')
+        except (ImportError, ValueError):
+            self.skipTest('No GdkPixbuf')
+        app=Mock()
+        folder=self.home/'.local/share/icons/hicolor/32x32/apps'
+        folder.mkdir(parents=True)
+        import base64
+        png=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+        (folder/'demo.png').write_bytes(png)
+        app.get_icon.return_value.get_names.return_value=['demo']
+        self.assertTrue(pc._launcher_icon(app,False).startswith('data:image/png;base64,'))
+        app.get_icon.return_value.get_names.return_value=['../demo']
+        self.assertEqual(pc._launcher_icon(app,False),'')
+        (folder/'steam_icon_220.png').write_bytes(png)
+        self.assertTrue(pc._launcher_icon('220',True).startswith('data:image/png;base64,'))
+
+    def test_launcher_inventory_separates_detection_and_session(self):
+        import pc_status as pc
+        import remote_streaming
+        from unittest.mock import Mock
+        process=self.home/'123'
+        process.mkdir()
+        (process/'exe').symlink_to('/usr/bin/test')
+        app=Mock()
+        app.get_executable.return_value='/usr/bin/test'
+        entries=[(dict(id='app',kind='App'),app),(dict(id='steam-220',kind='Game'),'220')]
+        with patch.object(pc,'PROC',self.home),patch.object(pc,'applications',return_value=entries), \
+                patch.object(pc,'sample',return_value={'game':{'id':'220'}}), \
+                patch.object(remote_streaming,'session_kind',return_value='game'):
+            desktop,game=pc.launcher_inventory()
+            self.assertTrue(desktop['desktopOnly'] and desktop['running'] and game['running'])
+            (process/'exe').unlink()
+            self.assertFalse(next(pc.launcher_inventory())['running'])
+
+    def test_streaming_launch_journal_and_recovery(self):
+        import automation
+        with patch.object(automation,'authority'), patch.object(automation,'verify'), \
+                patch.object(automation.remote_layout,'journal_path',return_value=self.home), \
+                patch.object(automation.remote_streaming,'active',return_value=True) as active, \
+                patch.object(automation.pc_status,'launch',return_value=True) as launch:
+            automation.manage({'op':'launch','app':'steam-220'})
+            automation.perform({'kind':'launch','app':'saved'},0,None)
+            self.assertEqual([x.args[0] for x in launch.call_args_list],['steam-220','saved'])
+            active.return_value=False
+            with self.assertRaisesRegex(ValueError,'recovery pending'):
+                automation.launch_app('blocked')
+            self.assertEqual(launch.call_count,2)
 
     def test_steam_unresolved_names_fallback_and_filter(self):
         import pc_status as pc

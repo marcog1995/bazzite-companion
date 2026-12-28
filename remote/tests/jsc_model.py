@@ -29,6 +29,7 @@ cases = cases.replace("new URL('../public/sw.js',import.meta.url)", "'worker sou
 cases = cases.replace("new URL('../public/storage.js',import.meta.url)", "'storage source'")
 worker = json.dumps((ROOT / 'public/sw.js').read_text())
 harness = '''
+const crypto = { getRandomValues: arr => { for (let i = 0; i < arr.length; i++) arr[i] = (i * 17 + 3) & 255; return arr; } };
 const tests = [];
 const test = (name, action) => tests.push([name, action]);
 const check = (condition, message) => { if (!condition) throw Error(message); };

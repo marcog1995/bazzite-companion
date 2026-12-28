@@ -189,7 +189,7 @@ def setup_shared_backend():
         ('BCM-Toolkit/config',('displays.json','hotkeys.json')),
         ('BCM-Toolkit/docs',('IOS_SSH_GUIDE.txt','ANDROID_SSH_GUIDE.txt',
                                  'REMOTE_GUIDE.txt')),
-        ('BCM-Controller-Shortcuts/docs',('CONTROLLER_GUIDE.txt',)),
+        ('BCM-Controller-Shortcuts/docs',('DEVICES_GUIDE.txt','SHORTCUTS_GUIDE.txt')),
         ('BCM-Controller-Shortcuts/src',('steam.json','generic.json',
                                            'steam_hid.py','bcm-controller-gamepads.py')),
         ('BCM-Toolkit/bin',('bcm_action_registry.py','controller_configurator.py',
@@ -531,6 +531,7 @@ def main():
     ap.add_argument('--resolved',action='store_true',help=argparse.SUPPRESS)
     install_mode=ap.add_mutually_exclusive_group()
     install_mode.add_argument('--upgrade',action='store_true',help='Refresh installed components while preserving optional service state')
+    ap.add_argument('--switch-from')
     ap.add_argument('--migrate-legacy-experimental', action='store_true')
     install_mode.add_argument('--defer-packages',action='store_true',help=argparse.SUPPRESS)
     a=ap.parse_args()
@@ -626,7 +627,10 @@ def main():
     if unavailable:
         raise ValueError('Missing host prerequisite: '+', '.join(unavailable))
     metadata=json.loads((SRC.parent.parent/'release.json').read_text(encoding='utf-8'))
-    release_manager.check_update_version(metadata, allow_legacy=a.upgrade and a.migrate_legacy_experimental)
+    if a.switch_from and (not a.upgrade or metadata.get('switchCompatibility') != 2):
+        raise ValueError('Channel changes require a compatible full update.')
+    release_manager.check_update_version(metadata, allow_legacy=a.upgrade and a.migrate_legacy_experimental,
+                                         switch_from=a.switch_from)
     # Stage or repair every dependency for the selected components in one
     # consolidated transaction. The bundled installer defers this to the end
     # of its transaction so a later installer failure never leaves a staged

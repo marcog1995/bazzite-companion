@@ -48,7 +48,15 @@ async function currentVersionAllowed() {
   const cache = await caches.open(floorCache);
   const [base,full] = await Promise.all([floorKey,fullFloorKey].map(async key => (await cache.match(key))?.text()));
   const installed = releasePattern.test(full) && full.split('-')[0] === base ? full : base;
-  return !releasePattern.test(installed) || compareRelease(release,installed) >= 0;
+  if (!releasePattern.test(installed) || compareRelease(release,installed) >= 0) return true;
+  if (installed.includes('-experimental.') === release.includes('-experimental.')) return false;
+  try {
+    const response = await fetch(assetRequest('index.html'));
+    const from = response.headers.get('X-BCM-Switch-From');
+    return response.ok && response.headers.get('X-BCM-Switch-To') === release &&
+      releasePattern.test(from) && from.includes('-experimental.') === installed.includes('-experimental.') &&
+      compareRelease(installed,from) <= 0;
+  } catch { return false; }
 }
 
 async function completeShell() {
@@ -121,7 +129,8 @@ async function activateWhenReady() {
 async function retireUnusedAssets() {
   const prior = (await olderCaches()).filter(key => {
     const version = cacheVersionPattern.exec(key.slice(prefix.length))?.[1];
-    return version && compareRelease(version,release) <= 0;
+    return version && (compareRelease(version,release) <= 0 ||
+      version.includes('-experimental.') !== release.includes('-experimental.'));
   });
   if (!prior.length) return;
   const clients = await appClients();

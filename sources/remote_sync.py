@@ -302,11 +302,13 @@ def display_profiles(doc):
 
 
 def model():
+    screens = manager_displays.get_screens()['doc']
     return {
+        'streamingProfiles':screens.get('streamingProfiles',{}),
         'controllers': {kind: {manager_controllers.remote_controller_id(kind, row): only(CONTROLLER_FIELDS, row)
                                for row in manager_controllers.controller_bindings(kind)} for kind in core.CONTROLLER_KINDS},
         'keyboard': {row['id']: only(KEYBOARD_FIELDS, row) for row in manager_keyboard.get_hotkeys()['bindings']},
-        'displays': display_profiles(manager_displays.get_screens()['doc']),
+        'displays': display_profiles(screens),
         'preferred': manager_controllers.preferred_controller(),
         'controllerSync': access.read(config_transaction.PREFERENCE, {}).get('sync', True),
         'favorites': manager_catalog.action_favorites(),
@@ -437,10 +439,12 @@ def apply(request, device):
         if request.get('revision') != revision(before):
             raise RevisionConflict
         after = request.get('configuration')
-        if not isinstance(after, dict) or set(after) - {'favorites'} != set(before) - {'favorites'}:
+        if not isinstance(after, dict) or set(after) - {'favorites','streamingProfiles'} != set(before) - {'favorites','streamingProfiles'}:
             raise ValueError('Incomplete configuration')
         # Older clients omit favorites when applying a configuration.
         after = {**after, 'favorites':after.get('favorites',before['favorites'])}
+        after.setdefault('streamingProfiles',before.get('streamingProfiles',{}))
+        core.SCREENS.validate_streaming(after['streamingProfiles'])
         source = request.get('syncSource')
         rows = clean_controllers(after['controllers'], source)
         if (after['preferred'] not in core.CONTROLLER_KINDS or type(after['controllerSync']) is not bool or
@@ -470,8 +474,14 @@ def apply(request, device):
         access.write(config_transaction.JOURNAL, previous)
         config_transaction.sync_directories(config_transaction.JOURNAL.parent)
         try:
-            if before['displays'] != after['displays']:
-                manager_displays.save_screens({'version': 1, 'profiles': after['displays']})
+            if before['displays'] != after['displays'] or before.get('streamingProfiles',{})!=after['streamingProfiles']:
+                baseline = manager_displays.get_screens()['doc']
+                if (display_profiles(baseline)!=before['displays'] or
+                        baseline.get('streamingProfiles',{})!=before.get('streamingProfiles',{})):
+                    raise ValueError('Display profiles changed. Synchronize before saving.')
+                profiles = baseline['profiles'] if before['displays']==after['displays'] else after['displays']
+                manager_displays.save_screens({**baseline,'profiles':profiles,
+                                               'streamingProfiles':after['streamingProfiles']},baseline)
             if source:
                 manager_controllers.save_controller_synchronized(source, rows[source])
             else:

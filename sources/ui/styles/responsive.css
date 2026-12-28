@@ -11,7 +11,10 @@
 #guideContent [aria-current=location],#guideContent .current-topic{color:var(--accent);font-weight:750}
 .remote-connection:has([data-connection-state].success){border-inline-start-color:var(--good)}
 details.streaming-section>summary,.receiver-settings>summary{font-weight:650;cursor:pointer;padding:.55rem;overflow-wrap:anywhere}
-.controller-family{min-width:0;background:var(--panel2);padding:.5rem;border-radius:12px}
+.controller-family{min-width:0;background:var(--panel);padding:.5rem;border:1px solid var(--border);border-radius:10px}
+.wake-category .device-list .controller-family .device-row{border:0;padding:.15rem}
+.controller-family .receiver-settings>summary{padding:.4rem .1rem .15rem}
+.controller-family .receiver-settings[open]{margin-top:.35rem;border-top:1px solid var(--border)}
 .controller-family p{margin:.4rem}
 meter{width:5rem;max-width:100%;margin-inline-start:.35rem}
 .mapping-filter input{flex:1 1 13rem;min-width:0}
@@ -28,6 +31,7 @@ meter{width:5rem;max-width:100%;margin-inline-start:.35rem}
 .transfer-row progress,progress{max-width:100%;accent-color:var(--accent)}
 .guide-layout:has(#guideIndexPanel[hidden]){grid-template-columns:minmax(0,1fr)}
 #guideContent :is(h2,h3,h4){line-height:1.3;margin-block:1.4em .5em;scroll-margin-top:1rem}
+#guideContent>h2:first-child{margin-top:0}
 #guideContent th{background:var(--accent-soft)}
 #guideContent :is(td,th){min-width:9rem;vertical-align:top;overflow-wrap:break-word}
 #guideContent pre{margin-top:.35rem;line-height:1.55}

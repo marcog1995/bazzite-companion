@@ -4,7 +4,9 @@ Use **Export all profiles** in **Displays**, **Export all controllers** in **Sho
 
 For a printable summary, use **Download PDF** on **Shortcuts → Controller Mappings**, **Download keyboard PDF** on **Shortcuts → Keyboard** or **Download SSH PDF** on **Actions → Aliases & SSH**, or choose export sections under **Shortcuts → Reference & PDF** and download one PDF. The Reference & PDF preview is independent from the export checkbox selection. PDF contains saved shortcuts only; save edits first.
 
-JSON exports contain saved profiles or mappings. Use **Apply this layout** to activate an imported display profile.
+JSON exports contain saved profiles or mappings. Display exports include both Standard and Streaming profiles. Use **Apply this layout** to activate an imported Standard profile. For a Streaming Profile, synchronize the changes and select **Custom Layout** in Remote Streaming. Importing an older display file without Streaming Profiles preserves the existing streaming collection.
+
+The display file keeps desktop layouts in `profiles` and streaming layouts in `streamingProfiles`, keyed by persistent IDs. A streaming layout stores physical settings and display fingerprints, primary selection and an edge anchor. Per-device streaming settings and the selected ID stay in the paired browser. Check the detected displays before using a profile on a different PC.
 
 The release ZIP includes `profiles/controller-defaults.json`. A controller import replaces the four saved controller profiles together.
 

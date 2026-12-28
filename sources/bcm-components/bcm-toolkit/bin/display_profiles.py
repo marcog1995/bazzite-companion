@@ -70,7 +70,9 @@ def canonical_mode(mode):
 def canonical_document(doc):
     clean=copy.deepcopy(doc)
     audio_mod=_display_audio()
-    for profile in clean.get('profiles',{}).values():
+    if 'streamingProfiles' in clean:
+        validate_streaming(clean['streamingProfiles'])
+    for profile in (*clean.get('profiles',{}).values(), *clean.get('streamingProfiles',{}).values()):
         for settings in profile.get('outputs',{}).values():
             if settings.get('enabled') and settings.get('mode'):
                 settings['mode']=canonical_mode(settings['mode'])
@@ -83,9 +85,53 @@ def canonical_document(doc):
     return clean
 
 
+def validate_streaming(profiles):
+    """Validate shared streaming records without adding executable desktop targets."""
+    if not isinstance(profiles,dict) or len(profiles)>10:
+        raise ValueError('Maximum 10 streaming profiles.')
+    names = set()
+    for key,profile in profiles.items():
+        if (not re.fullmatch('[a-f0-9]{32}',key) or not isinstance(profile,dict)
+                or set(profile)!={'name','outputs','identities','virtualPrimary','anchor'}):
+            raise ValueError('Invalid streaming profile.')
+        name = profile['name']
+        if not isinstance(name,str) or not PROFILE.fullmatch(name) or name.casefold() in names:
+            raise ValueError('Choose a unique streaming profile name.')
+        names.add(name.casefold())
+        outputs,keys = profile['outputs'],profile['identities']
+        if (not isinstance(outputs,dict) or not outputs or len(outputs)>32 or not isinstance(keys,dict)
+                or outputs.keys()!=keys.keys() or type(profile['virtualPrimary']) is not bool):
+            raise ValueError('Invalid physical display selection.')
+        for connector,row in outputs.items():
+            if (not re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,59}',connector) or connector.startswith('Virtual-')
+                    or not isinstance(keys[connector],str) or not re.fullmatch('[a-f0-9]{64}',keys[connector])
+                    or not isinstance(row,dict) or set(row)-{'enabled','primary','mode','position','scale','orientation','mirror','hdr','vrr'}
+                    or type(row.get('primary',False)) is not bool or type(row.get('scale',1)) not in (int,float)
+                    or ('mode' in row and (not isinstance(row['mode'],str) or row['mode'].isdigit()))
+                    or ('position' in row and (not isinstance(row['position'],str) or not re.fullmatch(r'-?\d{1,5},-?\d{1,5}',row['position'])))
+                    or not isinstance(row.get('mirror',''),str)
+                    or (row.get('mirror') and (row.get('primary') or row['mirror'] not in outputs))):
+                raise ValueError('Invalid physical display in streaming profile.')
+        # The virtual output is always enabled and never has a stored mode.
+        validate({'profiles':{name:{'outputs':{**outputs,'_virtual':{'enabled':True,'primary':profile['virtualPrimary']}}}}})
+        if not profile['virtualPrimary'] and not any(o.get('primary') for o in outputs.values()):
+            raise ValueError('Select a primary display.')
+        anchor = profile['anchor']
+        if (not isinstance(anchor,dict) or set(anchor)!={'reference','side','align','offset'}
+                or not isinstance(anchor['reference'],str) or anchor['side'] not in ('left','right','top','bottom')
+                or anchor['align'] not in ('start','center','end')
+                or type(anchor['offset']) is not int or abs(anchor['offset'])>99999):
+            raise ValueError('Invalid virtual display anchor.')
+        refs = {k for k,o in outputs.items() if o['enabled'] and not o.get('mirror')}
+        if anchor['reference'] not in (refs or {''}):
+            raise ValueError('Choose an active physical reference display.')
+
+
 def validate(doc):
     if not isinstance(doc, dict) or not isinstance(doc.get('profiles'), dict):
         raise ValueError('The file must contain profiles')
+    if 'streamingProfiles' in doc:
+        validate_streaming(doc['streamingProfiles'])
     if len(doc['profiles']) > 10:
         raise ValueError('Maximum 10 display profiles')
     audio_mod=_display_audio()

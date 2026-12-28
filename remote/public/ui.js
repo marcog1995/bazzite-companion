@@ -6,9 +6,11 @@ import {filePanels} from './file-transfer.js';
 import {textEdit} from './streaming-keyboard.js';
 
 const paths = {
+  ...bcmCompanion.paths,
   copy:'M8 8h12v13H8z M16 8V3H4v13h4',
   cut:'M5 4l14 16M19 4 5 20 M7 18a3 3 0 1 1-3-3m13 3a3 3 0 1 0 3-3',
   'paste-device':'M5 3h8v14H5z M16 12h6m-3-3 3 3-3 3 M8 14h2',
+  volume:'M4 10v4m4-8v12m4-15v18m4-13v8m4-6v4',
   'copy-device':'M11 3h8v14h-8z M2 12h6m-3-3 3 3-3 3 M14 14h2',
   'function-bar':'M2 7h20v10H2z M7 10v4m5-4v4m5-4v4',
   'quick-menu':'M6 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M18 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M6 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z M18 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
@@ -29,35 +31,22 @@ const paths = {
   'select-all':'M3 3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5M3 8V3 M7 7h10v10H7z',
   stats:'M3 20h18M6 16V9m6 7V4m6 12v-5',
 
-  Play:'M6 4v16l13-8z',
   Pause:'M7 4h3v16H7z M14 4h3v16h-3z',
   Previous:'M5 5v14 M19 5 8 12l11 7z',
   Next:'M19 5v14 M5 5l11 7-11 7z',
   warning:'M12 3 2 21h20L12 3zm0 6v5m0 3v.2',
   guide:'M12 6Q7 2 2 5v15q5-3 10 1 5-4 10-1V5q-5-3-10 1v15',
   dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
-  'file-transfer':'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z M14 3v5h5 M9 13h6m-2-2 2 2-2 2 M15 17H9m2-2-2 2 2 2',
-  controllers:'M7.5 7h9c2.4 0 4 2.2 4.7 5.2l.6 2.7c.5 2.3-2.2 3.8-3.8 2.1l-2.3-2.3H8.3L6 17c-1.6 1.7-4.3.2-3.8-2.1l.6-2.7C3.5 9.2 5.1 7 7.5 7Z M6 11h4m-2-2v4m7-2h.01m3 2h.01',
-  shortcuts:'M3 4h18a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M6 8h1m3 0h1m3 0h1m3 0h1M8 10.5h8 M7 15h10l1.5 4.5c.3 1-1.2 1.8-2 .9L15 19H9l-1.5 1.4c-.8.9-2.3.1-2-.9L7 15Z',
-  'devices-wake':'M7.5 7h9c2.4 0 4 2.2 4.7 5.2l.6 2.7c.5 2.3-2.2 3.8-3.8 2.1l-2.3-2.3H8.3L6 17c-1.6 1.7-4.3.2-3.8-2.1l.6-2.7C3.5 9.2 5.1 7 7.5 7Z M6 11h4m-2-2v4m7-2h.01m3 2h.01 M12 2v3',
   keyboard:'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M6 9h1m3 0h1m3 0h1m3 0h1M6 13h1m3 0h1m3 0h1m3 0h1M8 16h8',
   keycap:'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M7.5 6h9a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z M10 10.5h4',
   command:'M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3',
   activity:'M22 12h-4l-3 9L9 3l-3 9H2',
   clipboard:'M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1Z M8 12h8m-8 4h6',
   microphone:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M6 11v1a6 6 0 0 0 12 0v-1 M12 18v4m-4 0h8',
-  audio:'M3 9h4l5-4v14l-5-4H3z M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10',
-  displays:'M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1Z M8 20h8m-4-4v4 M7 12h.01',
-  streaming:'M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1Z M8 20h8m-4-4v4 M8 9l2 2-2 2m4 0h4',
+  streaming:'M3 8V4h18v15h-7 M3 12a8 8 0 0 1 8 8 M3 16a4 4 0 0 1 4 4 M3 20h.1 M12 7l5 3-5 3Z',
   'remote-input':'M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z M8 8h.01m4 0h.01m4 0h.01M8 12h.01m4 0h.01m4 0h.01',
+  'view-controls':'M15 15l6 6M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14z',
   fullscreen:'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6',
-  steam:'M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3 M3 9V5a2 2 0 0 1 2-2h3 M18 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M11 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z M10 14l3-3M7 15l-4-2',
-  system:'M9 4H4v16h16V4h-5 M9 2h6v4H9z M7 11h10M7 15h10m-7-6v4m4 0v4',
-  power:'M12 2v9m-5.3-6a8 8 0 1 0 10.6 0',
-  sessions:'M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4',
-  custom:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M7 9l3 3-3 3m6 0h4',
-  actions:'m13 2-9 12h7l-1 8 10-12h-7z',
-  settings:'M4 5h16M4 12h16M4 19h16 M8 3v4m8 3v4m-6 3v4',
   clear:'M6 6l12 12M18 6 6 18',
   stop:'M6 6h12v12H6z',
   'input-stop':'M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
@@ -66,11 +55,11 @@ const paths = {
   'mouse-left':'M12 3a7 7 0 0 0-7 7v4a7 7 0 0 0 14 0v-4a7 7 0 0 0-7-7z M12 3v8H5m7 0h7',
   'mouse-right':'M12 3a7 7 0 0 0-7 7v4a7 7 0 0 0 14 0v-4a7 7 0 0 0-7-7z M12 3v8H5m7 0h7',
   gear:'M10 3h4l.6 2.4 1.5.9 2.4-.7 2 3.5-1.8 1.7v1.9l1.8 1.7-2 3.5-2.4-.7-1.5.9-.6 2.4h-4l-.6-2.4-1.5-.9-2.4.7-2-3.5 1.8-1.7v-1.9L3.5 9.1l2-3.5 2.4.7 1.5-.9L10 3Z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  plus:'M12 5v14M5 12h14',
   edit:'m4 16 11-11 4 4L8 20H4z M13 7l4 4',
   move:'M12 3v18M3 12h18 M9 6l3-3 3 3m-6 12 3 3 3-3 M6 9l-3 3 3 3m12-6 3 3-3 3',
   minimize:'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Z M12 12h7v5h-7z',
   expand:'M12 5v14M5 12h14',
-  sync:'M20 8a8 8 0 0 0-13-3L4 8m0-5v5h5m-5 8a8 8 0 0 0 13 3l3-3m0 5v-5h-5',
   star:'m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
 };
 const SVG = 'http://www.w3.org/2000/svg';
@@ -196,7 +185,7 @@ function actionGroups(pc,state) {
     power.entries.push({id:'power-6e6b05797cdd',name:'Sleep Timer',component:'power',
       shortCommand:'SleepTimer',runnable:true,openTimer:true});
   }
-  return groups;
+  return bcmCompanion.actionGroups(groups);
 }
 
 export function hasSearchableActions(pc,state) {
@@ -209,28 +198,31 @@ function navigationChoices(pc,state,streaming) {
   if (pages.actions) for (const group of actionGroups(pc,state)) {
     if (group.id==='aliases') continue;
     pages['category:'+group.id]={name:group.title,category:group.id,
-      icon:Object.hasOwn(paths,group.id)?group.id:actionIcon(group.entries[0])};
+      icon:group.id==='displays'?'display-actions':Object.hasOwn(paths,group.id)?group.id:actionIcon(group.entries[0])};
   }
   return pages;
+}
+
+function displayPickerAvailable(pc,state){
+  return pc?.scopes.includes('control')&&permittedSection('displays',pc,state,false);
 }
 
 function quickPages(pages,pc,state) {
   pages=Object.fromEntries(Object.entries(pages).map(([id,entry])=>[id,{...entry,
     group:entry.category?'Action Categories':entry.dialog?'Quick Controls':'Application Menus',
-    name:entry.category?(entry.name==='Displays'?'Display':entry.name.replace(/ Actions$/i,''))+' Actions':entry.dialog?(id==='virtual-pad'?'Virtual Gamepad':entry.name):
+    name:entry.category||entry.dialog?entry.name:
       (id==='displays'?'Display':id==='keyboard'?'Keyboard Shortcuts':entry.name)}]));
-  if(pc?.scopes.includes('automation'))pages.launcher={name:'Apps & Automation Actions',icon:'actions',category:'launcher',group:'Action Categories'};
+  if(pc?.scopes.includes('automation'))pages.launcher={name:'Apps & Automation',icon:'automation',category:'launcher',group:'Action Categories'};
   if(pc&&audioControlsAvailable(pc,state)){
-    pages['audio-output']={name:'Audio Output',icon:'audio',picker:true,group:'Quick Controls'};
-    pages.microphone={name:'Microphone',icon:'microphone',picker:true,group:'Quick Controls'};
-    pages['system-volume']={name:'System Volume',icon:'audio',span:'full',inline:true,group:'Quick Controls'};
+    pages['audio-output']={name:'Select Audio',icon:'audio',picker:true,group:'Quick Controls'};
+    pages['system-volume']={name:'System Volume',icon:'volume',span:'full',inline:true,group:'Quick Controls'};
   }
-  if(pc?.scopes.includes('control')&&permittedSection('displays',pc,state,false))
-    pages['display-profile']={name:'Select Display',icon:'displays',picker:true,group:'Quick Controls'};
+  if(displayPickerAvailable(pc,state))
+    pages['display-profile']={name:'Select Display',icon:'select-display',picker:true,group:'Quick Controls'};
   if(pc?.scopes.includes('automation'))
-    pages['app-launcher']={name:'App Launcher',icon:'actions',picker:true,group:'Quick Controls'};
+    pages['app-launcher']={name:'App Launcher',icon:'launcher',picker:true,group:'Quick Controls'};
   if(powerControlsAvailable(pc,state))
-    pages['sleep-timer']={name:'Sleep Timer',icon:'power',picker:true,group:'Quick Controls'};
+    pages['sleep-timer']={name:'Sleep Timer',icon:'timer',picker:true,group:'Quick Controls'};
   return pages;
 }
 
@@ -292,6 +284,7 @@ export function selectStreamSection(content,sectionId){
   if(!tabs.length)return;
   const target=tabs.find(tab=>tab.dataset.section===sectionId)||tabs[0];
   const activeId=target.dataset.section;
+  const changed=picker.dataset.value!==activeId;
   picker.dataset.value=activeId;
   for(const tab of tabs){
     const selected=tab===target;
@@ -300,7 +293,16 @@ export function selectStreamSection(content,sectionId){
   }
   for(const section of content.querySelectorAll('[data-stream-section]'))
     section.hidden=section.dataset.streamSection!==activeId;
-  target.scrollIntoView?.({block:'nearest',inline:'nearest'});
+  if(changed)picker.dispatchEvent(new Event('stream-section-change',{bubbles:true}));
+  const tab=target.getBoundingClientRect(),bar=picker.getBoundingClientRect();
+  const offset=picker.scrollLeft+tab.left-bar.left;
+  if(offset+tab.width+3<=bar.width)picker.scrollLeft=0;
+  else picker.scrollLeft+=Math.min(0,tab.left-bar.left-3)+Math.max(0,tab.right-bar.right+3);
+}
+
+export function collapseStreamingDetails(content){
+  if(!content)return;
+  for(const detail of content.querySelectorAll('details'))detail.open=false;
 }
 
 export function streamingSettingsMode(content,active){
@@ -314,8 +316,9 @@ export function streamingSettingsMode(content,active){
     onclick:()=>selectStreamSection(content,id),
   },label)));
   picker.dataset.live=String(active);
+  collapseStreamingDetails(content);
   selectStreamSection(content,'display');
-  for(const id of ['gamepad','show-stats','retry-video','apply-display','apply-quality','live-display-note'])
+  for(const id of ['gamepad','show-stats','retry-video','apply-display','apply-layout','apply-quality','live-display-note'])
     content.querySelector('#streaming-'+id).hidden=!active;
   if(!active)for(const id of ['lock-mouse','send-keycode'])content.querySelector('#streaming-'+id).hidden=true;
   content.querySelector('#streaming-quality-note').textContent=active?
@@ -331,8 +334,9 @@ export function streamingStage(h) {
   const miniControls=node('div',{id:'streaming-mini-controls',class:'streaming-mini-controls',hidden:'','aria-label':'Minimized stream controls'},
     node('button',{id:'streaming-mini-expand',class:'streaming-mini-btn',type:'button','aria-label':'Expand stream',title:'Expand',onclick:h.expand},
       icon('fullscreen')),
-    node('button',{id:'streaming-mini-close',class:'streaming-mini-btn danger',type:'button','aria-label':'Close stream',title:'Close',onclick:h.stop},
-      icon('clear')));
+    node('button',{id:'streaming-mini-hide',class:'streaming-mini-btn',type:'button','aria-label':'Hide Mini Player',title:'Hide Mini Player',onclick:h.hide},icon('minimize')),
+    node('button',{id:'streaming-mini-close',class:'streaming-mini-btn danger',type:'button','aria-label':'Stop Streaming',title:'Stop Streaming',onclick:h.stop},
+      icon('stop')));
   return node('section',{id:'streaming-stage',hidden:'','aria-label':'Remote Streaming'},
     node('div',{id:'streaming-viewer'},
       node('video',{id:'streaming-pip-video',class:'streaming-pip-video',playsinline:'',muted:'',autoplay:'','aria-hidden':'true'}),
@@ -364,9 +368,10 @@ export function streamingPage(h) {
         input('0',{id:'streaming-area-'+side+'-number',type:'number',inputmode:'numeric',min:0,max:0,step:1,
           'aria-label':side+' margin in CSS pixels',onchange:event=>h.displayArea?.(side,event.target.value)}))),
       button('Reset Margins',()=>h.displayArea?.('reset'))),
+    node('details',{id:'streaming-area-details',ontoggle:h.preview},node('summary',{},'Display Area Preview'),
     node('div',{class:'display-area-preview'},
       node('div',{id:'streaming-area-preview','aria-hidden':'true'},node('div')),
-      node('p',{id:'streaming-area-size',class:'small muted'})));
+      node('p',{id:'streaming-area-size',class:'small muted'}))));
   const option = (label,id,choices,initial,fields) => {
     const manual = node('div',{class:'streaming-manual',hidden:''},fields.map(([name,caption,value,min,step])=>
       field(caption,node('input',{id:'streaming-'+name,type:'number',inputmode:step===1?'numeric':'decimal',
@@ -379,9 +384,9 @@ export function streamingPage(h) {
   };
   const quality = node('fieldset', {id:'streaming-quality'}, node('legend',{},'Stream Quality'),
     node('div', {class:'streaming-options'},
-      option('Stream Resolution','size',[['display','Match Display'],['auto','Automatic recommendation'],['720p','720p'],['1080p','1080p'],['1440p','1440p'],['4k','4K']],
+      option('Stream Resolution','size',[['display','Match Display'],['auto','Automatic'],['720p','720p'],['1080p','1080p'],['1440p','1440p'],['4k','4K']],
         '720p',[['width','Width',1920,128,2],['height','Height',1080,128,2]]),
-      option('Stream FPS','fps',[30,45,60,90,120,144].map(v=>[String(v),v+' fps']),'30',[['rate','FPS',60,2,1]]),
+      option('Stream FPS','fps',[30,45,60,90,120,144].map(v=>[String(v),v+' FPS']),'30',[['rate','FPS',60,2,1]]),
       option('Bitrate','bitrate',[['auto','Automatic'],...[2,4,8,12,20].map(v=>[String(v*1000),v+' Mbps'])],
         '4000',[['mbps','Mbps',15,.001,.001]])),
     node('p',{id:'streaming-measurements',class:'small muted',hidden:''}),
@@ -391,46 +396,64 @@ export function streamingPage(h) {
   const settingsContent=node('div',{id:'streaming-settings-content',class:'stack'});
   const sections=[
     ['display','Display',[
-      field('Display Source',select([['physical','Physical Display'],['virtual','Virtual Display']],'physical',
-        {id:'streaming-virtual','aria-describedby':'streaming-virtual-note',onchange:h.configuration})),
-      node('label',{class:'field',id:'streaming-config-label'},'Display Configuration',
-        select([['adaptive','Adaptive Streaming'],['current','Current Configuration'],['profile','Display Profile']],
-          'current',{id:'streaming-configuration',onchange:h.configuration})),
-      node('label',{class:'field',id:'streaming-profile-label',hidden:''},'Display Profile',
-        select([['','Select a profile']],'',{id:'streaming-profile',onchange:h.configuration})),
-      node('div',{id:'streaming-virtual-options',class:'stack',hidden:''},
-        field('Display Resolution',select([['auto','Match Device'],['720p','1280 × 720'],['1080p','1920 × 1080'],
-          ['1440p','2560 × 1440'],['4k','3840 × 2160'],['custom','Custom Resolution']],'auto',
-          {id:'streaming-virtual-size',onchange:h.configuration}))),
-      displayArea,
-      node('div',{id:'streaming-virtual-details',class:'stack',hidden:''},
-        node('div',{id:'streaming-virtual-custom',class:'grid',hidden:''},
-          field('Width',input('1920',{id:'streaming-virtual-width',type:'number',min:128,max:3840,step:2,onchange:h.configuration})),
-          field('Height',input('1080',{id:'streaming-virtual-height',type:'number',min:128,max:3840,step:2,onchange:h.configuration}))),
-        field('Orientation',select([['auto','Automatic'],['landscape','Landscape'],['portrait','Portrait']],'auto',
-          {id:'streaming-orientation',onchange:h.configuration})),
-        node('p',{id:'streaming-virtual-resolution',class:'small muted'}),
-        node('fieldset',{class:'stack',id:'streaming-scale-settings'},node('legend',{},'Scale'),
-          node('div',{class:'streaming-range-row'},
-            button('−',()=>h.scale?.(Number(document.getElementById('streaming-virtual-scale').value)-5),{'aria-label':'Decrease scale'}),
-            input('100',{id:'streaming-virtual-scale',type:'range',min:50,max:300,step:5,'aria-label':'Virtual Display scale',
-              oninput:event=>h.scale?.(Number(event.target.value))}),
-            button('+',()=>h.scale?.(Number(document.getElementById('streaming-virtual-scale').value)+5),{'aria-label':'Increase scale'}),
-            node('output',{id:'streaming-virtual-scale-value',for:'streaming-virtual-scale'},'100%')),
-          row(...[100,125,150,175,200].map(value=>button(value+'%',()=>h.scale?.(value)))),
-          node('p',{id:'streaming-logical-resolution',class:'small muted'}),
-          notice('Adjusts the KDE desktop scale on the temporary display.')),
-        field('Display Refresh Rate',select([60,90,120,144,165].map(hz=>[String(hz),hz+' Hz']),'60',{id:'streaming-virtual-refresh',onchange:h.configuration})),
-        notice('KWin validates the requested output mode. Stream FPS is independent.'),
-        node('label',{class:'check'},node('input',{id:'streaming-isolate',type:'checkbox',checked:false,onchange:h.configuration}),
-          'Turn off physical monitors after video starts')),
-      node('p',{id:'streaming-virtual-note',class:'small muted'}),
-      node('p',{id:'streaming-layout-note',class:'small muted',role:'status'}),
+      node('section',{id:'streaming-display-group',class:'streaming-group','aria-label':'Display Settings'},
+        field('Display Source',select([['physical','Physical Display'],['virtual','Virtual Display']],'physical',
+          {id:'streaming-virtual','aria-describedby':'streaming-virtual-note',onchange:h.configuration})),
+        node('label',{class:'field',id:'streaming-config-label'},'Display Configuration',
+          select([['adaptive','Adaptive Streaming'],['current','Current Configuration'],['profile','Display Profile']],
+            'current',{id:'streaming-configuration',onchange:h.configuration})),
+        node('label',{class:'field',id:'streaming-profile-label',hidden:''},'Display Profile',
+          select([['','Select a profile']],'',{id:'streaming-profile',onchange:h.configuration})),
+        node('details',{id:'streaming-display-settings'},
+          node('summary',{},'Display Settings',node('small',{id:'streaming-settings-summary'})),
+        node('div',{id:'streaming-virtual-options',class:'stack',hidden:''},
+          field('Display Resolution',select([['auto','Match Device'],['720p','1280 × 720'],['1080p','1920 × 1080'],
+            ['1440p','2560 × 1440'],['4k','3840 × 2160'],['custom','Custom Resolution']],'auto',
+            {id:'streaming-virtual-size',onchange:h.configuration}))),
+        displayArea,
+        node('div',{id:'streaming-virtual-details',class:'stack',hidden:''},
+          node('div',{id:'streaming-virtual-custom',class:'grid',hidden:''},
+            field('Width',input('1920',{id:'streaming-virtual-width',type:'number',min:128,max:3840,step:2,onchange:h.configuration})),
+            field('Height',input('1080',{id:'streaming-virtual-height',type:'number',min:128,max:3840,step:2,onchange:h.configuration}))),
+          field('Orientation',select([['auto','Automatic'],['landscape','Landscape'],['portrait','Portrait']],'auto',
+            {id:'streaming-orientation',onchange:h.configuration})),
 
-      node('label',{class:'field',id:'streaming-display-label'},'Physical Display',
-        select([['','Automatic (primary display)']],'',{id:'streaming-display',onchange:h.display})),
-      button('Apply and Restart',h.quality,{id:'streaming-apply-display'}),
-      node('p',{id:'streaming-live-display-note',class:'small muted'},'Display Area, resolution and scale changes apply when you select Apply and Restart. Match Device follows the applied area. Display source and monitor power choices take effect on the next stream.')]],
+          node('fieldset',{class:'stack',id:'streaming-scale-settings'},node('legend',{},'Scale'),
+            node('div',{class:'streaming-range-row'},
+              button('−',()=>h.scale?.(Number(document.getElementById('streaming-virtual-scale').value)-5),{'aria-label':'Decrease scale'}),
+              input('100',{id:'streaming-virtual-scale',type:'range',min:50,max:300,step:5,'aria-label':'Virtual Display scale',
+                oninput:event=>h.scale?.(Number(event.target.value))}),
+              button('+',()=>h.scale?.(Number(document.getElementById('streaming-virtual-scale').value)+5),{'aria-label':'Increase scale'}),
+              node('output',{id:'streaming-virtual-scale-value',for:'streaming-virtual-scale'},'100%')),
+            node('div',{class:'sp-presets'},...[100,125,150,175,200].map(value=>button(value+'%',()=>h.scale?.(value)))),
+            node('div',{class:'small muted'},node('div',{id:'streaming-virtual-resolution'}),node('div',{id:'streaming-logical-resolution'}))),
+          field('Display Refresh Rate',select([60,90,120,144,165].map(hz=>[String(hz),hz+' Hz']),'60',{id:'streaming-virtual-refresh',onchange:h.configuration})),
+        )),
+        node('p',{id:'streaming-virtual-note',class:'small muted'}),
+        node('p',{id:'streaming-layout-note',class:'small muted',role:'status'}),
+        node('label',{class:'field',id:'streaming-display-label'},'Physical Display',
+          select([['','Automatic (primary display)']],'',{id:'streaming-display',onchange:h.display})),
+        button('Apply and Restart',h.quality,{id:'streaming-apply-display'}),
+        node('p',{id:'streaming-live-display-note',class:'small muted'},'Applies Display Area, resolution, refresh rate and scale by restarting the stream.')),
+      node('section',{id:'streaming-layout-group',class:'streaming-group',hidden:true,'aria-label':'Streaming Profile'},
+        node('h3',{class:'streaming-group-title'},'Streaming Profile'),
+        node('label',{id:'streaming-physical-mode',class:'field',hidden:true},'Physical Displays',
+          select([['off','Turn Off'],['keep','Keep Current Layout'],['custom','Custom Layout']],'keep',{id:'streaming-isolate',onchange:h.configuration})),
+        node('div',{id:'streaming-custom',hidden:true},
+          row(node('strong',{},'Profile'),
+            button('',()=>h.editProfile(''),{id:'streaming-create',symbol:'plus',title:'New streaming profile'}),
+            button('',()=>h.editProfile(document.getElementById('streaming-custom-profile').value),
+              {id:'streaming-edit',symbol:'edit',title:'Edit streaming profile'})),
+          select([], '',{id:'streaming-custom-profile','aria-label':'Streaming Profile',onchange:h.configuration}),
+          node('p',{id:'streaming-custom-warning',class:'small',role:'status'})),
+        node('details',{id:'streaming-layout-preview',hidden:true,ontoggle:h.preview},
+          node('summary',{},'Layout Preview',node('small',{id:'streaming-layout-summary'})),
+          svg('svg',{id:'streaming-layout-svg',class:'sp-map sp-map-compact','aria-label':'Planned layout'}),
+          node('p',{id:'streaming-layout-info',class:'small'}),
+          node('p',{id:'streaming-layout-detail',class:'small'})),
+        node('div',{id:'streaming-live-layout-bar',class:'stack',hidden:true},
+          button('Apply Layout',h.applyLayout,{id:'streaming-apply-layout',kind:'primary',disabled:true}),
+          node('p',{id:'streaming-live-layout-status',class:'small muted',role:'status'})))]],
     ['video','Video & Quality',[quality,node('p',{id:'streaming-quality-note',class:'small muted'}),
       button('Statistics',()=>h.command?.('stats'),{id:'streaming-show-stats'}),
       button('Retry video',h.retryVideo,{id:'streaming-retry-video'}),
@@ -455,10 +478,10 @@ export function streamingPage(h) {
       node('p',{id:'streaming-cursor-note',class:'small muted'})]],
     ['keyboard','Keyboard & Clipboard',[button('Keyboard',h.keyboard,{id:'streaming-keyboard',symbol:'keyboard'}),
       button('Send Keycode',null,{id:'streaming-send-keycode',hidden:true}),
-      row(button('Paste from Device',()=>h.command?.('paste-device'),{id:'streaming-paste-device'}),button('Copy to Device',()=>h.command?.('copy-device'),{id:'streaming-copy-device'})),
+      row(button('Paste from Device',()=>h.command?.('paste-device'),{id:'streaming-paste-device',symbol:'paste-device'}),button('Copy to Device',()=>h.command?.('copy-device'),{id:'streaming-copy-device',symbol:'copy-device'})),
       notice('Cross-device clipboard access requires Clipboard permission and browser support.')]],
-    ['gamepad','Virtual Gamepad',[button('Virtual Gamepad',h.gamepad,{id:'streaming-gamepad',symbol:'controllers'}),
-      button('Edit Virtual Pad',h.editPad,{id:'streaming-edit-pad',symbol:'edit'}),
+    ['gamepad','Gamepad',[button('Gamepad',h.gamepad,{id:'streaming-gamepad',symbol:'controllers'}),
+      button('Edit Gamepad',h.editPad,{id:'streaming-edit-pad',symbol:'edit'}),
       notice('Touch input stays with the pad while it is visible.')]],
     ['floating','Floating Controls',[field('Default Control Interface',select([['menu','Quick Menu'],['bar','Function Bar']],'menu',{id:'streaming-default-interface',onchange:event=>h.defaultInterface?.(event.target.value)})),button('Edit Quick Menu',()=>h.editFloating?.('quick')),
       field('Long Press Action',select([['bar','Open Function Bar'],['keyboard','Open Keyboard'],['menu','Open Quick Menu'],['none','None']],
@@ -491,7 +514,7 @@ export function streamingPage(h) {
   settingsContent.append(sectionPicker,
     ...sections.map(([id,label,children])=>node('section',{class:'stack','data-stream-section':id,'data-stream-label':label,hidden:id!=='display'},children)));
   streamingSettingsMode(settingsContent,false);
-  return node('div',{id:'streaming-screen'},title('Remote Streaming'),
+  return node('div',{id:'streaming-screen'},title('Streaming'),
     node('div',{id:'streaming-setup'},card(node('p',{id:'streaming-status',class:'small muted',role:'status'}),
       node('section',{id:'streaming-recovery',class:'notice',hidden:'','aria-label':'Display Recovery'},
         node('p',{id:'streaming-recovery-message',role:'status'}),
@@ -580,8 +603,8 @@ export function controllerBatterySection(state) {
 export function sleepTimerLabel(deadline, now = Date.now()) {
   if (!Number.isFinite(deadline)) return 'No timer set.';
   const remaining = Math.max(0, deadline * 1000 - now);
-  if (remaining <= 0) return 'Suspending…';
-  return 'Suspends in ' + Math.max(1, Math.ceil(remaining / 60_000)) + ' min';
+  if (remaining <= 0) return 'now';
+  return 'in ' + Math.max(1, Math.ceil(remaining / 60_000)) + ' min';
 }
 
 export function dashboard(pc, state, h, existing) {
@@ -589,21 +612,20 @@ export function dashboard(pc, state, h, existing) {
   const pending = pc?.base && !equal(pc.base, pc.draft);
   const online = state.connection === 'Online';
   const method = {http:'Local HTTP',https:'Local HTTPS',tailscale:'Tailscale'}[state.mode];
-  const session = {game:'Game Mode',wayland:'Desktop Mode',x11:'Desktop Mode'}[state.session];
+  const session = {game:'Game Mode',desktop:'Desktop Mode',wayland:'Desktop Mode',x11:'Desktop Mode'}[state.session];
   const meta = (label,value) => node('div',{},node('dt',{},label),node('dd',{},value));
   const offlineWake = !online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac && a.enabled !== false)
     || (!online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac));
   const hero = node('section', {class:'pc-summary'},
     node('div', {class:'pc-summary-head'},
-      node('div',{class:'pc-identity'},node('span',{class:'pc-emblem'},icon('displays')),
+      node('div',{class:'pc-identity'},
         node('div',{},node('h2',{},pc?.name || 'Connect your Bazzite PC'),
           node('p',{},...(pc ? endpointHost(pc.endpoint) : ['Pair a PC to use its shortcuts, profiles and actions.'])))),
-      pc ? status(online ? 'Connected' : state.connection === 'Authentication required' ? state.connection :
-        syncing ? 'Reconnecting' : navigator.onLine ? 'PC unreachable' : 'Offline',online ? 'online' : '') :
+      pc ? status(online ? session || 'Connected' : syncing ? 'Connecting' : 'Disconnected',
+        online ? 'online' : syncing ? 'warn' : 'offline') :
         link('Pair a PC','settings')),
     pc && node('dl',{class:'pc-summary-details'},
-      meta('Connection', method || (new URL(pc.endpoint).protocol === 'http:' ? 'Local HTTP' : 'HTTPS')),
-      online && session && meta('Session',session)),
+      meta('Connection', method || (new URL(pc.endpoint).protocol === 'http:' ? 'Local HTTP' : 'HTTPS'))),
     pc && row(pc.scopes.includes('configuration') && node('details',{class:'sync-details','data-group':'dashboard-sync'},
       node('summary',{},state.conflict ? 'Sync conflict' : state.syncError && online ? 'Synchronization failed' :
         pending ? 'Pending changes' : 'Sync details'),
@@ -622,7 +644,7 @@ export function dashboard(pc, state, h, existing) {
   const pinned = visibleFavorites(pc,state);
   const selected = quickAccess(pc?.quickAccess);
   const quick = card(node('div',{class:'toolbar spread'},node('h2',{},'Quick Access'),
-    pc && button('Edit',() => editQuickAccess(pc.id,selected,pages,h),{symbol:'edit'})),
+    pc && button('Edit Quick Access',() => editQuickAccess(pc.id,selected,pages,h),{symbol:'edit'})),
     node('div',{class:'quick'},selected.filter(key => Object.hasOwn(pages,key)).map(key => {
       const entry=pages[key];
       if (entry.inline) {
@@ -693,7 +715,7 @@ export function dashboard(pc, state, h, existing) {
   root.livePC=pc;
   if(!panels.isConnected&&!root.contains(panels)){
     const heading=title('Dashboard');
-    if(pc)heading.append(button('Edit layout',()=>editDashboard(root.livePC,h),{symbol:'edit'}));
+    if(pc)heading.append(button('Edit Layout',()=>editDashboard(root.livePC,h),{symbol:'edit'}));
     root.prepend(heading);
     root.append(panels);
   }
@@ -725,7 +747,22 @@ async function quickPicker(pc,state,h,key,name){
         return;
       }
       content.replaceChildren();
-      await globalThis.bcmCompanion.actions(content,data=>h.companion(pc,'automation',data),'launch',false);
+      content.removeAttribute('aria-live');
+      const fit=()=>{
+        const viewport=window.visualViewport;
+        dialog.style.setProperty('--picker-top',(viewport?.offsetTop||0)+'px');
+        dialog.style.setProperty('--picker-height',(viewport?.height||innerHeight)+'px');
+      };
+      const life=new AbortController();
+      window.addEventListener('resize',fit,{signal:life.signal});
+      for(const event of ['resize','scroll'])window.visualViewport?.addEventListener(event,fit,{signal:life.signal});
+      dialog.addEventListener('close',()=>life.abort(),{once:true});
+      fit();
+      const loading=globalThis.bcmCompanion.actions(content,data=>h.companion(pc,'automation',data),'launch',false,true);
+      const tools=content.querySelector('.automation-toolbar');
+      dialog.querySelector('.toolbar button').before(tools.firstElementChild);
+      tools.remove();
+      await loading;
       return;
     }
     if(key==='sleep-timer'){
@@ -737,14 +774,14 @@ async function quickPicker(pc,state,h,key,name){
     if(key==='display-profile'){
       const data=await h.displayInventory(pc);
       if(!dialog.isConnected)return;
-      const profiles=Object.keys(pc.draft?.displays||{}).filter(name=>canApplyDisplay(pc,state,name));
+      const profiles=data.sessionMode==='game'?[]:Object.keys(pc.draft?.displays||{}).filter(name=>canApplyDisplay(pc,state,name));
       const displays=(data.connected||[]).filter(display=>data.canSelect&&display.output);
-      const choice=node('select',{'aria-label':name},node('option',{value:''},'Choose a display or profile'));
+      const choice=node('select',{'aria-label':name},node('option',{value:''},data.sessionMode==='game'?'Default for next Game Mode start':'Choose a display or profile'));
       if(profiles.length)choice.append(node('optgroup',{label:'Display Profiles'},profiles.map(profile=>node('option',{value:'profile:'+profile},profile))));
       if(displays.length)choice.append(node('optgroup',{label:'Individual Displays'},displays.map(display=>
         node('option',{value:'display:'+display.id},[display.label||display.name,display.label&&display.name,display.mode,display.enabled?'Active':'Inactive'].filter(Boolean).join(' · ')))));
       if(!profiles.length&&!displays.length){content.replaceChildren(notice(data.message||'No selectable displays or saved profiles.'));return;}
-      const apply=button('Apply',async ()=>{
+      const apply=button(data.sessionMode==='game'?'Save default':'Apply',async ()=>{
         const value=choice.value;
         if(!value)return;
         const promptText=data.sessionMode==='game'
@@ -755,7 +792,7 @@ async function quickPicker(pc,state,h,key,name){
         try{
           const ok=await (value.startsWith('profile:')?h.apply(value.slice(8),pc.id):h.selectDisplay(value.slice(8),pc.id));
           if(ok)dialog.close();
-          else content.append(notice('Could not apply the selection. Check the connection and try again.'));
+          else if(!dialog.querySelector('[data-operation-error]'))bcmCompanion.result(content,'Could not apply the selection. Check the connection and try again.',true);
         }finally{apply.disabled=!choice.value;}
       },{kind:'primary',disabled:true});
       choice.onchange=()=>apply.disabled=!choice.value;
@@ -765,19 +802,14 @@ async function quickPicker(pc,state,h,key,name){
     }
     const data=await h.audioInventory(pc);
     if(!dialog.isConnected)return;
-    const items=key==='audio-output'?(data.inventory?.outputs||[]).filter(output=>output.available).map(output=>[output.id,output.label]):
-      (data.microphones||[]).map(source=>[source.id,source.label]);
-    if(!items.length){content.replaceChildren(notice('No available choices.'));return;}
-    const choice=select(items,key==='audio-output'?data.inventory?.current?.id:data?.microphone,{'aria-label':name});
-    const apply=button('Apply',async ()=>{
-      apply.disabled=true;
-      try{
-        const result=await (key==='audio-output'?h.selectAudio(choice.value,pc.id):h.selectMicrophone(choice.value,pc.id));
-        if(result)dialog.close();
-        else content.append(notice('Could not apply the selection. Check the connection and try again.'));
-      }finally{apply.disabled=false;}
-    },{kind:'primary'});
-    content.replaceChildren(choice,apply);
+    if(key==='audio-output'){
+      if(!data.selection)throw Error('Update the PC to use Select Audio.');
+      content.replaceChildren(bcmCompanion.deviceForm(data.selection,async params=>{
+        await h.selectAudio(params,pc.id);
+        dialog.close();
+      },async()=> (await h.audioInventory(pc)).selection));
+      return;
+    }
   }catch(error){content.replaceChildren(notice(error.message||'Could not load choices.'));}
 }
 
@@ -819,7 +851,10 @@ function paintVolume(control,output,preview=false) {
   if (!preview) slider.max=Math.max(100,percent);
   if (+slider.value!==percent) slider.value=percent;
   control.firstChild.textContent='System volume · '+percent+'%'+(output.muted?' · Muted':'');
-  control.querySelector('button').textContent=output.muted?'Unmute':'Mute';
+  const mute=control.querySelector('button');
+  mute.textContent=output.muted?'Unmute':'Mute';
+  mute.setAttribute('aria-pressed',String(Boolean(output.muted)));
+  mute.setAttribute('aria-label','Mute system audio');
 }
 
 export function refreshVolume(root,output) {
@@ -875,7 +910,8 @@ export function updateMedia(panels,pc,state,h) {
   // Leave the native popup and its options alone until the user finishes choosing.
   if (picker && document.activeElement===picker) return;
   const received=state.media.received;
-  const mediaKey=JSON.stringify([player,players.map(p=>[p.id,p.app,p.title]),state.mediaChoice,received,state.media.output]);
+  const volumePinned=!!panels.querySelector('[data-panel=quick] .system-volume');
+  const mediaKey=JSON.stringify([volumePinned,player,players.map(p=>[p.id,p.app,p.title]),state.mediaChoice,received,state.media.output]);
   if(previous?.renderKey===mediaKey){applyLayout(panels,layout);return;}
   const send=(action,value)=>h.media({id,token,action,value});
   const focus=previous?.contains(document.activeElement) && document.activeElement;
@@ -942,11 +978,11 @@ export function updateMedia(panels,pc,state,h) {
     tick();
     panel.append(node('div',{class:'media-progress'},bar,time));
   }
-  if (!actions.includes('Volume')) {
+  if (!actions.includes('Volume')&&!volumePinned) {
     const control=systemVolume(state,h,{id,token});
     control.open=open;
     panel.append(control);
-  } else if (Number.isFinite(volume)) {
+  } else if (actions.includes('Volume')&&Number.isFinite(volume)) {
     const output=player;
     const name='Application volume';
     const percent=Math.round(output.volume*100);
@@ -1137,7 +1173,7 @@ function editQuickAccess(pcId, selected, pages, h) {
   };
   const editor = node('dialog',{id:'quick-editor','data-pc':pcId,class:'card','aria-label':'Edit Quick Access'},
     node('h2',{},'Edit Quick Access'),node('div',{class:'quick-scroll'},
-      node('details',{},node('summary',{},'Preview'),preview),node('h3',{},'Dashboard order'),ordered,list),row(button('Save',async event => {
+      node('details',{},node('summary',{},'Preview'),preview),node('h3',{},'Dashboard order'),ordered,node('h3',{},'Choose shortcuts'),list),row(button('Save',async event => {
       if(saving)return;
       saving=true;
       const submit=event.currentTarget;
@@ -1158,7 +1194,7 @@ function editQuickAccess(pcId, selected, pages, h) {
 function showDialog(dialog) {
   dialog.addEventListener('close',() => dialog.remove(),{once:true});
   document.body.append(dialog);
-  dialog.showModal();
+  bcmCompanion.showDialog(dialog);
 }
 
 const guideTopics = /* guide topics */ [];
@@ -1201,7 +1237,7 @@ export function openGuide(topicId) {
 
 export function actionSearch(current,state,h) {
   if (document.getElementById('action-search-dialog')) return;
-  const text = input('',{type:'search',placeholder:'Name, alias or category',autofocus:'','aria-label':'Search actions'});
+  const text = input('',{type:'search',autocorrect:'off',autocapitalize:'none',spellcheck:'false',placeholder:'Name, alias or category','aria-label':'Search actions'});
   const list = node('div',{class:'action-search-results','aria-live':'polite'});
   const dialog = node('dialog',{id:'action-search-dialog',class:'card','aria-label':'Search Actions'},
     node('div',{class:'action-search-head'},
@@ -1336,7 +1372,7 @@ function openPdfPickerDialog(defaultSection, onDownload) {
       row(downloadBtn, selectAllBtn, button('Cancel', close))));
   dialog.addEventListener('cancel', close);
   document.body.append(dialog);
-  dialog.showModal();
+  bcmCompanion.showDialog(dialog);
 }
 
 function openJsonExchangeDialog(section, online, h) {
@@ -1346,7 +1382,7 @@ function openJsonExchangeDialog(section, online, h) {
   const close = () => { if (dialog.open) dialog.close(); dialog.remove(); };
   dialog.append(
     node('div', {class:'stack'},
-      node('h2', {}, 'Export / Import Configuration'),
+      node('h2', {}, 'Import / Export Configuration'),
       node('p', {class:'muted'}, `Export or import ${section === 'keyboard' ? 'keyboard shortcuts' : 'controller mappings'} as a portable JSON file.`),
       row(
         button('Export Configuration', () => { close(); h.exportProfile(section); }, {kind:'primary', disabled:!online}),
@@ -1354,7 +1390,7 @@ function openJsonExchangeDialog(section, online, h) {
         button('Close', close))));
   dialog.addEventListener('cancel', close);
   document.body.append(dialog);
-  dialog.showModal();
+  bcmCompanion.showDialog(dialog);
 }
 
 function shortcutAvailability(components,enabled) {
@@ -1375,7 +1411,7 @@ export function shortcutsPage(pc, state, h, subtab, currentController) {
     ctrlOk && button('Controller Mappings', () => h.shortcutsTab('controllers'), {kind:active === 'controllers' ? 'primary' : '', 'aria-pressed':String(active === 'controllers')}),
     kbOk && button('Keyboard Shortcuts', () => h.shortcutsTab('keyboard'), {kind:active === 'keyboard' ? 'primary' : '', 'aria-pressed':String(active === 'keyboard')}));
   const exportBar = pc?.draft ? node('div', {class:'toolbar'},
-    button('Export Configuration', () => openJsonExchangeDialog(profileSection, state.connection === 'Online', h), {disabled:state.connection !== 'Online'}),
+    button('Import / Export Configuration', () => openJsonExchangeDialog(profileSection, state.connection === 'Online', h), {disabled:state.connection !== 'Online'}),
     button('Download PDF', () => openPdfPickerDialog(active === 'keyboard' ? 'keyboard' : currentController, sections => h.pdf(sections)))) : null;
   const body = mappings(pc, state, h, active === 'keyboard' ? 'keyboard' : currentController, true);
   return node('div', {class:'stack'},
@@ -1427,7 +1463,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
       const items = byCat.get(cat) || [];
       if (!items.length) continue;
       renderedAny = true;
-      const section = node('details', {class:'card stack', open:cat === 'Controllers'},
+      const section = node('details', {class:'card stack',open:cat!=='Uncategorized','data-group':'category-'+cat},
         node('summary', {}, `${cat} (${items.length})`));
       for (const d of items) {
         const connected = isConnected(d);
@@ -1440,11 +1476,32 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
           selectedType, {'aria-label':'Device type for ' + d.name, disabled:!d.canClassify,
             onchange:e => h.deviceAction({action:'classify', id:d.id, name:e.target.value})});
         const audio = d.audio || {};
-        const audioToggle = d.classification === 'Controller' && audio.supported && audio.available ? (() => {
-          const [lbl, box] = check('Enable Controller Audio Output', Boolean(audio.enabled));
-          box.onchange = () => h.deviceAction({action:'audio', id:d.id, enabled:box.checked});
-          return lbl;
-        })() : null;
+        const isBtHid = audio.transport === 'bluetooth' && audio.mode === 'bluetooth_hid';
+        const canAudio = d.classification === 'Controller' && audio.supported && audio.available;
+        let audioBox = null;
+        if (audio.supported || audio.note || audio.enabled) {
+          const body = node('div', {class:'device-audio-body'});
+          const noteText = audio.note || (isBtHid && audio.available
+            ? 'Routes audio output (3.5 mm headphone jack or built-in speaker) over Bluetooth through a managed PipeWire output, without blocking gamepad input.'
+            : '');
+          if (noteText) body.append(notice(noteText));
+          if (canAudio) {
+            const [outLbl, outBox] = check('Enable Audio Output', Boolean(audio.enabled));
+            outBox.onchange = () => h.deviceAction({action:'audio', id:d.id, enabled:outBox.checked});
+            const outRow = node('div', {class:'device-audio-row'}, outLbl);
+            if (isBtHid && audio.enabled) {
+              const curTarget = ['auto','jack','speaker'].includes(audio.outputTarget) ? audio.outputTarget : 'auto';
+              const targetSel = select([['auto','Auto'],['jack','3.5 mm Jack'],['speaker','Built-in Speaker']], curTarget, {
+                'aria-label':'Output Target for ' + d.name,
+                onchange:e => h.deviceAction({action:'audio', id:d.id, enabled:true, outputTarget:e.target.value}),
+              });
+              outRow.append(node('label', {class:'device-audio-inline'}, node('span', {}, 'Output Target'), targetSel));
+            }
+            body.append(outRow);
+          }
+          audioBox = node('details', {class:'device-audio-box','data-group':'device-audio-'+d.id},
+            node('summary', {}, 'Audio Configuration'), body);
+        }
         const detailsList = node('dl', {class:'pc-summary-details'},
           node('div', {}, node('dt', {}, 'Original name'), node('dd', {}, d.originalName || d.name)),
           d.alias && node('div', {}, node('dt', {}, 'Custom name'), node('dd', {}, d.alias)),
@@ -1453,22 +1510,22 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
           Array.isArray(d.usbModel) && d.usbModel.length && node('div', {}, node('dt', {}, 'USB VID:PID'), node('dd', {}, d.usbModel.join(':'))),
           node('div', {}, node('dt', {}, 'Wake capability'), node('dd', {}, d.state || 'Unknown')),
           d.diagnostic && node('div', {}, node('dt', {}, 'Diagnostics'), node('dd', {}, d.diagnostic)));
-        const rowItem = node('div', {class:'item stack'},
+        const rowItem = node('div', {class:'item stack device-item'},
           node('div', {class:'toolbar spread'},
-            node('div', {}, node('strong', {}, d.name),
+            node('div', {}, node('strong', {class:'toolbar'}, bcmCompanion.deviceSymbol(d), d.name),
+              items.some(other=>other!==d&&other.name===d.name)&&d.location&&node('small',{},' · '+d.location),
               node('div', {class:'toolbar'},
                 status(d.connection || 'Unknown', ''),
                 status(connected ? 'Connected' : 'Disconnected', connected ? 'online' : ''),
-                batText && status('Battery ' + batText, bat.capacity <= 15 ? 'warn' : 'online'))),
-            d.present !== false && button('Rename', () => {
-              const next = prompt('Device name (leave empty to restore original):', d.alias || d.name);
-              if (next !== null) void h.deviceAction({action:'rename', id:d.id, name:next});
-            }, {symbol:'edit'})),
-          node('details', {}, node('summary', {}, 'Device Details'),
+                batText && status('Battery ' + batText, bat.capacity <= 15 ? 'warn' : 'online')))),
+          node('details', {'data-group':'device-'+d.id}, node('summary', {}, 'Device Details'),
             node('div', {class:'stack'},
+            d.present !== false && button('Rename', async () => {
+              const next = await bcmCompanion.ask('Device name (leave empty to restore original)', d.alias || d.name);
+              if (next !== null) void h.deviceAction({action:'rename', id:d.id, name:next});
+            }, {symbol:'edit'}),
               field('Device Type', typeSelect),
-              audioToggle,
-              audio.note && notice(audio.note),
+              audioBox,
               detailsList)));
         section.append(rowItem);
       }
@@ -1495,15 +1552,21 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
   for (const d of wakeEligible) {
     const connected = isConnected(d);
     const [wakeLabel, wakeBox] = check('Enable Wake', Boolean(d.enabled));
-    wakeBox.disabled = !d.canToggle;
-    wakeBox.onchange = () => {
+    wakeBox.disabled = !d.canToggle || Boolean(d.managerOnly) || state.pendingWake?.has(d.id);
+    wakeBox.onchange = async () => {
       if (wakeBox.checked && (d.requiresWakeConfirmation || d.hubWake?.shared)) {
         if (!confirm('Enabling wake on a shared USB hub can allow other devices on that hub to wake the PC. Continue?')) {
           wakeBox.checked = false;
           return;
         }
       }
-      void h.deviceAction({action:wakeBox.checked ? 'enable' : 'disable', id:d.id, confirmed:true});
+      const desired=wakeBox.checked;
+      wakeBox.checked=Boolean(d.enabled);
+      wakeBox.disabled=true;
+      try {
+        const result=await h.deviceAction({action:desired ? 'enable' : 'disable', id:d.id, confirmed:true});
+        if(typeof result?.enabled==='boolean')wakeBox.checked=result.enabled;
+      } finally { wakeBox.disabled=!d.canToggle||Boolean(d.managerOnly); }
     };
     const controls = [wakeLabel];
     if (d.canTest && inv.sessionSwitch?.canTest) {
@@ -1511,10 +1574,12 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
     }
     wakeSection.append(node('div', {class:'item stack'},
       node('div', {class:'toolbar spread'},
-        node('div', {}, node('strong', {}, d.name),
-          notice([d.connection, connected ? 'Connected' : 'Disconnected', d.state].filter(Boolean).join(' · '))),
+        node('div', {}, node('strong', {class:'toolbar'}, bcmCompanion.deviceSymbol(d), d.name),
+          notice([...new Set([d.connection, connected ? 'Connected' : 'Disconnected', d.state].filter(Boolean))].join(' · '))),
         row(...controls)),
-      d.hubWake && notice(`Shared USB hub: ${d.hubWake.name || 'USB hub'} (${d.hubWake.location || ''})`),
+      d.managerOnly && notice('Change this permission in Manager → Devices & Wake.'),
+      typeof d.hardwareEnabled==='boolean' && notice((d.hubWake?'Hub':'Hardware')+' wake permission: '+(d.hardwareEnabled?'Enabled':'Disabled')+'. Physical wake support depends on the device and PC.'),
+      d.hubWake && node('details',{'data-group':'wake-hub-'+d.id},node('summary',{},'Shared USB hub'),notice([d.hubWake.name,d.hubWake.location].filter(Boolean).join(' · '))),
       d.diagnostic && notice(d.diagnostic)));
   }
   root.append(wakeSection);
@@ -1531,7 +1596,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
     void h.deviceAction({action:'wake-session', enabled:gmBox.checked, confirmed:true});
   };
   const physicalControllers = devices.filter(d => d.classification === 'Controller' && d.connection !== 'Wireless receiver' && !d.steamReceiver);
-  const allowedDetails = physicalControllers.length && setting.available ? node('details', {},
+  const allowedDetails = physicalControllers.length && setting.available ? node('details', {'data-group':'allowed-controllers'},
     node('summary', {}, 'Allowed Controllers'),
     node('div', {class:'stack'}, ...physicalControllers.map(d => {
       const [lbl, box] = check(`${d.name} (${isConnected(d) ? 'Connected' : 'Disconnected'})`, Boolean(d.gameModeEnabled));
@@ -1590,7 +1655,7 @@ export function mappings(pc, state, h, kind, embedded = false) {
   const catalog = Array.isArray(state.actionCatalog?.selectable) ? state.actionCatalog : pc.snapshot.catalog;
   const actions = catalog.selectable.map(id => {
     const target = catalog.targets.find(t => 'target:' + t.target === id);
-    return [id, target?.label || (id.includes('user-bcm-')?'Unavailable automation':id)];
+    return [id, target?.appKind?bcmCompanion.appLabel(target.appKind,target.label):target?.label || (id.includes('user-bcm-')?'Unavailable automation':id)];
   });
   const control = keyboard ? null : card(
     node('div',{class:'grid mapping-pickers'},field('Controller', select(KINDS.map(k => [k,LABELS[k]]), kind, {onchange:event => h.controller(event.target.value)})),
@@ -1652,7 +1717,7 @@ export function mappings(pc, state, h, kind, embedded = false) {
       current[id] = {...getRow(), name:name.value.trim(), action:action.value, enabled:enabled.checked};
       if (!keyboard && !doc.controllerSync && current[id].action !== binding.action) delete current[id].sync_id;
     }, true);
-    return node('details', {open:fresh}, node('summary', {}, binding.name || (fresh ? 'New shortcut' : binding.action),
+    return node('details', {open:fresh,'data-editor-key':kind+'-'+id,...(fresh?{'data-new-editor':''}:{})}, node('summary', {}, binding.name || (fresh ? 'New shortcut' : binding.action),
       node('span', {class:'muted'}, binding.enabled === false ? ' · Disabled' : '')),
       node('div', {class:'stack'}, summary, grid(field('Name', name), field('Action', action)), comboInput, timing,
         enabledLabel, row(button('Save locally', save, {kind:'primary'}),
@@ -1665,13 +1730,16 @@ export function mappings(pc, state, h, kind, embedded = false) {
 }
 
 function actionIcon(action) {
-  const component = action?.component;
-  if (component === 'session') return 'sessions';
-  if (component === 'display-manager') return 'system';
-  return Object.hasOwn(paths,component) ? component : 'actions';
+  const name=bcmCompanion.actionIcon(action);
+  return Object.hasOwn(paths,name)?name:'actions';
+}
+function activeSession(state,action){
+  if(action?.component!=='session'||state.connection!=='Online')return false;
+  const mode={game:'game',wayland:'plasma',x11:'plasma'}[state.session];
+  return mode&&action.command?.endsWith('/session-switch '+mode);
 }
 function canRun(pc, state, action) {
-  return state.connection === 'Online' && pc.scopes.includes('control') && action?.runnable &&
+  return state.connection === 'Online' && pc.scopes.includes('control') && action?.runnable && !activeSession(state,action) &&
     (!action.custom || pc.scopes.includes('custom'));
 }
 
@@ -1691,17 +1759,17 @@ function powerControlsAvailable(pc,state) {
 
 function sleepTimerCard(state,h) {
   const actionSelect = select([['suspend','Suspend'],['shutdown','Shut down']], state.sleepTimerAction || 'suspend',
-    {id:'sleep-timer-action','aria-label':'Timer action'});
+    {id:'sleep-timer-action','aria-label':'Timer action','data-deadline':String(state.sleepTimer)});
   const actionText = state.sleepTimerAction === 'shutdown' ? 'Shut down' : 'Suspend';
   const statusText = Number.isFinite(state.sleepTimer)
-    ? `${actionText} · ${sleepTimerLabel(state.sleepTimer)}`
+    ? `${actionText} ${sleepTimerLabel(state.sleepTimer)}`
     : sleepTimerLabel(state.sleepTimer);
   return node('section',{class:'card stack',id:'sleep-timer-card','aria-label':'Sleep timer'},
-    node('div',{class:'toolbar spread'},node('h3',{},'Sleep timer'),
+    node('div',{class:'toolbar spread'},node('h3',{},icon('timer'),'Sleep Timer'),
       node('span',{id:'sleep-timer-remaining',class:'small muted',role:'status'},statusText)),
     field('Action',actionSelect),
     node('div',{class:'toolbar'},
-      ...[15,30,60,90,120].map(minutes => button(minutes + ' min', () => h.sleepTimer({minutes, action:actionSelect.value}),
+      ...bcmCompanion.timerMinutes.map(minutes => button(minutes + ' min', () => h.sleepTimer({minutes, action:actionSelect.value}),
         {title:'Run after ' + minutes + ' minutes'})),
       button('Cancel', () => h.sleepTimer({cancel:true}), {id:'sleep-timer-cancel',
         disabled:!Number.isFinite(state.sleepTimer)})),
@@ -1713,37 +1781,30 @@ export function actionPage(pc,state,h,expanded,category) {
   const audio = pc && audioControlsAvailable(pc,state);
   const online = state.connection === 'Online';
   const power = online && powerControlsAvailable(pc,state);
-  const liveOutputs = online ? state.audio?.inventory?.outputs?.filter(output => output.available) ?? [] : [];
-  const outputChoice = select(liveOutputs.map(output => [output.id,output.label]),state.audio?.inventory?.current?.id);
-  const microphones=online?state.audio?.microphones||[]:[];
-  const microphoneChoice=select(microphones.map(source=>[source.id,source.label]),state.audio?.microphone);
   const audioLabels = {output:'Output',volume:'Volume',mute:'Output mute',microphone:'Microphone',
     micMute:'Microphone mute',media:'Playback'};
-  const audioState = audio && card(row(node('h3',{},state.audio?'Last audio scan':'Audio outputs'),button('Scan audio outputs',h.audio,{
-    disabled:!online,symbol:'sync'})),liveOutputs.length ? row(field('Playback output',outputChoice),
-    button('Switch output',() => h.selectAudio(outputChoice.value),{disabled:!online})) :
-    notice(online ? state.audio?.inventory?.message || 'Scan to see the audio outputs currently available on the PC.' :
-      'Connect to the PC to scan live audio outputs.'),
-    microphones.length>0&&row(field('Microphone',microphoneChoice),
-      button('Switch microphone',()=>h.selectMicrophone(microphoneChoice.value))),
+  const audioState = audio && card(row(button('Select Audio',()=>quickPicker(pc,state,h,'audio-output','Select Audio'),
+    {disabled:!online,symbol:'audio'}),button('Refresh Audio',h.audio,{disabled:!online,symbol:'sync'})),
     online && state.audio && grid(Object.entries(audioLabels).map(([key,label]) =>
       node('div',{},node('h4',{},label),notice(state.audio[key] || 'Unavailable')))));
   const sections = groups.map(group => {
     const {id,title:label} = group;
     return node('details',{class:'action-category',open:expanded.has(id),'data-action-category':id},
-      node('summary',{},icon(Object.hasOwn(paths,id) ? id : actionIcon(group.entries[0])),node('span',{},label)),
+      node('summary',{},icon(id==='displays'?'display-actions':Object.hasOwn(paths,id) ? id : actionIcon(group.entries[0])),node('span',{},label)),
       node('div',{class:'stack'},id==='audio' && audio && online && state.nowPlaying && systemVolume(state,h),
         id === 'audio' && audioState,
+        id === 'displays' && displayPickerAvailable(pc,state) && displayTools(),
         id === 'power' && power && sleepTimerCard(state,h),
-        card(group.entries.filter(action => !action.openTimer).map(action => renderAction(group,action)))));
+        node('div',{class:'action-list'},group.entries.filter(action => !action.openTimer).map(action => renderAction(group,action)))));
   });
   if (pc?.scopes.includes('automation') && (!category || category==='launcher')) {
     const host=node('div',{});
     const group=node('details',{class:'action-category','data-automations':'','data-action-category':'launcher',
       open:category==='launcher'||expanded.has('launcher')},
-      node('summary',{},icon('actions'),node('span',{},'Apps & Automation')),host);
+      node('summary',{},icon('automation'),node('span',{},'Apps & Automation')),host);
     group.ontoggle=()=>{
-      if(!group.open||host.childElementCount)return;
+      if(!group.open)return;
+      if(host.childElementCount){host.refreshCatalog?.();return;}
       if(!online){host.textContent='Connect to the PC to use these tools.';return;}
       bcmCompanion.actions(host,data=>h.companion(pc,'automation',data));
     };
@@ -1752,12 +1813,28 @@ export function actionPage(pc,state,h,expanded,category) {
   return node('div',{class:'stack'},title('Actions'),category && link('All actions','actions'),sections.length ? sections :
     card(notice('There are no actions available for this device.')));
 
+  function displayTools(){
+    const report=node('output',{class:'small',role:'status'});
+    const refresh=button('Refresh Displays',async()=>{
+      refresh.disabled=true;
+      report.textContent='Scanning…';
+      try{
+        const data=await h.displayInventory(pc);
+        report.textContent=(data.connected||[]).map(d=>[d.label||d.name,d.mode,d.enabled?'Active':'Inactive'].filter(Boolean).join(' · ')).join(' / ')||data.message||'No connected displays.';
+      }catch(error){report.textContent=error.message||'Could not refresh displays.';}
+      finally{refresh.disabled=false;}
+    },{disabled:!online,symbol:'sync'});
+    return node('div',{class:'stack'},row(button('Select Display',()=>quickPicker(pc,state,h,'display-profile','Select Display'),
+      {disabled:!online,symbol:'select-display'}),refresh),report);
+  }
+
   function renderAction(group,action) {
     const favorite = favoriteEntries(pc).some(fav => fav.id === action.id);
     const command = action.shortCommand || action.command;
     return node('article',{class:'item action-entry'},
-      node('div',{class:'action-primary'},node('h4',{},action.name),
-        action.runnable && button('Run',() => h.action(action),{disabled:!canRun(pc,state,action)}),
+      node('div',{class:'action-primary'},node('h4',{},icon(actionIcon(action)),action.name),
+        action.runnable ? button(activeSession(state,action)?'Active':'Run',() => h.action(action),{disabled:!canRun(pc,state,action),symbol:'Play'}) :
+          status(action.clipboard?'Clipboard':action.command?.endsWith('/display-profiles configure')?'PC only':'Reference',''),
         action.runnable && favoriteButton(action,favorite,h,true)),
       node('details',{'data-group':'action:'+action.id},
         node('summary',{},'Details'),
@@ -1895,7 +1972,7 @@ export function remoteInputPage(pc,state,h) {
     !enabled ? 'Remote Input is installed but disabled in Manager Settings.' :
       ready ? '' : 'Connect to the PC to use Remote Input.');
   const connect = available && button('Connect to PC',() => h.connect(),{kind:'primary',disabled:!ready,id:'remote-input-connect'});
-  const disconnect = button('',() => h.disconnect(),{symbol:'input-stop',title:'Stop input',disabled:true,id:'remote-input-disconnect'});
+  const disconnect = button('',() => h.disconnect(),{symbol:'stop',title:'Stop input',disabled:true,id:'remote-input-disconnect'});
   const savedSensitivity = typeof state.pointerSensitivity === 'number' && Number.isFinite(state.pointerSensitivity)
     ? Math.max(.5,Math.min(3,Math.round(state.pointerSensitivity*4)/4)) : 1;
   const sensitivity = node('input',{type:'range',class:'range-control',min:'0.5',max:'3',step:'0.25',
@@ -2258,8 +2335,8 @@ export function remoteInputPage(pc,state,h) {
       dialog.close();
       action();
     },{symbol,disabled});
-    const local=choose(copy?'Copy':'Paste','displays',()=>send({type:'key',keys:['LEFTCTRL',copy?'C':'V']}));
-    const device=choose(copy?'Copy to Device':'Paste from Device','remote-input',()=>h.inputClipboard?.(kind+'-device',page),!clipboardAllowed);
+    const local=choose(copy?'Copy':'Paste',copy?'copy':'clipboard',()=>send({type:'key',keys:['LEFTCTRL',copy?'C':'V']}));
+    const device=choose(copy?'Copy to Device':'Paste from Device',copy?'copy-device':'paste-device',()=>h.inputClipboard?.(kind+'-device',page),!clipboardAllowed);
     dialog.append(local,device);
     anchor.setAttribute('aria-expanded','true');
     dialog.addEventListener('close',()=>{anchor.setAttribute('aria-expanded','false');dialog.remove();},{once:true});
@@ -2267,7 +2344,7 @@ export function remoteInputPage(pc,state,h) {
       const rect=dialog.getBoundingClientRect();
       if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();
     }});
-    page.append(dialog);dialog.showModal();
+    page.append(dialog);bcmCompanion.showDialog(dialog);
   }
   function clipboardButton(kind){
     const control=button('',()=>clipboardMenu(kind,control),{symbol:kind==='copy'?'copy':'clipboard',
@@ -2415,6 +2492,12 @@ export function hdmiCecPanel(pc, state, h) {
   return panel;
 }
 
+export function displaySummary(id,s){
+  if(id==='connected-displays')return s.connected?.connected?.length??'Unknown';
+  if(id==='gamemode-display-panel')return s.gameModeDisplay?s.gameModeDisplay.selected||'Automatic':'Unknown';
+  return s.hdmiCec?.status?.replaceAll('_',' ')||'Unknown';
+}
+
 export function displaysPage(pc, state, h) {
   if (!pc?.draft) return node('div', {}, title('Displays'), card(notice('Pair a PC and complete the first sync.')));
   const live = state.displays;
@@ -2422,16 +2505,29 @@ export function displaysPage(pc, state, h) {
   const inventory = live ?? pc.displayInventory ?? [];
   const names = new Set([...inventory.map(display => display.name), ...Object.values(profiles).flatMap(p => Object.keys(p.outputs))]);
   const saved = Object.entries(profiles).map(([name, profile]) => displayEditor(name, profile));
-  return node('div', {class:'stack'}, title('Displays', 'Edit saved layouts offline. Applying a layout requires KDE and a live PC.'),
-    card(node('div', {class:'toolbar spread'}, node('h2', {}, 'Display Profiles'),
+  const standard=card(node('div', {class:'toolbar spread'}, node('h2', {}, 'Display Profiles'),
       button('New profile', h.addDisplay, {kind:'primary', disabled:state.newDisplay})),
       state.newDisplay && displayEditor('', {description:'', outputs:Object.fromEntries(inventory.map(d => [d.name, {
         enabled:d.enabled, primary:d.primary, scale:d.scale, orientation:d.orientation, position:d.position, mode:d.currentMode, hdr:d.hdr,
         ...(d.mirror ? {mirror:d.mirror} : {}), ...(d.vrr ? {vrr:d.vrr} : {}),
-      }]))}), saved.length ? saved : notice('No profiles saved.')),
-    connectedDisplays(pc, state, h),
-    gameModeDisplayPanel(pc, state, h),
-    hdmiCecPanel(pc, state, h),
+      }]))}), saved.length ? saved : notice('No profiles saved.'));
+  const streaming=card(),first=button('Standard',()=>switchType(false)),second=button('Streaming',()=>switchType(true));
+  function switchType(value){
+    if(!value)for(const preview of streaming.querySelectorAll('details[open]'))preview.open=false;
+    h.profileType?.(value);
+    standard.hidden=value;streaming.hidden=!value;
+    first.setAttribute('aria-pressed',String(!value));second.setAttribute('aria-pressed',String(value));
+    if(value)CompanionDisplayLayout.streamingList(streaming,h.profileContext());
+  }
+  switchType(!!state.streamingTab);
+  const section=(name,panel)=>node('details',{class:'card','data-display-info':'',open:!!state.displayPanels?.[panel.id],
+    ontoggle:e=>e.target.isConnected&&h.displayPanel?.(panel.id,e.target.open)},node('summary',{},name,' · ',
+      node('span',{id:panel.id+'-summary'},displaySummary(panel.id,state))),panel);
+  return node('div',{class:'stack'},title('Displays','Edit saved layouts offline. Applying a layout requires KDE and a live PC.'),
+    node('div',{class:'sp-row'},first,second),standard,streaming,
+    section('Connected Displays',connectedDisplays(pc,state,h)),
+    section('Game Mode Display',gameModeDisplayPanel(pc,state,h)),
+    section('HDMI-CEC',hdmiCecPanel(pc,state,h)),
     card(row(node('h2', {}, live ? 'Live layout inventory' : 'Saved layout inventory'),
       button('Detect displays', h.discover, {disabled:state.connection !== 'Online', symbol:'sync'})),
       inventory.length ? grid(inventory.map(d => node('div', {}, node('h3', {}, d.label || d.name),
@@ -2603,6 +2699,7 @@ export function displaysPage(pc, state, h) {
     for (const connector of names) addOutput(connector, Object.hasOwn(profile.outputs, connector) ? profile.outputs[connector] : {}, Object.hasOwn(profile.outputs, connector));
     refreshMirrorSources();
     redrawLayout();
+    let stagedProfile;
     const store = async () => {
       if (saveButton.disabled) return;
       const id = name || profileName.value;
@@ -2610,13 +2707,13 @@ export function displaysPage(pc, state, h) {
       saveButton.textContent = 'Saving…';
       try {
         await h.edit(doc => {
-          if (editingNew && Object.hasOwn(doc.displays, id)) throw Error('A profile with this name already exists.');
+          if (editingNew && Object.hasOwn(doc.displays, id)&&!equal(stagedProfile,doc.displays[id])) throw Error('A profile with this name already exists.');
           const edited = Object.create(null);
           for (const [key, output] of outputs) { const opt = output.collect(); if (opt) edited[key] = opt; }
           const editedProfile = {description:description.value, outputs:edited};
           const currentAudio = editedAudio();
           if (currentAudio !== undefined) editedProfile.audio = currentAudio;
-          doc.displays[id] = editingNew ? editedProfile : mergeDisplayEdit(profile, editedProfile,
+          stagedProfile=doc.displays[id] = editingNew ? editedProfile : mergeDisplayEdit(stagedProfile||profile, editedProfile,
             Object.hasOwn(doc.displays, id) ? doc.displays[id] : undefined);
         });
       } finally {
@@ -2634,7 +2731,7 @@ export function displaysPage(pc, state, h) {
       applyButton.dataset.applyProfile = name;
       applyButton.setAttribute('aria-label','Apply ' + name);
     }
-    return node('details', {open:editingNew}, node('summary', {class:applyButton && 'profile-summary'},
+    return node('details', {open:editingNew,'data-editor-key':'display-'+name,...(editingNew?{'data-new-editor':''}:{})}, node('summary', {class:applyButton && 'profile-summary'},
       applyButton ? node('span',{},name) : 'New profile', applyButton),
       node('div', {class:'stack'}, profileName && field('Profile name', profileName), field('Description', description),
         node('div', {class:'display-workspace'}, node('div',{class:'stack'},canvas,hint,snapLabel),list),
@@ -2936,7 +3033,7 @@ function hostSettings(h) {
 
   async function checkAliases() {
     if (!aliasList.hidden) {
-      aliasList.querySelector('input,button')?.focus();
+      bcmCompanion.reveal(aliasList);
       return;
     }
     let data = await checkHost(aliasCheck,h.aliases);
@@ -2947,6 +3044,7 @@ function hostSettings(h) {
     saved.replaceChildren();
     delete saved.dataset.revision;
     aliasList.hidden = false;
+    bcmCompanion.reveal(aliasList);
     aliasList.replaceChildren(aliasFields(data.targets,target => entries.get(target.id)),
       row(button('Save aliases',async () => {
         const submitted = new Map([...entries].map(([id,field]) => [id,field.value]));

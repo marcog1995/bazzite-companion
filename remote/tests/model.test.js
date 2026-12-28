@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
-import {KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
+import {physicalMode, KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
 import {standardPad,mergePads,streamingSink,stickDefaults,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates} from '../public/gamepad.js';
-import {clampView, playbackState, connectionQuality, videoEnded, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle, captureViewportRectangle} from '../public/streaming-viewer.js';
+import {clampView, videoDiagnostics, presentationMeter, playbackState, connectionQuality, videoEnded, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle, captureViewportRectangle} from '../public/streaming-viewer.js';
 import {streamingPreferences,defaultQuick,defaultBar,barGroups,nearestBarEdge} from '../public/streaming-controls.js';
 import {directPointerGesture,directPointerPosition} from '../public/streaming-input.js';
 import {referencePDF} from '../public/pdf.js';
@@ -136,6 +136,107 @@ const snapshot = {
   glyphs:{steam:{A:[['c',16,16,11],['t','A']], VIEW:[['r',6,10,15,14]]}},
 };
 const copy = () => structuredClone(config);
+
+test('device choices migrate independently and profiles merge by stable ID',()=>{
+  assert.equal(physicalMode({isolate:true}),'off');
+  assert.equal(physicalMode({isolate:false}),'keep');
+  assert.equal(physicalMode({}),'keep');
+  assert.equal(physicalMode({isolate:true,physicalMode:'custom'}),'custom');
+  const id='a'.repeat(32);
+  const p={name:'desk',outputs:{'DP-1':{enabled:true,mode:'1920x1080@60'}},identities:{'DP-1':'b'.repeat(64)},
+    virtualPrimary:true,anchor:{reference:'DP-1',align:'end',side:'left',offset:0}};
+  const draft={...copy(),streamingProfiles:{[id]:p}};
+  validateConfig(draft,snapshot);
+  const renamed=structuredClone(draft);
+  renamed.streamingProfiles[id].name='Bedroom';
+  const merged=merge(draft,renamed,draft);
+  assert.equal(merged.config.streamingProfiles[id].name,'Bedroom');
+  assert.equal(Object.getPrototypeOf(merged.config.displays),null);
+  assert.deepEqual({...merged.config.displays},config.displays);
+  assert.equal(merge(draft,renamed,{...copy(),streamingProfiles:{}}).conflicts.length,1);
+  const live=[{name:'DP-1',currentMode:'1920x1080@60',monitorKey:p.identities['DP-1'],enabled:true,primary:true}];
+  const size={pixels:[1112,2160],scale:1.5,hz:120};
+  const {project}=globalThis.CompanionDisplayLayout;
+  const portrait=project(p,live,size);
+  assert.equal(portrait.issue,'');
+  assert.deepEqual([portrait.v.x,portrait.v.y],[-741,-360]);
+  assert.equal(project(p,live,{...size,pixels:[2160,1112]}).v.y,339);
+  assert.equal(project(null,live,size).v.x,1920);
+  assert.match(project(p,[],size).issue,/missing/);
+  assert.equal(p.outputs['Virtual Display'],undefined);
+  p.outputs['DP-1'].primary=true;
+  assert.throws(()=>validateConfig(draft,snapshot));
+});
+
+test('streaming profile drafts inherit primary and keep explicit choices', () => {
+  const {prepareStreamingDraft,reconcileStreamingPrimary}=globalThis.CompanionDisplayLayout;
+  const keyA='1'.repeat(64),keyB='2'.repeat(64);
+  const inventory=[
+    {name:'DP-1',connected:true,enabled:true,primary:false,position:'0,0',scale:1,orientation:'normal',currentMode:'1920x1080@60',monitorKey:keyA},
+    {name:'HDMI-A-1',connected:true,enabled:true,primary:true,position:'1920,0',scale:1,orientation:'normal',currentMode:'2560x1440@60',monitorKey:keyB},
+  ];
+  const standard={
+    LivingRoom:{outputs:{
+      'DP-1':{enabled:true,primary:true,position:'0,0',scale:1,orientation:'normal',mode:'1920x1080@60'},
+      'HDMI-A-1':{enabled:true,primary:false,position:'1920,0',scale:1,orientation:'normal',mode:'2560x1440@60'},
+    }},
+    NoPrimary:{outputs:{
+      'DP-1':{enabled:false,primary:true,position:'0,0',scale:1,orientation:'normal',mode:'1920x1080@60'},
+      'HDMI-A-1':{enabled:true,primary:false,position:'0,0',scale:1,orientation:'normal',mode:'2560x1440@60'},
+    }},
+  };
+  const savedId='c'.repeat(32);
+  const saved={
+    name:'VirtualFirst',
+    outputs:{'DP-1':{enabled:true,primary:false,position:'0,0',scale:1,orientation:'normal',mode:'1920x1080@60'}},
+    identities:{'DP-1':keyA},
+    virtualPrimary:true,
+    anchor:{reference:'DP-1',side:'right',align:'start',offset:0},
+  };
+  const ctx={inventory,standard,profiles:{[savedId]:saved}};
+
+  // From Current physical layout -> inherits HDMI-A-1 as primary, not Virtual Display.
+  const fromCurrent=prepareStreamingDraft(ctx,'',false,'').profile;
+  assert.equal(fromCurrent.virtualPrimary,false);
+  assert.equal(fromCurrent.outputs['HDMI-A-1'].primary,true);
+  assert.equal(fromCurrent.outputs['DP-1'].primary,false);
+
+  // From Standard profile -> inherits LivingRoom's DP-1 primary.
+  const fromStd=prepareStreamingDraft(ctx,'',false,'LivingRoom').profile;
+  assert.equal(fromStd.virtualPrimary,false);
+  assert.equal(fromStd.outputs['DP-1'].primary,true);
+  assert.equal(fromStd.outputs['HDMI-A-1'].primary,false);
+
+  // Disabled original primary falls back to first active physical display.
+  const fallback=prepareStreamingDraft(ctx,'',false,'NoPrimary').profile;
+  assert.equal(fallback.virtualPrimary,false);
+  assert.equal(fallback.outputs['DP-1'].primary,false);
+  assert.equal(fallback.outputs['HDMI-A-1'].primary,true);
+
+  // Disabling the active primary during edit falls back to remaining physical display.
+  fromCurrent.outputs['HDMI-A-1'].enabled=false;
+  reconcileStreamingPrimary(fromCurrent);
+  assert.equal(fromCurrent.virtualPrimary,false);
+  assert.equal(fromCurrent.outputs['DP-1'].primary,true);
+
+  // Disabling all physical displays falls back to Virtual Display.
+  fromCurrent.outputs['DP-1'].enabled=false;
+  reconcileStreamingPrimary(fromCurrent);
+  assert.equal(fromCurrent.virtualPrimary,true);
+
+  // Empty inventory falls back to Virtual Display.
+  const empty=prepareStreamingDraft({inventory:[],standard:{},profiles:{}},'',false,'').profile;
+  assert.equal(empty.virtualPrimary,true);
+
+  // Edit and duplicate preserve explicit virtualPrimary choice without mutating saved record.
+  const edited=prepareStreamingDraft(ctx,savedId,false,'').profile;
+  assert.equal(edited.virtualPrimary,true);
+  const dup=prepareStreamingDraft(ctx,savedId,true,'').profile;
+  assert.equal(dup.virtualPrimary,true);
+  assert.equal(dup.name,'VirtualFirst copy');
+  assert.equal(saved.name,'VirtualFirst');
+  assert.equal(saved.virtualPrimary,true);
+});
 
 test('merges action favorites independently and preserves legacy backups', () => {
   const first = 'audio-0123456789ab', second = 'steam-0123456789ab';
@@ -321,8 +422,9 @@ test('validates each shell before activation and only promotes when all app clie
     constructor(body) { this.body=body; }
     async text() { return this.body; }
   };
-  Function('self','caches','Request','URL','MessageChannel','Response',source)(
-    self,caches,LocalRequest,URL,Channel,ResponseFixture);
+  const receipt = new Map();
+  Function('self','caches','Request','URL','MessageChannel','Response','fetch',source)(
+    self,caches,LocalRequest,URL,Channel,ResponseFixture,async()=>({ok:true,headers:receipt}));
   function wait(event, properties = {}) {
     let promise;
     events[event]({...properties,waitUntil:value => {promise = value;}});
@@ -371,6 +473,12 @@ test('validates each shell before activation and only promotes when all app clie
   await assert.rejects(() => wait('install'), {message:'An older Remote release cannot replace the installed version.'});
   floor.set(scope+'.bcm-activated-shell',new ResponseFixture('100.0.0'));
   await assert.rejects(() => wait('install'), {message:'An older Remote release cannot replace the installed version.'});
+  receipt.set('X-BCM-Switch-From','100.0.0');
+  receipt.set('X-BCM-Switch-To','1.0.10-experimental.2');
+  fail = false;
+  await wait('install');
+  floor.set(scope+'.bcm-activated-shell',new ResponseFixture('1.0.10'));
+  await assert.rejects(() => wait('install'), {message:'An older Remote release cannot replace the installed version.'});
   assert.equal((await response('cors','GET',scope+'scanner.js?b=1234567890abcdef')).cache,previous);
   assert.equal(response('cors','GET',scope+'scanner.js?b=old'),undefined);
   assert.equal(response('cors','GET',scope+'bcm/v1/status'),undefined);
@@ -414,7 +522,8 @@ test('preserves only valid dashboard metrics and reusable Quick Access actions',
   assert.throws(()=>backupPreferences({dashboardLayout:{...dashboardLayout,metrics:['path']}}));
   const keys=['launcher','category:custom','audio-output','microphone','display-profile'];
   assert.ok(keys.every(key=>!quickAccess().includes(key)));
-  assert.deepEqual(quickAccess([...keys,...keys,'run:/bin/false','run:custom-0123456789ab']),keys);
+  assert.deepEqual(quickAccess([...keys,...keys,'run:/bin/false','run:custom-0123456789ab']),keys.filter(key=>key!=='microphone'));
+  assert.deepEqual(quickAccess(['settings','microphone','actions']),['settings','audio-output','actions']);
 });
 
 test('searches actions by alias, category, description and permission', () => {
@@ -441,12 +550,18 @@ test('searches Clipboard aliases with Clipboard permission and omits actions wit
   assert.deepEqual(searchActions(groups,'send',['clipboard']),[]);
 });
 
-test('Fit centers video and zoom clamps each axis to visible bounds', () => {
-  assert.deepEqual(clampView({x:10000,y:10000},400,800,400,800,0,800),{x:0,y:0});
-  assert.deepEqual(clampView({x:10000,y:-10000},400,800,400,800,0,800,2),{x:200,y:-400});
-  const wide=clampView({x:10000,y:10000},1000,800,5120,1440,100,310,2);
-  assert.equal(wide.x,500);
-  assert.ok(wide.y<0);
+test('Move View allows overscroll at Fit and zoom while keeping a reachable corner',()=>{
+  const visible={left:20,top:60,width:360,height:300};
+  for(const zoom of [1,2,4]){
+    const move=(x,y)=>clampView({x,y},400,800,400,800,visible,zoom);
+    const y=340-400-400*zoom;
+    assert.deepEqual(move(75,y),{x:75,y});
+    assert.deepEqual(move(-10000,-10000),{x:68-200-200*zoom,y:108-400-400*zoom});
+    assert.deepEqual(move(10000,10000),{x:332-200+200*zoom,y:312-400+400*zoom});
+  }
+  // Letterboxing and very small visible strips use the actual picture.
+  assert.deepEqual(clampView({x:0,y:-9999},400,800,1600,900,{...visible,height:30}),{x:0,y:-424.5});
+  assert.deepEqual(clampView({x:9999,y:0},800,400,900,1600),{x:464.5,y:0});
 });
 
 test('checks decoded playback progress without sampling scene content',()=>{
@@ -629,9 +744,9 @@ test('validates floating control preferences and preserves independent orientati
   assert.ok(['up','down','left','right','home','end','pageup','pagedown'].every(k=>barGroups['group:navigation'].items.includes(k)));
   assert.ok(['copy','copy-device','paste-pc','paste-device'].every(k=>barGroups['group:clipboard'].items.includes(k)));
   assert.ok(['cut','undo','alt-tab'].every(k=>barGroups['group:shortcuts'].items.includes(k)));
-  assert.equal(barGroups['group:keyboard'].icon,'keycap');
+  assert.equal(barGroups['group:keyboard'].short,'Keys');
   assert.equal(barGroups['group:shortcuts'].icon,'command');
-  assert.equal(barGroups['group:view'].icon,'fullscreen');
+  assert.equal(barGroups['group:view'].icon,'view-controls');
   assert.equal(barGroups['group:input'].icon,'pointer');
 
 });
@@ -794,4 +909,85 @@ test('CompanionDisplayLayout guards invalid geometry, missing viewBox, circular 
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;
   }
+});
+
+test('request posts streaming-layout to Remote API v1 route with JSON body', async () => {
+  const calls = [];
+  const fetcher = async (url, opts) => {
+    calls.push({url, opts});
+    return {
+      ok: true,
+      status: 200,
+      async json() { return {ok: true, realign: false, streamingProfile: ''}; },
+    };
+  };
+  const pc = {endpoint: 'https://pc.example.test:8765', device: 'dev1', token: 'tok1'};
+  const payload = {lease: 'lease1', inputId: 'inp1', physicalMode: 'custom', temporary: true};
+  const res = await request(pc, 'streaming-layout', payload, fetcher);
+  assert.equal(res.ok, true);
+  assert.equal(res.realign, false);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://pc.example.test:8765/bcm/v1/streaming-layout');
+  assert.equal(calls[0].opts.method, 'POST');
+  assert.equal(calls[0].opts.headers['X-BCM-Remote'], '1');
+  assert.equal(calls[0].opts.headers['Content-Type'], 'application/json');
+  assert.deepEqual(JSON.parse(calls[0].opts.body), payload);
+});
+
+test('video deltas separate receive, decode, buffer and unavailable counters',()=>{
+  const base={id:'v',ssrc:2,timestamp:1000,bytesReceived:100,framesDecoded:1,framesReceived:4,
+    totalDecodeTime:1,jitterBufferDelay:5,jitterBufferEmittedCount:2,packetsReceived:40,packetsLost:0};
+  const row={...base,timestamp:3000,bytesReceived:3000100,framesDecoded:121,framesReceived:126,
+    totalDecodeTime:1.24,jitterBufferDelay:6,jitterBufferEmittedCount:102,packetsReceived:240};
+  const d=videoDiagnostics(base,row);
+  assert.deepEqual([d.received,d.decoded,d.buffer,Math.round(d.decode),d.bitrate,d.loss],[61,60,10,2,12,0]);
+  for(const previous of [undefined, {...base,ssrc:3},row,{...row,timestamp:4000}]){
+    const unknown=videoDiagnostics(previous,row);
+    assert.ok(!Number.isFinite(unknown.bitrate)&&!Number.isFinite(unknown.buffer)&&!Number.isFinite(unknown.rendered));
+  }
+  const still=videoDiagnostics(base,{...base,timestamp:2000});
+  assert.equal(still.received,0);
+  assert.ok(!Number.isFinite(still.decode)&&!Number.isFinite(still.buffer)&&!Number.isFinite(still.loss));
+});
+
+test('same FPS can hide irregular presentation despite steady media timestamps',()=>{
+  let next,handle=0,cancelled;
+  const video={requestVideoFrameCallback:fn=>{next=fn;return ++handle;},cancelVideoFrameCallback:id=>{cancelled=id;}};
+  const meter=presentationMeter(video);
+  function frame(n,late=0){
+    next(0,{expectedDisplayTime:n*1000/60+late,mediaTime:n/60,presentedFrames:n});
+  }
+  frame(0);meter.sample(0);
+  for(let n=1;n<=60;n++)frame(n);
+  const smooth=meter.sample(1000);
+  for(let n=61;n<=120;n++)frame(n,n%2?10:0);
+  const uneven=meter.sample(2000);
+  assert.equal(smooth.presented,60);
+  assert.equal(uneven.presented,60);
+  assert.ok(smooth.p95<17&&uneven.p95>26&&uneven.mediaP95<17&&Math.abs(uneven.mean-smooth.mean)<.001);
+  frame(123);
+  const gap=meter.sample(2050);
+  assert.equal(gap.missed,2);
+  assert.ok(!Number.isFinite(gap.p95));
+  meter.stop();
+  frame(124);
+  assert.equal(handle,cancelled);
+  const unsupported=presentationMeter({}).sample(0);
+  assert.ok(!Number.isFinite(unsupported.presented)&&!Number.isFinite(unsupported.mean));
+});
+
+test('120 FPS presentation has no software cap and missing timestamps stay unknown',()=>{
+  let next;
+  const meter=presentationMeter({requestVideoFrameCallback:fn=>{next=fn;return 1;}});
+  for(let i=0;i<=300;i++){
+    next(i,{presentedFrames:i,expectedDisplayTime:i*1000/120,mediaTime:i/120});
+    if(!i)meter.sample(0);
+  }
+  const result=meter.sample(2500);
+  assert.equal(result.presented,120);
+  assert.ok(result.p95>8.3&&result.p95<8.4);
+  for(let i=301;i<=303;i++)next(i,{presentedFrames:i,expectedDisplayTime:null,mediaTime:null});
+  const unknown=meter.sample(2525);
+  assert.ok(!Number.isFinite(unknown.p95)&&!Number.isFinite(unknown.mediaP95));
+  meter.stop();
 });

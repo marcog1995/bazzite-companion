@@ -8,7 +8,7 @@
    </div>
   </div>
   <div class="mini-head-actions">
-   <button class="btn tiny ghost" id="miniEditBtn" type="button" aria-pressed="false" title="Edit Panels">Edit</button>
+   <button class="btn tiny ghost" id="miniEditBtn" type="button" aria-pressed="false" title="Edit Layout" aria-label="Edit Layout">Edit</button>
    <button class="btn tiny primary" id="miniExpand" type="button" title="Open Full Manager">Expand</button>
    <button class="btn tiny ghost" id="miniClose" type="button" aria-label="Hide Quick Panel" title="Hide Quick Panel">×</button>
   </div>
@@ -41,23 +41,24 @@
   <section class="mini-card" data-mini-panel="quick" aria-label="Quick Access">
    <div class="mini-card-head">
     <h3>Quick Access</h3>
-    <button class="mini-link" id="miniQuickEditLink" type="button">Customize</button>
+    <button class="mini-link" id="miniQuickEditLink" type="button">Edit Quick Access</button>
    </div>
    <div class="mini-quick-row">
-    <button class="btn tiny" id="miniAppLauncherBtn" data-mini-quick="app-launcher" type="button">App Launcher</button>
-    <button class="btn tiny" id="miniSleepTimerBtn" data-mini-quick="sleep-timer" type="button">Sleep Timer</button>
-    <button class="btn tiny" data-mini-expand="remote-paired" data-mini-quick="qr-pairing" type="button" id="miniQrBtn">QR Pairing</button>
-    <button class="btn tiny" data-mini-expand="clipboard" data-mini-quick="file-transfer" type="button" id="miniFilesBtn">File Transfer</button>
-    <button class="btn tiny" data-mini-expand="manager-settings" data-mini-quick="settings" type="button">Settings</button>
-    <button class="btn tiny" data-mini-expand="automation" data-mini-quick="automation" type="button" hidden>Apps &amp; Automation</button>
-    <button class="btn tiny" data-mini-expand="controller-mappings" data-mini-quick="shortcuts" type="button" hidden>Shortcuts</button>
+    <button class="btn tiny" id="miniAppLauncherBtn" data-mini-quick="app-launcher" type="button"><span>App Launcher</span></button>
+    <button class="btn tiny" data-device-select="audio" data-mini-quick="select-audio" type="button"><span>Select Audio</span></button>
+    <button class="btn tiny" data-device-select="display" data-mini-quick="select-display" type="button"><span>Select Display</span></button>
+    <button class="btn tiny" id="miniSleepTimerBtn" data-mini-quick="sleep-timer" type="button"><span>Sleep Timer</span></button>
+    <button class="btn tiny" data-mini-expand="remote-paired" data-mini-quick="qr-pairing" type="button" id="miniQrBtn"><span>QR Pairing</span></button>
+    <button class="btn tiny" data-mini-expand="clipboard" data-mini-quick="file-transfer" type="button" id="miniFilesBtn"><span>File Transfer</span></button>
+    <button class="btn tiny" data-mini-expand="manager-settings" data-mini-quick="settings" type="button"><span>Settings</span></button>
+    <button class="btn tiny" data-mini-expand="automation" data-mini-quick="automation" type="button" hidden><span>Apps &amp; Automation</span></button>
+    <button class="btn tiny" data-mini-expand="controller-mappings" data-mini-quick="shortcuts" type="button" hidden><span>Shortcuts</span></button>
    </div>
-   <div id="miniToolArea" class="mini-tool-area" hidden></div>
   </section>
   <section class="mini-card" data-mini-panel="favorites" aria-label="Favorite actions">
    <div class="mini-card-head">
     <h3>Favorites</h3>
-    <button class="mini-link" data-mini-expand="steam" type="button">All Actions</button>
+    <button class="mini-link" data-mini-expand="steam" type="button"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 6h2m3 0h13M3 12h2m3 0h13M3 18h2m3 0h13"/></svg><span>All Actions</span></button>
    </div>
    <div id="miniFavorites" class="mini-chip-grid"><small class="dim">Loading…</small></div>
   </section>

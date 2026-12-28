@@ -30,6 +30,23 @@ def lan_wake_change(profile, action):
     return {**result, 'message': 'Complete any authorization prompts in Konsole.'}
 
 
+_remote_denied = set()
+
+
+def remote_wake_inventory(*, rescan=False):
+    inventory = wake_inventory(rescan=rescan)
+    settings = wake_on_controller.wake_monitor_settings(core.HOME)
+    records = wake_on_controller.usb_records(wake_on_controller.Host())
+    for row in inventory['devices']:
+        action = 'disable' if row.get('enabled') else 'enable'
+        if rescan:
+            _remote_denied.discard((row['id'], action))
+        if row.get('canToggle') and ((row['id'], action) in _remote_denied or
+                wake_on_controller.remote_requires_admin(row, action, settings, records)):
+            row['managerOnly'] = True
+    return inventory
+
+
 def wake_inventory(*, rescan=False):
     inventory = wake_on_controller.inventory(wake_on_controller.Host(), core.HOME, rescan=rescan)
     path = wake_on_controller.switch_on_wake_path(core.HOME)
@@ -258,12 +275,13 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
     return {'message':'Wake test ready. Save your work, suspend the PC, and turn on this controller. Refresh Devices after resuming.'}
 
 
-def controller_audio_action(key, enabled):
+def controller_audio_action(key, enabled, output_target=None):
     if not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key) or not key.startswith(('bt-', 'usb-')):
         raise ValueError('Choose a detected controller.')
     if type(enabled) is not bool:
         raise ValueError('Choose whether to enable controller audio output.')
-    return wake_on_controller.set_controller_audio(core.HOME, key, enabled)
+    return wake_on_controller.set_controller_audio(
+        core.HOME, key, enabled, output_target=output_target)
 
 
 def wake_change(key, action, confirmed=False, interval=None):
@@ -290,11 +308,26 @@ def wake_change(key, action, confirmed=False, interval=None):
     return wake_terminal([sys.executable,str(core.WAKE_HELPER),'--desktop-usb',key,action])
 
 
-def wake_device_setup(key, action, confirmed):
+def wake_device_setup(key, action, confirmed, *, desktop=True):
+    if not desktop and (not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key)
+                        or not key.startswith(('bt-', 'usb-'))):
+        raise ValueError('Choose a detected device and refresh its wake settings.')
     try:
         with release_manager.installation_lock():
-            return {'message':wake_on_controller.change_device(core.HOME,key,action,confirmed=confirmed is True)}
-    except wake_on_controller.PermissionNeeded:
+            message = wake_on_controller.change_device(core.HOME,key,action,confirmed=confirmed is True,remote=not desktop)
+            if action in ('enable', 'disable'):
+                actual = next((d for d in wake_inventory()['devices'] if d['id'] == key), None)
+                desired = action == 'enable'
+                if (not actual or actual.get('enabled') is not desired or
+                        (not actual.get('hubWake') and actual.get('hardwareEnabled') is not desired)):
+                    raise ValueError('The device did not confirm the requested wake permission. Refresh Devices & Wake.')
+                if not desktop:
+                    return {'message':message, 'enabled':actual['enabled']}
+            return {'message':message}
+    except wake_on_controller.PermissionNeeded as exc:
+        if not desktop:
+            _remote_denied.add((key, action))
+            raise ValueError('Authorize this hardware change in Manager → Devices & Wake.') from exc
         return wake_terminal([sys.executable,str(core.WAKE_HELPER),'--desktop-device',key,action,
                               *(['--confirm-shared'] if confirmed is True else [])])
 
