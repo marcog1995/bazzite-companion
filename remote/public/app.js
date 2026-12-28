@@ -3,11 +3,11 @@ import {physicalMode, KINDS, destinations, destinationId, quickAccess, equal, me
 import {pcs, putPC, patchPreferences, removePC, getSetting, putSetting} from './storage.js';
 import {node, chrome, dashboard, dashboardLayout, updateMedia, refreshVolume, mappings, shortcutsPage, devicesWakePage, actionPage, fileTransferPage, displaysPage, displaySummary, connectedDisplays, gameModeDisplayPanel, hdmiCecPanel, canApplyDisplay,
   settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, streamingStage, streamingSettingsMode, collapseStreamingDetails, selectStreamSection, streamingInputNotes, wakeInfo, permittedSection,
-  clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel,
+  clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel, quickPicker, audioControlsAvailable, powerControlsAvailable,
   controllerBatterySection,readPhoneClipboard,clipboardAvailable,icon} from './ui.js';
 import {commands,streamingPreferences,editFloatingPreferences} from './streaming-controls.js';
 import {referencePDF} from './pdf.js';
-import {playbackState,connectionQuality,videoDiagnostics,presentationMeter,videoEnded, attachStreamingViewer, syncStreamingFrameTheme, streamingPan, exitStreamingFullscreen, toggleStreamingFullscreen,
+import {guardDocumentZoom,playbackState,connectionQuality,videoDiagnostics,presentationMeter,videoEnded, attachStreamingViewer, syncStreamingFrameTheme, streamingPan, exitStreamingFullscreen, toggleStreamingFullscreen,
   trackStreamingControls, trackStreamingViewport, readStreamingViewport, streamingDisplayArea, displayAreaPreference,
   customMargins, minimumAreaEdge, virtualDisplayDimensions, watchStreamingViewport} from './streaming-viewer.js';
 import {StreamingAudio} from './streaming-audio.js';
@@ -476,7 +476,9 @@ function learnHost(pc, data, recoveryGeneration) {
   } else if (Array.isArray(data.scopes)) {
     runtime.controllerBatteries = [];
   }
-  if (data.sleepTimer !== undefined) {
+  if (data.sleepTimer !== undefined && !runtime.timerWriting) {
+    runtime.sleepTimerAction=data.sleepTimerAction==='shutdown'?'shutdown':'suspend';
+    runtime.timerStale=false;
     runtime.sleepTimer = typeof data.sleepTimer === 'number' && Number.isFinite(data.sleepTimer) ? data.sleepTimer : null;
   }
   if (data.session !== undefined && data.session !== runtime.session) {
@@ -1727,6 +1729,7 @@ async function keepStreaming(stream) {
       stream.ready && (!stream.options.virtualDisplay || stream.exclusive || !waitForLayout(stream.options)) ? 8500 : 1500);
   } catch (error) {
     if (stream !== activeStream || lease !== stream.lease || inputId!==stream.inputId || generation!==(stream.viewer?.signal||stream.frame) || stream.switching) return;
+    if(document.hidden&&stream.backgrounded)return;
     if ((error.status && error.status < 500) || Date.now()-stream.lastHeartbeat >= 45_000) {
       stopStreaming('The stream ended or the PC became unreachable. Start Streaming to reconnect.');
     } else {
@@ -1789,6 +1792,9 @@ function streamCommandAvailable(id){
   if(commands[id]?.group)return commands[id].items.some(item=>streamCommandAvailable(item));
   if(['paste-device','copy-device'].includes(id))return clipboardAvailable(stream.pc,state(stream.pc.id));
   if(id==='keyboard')return stream.textAvailable===true;
+  if(id==='app-launcher')return stream.pc.scopes.includes('automation');
+  if(id==='favorite-actions')return stream.pc.scopes.includes('control');
+  if(id==='audio-output')return audioControlsAvailable(stream.pc,state(stream.pc.id));
   if(id==='gamepad')return !!stream.padSend;
   if(commands[id]?.key||commands[id]?.modifier)return !!stream.keyboard?.viewerInput?.ready();
   return true;
@@ -1904,6 +1910,8 @@ function streamCommand(id,hold=false){
   }
   switch(id){
     case 'keyboard':streamingKeyboard();break;
+    case 'favorite-actions':actionSearch(current,state,handlers,true);break;
+    case 'app-launcher':case 'audio-output':void quickPicker(stream.pc,state(stream.pc.id),handlers,id,command.label);break;
     case 'gamepad':toggleStreamPad();break;
     case 'move':stream.pan.toggle();break;
     case 'zoom-in':stream.pan.zoomIn();break;
@@ -2623,7 +2631,8 @@ function applyTheme(){
   document.documentElement.dataset.theme=theme;
   const bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   for(const meta of document.querySelectorAll('meta[name="theme-color"]')){
-    if(theme==='auto'){
+    if(document.documentElement.classList.contains('streaming-active'))meta.content='#090a0f';
+    else if(theme==='auto'){
       const dark=meta.getAttribute('media')?.includes('dark');
       meta.content=dark?'#10121b':'#f3f4fa';
     }else if(bg){
@@ -2810,6 +2819,7 @@ async function refreshWakeInfo(pc) {
   } finally { runtime.wakePending = false; }
 }
 
+guardDocumentZoom(document);
 document.getElementById('search-actions').addEventListener('click',() => actionSearch(current,state,handlers));
 document.getElementById('open-guide').addEventListener('click',openGuide);
 const editorChanged = () => {
@@ -2826,6 +2836,7 @@ document.addEventListener('close',updates.changed,true);
 view.addEventListener('toggle',updates.changed,true);
 
 function draw(force = false) {
+  syncSleepTimerElements(state());
   updates.changed();
   const pc = current();
   const status = state();
@@ -3379,10 +3390,12 @@ async function synchronize(id, choices, expectedRevision, automatic = false, pro
   try {
     if (automatic || !pc.scopes.includes('configuration')) {
       const generation = runtime.recoveryGeneration;
+      const read=runtime.timerRead;
       const latest = await request(pc, 'status');
       pc = paired.find(item => item.id === id);
       if (pc?.device !== device) return;
       pc = await updateScopes(pc,latest.scopes);
+      if(read!==runtime.timerRead)delete latest.sleepTimer;
       learnHost(pc, latest,generation);
       connected = true;
       runtime.connection = 'Online';
@@ -3587,6 +3600,7 @@ function watchChanges(id, cursor) {
       runtime.media=reply.media && {...reply.media,received:performance.now()};
       if (!runtime.volumePending && (changed || players.length)) renderMedia(runtime);
     }
+    if(reply.cursor!==cursor)void refreshSleepTimer(true);
     if (reply.cursor !== cursor && route === 'settings') state(id).wakeAttempt = 0;
     // An unchanged cursor is the long poll's heartbeat. Check reachability
     // and revisions before opening the next notification request.
@@ -3721,12 +3735,21 @@ async function online(route, body) {
 }
 
 function syncSleepTimerElements(runtime) {
+  const banner=document.getElementById('timer-banner');
+  const stale=runtime.timerStale||runtime.connection!=='Online';
+  const active=Number.isFinite(runtime.sleepTimer)&&runtime.sleepTimer*1000>Date.now();
+  banner.hidden=!active||!powerControlsAvailable(current(),runtime);
   const actionText = runtime.sleepTimerAction === 'shutdown' ? 'Shut down' : 'Suspend';
   const text = Number.isFinite(runtime.sleepTimer)
     ? `${actionText} ${sleepTimerLabel(runtime.sleepTimer)}`
     : sleepTimerLabel(runtime.sleepTimer);
-  for (const label of document.querySelectorAll('#sleep-timer-remaining')) label.textContent = text;
-  for (const cancelBtn of document.querySelectorAll('#sleep-timer-cancel')) cancelBtn.disabled = !Number.isFinite(runtime.sleepTimer);
+  const status=stale?'Last known · '+text:active?text:Number.isFinite(runtime.sleepTimer)?'Checking timer…':text;
+  if(!banner.hidden){
+    const summary=(stale?'Sleep Timer · ':'Sleep Timer active · ')+status;
+    if(banner.textContent!==summary)banner.replaceChildren(icon('timer'),summary);
+  }
+  for (const label of document.querySelectorAll('#sleep-timer-remaining')) if(label.textContent!==status)label.textContent=status;
+  for (const cancelBtn of document.querySelectorAll('#sleep-timer-cancel')) cancelBtn.disabled = !active||runtime.timerWriting===true;
   for (const sel of document.querySelectorAll('#sleep-timer-action')) {
     if (sel.dataset.deadline!==String(runtime.sleepTimer)) {
       sel.dataset.deadline=String(runtime.sleepTimer);
@@ -3735,18 +3758,23 @@ function syncSleepTimerElements(runtime) {
   }
 }
 
+document.getElementById('timer-banner').onclick=()=>{
+  const pc=current();
+  if(powerControlsAvailable(pc,state()))void quickPicker(pc,state(),handlers,'sleep-timer','Sleep Timer');
+};
+
 async function refreshSleepTimer(force = false) {
   const pc = current();
   const pickerOpen = !!document.querySelector('#quick-picker #sleep-timer-card');
   if (!pc || !pc.scopes.includes('control') || state(pc.id).connection !== 'Online' ||
-      (!force && route !== 'actions' && !pickerOpen) || document.visibilityState === 'hidden') return;
+      (!force && route !== 'actions' && !pickerOpen && !state(pc.id).sleepTimer) || document.visibilityState === 'hidden') return;
   const runtime = state(pc.id);
-  const components = runtime.components || pc.snapshot?.components;
-  const enabled = runtime.componentEnabled || pc.snapshot?.componentEnabled;
-  if (components?.power !== true || enabled?.power === false || enabled?.['system-power'] === false) return;
+  if (!powerControlsAvailable(pc,runtime)||runtime.timerWriting)return runtime;
+  const read=runtime.timerRead=Symbol();
   try {
     const info = await request(pc, 'sleep-timer');
-    if (current()?.id !== pc.id) return;
+    if (current()?.id !== pc.id||read!==runtime.timerRead) return runtime;
+    runtime.timerStale=false;
     const deadline = info && info.active && Number.isFinite(info.deadline) ? info.deadline : null;
     const action = info?.action === 'shutdown' ? 'shutdown' : 'suspend';
     const changed = runtime.sleepTimer !== deadline || runtime.sleepTimerAction !== action;
@@ -3754,7 +3782,13 @@ async function refreshSleepTimer(force = false) {
     runtime.sleepTimerAction = action;
     if (changed && route === 'actions') draw(true);
     syncSleepTimerElements(runtime);
-  } catch { /* Keep the last known sleep timer status. */ }
+  } catch {
+    if(current()?.id===pc.id&&read===runtime.timerRead){
+      runtime.timerStale=true;
+      syncSleepTimerElements(runtime);
+    }
+  }
+  return runtime;
 }
 
 const safe = fn => (...args) => attempt(() => fn(...args),selected);
@@ -3762,7 +3796,8 @@ const safeLocal = fn => (...args) => attempt(() => fn(...args));
 
 function showResult(title, text) {
   const dialog = node('dialog', {class:'card stack', 'aria-label':title},
-    node('h2',{},title), node('pre',{},text),
+    node('h2',{},title), node('pre',{class:'action-output'},text),
+    node('button',{class:'btn',type:'button',onclick:()=>attempt(()=>copy(text))},'Copy result'),
     node('button',{class:'btn',type:'button',onclick:() => dialog.close()},'Close'));
   dialog.addEventListener('close',() => dialog.remove(),{once:true});
   document.body.append(dialog);
@@ -3808,9 +3843,21 @@ const handlers = {
   sleepTimer: safe(async payload => {
     const pc = current();
     if (!pc || !pc.scopes.includes('control')) throw Error('Sleep timer requires Control permission.');
-    const result = await online('sleep-timer', payload);
-    if (current()?.id !== pc.id) return result;
     const runtime = state(pc.id);
+    if(runtime.timerWriting)return;
+    runtime.timerWriting=true;
+    runtime.timerRead=Symbol();
+    let result;
+    try {
+      result=await online('sleep-timer',payload);
+      if(result?.active!==!payload.cancel||(!payload.cancel&&!Number.isFinite(result.deadline)))
+        throw Error('The PC did not confirm the requested timer state.');
+    } catch(error){
+      runtime.timerStale=true;
+      throw error;
+    } finally {runtime.timerWriting=false;runtime.timerRead=Symbol();}
+    if (current()?.id !== pc.id) return result;
+    runtime.timerStale=false;
     runtime.sleepTimer = result && result.active && Number.isFinite(result.deadline) ? result.deadline : null;
     runtime.sleepTimerAction = result?.action === 'shutdown' ? 'shutdown' : 'suspend';
     syncSleepTimerElements(runtime);
@@ -4045,6 +4092,7 @@ const handlers = {
   action: safe(async action => {
     if (!action) return;
     if (action.openTimer) {
+      if(activeStream&&!activeStream.minimized)return quickPicker(current(),state(),handlers,'sleep-timer','Sleep Timer');
       history.pushState(null,'','#actions/power');
       readRoute();
       draw(true);
@@ -4055,6 +4103,7 @@ const handlers = {
     const done = completionNotice({returnToTop:true});
     const pc = current();
     if (action.clipboard === 'insert' || action.clipboard === 'read') {
+      if(activeStream&&!activeStream.minimized){streamNotice('Use Keyboard & Clipboard in Streaming Settings.');return;}
       if (route !== 'clipboard') {
         history.pushState(null,'','#clipboard');
         readRoute();
@@ -4069,7 +4118,8 @@ const handlers = {
       ? await handlers.clipboard(pc,action.clipboard)
       : await online('action',{action:action.id, confirmation:action.confirm || undefined});
     if (pc.id !== selected) return;
-    done(response.message);
+    if(response.informational)showResult(action.name,response.message+'\n\n'+response.output);
+    else done(response.message);
     if (action.component === 'audio' && route === 'actions') await handlers.audio();
   }),
   details: safe(async action => {
@@ -4275,6 +4325,7 @@ async function load() {
     window.scrollTo(0,0);
   });
   const refreshOnReturn = () => {
+    void refreshSleepTimer(true);
     scheduleRefresh(selected,80);
   };
   window.addEventListener('online',() => {
@@ -4298,6 +4349,11 @@ async function load() {
   window.addEventListener('focus',() => { refreshOnReturn(); if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{}); });
   document.addEventListener('visibilitychange',() => {
     if(activeStream)syncPresentationMeter(activeStream);
+    if(document.hidden&&activeStream?.ready&&!activeStream.switching){
+      const {pc,lease,inputId}=activeStream;
+      activeStream.backgrounded=true;
+      void request(pc,'streaming-refresh',{lease,inputId,background:true}).catch(()=>{});
+    }
     if (document.visibilityState === 'hidden') {
       clearRefresh();
       stopChangeMonitor();
@@ -4318,6 +4374,12 @@ async function load() {
     if (route==='remote-input'||standalone) remoteInputSession?.resume().catch(()=>{});
     if (activeStream?.network) activeStream.network.failedSince=null;
     if (activeStream) {
+      if(activeStream.backgrounded){
+        activeStream.backgrounded=false;
+        activeStream.lastHeartbeat=Date.now();
+        const video=streamVideoElement(activeStream);
+        if(video?.paused)void video.play().catch(()=>{});
+      }
       applyTheme();
       if (activeStream.frame) syncStreamingFrameTheme(activeStream.frame);
       clearTimeout(activeStream.pipCloseTimer);
@@ -4330,7 +4392,14 @@ async function load() {
     }
     refreshOnReturn();
   });
-  setInterval(() => { void refreshSleepTimer(); }, 30_000);
+  setInterval(() => { void refreshSleepTimer(true); }, 30_000);
+  setInterval(()=>{
+    if(document.hidden)return;
+    const runtime=state();
+    if(!Number.isFinite(runtime.sleepTimer))return;
+    if(runtime.sleepTimer*1000<=Date.now()&&!document.getElementById('timer-banner').hidden)void refreshSleepTimer(true);
+    syncSleepTimerElements(runtime);
+  },1000);
   void updates.start();
   await foreground();
 }

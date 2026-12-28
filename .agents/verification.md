@@ -1,5 +1,9 @@
 # Verification checklist and package compatibility
 
+### 1.6.1-experimental.1
+
+Use the [focused checklist](checklist-161.md). Rebuild Remote before running the offline WebKit suite. Distinguish mobile emulation from physical device acceptance.
+
 ### 1.6.0-experimental.1
 
 Use [the 1.6 checklist](checklist-160.md). Verify both workflow assets against their GitHub digests. Test discovery on the previous published Experimental version.

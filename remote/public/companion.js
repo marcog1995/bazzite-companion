@@ -8,6 +8,8 @@ globalThis.bcmCompanion = (()=>{
     receiver:'M8 3h8v9H8z M10.5 6v2m3-2v2 M6 12h12v7a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z M11 17h2',
     peripheral:'M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
     controllers:'M7.5 7h9c2.4 0 4 2.2 4.7 5.2l.6 2.7c.5 2.3-2.2 3.8-3.8 2.1l-2.3-2.3H8.3L6 17c-1.6 1.7-4.3.2-3.8-2.1l.6-2.7C3.5 9.2 5.1 7 7.5 7Z M6 11h4m-2-2v4m7-2h.01m3 2h.01',
+    'hardware-keyboard':'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2 M6 9h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2 M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2 M8 15h8',
+    'select-audio':'M3 16v-4a9 9 0 0 1 18 0v4 M3 13h4v7H5a2 2 0 0 1-2-2z M21 13h-4v7h2a2 2 0 0 0 2-2z',
     shortcuts:'M3 4h18a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M6 8h1m3 0h1m3 0h1m3 0h1M8 10.5h8 M7 15h10l1.5 4.5c.3 1-1.2 1.8-2 .9L15 19H9l-1.5 1.4c-.8.9-2.3.1-2-.9L7 15Z',
     'devices-wake':'M7.5 7h9c2.4 0 4 2.2 4.7 5.2l.6 2.7c.5 2.3-2.2 3.8-3.8 2.1l-2.3-2.3H8.3L6 17c-1.6 1.7-4.3.2-3.8-2.1l.6-2.7C3.5 9.2 5.1 7 7.5 7Z M6 11h4m-2-2v4m7-2h.01m3 2h.01 M12 2v3',
     audio:'M3 9h4l5-4v14l-5-4H3z M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10',
@@ -39,7 +41,7 @@ globalThis.bcmCompanion = (()=>{
   }
   function deviceSymbol(device){
     const type=device.deviceTypeOverride||device.deviceType||(device.steamReceiver?'Wireless Receiver':device.classification);
-    return symbol(({Controller:'controllers',Keyboard:'shortcuts',Mouse:'mouse','Audio Device':'audio',
+    return symbol(({Controller:'controllers',Keyboard:'hardware-keyboard',Mouse:'mouse','Audio Device':'audio',
       'Wireless Receiver':'receiver'})[type]||'peripheral');
   }
   function actionIcon(action){
@@ -440,7 +442,7 @@ globalThis.bcmCompanion = (()=>{
         if(gameKey!==lastGame || game&&!panels.game?.isConnected){
           lastGame=gameKey;
           const previous=panels.game?.querySelector('img');
-          const info=game?.name&&line(stack(el('strong',game.name),el('small','Steam · '+game.minutes+' min')));
+          const info=game?.name&&line(stack(el('strong',game.name),el('small',(game.source||'Steam')+' · Running · '+game.minutes+' min')));
           if(info&&/^data:image\/(?:jpeg|png);base64,/.test(game.art||'')){
             if(previous?.artSource===game.art)info.prepend(previous);
             else {

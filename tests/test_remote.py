@@ -372,6 +372,25 @@ class RemoteTests(unittest.TestCase):
         with patch.object(self.backend,'clipboard',return_value={'text':'fixture'}):
             self.assertEqual(self.send(port,'clipboard',{'operation':'read'},auth=auth)[0],200)
 
+    def test_reviewed_read_only_action_results(self):
+        catalog=self.manager.manager_catalog
+        for component,command in [('session','session-switch'),('displays','display-profiles')]:
+            path=self.manager.core.BIN/command
+            path.write_text('#!/bin/sh\nprintf "first\\nsecond\\n"\n')
+            path.chmod(0o755)
+            resolved=({'component':component,'name':'Status'},[str(path),'status'],False,False)
+            with patch.object(catalog,'resolve_test_action',return_value=resolved), \
+                    patch.object(catalog.manager_components,'require_component_enabled'), \
+                    patch.object(self.backend,'action_entry',return_value={'confirm':'','custom':False}):
+                result=self.backend.run_action({'action':'fixture'},['control'])
+                self.assertTrue(result['informational'])
+                self.assertEqual(result['output'],'first\nsecond')
+                path.write_text('#!/bin/sh\nexit 0\n')
+                self.assertEqual(self.backend.run_action({'action':'fixture'},['control'])['output'],'No information returned.')
+                path.write_text('#!/bin/sh\necho private >&2\nexit 1\n')
+                with self.assertRaisesRegex(ValueError,'^The PC could not read this information.$'):
+                    self.backend.run_action({'action':'fixture'},['control'])
+
     def test_action_route_enforces_remote_clipboard_scope_and_activation(self):
         import component_state
         port = self.start_https()
@@ -1112,7 +1131,7 @@ class RemoteTests(unittest.TestCase):
         control, _ = self.pair(port, control=True, configuration=False)
         configuration, _ = self.pair(port, configuration=True)
         other, _ = self.pair(port, configuration=False)
-        timer = {'active':True, 'deadline':1234, 'minutes':15}
+        timer = {'active':True, 'deadline':1234, 'minutes':15,'action':'shutdown'}
         started = {'active':True, 'deadline':2234, 'minutes':30}
         cancelled = {'active':False, 'deadline':None, 'minutes':None}
         with patch.object(self.manager.manager_wake, 'sleep_timer_status', return_value=timer), \
@@ -1130,6 +1149,7 @@ class RemoteTests(unittest.TestCase):
             cancel.assert_called_once_with()
             _, status, _ = self.send(port, 'status', auth=control)
             self.assertEqual(status.get('sleepTimer'), 1234)
+            self.assertEqual(status.get('sleepTimerAction'),'shutdown')
             _, status, _ = self.send(port, 'status', auth=configuration)
             self.assertNotIn('sleepTimer', status)
             self.assertTrue(self.server.action_gate.acquire(blocking=False))

@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.6.1-experimental.1
+
+### Experimental release · 2026-12-28
+
+- Add optional App Launcher, Favorite Actions and Select Audio controls alongside Gamepad. Keep the virtual controller attached across menus and signal when to release for Keyboard.
+- Keep the viewer dark, give backgrounded streams a limited reconnection window and guard document zoom independently of Move View.
+- Improve Steam and App Launcher detection, focus Search on request and show results for supported read-only actions.
+- Refresh Sleep Timer from the PC, show its deadline across Remote and update the guides, keyboard symbol and Android launcher artwork.
+
 ## 1.6.0-experimental.1
 
 ### Experimental release · 2026-12-28

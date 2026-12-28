@@ -526,6 +526,20 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,regi
     if Path(automation_args[0])==core.CUSTOM_BIN/'bcm-automation.py':
         if registered is not None and registered(automation_args):
             return {'message':'Started. See Apps & Automation for the result.'}
+    # Only reviewed read-only commands return a user-facing report.
+    operation = (item['component'],Path(args[0]).name,tuple(args[1:]))
+    if (operation in {('session','session-switch',('status',)),
+                      ('session','session-switch',('--dry-run',)),
+                      ('steam','steam-ssh',('restart-steam','--dry-run'))}
+            or (operation[:2]==('displays','display-profiles') and
+                (args[1:] in (['status'],['list'],['audio-list']) or
+                 (len(args)==3 and args[1] in ('preview','show'))))):
+        result=core.script_check(args,18)
+        if result['code']:
+            raise ValueError('The information request timed out.' if 'timed out' in result['output']
+                             else 'The PC could not read this information.')
+        output=result['output'][-10000:].strip().replace(str(core.HOME),'~')
+        return {'message':'Action completed.', 'informational':True,'output':output or 'No information returned.'}
     if high or item['component'] in ('session','steam','system'):
         subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,start_new_session=True)

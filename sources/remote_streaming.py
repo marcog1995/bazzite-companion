@@ -45,6 +45,7 @@ BRIDGE_PORT = 48765
 MEDIA_PORTS = (48950, 48955)
 SUNSHINE_PORT = 47989
 LEASE_SECONDS = 55
+BACKGROUND_LEASE_SECONDS = 120
 GPU_VENDORS = {'0x1002': 'AMD', '0x10de': 'NVIDIA', '0x8086': 'Intel'}
 GPU_PRIORITY = {'NVIDIA': 3, 'AMD': 2, 'Intel': 1}
 REQUIRED_COMMANDS = host_dependencies.STREAMING_REQUIRED_COMMANDS
@@ -2489,7 +2490,7 @@ class Sessions:
                 'temporary': temporary and physical_mode == 'custom',
             }
 
-    def refresh(self, device, lease_id, *, client=None, remote=None, report=None, video=None, input_id=None):
+    def refresh(self, device, lease_id, *, client=None, remote=None, report=None, video=None, input_id=None, background=False):
         with self.lock:
             current = self.current
             if (not current or current['device'] != device or current['id'] != lease_id
@@ -2499,6 +2500,9 @@ class Sessions:
                     or time.monotonic() >= current['deadline']):
                 raise PermissionError
             if current['resource']:
+                if background:
+                    current['deadline'] = time.monotonic()+BACKGROUND_LEASE_SECONDS
+                    return True
                 current['deadline'] = time.monotonic()+LEASE_SECONDS
                 if (current.get('virtual') and current.get('isolate') and not current.get('exclusive') and not current.get('restarting')
                         and video == [current['inputId'],*current['dimensions']]):
@@ -2699,11 +2703,11 @@ class Sessions:
                 if route == 'stream.html':
                     # The upstream viewer logs keyboard events and clipboard payloads via console.debug.
                     result = result.replace(b'<script src=stream.js>', (
-                        # Keep the iframe background aligned with the active theme before first paint,
+                        # Keep the iframe dark before first paint,
                         # and let the parent sample standard pads once over the authenticated control stream.
-                        b'<style>html,body,#root,video,canvas,.video-stream{background:var(--bg,Canvas)!important}</style>'
+                        b'<style>html,body,#root,video,canvas,.video-stream{background:var(--bg,#090a0f)!important}</style>'
                         b'<script>try{const p=window.parent&&window.parent!==window?window.parent.document.documentElement:null;'
-                        b'const s=p&&getComputedStyle(p);const bg=s&&s.getPropertyValue("--bg").trim();'
+                        b'const s=p&&getComputedStyle(p);const bg="#090a0f";'
                         b'if(bg){document.documentElement.style.setProperty("--bg",bg);'
                         b'document.documentElement.style.background=bg;}'
                         b'if(s&&s.colorScheme)document.documentElement.style.colorScheme=s.colorScheme;}catch{}'

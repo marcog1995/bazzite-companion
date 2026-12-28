@@ -1,5 +1,9 @@
 # Experimental consolidation audit
 
+### 1.6.1-experimental.1
+
+Focused Remote follow-up only. Resume from [acceptance](checklist-161.md) and PLAN.md. Keep the existing PWA identity and five static launch destinations. No issue edits.
+
 ### 1.6.0-experimental.1
 
 Resume from [acceptance](checklist-160.md) and PLAN.md. The public 1.6.0-experimental.1 pre-release includes the previously local .20 through .33 work. Both downloads and update discovery from .19 were verified. No GitHub Issues changes.

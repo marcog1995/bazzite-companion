@@ -848,7 +848,7 @@ def run(legacy=None):
                     frame.contentWindow.app={stream:{getInput:()=>input}};
                     for (const theme of ['light','dark']) {
                       document.documentElement.dataset.theme=theme;
-                      const bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+                      const bg='#090a0f';
                       const probe=document.createElement('div');probe.style.background=bg;probe.style.display='none';document.body.append(probe);
                       const expected=getComputedStyle(probe).backgroundColor;probe.remove();
                       for(const selector of ['html','body','#streaming-screen','#streaming-stage','#streaming-viewer','iframe.streaming-stream']){
@@ -886,6 +886,19 @@ def run(legacy=None):
                     return !frame.inert && frame.isConnected && !reports.includes('remove');
                 """)=='true'
                 wait_for(lambda:web.js("return !history.state?.virtualPad")=='true')
+                assert web.js("""
+                    const trigger=document.getElementById('streaming-controls-toggle');
+                    for(let n=0;n<3;n++){
+                      pressPad('pointerdown');
+                      trigger.click();
+                      await new Promise(resolve=>requestAnimationFrame(resolve));
+                      if(reports.at(-1)!==false)throw Error('Quick Menu left a held button');
+                      trigger.click();
+                      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                      pressPad('pointerup');
+                    }
+                    return !reports.includes('remove')&&reports.filter(x=>x==='add').length===1;
+                """)=='true'
                 web.js("pressPad('pointerdown');return true")
 
                 assert web.js("""

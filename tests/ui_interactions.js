@@ -5,6 +5,8 @@ try{
   const types=['Controller','Mouse','Keyboard','Wireless Receiver','Audio Device','Uncategorized'];
   const icons=types.map(deviceTypeOverride=>bcmCompanion.deviceSymbol({classification:'Controller',deviceTypeOverride}).outerHTML);
   if(new Set(icons).size!==types.length||icons.at(-1)!==bcmCompanion.deviceSymbol({}).outerHTML)throw Error('Device icon classification');
+  if(icons[2]===bcmCompanion.symbol('shortcuts').outerHTML||icons[2]!==bcmCompanion.symbol('hardware-keyboard').outerHTML)
+    throw Error('Hardware keyboard symbol');
   const deviceCatalog={events:{'wake-selected':'Selected device reconnects','wake-none':'No device reconnects',wake:'Every wake'},
     deviceTypes:{any:'Any device type',Mouse:'Mouse',Keyboard:'Keyboard'},actions:[],items:[]};
   await bcmCompanion.wakeAutomations(catalog,async data=>data.op==='targets'?

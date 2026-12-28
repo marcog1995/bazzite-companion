@@ -989,7 +989,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if 'control' not in scopes:
                 raise PermissionError
             import pc_status
-            return self.send(200,pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey')))
+            return self.send(200,pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True))
         import automation
         if not automation.SCOPES.issubset(scopes):
             raise PermissionError
@@ -1098,7 +1098,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
         if route == 'streaming-refresh':
             report = {}
             active = self.server.streaming.refresh(device,data.get('lease'),client=self.media_peer(),
-                remote=config,report=report,video=data.get('video'),input_id=data.get('inputId'))
+                remote=config,report=report,video=data.get('video'),input_id=data.get('inputId'),
+                background=data.get('background') is True)
             changes = getattr(self.server,'changes',None)
             return self.send(200,{**report,'active':active,'cursor':changes.cursor if changes else None})
         else:
@@ -1288,6 +1289,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                       'cursor':cursor, **sync.version_info(device)}
             if 'control' in scopes:
                 timer = manager_wake.sleep_timer_status()
+                result['sleepTimerAction'] = timer.get('action','suspend')
                 result['sleepTimer'] = timer.get('deadline') if timer.get('active') else None
             return result
         if route == 'snapshot':

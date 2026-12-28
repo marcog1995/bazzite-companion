@@ -223,7 +223,14 @@ export function gamepads(send,signal,{streaming=false,warning=()=>{},congested=(
   signal.addEventListener('abort',release,{once:true});
   scan();
   const update = state => {
-    if (suspended || signal.aborted || document.hidden) return;
+    if (signal.aborted || document.hidden) return;
+    if (suspended) {
+      if (streaming) {
+        touch=state ? neutral() : null;
+        if (!state) publish();
+      }
+      return;
+    }
     touch = state;
     publish();
   };
@@ -236,7 +243,8 @@ export function gamepads(send,signal,{streaming=false,warning=()=>{},congested=(
     clearTimeout(retry);
     retry=0;
     clearTimeout(heartbeat);
-    touch=null;
+    // Keep slot zero occupied across overlays. Only unmount sends null.
+    touch=streaming&&touch ? neutral() : null;
     sources.clear();
     send.sample?.(sources,[],0);
     for (const index of sent.keys()) emit(index,neutral());

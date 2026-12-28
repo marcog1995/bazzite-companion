@@ -7,6 +7,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import shlex
 import subprocess
@@ -147,9 +148,9 @@ def games(app_ids=None):
             name = _valid_steam_name(raw_name) or _valid_steam_name(folder)
             if not name:
                 continue
-            directory = root/'steamapps/common'/folder
-            if directory.is_dir():
-                yield app,name,directory.resolve()
+            installation = root/'steamapps/common'/folder
+            if installation.is_dir():
+                yield app,name,installation.resolve()
 
 
 def steam_id(value):
@@ -396,6 +397,38 @@ def game_mode_apps():
         return set(), None
 
 
+def launched_app():
+    # A launcher service lives exactly as long as its cgroup. Never infer a
+    # foreground application from an arbitrary desktop process or interpreter.
+    base = SYS/'fs/cgroup/user.slice'/f'user-{os.getuid()}.slice'
+    launches = {}
+    for unit in base.glob('user@*.service/app.slice/bcm-launch-app-*.service'):
+        found = re.fullmatch(r'bcm-launch-(app-[0-9a-f]{24})-[0-9a-f]{16}\.service',unit.name)
+        if not found:
+            continue
+        for pid in text(unit/'cgroup.procs',8192).split()[:128]:
+            if not pid.isdecimal():
+                continue
+            process = PROC/pid
+            try:
+                fields = text(process/'stat',2048).rsplit(')',1)[1].split()
+                if fields[0] in ('Z','X') or process.stat().st_uid!=os.getuid():
+                    continue
+                start = int(fields[19])/os.sysconf('SC_CLK_TCK')
+                launches[unit.name] = (min(start,launches.get(unit.name,(start,))[0]),found[1])
+            except (OSError,ValueError,IndexError):
+                continue
+    if launches:
+        import remote_streaming
+        if remote_streaming.session_kind() not in ('wayland','x11'):
+            return None
+        start,key = max(launches.values())
+        for row,item in applications(desktop_only=True):
+            if row['id']==key and row['kind']=='App':
+                minutes=max(0,int((time.clock_gettime(time.CLOCK_BOOTTIME)-start)/60))
+                return dict(id=key,name=row['name'],minutes=minutes,source='App Launcher',art=_launcher_icon(item,False))
+
+
 def playing(include_art=True):
     matches={}
     live={app:{pid for pid in pids if str(pid).isdecimal() and (PROC/pid).exists()} for app,pids in tracked().items()}
@@ -421,7 +454,10 @@ def playing(include_art=True):
                     # Gamescope game window plus live Steam tracking is stronger
                     # evidence than that executable's filesystem path.
                     window_match=app in window_apps and process.stat().st_uid==os.getuid()
-                    if not window_match and app not in process_apps(process):
+                    # A Steam-tracked native/Proton PID and matching game image
+                    # also work when a sandbox strips the Steam environment.
+                    tracked_image=app in library and pid in live.get(app,()) and process.stat().st_uid==os.getuid()
+                    if not window_match and not tracked_image and app not in process_apps(process):
                         continue
                     if window_match:
                         binary=None
@@ -480,7 +516,7 @@ def playing(include_art=True):
     return game
 
 
-def sample(metrics=True,game=False,art_key=None):
+def sample(metrics=True,game=False,art_key=None,*,include_apps=False):
     runtime = bcm_paths.runtime_dir()
     with os.fdopen(os.open(runtime/'bcm-pc-status.json',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600),'r+') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
@@ -510,11 +546,21 @@ def sample(metrics=True,game=False,art_key=None):
                     data['artChecked']=now
             data.update(game=current,checked=now)
             changed = True
+        # Game triggers read only the Steam sample. The dashboard can
+        # independently fall back to a live App Launcher service.
+        if game and include_apps and not data.get('game') and now-data.get('appChecked',-15)>=3.9:
+            app=launched_app()
+            if app:
+                app['artKey']=hashlib.sha256(app['art'].encode()).hexdigest() if app['art'] else ''
+            data.update(app=app,appChecked=now)
+            changed=True
         if changed:
             lock.seek(0)
             json.dump(data,lock)
             lock.truncate()
         current=data.get('game') if game else None
+        if game and include_apps and not current:
+            current=data.get('app')
         if current and art_key and current.get('artKey')==art_key:
             current={key:value for key,value in current.items() if key!='art'}
         return {'rows':data.get('rows',[]) if metrics else [],'game':current}
@@ -541,11 +587,11 @@ def _steam_shortcut(item):
     return None
 
 
-def applications():
+def applications(*,desktop_only=False):
     from gi.repository import Gio
     seen = set()
-    steam = {app:(name,[]) for app,name,_ in games() if _valid_steam_name(name)}
-    shortcut_names = {app:valid for app,(raw,_) in shortcuts().items() if (valid := _valid_steam_name(raw))}
+    steam = {} if desktop_only else {app:(name,[]) for app,name,_ in games() if _valid_steam_name(name)}
+    shortcut_names = {} if desktop_only else {app:valid for app,(raw,_) in shortcuts().items() if (valid := _valid_steam_name(raw))}
     for item in Gio.AppInfo.get_all():
         identifier = item.get_id()
         name = item.get_display_name()
@@ -556,6 +602,8 @@ def applications():
         key = 'app-'+hashlib.sha256(json.dumps([identifier,item.get_commandline()]).encode()).hexdigest()[:24]
         app = _steam_shortcut(item)
         if app:
+            if desktop_only:
+                continue
             # Keep old desktop-entry hashes resolvable even after deduplication.
             if app in steam:
                 steam[app][1].append(key)
@@ -705,6 +753,7 @@ def launch(target):
             if not filename or not Path(filename).is_file():
                 raise ValueError('The desktop entry is no longer available.')
             result = subprocess.run(['systemd-run','--user','--quiet','--collect',
+                '--slice=app.slice',f"--unit=bcm-launch-{row['id']}-{secrets.token_hex(8)}.service",
                 '--property=Type=exec','--property=ExitType=cgroup',
                 '/usr/bin/gio','launch',filename],capture_output=True,timeout=8)
             if result.returncode:

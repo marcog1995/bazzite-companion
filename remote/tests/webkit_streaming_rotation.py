@@ -421,7 +421,7 @@ def run(previous=None, current=None):
             """)=='true'
             # Verify theme background propagation and connecting overlay hiding.
             assert web.js("""
-                const bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+                const bg='#090a0f';
                 const probe=document.createElement('div');probe.style.background=bg;probe.style.display='none';document.body.append(probe);
                 const expected=getComputedStyle(probe).backgroundColor;probe.remove();
                 const frame=document.querySelector('iframe.streaming-stream');

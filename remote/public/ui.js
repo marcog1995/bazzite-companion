@@ -484,7 +484,7 @@ export function streamingPage(h) {
       button('Edit Gamepad',h.editPad,{id:'streaming-edit-pad',symbol:'edit'}),
       notice('Touch input stays with the pad while it is visible.')]],
     ['floating','Floating Controls',[field('Default Control Interface',select([['menu','Quick Menu'],['bar','Function Bar']],'menu',{id:'streaming-default-interface',onchange:event=>h.defaultInterface?.(event.target.value)})),button('Edit Quick Menu',()=>h.editFloating?.('quick')),
-      field('Long Press Action',select([['bar','Open Function Bar'],['keyboard','Open Keyboard'],['menu','Open Quick Menu'],['none','None']],
+      field('Long Press Action',select([['bar','Open Function Bar'],['keyboard','Open Keyboard'],['menu','Open Quick Menu'],['gamepad','Gamepad'],['app-launcher','App Launcher'],['favorite-actions','Favorite Actions'],['audio-output','Select Audio'],['none','None']],
         'bar',{id:'streaming-long-press',onchange:event=>h.longPress?.(event.target.value)})),
       button('Edit Function Bar',()=>h.editFloating?.('bar')),
       button('Reset Position',()=>h.resetPosition?.())]],
@@ -604,7 +604,8 @@ export function sleepTimerLabel(deadline, now = Date.now()) {
   if (!Number.isFinite(deadline)) return 'No timer set.';
   const remaining = Math.max(0, deadline * 1000 - now);
   if (remaining <= 0) return 'now';
-  return 'in ' + Math.max(1, Math.ceil(remaining / 60_000)) + ' min';
+  const seconds=Math.ceil(remaining/1000);
+  return 'in '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
 }
 
 export function dashboard(pc, state, h, existing) {
@@ -733,7 +734,7 @@ export function dashboard(pc, state, h, existing) {
   return root;
 }
 
-async function quickPicker(pc,state,h,key,name){
+export async function quickPicker(pc,state,h,key,name){
   if(document.getElementById('quick-picker'))return;
   const content=node('div',{class:'stack','aria-live':'polite'},notice('Loading…'));
   const dialog=node('dialog',{id:'quick-picker',class:'card quick-picker-dialog','aria-label':name},
@@ -766,9 +767,10 @@ async function quickPicker(pc,state,h,key,name){
       return;
     }
     if(key==='sleep-timer'){
-      if(h.refreshSleepTimer)await h.refreshSleepTimer(true);
+      if(h.refreshSleepTimer)state=await h.refreshSleepTimer(true)||state;
       if(!dialog.isConnected)return;
       content.replaceChildren(sleepTimerCard(state,h));
+      if(state.timerStale||state.connection!=='Online')content.prepend(notice('Last known timer status. Reconnect to verify.'));
       return;
     }
     if(key==='display-profile'){
@@ -1113,8 +1115,8 @@ function navigationSettings(pc,state,h,current) {
     return label;
   });
 
-  const editor=node('details',{class:'card',id:'navigation-settings','data-pages':key,hidden:choices.length?null:''},
-    node('summary',{},'Navigation menu'),notice('Choose which pages appear in the menu. Quick Access stays available.'),
+  const editor=node('details',{class:'card settings-group',id:'navigation-settings','data-pages':key,hidden:choices.length?null:''},
+    node('summary',{},node('h2',{},'Navigation Menu')),notice('Choose which pages appear in the menu. Quick Access stays available.'),
     node('div',{class:'navigation-options'},choices),
     button('Save menu',async()=>{
       const next=new Set(hidden);
@@ -1231,17 +1233,21 @@ export function openGuide(topicId) {
       button.setAttribute('aria-current',button.dataset.topic === id ? 'true' : 'false');
     // The build escapes and renders the packaged Markdown before embedding it.
     content.innerHTML = topic.html;
+    for(const label of content.querySelectorAll('p > strong:first-child')){
+      if(['Limit','Requirement','Recovery'].includes(label.textContent))label.parentElement.classList.add('guide-note');
+    }
     content.scrollTop = 0;
   }
 }
 
-export function actionSearch(current,state,h) {
+export function actionSearch(current,state,h,favoritesOnly=false) {
   if (document.getElementById('action-search-dialog')) return;
+  const title=favoritesOnly?'Favorite Actions':'Search Actions';
   const text = input('',{type:'search',autocorrect:'off',autocapitalize:'none',spellcheck:'false',placeholder:'Name, alias or category','aria-label':'Search actions'});
   const list = node('div',{class:'action-search-results','aria-live':'polite'});
-  const dialog = node('dialog',{id:'action-search-dialog',class:'card','aria-label':'Search Actions'},
+  const dialog = node('dialog',{id:'action-search-dialog',class:'card','aria-label':title},
     node('div',{class:'action-search-head'},
-      node('h2',{},'Search Actions'),
+      node('h2',{},title),
       node('button',{class:'btn icon-only search-close',type:'button','aria-label':'Close search',
         onclick:() => dialog.close()},icon('clear')),text),
     list);
@@ -1250,7 +1256,7 @@ export function actionSearch(current,state,h) {
     const pc = current();
     const online = state().connection === 'Online';
     const favorites = new Set(favoriteEntries(pc).map(item => item.id));
-    const matches = online && pc ? searchActions(actionGroups(pc,state()),text.value,pc.scopes) : [];
+    const matches = online && pc ? searchActions(actionGroups(pc,state()),text.value,pc.scopes,favoritesOnly?favorites:null) : [];
     const next = [pc?.id,online,text.value,matches.map(({action,category}) => [action,category,favorites.has(action.id)])];
     if (equal(previous,next)) return;
     previous = next;
@@ -1258,13 +1264,13 @@ export function actionSearch(current,state,h) {
     list.replaceChildren(...(matches.length ? matches.map(({action,category}) =>
       node('div',{class:'action-search-result'},
         node('div',{class:'search-action-copy'},node('strong',{},action.name),
-          node('span',{class:'search-category'},category),node('code',{class:'search-alias'},action.shortCommand)),
+          node('span',{class:'search-category'},category),action.shortCommand&&node('code',{class:'search-alias'},action.shortCommand)),
         node('div',{class:'search-result-controls'},
           favoriteButton(action,favorites.has(action.id),h,true),
           button(action.openTimer ? 'Open' : action.clipboard === 'insert' ? 'Open Clipboard' : 'Run',
             () => { dialog.close(); h.action(action); },{kind:'search-run',symbol:actionIcon(action)})))) :
       [notice(!online ? 'Connect to the PC to search available actions.' :
-        text.value.trim() ? 'No matching actions.' : 'Enter an action name, alias or category.')]));
+        text.value.trim() ? 'No matching actions.' : favoritesOnly?'No available favorites.': 'Enter an action name, alias or category.')]));
     if (focus) [...list.querySelectorAll('[data-favorite]')].find(item => item.dataset.favorite === focus)?.focus({preventScroll:true});
   };
   const events = new AbortController();
@@ -1300,6 +1306,7 @@ export function actionSearch(current,state,h) {
   fit();
   update();
   showDialog(dialog);
+  if(!favoritesOnly)text.focus({preventScroll:true});
   requestAnimationFrame(fit);
 }
 
@@ -1743,14 +1750,14 @@ function canRun(pc, state, action) {
     (!action.custom || pc.scopes.includes('custom'));
 }
 
-function audioControlsAvailable(pc,state) {
+export function audioControlsAvailable(pc,state) {
   const components = state.components || pc.snapshot?.components;
   const enabled = state.componentEnabled || pc.snapshot?.componentEnabled;
   return pc.scopes.includes('control') && components?.audio === true &&
     enabled?.audio !== false && enabled?.['system-audio'] !== false;
 }
 
-function powerControlsAvailable(pc,state) {
+export function powerControlsAvailable(pc,state) {
   const components = state.components || pc?.snapshot?.components;
   const enabled = state.componentEnabled || pc?.snapshot?.componentEnabled;
   return Boolean(pc?.scopes.includes('control') && components?.power === true &&

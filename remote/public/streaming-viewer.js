@@ -489,6 +489,17 @@ function bindViewerTools(frame, stage, controls, signal) {
   render();
 }
 
+// Stop browser scaling at capture time without swallowing application input.
+// Pointer events still drive Move View, the pad and direct touch.
+export function guardDocumentZoom(doc,signal){
+  const options={capture:true,passive:false,signal};
+  const guard=event=>{
+    if(event.cancelable&&(!event.touches||event.touches.length>1))event.preventDefault();
+  };
+  for(const name of ['gesturestart','gesturechange','gestureend','touchstart','touchmove'])
+    doc.addEventListener(name,guard,options);
+}
+
 export function syncStreamingFrameTheme(frame) {
   const doc = frame?.contentDocument;
   if (!doc?.documentElement) return;
@@ -498,7 +509,8 @@ export function syncStreamingFrameTheme(frame) {
     const value = parentStyle.getPropertyValue(token).trim();
     if (value) target.setProperty(token, value);
   }
-  const bg = parentStyle.getPropertyValue('--bg').trim();
+  const bg = '#090a0f';
+  target.setProperty('--bg',bg);
   if (bg) {
     target.background = bg;
     if (doc.body) doc.body.style.background = bg;
@@ -567,6 +579,7 @@ export function attachStreamingViewer(frame, handlers) {
       event.stopImmediatePropagation();
     },{capture:true,passive:false,signal:handlers.signal});
   }
+  guardDocumentZoom(doc,handlers.signal);
   const input=viewerInput(frame,handlers.signal,()=>handlers.inputChanged?.(),handlers.blockTouch,handlers.touchPreferences);
   const cursor=()=>doc.documentElement.classList.toggle('bcm-browser-pointer',handlers.cursor?.()==='browser');
   cursor();

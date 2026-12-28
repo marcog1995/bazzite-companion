@@ -215,7 +215,11 @@ class RemoteStreamingTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 self.sessions.end('device',lease,client=other,remote=self.remote)
             self.stop.assert_not_called()
+            self.assertTrue(self.sessions.refresh('device',lease,client=peer,remote=self.remote,background=True))
+            self.assertGreater(self.sessions.current['deadline'],deadline+50)
             self.assertTrue(self.sessions.refresh('device',lease,client=peer,remote=self.remote))
+            self.assertLess(self.sessions.current['deadline'],deadline+5)
+            self.assertEqual(self.sessions.current['resource'],'webrtc')
         finally:
             self.sessions.current['resource'] = None
         self.sessions.end('device',lease,client=peer,remote=self.remote)
@@ -1686,8 +1690,8 @@ class RemoteStreamingTests(unittest.TestCase):
             status, body, mime, extra = self.sessions.forward(cookie,peer,'GET',streaming.PREFIX+'stream.html',{},b'')
         self.assertEqual(status,200)
         self.assertEqual(mime,'text/html')
-        self.assertIn(b'background:var(--bg,Canvas)!important',body)
-        self.assertIn(b'getPropertyValue("--bg")',body)
+        self.assertIn(b'background:var(--bg,#090a0f)!important',body)
+        self.assertIn(b'const bg="#090a0f"',body)
         self.assertIn('Content-Security-Policy',extra)
         self.assertEqual(extra['Content-Security-Policy'],streaming.stream_csp(body))
         self.assertIn("'sha256-",extra['Content-Security-Policy'])

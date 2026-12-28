@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from copy import deepcopy
 import importlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -1040,6 +1041,26 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             with patch.object(pc,'tracked',return_value={}):
                 self.assertIsNone(pc.playing(False))
 
+    def test_launcher_service_requires_live_process_and_catalog(self):
+        import pc_status as pc
+        key='app-'+'a'*24
+        unit=self.home/'fs/cgroup/user.slice'/f'user-{os.getuid()}.slice/user@1.service/app.slice'/f'bcm-launch-{key}-1234567890abcdef.service'
+        unit.mkdir(parents=True)
+        (unit/'cgroup.procs').write_text('123')
+        pid=self.home/'123'
+        pid.mkdir()
+        (pid/'stat').write_text('123 (App) S '+'0 '*20)
+        with patch('remote_streaming.session_kind',return_value='wayland'), \
+                patch.object(pc,'SYS',self.home),patch.object(pc,'PROC',self.home), \
+                patch.object(pc,'applications',return_value=[({'kind':'App','id':key,'name':'Player'},None)]), \
+                patch.object(pc,'_launcher_icon',return_value='icon'):
+            self.assertEqual(pc.launched_app()['name'],'Player')
+            with patch.object(pc.bcm_paths,'runtime_dir',return_value=self.home),patch.object(pc,'playing',return_value=None):
+                self.assertEqual(pc.sample(False,True,include_apps=True)['game']['id'],key)
+                self.assertIsNone(pc.sample(False,True)['game'])
+            (pid/'stat').unlink()
+            self.assertIsNone(pc.launched_app())
+
     def test_game_identity_and_sample_reuse(self):
         import pc_status as pc
         game = self.home/'library'
@@ -1053,6 +1074,9 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         with patch.object(pc,'PROC',self.home),patch.object(pc,'games',return_value=[('42','Game',game)]), \
                 patch.object(pc,'tracked',return_value={'42':{'5'}}),patch.object(pc,'artwork',return_value=None):
             self.assertEqual(pc.playing()['name'],'Game')
+            (pid/'environ').write_bytes(b'')
+            self.assertEqual(pc.playing(False)['id'],'42')
+            (pid/'environ').write_bytes(b'SteamAppId=42\0')
             with patch.object(pc,'tracked',return_value={}),patch.object(pc,'steam_roots',return_value=[self.home]):
                 self.assertEqual(pc.playing()['id'],'42')
             self.assertEqual(pc.steam_id(str((3140848474<<32)|0x02000000)),'3140848474')

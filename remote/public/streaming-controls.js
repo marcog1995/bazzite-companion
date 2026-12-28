@@ -12,6 +12,7 @@ export const commandGroups={
     ['redo','Redo',{key:'KeyY',mods:['Ctrl']}],['alt-tab','Alt+Tab',{key:'Tab',mods:['Alt']}],
     ['alt-f4','Alt+F4',{key:'F4',mods:['Alt']}],['task-manager','Ctrl+Shift+Esc',{key:'Escape',mods:['Ctrl','Shift']}]],
   View:[['zoom-in','Zoom In'],['zoom-out','Zoom Out'],['move','Move View'],['fullscreen','Fullscreen']],
+  Tools:[['app-launcher','App Launcher'],['favorite-actions','Favorite Actions'],['audio-output','Select Audio']],
   Input:[['mouse','Mouse Mode'],['touch','Touch Mode'],['gamepad','Gamepad']],
   Streaming:[['audio','Mute Audio'],['stats','Statistics'],['settings','Settings'],['menu','Quick Menu'],
     ['bar','Function Bar'],['minimize','Picture-in-Picture'],['disconnect','Stop Streaming']]
@@ -43,7 +44,7 @@ export const commands={...Object.fromEntries(Object.values(commandGroups).flat()
   'copy-device':{label:'Copy to Device'},'reset-view':{label:'Reset View'}};
 export const defaultQuick=['keyboard','gamepad','bar','move','minimize','settings','disconnect'];
 export const defaultBar=['esc','ctrl','copy','paste','tab','keyboard'];
-const quickLibrary=['keyboard','gamepad','bar','move','settings','minimize','disconnect','mouse','touch','zoom-in','zoom-out','fullscreen','audio','stats','copy','paste'];
+const quickLibrary=[...commandGroups.Tools.map(([id])=>id),'keyboard','gamepad','bar','move','settings','minimize','disconnect','mouse','touch','zoom-in','zoom-out','fullscreen','audio','stats','copy','paste'];
 const barLibrary=[...Object.values(commandGroups).flat().map(([key])=>key).filter(key=>!['bar','menu'].includes(key)),...Object.keys(barGroups)];
 const mandatoryQuick=['bar','settings','disconnect'];
 const limit=(n,min,max)=>Math.min(max,Math.max(min,n));
@@ -69,7 +70,7 @@ export function streamingPreferences(value){
     for(const mode of ['collapsed','bar'])positions[orientation][mode]=point(value.positions?.[orientation]?.[mode],defaults[mode]);
   }
   return {quick,bar:list(value.bar,barLibrary,defaultBar),defaultInterface:value.defaultInterface==='bar'?'bar':'menu',
-    hold:['bar','keyboard','menu','none'].includes(value.hold)?value.hold:'bar',
+    hold:['gamepad',...commandGroups.Tools.map(([id])=>id),'bar','keyboard','menu','none'].includes(value.hold)?value.hold:'bar',
     orientation:['vertical','horizontal'].includes(value.orientation)?value.orientation:'auto',
     size:Number.isFinite(value.size)?limit(value.size,44,64):44,
     opacity:Number.isFinite(value.opacity)?limit(value.opacity,30,100):80,snap:value.snap!==false,
@@ -90,7 +91,7 @@ function el(tag,attrs={},...children){
 }
 const button=(text,handler,label=text)=>el('button',{class:'btn',type:'button','aria-label':label,title:label,onclick:handler},text);
 const field=(label,control)=>el('label',{class:'field'},label,control);
-const commandIcons={keyboard:'keyboard',gamepad:'controllers',bar:'function-bar',menu:'quick-menu',
+const commandIcons={'app-launcher':'launcher','favorite-actions':'star','audio-output':'select-audio',keyboard:'keyboard',gamepad:'controllers',bar:'function-bar',menu:'quick-menu',
   move:'move',minimize:'minimize',fullscreen:'fullscreen',audio:'audio',settings:'gear',stats:'stats',disconnect:'stop',
   'zoom-in':'zoom-in','zoom-out':'zoom-out','reset-view':'sync',mouse:'mouse',touch:'touch',
   copy:'copy',cut:'cut',paste:'clipboard','paste-pc':'clipboard','paste-device':'paste-device','copy-device':'copy-device',
@@ -268,6 +269,7 @@ export function trackStreamingControls(stage,signal,options={}){
   function cancelDrag(){
     if(!press)return;
     const cancelled=press;
+    delete cancelled.element.dataset.keyboardReady;
     prefs.positions[cancelled.orientation][cancelled.state]=cancelled.previous;
     clearTimeout(timer);cancelAnimationFrame(dragFrame);dragFrame=0;
     press=null;pointOverride=null;skipClick=true;
@@ -555,13 +557,16 @@ export function trackStreamingControls(stage,signal,options={}){
         if(!press||press.moved)return;
         skipClick=true;
         // WebKit needs the native keyboard focus inside a user gesture.
-        if(prefs.hold==='keyboard')press.keyboard=true;
+        if(prefs.hold==='keyboard'){
+          press.keyboard=true;
+          element.dataset.keyboardReady='';
+        }
         else if(prefs.hold!=='none')run(prefs.hold);
       },550);
     });
     listen(element,'pointermove',e=>{
       if(press?.id!==e.pointerId||Math.hypot(e.clientX-press.x,e.clientY-press.y)<7&&!press.moved)return;
-      clearTimeout(timer);press.moved=true;skipClick=true;
+      delete element.dataset.keyboardReady;clearTimeout(timer);press.moved=true;skipClick=true;
       const bounds=press.bounds;
       const p=point({x:(e.clientX+press.dx-bounds.left)/bounds.width,y:(e.clientY+press.dy-bounds.top)/bounds.height},defaults[state]);
       if(state==='bar')pointOverride=p;
@@ -571,6 +576,7 @@ export function trackStreamingControls(stage,signal,options={}){
     const end=e=>{
       if(press?.id!==e.pointerId)return;
       clearTimeout(timer);
+      delete element.dataset.keyboardReady;
       if(press.keyboard&&!press.moved&&e.type==='pointerup')run('keyboard');
       if(press.moved&&e.type==='pointerup'){
         const p=state==='bar'?pointOverride:prefs.positions[orientation].collapsed;

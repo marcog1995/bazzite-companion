@@ -474,6 +474,7 @@ def main():
             dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 16 &&
             ['moving-between-pages','devices--wake','shortcuts','https-and-compatibility','notifications','android-launcher-shortcuts','external-integrations']
               .every(id=>[...picker.options].some(option=>option.value===id));
+          if(!works)throw Error(JSON.stringify({fits,dark,light,w:dialog.scrollWidth,c:dialog.clientWidth,children:[...dialog.children].map(c=>[c.className,c.clientWidth,c.scrollWidth]),topics:picker.options.length}));
           dialog.close();
           document.documentElement.dataset.theme = 'auto';
           return works;
@@ -656,7 +657,7 @@ def main():
         assert run("return document.querySelector('#clipboard-text').value") == ''
         assert run("return parseFloat(getComputedStyle(document.querySelector('#clipboard-text')).fontSize) >= 16") == 'true'
         assert 'viewport-fit=cover' in run("return document.querySelector('meta[name=viewport]').content")
-        assert 'user-scalable=no' not in run("return document.querySelector('meta[name=viewport]').content")
+        assert 'user-scalable=no' in run("return document.querySelector('meta[name=viewport]').content")
         run("""
           const phone = [...document.querySelectorAll('button')].find(b => b.textContent === 'Send Phone Clipboard');
           phone.click();
@@ -836,7 +837,7 @@ def main():
           const components = {audio:true,power:true,steam:true,keyboard:true,displays:true,clipboard:true};
           const catalog = {...pc.snapshot.catalog,groups:[
             {id:'audio',title:'Audio actions',entries:[{id:'audio-fixture',name:'Volume up',component:'audio'}]},
-            {id:'displays',title:'Display profiles and HDR',entries:[{id:'displays-fixture',name:'Display status',component:'displays'}]},
+            {id:'displays',title:'Display profiles and HDR',entries:[{id:'displays-fixture',name:'Display status',component:'displays',runnable:true,shortCommand:'DisplayStatus'}]},
             {id:'steam',title:'Steam management',entries:[steam]},
             {id:'system',title:'System actions',entries:[{id:'system-fixture',name:'Screen Lock',component:'steam'}]},
             {id:'power',title:'Power management',entries:[power]},
@@ -873,8 +874,17 @@ def main():
               for (const display of outputs) display.enabled = display.primary = display.id === window.displaySelection;
               return Promise.resolve(Response.json({canSelect:true,connected:outputs}));
             }
+            if(route==='sleep-timer'){
+              if(opts.body){
+                const payload=JSON.parse(opts.body);
+                window.timerFixture=payload.cancel?{active:false}:{active:true,deadline:Date.now()/1000+900,action:payload.action};
+              }
+              return Promise.resolve(Response.json(window.timerFixture||{active:false}));
+            }
             if (route === 'action') {
               window.lastAction = JSON.parse(opts.body);
+              if(window.lastAction.action==='displays-fixture')
+                return Promise.resolve(Response.json({message:'Action completed.',informational:true,output:'DP-1'+String.fromCharCode(10)+'Enabled'}));
               return Promise.resolve(Response.json({message:'Action accepted'}));
             }
             if (route === 'audio') return Promise.resolve(Response.json({inventory,
@@ -945,6 +955,11 @@ def main():
             wait_for(lambda:run(f"return innerWidth==={width} && innerHeight==={height}")=='true')
             assert run("""
               document.documentElement.dataset.theme="""+json.dumps(theme)+""";
+              const typography=selector=>{
+                const style=getComputedStyle(document.querySelector(selector+' > summary h2'));
+                return [style.fontSize,style.fontWeight,style.lineHeight].join('/');
+              };
+              if(typography('#navigation-settings')!==typography('[data-group=appearance]'))throw Error('Navigation Menu typography');
               const groups=[...document.querySelectorAll('main .settings-group')];
               if (groups.length<7 || groups.some(g=>g.open)) throw Error('Settings groups');
               for (const group of groups) {
@@ -1209,6 +1224,28 @@ def main():
         """) == 'true'
         run("""document.querySelector('#search-actions').click();
           const search = document.querySelector('#action-search-dialog input');
+          if(document.activeElement!==search)throw Error('Header Search did not focus the field');
+          for(const target of [document.body,document.querySelector('main'),search,search.closest('dialog')]){
+            for(const type of ['gesturestart','gesturechange','touchstart','touchmove']){
+              for(const count of [2,3,2,1]){
+                const e=new Event(type,{bubbles:true,cancelable:true});
+                if(type.startsWith('touch'))Object.defineProperty(e,'touches',{value:Array(count)});
+                target.dispatchEvent(e);
+                if(e.defaultPrevented!==(count>1||type.startsWith('gesture')))throw Error('Zoom guard '+type);
+              }
+            }
+          }
+          search.value='DisplayStatus';
+          search.dispatchEvent(new Event('input'));
+          document.querySelector('#action-search-dialog .search-run').click();
+          return true;
+        """)
+        wait_for(lambda:run("return document.querySelector('dialog[open] .action-output')?.textContent.endsWith('DP-1'+String.fromCharCode(10)+'Enabled')")=='true')
+        assert run("""const result=document.querySelector('dialog[open]');
+          if(result.querySelector('h2').textContent!=='Display status'||!result.textContent.includes('Copy result'))return false;
+          result.close();return true;""")=='true'
+        run("""document.querySelector('#search-actions').click();
+          const search = document.querySelector('#action-search-dialog input');
           search.value = 'FixtureLegacyAlias';
           search.dispatchEvent(new Event('input'));
           return true;
@@ -1241,6 +1278,14 @@ def main():
         wait_for(lambda: run("return document.querySelector('#action-search-dialog [data-favorite]')?.getAttribute('aria-pressed')") == 'true')
         run("document.querySelector('#action-search-dialog .search-run').click();return true;")
         wait_for(lambda: run("return !!document.querySelector('details[open] #sleep-timer-card')") == 'true')
+        run("""document.querySelector('#sleep-timer-action').value='shutdown';
+          document.querySelector('#sleep-timer-card button').click();return true;""")
+        wait_for(lambda:run("return document.querySelector('#timer-banner:not([hidden])')?.textContent.includes('Shut down')")=='true')
+        run("window.timerFixture.action='suspend';document.querySelector('#timer-banner').click();return true;")
+        wait_for(lambda:run("return document.querySelector('#quick-picker #sleep-timer-action')?.value")=='suspend')
+        run("document.querySelector('#quick-picker #sleep-timer-cancel').click();return true;")
+        wait_for(lambda:run("return document.querySelector('#timer-banner').hidden")=='true')
+        run("document.querySelector('#quick-picker').close();return true;")
         run("location.hash='#dashboard';return true;")
         wait_for(lambda: run("return !!document.querySelector('.favorite-entry [aria-label*=\"Sleep Timer\"]')") == 'true')
         run("""const entry=document.querySelector('.favorite-entry [aria-label*="Sleep Timer"]').closest('.favorite-entry');
@@ -1978,11 +2023,19 @@ def main():
             for(let i=0;i<3;i++){
               emit('pointerdown',24,120);
               await new Promise(resolve=>setTimeout(resolve,620));
-              if(calls.length!==i)throw Error('Keyboard outside activation');
+              if(calls.length!==i||!trigger.hasAttribute('data-keyboard-ready'))throw Error('Keyboard outside activation');
               emit('pointerup',24,120);click();
               if(calls.length!==i+1||calls.at(-1)!=='keyboard'||control.mode!=='collapsed')throw Error('Keyboard long press');
             }
             calls.length=0;
+            for(const hold of ['app-launcher','favorite-actions','audio-output','gamepad']){
+              control.update({...saved,hold});
+              emit('pointerdown',24,120);
+              await new Promise(resolve=>setTimeout(resolve,600));
+              emit('pointerup',24,120);click();
+              if(calls.length!==1||calls[0]!==hold||control.mode!=='collapsed')throw Error('Hold '+hold);
+              calls.length=0;
+            }
             control.update(saved);
             click();
             if(visible()!==1||trigger.hidden||menu.hidden||menu.querySelectorAll('[data-command]:not([hidden]) svg').length!==7)throw Error('Default circular Quick Menu');

@@ -284,7 +284,7 @@ def post_manager_remote_setup(server, data):
 
 def post_pc_status(server, data):
     import pc_status
-    return pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'))
+    return pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True)
 
 
 def post_device_selection(server, data):

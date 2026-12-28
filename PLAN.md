@@ -4,6 +4,17 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
+## 2026-12-28 · 1.6.1-experimental.1
+
+- [x] Reviewed three private reference images for guides and keyboard classification. Kept shared launch routes, shortcut identity and existing control layouts. Added optional streaming tools, immediate header Search focus, gesture guards, dark viewer and responsive guide sections.
+- [x] Preserve a neutral touch slot on overlays and defer keyboard focus to release. Use the existing authenticated refresh for a 120-second background grace period. PC status uses verified Steam images and live App Launcher cgroups. Only Dashboard consumers opt into app fallback. Keep MPRIS and game triggers separate.
+- [x] Bind timer pickers to the refreshed runtime, include the scheduled action in status and render a local countdown from the PC deadline. Wait for reviewed diagnostic commands and show their bounded results.
+- [x] Isolated Linux tests with private HOME and XDG paths passed 569 of 570 Python cases. Live PipeWire skipped. Node and JavaScriptCore passed 43 each. Ten headless Gamescope keyboard layouts passed. Chromium mobile emulation kept visual viewport scale at 1 for repeated synthetic pinch sequences on content and guides in both orientations.
+- [x] WebKitGTK passed Remote, Manager, guided setup, components, input layouts, PWA migration from the pinned 1.5.0 archive and packaged 1.6.0-experimental.1 rotation. Fixed a six-pixel offline guide overflow at 320px by containing hidden table headings. Rebuilt Remote and replayed the full Remote smoke suite. Confirmed one controller registration through three menu cycles and explicit removal on close.
+- [x] Ruff and diff checks passed. Both builds matched byte for byte. Local archives in the parent directory are bazzite-companion-1.6.1-experimental.1.pyz and .zip. The 1.6.0-experimental.1 release reader saw its own version before publication.
+- [ ] Verify branch and tag workflows, both public assets and previous-version update discovery.
+- [ ] Physical acceptance in [the checklist](.agents/checklist-161.md). No installation, issue changes or Stable publication.
+
 ## 2026-12-28 · 1.6.0-experimental.1
 
 - [x] Reviewed eight private reference screenshots and continued from the local .33 tree on experimental. See [acceptance](.agents/checklist-160.md). No user installation or GitHub Issues changes.
@@ -308,7 +319,7 @@ See [current verification evidence for all 27 issues](.agents/issues-audit.md). 
 | `#4` | Manager | Pairing permissions (9) & 3×3 responsive layout | Done | `9e0a362` (HTTPS-only `integrations`, HTTP safeguards intact) |
 | `#5` | Manager | Remove expired pairing QR & credentials | Done | `9e0a362` (canvas reset `0×0`, explicit regenerate button) |
 | `#6` | Manager | Fix keyboard modifier layout (`Ctrl`/`Alt`/`Shift`) | Done | Fixed `.field :is(input:not([type=checkbox]):not([type=radio]), ...)` width cascade & `.field .modifier-row` alignment in `base.css`/`components.css` |
-| `#7` | Remote | Prevent unintended Remote app zoom | Done | `9e0a362` (`user-scalable=no`, `touch-action`, 16px inputs) |
+| `#7` | Remote | Prevent unintended Remote app zoom | Hardware pending | 1.6.1 capture guards and Chromium mobile pinch replay, repeat on physical devices |
 | `#8` | Remote | Fix landscape action search with keyboard open | Done | Removed conflicting 3-col landscape media query, added keyboard-aware `visualViewport`/`virtualKeyboard` sizing (`.search-compact`, `.search-keyboard-open`, scroll lock) |
 | `#9` | Streaming | Persist Function Bar / Quick Menu selection | Done | `9e0a362` (session-scoped `preferredInterface`) |
 | `#10` | Input | Correct standalone two-finger scroll direction | Done | `9e0a362` (`currentY - twoFingerY` matching streaming) |
@@ -328,7 +339,7 @@ See [current verification evidence for all 27 issues](.agents/issues-audit.md). 
 | `#24` | Remote | App Launcher Quick Control & Actions rename | Done | Added `'app-launcher'` to `model.js` `quickAccess()` allowlist, fixed `quickPicker` `h.companion(pc,'automation',...)` binding |
 | `#25` | Streaming | PiP & in-app mini player | Device testing pending | **Audit 2026-12-26.** Mini Player and simulated PiP tested. Verify native browser lifecycle and layout restoration on devices. Persistent `#streaming-host` outside `#view` (zero iframe reload, removes `html.streaming-active` on minimize), live video mini-player with Expand + Close only, top-level `#streaming-pip-video` mirror + `mediaSession` `enterpictureinpicture` + `visibilitychange` PiP + lease keepalive + Virtual Display lock while minimized |
 | `#26` | Wake | Redesign Devices & Wake + unified automations | Review pending | **Audit 2026-12-26.** Controller-only collection, saving-device authority, revocation and cancellation covered locally. Review session transitions and legacy profiles before acceptance. Manager & Remote `Devices & Wake` parity (6 categories, 7 Device Types, `Wake from Sleep` / `After Wake` / `Advanced`), Remote `Shortcuts` consolidation (with JSON/PDF export, Virtual Pad removed from page), renamed UI `Automations`, shared `Wake Automations` editor with 5 triggers + Advanced Options + deterministic resume cycle. Guide routing verified in WebKit. Wake automation parity still under review. |
-| `#27` | Remote | Add Sleep Timer to Remote Quick Controls | Done | Added `'sleep-timer'` to `quickAccess()` allowlist, `powerControlsAvailable` gating, Suspend/Shut down selector, live picker refresh & Manager sync |
+| `#27` | Remote | Add Sleep Timer to Remote Quick Controls | Done | Added `'sleep-timer'` to `quickAccess()` allowlist, `powerControlsAvailable` gating, Suspend/Shut down selector, live picker refresh, PC deadline and global countdown in 1.6.1 |
 | `#28` | Remote | Distinguish File Transfer & Clipboard icons | Done | Replaced `file-transfer` SVG with document + bidirectional arrows (Clipboard unchanged), fixed Dashboard incoming files icon |
 | `#29` | Manager | Redesign Quick Panel as customizable dashboard | Done | Local .19 layout checked with all nine shortcuts, four metrics and four modal controls. Fixed all 7 API mismatches, redesigned Quick Panel with customizable/reorderable/persistent panels (System Status, Quick Access [App Launcher, Sleep Timer, QR, Files, Settings], Favorites, Displays, Controllers, Remote), Edit Panels & Reset, auto-hide uninstalled components |
 | `#30` | Manager | Fix System Default theme detection on KDE Plasma | Done | Added `detect_system_color_scheme()` (XDG Portal / KDE impl / gsettings / `kdeglobals` luminance / GTK ini), synced GTK4 `Gtk.InterfaceColorScheme` + GTK3 popup + live D-Bus `SettingChanged` updates without restart |

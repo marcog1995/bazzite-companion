@@ -259,12 +259,13 @@ export function favoriteMap(entries) {
   ).map(item => [item.id,item.label || '']));
 }
 
-export function searchActions(groups, query, scopes) {
+export function searchActions(groups, query, scopes, favorites) {
   const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  if (!tokens.length) return [];
+  if (!tokens.length && !favorites) return [];
   const matches = groups.flatMap(group => group.entries.flatMap(action => {
+    if(favorites&&!favorites.has(action.id))return [];
     const alias = action.shortCommand;
-    if ((!alias && !action.custom) || action.installed === false || (action.custom && !scopes.includes('custom'))) return [];
+    if ((!alias && !action.custom && !favorites) || action.installed === false || (action.custom && !scopes.includes('custom'))) return [];
     if (action.clipboard ? !scopes.includes('clipboard') : !action.runnable || !scopes.includes('control')) return [];
     const text = [alias, action.name, action.description, action.component, group.title, group.id]
       .filter(Boolean).join(' ').toLowerCase();
@@ -379,7 +380,7 @@ export async function request(pc, route, body, fetcher = fetch, signal) {
     const response = await fetcher(connectionAddress(pc.endpoint) + '/bcm/v1/' + route, {
       method: body === undefined ? 'GET' : 'POST',
       headers, body: body === undefined ? undefined : JSON.stringify(body),
-      credentials:['streaming-start','file-ticket'].includes(route) ? 'same-origin' : 'omit', keepalive:route === 'streaming-stop',
+      credentials:['streaming-start','file-ticket'].includes(route) ? 'same-origin' : 'omit', keepalive:route === 'streaming-stop'||(route==='streaming-refresh'&&body?.background===true),
       cache:'no-store', redirect:'error', referrerPolicy:'no-referrer', signal:controller.signal,
     });
     let payload;

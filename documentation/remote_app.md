@@ -2,7 +2,7 @@
 
 ## Moving between pages
 
-Pages reopen on their first section. Search and Quick Access can take you directly to a specific tool. Opening a group brings its contents into view. Tap a text field to type. A refresh keeps your place on the current page. Returning to Displays starts on Standard, with layout previews closed. Streaming Settings opens on Display outside a session.
+Pages reopen on their first section. Search and Quick Access can take you directly to a specific tool. Opening a group brings its contents into view. Tap **Search Actions** to start typing immediately. Other dialogs wait until you choose a field. A refresh keeps your place on the current page. Returning to Displays starts on Standard, with layout previews closed. Streaming Settings opens on Display outside a session.
 
 Check the message at the top after saving. A local save can still be waiting for synchronization. If saving fails, review the error in the editor and retry before leaving.
 
@@ -19,7 +19,7 @@ The badge beside the PC name shows **Desktop Mode** or **Game Mode** while onlin
 
 ### PC Status and Currently Playing
 
-Choose **Edit layout** and enable either optional panel. Use **PC Status metrics** to select CPU, GPU, memory, storage and uptime. Readings refresh about every two seconds on the visible Dashboard. Manager and Remote share samples. Unsupported readings are omitted. CPU utilization needs two samples. Currently Playing checks active Steam game processes, including supported non-Steam shortcuts, independently of the Manager window. In Game Mode, supported Gamescope app identifiers provide additional evidence of running games, including when Steam menus are open. It uses local Steam artwork and custom grid images when available. It hides when identification is uncertain. It is separate from media playback. Both require PC actions permission and an online PC.
+Choose **Edit layout** and enable either optional panel. Use **PC Status metrics** to select CPU, GPU, memory, storage and uptime. Readings refresh about every two seconds on the visible Dashboard. Manager and Remote share samples. Unsupported readings are omitted. CPU utilization needs two samples. Currently Playing checks active Steam game processes, including supported non-Steam shortcuts, independently of the Manager window. In Game Mode, supported Gamescope app identifiers provide additional evidence of running games, including when Steam menus are open. It uses local Steam artwork and custom grid images when available. It hides when identification is uncertain. In Desktop Mode, when no Steam game is identified, the panel can show the latest App Launcher app still running in its launch service. Apps that hand off to another process can be missing. See **Media Controls** for MPRIS playback and track information. Both require PC actions permission and an online PC.
 
 ### System Volume
 
@@ -39,12 +39,12 @@ The panel needs an online connection, Control permission and System Audio on the
 
 ## Actions
 
-Open a category to see its commands. Select **Run** to perform an action on the PC. Open **Details** for the description, **Preview** and **Copy** where available.
+Open a category to see its commands. Select **Run** to perform an action on the PC. Open **Details** for the description, **Preview** and **Copy** where available. **Display status**, **Check session**, layout and audio lists and supported dry runs open a result with **Copy result**.
 
 - Use **Search Actions** in the top bar to find a command by name, category, description or alias.
 - In **Audio actions**, open **Select Audio** to see the current output and input. Choose one or both and select **Apply**. Leave either section on **Keep unchanged** to preserve its default. Older Microphone shortcuts now open **Select Audio**. **Refresh Audio** updates the status. In **Display Actions**, **Refresh Displays** reads connected screens without changing the layout. Enabled USB controller outputs and supported Bluetooth DualSense and DualSense Edge headphone outputs appear as standard playback devices.
 - **System**, **Power**, **Sessions** and **Steam** contain controls such as locking the PC, restarting Steam and switching sessions. Read the confirmation before running actions that can interrupt applications.
-- Open **Power Actions** to use **Sleep Timer** when Control permission is granted and the power component is installed and enabled. Search for **Sleep Timer** or use its star to add or remove it from Favorites. Opening it shows the controls. Choose **Suspend** or **Shut down**, then select 15, 30, 60, 90 or 120 minutes, or select **Cancel** to stop a pending timer. The remaining time updates while the Actions page is open. Starting a new timer replaces the current one.
+- Open **Power Actions** to use **Sleep Timer** when Control permission is granted and the power component is installed and enabled. Search for **Sleep Timer** or use its star to add or remove it from Favorites. Opening it shows the controls. Choose **Suspend** or **Shut down**, then select 15, 30, 60, 90 or 120 minutes, or select **Cancel** to stop a pending timer. Tap the active timer at the top of Remote to review the PC deadline or cancel. **Last known** means the PC has not confirmed the current state. Starting a new timer replaces the current one.
 - Use the **Clipboard** category to find text actions. **Open Clipboard** lets you review the text before sending it.
 
 ### Apps and automation
@@ -61,7 +61,11 @@ Schedules and events require a running Remote service. Check **Refresh** for res
 
 ## Devices & Wake
 
+### Device inventory
+
 Open **Devices** to check device types and names. **Wake Settings** groups hardware permissions, actions after resume and advanced settings. Connect to the PC before making changes.
+
+### Controller batteries
 
 When connected controllers are reported, **Devices & Wake → Devices** shows a compact **Controller batteries** card while the PC is online. Only currently connected classified controllers appear, each separately with its name (including a custom name set in the Manager), real battery percentage or **Battery level unavailable**, charging or discharging state when reliably reported, and a **Low battery** indicator when the level is low. Disconnected controllers, wireless receivers, headphones, keyboards, mice and other non-controller devices are excluded, and unassociated readings do not appear as controller entries. Disconnecting a controller or losing the PC connection removes the card immediately. Names, battery levels, charging states and connection changes synchronize live through the existing change feed, including a rename saved in the Manager, without re-pairing or manual configuration. **Settings → Host status** lists the same connected controller batteries and association rules.
 
@@ -87,16 +91,22 @@ Applying a profile requires a connection and a compatible KDE desktop. A profile
 
 ## Clipboard
 
-- **Read PC Clipboard** shows the PC's current clipboard text in the app.
-- **Copy to Phone Clipboard** copies the text shown in the app to this device.
-- **Send Text to PC** types or pastes the text shown in the app into the focused PC field.
-- **Send Phone Clipboard** reads this device's clipboard and sends it to the focused PC field. The browser may require HTTPS and permission.
+| Button | Destination |
+| --- | --- |
+| **Read PC Clipboard** | Shows the PC clipboard in Remote. |
+| **Copy to Phone Clipboard** | Copies the displayed text to this device. |
+| **Send Text to PC** | Types or pastes the displayed text into the focused PC field. |
+| **Send Phone Clipboard** | Reads this device's clipboard and sends it to the focused PC field. The browser may require HTTPS and permission. |
 
 Click the intended field on the PC first. **Clear** empties the text field in Remote.
 
 ## File Transfer
 
+### Send to the PC
+
 To send a file, choose it under **Send Files** and select **Send Files**. The PC saves it in its receive folder.
+
+### Receive on this device
 
 Under **Incoming Files**, open a file to preview it or select **Share or Save File**. Use **Back to Remote** to leave the preview. Save and share options depend on the browser and file type. A preview is not a saved download.
 
@@ -130,7 +140,22 @@ For a physical controller, connect it to your device and press a button while th
 
 ## Remote Streaming
 
-Choose **Display** and **Video & Quality**, then select **Start Streaming**. The standalone configuration page opens on Display whenever you enter it or return from a stream. Use the horizontal scrollable section tabs to switch sections comfortably in portrait or landscape. Open Settings from the floating controls during playback to access keyboard, clipboard, view and audio. Statistics and video recovery are available in Video & Quality. Streaming keeps the active theme background across connecting, reconnecting and app resume to avoid harsh screen flashes, and temporarily hides interactive overlays (**Gamepad** and **Function Bar**) until the video connection is ready while keeping the floating menu button available for Settings or Stop Streaming. Physical Display uses Current Configuration by default. Display resolution and refresh rate belong to the PC, while stream resolution, FPS and bitrate belong to the video. Automatic bitrate recommends a target. Choose Match Display, a preset or supported custom video dimensions. Apply and Restart explicitly reconnects video when needed.
+### Start a session
+
+1. Choose **Display** and review the PC layout.
+2. Select **Video & Quality** and check the stream resolution.
+3. Select **Start Streaming**.
+
+The standalone configuration page opens on Display whenever you enter it or return from a stream. Use the horizontal scrollable section tabs to switch sections comfortably in portrait or landscape. Open Settings from the floating controls during playback to access keyboard, clipboard, view and audio. Statistics and video recovery are available in Video & Quality. Streaming keeps a dark background across connecting, reconnecting and app resume to avoid harsh screen flashes, and temporarily hides interactive overlays (**Gamepad** and **Function Bar**) until the video connection is ready while keeping the floating menu button available for Settings or Stop Streaming.
+
+### Display and Video & Quality
+
+| Settings | What changes |
+| --- | --- |
+| **Physical Display** | PC resolution and refresh rate. **Current Configuration** is the default. |
+| **Video & Quality** | Stream resolution, FPS and bitrate. **Automatic** recommends a bitrate target. |
+
+Choose Match Display, a preset or supported custom video dimensions. Apply and Restart explicitly reconnects video when needed.
 
 **Display Area** determines where the picture fits on your device.
 
@@ -140,36 +165,87 @@ Choose **Display** and **Video & Quality**, then select **Start Streaming**. The
 
 The browser hides system bars in fullscreen when supported. Any space already reserved by the platform is outside the available viewport. Custom margins apply directly to that viewport. Match Device follows the usable area after its margins are applied. Fixed video sizes retain their aspect ratio and fit inside the selected area. During streaming, Display Area edits update the preview. Select **Apply and Restart** in **Display Settings** to apply them to the video; **Streaming Profile** changes are applied independently via **Apply Layout**. Rotation uses the currently applied portrait or landscape margins. Closing settings keeps pending Display Area edits for this stream. On reopening, expandable panels are closed and the profile selector shows the applied layout. **Save & Apply** synchronizes the profile automatically. Disconnecting discards unapplied Display Area edits.
 
-**Virtual Display** requires KDE Plasma Wayland with managed Sunshine and Automatic or KWin capture. Select Match Device or a supported resolution and Automatic, Landscape or Portrait orientation. Open **Display Settings** to change resolution, scale and refresh. Open **Display Area Preview** to inspect safe edges. Under **Physical Displays**, **Keep Current Layout** adds a virtual screen to the right. **Turn Off** switches physical screens off after video confirmation. A previously checked option selects Turn Off. Otherwise Keep Current Layout is the default. **Custom Layout** uses a Streaming Profile for this session. Use the plus or pencil with configuration permission and sync before starting. **Layout Preview** shows the proposed arrangement. Settings on this device supply the virtual size, orientation and scale. The browser remembers its own choice per paired PC. A renamed profile stays selected. Select again if it was deleted. The backend saves the original layout before changing it, verifies capture before disabling monitors, and restores physical displays before removing the virtual output. Native virtual output uses SDR. Choose 60, 90, 120, 144 or 165 Hz where KDE accepts and verifies the requested mode. Stream FPS is independent. Match Device keeps automatic dimensions within the current viewer’s 2160-pixel height limit to support tall phone displays. Automatic rotation follows the settled usable viewer area and reuses the same screen. The managed capture is reinitialized for a new display mode and the viewer checks the decoded dimensions. If the requested mode cannot be supported safely, Remote attempts to retain the previous stream and reports the limitation. Game Mode keeps physical display settings.
+#### Virtual Display
+
+**Requirement** · Virtual Display requires KDE Plasma Wayland with managed Sunshine and Automatic or KWin capture. Select Match Device or a supported resolution and Automatic, Landscape or Portrait orientation. Open **Display Settings** to change resolution, scale and refresh. Open **Display Area Preview** to inspect safe edges.
+
+| Physical Displays | During playback |
+| --- | --- |
+| **Keep Current Layout** | Adds a virtual screen on the right. This is the default unless Turn Off was previously selected. |
+| **Turn Off** | Disables physical screens after video confirmation. |
+| **Custom Layout** | Uses a Streaming Profile for this session. |
+
+Use the plus or pencil with configuration permission and sync before starting. **Layout Preview** shows the proposed arrangement. Settings on this device supply the virtual size, orientation and scale. The browser remembers its own choice per paired PC. A renamed profile stays selected. Select again if it was deleted.
+
+**Recovery** · The backend saves the original layout before changing it, verifies capture before disabling monitors, and restores physical displays before removing the virtual output.
+
+#### Modes and rotation
+
+Native virtual output uses SDR. Choose 60, 90, 120, 144 or 165 Hz where KDE accepts and verifies the requested mode. Stream FPS is independent. Match Device keeps automatic dimensions within the current viewer’s 2160-pixel height limit to support tall phone displays. Automatic rotation follows the settled usable viewer area and reuses the same screen. The managed capture is reinitialized for a new display mode and the viewer checks the decoded dimensions. If the requested mode cannot be supported safely, Remote attempts to retain the previous stream and reports the limitation. Game Mode keeps physical display settings.
 
 ### Floating Controls
 
-Tap the circular floating button for the default control interface, Quick Menu or Function Bar, drag it to reposition it or hold it to open the Function Bar. The bar stays visible during interaction. Use its drag handle, Quick Menu or collapse control. Under **Floating Controls**, edit the command selection and order, preview the layout, choose toolbar size, opacity, orientation and snapping. Reset Position keeps your chosen commands. The app remembers the layouts per PC on this device.
+Tap the circular floating button for the default control interface, Quick Menu or Function Bar, drag it to reposition it or hold it to open the Function Bar by default. The bar stays visible during interaction. Use its drag handle, Quick Menu or collapse control. Under **Floating Controls**, edit the command selection and order, preview the layout, choose toolbar size, opacity, orientation and snapping. Reset Position keeps your chosen commands. The app remembers the layouts per PC on this device.
 
-The **Function Bar** supports both individual commands (such as `Esc`, `Ctrl`, `Tab`, `F1` or a single shortcut) and **expandable command groups** marked with a corner indicator. Tap a group button to open its anchored popover (clamped within the safe viewport in both portrait and landscape), tap another group to switch directly, or tap the same button, outside or **Escape** to close it. Available groups include **Functions (F1–F12)** (F1–12), **Navigation** (Nav, arrow keys, `Home`, `End`, `PgUp`, `PgDn` — stays open for repeated taps and supports hold-to-repeat on arrows), **Clipboard** (`Copy`, `Copy to Device`, `Paste`, `Paste from Device`), **Shortcuts** (`Cut`, `Select All`, `Undo`, `Redo`, `Alt+Tab`, `Alt+F4`, `Ctrl+Shift+Esc`), **Special Keys** (Keys), **Modifiers** (Mod) (stays open with hold-to-lock), **View Controls**, **Input** and **Streaming**. In **Edit Function Bar**, use **Single command** + **Add** for individual keys or **Expandable group** + **Add Group** for full groups (shown with a **Group** badge in the list). Both **Edit Quick Menu** and **Edit Function Bar** mark already-added items as disabled **(Added)** to prevent duplicates.
+| Optional control | What opens |
+| --- | --- |
+| **Gamepad** | The same virtual pad used during playback. Menus release held inputs. |
+| **App Launcher** | The shared picker. Desktop apps require Desktop Mode and the launcher needs automation access. |
+| **Favorite Actions** | A searchable list of available favorites. |
+| **Select Audio** | The PC output and input picker. |
+
+Choose these under **Long Press Action**, **Edit Quick Menu** or **Edit Function Bar**. For **Keyboard**, hold until **Release** appears, then lift your finger. Moving the button cancels the hold.
+
+#### Function Bar
+
+The **Function Bar** supports both individual commands (such as `Esc`, `Ctrl`, `Tab`, `F1` or a single shortcut) and **expandable command groups** marked with a corner indicator. Tap a group button to open its anchored popover (clamped within the safe viewport in both portrait and landscape), tap another group to switch directly, or tap the same button, outside or **Escape** to close it.
+
+Available groups include **Functions (F1–F12)** (F1–12), **Navigation** (Nav, arrow keys, `Home`, `End`, `PgUp`, `PgDn` — stays open for repeated taps and supports hold-to-repeat on arrows), **Clipboard** (`Copy`, `Copy to Device`, `Paste`, `Paste from Device`), **Shortcuts** (`Cut`, `Select All`, `Undo`, `Redo`, `Alt+Tab`, `Alt+F4`, `Ctrl+Shift+Esc`), **Special Keys** (Keys), **Modifiers** (Mod) (stays open with hold-to-lock), **View Controls**, **Input** and **Streaming**.
+
+In **Edit Function Bar**, use **Single command** + **Add** for individual keys or **Expandable group** + **Add Group** for full groups (shown with a **Group** badge in the list). Both **Edit Quick Menu** and **Edit Function Bar** mark already-added items as disabled **(Added)** to prevent duplicates.
+
+### Display scale
 
 **Scale** under Virtual Display changes the KDE desktop scale from 50–300%, with a 100% default and an effective logical desktop resolution preview. During streaming, select Apply and Restart to apply a new scale. Automatic rotation preserves the applied scale. Physical monitors keep their scaling.
 
-**Mouse & Touch** offers separate Touchscreen, Physical Mouse & Trackpad and Cursor Appearance settings. **Trackpad** is the default for new or reset touchscreen settings and moves the PC pointer like a touchpad. Choose **Direct Pointer** to position the pointer on touch down, then slide one finger without clicking, tap to click, double-tap to double-click, hold then slide to drag, or use two fingers to right-click or scroll. Pointer Offset positions the pointer above your finger in CSS pixels and decreases near visible edges. Set it to zero for exact positioning. **Point and Drag** clicks on tap and drags immediately when sliding, and **Local Cursor** pairs relative movement with a zero-latency client-side cursor for higher-latency links. Physical Mouse & Trackpad offers **Absolute Pointer**, **Relative Mouse** (with Lock Mouse for 3D games) and **Local Cursor**. Host cursor capture depends on Sunshine. **Zoom & View** changes only the client picture. Fit is 100%, Zoom reaches 400%, Move View pans and supports pinching, and Reset View appears when the view changes and restores Fit and normal input.
+### Mouse & Touch
+
+**Mouse & Touch** offers separate Touchscreen, Physical Mouse & Trackpad and Cursor Appearance settings. **Trackpad** is the default for new or reset touchscreen settings and moves the PC pointer like a touchpad. Choose **Direct Pointer** to position the pointer on touch down, then slide one finger without clicking, tap to click, double-tap to double-click, hold then slide to drag, or use two fingers to right-click or scroll. Pointer Offset positions the pointer above your finger in CSS pixels and decreases near visible edges. Set it to zero for exact positioning. **Point and Drag** clicks on tap and drags immediately when sliding, and **Local Cursor** pairs relative movement with a zero-latency client-side cursor for higher-latency links.
+
+Physical Mouse & Trackpad offers **Absolute Pointer**, **Relative Mouse** (with Lock Mouse for 3D games) and **Local Cursor**. Host cursor capture depends on Sunshine.
+
+#### Move View
+
+**Zoom & View** changes only the client picture. Fit is 100%, Zoom reaches 400%, Move View pans and supports pinching, and Reset View appears when the view changes and restores Fit and normal input.
+
+### Gamepad
 
 **Gamepad** uses the exact same shared touch pad component, per-PC layout and stick calibration as **Remote Input → Virtual Pad**, and prevents ordinary gameplay touches from moving the PC mouse. Touching anywhere inside a stick area anchors a relative `(0, 0)` origin under your thumb with visual feedback inside the ring. Sticks use rendered CSS-pixel radii, rigid circular clamping, a **4%** default Scaled Radial Deadzone (remapping `[deadzone, 1.0]` smoothly onto `[0.0, 1.0]`, and starting immediately with zero dead zone when set to `0%`), a smooth progressive response curve (transparently tuned slightly gentler in Desktop Mode and responsive in Game Mode, with no extra mode button) and immediate zero-inertia recentering on release or touch cancellation. Opening the gamepad collapses the floating controls. Tap its icon again to hide it and release its controls. Edit the pad layout before or during a session. Open Appearance to set opacity and supported haptics. Selected controls stay fully visible.
 
-**Picture-in-Picture**
+### Picture-in-Picture
 
 Choose **Picture-in-Picture** in the floating controls during playback. Remote asks the browser to open a system video window. If that request is unavailable or refused, the draggable **Mini Player** keeps the stream visible inside Remote. Drag the player to reposition it. **Hide Mini Player** leaves a small button to show it again. **Expand** returns to the viewer. **Stop Streaming** ends the session after confirmation.
 
 On iPhone and iPad, use a Safari tab to try system Picture-in-Picture. Remote uses the in-app player in standalone Apple Home Screen mode. Support also varies by browser on Android and desktop. The system can suspend background playback or close the window. Leaving system Picture-in-Picture while Remote stays hidden can end the stream. Return to Remote to check the session before starting again.
 
+### Keyboard & Clipboard
+
 **Keyboard & Clipboard** opens or hides the device keyboard. Focus the PC field first. Copy, Cut and Paste are PC keyboard shortcuts. Tap Copy or Paste for the menu of clipboard choices beside its button. Paste from Device sends approved phone text for insertion; Copy to Device copies the current PC selection and transfers the verified new text. Cross-device transfers require Clipboard permission and browser access. Where a fresh copy cannot be verified, Remote reports an error. If browser access is denied, use the offered manual text box. Toolbar interaction preserves the device keyboard focus where supported. Tap a modifier on the Function Bar to arm it for one combination, hold to lock it and tap again to release. Select the default control interface in Floating Controls. The Function Bar can align automatically with the nearest edge. Both surfaces have their own editable command lists. The floating button and Function Bar hide after five seconds of inactivity. Touch the streaming surface to reveal them. Playing with the virtual gamepad keeps the controls hidden.
 
-**Video & Quality** shows video statistics and recovery status. Turn on **Statistics** to compare received, decoded and presented FPS during motion. Frame P95 describes longer intervals between expected presentations. Media P95 uses video timestamps. A dash means unavailable. Static scenes can reduce FPS and bitrate. On the Apple Home Screen, expanding the Mini Player releases its extra video output. Amber indicates sustained connection degradation and red indicates severe problems or interrupted video. The app tries bounded recovery. A longer interruption or closed app allows the host lease to expire. Select **Stop Streaming** and confirm to stop immediately. If KDE recovery is pending, choose Retry Display Recovery or Keep Current Display Layout.
+### Statistics and troubleshooting
+
+**Video & Quality** shows video statistics and recovery status. Turn on **Statistics** to compare received, decoded and presented FPS during motion. Frame P95 describes longer intervals between expected presentations. Media P95 uses video timestamps. A dash means unavailable. Static scenes can reduce FPS and bitrate. On the Apple Home Screen, expanding the Mini Player releases its extra video output. Amber indicates sustained connection degradation and red indicates severe problems or interrupted video.
+
+#### Reconnection
+
+**Limit** · iOS can suspend or discard Remote. When the PC receives the background notice, it allows up to two minutes for a brief interruption. Returning to the same page resumes the heartbeat and attempts video recovery on the existing session. If the notice cannot be delivered, the ordinary 55-second lease applies. A network change can require a new session. A longer interruption or closed app allows the host lease to expire. Select **Stop Streaming** and confirm to stop immediately. If KDE recovery is pending, choose Retry Display Recovery or Keep Current Display Layout.
 
 
 ## Settings
 
 Choose a paired PC at the top. **This device** groups appearance, navigation, start page and notification preferences. Choose the default start page under Appearance. Explicit links and launcher shortcuts still open their intended destinations. The default falls back to Dashboard when unavailable. The Guide opens the current section when a topic is available. **Selected PC** groups connection preferences, backups, aliases, host information and profiles, subject to your permissions. Expand a heading to edit its settings, then select it again to collapse the section. Open the PC name to change automatic synchronization. Save edits before leaving Settings.
 
-- Expand **Navigation menu**, select the pages to show and choose **Save menu**. Restore pages here at any time. Hidden pages can still open from Quick Access when authorized.
+- Expand **Navigation Menu**, select the pages to show and choose **Save menu**. Restore pages here at any time. Hidden pages can still open from Quick Access when authorized.
 
 - **Paired PCs** selects the PC and sets its local name and sync preference. **Remove PC from this device** removes the saved pairing and local edits for that PC.
 - **Appearance** selects **System**, **Light** or **Dark**.
@@ -219,7 +295,7 @@ Tap an alert to open its section. Remote waits for the PC and permissions before
 
 Use **Install app** in a compatible Android browser at the trusted HTTPS address. Long-press the installed Remote icon for **Streaming**, **Remote Input**, **Virtual Pad**, **Clipboard** and **Actions**. Drag an entry onto the Home Screen if your launcher permits it. Remote Streaming opens setup. Remote Input waits for Connect. Virtual Pad uses its normal direct input session.
 
-The browser and launcher decide which entries appear and how many fit. A bookmark may lack shortcuts. If missing, open the installed app online, finish pending edits or streaming, allow the update and reopen it. Allow time for the launcher to refresh the manifest. Check browser updates and launcher support before clearing anything. Keep site data to preserve pairing. iOS does not provide equivalent Android launcher menus.
+**Limit** · These are shared manifest entries. Remote cannot set native dynamic shortcuts per device. A WebAPK update can take a day or longer. The browser and launcher decide which entries appear and how many fit. A bookmark may lack shortcuts. If missing, open the installed app online, finish pending edits or streaming, allow the update and reopen it. Allow time for the launcher to refresh the manifest. Check browser updates and launcher support before clearing anything. Keep site data to preserve pairing. iOS does not provide equivalent Android launcher menus.
 
 ## External integrations
 

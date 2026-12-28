@@ -55,8 +55,8 @@ def site_files(version=VERSION):
         symbol = 'controllers' if key=='virtual-pad' else key
         path = re.search(r"^ +'?"+re.escape(symbol)+r"'?:'([^']+)'",symbols,re.M)[1]
         svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 32 32">'
-               '<rect width="32" height="32" rx="8" fill="#5737a5"/>'
-               '<path transform="translate(4 4)" stroke="white" fill="none" stroke-width="2" '
+               '<rect width="32" height="32" rx="10" fill="#10121b"/><circle cx="16" cy="16" r="15" fill="#6545be"/>'
+               '<path transform="translate(5 5) scale(.917)" stroke="white" fill="none" stroke-width="2.2" '
                'stroke-linecap="round" stroke-linejoin="round" d="'+path+'"/></svg>')
         files['icons/'+key+'.png'] = subprocess.check_output(['magick','svg:-','-strip','PNG:-'],input=svg.encode())
     icon_version = sha256(b''.join(data for name,data in files.items() if name.startswith('icons/'))).hexdigest()[:16].encode('ascii')
