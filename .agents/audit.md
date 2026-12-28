@@ -2,7 +2,7 @@
 
 ### 1.6.1-experimental.2
 
-Focused Remote follow-up only. Resume from [acceptance](checklist-161.md) and PLAN.md. Keep the existing PWA identity and five static launch destinations. No issue edits.
+Published 1.6.1-experimental.2 and verified both assets and update discovery. Resume from [acceptance](checklist-161.md) and PLAN.md. Keep the existing PWA identity and five static launch destinations. No issue edits.
 
 ### 1.6.0-experimental.1
 

@@ -13,7 +13,11 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 - [x] WebKitGTK passed Remote, Manager, guided setup, components, input layouts, PWA migration from the pinned 1.5.0 archive and packaged 1.6.0-experimental.1 rotation. Fixed a six-pixel offline guide overflow at 320px by containing hidden table headings. Rebuilt Remote and replayed the full Remote smoke suite. Confirmed one controller registration through three menu cycles and explicit removal on close.
 - [x] Ruff and diff checks passed. Both builds matched byte for byte. Local archives in the parent directory are bazzite-companion-1.6.1-experimental.2.pyz and .zip. The 1.6.0-experimental.1 release reader saw its own version before publication.
 - [x] Tag v1.6.1-experimental.1 at 6b5e4d6 failed the collaboration file size check after the last handoff edit. No release published. Kept the tag, shortened the note and advanced the revision per CONTRIBUTING.md. Repeat all checks after coordination edits.
-- [ ] Verify branch and tag workflows, both public assets and previous-version update discovery.
+- [x] Published [1.6.1-experimental.2](https://github.com/marcog1995/bazzite-companion/releases/tag/v1.6.1-experimental.2) at 164de8489864f018c9d50087dcc06dba7d6e8039 as a non-draft pre-release. [CI](https://github.com/marcog1995/bazzite-companion/actions/runs/52200385751) passed. [Release](https://github.com/marcog1995/bazzite-companion/actions/runs/52200389838) passed on retry after a WebKit timeout navigating to about:blank during legacy migration. The same pinned archive passed locally. No source changes between attempts.
+- [x] Downloaded both assets without authentication. GitHub sizes and SHA-256 values matched the local builds and the nested PYZ matched the separate executable.
+  - PYZ 1,707,520 bytes · `a1ddc9eaf21dfc1d870886bd683a4b0e7d13bf74bb487b71475a5e4277cf8fcd`
+  - ZIP 1,823,786 bytes · `94425671440abbb522a4684ca40febed919691dcfda6eb769a7c0fa0bc0ddc3e`
+- [x] The previous Experimental reader found .2. With the 1.6.0-experimental.1 launcher in an isolated HOME, available and canDownload were true and the downloaded PYZ passed inspection. Chromium emulation also retained scale 1 in Clipboard and Devices & Wake. The focused Clipboard field retained its text.
 - [ ] Physical acceptance in [the checklist](.agents/checklist-161.md). No installation, issue changes or Stable publication.
 
 ## 2026-12-28 · 1.6.0-experimental.1
