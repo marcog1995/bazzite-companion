@@ -4,6 +4,63 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
+## 2026-12-28 · 1.6.2-experimental.1
+
+- [x] Consolidated unpublished 1.6.1 revisions .3–.6 since v1.6.1-experimental.2. Keep the saved theme independent of the effective Remote theme. Derive Dark from pending start, local viewer, closing request and the owner's suspended session. Retain ownership through restoration. Keep layout classes separate. Removed animation-frame and viewport theme rewrites.
+- [x] Private Linux HOME and XDG. Ruff, Node and JavaScriptCore (43 each for JS), Python (579 passed, one live PipeWire skip), ten headless Gamescope layouts and both WebKitGTK hosts passed. Checked input layouts, guided setup, components, 120 s idle, owner and restore-only projections, delayed stop, cancellation, failed resume and stored preferences. Corrected the IndexedDB assertion to use getSetting.
+- [x] Packaged .2 → 1.6.2-experimental.1 paired rotation passed. Nine simulated turns took 2.076–2.085 s to request and 85–89 ms more to simulated playback. Viewport-only changes and short turns did not replace capture. Tested Mini Player expansion, Dashboard navigation, safe insets, logs and notifications.
+- [x] Pinned 1.5.0 migration passed after sending the missing orientation signal in the test at both window changes. Repeated the paired quick scenario with Light, System and Dark using temporary theme variants. Both simulated session switches, retry, delayed disconnect and cancellation passed for each.
+- [x] Two identical builds in the parent directory and a temporary directory. Verified archives, CRCs, nested PYZ, Manager, Remote and Decky versions and collaboration exclusions.
+  - PYZ 1,723,931 bytes · `347c2037e1c84be200a278ebf2e3431dfa16c46ad76f4663a55c73fc189f094b`
+  - ZIP 1,842,651 bytes · `d0b1618cc4b39d0c6a95f4c5e393e8d1f78090099e08ad718e3f2c02daf53a9c`
+- [ ] Verify tag workflow, public downloads and discovery by the previous Experimental Manager.
+- [ ] Repeat [physical acceptance](.agents/checklist-161.md) on iPhone and iPad, two paired devices, Sunshine and KWin. Check system icons, safe area, actual mode switches, suspension, recovery, controller and audio on hardware. No host installation or physical uinput test.
+
+## 2026-12-28 · 1.6.1-experimental.6 · Local only
+
+- [x] Preserved the uncommitted .5 work. The BCM download directory was empty. A late orientation signal could miss the geometry callback until the next 8.5 s heartbeat. Geometry updates also reset the 650 ms timer. Use one fixed 2000 ms window per direction and read the current geometry at replacement. Decoded video can trigger the existing readiness checks before the 1600 ms fallback. Desktop and Game Mode probes are unchanged.
+- [x] Apply playback colors before Mini Player expansion and reconcile after layout. Keep theme media queries stable and paint the inset inside native fullscreen too. No tablet rule was found that overrides the playback root. Native system chrome remains unverified.
+- [x] Use the existing change cursor and monotonic lease deadline for all authorized streaming clients. Resume requires the paired owner, peer, endpoint and viewer generation. Give other devices a restore-only identifier and serialize teardown, expiry and resume with the session lock.
+- [x] Private HOME and XDG checks passed for streaming (75), Remote (111), layout (40), File Transfer (13), layers and project rules (12), JavaScriptCore (43), both WebKit hosts, reopen, paired quick start and simulated Desktop ↔ Game transitions. Manager focus passed on an isolated rerun. Reran interrupted concurrent Xvfb checks separately.
+- [x] Packaged .5 → .6 WebKitGTK upgrade passed. Five landscape requests took 2.083–2.089 s and four portrait requests took 2.086–2.095 s from the test window change. Simulated playback added 86–88 ms compared with about 1.63 s before the decoded event check. Viewport-only resize and a 700 ms turn produced no replacement. Corrected the test to change the visual and layout rectangles together. An isolated real-time run with mocked capture observed matching remaining times on both clients and one recovery at 120.105 s. Shortened the handoff to fit the 24 KB rule and reran project checks.
+- [x] Built twice and compared both packages byte for byte. Verified release inspection, CRCs, nested PYZ, Manager, Decky and Remote versions and collaboration exclusions. Parent directory SHA-256 for PYZ `88e243e98b0a07432eb9e0d699010520bfd30c3fc3bc7892a63fa69f15022f99` and ZIP `4d06b95f17d462b2d2badfbe332b2e15e23c5c05925dacedebc3c2cb82cdf71d`. No installation, push, tag, publication or issue change.
+- [ ] Follow [.6 acceptance](.agents/checklist-161.md) on installed iPhone and iPad, two physical clients, KWin, Sunshine and actual session switches. Measure real capture and video startup separately.
+
+## 2026-12-28 · 1.6.1-experimental.5 · Local only
+
+- [x] Preserved local .4 work. Compared the screenshot and recording with the PC journal. KScreen failed to connect at 13:32:00 before KWin started at 13:32:05. Sunshine started three seconds after Gamescope at 13:32:44 and 13:34:29, reported empty KMS lists and failed capture. Each attempt took 45 seconds. The bridge did not start.
+- [x] Serialize teardown, wait at least five seconds after observing the destination and require two ready probes. Check idle units, Gamescope primary Xwayland and active KMS separately from Plasma inventory and recovery. Guard the requested session at start, reload the mode preferences, retry at most three total starts within 120 seconds and preserve cancellation. Keep private diagnostics and fresh Sunshine log checks.
+- [x] Use the dark palette for streaming and the waiting state, paint the top inset above immersive playback and restore the chosen theme and media filters on exit. Share the broadcast icons. Keep Display Actions unchanged.
+- [x] Isolated Linux checks passed for streaming (73), layout (40), Remote (109 plus the new authenticated transition test), input (20), media (4), layers and project rules (12), JavaScriptCore (43), Ruff and whitespace. Combined test_remote* discovery failed five layout imports after earlier fixtures. Reran each module separately.
+- [x] WebKitGTK under Xvfb passed Manager and Remote, reopen and expiration, packaged .4 → .5 rotation, Mini Player, layout rollback, simulated consecutive switches, delayed recovery, failed start retry, saved mode settings, log colors, repeated fixed rotation, cancellation, theme restoration and Dashboard/editor icons.
+- [x] Local build repeated with identical bytes. Verified CRCs, nested PYZ, Manager, Remote and Decky versions and coordination file exclusions. Parent directory SHA-256 for PYZ `c064feeb2e6dcd3ee24b503ae52f6b2d665e0aa2c73b18f992b78cfc4a6410b8` and ZIP `f164a7c7b63867fe3872f002853a44e71aa116d02e3f8d8414431ca049c34a0e`. No installation, push, publication or GitHub issue changes.
+- [ ] Follow .agents/checklist-161.md for physical Gamescope/KWin switches, real capture and desktop restoration and installed iOS system chrome in each theme and orientation. WebKitGTK verifies document styles only.
+
+## 2026-12-28 · 1.6.1-experimental.4 · Local only
+
+- [x] Preserve the local .3 changes. Investigated four screenshots and two recordings. Separate overlay space from automatic capture rotation. Project fixed orientation and retain the existing capture across local rotations. Share startup and file sending, move Floating Controls, attach Reset View and compact notifications.
+- [x] Read five profiles and KScreen inventory without changing the desktop. Four older mirrors saved automatic VRR where KDE now omits the policy. All five plans preflight against the live inventory. Keep uses live state, preserving teardown ownership and the first snapshot. No profile rewrite.
+- [x] Found artwork for four local Steam IDs across nested and flat caches. Keep existing game evidence and artwork keys. Manager uses data images under its CSP, Remote uses blob URLs.
+- [x] Identified the local Sunshine Xbox Series profile and Moonlight v3.0.2 Unknown controller announcement. Standalone uses BC uinput. No input implementation changes.
+- [x] Isolated checks passed for layout (40), streaming (70), backup and status (37), Remote (109), project rules (6), module layers (6), JavaScriptCore (43), Ruff and whitespace. WebKitGTK passed Manager, Remote, packaged .3 → .4 rotation and display recovery scenarios, idle for 120 seconds, reopen with both themes, paired quick starts, page navigation, simulated upload, both searches, fixed rotation, contextual reset, toast geometry and both simulated session changes. Short and long toast probes caught a shared 44 px minimum width. The close button now measures 30 × 30.
+- [x] Local build repeated with identical bytes in a fresh directory. Verified archive contents, embedded PYZ, CRCs, release metadata and collaboration file exclusions. Packages are in the checkout parent. SHA-256 for PYZ `7cc501b741ea38c24c3264f3e966aae7910b2c620aaf236ed507cd13bccfb610` and ZIP `33397fd13f08f66b3ef506c37e35514b7b78c72bfbc5e7afd04df57282019a4d`. No install or publication.
+- [ ] The standalone WebKit update scenario stops at “Editor release”. Reproduced with the earlier .2 → .3 packages. Preserve the controller implementation and assertion for separate investigation.
+- [ ] Physical acceptance per .agents/checklist-161.md, especially iOS installed status bar, mobile suspension and native orientation lock, real mode switches, KWin rollback, game artwork and Steam notifications.
+
+## 2026-12-28 · 1.6.1-experimental.3 · Local only
+
+- [x] Reviewed both Floating Controls screenshots. Grouped the two selectors and editors, kept saved IDs and opened Actions on favorites. Search includes permitted runnable entries without aliases. File Transfer uses the existing Dashboard pin, upload handler and receive folder.
+- [x] Removed the wake effect of background viewport updates. Preserve the collapsed trigger on rotation and reveal it at first playback. Dismiss Quick Menu on Gamepad and hold the mounted pad neutral while hidden. Request black system chrome during streaming and reset on exit.
+- [x] Require live game images for Steam and matching Game desktop entries for non-Steam shortcuts and App Launcher cgroups. Retain independent game triggers and media controls.
+- [x] Report remaining monotonic time through owner-scoped status and display reads. Keep 120 seconds after a background notice and 55 seconds otherwise. Offer recovery after 20 seconds of missed foreground heartbeats. Reuse the lease and applied options with a new viewer generation. Restore through normal session teardown.
+- [x] Private Linux HOME and XDG paths. Python passed 293 targeted tests, including display recovery, expiry with an advanced deadline, permission checks, game fixtures and authenticated HTTPS upload activity. JavaScriptCore passed 43 tests. Ruff passed for changed Python files.
+- [x] Manager WebKitGTK passed including packaged File Transfer. Remote WebKitGTK passed including Actions, pin editing, quick upload, Gamepad and Move View. The 120-second idle run exercised both collapsed and sleeping bars. Reopen tests used an HTTP fixture with 37 seconds remaining and covered restore, expiry, resume request and light/dark document colors. The first virtual screen was too short for tablet tests. Repeated on a larger Xvfb screen. Preserved collapsed-trigger visibility on rotation after the geometry regression test.
+- [x] Paired .2 to .3 package rotation passed with simulated capture, one controller addition and no removal through four toggles. Used X11 and software GL with Cairo after the first canvas test returned zero callbacks.
+- [x] Two identical builds outside Git. Verified CRC, embedded PYZ identity, collaboration exclusions and SHA-256. No installation, push, tag, release or GitHub issue operations.
+  - ../bazzite-companion-1.6.1-experimental.3.pyz · 1,712,213 bytes · `d57b02fc95e3e6ce2bbef601911ade8a081b5957936f49b439990176ac8beeab`
+  - ../bazzite-companion-1.6.1-experimental.3.zip · 1,829,174 bytes · `f3dcf75f89a781f3293616fd9d66d7c239bac172e5b466884344a107b63c5979`
+- [ ] Repeat installed PWA termination, same-peer reconnection, real Sunshine/KWin restoration and Steam controller continuity on hardware. Check Steam and non-Steam titles, iOS indicator contrast during rotation and Android and iOS file selection in both orientations.
+
 ## 2026-12-28 · 1.6.1-experimental.2
 
 - [x] Reviewed three private reference images for guides and keyboard classification. Kept shared launch routes, shortcut identity and existing control layouts. Added optional streaming tools, immediate header Search focus, gesture guards, dark viewer and responsive guide sections.
@@ -315,7 +372,7 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 ## GitHub Issues Tracker (`marcog1995/bazzite-companion`)
 
-Experimental `1.6.0-experimental.1` covers device automations, hardware wake presentation, desktop settings and release discovery. No issue status was changed. The next revision on request is `1.6.0-experimental.2`.
+`1.6.2-experimental.1` retains the tracker below. No GitHub Issues were edited or closed.
 
 See [current verification evidence for all 27 issues](.agents/issues-audit.md). The table records historical implementation milestones. Open issues #11, #20, #21, #25 and #26 await owner review. The lifecycle checks cover shared infrastructure and do not change issue acceptance.
 
@@ -326,7 +383,7 @@ See [current verification evidence for all 27 issues](.agents/issues-audit.md). 
 | `#6` | Manager | Fix keyboard modifier layout (`Ctrl`/`Alt`/`Shift`) | Done | Fixed `.field :is(input:not([type=checkbox]):not([type=radio]), ...)` width cascade & `.field .modifier-row` alignment in `base.css`/`components.css` |
 | `#7` | Remote | Prevent unintended Remote app zoom | Hardware pending | 1.6.1 capture guards and Chromium mobile pinch replay, repeat on physical devices |
 | `#8` | Remote | Fix landscape action search with keyboard open | Done | Removed conflicting 3-col landscape media query, added keyboard-aware `visualViewport`/`virtualKeyboard` sizing (`.search-compact`, `.search-keyboard-open`, scroll lock) |
-| `#9` | Streaming | Persist Function Bar / Quick Menu selection | Done | `9e0a362` (session-scoped `preferredInterface`) |
+| `#9` | Streaming | Persist Function Bar / Quick Menu selection | Done | `9e0a362` (session-scoped `preferredInterface`). Local .3 adds idle refresh coverage. |
 | `#10` | Input | Correct standalone two-finger scroll direction | Done | `9e0a362` (`currentY - twoFingerY` matching streaming) |
 | `#11` | Input | Fix virtual gamepad analog pointer control | Hardware pending | **Audit 2026-12-26.** Check physical reversal, release and drift in Desktop and Game Mode. Wired `createAnalogPointerLoop` (`analogPointerStep`) into Virtual Pad Pointer Mode (Controller Mode preserved), added uinput `absfuzz`/`absflat`, eliminated per-frame `busctl` stalls in `KdeCursorVisibility.hide()` |
 | `#12` | Input | Manage KDE cursor visibility during gameplay | Done | `KdeCursorVisibility` via KWin D-Bus `hidecursor` (cached per burst, runtime-only, ownership-safe, disabled in Gamescope) |

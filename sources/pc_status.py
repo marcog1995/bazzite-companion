@@ -275,6 +275,14 @@ def tracked():
 def image_dimensions(data):
     if data.startswith(b'\x89PNG\r\n\x1a\n') and data[12:16]==b'IHDR' and len(data)>=24:
         return 'png',*struct.unpack('>II',data[16:24])
+    if len(data)>=30 and data[:4]==b'RIFF' and data[8:12]==b'WEBP':
+        if data[12:16]==b'VP8X':
+            return 'webp',*(1+int.from_bytes(data[i:i+3],'little') for i in (24,27))
+        if data[12:16]==b'VP8 ' and data[23:26]==b'\x9d\x01\x2a':
+            return 'webp',*(n&16383 for n in struct.unpack('<HH',data[26:30]))
+        if data[12:16]==b'VP8L' and data[20]==47:
+            size=int.from_bytes(data[21:25],'little')
+            return 'webp',1+(size&16383),1+((size>>14)&16383)
     if data.startswith(b'\xff\xd8'):
         index=2
         while index+4<len(data) and data[index]==255:
@@ -290,18 +298,32 @@ def image_dimensions(data):
 
 
 def artwork(app):
-    if steam_id(app)!=app:
+    app=steam_id(app)
+    if not app:
         return ''
     best=None
     for root in sorted(set(steam_roots())):
         cache=root/'appcache/librarycache'
-        custom=[path for user in steam_users(root) for path in
-                sorted((user/'config/grid').glob(app+'*'))[:32]
-                if re.fullmatch(re.escape(app)+r'(?:p|_hero)?\.(?:jpg|jpeg|png)',path.name,re.I)]
-        candidates=custom+[cache/(app+'_header.jpg'),cache/app/'header.jpg',
-                           cache/app/'library_600x900.jpg',cache/(app+'_library_600x900.jpg')]
-        candidates.extend(sorted((cache/app).glob('*.jpg'))[:64])
-        candidates.extend(sorted((cache/app).glob('*.png'))[:32])
+        # Grid files can be keyed by either shortcut AppID or full GameID.
+        keys=[app]
+        if int(app)>=2**31:
+            keys.extend([str(int(app)-2**32),str((int(app)<<32)|0x02000000)])
+        custom=[user/'config/grid'/(key+suffix+'.'+ext) for user in steam_users(root)
+                for key in keys for suffix in ('','p','_hero') for ext in ('jpg','jpeg','png','webp')]
+        # Steam stores modern library art one level below the AppID in
+        # content-hash directories. Never descend into another app or symlink.
+        folder=cache/app
+        folders=[folder]
+        if not folder.is_symlink() and folder.resolve().is_relative_to(root):
+            folders.extend(p for p in sorted(folder.glob('*'))[:64]
+                           if re.fullmatch('[a-fA-F0-9]{32,64}',p.name) and not p.is_symlink())
+        candidates=custom+[cache/(app+'_'+kind+'.'+ext)
+            for kind in ('header','library_header','library_600x900','library_capsule','library_hero')
+            for ext in ('jpg','jpeg','png','webp')]
+        candidates.extend(path for sub in folders if not sub.is_symlink()
+                          for path in sorted(sub.glob('*'))[:64]
+                          if path.suffix.lower() in ('.jpg','.jpeg','.png','.webp')
+                          and not re.search('logo|blur|icon',path.stem,re.I))
         for path in candidates:
             try:
                 if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(root) or path.stat().st_size>512*1024:
@@ -317,11 +339,11 @@ def artwork(app):
                 ratio=w/h
                 if path in custom:
                     score=0 if 1.5<=ratio<=3 else 1
-                elif path.name.endswith('header.jpg'):
+                elif path.stem.lower().endswith('header'):
                     score=2
                 elif 1.5<=ratio<=3:
                     score=3
-                elif .45<=ratio<=.85:
+                elif .35<=ratio<=.85 or 3<ratio<=4:
                     score=4
                 else:
                     continue
@@ -333,7 +355,17 @@ def artwork(app):
                 continue
     if best:
         return 'data:image/'+best[1]+';base64,'+base64.b64encode(best[2]).decode()
-    return ''
+    if int(app)>=2**31 and (shortcut:=shortcuts().get(app)):
+        # Resolve the same dedicated game executable, never an arbitrary path
+        # from shortcut metadata. Only the existing icon lookup may read art.
+        try:
+            target=Path(shlex.split(shortcut[1])[0]).resolve()
+        except (IndexError,OSError,ValueError):
+            return ''
+        for _,item in applications(desktop_only=True):
+            if desktop_game(item)==target and item.get_display_name()==shortcut[0]:
+                return _launcher_icon(item,False)
+    return _launcher_icon(app,True)
 
 
 def _game_binary(process,exe,folder):
@@ -397,6 +429,23 @@ def game_mode_apps():
         return set(), None
 
 
+_NON_GAME = re.compile(
+    r'helper|launcher|crash|server|updater|unins|setup|anticheat|browser|media player|'
+    r'^(?:firefox|chrome|chromium|brave|msedge|vlc|mpv|spotify|discord|kodi|steam|lutris|heroic|'
+    r'bash|sh|flatpak|bwrap|env|python[.0-9]*|electron|wine(?:64)?(?:-preloader)?|'
+    r'blender|obs(?:64)?|wallpaper engine|retroarch)(?:[ ._-]|$)',re.I)
+
+
+def desktop_game(item):
+    """Require a game category and a dedicated executable, never a shared runner."""
+    categories = set((getattr(item,'get_categories',lambda:None)() or '').split(';'))
+    if 'Game' not in categories or categories.intersection({'Emulator','AudioVideo','WebBrowser'}):
+        return None
+    target = shutil.which(item.get_executable())
+    if target and not _NON_GAME.search(Path(target).name) and not _NON_GAME.search(item.get_display_name()):
+        return Path(target).resolve()
+
+
 def launched_app():
     # A launcher service lives exactly as long as its cgroup. Never infer a
     # foreground application from an arbitrary desktop process or interpreter.
@@ -415,16 +464,20 @@ def launched_app():
                 if fields[0] in ('Z','X') or process.stat().st_uid!=os.getuid():
                     continue
                 start = int(fields[19])/os.sysconf('SC_CLK_TCK')
-                launches[unit.name] = (min(start,launches.get(unit.name,(start,))[0]),found[1])
+                exe = (process/'exe').resolve(strict=True)
+                launches[(found[1],exe)] = min(start,launches.get((found[1],exe),start))
             except (OSError,ValueError,IndexError):
                 continue
     if launches:
         import remote_streaming
         if remote_streaming.session_kind() not in ('wayland','x11'):
             return None
-        start,key = max(launches.values())
         for row,item in applications(desktop_only=True):
-            if row['id']==key and row['kind']=='App':
+            key = row['id']
+            if row['kind']=='App' and any(app==key for app,_ in launches):
+                start = launches.get((key,desktop_game(item)))
+                if start is None:
+                    continue
                 minutes=max(0,int((time.clock_gettime(time.CLOCK_BOOTTIME)-start)/60))
                 return dict(id=key,name=row['name'],minutes=minutes,source='App Launcher',art=_launcher_icon(item,False))
 
@@ -434,10 +487,11 @@ def playing(include_art=True):
     live={app:{pid for pid in pids if str(pid).isdecimal() and (PROC/pid).exists()} for app,pids in tracked().items()}
     live={app:pids for app,pids in live.items() if pids}
     shortcut_catalog=None
+    desktop_games=None
     window_apps, graphics_focus=game_mode_apps()
     focused=None
     def match(candidates):
-        nonlocal shortcut_catalog,focused
+        nonlocal shortcut_catalog,desktop_games
         library={key:(name,folder) for key,name,folder in games(candidates)}
         if set(candidates)-library.keys() and shortcut_catalog is None:
             shortcut_catalog=shortcuts()
@@ -449,35 +503,31 @@ def playing(include_art=True):
             for pid in sorted(pids)[:128]:
                 try:
                     process=PROC/pid
-                    # Steam runtime containers can expose a Wine/launcher
-                    # executable outside the host game folder. A verified
-                    # Gamescope game window plus live Steam tracking is stronger
-                    # evidence than that executable's filesystem path.
-                    window_match=app in window_apps and process.stat().st_uid==os.getuid()
-                    # A Steam-tracked native/Proton PID and matching game image
-                    # also work when a sandbox strips the Steam environment.
-                    tracked_image=app in library and pid in live.get(app,()) and process.stat().st_uid==os.getuid()
-                    if not window_match and not tracked_image and app not in process_apps(process):
+                    if process.stat().st_uid!=os.getuid():
                         continue
-                    if window_match:
-                        binary=None
-                    elif app in library:
-                        exe=(process/'exe').resolve(strict=True)
+                    tracked_pid=pid in live.get(app,())
+                    if not tracked_pid and app not in process_apps(process):
+                        continue
+                    exe=(process/'exe').resolve(strict=True)
+                    if _NON_GAME.search(name):
+                        continue
+                    if app in library:
                         binary=_game_binary(process,exe,library[app][1])
+                        # A sandbox may remap the installation path. Require a
+                        # tracked window and a matching native image name.
+                        if (not binary and tracked_pid and app in window_apps
+                                and exe.stem.casefold()==library[app][1].name.casefold()):
+                            binary=exe.name
                     else:
-                        exe=(process/'exe').resolve(strict=True)
-                        try:
-                            target=shlex.split(shortcut[1])[0]
-                        except (ValueError,IndexError):
-                            target=''
-                        binary=exe.name if target and Path(target).name==exe.name else ''
-                        if not binary and exe.name not in ('bash','sh','flatpak','steam','steamwebhelper','bwrap','pressure-vessel'):
-                            if focused is None:
-                                import remote_streaming
-                                focused=remote_streaming.focused_game_app() or 0
-                            if str(focused)==app:
-                                binary=exe.name
-                    if not window_match and (not binary or re.search('helper|launcher|crash|server|updater|unins|setup|anticheat',binary,re.I)):
+                        target=shlex.split(shortcut[1])[0]
+                        if Path(target).resolve()!=exe:
+                            continue
+                        if desktop_games is None:
+                            desktop_games={desktop_game(item) for _,item in applications(desktop_only=True)}
+                        if exe not in desktop_games:
+                            continue
+                        binary=exe.name
+                    if not binary or _NON_GAME.search(binary):
                         continue
                     fields=text(process/'stat',2048).rsplit(')',1)[1].split()
                     if fields[0] in ('Z','X'):
@@ -532,7 +582,7 @@ def sample(metrics=True,game=False,art_key=None,*,include_apps=False):
             data['rows'],data['ticks'] = hardware(data.get('ticks'))
             data['sampled'] = now
             changed = True
-        if game and now-data.get('checked',-15)>=3.9:
+        if game and now-data.get('checked',-15)>=1.9:
             current=playing(False)
             if current and current.get('id'):
                 previous=data.get('game') or {}
@@ -546,9 +596,8 @@ def sample(metrics=True,game=False,art_key=None,*,include_apps=False):
                     data['artChecked']=now
             data.update(game=current,checked=now)
             changed = True
-        # Game triggers read only the Steam sample. The dashboard can
-        # independently fall back to a live App Launcher service.
-        if game and include_apps and not data.get('game') and now-data.get('appChecked',-15)>=3.9:
+        # Only dashboard consumers include verified desktop games.
+        if game and include_apps and not data.get('game') and now-data.get('appChecked',-15)>=1.9:
             app=launched_app()
             if app:
                 app['artKey']=hashlib.sha256(app['art'].encode()).hexdigest() if app['art'] else ''

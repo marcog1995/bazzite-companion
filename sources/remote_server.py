@@ -167,6 +167,7 @@ class RemoteApplication:
         self.visits = desktop_tools.Connections()
         try:
             self.changes = sync.ConfigurationChanges()
+            self.streaming.changed = self.changes.streaming_changed
         except OSError:
             self.changes = None
         try:
@@ -938,7 +939,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if route == 'media':
                 return self.send(200, self.server.application.media.command(self.content()))
             if route == 'streaming-displays':
-                return self._streaming_displays(scopes)
+                return self._streaming_displays(scopes,device)
             if route.startswith('streaming-'):
                 return self._streaming(route,device,scopes)
             if self.command == 'GET':
@@ -1018,26 +1019,47 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 return self.send(422,{'error':'Check the browser subscription, push provider and internet connection.'})
         return self.send(200,result)
 
-    def _streaming_displays(self, scopes):
+    def _streaming_displays(self, scopes, device):
         streaming = capture.status(self.server.config,diagnostics=False)
         if 'streaming' not in scopes or not streaming['available']:
             raise PermissionError
         session = self.server.streaming
         changes = getattr(self.server,'changes',None)
         cursor = changes.cursor if changes else None
+        switching = urlsplit(self.path).query == 'handoff=1'
         with session.lock:
             mode = capture.session_kind()
             config = capture.settings()
             layouts = None
             if not session.current:
-                if mode == 'wayland' and config.get('managed'):
-                    layouts = session.layout.options(probe_virtual=capture.virtual_supported(config,mode))
+                if mode == 'wayland' and (config.get('managed') or switching):
+                    layouts = session.layout.options(probe_virtual=bool(config.get('managed') and capture.virtual_supported(config,mode)))
                 else:
                     layouts = {'adaptive':False,'profiles':[]}
-            result = {'displays':capture.display_options(session.inventory),'layouts':layouts,'cursor':cursor,
+            live = {}
+            current = session.current
+            if (current and current.get('virtual') and current['device']==device
+                    and current['client']==self.media_peer() and current['remote']==self.server.config and mode=='wayland'):
+                inventory = []
+                try:
+                    _, outputs, _ = session.layout.snapshot(inventory=inventory)
+                    virtual = outputs[current['virtual']['id']]
+                    live = {'physical':inventory,'position':virtual['position'],'primary':virtual['priority']==1}
+                except (KeyError, OSError, RuntimeError, ValueError):
+                    pass
+            result = {'liveLayout':live,'desktopReady':mode=='wayland' and not config.get('managed'),
+                      'displays':capture.display_options(session.inventory),'layouts':layouts,'cursor':cursor,
                       'session':mode,'captureIssue':capture.stream_session_issue(mode,config),
                       'recoveryPending':session.layout_pending(),
-                      'displayRecovery':session.recovery_status(mode)}
+                      'displayRecovery':session.recovery_status(mode),
+                      'waitingStream':session.waiting(device,self.media_peer(),self.server.config)}
+            if switching and layouts is not None:
+                if result['captureIssue']:
+                    bcm_log.record('streaming',f'{mode}-capture-wait')
+                else:
+                    result['transitionIssue'] = capture.transition_issue(mode,layouts)
+                if not config.get('managed'):
+                    result['layouts'] = {'adaptive':False,'profiles':[]}
         return self.send(200,result)
 
     def _streaming(self, route, device, scopes):
@@ -1063,7 +1085,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if not self.server.action_gate.acquire(blocking=False):
                 raise ValueError('Another action is running.')
             try:
-                result, cookie = self.server.streaming.begin(device,self.media_peer(),data,remote=config)
+                if 'resumeInputId' in data:
+                    result, cookie = self.server.streaming.reconnect(device,self.media_peer(),config,data['resumeInputId'])
+                else:
+                    result, cookie = self.server.streaming.begin(device,self.media_peer(),data,remote=config)
             finally:
                 self.server.action_gate.release()
             kind = access.mode(config)
@@ -1103,9 +1128,13 @@ class RemoteHandler(BaseHTTPRequestHandler):
             changes = getattr(self.server,'changes',None)
             return self.send(200,{**report,'active':active,'cursor':changes.cursor if changes else None})
         else:
-            self.server.streaming.end(device,data.get('lease'),client=self.media_peer(),
-                remote=config,input_id=data.get('inputId'))
-            return self.send(200,{'active':False,'recoveryPending':self.server.streaming.layout_pending()})
+            if 'restoreInputId' in data:
+                self.server.streaming.reconnect(device,self.media_peer(),config,data['restoreInputId'],restore=True)
+            else:
+                self.server.streaming.end(device,data.get('lease'),client=self.media_peer(),
+                    remote=config,input_id=data.get('inputId'))
+            return self.send(200,{'active':False,'recoveryPending':self.server.streaming.layout_pending(),
+                                  'displayRecovery':self.server.streaming.recovery_status()})
 
     def verify_transfer(self, device):
         if (self.server.finished.is_set() or not access.active_config(self.server.config)
@@ -1243,6 +1272,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 'incomingCount':self.server.application.transfers.count(device) if files else 0, 'mode':access.mode(self.server.config),'session':session,
                 'streaming':streaming and capture.status(self.server.config)['available'],
                 'displayRecovery':controller.recovery_status(session) if streaming and controller else 'clear'}
+        if state['streaming'] and controller and (controller.current or controller.restoring):
+            state['waitingStream'] = controller.waiting(device,self.media_peer(),self.server.config)
+        else:
+            state['waitingStream'] = None
         state['secureTools'] = access.mode(self.server.config)!='http' and self.server.config['origin']==self.server.config['endpoint']
         state['nowPlaying'] = bool('control' in scopes and enabled.get('system-audio') and getattr(self.server, 'changes', None))
         if {'control', 'configuration'}.intersection(scopes):

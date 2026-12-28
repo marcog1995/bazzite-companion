@@ -12,7 +12,7 @@ export const commandGroups={
     ['redo','Redo',{key:'KeyY',mods:['Ctrl']}],['alt-tab','Alt+Tab',{key:'Tab',mods:['Alt']}],
     ['alt-f4','Alt+F4',{key:'F4',mods:['Alt']}],['task-manager','Ctrl+Shift+Esc',{key:'Escape',mods:['Ctrl','Shift']}]],
   View:[['zoom-in','Zoom In'],['zoom-out','Zoom Out'],['move','Move View'],['fullscreen','Fullscreen']],
-  Tools:[['app-launcher','App Launcher'],['favorite-actions','Favorite Actions'],['audio-output','Select Audio']],
+  Tools:[['file-transfer','File Transfer'],['app-launcher','App Launcher'],['favorite-actions','Actions'],['audio-output','Select Audio']],
   Input:[['mouse','Mouse Mode'],['touch','Touch Mode'],['gamepad','Gamepad']],
   Streaming:[['audio','Mute Audio'],['stats','Statistics'],['settings','Settings'],['menu','Quick Menu'],
     ['bar','Function Bar'],['minimize','Picture-in-Picture'],['disconnect','Stop Streaming']]
@@ -91,7 +91,7 @@ function el(tag,attrs={},...children){
 }
 const button=(text,handler,label=text)=>el('button',{class:'btn',type:'button','aria-label':label,title:label,onclick:handler},text);
 const field=(label,control)=>el('label',{class:'field'},label,control);
-const commandIcons={'app-launcher':'launcher','favorite-actions':'star','audio-output':'select-audio',keyboard:'keyboard',gamepad:'controllers',bar:'function-bar',menu:'quick-menu',
+const commandIcons={'file-transfer':'file-transfer','app-launcher':'launcher','favorite-actions':'actions','audio-output':'select-audio',keyboard:'keyboard',gamepad:'controllers',bar:'function-bar',menu:'quick-menu',
   move:'move',minimize:'minimize',fullscreen:'fullscreen',audio:'audio',settings:'gear',stats:'stats',disconnect:'stop',
   'zoom-in':'zoom-in','zoom-out':'zoom-out','reset-view':'sync',mouse:'mouse',touch:'touch',
   copy:'copy',cut:'cut',paste:'clipboard','paste-pc':'clipboard','paste-device':'paste-device','copy-device':'copy-device',
@@ -331,7 +331,7 @@ export function trackStreamingControls(stage,signal,options={}){
       const anchorRect=trigger.getBoundingClientRect(),bounds=area.getBoundingClientRect();
       const cx=anchorRect.left-bounds.left+anchorRect.width/2,cy=anchorRect.top-bounds.top+anchorRect.height/2;
       const room=[width-cx-30,cx-30,height-cy-30,cy-30];
-      const count=prefs.quick.length+Number(!!options.active?.('reset-view'));
+      const count=prefs.quick.length+Number(prefs.quick.includes('move')&&!!options.active?.('reset-view'));
       const regions=room.map((space,index)=>{
         const horizontal=index<2;
         const along=Math.max(size,space-8),across=(horizontal?height:width)-16;
@@ -382,11 +382,11 @@ export function trackStreamingControls(stage,signal,options={}){
     for(const el of area.querySelectorAll('[aria-haspopup="true"]'))
       el.setAttribute('aria-expanded',String(modal==='secondary'&&!secondary.hidden&&el===secondaryAnchor));
   }
-  function show(next){
+  function show(next,wake=true){
     if(!pending&&(next==='menu'||next==='bar'))preferredInterface=next;
     const changed=mode!==next;
     mode=next;
-    reveal();
+    if(wake)reveal();
     if(pending||modal!=='secondary'){secondaryLife?.abort();secondaryLife=null;}
     trigger.hidden=(!pending&&mode==='bar')||modal==='settings';
     menu.hidden=mode!=='menu'||modal==='settings';
@@ -417,7 +417,7 @@ export function trackStreamingControls(stage,signal,options={}){
       cancelPresses();
       if(modal==='secondary'){secondaryLife?.abort();secondaryLife=null;modal='';secondaryAnchor=null;}
     }
-    show(mode);
+    show(mode,false);
   }
   function close(focus=false){
     if(modal){
@@ -471,7 +471,8 @@ export function trackStreamingControls(stage,signal,options={}){
     const group=barGroups[key];
     const items=key==='copy'?[['copy','Copy'],['copy-device','Copy to Device']]:
       key==='paste'?[['paste-pc','Paste'],['paste-device','Paste from Device']]:
-      group?group.items.map(id=>[id,commands[id].label]):[];
+      group?group.items.flatMap(id=>id==='move'&&options.active?.('reset-view')?[id,'reset-view']:[id])
+        .map(id=>[id,commands[id].label]):[];
     const layout=group?group.layout:'list';
     const keepOpen=!!group?.keepOpen;
     const title=group?group.label:key==='copy'?'Copy':'Paste';
@@ -514,7 +515,8 @@ export function trackStreamingControls(stage,signal,options={}){
     if(id==='settings'){openSettings();return;}
     if(id==='mouse'||id==='touch'){openSettings('mouse');return;}
     if(id==='disconnect'&&!(options.confirmDisconnect?options.confirmDisconnect():window.confirm('Stop streaming?')))return;
-    if(mode==='menu'||(id==='gamepad'&&!options.active?.('gamepad')))show('collapsed');
+    if(id==='gamepad'){modal='';show('collapsed');}
+    else if(mode==='menu')show('collapsed');
     options.command?.(id,hold);
     refresh();
   }
@@ -604,8 +606,9 @@ export function trackStreamingControls(stage,signal,options={}){
   function render(){
     if(modal==='secondary'){modal='';secondaryAnchor=null;show(returnMode);}
     renderLife?.abort();renderLife=new AbortController();
-    menu.replaceChildren(...prefs.quick.map(id=>control(id)),control('reset-view'));
-    body.replaceChildren(...prefs.bar.map(id=>control(id)),control('reset-view'));
+    const controls=list=>list.flatMap(id=>id==='move'?[control(id),control('reset-view')]:[control(id)]);
+    menu.replaceChildren(...controls(prefs.quick));
+    body.replaceChildren(...controls(prefs.bar));
     bar.dataset.orientation=prefs.orientation==='vertical'?'vertical':'horizontal';
     bar.style.setProperty('--bar-size',prefs.size+'px');
     bar.style.setProperty('--bar-opacity',String(prefs.opacity/100));
@@ -629,10 +632,9 @@ export function trackStreamingControls(stage,signal,options={}){
     if(event.target===stage||event.target.closest('#streaming-viewer,#streaming-pan'))reveal();
   });
   document.addEventListener('close',armIdle,{capture:true,signal});
-  listen(stage,'streaming-viewport',()=>{
-    position();
-    if(!stage.classList.contains('streaming-keyboard-open')&&!stage.hasAttribute('data-manual-keyboard'))reveal();
-  });
+  // The host also dispatches viewport updates during background synchronization.
+  listen(stage,'streaming-viewport',position);
+  listen(window,'orientationchange',()=>{if(mode==='collapsed'&&!modal)reveal();});
   listen(document,'visibilitychange',()=>{if(document.hidden){cancelPresses();cancelDrag();interactions.clear();clearTimeout(idleTimer);}else armIdle();});
   listen(window,'blur',()=>queueMicrotask(()=>{if(!document.hasFocus()){cancelPresses();cancelDrag();interactions.clear();armIdle();}}));
   listen(document,'keydown',e=>{

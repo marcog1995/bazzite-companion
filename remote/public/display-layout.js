@@ -302,7 +302,7 @@
   }
 
   // A null profile represents Keep Current Layout. The virtual row exists only for drawing.
-  function project(profile,devices,size,live=true) {
+  function project(profile,devices,size,live=true,activeVirtual=null) {
     const inventory=physical(devices).map(d=>({...d}));
     const outputs=Object.fromEntries(inventory.map(d=>[d.name,{...capture(d),primary:!profile&&d.primary}]));
     Object.assign(outputs,profile?.outputs);
@@ -338,14 +338,15 @@
     const [w,h]=size?size.pixels.map(n=>Math.round(n/size.scale)):[ref?.w||boxes[0]?.w||1,ref?.h||boxes[0]?.h||1];
     const v={w,h,id:virtualId};
     let point=[0,0];
-    if(ref)point=anchorPosition(a,ref,v);
+    if(activeVirtual)point=activeVirtual.position;
+    else if(ref)point=anchorPosition(a,ref,v);
     else if(!profile&&boxes.length){
       const right=Math.max(...boxes.map(b=>b.x+b.w));
       point=[right,Math.min(...boxes.filter(b=>b.x+b.w===right).map(b=>b.y))];
     }
     else if(boxes.length||a?.reference||!profile)issue='Choose an enabled reference display.';
     [v.x,v.y]=point;
-    outputs[virtualId]={enabled:true,primary:!!profile?.virtualPrimary,position:point.join(','),scale:size?.scale||1,
+    outputs[virtualId]={enabled:true,primary:!!(profile?.virtualPrimary??activeVirtual?.primary),position:point.join(','),scale:size?.scale||1,
       mode:size?size.pixels.join('x')+'@'+size.hz:undefined};
     inventory.push({name:virtualId,scale:size?.scale||1,currentMode:outputs[virtualId].mode,logicalSize:[w,h]});
     const note=size?'Estimated · '+w+' × '+h+' logical px · '+size.hz+' Hz · '+formatScale(size.scale):

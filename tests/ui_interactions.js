@@ -2,6 +2,11 @@
 const catalog=document.createElement('div');
 document.body.append(catalog);
 try{
+  const {streaming,'start-streaming':start,'display-actions':displayPath}=bcmCompanion.paths;
+  if(!streaming||start!==streaming+' M12 7l5 3-5 3Z'||displayPath===start||displayPath===streaming)
+    throw Error('Streaming page, direct start and Display Actions must be distinct');
+  const quickSymbols=['actions','file-transfer','start-streaming','file-transfer-menu'].map(name=>bcmCompanion.symbol(name).querySelector('path').getAttribute('d'));
+  if(quickSymbols.some(path=>!path)||new Set(quickSymbols).size!==quickSymbols.length)throw Error('Shared Actions and File Transfer symbols');
   const types=['Controller','Mouse','Keyboard','Wireless Receiver','Audio Device','Uncategorized'];
   const icons=types.map(deviceTypeOverride=>bcmCompanion.deviceSymbol({classification:'Controller',deviceTypeOverride}).outerHTML);
   if(new Set(icons).size!==types.length||icons.at(-1)!==bcmCompanion.deviceSymbol({}).outerHTML)throw Error('Device icon classification');

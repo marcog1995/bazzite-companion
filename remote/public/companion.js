@@ -1,8 +1,11 @@
 // Shared Manager and Remote components. Transport and authority stay with the host.
 globalThis.bcmCompanion = (()=>{
   const paths=Object.freeze({
+    streaming:'M3 8V4h18v15h-7 M3 12a8 8 0 0 1 8 8 M3 16a4 4 0 0 1 4 4 M3 20h.1',
     launcher:'M7 14C9 8 15 3 21 3c0 6-5 12-11 14z M10 9H6l-3 4 4 1 M15 14v4l-4 3-1-4 M6 17l-3 4 4-2 M16 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3',
     timer:'M10 2h4m-2 0v3 M18 7l2-2 M12 9v5l3 2 M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16',
+    'file-transfer-menu':'M3 6V4h7l2 2h9v3H3v11h16l3-11 M3 9V6',
+    'start-streaming':'M3 8V4h18v15h-7 M3 12a8 8 0 0 1 8 8 M3 16a4 4 0 0 1 4 4 M3 20h.1 M12 7l5 3-5 3Z',
     'file-transfer':'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z M14 3v5h5 M9 13h6m-2-2 2 2-2 2 M15 17H9m2-2-2 2 2 2',
     mouse:'M5 10a7 7 0 0 1 14 0v5a7 7 0 0 1-14 0z M12 3v6',
     receiver:'M8 3h8v9H8z M10.5 6v2m3-2v2 M6 12h12v7a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z M11 17h2',
@@ -206,15 +209,17 @@ globalThis.bcmCompanion = (()=>{
     for(const [key,name] of entries)n.add(new Option(name,key,false,key===current));
     return n;
   }
-  function gameImage(source,width){
+  function gameImage(source,width,desktop=false){
     const art=el('img');
     art.width=width;art.alt='';art.artSource=source;
+    const fallback=()=>width===112?art.replaceWith(symbol('controllers')):art.remove();
+    if(desktop){art.onerror=fallback;art.src=source;return art;}
     try {
       const [header,encoded]=source.split(',',2);
       const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
       const url=URL.createObjectURL(new Blob([bytes],{type:header.slice(5,-7)}));
       art.onload=()=>URL.revokeObjectURL(url);
-      art.onerror=()=>{URL.revokeObjectURL(url);art.remove();};
+      art.onerror=()=>{URL.revokeObjectURL(url);fallback();};
       art.src=url;
     } catch {art.hidden=true;}
     return art;
@@ -443,12 +448,12 @@ globalThis.bcmCompanion = (()=>{
           lastGame=gameKey;
           const previous=panels.game?.querySelector('img');
           const info=game?.name&&line(stack(el('strong',game.name),el('small',(game.source||'Steam')+' · Running · '+game.minutes+' min')));
-          if(info&&/^data:image\/(?:jpeg|png);base64,/.test(game.art||'')){
+          if(info&&/^data:image\/(?:jpeg|png|webp);base64,/.test(game.art||'')){
             if(previous?.artSource===game.art)info.prepend(previous);
             else {
-              info.prepend(gameImage(game.art,112));
+              info.prepend(gameImage(game.art,112,desktop));
             }
-          }
+          }else if(info)info.prepend(symbol('controllers'));
           paint('game','Currently Playing',info);
         }
         arrange?.();

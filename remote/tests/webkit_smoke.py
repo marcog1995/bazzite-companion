@@ -23,7 +23,32 @@ class StaticHandler(SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def reply(self, payload):
+        body=json.dumps(payload).encode()
+        self.send_response(200)
+        self.send_header('Content-Type','application/json')
+        self.send_header('Content-Length',str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        data=self.rfile.read(int(self.headers['Content-Length']))
+        if self.path.startswith('/bcm/v1/file-upload?') and data==b'test':
+            return self.reply({'state':'completed','name':'two'})
+        if self.path=='/bcm/v1/streaming-stop' and json.loads(data)=={'restoreInputId':'previous'}:
+            self.server.waiting=None
+            return self.reply({'active':False})
+        if self.path=='/bcm/v1/streaming-start' and json.loads(data)=={'resumeInputId':'previous'}:
+            self.server.waiting=None
+            self.server.resume_requested=True
+            time.sleep(1)
+            return self.reply({})
+        self.send_error(404)
+
     def do_GET(self):
+        if hasattr(self.server,'waiting') and self.path in ('/bcm/v1/status','/bcm/v1/streaming-displays'):
+            return self.reply(dict(protocol=1,streaming=True,session='wayland',scopes=['streaming'],
+                displayRecovery='clear',waitingStream=self.server.waiting,displays=[],layouts={'profiles':[]}))
         if self.path == '/bcm-streaming/geometry-fixture.html':
             body = b'<!doctype html><div id="root"><video class="video-stream"></video><div id="input"></div></div>'
             self.send_response(200)
@@ -179,6 +204,134 @@ def main():
 
         view.load_uri(url)
         loaded()
+        if os.getenv('BC_STREAM_REOPEN_TEST'):
+            run("""
+              const store=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+              await store.putPC({id:'reopen',name:'Test',endpoint:location.origin,device:'a'.repeat(32),
+                scopes:['streaming'],token:'z'.repeat(43)});
+              await store.putSetting('streaming:reopen',true);
+              await store.putSetting('selected','reopen');
+              return true;
+            """)
+            for theme in ('light','dark','auto'):
+                http.waiting={'inputId':'previous','remainingMs':37000}
+                run("""const store=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+                  await store.putSetting('theme','"""+theme+"""');return true;""")
+                view.load_uri(url+'?reopen='+theme+'#streaming')
+                # The previous document can still show its own waiting panel.
+                wait_for(lambda:not view.is_loading() and run("return location.search")==f'?reopen={theme}')
+                wait_for(lambda:run("return !!document.querySelector('#streaming-waiting:not([hidden])')")=='true')
+                assert run("return document.documentElement.dataset.theme")=='dark'
+                assert run("return document.querySelector('#streaming-countdown').textContent.includes('37 s')")=='true'
+                if theme=='light':
+                    http.waiting={'owner':False,'restoreId':'previous','remainingMs':37000}
+                    run("window.dispatchEvent(new Event('focus'));return true")
+                    wait_for(lambda:run("return document.querySelector('#streaming-resume').hidden&&document.querySelector('#streaming-status').textContent.includes('another device')")=='true')
+                    assert run("return document.documentElement.dataset.theme")=='light'
+                    assert run("return !document.querySelector('#streaming-restore').disabled")=='true'
+                    run("document.querySelector('#streaming-restore').click();return true;")
+                    wait_for(lambda:run("return !!document.querySelector('#streaming-start:not([hidden])')")=='true')
+                    assert http.waiting is None
+                    http.waiting={'inputId':'previous','remainingMs':1200}
+                    run("window.dispatchEvent(new Event('focus'));return true;")
+                    wait_for(lambda:run("return !!document.querySelector('#streaming-waiting:not([hidden])')")=='true')
+                    assert run("return document.documentElement.dataset.theme")=='dark'
+                    http.waiting={'restoring':True}
+                    wait_for(lambda:run("return document.querySelector('#streaming-status').textContent.includes('Restoring')")=='true')
+                    assert run("return document.documentElement.dataset.theme")=='dark'
+                    http.waiting=None
+                    run("window.dispatchEvent(new Event('focus'));return true;")
+                    wait_for(lambda:run("return !!document.querySelector('#streaming-start:not([hidden])')")=='true')
+                    assert run("return document.documentElement.dataset.theme")=='light'
+                    http.waiting={'inputId':'previous','remainingMs':37000}
+                    run("window.dispatchEvent(new Event('focus'));return true;")
+                    wait_for(lambda:run("return !!document.querySelector('#streaming-waiting:not([hidden])')")=='true')
+                http.resume_requested=False
+                run("""window.RTCPeerConnection??=function(){};
+                   window.dispatchEvent(new Event('focus'));return true;""")
+                wait_for(lambda:run("return !document.querySelector('#streaming-resume').disabled")=='true')
+                run("document.querySelector('#streaming-resume').click();return true;")
+                wait_for(lambda:http.resume_requested)
+                assert run("""return [...document.querySelectorAll('[name=theme-color]')].every(m=>m.content==='#090a0f')&&
+                  document.querySelector('[name=apple-mobile-web-app-status-bar-style]').content==='black-translucent'&&
+                  getComputedStyle(document.body).backgroundColor==='rgb(9, 10, 15)'""")=='true'
+                wait_for(lambda:run("return document.documentElement.classList.contains('streaming-active')")=='false')
+                assert run("return document.documentElement.dataset.theme")==theme
+                assert run("""const store=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
+                  return await store.getSetting('theme')""")==theme
+            print('Reopen, restore, expiry, resume request and theme transition passed')
+            return
+        if os.getenv('BC_STREAM_IDLE_TEST'):
+            assert run("""
+              const build=document.querySelector('[name=bcm-remote-build]').content;
+              const {streamingStage,icon}=await import('./ui.js?b='+build);
+              const {trackStreamingControls}=await import('./streaming-controls.js?b='+build);
+              const stage=streamingStage({}),life=new AbortController();
+              document.body.append(stage);stage.hidden=false;
+              const controls=trackStreamingControls(stage,life.signal,{icon});
+              const closed=streamingStage({});document.body.append(closed);closed.hidden=false;
+              const collapsed=trackStreamingControls(closed,life.signal,{icon});
+              const area=stage.querySelector('#streaming-controls-area');
+              controls.toggle();stage.querySelector('#streaming-shortcuts [data-command=bar]').click();
+              await new Promise(resolve=>setTimeout(resolve,5300));
+              for(let i=0;i<6;i++){
+                await new Promise(resolve=>setTimeout(resolve,20000));
+                controls.refresh();controls.update({});
+                collapsed.refresh();collapsed.update({});
+                closed.dispatchEvent(new Event('streaming-viewport'));
+                if(collapsed.mode!=='collapsed'||!closed.querySelector('#streaming-function-bar').hidden)
+                  throw Error('Collapsed Function Bar reopened');
+                stage.dispatchEvent(new Event('streaming-viewport'));
+                if(!area.hasAttribute('data-asleep')||controls.mode!=='bar')throw Error('Unexpected wake');
+              }
+              life.abort();stage.remove();closed.remove();return true;
+            """,seconds=145)=='true'
+            print('120 s idle passed')
+            return
+        assert run("""
+          const build=document.querySelector('[name=bcm-remote-build]').content;
+          const {actionSearch,dashboard,streamingPage}=await import('./ui.js?b='+build);
+          const pc={id:'fixture',endpoint:location.origin,scopes:['control','file-transfer'],favorites:[]};
+          const state={connection:'Online',fileTransfer:true,actionGroups:[{id:'steam',entries:[
+            {id:'steam-0123456789ab',name:'Open Library',component:'steam',runnable:true}]}]};
+          let called;
+          actionSearch(()=>pc,()=>state,{action:a=>called=a.name,toggleFavorite:(id,on)=>{
+            pc.favorites=on?[{id}]:[];
+            document.querySelector('#action-search-dialog').dispatchEvent(new Event('actions-update'));
+          }},true);
+          const dialog=document.querySelector('#action-search-dialog');
+          const search=q=>{const el=dialog.querySelector('input');el.value=q;el.dispatchEvent(new Event('input'));};
+          if(dialog.querySelector('[data-favorite]')||dialog.querySelector('h2').textContent!=='Actions')return false;
+          search('library');dialog.querySelector('[data-favorite]').click();search('');
+          if(!dialog.querySelector('[data-favorite][aria-pressed=true]'))return false;
+          dialog.querySelector('[data-favorite]').click();
+          if(dialog.querySelector('[data-favorite]'))return false;
+          search('library');dialog.querySelector('.search-run').click();
+          if(called!=='Open Library')return false;
+          const page=streamingPage({});
+          const labels=[...page.querySelectorAll('#streaming-long-press option')].map(o=>o.textContent);
+          if(labels.join('|')!=='Open Quick Menu|Open Function Bar|Open Keyboard|Open Gamepad|Open App Launcher|Open Actions|Open Select Audio|Open File Transfer|None')return false;
+          const home=dashboard({...pc,quickAccess:['file-transfer','file-transfer-menu']},state,{});
+          if(home.querySelector('.quick a[href="#file-transfer"]')?.textContent!=='File Transfer Menu')return false;
+          [...home.querySelectorAll('button')].find(b=>b.textContent==='Edit Quick Access').click();
+          const editor=document.querySelector('#quick-editor');
+          const file=editor.querySelector('[data-quick-choice="file-transfer"]');
+          if(file.closest('section').querySelector('h3').textContent!=='Quick Controls')return false;
+          editor.close();
+          home.querySelector('.quick button').click();
+          const picker=document.querySelector('#quick-picker'),files=picker.querySelector('input[type=file]');
+          const selected=new DataTransfer();
+          for(const name of ['one','two'])selected.items.add(new File(['test'],name));
+          files.files=selected.files;files.dispatchEvent(new Event('change'));
+          if(picker.querySelectorAll('.file-row').length!==2||picker.querySelector('#incoming-files'))return false;
+          picker.querySelector('.file-row button').click();
+          if(picker.querySelectorAll('.file-row').length!==1)return false;
+          [...picker.querySelectorAll('button')].find(b=>b.textContent==='Send Files').click();
+          for(let i=0;i<50&&!picker.querySelector('output').textContent.includes('saved');i++)
+            await new Promise(resolve=>setTimeout(resolve,20));
+          if(picker.querySelector('.file-row')||!picker.querySelector('output').textContent.includes('saved'))return false;
+          picker.close();return true;
+        """)=='true'
         assert run((Path(__file__).resolve().parents[2]/'tests/ui_interactions.js').read_text())=='true'
         check_game_art(run)
         check_preference_transaction(run)
@@ -1991,7 +2144,7 @@ def main():
           if(settings.querySelector('#streaming-size option[value=auto]')?.textContent!=='Automatic')
             throw Error('Automatic stream resolution label');
           if(settingsPicker.tagName==='SELECT'||settingsPicker.getAttribute('role')!=='tablist'||
-              [...settingsPicker.querySelectorAll('[role=tab]')].map(e=>e.dataset.section).join(',')!=='display,video,mouse,gamepad,floating')
+              [...settingsPicker.querySelectorAll('[role=tab]')].map(e=>e.dataset.section).join(',')!=='display,video,floating,mouse,gamepad')
             throw Error('Runtime action exposed before streaming');
           if(!settings.querySelector('#streaming-gamepad').hidden||!settings.querySelector('#streaming-show-stats').hidden)
             throw Error('Runtime buttons exposed before streaming');
@@ -2028,7 +2181,7 @@ def main():
               if(calls.length!==i+1||calls.at(-1)!=='keyboard'||control.mode!=='collapsed')throw Error('Keyboard long press');
             }
             calls.length=0;
-            for(const hold of ['app-launcher','favorite-actions','audio-output','gamepad']){
+            for(const hold of ['app-launcher','favorite-actions','audio-output','file-transfer','gamepad']){
               control.update({...saved,hold});
               emit('pointerdown',24,120);
               await new Promise(resolve=>setTimeout(resolve,600));
@@ -2063,7 +2216,7 @@ def main():
             menu.querySelector('[data-command=settings]').click();
             if(panel.hidden||shield.hidden||visible()!==0)throw Error('Settings overlay');
             if([...settings.querySelectorAll('[data-stream-section]')].map(e=>e.dataset.streamSection).join(',')!==
-                'display,video,mouse,keyboard,gamepad,floating,view,audio')throw Error('Settings section order');
+                'display,video,floating,mouse,keyboard,gamepad,view,audio')throw Error('Settings section order');
             control.close();
             for(const position of [{x:0,y:0},{x:1,y:0},{x:0,y:1},{x:1,y:1}]){
               const prefs=streamingPreferences(saved);
@@ -2198,7 +2351,7 @@ def main():
               return {message:'ok'};
             },'launch',false);
             const toolTabs=[...launcherHost.querySelectorAll('.automation-subtabs [role=tab]')];
-            const paths=['select-display','displays','display-actions','streaming','automation','view-controls','move']
+            const paths=['select-display','displays','display-actions','streaming','start-streaming','automation','view-controls','move']
               .map(key=>icon(key).querySelector('path').getAttribute('d'));
             if(paths.some(path=>!path||path==='undefined')||new Set(paths).size!==paths.length)throw Error('Ambiguous Quick Access icons');
             if(toolTabs.length!==4||toolTabs.map(t=>t.textContent).join('|')!=='App Launcher|Routines|Scheduled Actions|Automations'||
@@ -2236,6 +2389,9 @@ def main():
             if(control.mode!=='bar'||bar.dataset.orientation!=='vertical')throw Error('Default interface or automatic orientation');
             await new Promise(resolve=>setTimeout(resolve,5200));
             if(!area.hasAttribute('data-asleep'))throw Error('Function Bar did not auto-hide');
+            stage.dispatchEvent(new Event('streaming-viewport'));
+            control.setPending(true);control.setPending(false);control.refresh();
+            if(!area.hasAttribute('data-asleep'))throw Error('Refresh woke Function Bar');
             const pad=document.createElement('div');pad.className='pad-overlay';stage.append(pad);
             pad.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:91}));
             if(!area.hasAttribute('data-asleep'))throw Error('Gamepad woke floating controls');

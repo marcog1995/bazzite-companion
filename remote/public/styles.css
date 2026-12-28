@@ -14,7 +14,7 @@
     --shadow:0 12px 36px #08080b55;
   }
 }
-:root[data-theme=dark] {
+:root[data-theme=dark],#streaming-stage,#streaming-status.stream-error {
   color-scheme:dark;
   --bg:#10121b; --panel:#191c2a; --subtle:#141723; --ink:#f2f1ff; --muted:#bdc2d8;
   --line:#2e3349; --accent:#b9a7ff; --accent-soft:#2b224c; --focus:#ba9dff;
@@ -386,8 +386,13 @@ html.streaming-active body{position:relative;overflow:clip}
 }
 #streaming-stage.streaming-connecting::before{content:"";position:absolute;inset:0;z-index:1;background:#090a0f}
 .streaming-connecting #streaming-viewer{pointer-events:none;isolation:isolate}
-.connection-logs pre{max-height:55dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
-.streaming-connecting .streaming-live-status{border-radius:14px;display:flex;align-items:center;gap:6px}
+.connection-logs {width:min(34rem,94vw);padding:14px;background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.connection-logs pre{font-size:.8rem;line-height:1.45;color:var(--ink);background:var(--subtle);padding:8px;max-height:50dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.streaming-connecting .streaming-live-status{border-radius:14px;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px}
+.streaming-connecting .streaming-live-status button{margin:0}
+#streaming-status.stream-error{padding:10px;border-radius:10px;background:var(--panel);color:var(--bad)}
+html.streaming-session,html.streaming-session body{background:#090a0f}
+.streaming-waiting #streaming-setup :is(#streaming-setup-quality,#streaming-start,#streaming-waiting){display:none}
 .streaming-live-status:empty {display:none}
 .streaming-live-status button{pointer-events:auto;margin-left:6px}
 #streaming-stage button[data-command=disconnect]{color:white;background:#912d40;border-color:#ffc2cb}
@@ -1602,3 +1607,35 @@ body:has(#timer-banner:not([hidden])) #banner:not(:empty){top:calc(var(--header)
 .guide-content ol{padding: .8rem .8rem .8rem 2rem;border-radius:10px;background:var(--panel)}
 .guide-content ol li::marker{font-weight:bold;color:var(--accent)}
 .guide-content .guide-note{padding:.65rem .8rem;background:var(--panel);border-inline-start:3px solid var(--accent);border-radius:6px}
+
+.floating-divider {width:100%;margin:2px 0;border:0;border-top:1px solid var(--line)}
+html.streaming-active .masthead {background:#090a0f;color:#f2f1ff}
+/* Home Screen uses translucent chrome established at launch. Paint the
+   inset separately so changing the theme never changes viewer dimensions. */
+@media (display-mode:standalone) {
+  html:not(.streaming-session) body::before {
+    content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);
+    pointer-events:none;background:color-mix(in srgb,var(--bg) 60%,#000);z-index:5;
+  }
+}
+.streaming-live-status.stream-toast:not(:empty) {
+  display:flex;align-items:center;gap:8px;top:calc(var(--streaming-overlay-top,0px) + 10px);bottom:auto;
+  padding:6px 8px 6px 12px;border-radius:12px;background:#171924f5;color:#fafaff;line-height:1.35;
+  border:1px solid #ffffff38;max-width:min(32rem,calc(var(--streaming-overlay-width,100%) - 20px));
+  overflow-wrap:anywhere;white-space:pre-wrap;
+}
+.streaming-live-status.stream-toast.error {border-color:#ff8c91;color:#ffdcde}
+#streaming-live-status.stream-toast span {
+  min-width:0;max-height:min(32dvh,12rem);overflow:auto;pointer-events:auto;touch-action:pan-y;
+}
+#streaming-live-status.stream-toast button {
+  flex:0 0 30px;width:30px;min-width:30px;height:30px;min-height:30px;padding:4px;margin:0;border-radius:8px;
+  color:inherit;background:#ffffff0f;
+}
+/* Native fullscreen moves the stage above the document stacking context. */
+html.streaming-session body::before,
+.streaming-active #streaming-stage:is(:fullscreen,:-webkit-full-screen)::after {
+  content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);
+  background:#090a0f;pointer-events:none;z-index:36;
+}
+#quick-picker :is(#transfer-files,progress) {max-width:100%;min-width:0}

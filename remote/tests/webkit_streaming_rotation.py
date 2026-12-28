@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import tempfile
+import time
 import sys
 from zipfile import ZipFile
 import re
@@ -38,7 +39,7 @@ def run(previous=None, current=None):
                 'scopes':fixture.scopes,'autoSync':False,'draft':{'favorites':{}}}
             web.js('const pc='+json.dumps(pc)+''';
                 const storage=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
-                await storage.putPC({...pc,endpoint:location.origin});await storage.putSetting('selected',pc.id);
+                await storage.putPC({...pc,endpoint:location.origin});await storage.putSetting('selected',pc.id);await storage.putSetting('theme','light');
                 await storage.putSetting('streaming-layout:fixture',{virtualDisplay:true});
                 await storage.putSetting('streaming-ui:fixture',{positions:{portrait:{collapsed:{x:1,y:.97}},landscape:{collapsed:{x:.5,y:.03}}}});return true;
             ''')
@@ -62,7 +63,7 @@ def run(previous=None, current=None):
             wait_for(lambda:web.js("return !document.getElementById('streaming-start').disabled")=='true')
             assert web.js("""const picker=document.getElementById('streaming-settings-section');
                 return picker.tagName!=='SELECT'&&picker.getAttribute('role')==='tablist'&&
-                    [...picker.querySelectorAll('[role=tab]')].map(option=>option.dataset.section).join(',')==='display,video,mouse,gamepad,floating'&&
+                    [...picker.querySelectorAll('[role=tab]')].map(option=>option.dataset.section).join(',')==='display,video,floating,mouse,gamepad'&&
                     !document.querySelector('[data-stream-section=diagnostics],[id^=streaming-geometry-]')&&
                     document.getElementById('streaming-show-stats').closest('[data-stream-section]').dataset.streamSection==='video'&&
                     document.getElementById('streaming-retry-video').closest('[data-stream-section]').dataset.streamSection==='video';
@@ -79,9 +80,9 @@ def run(previous=None, current=None):
               mode.value='custom';mode.dispatchEvent(new Event('change'));
               const blocked=document.getElementById('streaming-start').disabled&&!document.getElementById('streaming-custom').hidden;
               mode.value='off';mode.dispatchEvent(new Event('change'));
-              const hidden=panels[2].hidden;
+              const onlyVirtual=!panels[2].hidden&&panels[2].querySelector('summary').textContent.includes('0 physical + 1 virtual');
               mode.value='keep';mode.dispatchEvent(new Event('change'));
-              return ok&&blocked&&hidden;""")=='true'
+              return ok&&blocked&&onlyVirtual;""")=='true'
             def section_is(name):
                 return web.js(f"""const picker=document.getElementById('streaming-settings-section');
                     const active=[...picker.querySelectorAll('[role=tab]')].filter(t=>t.getAttribute('aria-selected')==='true');
@@ -110,7 +111,7 @@ def run(previous=None, current=None):
                 return true;
             """)
 
-            def orient(portrait,phone=False,displaced=False):
+            def orient(portrait,phone=False,displaced=False,signal=True):
                 width,height=(402,812 if phone else 874) if portrait else (874,402)
                 web.window.set_default_size(width,height)
                 wait_for(lambda:web.js(f'return innerWidth==={width} && innerHeight==={height}')=='true')
@@ -143,7 +144,8 @@ def run(previous=None, current=None):
                       }};
                       stage.dispatchEvent(new Event('streaming-area-change'));
                     }}
-                    window.dispatchEvent(new Event('orientationchange'));testViewport.dispatchEvent(new Event('resize'));return true;
+                    if({str(signal).lower()})window.dispatchEvent(new Event('orientationchange'));
+                    testViewport.dispatchEvent(new Event('resize'));return true;
                 """)
                 wait_for(lambda:web.js(f"""const stage=document.getElementById('streaming-stage');
                     const area=stage.hidden?stage.setupArea:stage.streamingArea;
@@ -171,8 +173,15 @@ def run(previous=None, current=None):
 
             def rotate(portrait,phone=False,displaced=False):
                 count=len(fixture.virtual_requests)+1
+                started=time.monotonic()
                 orient(portrait,phone,displaced)
+                wait_for(lambda:len(fixture.virtual_requests)>=count)
+                requested=time.monotonic()
+                assert requested-started>=1.99
                 play(count)
+                assert len(fixture.virtual_requests)==count
+                print('To', 'portrait' if portrait else 'landscape',
+                      'request %.3fs, simulated playback +%.3fs' % (requested-started,time.monotonic()-requested),flush=True)
 
             def geometry(phone=False):
                 return json.loads(web.js("""
@@ -206,6 +215,28 @@ def run(previous=None, current=None):
                 return offset.value==='24'&&scale.value==='100'&&scale.min==='50'&&scale.max==='300'&&scale.step==='5';
             """)=='true'
             start(True)
+            assert web.js("""
+                const frame=document.querySelector('iframe.streaming-stream'),win=frame.contentWindow;
+                const previous=win.app;
+                const events=[];
+                const input={connected:true,controlStream:{},sendControllerAdd:()=>events.push('add'),
+                  sendControllerRemove:()=>events.push('remove'),sendController:()=>{}};
+                win.app={stream:{getInput:()=>input}};
+                try{
+                  const menu=document.querySelector('#streaming-shortcuts');
+                  let pad;
+                  for(const visible of [true,false,true,false]){
+                    document.querySelector('#streaming-controls-toggle').click();
+                    menu.querySelector('[data-command=gamepad]').click();
+                    const current=document.querySelector('#streaming-stage .pad-overlay');
+                    if(!menu.hidden||!document.querySelector('#streaming-function-bar').hidden||
+                       !current||current.hidden===visible||(pad&&current!==pad))throw Error('Gamepad toggle');
+                    pad=current;
+                  }
+                  if(events.join(',')!=='add')throw Error('Unexpected gamepad lifecycle '+events.join(','));
+                  return true;
+                }finally{win.app=previous;}
+            """)=='true'
             # The Home Screen player uses the iframe alone until Mini Player opens.
             starts=fixture.counts['bcm/v1/streaming-start']
             # Exercise actual WebKit media sinks when canvas capture is available.
@@ -319,6 +350,20 @@ def run(previous=None, current=None):
                 document.getElementById('streaming-mini-expand').click();
                 if(!t.mirror.hidden||t.mirror.srcObject||t.mirror.dataset.ready||!t.frame.isConnected||t.frame.inert||!t.video.srcObject)
                     throw Error('Expand did not return to a single live player');
+                for(let cycle=0;cycle<2;cycle++){
+                  const root=document.documentElement;
+                  if(root.dataset.theme!=='dark'||getComputedStyle(document.body,'::before').backgroundColor!=='rgb(9, 10, 15)')
+                    throw Error('Expansion missed dark inset');
+                  document.getElementById('streaming-controls-toggle').click();
+                  document.querySelector('#streaming-shortcuts [data-command=minimize]').click();
+                  await new Promise(resolve=>setTimeout(resolve,100));
+                  if(root.dataset.theme!=='dark'||getComputedStyle(document.body,'::before').backgroundColor!=='rgb(9, 10, 15)'||
+                     [...document.querySelectorAll('[name=theme-color]')].some(meta=>meta.content!=='#090a0f'))
+                    throw Error('Mini Player lost dark session colors');
+                  document.getElementById('streaming-mini-expand').click();
+                  await new Promise(resolve=>requestAnimationFrame(resolve));
+                  if(!t.frame.isConnected||root.dataset.theme!=='dark')throw Error('Expansion changed viewer or theme');
+                }
                 delete navigator.standalone;window.MediaStream=t.nativeStream;
                 delete t.mirror.srcObject;delete t.mirror.play;
                 delete t.video.srcObject;delete t.frame.contentWindow.bcmStreamingPeer;
@@ -375,6 +420,16 @@ def run(previous=None, current=None):
             assert geometry()==direct
             stop()
             start(False)
+            before=len(fixture.virtual_requests)
+            # Resize only, with no orientation signal, for longer than the debounce.
+            orient(True,signal=False)
+            web.js("await new Promise(r=>setTimeout(r,2200));return true")
+            assert len(fixture.virtual_requests)==before
+            orient(True)
+            web.js("await new Promise(r=>setTimeout(r,700));return true")
+            orient(False)
+            web.js("await new Promise(r=>setTimeout(r,2200));return true")
+            assert len(fixture.virtual_requests)==before
             rotate(True)
             assert geometry()==direct
             rotate(False)
@@ -416,7 +471,7 @@ def run(previous=None, current=None):
             assert geometry(phone=True)==phone_direct
             assert web.js("""const picker=document.getElementById('streaming-settings-section');
                 return picker.tagName!=='SELECT'&&picker.getAttribute('role')==='tablist'&&
-                    [...picker.querySelectorAll('[role=tab]')].map(option=>option.dataset.section).join(',')==='display,video,mouse,keyboard,gamepad,floating,view,audio'&&
+                    [...picker.querySelectorAll('[role=tab]')].map(option=>option.dataset.section).join(',')==='display,video,floating,mouse,keyboard,gamepad,view,audio'&&
                     !document.getElementById('streaming-show-stats').hidden;
             """)=='true'
             # Verify theme background propagation and connecting overlay hiding.
@@ -869,7 +924,7 @@ def run(previous=None, current=None):
                 video.dispatchEvent(new Event('leavepictureinpicture'));
                 video.requestPictureInPicture=mirror.requestPictureInPicture=async()=>{throw Error('Declined');};
                 minimize();await next();
-                if(location.hash!=='#dashboard'||!frame.inert||document.documentElement.classList.contains('streaming-active'))
+                if(document.documentElement.dataset.theme!=='dark'||location.hash!=='#dashboard'||!frame.inert||document.documentElement.classList.contains('streaming-active'))
                     throw Error('Mini Player did not release input and page controls');
                 document.getElementById('streaming-mini-expand').click();
                 if(location.hash!=='#streaming'||frame.inert||!frame.isConnected||

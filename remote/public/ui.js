@@ -43,7 +43,6 @@ const paths = {
   activity:'M22 12h-4l-3 9L9 3l-3 9H2',
   clipboard:'M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1Z M8 12h8m-8 4h6',
   microphone:'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0z M6 11v1a6 6 0 0 0 12 0v-1 M12 18v4m-4 0h8',
-  streaming:'M3 8V4h18v15h-7 M3 12a8 8 0 0 1 8 8 M3 16a4 4 0 0 1 4 4 M3 20h.1 M12 7l5 3-5 3Z',
   'remote-input':'M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z M8 8h.01m4 0h.01m4 0h.01M8 12h.01m4 0h.01m4 0h.01',
   'view-controls':'M15 15l6 6M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14z',
   fullscreen:'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6',
@@ -212,6 +211,9 @@ function quickPages(pages,pc,state) {
     group:entry.category?'Action Categories':entry.dialog?'Quick Controls':'Application Menus',
     name:entry.category||entry.dialog?entry.name:
       (id==='displays'?'Display':id==='keyboard'?'Keyboard Shortcuts':entry.name)}]));
+  if(pages.streaming)pages['start-streaming']={name:'Start Streaming',group:'Quick Controls',icon:'start-streaming'};
+  if(pages['file-transfer'])pages['file-transfer-menu']={name:'File Transfer Menu',group:'Application Menus',icon:'file-transfer-menu',target:'file-transfer'};
+  if(pages['file-transfer'])pages['file-transfer']={name:'File Transfer',icon:'file-transfer',picker:true,group:'Quick Controls'};
   if(pc?.scopes.includes('automation'))pages.launcher={name:'Apps & Automation',icon:'automation',category:'launcher',group:'Action Categories'};
   if(pc&&audioControlsAvailable(pc,state)){
     pages['audio-output']={name:'Select Audio',icon:'audio',picker:true,group:'Quick Controls'};
@@ -439,6 +441,7 @@ export function streamingPage(h) {
         node('h3',{class:'streaming-group-title'},'Streaming Profile'),
         node('label',{id:'streaming-physical-mode',class:'field',hidden:true},'Physical Displays',
           select([['off','Turn Off'],['keep','Keep Current Layout'],['custom','Custom Layout']],'keep',{id:'streaming-isolate',onchange:h.configuration})),
+        node('p',{id:'streaming-physical-description',class:'small muted'}),
         node('div',{id:'streaming-custom',hidden:true},
           row(node('strong',{},'Profile'),
             button('',()=>h.editProfile(''),{id:'streaming-create',symbol:'plus',title:'New streaming profile'}),
@@ -459,6 +462,13 @@ export function streamingPage(h) {
       button('Retry video',h.retryVideo,{id:'streaming-retry-video'}),
       node('p',{id:'streaming-settings-status',class:'small',role:'status'}),
       node('p',{id:'streaming-diagnostic-values',class:'small',role:'status'})]],
+    ['floating','Floating Controls',[field('Default Control Interface',select([['menu','Quick Menu'],['bar','Function Bar']],'menu',{id:'streaming-default-interface',onchange:event=>h.defaultInterface?.(event.target.value)})),
+      field('Long Press Action',select([['menu','Open Quick Menu'],['bar','Open Function Bar'],['keyboard','Open Keyboard'],['gamepad','Open Gamepad'],['app-launcher','Open App Launcher'],['favorite-actions','Open Actions'],['audio-output','Open Select Audio'],['file-transfer','Open File Transfer'],['none','None']],
+        'bar',{id:'streaming-long-press',onchange:event=>h.longPress?.(event.target.value)})),
+      node('strong',{class:'small muted'},'Customization'),
+      button('Edit Quick Menu',()=>h.editFloating?.('quick')),
+      button('Edit Function Bar',()=>h.editFloating?.('bar')),
+      node('hr',{class:'floating-divider'}),button('Reset Position',()=>h.resetPosition?.())]],
     ['mouse','Mouse & Touch',[
       field('Touchscreen',select([['mouseRelative','Trackpad'],['directPointer','Direct Pointer'],['pointAndDrag','Point and Drag'],['localCursor','Local Cursor']],'mouseRelative',
         {id:'streaming-touch-mode',onchange:event=>h.inputMode?.('touchMode',event.target.value)})),
@@ -483,11 +493,6 @@ export function streamingPage(h) {
     ['gamepad','Gamepad',[button('Gamepad',h.gamepad,{id:'streaming-gamepad',symbol:'controllers'}),
       button('Edit Gamepad',h.editPad,{id:'streaming-edit-pad',symbol:'edit'}),
       notice('Touch input stays with the pad while it is visible.')]],
-    ['floating','Floating Controls',[field('Default Control Interface',select([['menu','Quick Menu'],['bar','Function Bar']],'menu',{id:'streaming-default-interface',onchange:event=>h.defaultInterface?.(event.target.value)})),button('Edit Quick Menu',()=>h.editFloating?.('quick')),
-      field('Long Press Action',select([['bar','Open Function Bar'],['keyboard','Open Keyboard'],['menu','Open Quick Menu'],['gamepad','Gamepad'],['app-launcher','App Launcher'],['favorite-actions','Favorite Actions'],['audio-output','Select Audio'],['none','None']],
-        'bar',{id:'streaming-long-press',onchange:event=>h.longPress?.(event.target.value)})),
-      button('Edit Function Bar',()=>h.editFloating?.('bar')),
-      button('Reset Position',()=>h.resetPosition?.())]],
     ['view','Zoom & View',[row(button('Zoom In',()=>h.command?.('zoom-in'),{id:'streaming-zoom-in'}),button('Zoom Out',()=>h.command?.('zoom-out'),{id:'streaming-zoom-out'}),
       node('output',{id:'streaming-zoom-level'},'100%')),
       row(button('Move View',h.move,{id:'streaming-move',symbol:'move'}),
@@ -516,10 +521,16 @@ export function streamingPage(h) {
   streamingSettingsMode(settingsContent,false);
   return node('div',{id:'streaming-screen'},title('Streaming'),
     node('div',{id:'streaming-setup'},card(node('p',{id:'streaming-status',class:'small muted',role:'status'}),
+      node('section',{id:'streaming-waiting',class:'stack',hidden:''},
+        node('h2',{},'Waiting for reconnection'),
+        node('p',{class:'small'},'The PC is keeping your streaming display configuration. ',node('span',{id:'streaming-countdown'})),
+        button('Resume Streaming',h.resume,{id:'streaming-resume',kind:'primary'}),
+        button('Restore Previous Display Configuration',h.restore,{id:'streaming-restore'})),
       node('section',{id:'streaming-recovery',class:'notice',hidden:'','aria-label':'Display Recovery'},
         node('p',{id:'streaming-recovery-message',role:'status'}),
         row(button('Retry Display Recovery',h.recover,{id:'streaming-recover'}),button('Keep Current Display Layout',h.keepLayout,{id:'streaming-keep-layout'}))),
       location.protocol==='http:'&&notice('Local HTTP is unencrypted. Clipboard and other browser features may require HTTPS.'),
+      button('Cancel',h.stop,{id:'streaming-cancel-switch',hidden:true}),
       button('Start Streaming',h.start,{id:'streaming-start',kind:'primary'}),
       node('div',{id:'streaming-setup-quality'},settingsContent))));
 }
@@ -653,10 +664,11 @@ export function dashboard(pc, state, h, existing) {
         control.dataset.span=entry.span;
         return control;
       }
+      if(key==='start-streaming')return button(entry.name,h.startStreaming,{kind:'quick-link',symbol:entry.icon,disabled:!online});
       if(entry.picker)return button(entry.name,()=>quickPicker(pc,state,h,key,entry.name),
         {kind:'quick-link',symbol:entry.icon,disabled:!online});
       const target=entry.dialog ? {type:'button',onclick:key==='virtual-pad'?h.openPad:openGuide} :
-        {href:'#'+(entry.category?'actions/'+encodeURIComponent(entry.category):key)};
+        {href:'#'+(entry.category?'actions/'+encodeURIComponent(entry.category):entry.target||key)};
       return node(entry.dialog?'button':'a',{class:'quick-link',...target},
         icon(entry.icon || key),node('span',{},entry.name));
     })));
@@ -742,6 +754,12 @@ export async function quickPicker(pc,state,h,key,name){
     content);
   showDialog(dialog);
   try {
+    if(key==='file-transfer'){
+      if(!permittedSection(key,pc,state,false)){dialog.close();return;}
+      content.removeAttribute('aria-live');
+      content.replaceChildren(filePanels(pc,state,h,node,true));
+      return;
+    }
     if(key==='app-launcher'){
       if(!globalThis.bcmCompanion?.actions||!h.companion||!pc?.scopes?.includes('automation')){
         content.replaceChildren(notice('App Launcher is unavailable on this connection.'));
@@ -1240,14 +1258,14 @@ export function openGuide(topicId) {
   }
 }
 
-export function actionSearch(current,state,h,favoritesOnly=false) {
+export function actionSearch(current,state,h,streamingPanel=false) {
   if (document.getElementById('action-search-dialog')) return;
-  const title=favoritesOnly?'Favorite Actions':'Search Actions';
+  const title=streamingPanel?'Actions':'Search Actions';
   const text = input('',{type:'search',autocorrect:'off',autocapitalize:'none',spellcheck:'false',placeholder:'Name, alias or category','aria-label':'Search actions'});
   const list = node('div',{class:'action-search-results','aria-live':'polite'});
   const dialog = node('dialog',{id:'action-search-dialog',class:'card','aria-label':title},
     node('div',{class:'action-search-head'},
-      node('h2',{},title),
+      node('h2',{},streamingPanel&&icon('actions'),title),
       node('button',{class:'btn icon-only search-close',type:'button','aria-label':'Close search',
         onclick:() => dialog.close()},icon('clear')),text),
     list);
@@ -1256,7 +1274,7 @@ export function actionSearch(current,state,h,favoritesOnly=false) {
     const pc = current();
     const online = state().connection === 'Online';
     const favorites = new Set(favoriteEntries(pc).map(item => item.id));
-    const matches = online && pc ? searchActions(actionGroups(pc,state()),text.value,pc.scopes,favoritesOnly?favorites:null) : [];
+    const matches = online && pc ? searchActions(actionGroups(pc,state()),text.value,pc.scopes,streamingPanel&&!text.value.trim()?favorites:null,streamingPanel) : [];
     const next = [pc?.id,online,text.value,matches.map(({action,category}) => [action,category,favorites.has(action.id)])];
     if (equal(previous,next)) return;
     previous = next;
@@ -1270,7 +1288,7 @@ export function actionSearch(current,state,h,favoritesOnly=false) {
           button(action.openTimer ? 'Open' : action.clipboard === 'insert' ? 'Open Clipboard' : 'Run',
             () => { dialog.close(); h.action(action); },{kind:'search-run',symbol:actionIcon(action)})))) :
       [notice(!online ? 'Connect to the PC to search available actions.' :
-        text.value.trim() ? 'No matching actions.' : favoritesOnly?'No available favorites.': 'Enter an action name, alias or category.')]));
+        text.value.trim() ? 'No matching actions.' : streamingPanel?'Search for actions and use the star to add favorites.': 'Enter an action name, alias or category.')]));
     if (focus) [...list.querySelectorAll('[data-favorite]')].find(item => item.dataset.favorite === focus)?.focus({preventScroll:true});
   };
   const events = new AbortController();
@@ -1306,7 +1324,7 @@ export function actionSearch(current,state,h,favoritesOnly=false) {
   fit();
   update();
   showDialog(dialog);
-  if(!favoritesOnly)text.focus({preventScroll:true});
+  if(!streamingPanel)text.focus({preventScroll:true});
   requestAnimationFrame(fit);
 }
 

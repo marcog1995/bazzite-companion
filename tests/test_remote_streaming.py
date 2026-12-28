@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -47,6 +48,43 @@ def hardware_fixture(*, recommended='vaapi', session='wayland', codecs=None,
 
 
 class RemoteStreamingTests(unittest.TestCase):
+    def test_transition_checks_destination_and_idle_capture(self):
+        with (patch.object(streaming,'unit_state',return_value='inactive') as unit,
+              patch.object(streaming,'game_display',return_value=Path('gamescope-0')),
+              patch.object(streaming,'composition_target',return_value=({},'1')),
+              patch.object(streaming,'active_kms_output',return_value=False) as kms,
+              patch.object(streaming,'session_kind',return_value='wayland') as plasma):
+            self.assertIn('KMS',streaming.transition_issue('game',{}))
+            kms.return_value=True
+            self.assertFalse(streaming.transition_issue('game',{}))
+            plasma.assert_not_called()
+            self.assertIn('KDE',streaming.transition_issue('wayland',{}))
+            self.assertFalse(streaming.transition_issue('wayland',{'adaptive':True}))
+            plasma.assert_called_once_with(require_plasma=True)
+            unit.return_value='deactivating'
+            self.assertIn('stop',streaming.transition_issue('game',{}))
+
+    def test_transition_rejects_stale_session_and_pending_desktop_recovery(self):
+        with patch.object(streaming,'unit_state',return_value='inactive'):
+            with self.assertRaisesRegex(ValueError,'session changed'):
+                self.sessions.begin('device','192.168.10.3',dict(self.preset,expectedSession='game'))
+            streaming.remote_layout.journal_path().touch()
+            with self.assertRaisesRegex(ValueError,'display recovery'):
+                self.sessions.begin('device','192.168.10.3',dict(self.preset,expectedSession='wayland'))
+            streaming.start_host.assert_not_called()
+
+    def test_kms_output_requires_enabled_connected_display(self):
+        with tempfile.TemporaryDirectory() as work:
+            root=Path(work)
+            port=root/'card1-DP-1'
+            port.mkdir()
+            (port/'status').write_text('connected\n')
+            self.assertFalse(streaming.active_kms_output(root))
+            (port/'enabled').write_text('enabled\n')
+            self.assertTrue(streaming.active_kms_output(root))
+            (port/'status').write_text('disconnected\n')
+            self.assertFalse(streaming.active_kms_output(root))
+
     def test_quality_requests_independent_of_physical_output(self):
         for size,fps,rate in [('4k',120,150000),('1440p',144,90000),('2304x1536',90,65001),
                               ('1280x800',24,1800),('7680x4320',60,300000)]:
@@ -224,6 +262,113 @@ class RemoteStreamingTests(unittest.TestCase):
             self.sessions.current['resource'] = None
         self.sessions.end('device',lease,client=peer,remote=self.remote)
         self.stop.assert_called_once()
+
+    def test_background_owner_reconnect_and_restore(self):
+        peer = '192.168.10.3'
+        owner = ('device',peer,self.remote)
+        result,_ = self.sessions.begin('device',peer,self.preset)
+        self.assertTrue(self.sessions.waiting(*owner)['busy'])
+        self.sessions.current['resource']='webrtc/1'
+        for _ in range(2):
+            self.sessions.refresh('device',result['lease'],client=peer,background=True)
+            pending=self.sessions.waiting(*owner)
+            self.assertTrue(119000 < pending['remainingMs'] <= 120000)
+        self.assertIsNone(self.sessions.waiting('other',peer,self.remote))
+        self.assertIsNone(self.sessions.waiting('device','192.168.10.4',self.remote))
+        with patch.object(self.sessions,'release_transport') as release:
+            resumed,_=self.sessions.reconnect(*owner,pending['inputId'])
+            release.assert_called_once()
+        self.assertEqual(resumed['lease'],result['lease'])
+        self.assertNotEqual(resumed['inputId'],pending['inputId'])
+        self.assertEqual(resumed['resumeOptions']['fps'],30)
+        with self.assertRaises(PermissionError):
+            self.sessions.reconnect(*owner,pending['inputId'],restore=True)
+        self.sessions.refresh('device',resumed['lease'],client=peer,background=True)
+        self.sessions.current['layoutChanged']=True
+        with patch.object(self.sessions,'recover_layout') as restore:
+            self.sessions.reconnect(*owner,resumed['inputId'],restore=True)
+            restore.assert_called_once()
+        self.assertIsNone(self.sessions.waiting(*owner))
+
+    def test_shared_waiting_restore_serializes_with_resume(self):
+        owner=('device','192.168.10.3',self.remote)
+        other=('other','192.168.10.4',self.remote)
+        records=streaming.access.devices.return_value
+        records['other']={'scopes':['streaming'],'digest':'other'}
+        records['limited']={'scopes':['control']}
+        events=[]
+        self.sessions.changed=lambda: events.append(self.sessions.recovery_status())
+        started,_=self.sessions.begin(*owner[:2],self.preset)
+        self.assertTrue(self.sessions.waiting(*other)['busy'])
+        self.sessions.refresh(owner[0],started['lease'],client=owner[1],background=True)
+        self.sessions.current['layoutChanged']=True
+        deadline=self.sessions.current['deadline']
+        with patch.object(time,'monotonic',return_value=deadline-37):
+            original=self.sessions.waiting(*owner)
+            shared=self.sessions.waiting(*other)
+        self.assertEqual(original['remainingMs'],shared['remainingMs'])
+        self.assertEqual(shared['remainingMs'],37000)
+        self.assertFalse(shared['owner'])
+        self.assertNotIn('inputId',shared)
+        self.assertEqual(self.sessions.current['deadline'],deadline)
+        for key in (original['inputId'],shared['restoreId']):
+            with self.assertRaises(PermissionError):
+                self.sessions.reconnect(*other,key)
+        with self.assertRaises(PermissionError):
+            self.sessions.reconnect('limited',other[1],self.remote,shared['restoreId'],restore=True)
+        with self.assertRaises(ValueError):
+            self.sessions.begin(*other[:2],self.preset)
+        entered,finish=threading.Event(),threading.Event()
+        def restore(**kwargs):
+            entered.set()
+            finish.wait(3)
+        with patch.object(self.sessions,'recover_layout',side_effect=restore) as recovery:
+            worker=threading.Thread(target=self.sessions.reconnect,args=(*other,shared['restoreId']),kwargs={'restore':True})
+            worker.start()
+            self.assertTrue(entered.wait(2))
+            self.assertEqual(self.sessions.waiting(*owner),{'restoring':True})
+            threading.Timer(.05,finish.set).start()
+            with self.assertRaises(PermissionError):
+                self.sessions.reconnect(*owner,original['inputId'])
+            worker.join(2)
+            with self.assertRaises(PermissionError):
+                self.sessions.reconnect(*other,shared['restoreId'],restore=True)
+            recovery.assert_called_once()
+        self.assertEqual(events,['clear','clear','restoring','clear'])
+        for client in (owner,other):
+            self.assertIsNone(self.sessions.waiting(*client))
+        self.sessions.begin(*other[:2],self.preset)
+
+    def test_shared_restore_failure_keeps_recovery_snapshot(self):
+        owner=('device','192.168.10.3',self.remote)
+        other=('other','192.168.10.4',self.remote)
+        streaming.access.devices.return_value['other']={'scopes':['streaming']}
+        started,_=self.sessions.begin(*owner[:2],self.preset)
+        self.sessions.refresh(owner[0],started['lease'],client=owner[1],background=True)
+        self.sessions.current['layoutChanged']=True
+        self.sessions.layout=Mock()
+        self.sessions.layout.restore.side_effect=ValueError
+        streaming.remote_layout.journal_path().touch()
+        self.sessions.reconnect(*other,self.sessions.waiting(*other)['restoreId'],restore=True)
+        self.assertIsNone(self.sessions.current)
+        self.assertTrue(self.sessions.layout_pending())
+        self.assertEqual(self.sessions.recovery_status(),'failed')
+
+    def test_background_expiration(self):
+        peer='192.168.10.3'
+        result,_=self.sessions.begin('device',peer,self.preset)
+        self.sessions.refresh('device',result['lease'],client=peer,background=True)
+        self.sessions.current['layoutChanged']=True
+        self.sessions.current['deadline']=time.monotonic()-1
+        with self.assertRaises(PermissionError):
+            self.sessions.reconnect('device',peer,self.remote,result['inputId'])
+        with patch.object(self.sessions,'recover_layout') as restore:
+            for _ in range(60):
+                if restore.called:
+                    break
+                time.sleep(.1)
+            restore.assert_called_once()
+        self.assertIsNone(self.sessions.current)
 
     def test_device_scope_and_lease_lifecycle(self):
         self.device['scopes'].remove('streaming')
@@ -567,6 +712,10 @@ class RemoteStreamingTests(unittest.TestCase):
         self.assertEqual(self.sessions.current['inputId'],response['inputId'])
         with self.assertRaises(PermissionError):
             self.sessions.refresh('device',response['lease'],input_id=initial['inputId'])
+        self.sessions.refresh('device',response['lease'],background=True)
+        response,_=self.sessions.reconnect('device','192.168.10.3',self.remote,response['inputId'])
+        manager.open_virtual.assert_called_once()
+        streaming.start_host.assert_called_once()
         self.sessions.current['resource']='webrtc/2'
         self.sessions.refresh('device',response['lease'],input_id=response['inputId'],
                               video=[response['inputId'],720,1280])
@@ -1651,6 +1800,11 @@ class RemoteStreamingTests(unittest.TestCase):
                 clock.sleep.return_value = None
                 with self.assertRaisesRegex(ValueError,'initialize screen capture or an encoder'):
                     self.verify_host_original(config,seconds=1)
+            streaming._START_MARKERS[key] = streaming._log_marker(config)
+            with log.open('a') as output:
+                output.write('Unable to initialize capture method\n')
+            with patch.object(streaming,'tcp_open',return_value=False), self.assertRaisesRegex(ValueError,'display capture'):
+                self.verify_host_original(config,seconds=0)
             # A rotated fresh log with an encoder and the HTTPS port reaches ready.
             log.unlink()
             log.write_text('current run\nFound H.264 encoder: libx264 [software]\n')

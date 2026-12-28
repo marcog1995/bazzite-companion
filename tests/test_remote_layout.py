@@ -45,6 +45,21 @@ class LayoutTests(unittest.TestCase):
         virtual = output([1112,2160,120],[1920,0],2,scale=1.5,modeId='b')
         return profiles,profile,screen,virtual
 
+    def test_legacy_mirror_without_vrr_policy_matches_current_profile(self):
+        profiles,profile,base,virtual = self.streaming_fixture()
+        follower = dict(base,priority=2,mirror='DP-1',vrr=None,edid='second')
+        profile['identities']['HDMI'] = layout.discovery.monitor_key('HDMI','second',None)
+        profile['outputs']['HDMI'] = dict(profile['outputs']['DP-1'],mirror='DP-1',vrr='automatic')
+        def plan(p):
+            profiles.validate_streaming({'a'*32:p})
+            return layout.streaming_plan({'DP-1':base,'HDMI':follower},
+                {'DP-1':{'a':base['mode']},'HDMI':{'a':base['mode']}},p,profiles.output_positions,'Virtual',virtual)
+        current = deepcopy(profile)
+        del current['outputs']['HDMI']['vrr']
+        self.assertEqual(plan(profile),plan(current))
+        self.assertEqual(profile['outputs']['HDMI']['vrr'],'automatic')
+        self.assertIsNone(plan(profile)['HDMI']['vrr'])
+
     def test_streaming_profile_schema_and_separate_desktop_targets(self):
         profiles,p,_,_ = self.streaming_fixture()
         standard = {'Couch':{'outputs':{'DP-1':{'enabled':True}}}}
@@ -131,6 +146,9 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual(invoke.call_count,1)
                 controller.change_virtual('test',{'id':name},(2160,1112),120,1.5)
                 self.assertEqual(live[name]['position'],[0,339])
+                before_keep = deepcopy(live)
+                self.assertFalse(controller.update_virtual_layout('test',{'id':name},'keep')['realign'])
+                self.assertEqual(live,before_keep)
                 self.assertEqual(layout.access.read(path,{})['original'],original)
                 self.assertTrue(controller.restore())
                 self.assertFalse(path.exists())
@@ -989,21 +1007,24 @@ class LayoutTests(unittest.TestCase):
                 self.assertNotIn('streamingProfile',saved)
                 self.assertEqual(saved['exclusive'],name)
 
-                # Switch off -> keep (restores physical from original)
+                # Keep preserves the live isolated desktop until teardown.
+                before_keep = deepcopy(state['current'])
                 res_keep = controller.update_virtual_layout('sess1',{'id':name},'keep')
                 self.assertEqual(res_keep['physicalMode'],'keep')
                 self.assertEqual(res_keep['virtualPhase'],'extended')
                 saved = layout.access.read(journal_file,{})
                 self.assertEqual(saved['original'],original)
-                self.assertNotIn('exclusive',saved)
-                self.assertNotIn('applied',saved)
+                self.assertEqual(saved['exclusive'],name)
+                self.assertEqual(state['current'],before_keep)
+                self.assertFalse(res_keep['realign'])
 
                 # Failed KScreen apply rolls back journal to previous state
                 prev = deepcopy(saved)
                 state['fail_next'] = True
                 with self.assertRaises(RuntimeError):
-                    controller.update_virtual_layout('sess1',{'id':name},'off')
+                    controller.update_virtual_layout('sess1',{'id':name},'custom',custom=p)
                 self.assertEqual(layout.access.read(journal_file,{}),prev)
+                self.assertFalse(controller.update_virtual_layout('sess1',{'id':name},'keep')['realign'])
 
                 # Invalid custom profile rejected before touching journal or KScreen
                 bad_p = dict(p,virtualPrimary=False)

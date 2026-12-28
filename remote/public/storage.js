@@ -91,7 +91,7 @@ export async function removePC(id) {
     transaction.onabort = () => reject(transaction.error || Error('Could not remove the stored PC.'));
     transaction.objectStore('pcs').delete(id);
     const settings = transaction.objectStore('settings');
-    for (const key of ['desktop','desktop-layout','desktop-quality','streaming','streaming-layout','streaming-quality','streaming-ui','connection-mode','pointer-sensitivity','pad-layout'])
+    for (const key of ['desktop','desktop-layout','desktop-quality','streaming','streaming-layout','streaming-quality','streaming-game-quality','streaming-ui','connection-mode','pointer-sensitivity','pad-layout'])
       settings.delete(key+':'+id);
   });
 }

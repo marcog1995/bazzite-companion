@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
 import {physicalMode, KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
 import {standardPad,mergePads,streamingSink,stickDefaults,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates} from '../public/gamepad.js';
-import {clampView, videoDiagnostics, presentationMeter, playbackState, connectionQuality, videoEnded, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle, captureViewportRectangle} from '../public/streaming-viewer.js';
+import {clampView, videoDiagnostics, presentationMeter, playbackState, connectionQuality, videoEnded, configuredArea, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle, captureViewportRectangle} from '../public/streaming-viewer.js';
 import {streamingPreferences,defaultQuick,defaultBar,barGroups,nearestBarEdge} from '../public/streaming-controls.js';
 import {directPointerGesture,directPointerPosition} from '../public/streaming-input.js';
 import {referencePDF} from '../public/pdf.js';
@@ -18,6 +18,12 @@ test('display area respects already excluded viewport edges and asymmetric custo
   assert.deepEqual(streamingDisplayArea(visible,layout,insets,{mode:'full'}).usable,visible);
   const custom=displayAreaPreference({mode:'custom',portrait:{bottom:80},landscape:{left:42,right:18}});
   const area=streamingDisplayArea(visible,layout,insets,custom);
+  const fixed=configuredArea(area,custom,'landscape');
+  assert.equal(fixed.orientation,'landscape');
+  assert.deepEqual(fixed.usable,rect(62,0,764,390));
+  assert.deepEqual(configuredArea(fixed,custom,'portrait').usable,area.usable);
+  assert.deepEqual(configuredArea(area,custom,'auto').usable,area.usable);
+  assert.deepEqual(configuredArea(area,{mode:'safe'},'landscape').usable,rect(20,0,790,390));
   assert.deepEqual(area.usable,rect(0,20,390,744));
   assert.deepEqual(area.controls,area.usable);
   const landscape=rect(0,0,844,390),landscapeInsets={top:0,bottom:21,left:52,right:52};
@@ -510,6 +516,9 @@ test('keeps Quick Access ordering and hidden links independently from Favorites'
   assert.deepEqual(quickAccess(['audio','obsolete','system','controllers']),['actions','shortcuts']);
   assert.deepEqual(quickAccess(['app-launcher','sleep-timer','devices-wake']),['app-launcher','sleep-timer','devices-wake']);
   assert.deepEqual(quickAccess([]),[]);
+  const pins=['streaming','file-transfer-menu','file-transfer','start-streaming'];
+  assert.deepEqual(quickAccess([...pins,...pins]),pins);
+  assert.ok(!quickAccess().includes('start-streaming'));
   assert.deepEqual(backupPreferences({quickAccess:[],favorites}),{quickAccess:[],favorites});
 });
 
@@ -595,6 +604,9 @@ test('navigation additions become choices without rewriting pins or bypassing el
     assert.deepEqual(quickAccess(),initial);
     assert.deepEqual(quickAccess(saved),selected);
     assert.deepEqual(quickAccess([]),[]);
+  const pins=['streaming','file-transfer-menu','file-transfer','start-streaming'];
+  assert.deepEqual(quickAccess([...pins,...pins]),pins);
+  assert.ok(!quickAccess().includes('start-streaming'));
   } finally { delete destinations.example; }
   assert.deepEqual(quickAccess(['example','controllers']),['shortcuts']);
 });

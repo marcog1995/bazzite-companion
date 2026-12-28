@@ -28,7 +28,7 @@ function upload(pc, item, progress, setRequest) {
   });
 }
 
-export function filePanels(pc, state, h, node) {
+export function filePanels(pc, state, h, node, sendOnly=false) {
   const action = (label, callback, options = {}) => node('button', {class:'btn', type:'button',
     onclick:callback, ...options}, label);
   const title = text => node('h2',{},text);
@@ -320,7 +320,7 @@ export function filePanels(pc, state, h, node) {
   const panel = node('div',{class:'stack',id:'file-transfer-panel',onfilechange:event => refresh(event.detail)},
     pc.mode === 'http' || pc.endpoint.startsWith('http:') ?
       note('Local HTTP sends files without encryption. Use Local HTTPS or Tailscale HTTPS for sensitive files.') : null,
-    incoming,send,progress,output,node('details',{},node('summary',{},'Transfer limits and downloads'),note('The PC sets the expiry when it sends a file. Downloads go to the browser’s Downloads folder or the location you choose.'),
+    sendOnly?null:incoming,send,progress,output,node('details',{},node('summary',{},'Transfer limits and downloads'),note('The PC sets the expiry when it sends a file. Downloads go to the browser’s Downloads folder or the location you choose.'),
     note('Each file can be up to 8 GiB. If a transfer is interrupted, start it again.')));
   Object.defineProperty(panel,'hasSelectedFiles',{get:() => items.length > 0});
   refresh(state);

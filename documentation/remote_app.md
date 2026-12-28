@@ -10,7 +10,7 @@ Check the message at the top after saving. A local save can still be waiting for
 
 The badge beside the PC name shows **Desktop Mode** or **Game Mode** while online. **Connected** means the session is still unknown. **Connecting** and **Disconnected** replace the mode while Remote lacks a live connection. Expand **Sync details** for the last synchronization time. Pending changes and conflicts appear directly in the summary. Select **Sync now** to check immediately or send saved edits.
 
-- Under **Quick Access**, select **Edit Quick Access**. Application Menus use section names such as Actions and Display; Action Categories use names such as Audio Actions and Display Actions, and Quick Controls include Gamepad, System Volume, Guide, Select Audio, Select Display, App Launcher and Sleep Timer. Choose any combination and use **Dashboard order** to arrange it. On landscape screens, **Edit Quick Access** switches to a two-column grid so choices and **Save** / **Cancel** stay easy to reach. Audio Actions and Display Actions also offer their respective selectors at the top. Select Audio and Select Display open compact selectors without leaving the Dashboard. In Game Mode, Select Display sets the default for the next start. In Desktop Mode it offers saved profiles and connected individual displays, including inactive displays when the desktop supports direct selection. Choosing an individual display activates it before switching the desktop exclusively to it. Active streaming or pending display recovery blocks conflicting changes. System Volume occupies a full row. Individual executable actions remain available through Favorites and Actions. Existing choices stay with this PC on this device. A hidden shortcut returns when access is restored.
+- Under **Quick Access**, select **Edit Quick Access**. Application Menus use section names such as Actions and Display; Action Categories use names such as Audio Actions and Display Actions, and Quick Controls include Gamepad, System Volume, Guide, Select Audio, Select Display, App Launcher, File Transfer, Start Streaming and Sleep Timer. **Start Streaming** starts the current mode, expands the Mini Player or resumes your waiting session. **Streaming** opens settings. Its broadcast icon gains a Play triangle for **Start Streaming**. **Display Actions** keeps the monitor and stand. **File Transfer Menu** opens the full page with incoming files and history. **File Transfer** opens the quick sender. Choose any combination and use **Dashboard order** to arrange it. On landscape screens, **Edit Quick Access** switches to a two-column grid so choices and **Save** / **Cancel** stay easy to reach. Audio Actions and Display Actions also offer their respective selectors at the top. Select Audio and Select Display open compact selectors without leaving the Dashboard. In Game Mode, Select Display sets the default for the next start. In Desktop Mode it offers saved profiles and connected individual displays, including inactive displays when the desktop supports direct selection. Choosing an individual display activates it before switching the desktop exclusively to it. Active streaming or pending display recovery blocks conflicting changes. System Volume occupies a full row. Individual executable actions remain available through Favorites and Actions. Existing choices stay with this PC on this device. A hidden shortcut returns when access is restored.
 - A category shortcut opens its commands. Select **Run** to execute one. **Gamepad** opens the shared fullscreen touch controls (the same component as **Remote Input → Virtual Pad**) without video. Close it to return to the Dashboard.
 - Open **Edit layout**. Check the panels you want, use the arrows to reorder them and choose an arrangement. Review the preview and select **Save**. **Reset to default** restores the original arrangement when saved. Panels stack when space is tight. Rotating back restores the saved proportions. Each panel fits its shortcuts to its own width.
 - **Favorites** holds individual actions. Add or remove an action using the star in Actions or Search Actions. Favorites synchronize with the PC.
@@ -19,7 +19,7 @@ The badge beside the PC name shows **Desktop Mode** or **Game Mode** while onlin
 
 ### PC Status and Currently Playing
 
-Choose **Edit layout** and enable either optional panel. Use **PC Status metrics** to select CPU, GPU, memory, storage and uptime. Readings refresh about every two seconds on the visible Dashboard. Manager and Remote share samples. Unsupported readings are omitted. CPU utilization needs two samples. Currently Playing checks active Steam game processes, including supported non-Steam shortcuts, independently of the Manager window. In Game Mode, supported Gamescope app identifiers provide additional evidence of running games, including when Steam menus are open. It uses local Steam artwork and custom grid images when available. It hides when identification is uncertain. In Desktop Mode, when no Steam game is identified, the panel can show the latest App Launcher app still running in its launch service. Apps that hand off to another process can be missing. See **Media Controls** for MPRIS playback and track information. Both require PC actions permission and an online PC.
+Choose **Edit layout** and enable either optional panel. Use **PC Status metrics** to select CPU, GPU, memory, storage and uptime. Readings refresh about every two seconds on the visible Dashboard. Manager and Remote share samples. Unsupported readings are omitted. CPU utilization needs two samples. Currently Playing checks active Steam game processes, including supported non-Steam shortcuts, independently of the Manager window. In Game Mode, supported Gamescope app identifiers provide additional evidence of running games, including when Steam menus are open. It checks the game’s Steam library cache and custom grid images. A controller symbol appears when no matching image is available. It hides when identification is uncertain. For non-Steam shortcuts and App Launcher games, the running executable must match a desktop entry categorized as a game. Shared launchers, emulators and apps that hand off to another executable may be omitted. See **Media Controls** for MPRIS playback and track information. Both require PC actions permission and an online PC.
 
 ### System Volume
 
@@ -104,7 +104,7 @@ Click the intended field on the PC first. **Clear** empties the text field in Re
 
 ### Send to the PC
 
-To send a file, choose it under **Send Files** and select **Send Files**. The PC saves it in its receive folder.
+From **Edit Quick Access → Quick Controls**, add **File Transfer** to send files from the Dashboard. Choose one or more files, remove any unwanted selections and tap **Send Files**. Check progress and wait for confirmation. Both this dialog and the full page use the configured receive folder and the same **Transfer Activity** on the PC.
 
 ### Receive on this device
 
@@ -148,6 +148,8 @@ For a physical controller, connect it to your device and press a button while th
 
 The standalone configuration page opens on Display whenever you enter it or return from a stream. Use the horizontal scrollable section tabs to switch sections comfortably in portrait or landscape. Open Settings from the floating controls during playback to access keyboard, clipboard, view and audio. Statistics and video recovery are available in Video & Quality. Streaming keeps a dark background across connecting, reconnecting and app resume to avoid harsh screen flashes, and temporarily hides interactive overlays (**Gamepad** and **Function Bar**) until the video connection is ready while keeping the floating menu button available for Settings or Stop Streaming.
 
+When the PC is waiting for reconnection, reopen **Streaming** on the same connection. **Resume Streaming** reconnects the viewer. **Restore Previous Display Configuration** ends the session immediately. The countdown shows how long the PC will keep the current layout.
+
 ### Display and Video & Quality
 
 | Settings | What changes |
@@ -171,7 +173,7 @@ The browser hides system bars in fullscreen when supported. Any space already re
 
 | Physical Displays | During playback |
 | --- | --- |
-| **Keep Current Layout** | Adds a virtual screen on the right. This is the default unless Turn Off was previously selected. |
+| **Keep Current Layout** | Leaves physical monitors as they are at application time, including screens already off. At first startup the virtual screen extends the desktop to the right. |
 | **Turn Off** | Disables physical screens after video confirmation. |
 | **Custom Layout** | Uses a Streaming Profile for this session. |
 
@@ -180,6 +182,10 @@ Use the plus or pencil with configuration permission and sync before starting. *
 **Recovery** · The backend saves the original layout before changing it, verifies capture before disabling monitors, and restores physical displays before removing the virtual output.
 
 #### Modes and rotation
+
+If you switch between Desktop Mode and Game Mode, Remote waits for the destination and checks its capture settings before reconnecting. Use **Cancel** while waiting to stop the attempt. Video quality is saved separately. Virtual Display and desktop profiles apply only in Desktop Mode.
+
+**Landscape** and **Portrait** select the preview, margins and capture orientation. If your device cannot lock rotation, the picture fits the local screen while capture keeps its orientation. Search, file selection and keyboard overlays can cover the video temporarily.
 
 Native virtual output uses SDR. Choose 60, 90, 120, 144 or 165 Hz where KDE accepts and verifies the requested mode. Stream FPS is independent. Match Device keeps automatic dimensions within the current viewer’s 2160-pixel height limit to support tall phone displays. Automatic rotation follows the settled usable viewer area and reuses the same screen. The managed capture is reinitialized for a new display mode and the viewer checks the decoded dimensions. If the requested mode cannot be supported safely, Remote attempts to retain the previous stream and reports the limitation. Game Mode keeps physical display settings.
 
@@ -190,8 +196,9 @@ Tap the circular floating button for the default control interface, Quick Menu o
 | Optional control | What opens |
 | --- | --- |
 | **Gamepad** | The same virtual pad used during playback. Menus release held inputs. |
+| **File Transfer** | Select files, follow upload progress and check the PC’s confirmation. Requires File Transfer permission. |
 | **App Launcher** | The shared picker. Desktop apps require Desktop Mode and the launcher needs automation access. |
-| **Favorite Actions** | A searchable list of available favorites. |
+| **Actions** | Open favorites, search all available actions and tap the star to add or remove a favorite. |
 | **Select Audio** | The PC output and input picker. |
 
 Choose these under **Long Press Action**, **Edit Quick Menu** or **Edit Function Bar**. For **Keyboard**, hold until **Release** appears, then lift your finger. Moving the button cancels the hold.

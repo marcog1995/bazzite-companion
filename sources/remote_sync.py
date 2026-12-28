@@ -247,6 +247,11 @@ class ConfigurationChanges:
                     del self.owners[owner]
         self.slots.release()
 
+    def streaming_changed(self):
+        with self.lock:
+            self.cursor = str(int(self.cursor) + 1)
+            self.lock.notify_all()
+
     def wait(self, cursor, media=None, revision=None, connection=None, *, owner=None):
         if not self.reserve(owner):
             return None

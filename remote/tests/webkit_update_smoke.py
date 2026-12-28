@@ -59,6 +59,7 @@ class Fixture:
         self.session = 'wayland'
         self.capture_issue = ''
         self.virtual_realign = True
+        self.stream_starts = []
         self.device = '1'*32
         self.token = 'a'*43
         self.keyboard_edits = []
@@ -107,7 +108,10 @@ class Fixture:
             def do_POST(self):
                 path = self.path.removeprefix('/')
                 fixture.counts[path] += 1
-                self.api(path, json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+                raw = self.rfile.read(int(self.headers['Content-Length']))
+                if path.startswith('bcm/v1/file-upload?'):
+                    return self.api('bcm/v1/file-upload',raw)
+                self.api(path, json.loads(raw))
 
             def api(self, path, body=None):
                 try:
@@ -143,6 +147,10 @@ class Fixture:
                     fixture.media['revision']='2'
                     fixture.media_event.set()
                     return self.reply({'ok':True})
+                if path == 'bcm/v1/file-upload' and body==b'quick' and 'file-transfer' in fixture.scopes:
+                    return self.reply({'state':'completed','name':'quick.txt'})
+                if path == 'bcm/v1/automation' and body.get('op') in ('list','apps'):
+                    return self.reply({'items':[], 'apps':[], 'running':[]})
                 if path == 'bcm/v1/files':
                     return self.reply({'files':[{'id':'a'*32,'name':'Download.txt','size':128,'created':1700000000}]})
                 if path == 'bcm/v1/status':
@@ -202,6 +210,10 @@ class Fixture:
                     fixture.recovery = 'clear'
                     return self.reply({'displayRecovery':'clear','recoveryPending':False})
                 if path == 'bcm/v1/streaming-start':
+                    if getattr(fixture,'reject_capture_once',False):
+                        fixture.reject_capture_once=False
+                        return self.reply({'error':'Temporary capture failure'},code=422)
+                    fixture.stream_starts.append(body)
                     if body.get('virtualDisplay'):
                         fixture.virtual_requests.append(body)
                         w,h=virtual_dimensions(body['virtualResolution'],body['automaticResolution'],
@@ -1320,7 +1332,12 @@ def run(legacy=None):
                 return layout.area.mode==='custom' && layout.area.portrait.bottom===80 && layout.area.landscape.bottom===0""")=='true'
             wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
             web.js("document.getElementById('streaming-controls-toggle').click();document.querySelector('#streaming-shortcuts [data-command=settings]').click();return true")
-            web.window.set_default_size(844,390)
+            # WebKitGTK window resizing alone does not signal a device turn.
+            def rotate(width,height):
+                web.window.set_default_size(width,height)
+                wait_for(lambda:web.js(f"return innerWidth==={width} && innerHeight==={height}")=='true')
+                web.js("window.dispatchEvent(new Event('orientationchange'));return true")
+            rotate(844,390)
             play(3)
             assert web.js("return !document.getElementById('streaming-controls').hidden")=='true'
             rotated=fixture.virtual_requests[-1]
@@ -1373,7 +1390,7 @@ def run(legacy=None):
             play(1)
             wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled && !document.querySelector('iframe.streaming-stream').inert")=='true')
             assert len(fixture.virtual_requests)==1
-            web.window.set_default_size(390,844)
+            rotate(390,844)
             play(2)
             wait_for(lambda:web.js("return !document.getElementById('streaming-apply-quality').disabled")=='true')
             assert fixture.virtual_sizes[-1][0]<fixture.virtual_sizes[-1][1]

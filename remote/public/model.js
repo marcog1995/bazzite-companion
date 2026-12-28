@@ -244,7 +244,7 @@ export function quickChoices(permitted) {
 export function quickAccess(values) {
   const valid = Array.isArray(values) ? values.map(key =>
     typeof key === 'string' && /^run:custom-[a-f0-9]{12}$/.test(key) ? 'category:custom' : key==='microphone'?'audio-output':destinationId(key)).filter(key =>
-    typeof key === 'string' && (Object.hasOwn(destinations,key) || ['system-volume','audio-output','display-profile','launcher','app-launcher','sleep-timer'].includes(key) || /^category:.{1,256}$/.test(key))) :
+    typeof key === 'string' && (Object.hasOwn(destinations,key) || ['start-streaming','file-transfer-menu','system-volume','audio-output','display-profile','launcher','app-launcher','sleep-timer'].includes(key) || /^category:.{1,256}$/.test(key))) :
     quickChoices(key => destinations[key].pin).sort((a,b) => destinations[a].pin-destinations[b].pin);
   return [...new Set(valid)];
 }
@@ -259,13 +259,13 @@ export function favoriteMap(entries) {
   ).map(item => [item.id,item.label || '']));
 }
 
-export function searchActions(groups, query, scopes, favorites) {
+export function searchActions(groups, query, scopes, favorites, allRunnable=false) {
   const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   if (!tokens.length && !favorites) return [];
   const matches = groups.flatMap(group => group.entries.flatMap(action => {
     if(favorites&&!favorites.has(action.id))return [];
     const alias = action.shortCommand;
-    if ((!alias && !action.custom && !favorites) || action.installed === false || (action.custom && !scopes.includes('custom'))) return [];
+    if ((!alias && !action.custom && !favorites && !allRunnable) || action.installed === false || (action.custom && !scopes.includes('custom'))) return [];
     if (action.clipboard ? !scopes.includes('clipboard') : !action.runnable || !scopes.includes('control')) return [];
     const text = [alias, action.name, action.description, action.component, group.title, group.id]
       .filter(Boolean).join(' ').toLowerCase();

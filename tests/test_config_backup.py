@@ -1015,6 +1015,14 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             (grid/(app+'.png')).symlink_to(self.home/'unrelated.png')
             (self.home/'unrelated.png').write_bytes(png)
             self.assertEqual(pc.artwork(app),'')
+            folder=root/'appcache/librarycache'/app/('a'*40)
+            folder.mkdir(parents=True)
+            (folder/'library_capsule.JPEG').write_bytes(png)
+            self.assertEqual(pc.artwork(app),'data:image/png;base64,'+base64.b64encode(png).decode())
+            self.assertEqual(pc.artwork('314084847'),'')
+            (folder/'library_capsule.JPEG').unlink()
+            (grid/(str((int(app)<<32)|0x02000000)+'p.png')).write_bytes(png)
+            self.assertTrue(pc.artwork(app).startswith('data:image/png'))
 
     def test_game_mode_window_evidence_with_runtime_container(self):
         import pc_status as pc
@@ -1023,7 +1031,8 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         folder.mkdir()
         proc=self.home/'42'
         proc.mkdir()
-        exe=self.home/'runtime-launcher'
+        exe=self.home/'runtime'/'game'
+        exe.parent.mkdir()
         exe.touch()
         (proc/'exe').symlink_to(exe)
         (proc/'stat').write_text('42 (game) S '+'0 '*20)
@@ -1040,6 +1049,11 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             query.return_value=props
             with patch.object(pc,'tracked',return_value={}):
                 self.assertIsNone(pc.playing(False))
+            for name in ('runtime-launcher','firefox','vlc','steamwebhelper'):
+                (proc/'exe').unlink()
+                (folder/name).touch()
+                (proc/'exe').symlink_to(folder/name)
+                self.assertIsNone(pc.playing(False))
 
     def test_launcher_service_requires_live_process_and_catalog(self):
         import pc_status as pc
@@ -1049,12 +1063,33 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         (unit/'cgroup.procs').write_text('123')
         pid=self.home/'123'
         pid.mkdir()
+        target=self.home/'puzzle'
+        target.touch(mode=0o755)
+        (pid/'exe').symlink_to(target)
+        from unittest.mock import Mock
+        item=Mock()
+        item.get_categories.return_value='AudioVideo;'
+        item.get_executable.return_value=str(target)
+        item.get_display_name.return_value='Puzzle'
         (pid/'stat').write_text('123 (App) S '+'0 '*20)
         with patch('remote_streaming.session_kind',return_value='wayland'), \
                 patch.object(pc,'SYS',self.home),patch.object(pc,'PROC',self.home), \
-                patch.object(pc,'applications',return_value=[({'kind':'App','id':key,'name':'Player'},None)]), \
+                patch.object(pc,'applications',return_value=[({'kind':'App','id':key,'name':'Puzzle'},item)]), \
                 patch.object(pc,'_launcher_icon',return_value='icon'):
-            self.assertEqual(pc.launched_app()['name'],'Player')
+            self.assertIsNone(pc.launched_app())
+            item.get_categories.return_value='Game;LogicGame;'
+            self.assertEqual(pc.launched_app()['name'],'Puzzle')
+            with patch.object(pc,'games',return_value=[]),patch.object(pc,'tracked',return_value={'42':{'123'}}), \
+                    patch.object(pc,'shortcuts',return_value={'42':('Puzzle',str(target))}), \
+                    patch.object(pc,'steam_roots',return_value=[]),patch.object(pc,'game_mode_apps',return_value=({'42'},'42')):
+                self.assertEqual(pc.playing(False)['name'],'Puzzle')
+                with patch.object(pc,'shortcuts',return_value={'3140848474':('Puzzle',str(target))}), \
+                        patch.object(pc,'_launcher_icon',return_value='art') as icon:
+                    self.assertEqual(pc.artwork('3140848474'),'art')
+                    icon.assert_called_once_with(item,False)
+                item.get_categories.return_value='WebBrowser;'
+                self.assertIsNone(pc.playing(False))
+                item.get_categories.return_value='Game;'
             with patch.object(pc.bcm_paths,'runtime_dir',return_value=self.home),patch.object(pc,'playing',return_value=None):
                 self.assertEqual(pc.sample(False,True,include_apps=True)['game']['id'],key)
                 self.assertIsNone(pc.sample(False,True)['game'])

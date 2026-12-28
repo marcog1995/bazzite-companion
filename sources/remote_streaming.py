@@ -858,6 +858,41 @@ def game_capture_issue(config, *, units=None):
     return 'Set the native Sunshine service to KMS capture for Game Mode.'
 
 
+def active_kms_output(root=DRM_SYSFS):
+    for connector in root.glob('card[0-9]*-*'):
+        try:
+            if ((connector/'enabled').read_text().strip() == 'enabled'
+                    and (connector/'status').read_text().strip() == 'connected'):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def transition_issue(mode, layouts):
+    """Probe only the destination compositor, with the session lock held."""
+    try:
+        require_capture_idle()
+        if mode == 'game':
+            display = game_display()
+            if display and composition_target(display) and active_kms_output():
+                return ''
+            reason = 'Waiting for Gamescope and an active KMS display.'
+        elif mode == 'wayland':
+            if layouts.get('adaptive') and session_kind(require_plasma=True) == mode:
+                return ''
+            reason = 'Waiting for KDE Plasma to report an active display.'
+        elif mode == 'x11' and successful('xrandr','--current',timeout=3):
+            return ''
+        else:
+            reason = 'Waiting for the graphical session.'
+    except (OSError,ValueError,subprocess.SubprocessError) as error:
+        bcm_log.record('streaming','transition-probe',error)
+        return 'Waiting for the previous capture to stop and the display to respond.'
+    bcm_log.record('streaming',f'{mode}-display-wait')
+    return reason
+
+
 def stream_session_issue(mode, config):
     if mode == 'game':
         return game_capture_issue(config)
@@ -1611,11 +1646,15 @@ def verify_host(config, *, seconds):
     port_open = False
     while True:
         port_open = tcp_open(port) and (unit is None or active(unit))
+        tail = _fresh_log_since(config,marker) if marker is not None else ''
+        if 'Unable to initialize capture method' in tail:
+            raise ValueError('Sunshine could not initialize display capture.')
         if port_open:
             if not config['managed']:
                 return
             https_ready = tcp_open(_https_port(config))
-            tail = _fresh_log_since(config, marker)
+            if marker is None:
+                tail = capture_log(config)
             codecs, _capture = _capture_info_from_text(tail)
             if https_ready and codecs:
                 return
@@ -1627,7 +1666,7 @@ def verify_host(config, *, seconds):
     if config['managed']:
         log = capture_log(config)
         fresh = _fresh_log_since(config, marker) if marker is not None else log
-        if 'Failed to gain CAP_SYS_ADMIN' in log or "Couldn't get handle for DRM Framebuffer" in log:
+        if 'Failed to gain CAP_SYS_ADMIN' in fresh or "Couldn't get handle for DRM Framebuffer" in fresh:
             raise ValueError('Sunshine could not read the DRM framebuffer. Check native package activation and device access.')
         if ("Couldn't find any working encoder" in fresh
                 or 'Video failed to find working encoder' in fresh
@@ -2121,6 +2160,8 @@ class Sessions:
         self.recovery_phase = 'pending'
         self.lock = threading.RLock()
         self.lease_changed = threading.Condition(self.lock)
+        self.changed = lambda: None
+        self.restoring = False
         self.current = None
         self.done = threading.Event()
         self.monitor = None
@@ -2239,6 +2280,56 @@ class Sessions:
         if host['current_game'] not in (0,config['appId']):
             raise ValueError('Sunshine is streaming a different application. Close that session first.')
 
+    def waiting(self, device, client, remote):
+        """Project one deadline without sharing viewer credentials or renewing it."""
+        if self.restoring:
+            return {'restoring':True}
+        with self.lock:
+            current = self.current
+            if not current or not self.authorized(current):
+                return None
+            owner = current['device'] == device
+            if owner:
+                if current['client'] != client or current['remote'] != remote:
+                    return None
+            elif (not access.active_config(remote) or not local_app(remote)
+                  or 'streaming' not in access.devices().get(device,{}).get('scopes',[])
+                  or not allowed_peer(remote,client)):
+                return None
+            remaining = current['deadline'] - time.monotonic()
+            # A killed browser may miss visibilitychange. Allow two missed heartbeats.
+            if not current.get('background') and remaining > LEASE_SECONDS - 20:
+                return {'busy':True}
+            if remaining <= 0:
+                return {'restoring':True}
+            result = {'remainingMs':int(remaining*1000), 'owner':owner}
+            if owner:
+                result['inputId'] = current['inputId']
+            else:
+                if 'restoreId' not in current:
+                    current['restoreId'] = secrets.token_urlsafe(18)
+                result['restoreId'] = current['restoreId']
+            return result
+
+    def reconnect(self, device, client, remote, input_id, *, restore=False):
+        with self.lock:
+            pending = self.waiting(device,client,remote)
+            if not input_id or not pending or not pending.get('remainingMs'):
+                raise PermissionError
+            current = self.current
+            if restore:
+                if input_id != pending.get('restoreId',pending.get('inputId')):
+                    raise PermissionError
+                self.end()
+                return
+            if not pending['owner'] or pending['inputId'] != input_id:
+                raise PermissionError
+            options = current['startOptions']
+            result, token = self.begin(device,client,dict(options,replaceLease=current['id'],
+                replaceInputId=input_id,reuseCapture=True),remote=remote)
+            result['resumeOptions'] = options
+            return result, token
+
     def begin(self, device, client, options, *, remote=None):
         remote = self.remote if remote is None else remote
         if self.done.is_set() or not local_app(remote) or not allowed_peer(remote, client):
@@ -2255,6 +2346,12 @@ class Sessions:
             mode = session_kind()
             if mode in ('transition','unavailable'):
                 raise ValueError(stream_session_issue(mode,{}))
+            if 'expectedSession' in options:
+                if options['expectedSession'] != mode:
+                    raise ValueError('The graphical session changed before capture started.')
+                require_capture_idle()
+                if mode != 'game' and remote_layout.journal_path().exists():
+                    raise ValueError('Waiting for desktop display recovery.')
             custom_id = options.get('streamingProfile','')
             custom = None
             if custom_id and replacement is None:
@@ -2407,10 +2504,16 @@ class Sessions:
                             'deadline':time.monotonic()+LEASE_SECONDS,'mode':mode,'quality':preset,'config':config,
                             'dimensions':dimensions,'resource':None,'probeUntil':time.monotonic()+35,'layoutNotice':layout_notice,'inputId':input_id,'remote':remote}
             self.current['layoutChanged'] = layout_changed
+            self.current['startOptions'] = {key:options[key] for key in (
+                'resolution','fps','bitrate','configuration','profile','virtualDisplay','virtualResolution',
+                'virtualRefresh','virtualScale','automaticResolution','viewport','orientation','physicalMode',
+                'turnOffMonitors','streamingProfile','streamingSnapshot') if key in options}
+            self.current['startOptions']['display'] = display.get('id','') if display else ''
             if self.monitor is None:
                 self.monitor = threading.Thread(target=self.watch,daemon=True,name='Bazzite Companion streaming leases')
                 self.monitor.start()
             self.lease_changed.notify()
+            self.changed()
         _,fps,bitrate = preset
         query = urlencode({'hostId':config['hostId'],'appId':config['appId'],'videoSize':'custom',
                            'videoSizeCustom.width':dimensions[0],'videoSizeCustom.height':dimensions[1],'fps':fps,
@@ -2475,6 +2578,9 @@ class Sessions:
                         raise ValueError('Streaming profile changed or unavailable. Review the saved layout and try again.')
             result = self.layout.update_virtual_layout(
                 current['id'], current['virtual'], physical_mode, custom=custom)
+            current.setdefault('startOptions',{}).update(physicalMode=physical_mode,turnOffMonitors=physical_mode=='off',
+                streamingProfile=custom_id if physical_mode=='custom' and not temporary else '',
+                streamingSnapshot=custom if physical_mode=='custom' else None)
             current['physicalMode'] = physical_mode
             current['streamingProfile'] = custom_id if (physical_mode == 'custom' and not temporary) else ''
             current['isolate'] = physical_mode in ('off', 'custom')
@@ -2499,10 +2605,17 @@ class Sessions:
                     or not self.authorized(current) or not active(BRIDGE_UNIT)
                     or time.monotonic() >= current['deadline']):
                 raise PermissionError
-            if current['resource']:
-                if background:
+            if background:
+                if not current.get('background'):
+                    current['background'] = True
                     current['deadline'] = time.monotonic()+BACKGROUND_LEASE_SECONDS
-                    return True
+                    self.changed()
+                return bool(current['resource'])
+            if current.pop('missedHeartbeat',False) or current.get('background') or 'restoreId' in current:
+                current.pop('restoreId',None)
+                self.changed()
+            current['background'] = False
+            if current['resource']:
                 current['deadline'] = time.monotonic()+LEASE_SECONDS
                 if (current.get('virtual') and current.get('isolate') and not current.get('exclusive') and not current.get('restarting')
                         and video == [current['inputId'],*current['dimensions']]):
@@ -2554,20 +2667,28 @@ class Sessions:
                 return
             if client is not None and current['client'] != client:
                 raise PermissionError
+            self.restoring = True
             self.current = None
+            self.changed()
             stopped = False
             try:
                 self.stop_media(current)
                 stopped = True
             finally:
-                if current.get('layoutChanged'):
-                    self.recover_layout(force=True,capture_stopped=stopped)
+                try:
+                    if current.get('layoutChanged'):
+                        self.recover_layout(force=True,capture_stopped=stopped)
+                finally:
+                    self.restoring = False
+                    self.changed()
 
     def layout_pending(self):
         with self.lock:
             return self.current is None and remote_layout.journal_path().exists()
 
     def recovery_status(self, mode=None):
+        if self.restoring:
+            return 'restoring'
         if not remote_layout.journal_path().exists():
             return 'clear'
         if self.current is not None:
@@ -2629,6 +2750,10 @@ class Sessions:
                             or (current.get('virtual') and not kwin_virtual.alive(self.layout.virtual_socket))
                             or session_kind() != current['mode']):
                         self.end()
+                    elif (not current.get('background') and not current.get('missedHeartbeat')
+                          and current['deadline'] - time.monotonic() <= LEASE_SECONDS - 20):
+                        current['missedHeartbeat'] = True
+                        self.changed()
                 except remote_layout.LIFECYCLE_ERRORS:
                     try:
                         self.end()

@@ -201,8 +201,12 @@ def profile_plan(before, modes, profile, positions, *, legacy_ids=False):
         if 'mirror' in settings:
             target_mirror = settings['mirror'] or ''
             row['mirror'] = target_mirror if target_mirror and target_mirror != name and target_mirror in plan else ''
-        if settings.get('vrr') in ('never', 'always', 'automatic'):
-            row['vrr'] = ('never', 'always', 'automatic').index(settings['vrr'])
+        # Older profiles captured automatic VRR even for mirror followers
+        # where KScreen no longer advertises a policy. Preserve the saved value.
+        vrr = settings.get('vrr')
+        legacy_mirror = settings.get('mirror') and vrr == 'automatic' and row.get('vrr') is None
+        if not legacy_mirror and vrr in ('never', 'always', 'automatic'):
+            row['vrr'] = ('never', 'always', 'automatic').index(vrr)
     active = [name for name in plan if plan[name]['enabled']]
     if not active:
         raise ValueError('The display profile must keep at least one display active.')
@@ -243,7 +247,7 @@ def streaming_plan(before, modes, profile, positions, name, virtual, *, observed
     for key,identity in profile['identities'].items():
         row = before.get(key)
         if not row or identity != discovery.monitor_key(key,row.get('edid'),row.get('identity')):
-            raise ValueError('A saved monitor is missing or has changed. Review the streaming profile.')
+            raise ValueError(f'Saved monitor {key} is missing or has changed. Edit the streaming profile.')
     plan = profile_plan({**before,name:virtual},modes,profile,positions)
     # A physical mode requested by the profile may have its own compositor rounding.
     for key,actual in (observed or {}).items():
@@ -1025,70 +1029,48 @@ class Layout:
                 for key in physical:
                     target[key].update(enabled=False, priority=0, mirror='')
             elif physical_mode == 'keep':
-                if any(key not in state for key in original):
-                    raise ValueError('An original physical monitor is no longer connected.')
-                target = deepcopy(state)
-                for key, orig in original.items():
-                    target[key] = deepcopy(orig)
-                phys_priorities = [r['priority'] for r in original.values()
-                                   if r.get('enabled') and not r.get('mirror') and r.get('priority')]
-                ext_pos = extension_position(original)
-                target[name].update(
-                    enabled=True,
-                    position=ext_pos,
-                    priority=(max(phys_priorities) + 1) if phys_priorities else 2,
-                    mirror='',
-                )
-                order_outputs(target)
+                # Keep the actual desktop, including a previous isolation. Retain
+                # ownership of our earlier changes solely for teardown.
+                record.pop('streamingProfile', None)
+                record['virtualPhase'] = 'extended'
+                write_journal(journal_path(), record)
+                return {'realign': False, 'physicalMode': 'keep', 'virtualPhase': 'extended'}
             else:
-                target = streaming_plan(original, modes, custom, self.profiles.output_positions,
+                target = streaming_plan(physical, modes, custom, self.profiles.output_positions,
                                         name, state[name])
+            delta = changes(state, target, modes)
             prev_record = deepcopy(record)
             record['planned'] = target
             record['virtualPhase'] = 'isolating'
             record.pop('applied', None)
-            if physical_mode == 'custom':
+            record.setdefault('extended', deepcopy(state[name]))
+            record['exclusive'] = name
+            if custom:
                 record['streamingProfile'] = deepcopy(custom)
-                record['exclusive'] = name
-            elif physical_mode == 'off':
-                record.pop('streamingProfile', None)
-                record['exclusive'] = name
             else:
                 record.pop('streamingProfile', None)
-                record.pop('exclusive', None)
             write_journal(journal_path(), record)
-            if access.read(journal_path(), {}) != record:
-                raise ValueError('Could not save monitor recovery data.')
-            delta = changes(state, target, modes)
             after = state
-            if delta:
-                try:
+            try:
+                if access.read(journal_path(), {}) != record:
+                    raise ValueError('Could not save monitor recovery data.')
+                if delta:
                     self.invoke(env, delta, lock_fd)
                     _, after, modes = self.settled(env, target)
-                    if physical_mode == 'custom':
+                    if custom:
                         after = self._align_custom(record, env, name, after, modes, lock_fd)
-                except LIFECYCLE_ERRORS:
-                    # Best-effort rollback to previous state while preserving original journal.
-                    try:
-                        _, latest, latest_modes = self.snapshot(env)
-                        rollback = changes(latest, state, latest_modes)
-                        if rollback:
-                            self.invoke(env, rollback, lock_fd)
-                            self.settled(env, state)
-                    except LIFECYCLE_ERRORS:
-                        pass
-                    try:
-                        write_journal(journal_path(), prev_record)
-                    except OSError:
-                        pass
-                    raise
-            if physical_mode in ('off', 'custom'):
                 record['applied'] = after
-                record['virtualPhase'] = 'custom' if physical_mode == 'custom' else 'isolated'
-            else:
-                record.pop('applied', None)
-                record['virtualPhase'] = 'extended'
-            write_journal(journal_path(), record)
+                record['virtualPhase'] = 'custom' if custom else 'isolated'
+                write_journal(journal_path(), record)
+            except LIFECYCLE_ERRORS:
+                # Keep the recovery target durable until rollback is verified.
+                _, latest, latest_modes = self.snapshot(env)
+                rollback = changes(latest, state, latest_modes)
+                if rollback:
+                    self.invoke(env, rollback, lock_fd)
+                    self.settled(env, state)
+                write_journal(journal_path(), prev_record)
+                raise
             realign = _needs_stream_realign(state, after, name)
             return {
                 'realign': realign,

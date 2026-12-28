@@ -172,6 +172,19 @@ export function streamingDisplayArea(bounds,layout,insets,preference,orientation
   return {bounds,layout,insets,usable,controls:controls.width&&controls.height?controls:usable,orientation,custom};
 }
 
+// Rotate the same measured rectangle and safe edges for setup and capture.
+export function configuredArea(source,preference,orientation){
+  const {bounds:b,layout:l,insets:i}=source;
+  const physical=l.width>l.height?'landscape':'portrait';
+  if(!orientation||orientation==='auto'||physical===orientation)
+    return streamingDisplayArea(b,l,i,preference,physical);
+  const landscape=orientation==='landscape';
+  const bounds=rectangle(landscape?b.top:l.height-b.bottom,landscape?l.width-b.right:b.left,b.height,b.width);
+  const insets=landscape?{top:i.right,right:i.bottom,bottom:i.left,left:i.top}:
+    {top:i.left,right:i.top,bottom:i.right,left:i.bottom};
+  return streamingDisplayArea(bounds,rectangle(0,0,l.height,l.width),insets,preference,orientation);
+}
+
 export function virtualDisplayDimensions(viewport,size,orientation='auto',automatic=false){
   let dimensions=automatic?[viewport.width,viewport.height]:[...size];
   if(orientation==='auto')orientation=viewport.width>=viewport.height?'landscape':'portrait';
@@ -208,12 +221,12 @@ export function watchStreamingViewport(update,signal){
   return resize;
 }
 
-export function trackStreamingViewport(stage, signal, keyboardDismissed, preference=()=>undefined) {
+export function trackStreamingViewport(stage, signal, keyboardDismissed, preference=()=>undefined, orientation=()=>'auto') {
   const keyboard = navigator.virtualKeyboard;
   const previous = keyboard?.overlaysContent;
   if (typeof previous === 'boolean') keyboard.overlaysContent = true;
   let fullHeight = 0, fullWidth=0, fullTop=0, fullLeft=0, covered = false, geometry, fullLayout, fullInsets;
-  let keyboardRelease=0, keyboardTimer, correctedScroll;
+  let settlingUntil=0, wasZoomed=false, keyboardRelease=0, keyboardTimer, correctedScroll;
   const setGeometry = (name,value) => {
     const key='--streaming-'+name, pixels=value+'px';
     if(stage.style.getPropertyValue(key)!==pixels)stage.style.setProperty(key,pixels);
@@ -221,10 +234,10 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
   const update = () => {
     if (stage.classList.contains('streaming-minimized')) return;
     const nativeKeyboard=stage.classList.contains('streaming-keyboard-open')||stage.hasAttribute('data-manual-keyboard');
-    const numericFocused=stage.contains(document.activeElement)&&document.activeElement?.matches('input[type=number]');
+    const editing=document.activeElement?.matches('input:not([type=range]),textarea,[contenteditable=true]');
     const keyboardBounds=keyboard?.boundingRect;
     const overlayHeight=keyboardBounds?.height||0;
-    const measured=readStreamingViewport(nativeKeyboard||numericFocused||covered||overlayHeight>0,true);
+    const measured=readStreamingViewport(nativeKeyboard||editing||covered||overlayHeight>0,true);
     const {layout,insets}=measured;
     const {width,height:layoutHeight}=layout;
     let visible=measured.visible;
@@ -232,7 +245,7 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
     // ratio without any rotation. Only a new layout width invalidates the
     // unoccluded frame while typing.
     const layoutWidthChanged=!!fullLayout&&Math.abs(width-fullLayout.width)>1;
-    const requested=nativeKeyboard||overlayHeight>0||numericFocused&&!layoutWidthChanged&&(covered||fullHeight-visible.height>75);
+    const requested=nativeKeyboard||overlayHeight>0||editing&&!layoutWidthChanged&&(covered||fullHeight-visible.height>75);
     // Focus can leave the keyboard proxy before browser chrome restores the
     // full viewport. Keep the unoccluded frame through that finite transition.
     const closing=!requested&&covered&&!layoutWidthChanged&&visible.height<fullHeight-42;
@@ -262,7 +275,13 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
     }else correctedScroll=null;
     if(!active&&covered)visible=readStreamingViewport(false,true).visible;
     const {width:visibleWidth,height:visibleHeight,top:visibleTop,left:visibleLeft}=visible;
-    if (!active || !fullHeight) {
+    // A height-only viewport change (keyboard, status bar, file picker)
+    // changes overlay space only. A real rotation also changes layout width.
+    if(layoutWidthChanged)settlingUntil=performance.now()+1100;
+    const settled=performance.now()>=settlingUntil||editing||document.querySelector('dialog[open]');
+    const zoomChanged=zoomed||wasZoomed;
+    wasZoomed=zoomed;
+    if (!fullHeight || (!active && (layoutWidthChanged || zoomChanged || !settled&&Math.abs(visibleHeight-fullHeight)<100))) {
       fullHeight = visibleHeight;
       fullWidth=visibleWidth;
       fullTop=visibleTop;
@@ -281,9 +300,8 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
     else if (active && covered && !layoutWidthChanged && visibleHeight >= fullHeight-42) {
       covered = false;
       if(nativeKeyboard)keyboardDismissed();
-      fullHeight=visibleHeight;fullWidth=visibleWidth;fullTop=visibleTop;fullLeft=visibleLeft;
-      fullLayout=layout;fullInsets=insets;
     }
+    if(!active&&visibleHeight===fullHeight&&layout.height===fullLayout.height)fullInsets=insets;
     setGeometry('width',fullLayout.width);
     setGeometry('height',fullLayout.height);
     const available=rectangle(fullLeft,fullTop,fullWidth,fullHeight);
@@ -294,7 +312,13 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
     // moves the painted viewer and overlay even when their parent is at 0.
     const bounds=immersive?fullLayout:rendered;
     const base=immersive?available:intersect(bounds,available);
-    const area=streamingDisplayArea(base,fullLayout,fullInsets,preference());
+    const physical=fullLayout.width>fullLayout.height?'landscape':'portrait';
+    const target=orientation(),prefs=preference();
+    // Without an OS lock the viewer fits locally. Use only the selected
+    // orientation's custom margins, leaving touch coordinates in CSS space.
+    const local=target&&target!=='auto'&&physical!==target&&prefs?.mode==='custom'
+      ?{...prefs,[physical]:prefs[target]}:prefs;
+    const area=streamingDisplayArea(base,fullLayout,fullInsets,local);
     const visibleBottom=overlayHeight?Math.min(visible.bottom,keyboardBounds.top):visible.bottom;
     const controls=intersect(area.controls,rectangle(visibleLeft,visibleTop,visibleWidth,Math.max(0,visibleBottom-visibleTop)));
     // Keep the full controls bounds for saved positions. Pan limits use
@@ -383,7 +407,10 @@ export function streamingPan(stage,signal,controls){
   // A transient keyboard or rotation constraint must not overwrite the
   // chosen position. Start the next gesture from the actual painted position.
   let chosen={x:0,y:0},painted=chosen;
-  function fit(){render(chosen,false);}
+  function fit(){
+    if(!active&&document.querySelector('dialog[open]')&&stage.streamingArea?.keyboard)return;
+    render(chosen,false);
+  }
   function moveTo(x,y){render({x,y},true);}
   function render(position,commit){
     if(!frame?.contentDocument)return;
@@ -413,6 +440,7 @@ export function streamingPan(stage,signal,controls){
     active=value; pad.hidden=!active; pointers.clear();pinch=null;
     stage.classList.toggle('streaming-moving',active);
     button?.setAttribute('aria-pressed',String(active));
+    controls.refresh();
     stage.dispatchEvent(new Event('input-mode-change'));
   }
   function toggle(){setMode(!active);if(active)controls.close();}
@@ -500,21 +528,19 @@ export function guardDocumentZoom(doc,signal){
     doc.addEventListener(name,guard,options);
 }
 
-export function syncStreamingFrameTheme(frame) {
+function syncStreamingFrameTheme(frame) {
   const doc = frame?.contentDocument;
   if (!doc?.documentElement) return;
-  const parentStyle = getComputedStyle(document.documentElement);
+  const parentStyle = getComputedStyle(frame.closest('#streaming-stage')||document.documentElement);
   const target = doc.documentElement.style;
-  for (const token of ['--bg', '--panel', '--ink', '--line', '--accent']) {
+  for (const token of ['--panel', '--ink', '--line', '--accent']) {
     const value = parentStyle.getPropertyValue(token).trim();
     if (value) target.setProperty(token, value);
   }
   const bg = '#090a0f';
   target.setProperty('--bg',bg);
-  if (bg) {
-    target.background = bg;
-    if (doc.body) doc.body.style.background = bg;
-  }
+  target.background = bg;
+  if (doc.body) doc.body.style.background = bg;
   if (parentStyle.colorScheme) target.colorScheme = parentStyle.colorScheme;
 }
 
@@ -560,8 +586,6 @@ export function attachStreamingViewer(frame, handlers) {
     }
   `;
   doc.head.append(style);
-  const schemeQuery = matchMedia('(prefers-color-scheme: dark)');
-  schemeQuery.addEventListener('change', () => syncStreamingFrameTheme(frame), {signal:handlers.signal});
   const editable=target=>target?.closest?.('textarea,input,select,[contenteditable=true]');
   for(const type of ['contextmenu','selectstart','dragstart'])
     doc.addEventListener(type,event=>{if(!editable(event.target))event.preventDefault();},{capture:true,signal:handlers.signal});

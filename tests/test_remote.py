@@ -217,6 +217,29 @@ class RemoteTests(unittest.TestCase):
         for private in ('/bcm/v1/config','/remote-devices.json','/bcm-streaming/stream.html'):
             self.assertEqual(self.send(port,private,method='HEAD')[0],404)
 
+    def test_streaming_transition_does_not_probe_desktop_in_game_mode(self):
+        port=self.start_https()
+        authorized,_=self.pair(port,streaming=True)
+        capture=self.backend.capture
+        sessions=Mock(current=None,lock=threading.RLock())
+        sessions.waiting.return_value=None
+        sessions.layout_pending.return_value=True
+        sessions.recovery_status.return_value='unavailable'
+        with (patch.object(self.server,'streaming',sessions,create=True),
+              patch.object(self.manager.manager_components,'component_enabled',return_value=True),
+              patch.object(capture,'status',return_value={'available':True}),
+              patch.object(capture,'settings',return_value={'managed':True}),
+              patch.object(capture,'session_kind',return_value='game'),
+              patch.object(capture,'game_capture_issue',return_value=''),
+              patch.object(capture,'transition_issue',return_value='Waiting for KMS') as probe):
+            status,data,_=self.send(port,'streaming-displays?handoff=1',auth=authorized)
+            self.assertEqual(status,200)
+            self.assertEqual(data['transitionIssue'],'Waiting for KMS')
+            self.assertTrue(data['recoveryPending'])
+            probe.assert_called_once_with('game',data['layouts'])
+            sessions.layout.options.assert_not_called()
+            sessions.inventory.assert_not_called()
+
     def test_streaming_lifecycle_routes_forward_the_peer_and_reject_mismatch(self):
         port = self.start_https()
         authorized, _ = self.pair(port,streaming=True)
@@ -228,6 +251,51 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual(self.send(port,route,{'lease':'fixture'},auth=authorized)[0],403)
                 self.assertEqual(operation.call_args.kwargs['client'],'127.0.0.1')
 
+    def test_paired_stream_wait_and_restore_use_the_change_feed(self):
+        port=self.start_https()
+        owner,_=self.pair(port,streaming=True)
+        other,_=self.pair(port,streaming=True)
+        device=owner.split('.')[0].split()[1]
+        capture=self.backend.capture
+        sessions=self.server.streaming=capture.Sessions(self.config)
+        changes=self.server.changes=self.sync.ConfigurationChanges()
+        self.addCleanup(changes.close)
+        sessions.changed=changes.streaming_changed
+        sessions.current=dict(device=device,client='127.0.0.1',remote=self.config,
+            digest=self.access.devices()[device]['digest'],id='lease',inputId='viewer',
+            deadline=time.monotonic()+55,resource='video')
+        with (patch.object(self.manager.manager_components,'component_enabled',return_value=True),
+              patch.object(capture,'status',return_value={'available':True}),
+              patch.object(capture,'installed',return_value=True),
+              patch.object(capture,'streaming_enabled',return_value=True),
+              patch.object(capture,'active',return_value=True),
+              patch.object(capture,'local_app',return_value=True),
+              patch.object(capture,'allowed_peer',return_value=True),
+              patch.object(sessions,'stop_media') as stop):
+            def status(auth):
+                code,data,_=self.send(port,'status',auth=auth)
+                self.assertEqual(code,200)
+                return data
+            before=status(other)
+            self.assertTrue(before['waitingStream']['busy'])
+            self.assertEqual(self.send(port,'streaming-refresh',{'lease':'lease','inputId':'viewer',
+                'background':True},auth=owner)[0],200)
+            self.assertNotEqual(before['cursor'],changes.cursor)
+            original,shared=status(owner),status(other)
+            self.assertEqual(original['waitingStream']['inputId'],'viewer')
+            self.assertNotIn('inputId',shared['waitingStream'])
+            restore=shared['waitingStream']['restoreId']
+            self.assertEqual(self.send(port,'streaming-start',{'resumeInputId':'viewer'},auth=other)[0],403)
+            self.assertEqual(self.send(port,'streaming-stop',{'restoreInputId':restore},auth=other)[0],200)
+            stop.assert_called_once()
+            for client,prior in ((owner,original),(other,shared)):
+                self.assertNotEqual(prior['cursor'],changes.cursor)
+                code,update,_=self.send(port,'changes?since='+prior['cursor'],auth=client)
+                self.assertEqual(code,200)
+                self.assertNotEqual(update['cursor'],prior['cursor'])
+                self.assertIsNone(status(client)['waitingStream'])
+            self.assertEqual(self.send(port,'streaming-start',{'resumeInputId':'viewer'},auth=owner)[0],403)
+
     def test_keep_display_layout_requires_streaming_scope_and_confirmation(self):
         port = self.start_https()
         authorized, _ = self.pair(port,streaming=True)
@@ -236,6 +304,7 @@ class RemoteTests(unittest.TestCase):
                                                recovery_status=lambda: 'clear')
         with patch.object(self.backend.capture,'local_app',return_value=True), \
                 patch.object(self.manager.manager_components,'component_enabled',return_value=True):
+            self.assertEqual(self.send(port,'streaming-stop',{'restoreInputId':'previous'},auth=regular)[0],403)
             route = 'streaming-keep-layout'
             self.assertEqual(self.send(port,route,{'confirmed':True},auth=regular)[0],403)
             self.assertEqual(self.send(port,route,{},auth=authorized)[0],422)

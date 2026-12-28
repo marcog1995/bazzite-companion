@@ -1,5 +1,18 @@
 # Release notes
 
+## 1.6.2-experimental.1
+
+### Experimental release · 2026-12-28
+
+- Keep Remote dark on the viewing device from startup through Mini Player, navigation, reconnections, session switches and display restoration. Restore the selected theme on exit. Improve contrast for connection logs, notifications and the top safe area.
+- Resume a suspended stream after reopening Remote. Authorized devices share the remaining time and can restore the displays. Only the original viewer can resume.
+- Reconnect in both directions between Desktop Mode and Game Mode with separate saved quality settings. Wait for capture shutdown, stable destination checks and desktop display recovery. Retry temporary startup failures.
+- Wait two seconds for a stable direction before rotating an Automatic Virtual Display. Resume playback as soon as video is ready. Keep keyboard and panel space separate from Match Device, preview orientation and preserve fixed dimensions.
+- Use live outputs for Keep Current Layout and handle mirrored displays without a reported automatic VRR policy. Preserve the original recovery snapshot through layout changes.
+- Add distinct Start Streaming and File Transfer Menu shortcuts. Send files from Quick Controls or Floating Controls to the PC receive folder and track transfer activity.
+- Group Floating Controls settings, place Reset View beside Move View and open Actions on favorites with search across available actions. Keep idle controls hidden on refresh and dismiss Quick Menu when toggling Gamepad.
+- Limit Currently Playing to running games. Improve detection of App Launcher and non-Steam games and find artwork in nested Steam caches with a controller fallback.
+
 ## 1.6.1-experimental.2
 
 ### Experimental release · 2026-12-28

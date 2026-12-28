@@ -1,5 +1,25 @@
 # Experimental consolidation audit
 
+### 1.6.2-experimental.1
+
+Consolidate the local .3 through .6 changes and keep session colors independent of layout. See [acceptance](checklist-161.md) and PLAN.md for release evidence and remaining hardware checks. Issue status is unchanged.
+
+### 1.6.1-experimental.6
+
+Local Automatic Virtual Display rotation, standalone streaming colors and shared waiting state only. Follow [acceptance](checklist-161.md) and PLAN.md. No GitHub actions. Physical Apple and capture checks remain open.
+
+### 1.6.1-experimental.5
+
+Local session transition, streaming colors, safe area and shortcut symbols only. See [acceptance](checklist-161.md) and PLAN.md. Keep physical checks open. No issue or release operations on GitHub.
+
+### 1.6.1-experimental.4
+
+Local streaming geometry, mode handoff, layout recovery, quick controls and game artwork. See [acceptance](checklist-161.md) and PLAN.md. No installation, issue changes or publication.
+
+### 1.6.1-experimental.3
+
+Local streaming and Quick Access refinements only. See [acceptance](checklist-161.md) and PLAN.md for remaining physical checks. No publication or issue changes.
+
 ### 1.6.1-experimental.2
 
 Published 1.6.1-experimental.2 and verified both assets and update discovery. Resume from [acceptance](checklist-161.md) and PLAN.md. Keep the existing PWA identity and five static launch destinations. No issue edits.
