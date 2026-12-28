@@ -1,6 +1,6 @@
 # Experimental consolidation audit
 
-### 1.6.1-experimental.1
+### 1.6.1-experimental.2
 
 Focused Remote follow-up only. Resume from [acceptance](checklist-161.md) and PLAN.md. Keep the existing PWA identity and five static launch destinations. No issue edits.
 

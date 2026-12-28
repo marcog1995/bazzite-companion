@@ -4,14 +4,15 @@ Read `AGENTS.md` first. Its section 0 explains the 1.5.0 layout and the decision
 
 **How to continue:** start from this version of the repository. Do not merge files from an earlier checkout over it. If a branch still contains `sources/ui.html` or the 5,500-line `sources/manager.py`, port its change by hand into the new files (see [Port older work](#port-older-work)).
 
-## 2026-12-28 · 1.6.1-experimental.1
+## 2026-12-28 · 1.6.1-experimental.2
 
 - [x] Reviewed three private reference images for guides and keyboard classification. Kept shared launch routes, shortcut identity and existing control layouts. Added optional streaming tools, immediate header Search focus, gesture guards, dark viewer and responsive guide sections.
 - [x] Preserve a neutral touch slot on overlays and defer keyboard focus to release. Use the existing authenticated refresh for a 120-second background grace period. PC status uses verified Steam images and live App Launcher cgroups. Only Dashboard consumers opt into app fallback. Keep MPRIS and game triggers separate.
 - [x] Bind timer pickers to the refreshed runtime, include the scheduled action in status and render a local countdown from the PC deadline. Wait for reviewed diagnostic commands and show their bounded results.
 - [x] Isolated Linux tests with private HOME and XDG paths passed 569 of 570 Python cases. Live PipeWire skipped. Node and JavaScriptCore passed 43 each. Ten headless Gamescope keyboard layouts passed. Chromium mobile emulation kept visual viewport scale at 1 for repeated synthetic pinch sequences on content and guides in both orientations.
 - [x] WebKitGTK passed Remote, Manager, guided setup, components, input layouts, PWA migration from the pinned 1.5.0 archive and packaged 1.6.0-experimental.1 rotation. Fixed a six-pixel offline guide overflow at 320px by containing hidden table headings. Rebuilt Remote and replayed the full Remote smoke suite. Confirmed one controller registration through three menu cycles and explicit removal on close.
-- [x] Ruff and diff checks passed. Both builds matched byte for byte. Local archives in the parent directory are bazzite-companion-1.6.1-experimental.1.pyz and .zip. The 1.6.0-experimental.1 release reader saw its own version before publication.
+- [x] Ruff and diff checks passed. Both builds matched byte for byte. Local archives in the parent directory are bazzite-companion-1.6.1-experimental.2.pyz and .zip. The 1.6.0-experimental.1 release reader saw its own version before publication.
+- [x] Tag v1.6.1-experimental.1 at 6b5e4d6 failed the collaboration file size check after the last handoff edit. No release published. Kept the tag, shortened the note and advanced the revision per CONTRIBUTING.md. Repeat all checks after coordination edits.
 - [ ] Verify branch and tag workflows, both public assets and previous-version update discovery.
 - [ ] Physical acceptance in [the checklist](.agents/checklist-161.md). No installation, issue changes or Stable publication.
 

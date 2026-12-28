@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.6.1-experimental.1
+## 1.6.1-experimental.2
 
 ### Experimental release · 2026-12-28
 
