@@ -231,7 +231,8 @@ def set_wake_switch(enabled, confirmed):
 
 
 def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
-    row = next((row for row in wake_inventory()['devices'] if row['id'] == key), None)
+    devices = wake_inventory()['devices']
+    row = next((row for row in devices if row['id'] == key), None)
     if row is None:
         raise ValueError('Choose a detected controller or receiver.')
     if action in ('retry','remove'):
@@ -269,7 +270,10 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
     if action == 'session':
         if row['classification'] != wake_on_controller.CONTROLLER or type(enabled) is not bool or not wake_switch_available():
             raise ValueError('Game Mode switching is unavailable for this controller.')
-        receiver = row.get('usbReceiver') if row.get('hardwareId') in (None,key) else None
+        parent = next((device for device in devices if device['id'] == row.get('receiverId')
+                       and device.get('steamReceiver')),None)
+        receiver = (parent.get('usbReceiver') if parent else
+                    row.get('usbReceiver') if row.get('hardwareId') in (None,key) else None)
         wake_on_controller.set_game_mode_permission(core.HOME,key,receiver,enabled,
                                                      hub_receiver=row if row.get('hubWake') else None)
         return {'message':'Game Mode preference saved for this controller.'}

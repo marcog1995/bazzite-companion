@@ -114,9 +114,10 @@ def preview(path, mode, *, newer_only=False, switch_from=None):
     parts=set(installed_components()).union(SYSTEM_FEATURES)
     if 'bcm-remote' in parts:
         parts.update(PACKAGE_CHOICES['bcm-remote'])
-    return {'version':info['version'],'channel':info['channel'],'currentVersion':current,'scope':'manager',
+    operation = 'Refresh' if current == info['version'] else 'Update'
+    return {'operation':operation,'version':info['version'],'channel':info['channel'],'currentVersion':current,'scope':'manager',
             'switchFrom':switch_from,'fullUpdate':True,'components':sorted(required_modules(parts)),'kind':info.get('kind','zip'),'sha256':info['sha256'],
-            'description':'Update the permanent KDE app, required System Features and installed options.'}
+            'description':operation+' the permanent KDE app, required System Features and installed options.'}
 
 
 def apply(package, mode, **options):
@@ -152,6 +153,42 @@ def validate_switch_settings(source, backup, parts):
         raise ValueError('The target Manager could not validate the settings or installed components. No changes made.')
 
 
+def settings_snapshot():
+    # Report only files actually observed. Pairing data stays with the backend.
+    files = {'Favorites':'action-favorites.json', 'Display and streaming profiles':'displays.json',
+             'Automations':'automations.json', 'Aliases':'action-aliases.json',
+             'Steam mappings':'controllers/steam.json', 'Gamepad mappings':'controllers/generic.json',
+             'Keyboard shortcuts':'hotkeys.json', 'Remote settings':'remote-settings.json',
+             'Custom actions':'custom-actions.json'}
+    observed = {}
+    for label, name in files.items():
+        path = CONF/name
+        try:
+            if path.is_file() and not path.is_symlink():
+                stat = path.stat()
+                observed[label] = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            continue
+    return observed
+
+
+def verify_installed(source, parts, version):
+    if release.installed_versions() != [version]*3:
+        raise ValueError('Installed component versions do not match the target release.')
+    if 'decky' in parts:
+        plugin = HOME/'homebrew/plugins'/bcm_paths.DECKY_FOLDER/'package.json'
+        if json.loads(plugin.read_bytes()).get('version') != version:
+            raise ValueError('The Decky plugin does not match the target release.')
+    if CONTROLLER_RUNTIME in parts:
+        for reader in ('steam_hid.py','bcm-controller-gamepads.py'):
+            if (APP/'bin'/reader).read_bytes() != (source/'BCM-Components/BCM-Controller-Shortcuts/src'/reader).read_bytes():
+                raise ValueError('Installed controller readers do not match the target release.')
+    if 'bcm-remote' in parts:
+        for asset in release.REMOTE_ASSETS:
+            if (APP/'remote-app'/asset).read_bytes() != (source/'BCM-Remote'/asset).read_bytes():
+                raise ValueError('Installed Remote files do not match the target release.')
+
+
 def apply_locked(package, mode, *, expected_sha256=None, newer_only=False,
                  switch_from=None, backup=None):
     plan=preview(package, mode, newer_only=newer_only, switch_from=switch_from)
@@ -163,12 +200,14 @@ def apply_locked(package, mode, *, expected_sha256=None, newer_only=False,
         verify_switch_offer(plan)
     parts=set(plan['components'])
     check_remote_maintenance(parts)
-    print('Manager update',flush=True)
+    before = settings_snapshot()
+    operation = plan['operation']
+    print('Manager',operation,flush=True)
     print('Current version:',plan['currentVersion'],'New version:',plan['version'])
     print('Mode:',plan['description'])
     print('SHA-256:',plan['sha256'])
     print('Required and installed modules:',', '.join(plan['components']) or '(none)')
-    print('Saved configuration, actions and custom scripts are preserved.')
+    print('Keeping existing configuration, actions and custom scripts.')
     with tempfile.TemporaryDirectory(prefix='bcm-release-') as workspace:
         directory=Path(workspace)
         candidate=directory/'candidate.pyz'
@@ -191,35 +230,36 @@ def apply_locked(package, mode, *, expected_sha256=None, newer_only=False,
             if CONTROLLER_RUNTIME in parts:
                 stop_controller_audio()
             core=source/'BCM-Components/BCM-Toolkit/install-components.py'
-            print('\n=== Update installed action modules and dependencies ===',flush=True)
+            print('\n===',operation,'installed action modules and dependencies ===',flush=True)
             command = [sys.executable, str(core), '--components', ','.join(sorted(parts)), '--upgrade']
             if switch_from:
                 command.extend(['--switch-from', switch_from])
             subprocess.run(command, check=True)
             if CONTROLLER_RUNTIME in parts:
-                print('\n=== Update existing controller readers ===',flush=True)
+                print('\n===',operation,'existing controller readers ===',flush=True)
                 subprocess.run(['bash',str(source/'BCM-Components/BCM-Controller-Shortcuts/install.sh'),'--upgrade'],check=True)
             if 'decky' in parts:
                 attempted.add('decky')
-                print('\n=== Update installed Decky plugin ===',flush=True)
+                print('\n===',operation,'installed Decky plugin ===',flush=True)
                 subprocess.run([sys.executable,str(source/'decky_installer.py'),'--upgrade','--strict'],check=True)
-            print('\n=== Install/update permanent KDE application ===',flush=True)
+            print('\n===',operation,'permanent KDE application ===',flush=True)
             installed=release.install_launcher(candidate, switch_from=switch_from)
-            if switch_from and set(release.installed_versions()) != {plan['version']}:
-                raise ValueError('Installed component versions do not match the target release.')
-            if switch_from and 'decky' in parts:
-                plugin = HOME/'homebrew/plugins'/bcm_paths.DECKY_FOLDER/'package.json'
-                if json.loads(plugin.read_bytes()).get('version') != plan['version']:
-                    raise ValueError('The Decky plugin does not match the target release.')
+            verify_installed(source, parts, plan['version'])
             if switch_from and 'bcm-remote' in parts:
-                for asset in release.REMOTE_ASSETS:
-                    if (APP/'remote-app'/asset).read_bytes() != (source/'BCM-Remote'/asset).read_bytes():
-                        raise ValueError('Installed Remote files do not match the target release.')
                 # The backend directory belongs to the same rollback transaction.
                 receipt = {'from': switch_from, 'to': plan['version']}
                 release._atomic_bytes(APP/'backend/channel-switch.json', json.dumps(receipt).encode(), 0o600)
             print(installed['path'],flush=True)
-    print('\nSUCCESS: version',plan['version'],'installed.',flush=True)
+    print('\n===',operation,'summary ===')
+    print('Verified version:',plan['version'])
+    print('Components:',', '.join(sorted(parts)))
+    after = settings_snapshot()
+    unchanged = [key for key, stamp in before.items() if after.get(key)==stamp]
+    if unchanged:
+        print('Unchanged settings files:',', '.join(unchanged))
+    if len(unchanged)!=len(before):
+        print('WARNING: Review changed or unavailable settings:',', '.join(sorted(before.keys()-set(unchanged))))
+    print('Review the service checks and any reboot notices in the operation log.',flush=True)
     return 0
 
 

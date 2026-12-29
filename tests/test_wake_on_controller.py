@@ -1219,6 +1219,23 @@ class WakeTests(unittest.TestCase):
     def configure_pad(self,key,action):
         return wake.change_device(self.home,key,action,host=self.host,interactive=True)
 
+    def test_first_adapter_enable_isolates_dormant_controller_grants(self):
+        _, (first, second) = self.scan_fixture()
+        for obj in self.host.objects.values():
+            if wake.DEVICE in obj:
+                obj[wake.DEVICE]['WakeAllowed'] = True
+        mouse = self.host.bluetooth('/org/bluez/hci3',9,allowed=True,appearance=0x03C2)
+        def states():
+            return {r['id']:r['enabled'] for r in self.rows() if r['id'] in (first,second)}
+        self.configure_pad(first,'enable')
+        self.assertEqual(states(),{first:True,second:False})
+        self.assertTrue(self.host.objects[mouse][wake.DEVICE]['WakeAllowed'])
+        self.assertTrue(wake.bt_records(self.home)[second]['original'])
+        self.configure_pad(second,'enable')
+        self.assertEqual(states(),{first:True,second:True})
+        self.configure_pad(first,'disable')
+        self.assertEqual(states(),{first:False,second:True})
+
     def test_one_setup_for_existing_permissions_never_changes_pairing_policy(self):
         transport,keys = self.scan_fixture(enabled=True)
         for obj in self.host.objects.values():
@@ -2291,6 +2308,11 @@ class ControllerBatteryTests(unittest.TestCase):
         self.assertEqual(len(paired), 1)
         self.assertEqual(context['devices'][paired[0]['receiverId']].path, receiver)
         self.assertEqual(sum(bool(row.get('steamReceiver')) for row in data['devices']), 2)
+        parent = next(r for r in data['devices'] if r['id']==paired[0]['receiverId'])
+        wake.set_game_mode_permission(self.home,parent['id'],parent['usbReceiver'],False)
+        self.assertFalse(next(r for r in self.rows() if r['id']==paired[0]['id'])['gameModeEnabled'])
+        wake.set_game_mode_permission(self.home,paired[0]['id'],parent['usbReceiver'],True)
+        self.assertTrue(next(r for r in self.rows() if r['id']==paired[0]['id'])['gameModeEnabled'])
         battery['connected'] = reader.decode_wireless_event(bytes([0x79, 1]))
         self.assertEqual(observed(battery), {'devices': [], 'batteries': []})
         data, _ = wake._detect(self.host, self.home, audio=False)

@@ -251,6 +251,33 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'sensitive'):
             self.backup.preview_backup(bad)
 
+    def test_legacy_game_output_and_automatic_restore(self):
+        manager = self.manager
+        display = manager.manager_displays
+        env = self.home/'.config/environment.d/90-bcm-gamemode-display.conf'
+        env.parent.mkdir(exist_ok=True)
+        favorites = {'audio-abcdef012345':'Second', 'audio-0123456789ab':'First'}
+        manager.manager_catalog.save_action_favorites(favorites)
+        automatic = json.loads(json.dumps(self.backup.export_backup()))
+        self.assertEqual(automatic['sections']['gameModeDisplay'], '')
+        env.write_text('OUTPUT_CONNECTOR=DP-1\n')
+        with patch.object(display, 'installed_display_names', return_value=[]):
+            self.assertEqual(self.backup.export_backup()['sections']['gameModeDisplay'], 'DP-1')
+            live = dict(sessionMode='game', connected=[dict(id='external',output='HDMI-A-1')])
+            with patch.object(display,'connected_displays',return_value=live):
+                self.assertEqual(display.select_display('external')['gameModeDisplay'],'HDMI-A-1')
+            self.assertEqual(display.gamemode_display_state()['selected'],'HDMI-A-1')
+            self.assertEqual(env.read_text(), 'OUTPUT_CONNECTOR=HDMI-A-1,*\n')
+            env.write_text('OUTPUT_CONNECTOR=DP-1\n')
+            manager.manager_catalog.save_action_favorites({})
+            self.backup.restore_backup(automatic, confirmed=True)
+            self.assertFalse(env.exists())
+            self.assertEqual(list(manager.manager_catalog.action_favorites().items()), list(favorites.items()))
+            env.write_text('OUTPUT_CONNECTOR=DP-1\nOTHER=1\n')
+            with self.assertRaisesRegex(ValueError, 'unmanaged'):
+                display.save_gamemode_display('')
+            self.assertIn('OTHER=1', env.read_text())
+
     def test_panel_and_game_output(self):
         bcm=self.manager
         path=self.cfg/'quick-panel.json'
@@ -1149,7 +1176,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         folder.mkdir()
         proc=self.home/'42'
         proc.mkdir()
-        exe=self.home/'runtime'/'game'
+        exe=self.home/'runtime'/'different-binary'
         exe.parent.mkdir()
         exe.touch()
         (proc/'exe').symlink_to(exe)
@@ -1205,6 +1232,8 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                         patch.object(pc,'_launcher_icon',return_value='art') as icon:
                     self.assertEqual(pc.artwork('3140848474'),'art')
                     icon.assert_called_once_with(item,False)
+                with patch.object(pc,'applications',return_value=[]):
+                    self.assertEqual(pc.playing(False)['name'],'Puzzle')
                 item.get_categories.return_value='WebBrowser;'
                 self.assertIsNone(pc.playing(False))
                 item.get_categories.return_value='Game;'
@@ -1242,6 +1271,9 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             (pid/'cmdline').write_bytes(b'wine64\0Z:\\Games\\Game.exe\0')
             (pid/'maps').write_text(f'123-234 r-xp 0 00:00 0 {game}/Game.exe\n')
             self.assertEqual(pc.playing()['id'],'42')
+            (pid/'maps').unlink()
+            with patch.object(pc,'game_mode_apps',return_value=({'42'},'42')):
+                self.assertEqual(pc.playing(False)['id'],'42')
             (pid/'cmdline').write_bytes(b'helper.exe\0')
             self.assertIsNone(pc.playing())
             (pid/'environ').unlink()

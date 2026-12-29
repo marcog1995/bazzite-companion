@@ -639,6 +639,18 @@ class HostDependencyTests(unittest.TestCase):
         self.assertIn('qrencode-libs',saved['pendingInstall'])
         self.assertFalse(any(item == 'bluez' for item in saved['pendingInstall']))
 
+    def test_cleanup_preview_preserves_unknown_and_preexisting_layers(self):
+        owned=['Sunshine','playerctl','xclip']
+        external=['ydotool','tailscale','openssh-server']
+        dependencies.write(self.home,{'packages':owned,'preexisting':external})
+        with patch.object(dependencies,'requested_layers',return_value=set(owned+external+['lego'])), \
+                patch.object(dependencies,'rpm_present',return_value=False):
+            plan=dependencies.plan(self.home)
+            self.assertEqual(plan['known'],owned)
+            self.assertEqual(plan['unknown'],['lego'])
+            self.assertTrue(set(external)<=set(plan['preserved']))
+            self.assertIn('reboot required',dependencies.description(plan))
+
     def test_remove_batches_owned_layers_and_keeps_ledger_when_uninstall_fails(self):
         dependencies.write(self.home,{'packages':['lego','xclip','playerctl'],
                                       'preexisting':['bluez']})

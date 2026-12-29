@@ -9,11 +9,14 @@ const channelLabel=value=>value==='experimental'?'Experimental':'Stable';
 
 function showManagerUpdate(status){
  const result=beginOperationLog(status.operation||'update');
- const summary=status.running?'Manager update in progress':status.success?'Manager update finished':status.cancelled?'Manager update cancelled':'Manager update failed (exit '+status.exitCode+')';
+ const label=/^Manager Refresh$|^=== Refresh summary ===/m.test(status.output||'')?'Manager refresh':'Manager update';
+ const notes=(status.output||'').split('\n').filter(line=>/^(Verified active:|Verified Remote listener:|Kept stopped:|Keeping saved controller settings:|Remote remains paused|SERVICE CHECK:|WARNING:|REBOOT REQUIRED:|INSTALLATION INCOMPLETE)/.test(line));
+ const warnings=notes.some(line=>/^(WARNING|SERVICE CHECK|REBOOT REQUIRED|INSTALLATION INCOMPLETE)/.test(line));
+ const summary=label+(status.running?' in progress':status.success?(warnings?' finished with notices':' finished'):status.cancelled?' cancelled':' failed (exit '+status.exitCode+')');
  result.dataset.source='update';
  $('operationSummary').textContent=summary+' · Operation log';
- output('operationLog',status.output||summary);
- if(!status.running)finishOperationLog(status.success);
+ output('operationLog',[status.output||summary,...(status.success?[...new Set(notes)]:[])].join('\n'));
+ if(!status.running)finishOperationLog(status.success&&!warnings);
 }
 async function watchManagerUpdate({reload=false,deadline=Date.now()+60*60*1000}={}){
  clearTimeout(updateRefreshTimer);
@@ -57,7 +60,7 @@ async function selectManagerRelease(){
 }
 function showReleasePreview(result, name){
  pendingManagerRelease=result;
- $('applyManagerUpdate').textContent=result.switchFrom?'Switch to '+channelLabel(result.channel):'Install Selected Update';
+ $('applyManagerUpdate').textContent=result.switchFrom?'Switch to '+channelLabel(result.channel):result.operation==='Refresh'?'Refresh Installed Version':'Install Selected Update';
  $('applyManagerUpdate').disabled=false;
  output('managerUpdatePreview',[
   `Selected: ${name}\nCurrent: ${result.currentVersion}\nRelease: ${result.version} (${result.channel})`,
@@ -69,7 +72,8 @@ function showReleasePreview(result, name){
 const updateScope='The update adds any missing System Features, including power and display manager recovery permissions. Existing settings are kept.';
 async function triggerSelfUpdate(){
  const currentVer=$('runningVersion')?.textContent||'this release';
- if(!await bcmCompanion.ask(`Update the installed Manager and all installed components to v${currentVer}?\n\n${updateScope}`))return;
+ const operation=$('selfUpdateNow').textContent.startsWith('Refresh')?'Refresh':'Update';
+ if(!await bcmCompanion.ask(`${operation} the installed Manager and all installed components to v${currentVer}?\n\n${updateScope}`))return;
  const result=await api('/api/update/self',{confirmed:true});
  showManagerUpdate({running:true,operation:result.jobToken,output:result.message});
  void watchManagerUpdate({reload:true});
@@ -85,7 +89,7 @@ async function confirmManagerRelease(){
  const caution=prepared.origin.state==='published'?'':prepared.origin.message+'\n\n';
  const question=switching?
   `Switch from ${channelLabel(releaseCheck.channel)} ${prepared.switchFrom} to ${channelLabel(prepared.channel)} ${prepared.version}?\n\nThis can install an older version. Experimental releases may be unstable. Manager will back up portable settings and validate them with the target before updating all installed components. Pairings remain on this PC. Follow the prompts in Konsole.`:
-  `${caution}Install release ${prepared.version} and update the Manager and all installed components?\n\n${updateScope} Follow any prompts in Konsole. The Manager will show the operation log.`;
+  `${caution}${prepared.operation||'Update'} Manager and all installed components with release ${prepared.version}?\n\n${updateScope} Follow any prompts in Konsole. The Manager will show the operation log.`;
  if(!await bcmCompanion.ask(question)||prepared!==pendingManagerRelease)return;
  const result=await api('/api/update/start',{token:prepared.token,confirmed:true,...(switching?{switchTo:prepared.channel}:{})});
  $('applyManagerUpdate').disabled=true;pendingManagerRelease=null;

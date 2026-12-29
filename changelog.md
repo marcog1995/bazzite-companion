@@ -1,5 +1,17 @@
 # Release notes
 
+## 1.6.3-experimental.2
+
+### Experimental release · 2026-12-29
+
+- Read earlier single-connector Game Mode settings when saving or restoring a backup. Keep unrelated environment entries protected.
+- Isolate dormant Bluetooth controller grants when enabling adapter wake for one controller. Keep receivers out of Allowed Controllers.
+- Recognize tracked Gamescope games across remapped runtime paths and Steam shortcuts without desktop entries.
+- Simplify guided pairing, reuse the File Transfer icon and center the Streaming Profile base layout selection.
+- Distinguish Refresh from Update, identify bundled and saved controller counts and verify installed files and service restarts.
+- Group removal previews by effect and list shared Sunshine permission launchers once.
+
+
 ## 1.6.3-experimental.1
 
 ### Experimental release · 2026-12-28

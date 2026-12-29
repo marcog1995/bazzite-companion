@@ -513,18 +513,28 @@ def playing(include_art=True):
                         continue
                     if app in library:
                         binary=_game_binary(process,exe,library[app][1])
-                        # A sandbox may remap the installation path. Require a
-                        # tracked window and a matching native image name.
-                        if (not binary and tracked_pid and app in window_apps
-                                and exe.stem.casefold()==library[app][1].name.casefold()):
+                        # Runtime containers remap native paths and Proton images.
+                        # Require both a live Steam PID and a verified Gamescope window.
+                        if not binary and tracked_pid and app in window_apps:
                             binary=exe.name
+                            if re.fullmatch(r'wine(?:64)?(?:-preloader)?',binary):
+                                binary=next((Path(arg.replace('\\','/')).name for arg in
+                                             text(process/'cmdline',8192).split('\0')[:3]
+                                             if arg.lower().endswith('.exe')), '')
                     else:
                         target=shlex.split(shortcut[1])[0]
                         if Path(target).resolve()!=exe:
                             continue
                         if desktop_games is None:
-                            desktop_games={desktop_game(item) for _,item in applications(desktop_only=True)}
-                        if exe not in desktop_games:
+                            desktop_games={}
+                            for _,item in applications(desktop_only=True):
+                                path=shutil.which(item.get_executable())
+                                if path:
+                                    desktop_games[Path(path).resolve()]=desktop_game(item)
+                        if exe in desktop_games:
+                            if not desktop_games[exe]:
+                                continue
+                        elif not (tracked_pid and app in window_apps):
                             continue
                         binary=exe.name
                     if not binary or _NON_GAME.search(binary):

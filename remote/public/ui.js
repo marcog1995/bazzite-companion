@@ -212,7 +212,7 @@ function quickPages(pages,pc,state) {
     name:entry.category||entry.dialog?entry.name:
       (id==='displays'?'Display':id==='keyboard'?'Keyboard Shortcuts':entry.name)}]));
   if(pages.streaming)pages['start-streaming']={name:'Start Streaming',group:'Quick Controls',icon:'start-streaming'};
-  if(pages['file-transfer'])pages['file-transfer-menu']={name:'File Transfer Menu',group:'Application Menus',icon:'file-transfer-menu',target:'file-transfer'};
+  if(pages['file-transfer'])pages['file-transfer-menu']={name:'File Transfer Menu',group:'Application Menus',icon:'file-transfer',target:'file-transfer'};
   if(pages['file-transfer'])pages['file-transfer']={name:'File Transfer',icon:'file-transfer',picker:true,group:'Quick Controls'};
   if(pc?.scopes.includes('automation'))pages.launcher={name:'Apps & Automation',icon:'automation',category:'launcher',group:'Action Categories'};
   if(pc&&audioControlsAvailable(pc,state)){
@@ -1631,7 +1631,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
     }
     void h.deviceAction({action:'wake-session', enabled:gmBox.checked, confirmed:true});
   };
-  const physicalControllers = devices.filter(d => d.classification === 'Controller' && d.connection !== 'Wireless receiver' && !d.steamReceiver);
+  const physicalControllers = devices.filter(bcmCompanion.physicalController);
   const allowedDetails = physicalControllers.length && setting.available ? node('details', {'data-group':'allowed-controllers'},
     node('summary', {}, 'Allowed Controllers'),
     node('div', {class:'stack'}, ...physicalControllers.map(d => {

@@ -308,21 +308,13 @@ def apply_screen(name, confirmed):
     return {'message':out['output'], 'exit':out['code']}
 
 
-GAMEMODE_ENV_FILE = core.HOME / '.config/environment.d/90-bcm-gamemode-display.conf'
+GAMEMODE_ENV_FILE = bcm_paths.game_output_path(core.HOME)
 
 
 def gamemode_display_state():
     """Read the default Game Mode display preference and live Gamescope support."""
     import shutil
-    env_file = core.HOME / '.config/environment.d/90-bcm-gamemode-display.conf'
-    selected = ''
-    if env_file.is_file():
-        for line in env_file.read_text(encoding='utf-8', errors='replace').splitlines():
-            if line.startswith('OUTPUT_CONNECTOR='):
-                raw = line.partition('=')[2].strip()
-                parts = [p.strip() for p in raw.split(',') if p.strip() and p.strip() != '*']
-                if parts and raw != '*,eDP-1':
-                    selected = parts[0]
+    selected = bcm_paths.managed_game_output(core.HOME) or ''
     supported = bool(shutil.which('gamescope-session-plus'))
     outputs = []
     for name in installed_display_names():
@@ -349,7 +341,7 @@ def gamemode_display_state():
 def save_gamemode_display(output_name):
     """Persist or clear the default Game Mode display via environment.d."""
     import re
-    env_file = core.HOME / '.config/environment.d/90-bcm-gamemode-display.conf'
+    env_file = bcm_paths.game_output_path(core.HOME)
     if (env_file.parent.is_symlink() or env_file.is_symlink() or
             env_file.exists() and bcm_paths.managed_game_output(core.HOME) is None):
         raise ValueError('Game Mode display settings contain unmanaged data.')

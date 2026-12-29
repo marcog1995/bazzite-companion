@@ -221,7 +221,8 @@ def setup_remote_service(upgrade=False):
     for kind, config in entries.items():
         if config.get('staticDirectory'):
             config['staticDirectory'] = str(remote_access.app_directory())
-    remote_access.save_connections(entries)
+    if entries != remote_access.connections():
+        remote_access.save_connections(entries)
     unit.parent.mkdir(parents=True,exist_ok=True)
     content = ('[Unit]\nDescription=Bazzite Companion Remote\n'
                'After=network.target\n\n[Service]\nType=simple\n'
@@ -237,13 +238,31 @@ def setup_remote_service(upgrade=False):
     run('systemctl','--user','daemon-reload')
     from service_maintenance import remote_paused
     if not remote_paused(HOME):
+        if preserve and not active:
+            print('Kept stopped:',remote_access.UNIT)
         if not preserve:
             run('systemctl','--user','enable',remote_access.UNIT)
         if active or not preserve:
             run('systemctl','--user','restart',remote_access.UNIT)
-    for config in entries.values():
-        if config.get('enabled'):
-            print('Remote:',config.get('app') or 'Waiting for an active network address.')
+            run('systemctl','--user','is-active','--quiet',remote_access.UNIT)
+            print('Verified active:',remote_access.UNIT)
+            from http.client import HTTPException
+            import time
+            for kind, config in entries.items():
+                if not config.get('enabled') or not config.get('endpoint'):
+                    continue
+                for delay in (0, .3, .7, 1):
+                    time.sleep(delay)
+                    try:
+                        if remote_access.probe(config,timeout=.6):
+                            print('Verified Remote listener:',kind)
+                            break
+                    except (OSError,ValueError,HTTPException):
+                        pass
+                else:
+                    print('WARNING: Remote listener not confirmed. Check Connections in Manager.',kind)
+    else:
+        print('Remote remains paused.')
 def setup_ydotool():
     # Prefer the existing daemon and socket; never start a second one.
     if Path('/run/ydotool/socket').is_socket():
@@ -348,6 +367,7 @@ def setup_keyboard(upgrade=False):
         sudo('systemctl','enable','--now',KEYBOARD_UNIT)
     elif active:
         sudo('systemctl','restart',KEYBOARD_UNIT)
+        run('systemctl','is-active','--quiet',KEYBOARD_UNIT)
 
 def has_sudo_nopasswd(command):
     """Accurately check whether sudo -n -l grants NOPASSWD for an exact command.
@@ -598,7 +618,8 @@ def main():
         print('Game Mode switching tools:', 'available' if command_available('steamos-session-select') or command_available('steamosctl') else 'MISSING: Bazzite session switching commands (requires supported Game Mode image)')
     if 'steam' in expanded:
         print('Steam executable:', 'available' if command_available('steam') else 'MISSING: Steam must be provided by the Bazzite host')
-    print('Input device access (controller/keyboard) must be verified on this computer after installation.')
+    if not a.upgrade and {'keyboard','controller-runtime'} & set(expanded):
+        print('Verify input device access after installation.')
     print('System services:', ', '.join(x for c,x in [('ssh','sshd'),('clipboard','ydotoold'),('keyboard',KEYBOARD_UNIT)] if c in expanded) or '(none)')
     if a.dry_run or a.check:
         print('PREVIEW ONLY: No files, packages or services changed.')
@@ -668,7 +689,8 @@ def main():
     if 'remote-streaming' in expanded:
         import remote_streaming
         remote_streaming.install()
-        print('Open Remote in the Manager to configure Remote Streaming.')
+        if not a.upgrade:
+            print('Open Remote in the Manager to configure Remote Streaming.')
     # Record only files this particular installer placed. Preserve installed components.
     manifest=CONF/'components.json'
     try:
@@ -691,7 +713,9 @@ def main():
         if unit=='bcm-ydotoold.service' and not command_available('ydotoold'):
             continue
         active=subprocess.run(['systemctl','is-active','--quiet',unit],capture_output=True).returncode==0
-        if not active:
+        if active:
+            print('Verified active:',unit)
+        else:
             print('SERVICE CHECK: '+unit+' not active (verify after reboot if dependencies were layered)')
     if a.upgrade and 'Sunshine' in pkgs:
         current = host_dependencies.package_deployment_state('Sunshine')

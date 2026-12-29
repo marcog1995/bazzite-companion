@@ -10,6 +10,8 @@
 
 **Maintenance & Repair** contains System Features repair, KDE menu refresh and refresh of the installed Manager. **Manager & Updates** shows the running and installed versions and offers GitHub updates and manual ZIP/PYZ installation. **Uninstall & Cleanup** contains **Cleanup & Restore**, with complete application removal and reset options.
 
+**Refresh** reapplies the installed version. **Update** installs a newer version on the same channel. Controller checks list bundled defaults first and saved mappings second. Available actions may outnumber assigned combinations. Check the summary and any service or reboot warnings before testing Remote.
+
 Closing Konsole during an unfinished authentication prompt cancels the operation. If a package transaction is already running, Manager waits for safe completion and checks the actual installation state before allowing another attempt. Successful logs close after 20 seconds unless warnings require attention. If a package is staged, restart Bazzite at a convenient time to activate it.
 
 The installer checks the entire selection before applying changes. If an installation step fails, it stops and restores the previous component files and service settings. Review the completion summary for skipped, cancelled or failed components and retry when ready.

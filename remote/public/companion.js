@@ -4,7 +4,6 @@ globalThis.bcmCompanion = (()=>{
     streaming:'M3 8V4h18v15h-7 M3 12a8 8 0 0 1 8 8 M3 16a4 4 0 0 1 4 4 M3 20h.1',
     launcher:'M7 14C9 8 15 3 21 3c0 6-5 12-11 14z M10 9H6l-3 4 4 1 M15 14v4l-4 3-1-4 M6 17l-3 4 4-2 M16 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3',
     timer:'M10 2h4m-2 0v3 M18 7l2-2 M12 9v5l3 2 M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16',
-    'file-transfer-menu':'M3 6V4h7l2 2h9v3H3v11h16l3-11 M3 9V6',
     'start-streaming':'M3 8V4h18v15h-7 M3 12a8 8 0 0 1 8 8 M3 16a4 4 0 0 1 4 4 M3 20h.1 M12 7l5 3-5 3Z',
     'file-transfer':'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z M14 3v5h5 M9 13h6m-2-2 2 2-2 2 M15 17H9m2-2-2 2 2 2',
     mouse:'M5 10a7 7 0 0 1 14 0v5a7 7 0 0 1-14 0z M12 3v6',
@@ -41,6 +40,10 @@ globalThis.bcmCompanion = (()=>{
     path.setAttribute('d',paths[name]||paths.actions);
     svg.append(path);
     return svg;
+  }
+  function physicalController(device){
+    return device.classification==='Controller' && device.connection!=='Wireless receiver' &&
+      !device.steamReceiver && device.deviceType!=='Wireless Receiver' && device.deviceTypeOverride!=='Wireless Receiver';
   }
   function deviceSymbol(device){
     const type=device.deviceTypeOverride||device.deviceType||(device.steamReceiver?'Wireless Receiver':device.classification);
@@ -1033,5 +1036,5 @@ globalThis.bcmCompanion = (()=>{
       showDialog(dialog);
     });
   }
-  return {paths,deviceSymbol,actionIcon,actionGroups,symbol,timerMinutes,appLabel,ask,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor};
+  return {paths,physicalController,deviceSymbol,actionIcon,actionGroups,symbol,timerMinutes,appLabel,ask,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor};
 })();

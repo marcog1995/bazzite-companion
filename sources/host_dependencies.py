@@ -1534,7 +1534,7 @@ def plan(home):
 
 
 def description(plan):
-    lines = ['Dependency removal preview (applies only to a full uninstall).']
+    lines = ['Complete Cleanup only. Review shared use before removing Manager-installed layers.']
     if plan.get('error'):
         return lines[0]+' External cleanup is unavailable: '+plan['error']
     if not plan['layersAvailable']:

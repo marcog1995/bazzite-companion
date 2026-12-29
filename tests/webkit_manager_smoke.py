@@ -429,7 +429,7 @@ window.fetch = async (path, opts = {}) => {
     return Response.json({finished:true,success:false,exitCode:1,
       output:'Tailscale HTTPS approval was not detected.'});
   if (path === '/api/install/job?token=fixture-job')
-    return Response.json({finished:true,success:true,output:'FULL UNINSTALL COMPLETE'});
+    return Response.json({finished:true,success:true,output:'COMPLETE CLEANUP FINISHED'});
   if (path === '/api/lan/wake') {
     if (opts.body) return Response.json({message:'Ethernet wake setting saved.'});
     return Response.json({adapters:[{id:'profile-fixture',interface:'Ethernet fixture',
@@ -2013,7 +2013,7 @@ def exercise(html, origin, width):
       return true;
     """)
     wait_for(lambda: run("return cleanupRequest?.confirmed && cleanupRequest.removeDependencies") == 'true')
-    wait_for(lambda: run("return document.querySelector('#operationLog').textContent") == 'FULL UNINSTALL COMPLETE')
+    wait_for(lambda: run("return document.querySelector('#operationLog').textContent") == 'COMPLETE CLEANUP FINISHED')
     run("document.querySelector('[data-tab=clipboard]').click();return true;")
     assert run('''const page = document.querySelector('#clipboard.visible');
     return page.querySelector('h2').textContent === 'File Transfer' &&
@@ -2085,6 +2085,8 @@ def exercise(html, origin, width):
     wait_for(lambda: run("return document.querySelectorAll('#displayMonitorBar [data-monitor-select]').length") == '4')
     assert run("""document.querySelector('#streamType').click();
       const host=document.querySelector('#streamProfiles');
+      const base=host.querySelector('.sp-base-field select');
+      if(!base||parseFloat(getComputedStyle(base).paddingTop)!==0||base.clientHeight<1.4*parseFloat(getComputedStyle(base).fontSize))return false;
       const hasBase=host.textContent.includes('Base layout')&&host.textContent.includes('Current physical layout');
       host.querySelector('button').click();
       const dlg=document.querySelector('.sp-dialog');

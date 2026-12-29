@@ -15,6 +15,7 @@ for arg in "$@"; do
     *) echo 'Usage: bash install.sh [--check|--dry-run|--upgrade]' >&2;exit 2 ;;
   esac
 done
+echo "Controller configuration — Bundled defaults"
 python3 "$SRC/src/steam_hid.py" --check --summary --config "$SRC/src/steam.json"
 python3 "$SRC/src/bcm-controller-gamepads.py" --check --summary --config "$SRC/src/generic.json"
 if ((CHECK || DRY));then echo 'PREVIEW ONLY: controller reader installation (shared scripts are not duplicated)';exit 0;fi
@@ -52,6 +53,7 @@ for name in ('steam.json','generic.json'):
         print('Created:',path)
     else:print('Keeping saved controller settings:',path)
 PYCODE
+echo "Controller configuration — Saved mappings"
 python3 "$SRC/src/steam_hid.py" --check --summary --config "$CONF/steam.json"
 python3 "$SRC/src/bcm-controller-gamepads.py" --check --summary --config "$CONF/generic.json"
 install -m 0755 "$SRC/src/steam_hid.py" "$BIN/steam_hid.py"
@@ -87,6 +89,12 @@ for n in "${SERVICES[@]}";do
     if ! systemctl --user enable --now "$n.service";then
       echo "ERROR: controller reader $n did not start. Inspect systemd --user logs." >&2;exit 1
     fi
+  fi
+  if ((!UPGRADE)) || [[ "${WAS_ACTIVE[$n]}" == 1 ]];then
+    systemctl --user is-active --quiet "$n.service" || { echo "ERROR: $n is not active." >&2;exit 1; }
+    echo "Verified active: $n"
+  else
+    echo "Kept stopped: $n"
   fi
 done
 echo "INSTALLED: Steam Controller, DualSense, DualShock 4 and Xbox readers."

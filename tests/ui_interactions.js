@@ -9,7 +9,10 @@ try{
   if(!streaming||start!==streaming+' M12 7l5 3-5 3Z'||displayPath===start||displayPath===streaming)
     throw Error('Streaming page, direct start and Display Actions must be distinct');
   if(bcmCompanion.timerMinutes.join(',')!=='15,30,60,90,120')throw Error('Shared Sleep Timer choices');
-  const quickSymbols=['actions','file-transfer','start-streaming','file-transfer-menu'].map(name=>bcmCompanion.symbol(name).querySelector('path').getAttribute('d'));
+  const pad={classification:'Controller',connection:'Wireless',receiverId:'puck'};
+  if(!bcmCompanion.physicalController(pad)||bcmCompanion.physicalController({...pad,steamReceiver:true})||
+      bcmCompanion.physicalController({...pad,connection:'Wireless receiver'}))throw Error('Receiver selection');
+  const quickSymbols=['actions','file-transfer','start-streaming'].map(name=>bcmCompanion.symbol(name).querySelector('path').getAttribute('d'));
   if(quickSymbols.some(path=>!path)||new Set(quickSymbols).size!==quickSymbols.length)throw Error('Shared Actions and File Transfer symbols');
   const types=['Controller','Mouse','Keyboard','Wireless Receiver','Audio Device','Uncategorized'];
   const icons=types.map(deviceTypeOverride=>bcmCompanion.deviceSymbol({classification:'Controller',deviceTypeOverride}).outerHTML);

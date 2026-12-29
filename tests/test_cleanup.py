@@ -146,6 +146,25 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(reset_tool.apply('complete',self.home,'fixture'),0)
             self.assertFalse(path.exists())
 
+    def test_capture_launcher_has_one_removal_owner(self):
+        self.enterContext(patch.object(reset_tool.release_manager,'timer_state',return_value=False))
+        import remote_streaming
+        path = self.put('.local/share/applications/'+remote_streaming.APP_ID+'.kwin42.desktop',
+                        'Exec='+str(release.bcm_paths.streaming_dir(release.bcm_paths.data_dir(self.home))/'sunshine')+
+                        '\nNoDisplay=true\nX-KDE-Wayland-Interfaces=zkde_screencast_unstable_v1\n')
+        with patch.dict(os.environ, {'XDG_DATA_HOME':str(self.home/'.local/share')}):
+            self.assertIn(path,release.launcher_artifacts(self.home))
+            self.assertIn(path,list(remote_streaming.capture_permission_files(self.home)))
+            report=reset_tool.preview('complete',self.home,'fixture')
+            self.assertEqual(report.count(str(path)),1)
+            self.assertNotIn('REMOVED:',report)
+            self.assertIn('Will be restored',report)
+            self.assertTrue(path.exists())
+            with patch.object(reset_tool,'remove_except',wraps=reset_tool.remove_except) as remove:
+                self.assertEqual(reset_tool.apply('complete',self.home,'fixture'),0)
+                self.assertNotIn(path,[call.args[0] for call in remove.call_args_list])
+            self.assertFalse(path.exists())
+
     def test_game_output_cleanup(self):
         self.enterContext(patch.object(reset_tool.release_manager,'timer_state',return_value=False))
         name='.config/environment.d/90-bcm-gamemode-display.conf'
@@ -275,7 +294,7 @@ class CleanupTests(unittest.TestCase):
                  '--preview','--mode','complete'],
                 cwd=staged, env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(preview.returncode,0,preview.stderr)
-            self.assertIn('COMPLETE CLEANUP',preview.stdout)
+            self.assertIn('Complete Cleanup',preview.stdout)
             for script in ('wake_on_controller.py','selective_uninstall.py',
                            'update_install.py','decky_installer.py'):
                 with self.subTest(script=script):

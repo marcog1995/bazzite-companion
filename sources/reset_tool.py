@@ -316,49 +316,47 @@ def preview(mode: str, home: Path, username: str, dependencies=None) -> str:
     admin = admin_removals(username)
     if uninstall:
         admin += system_launchers(home)
-    title = {'complete':'COMPLETE CLEANUP','uninstall':'UNINSTALL MANAGER','reset':'COMPONENT RESET'}[mode]
-    lines = [f'Manager — {title} preview',
-             'Managed user services: '+', '.join(USER_UNITS),
-             'Managed system services: '+', '.join(SYSTEM_UNITS),
-             ('Saved settings, paired devices, certificates and copied custom actions will be retained.'
-              if preserve else 'Saved profiles, device authorizations, private certificate keys, and copied custom actions will be permanently removed.'),
-             'Paths scheduled for removal:']
-    lines += ['  '+str(path) for path in [*files,*admin,*remote_streaming.capture_permission_files(home)]]
+    title = {'complete':'Complete Cleanup','uninstall':'Uninstall Manager','reset':'Component Reset'}[mode]
+    removed = ['Managed user services: '+', '.join(USER_UNITS),
+               'Managed system services: '+', '.join(SYSTEM_UNITS),
+               'Managed SSH aliases and PATH entry, controller rules and BC Decky plugin resources, if present.']
+    restored = ['Temporary streaming display and audio state after stopping capture, if present.']
+    kept = ['Decky Loader, Steam, KDE Plasma and unrelated files.',
+            'External certificates and DNS records without verified ownership.']
+    warnings = []
+    (removed if uninstall else kept).append('Permanent KDE app, managed launcher and icon, if installed.')
+    (kept if preserve else removed).append('Saved profiles, device authorizations, private certificate keys and copied custom actions.')
+    if (bcm_paths.config_dir(home)/'remote-settings.json').is_file():
+        removed.append('Managed Tailscale Serve route, if configured.')
+    if mode == 'complete':
+        restored.append('Verified Manager-owned DNS changes, if present.')
+        warnings.append('New certificates are subject to Let’s Encrypt rate limits.')
     try:
         if wake_on_controller.cleanup_pending(wake_on_controller.Host(), home, os.getuid()):
-            lines.append('Restore previous Wake-on-Controller settings and remove Manager USB wake rules.')
-    except (OSError,ValueError) as error:
-        lines.append('Wake recovery could not be previewed: '+str(error))
+            restored.append('Previous Wake-on-Controller settings.')
+    except (OSError,ValueError):
+        warnings.append('Wake recovery could not be previewed.')
     try:
         if wake_on_lan.records(home):
-            lines.append('Restore previous Wake-on-LAN settings in managed Ethernet profiles.')
-    except (OSError,ValueError) as error:
-        lines.append('Ethernet wake recovery could not be previewed: '+str(error))
+            restored.append('Previous Wake-on-LAN settings in managed Ethernet profiles.')
+    except (OSError,ValueError):
+        warnings.append('Ethernet wake recovery could not be previewed.')
     try:
         decky = decky_installer.plugin_removals(home)
-    except (OSError, ValueError) as error:
-        lines.append('Decky plugin removal requires attention: '+str(error))
+    except (OSError,ValueError):
+        warnings.append('Decky plugin removal requires attention.')
         decky = []
-    lines.extend('  '+str(path)+' (Manager Decky plugin resources)' for path in decky)
-    if not files and not admin and not decky:
-        lines.append('  (no managed files found)')
-    if not uninstall:
-        lines.append('PRESERVED: the permanent KDE app, KDE shortcut and its icon, if installed.')
-    else:
-        lines.append('REMOVED: the permanent KDE app, its managed launcher and icon, if present.')
-    if dependencies is not None:
-        lines.append(host_dependencies.description(dependencies))
-    else:
-        lines.append('Existing system packages and SSH service and firewall settings will be kept.')
-    if mode == 'complete':
-        lines.append('Stop Remote Streaming and restore its temporary display and audio state if present.')
-        lines.append('Remove the saved Remote Serve route and restore positively identified provider DNS changes.')
-        lines.append('Provider DNS records and external certificates without confirmed Manager ownership are preserved.')
-        lines.append('A new certificate after cleanup is subject to Let’s Encrypt rate limits.')
-    if uninstall and host_dependencies.ledger_path(home).exists():
-        lines.append('  '+str(host_dependencies.ledger_path(home))+' (dependency ownership record, kept if needed)')
-    lines.append('Decky Loader, Steam, KDE Plasma and unrelated files will be kept.')
-    lines.append('No change has been made. This operation cannot be undone after confirmation.')
+    paths = dict.fromkeys([*files,*admin,*remote_streaming.capture_permission_files(home),*decky])
+    if host_dependencies.ledger_path(home).exists():
+        kept.append(str(host_dependencies.ledger_path(home))+' (while ownership records are needed)')
+    optional = (host_dependencies.description(dependencies) if dependencies is not None else
+                'System packages, SSH service and firewall settings will be kept.')
+    lines = [f'Manager — {title} preview', '', 'Will be removed', *removed,
+             '', 'Will be restored', *restored, '', 'Will be preserved', *kept,
+             '', 'Optional dependency removal', optional, '', 'Warnings and reboot requirements', *warnings,
+             'No change has been made. This operation cannot be undone after confirmation.',
+             '', 'Paths scheduled for removal:']
+    lines.extend(['  '+str(path) for path in paths] or ['  (no managed files found)'])
     return '\n'.join(lines)
 
 
@@ -519,8 +517,10 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
         streaming_ok = attempt('Stop Remote Streaming and restore its display layout',remove_streaming)
         if not streaming_ok:
             retained.update((layout_journal,bcm_paths.streaming_dir(config),bcm_paths.streaming_dir(data)))
+    # Generated KWin entries also match the KDE launcher scan. Give the
+    # capture permission handler sole responsibility, including on failure.
+    capture_paths = set(remote_streaming.capture_permission_files(home))
     if streaming_ok:
-        import remote_streaming
         attempt('Remove Sunshine capture permissions',lambda: remote_streaming.remove_capture_permissions(home))
     if failed and not uninstall:
         print('Removal stopped before deleting files: '+', '.join(failed),file=sys.stderr)
@@ -562,6 +562,8 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
     attempt('Remove the Manager PATH entry',lambda: remove_shell_path(home))
     attempt('Remove the Manager Decky plugin',lambda: decky_installer.remove_plugin(home))
     for path in user_paths:
+        if path in capture_paths:
+            continue
         if path==bcm_paths.game_output_path(home) and not bcm_paths.managed_game_output(home):
             continue
         attempt('Remove '+str(path),lambda: remove_except(path,retained))
@@ -630,9 +632,9 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
         return record_incomplete(1)
     clean_recovery(home)
     if preserve:
-        print('UNINSTALL COMPLETE. Saved settings, certificates, and copied custom actions are available for reinstallation.')
+        print('UNINSTALL MANAGER FINISHED. Saved settings, certificates, and copied custom actions are available for reinstallation.')
     elif uninstall:
-        print('FULL UNINSTALL COMPLETE. All detected Manager components, plugin, permanent KDE application, launcher and icon were removed.')
+        print('COMPLETE CLEANUP FINISHED. All detected Manager components, plugin, permanent KDE application, launcher and icon were removed.')
     else:
         print('COMPONENT RESET COMPLETE. The permanent KDE application and its launcher remain installed and can be used to reinstall components.')
     print('Decky Loader, KDE Plasma and Steam were preserved.')
@@ -657,7 +659,7 @@ def main() -> int:
         parser.error('--mode is for --preview only')
     mode = ('complete' if args.complete_cleanup else 'uninstall' if args.uninstall else 'reset') if not args.preview else args.mode
     if args.remove_dependencies and mode != 'complete':
-        parser.error('Dependency removal requires a full uninstall.')
+        parser.error('Dependency removal requires Complete Cleanup.')
     home=Path.home()
     username=pwd.getpwuid(os.getuid()).pw_name
     dependencies = None

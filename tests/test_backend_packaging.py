@@ -95,6 +95,25 @@ class BackendPackagingTests(unittest.TestCase):
         self.assertNotIn("optional host packages not present", source)
         self.assertIn('stage_packages(pkgs, idempotent=a.upgrade, components=expanded)', source)
 
+    def test_refresh_verifies_readers_and_detects_missing_version_sources(self):
+        import update_install as updater
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        readers = root/'BCM-Components/BCM-Controller-Shortcuts/src'
+        readers.mkdir(parents=True)
+        (root/'bin').mkdir()
+        for name in ('steam_hid.py','bcm-controller-gamepads.py'):
+            (readers/name).write_bytes(b'current')
+            (root/'bin'/name).write_bytes(b'current')
+        with patch.object(updater,'APP',root), patch.object(updater.release,'installed_versions') as versions:
+            versions.return_value=['new']*2
+            with self.assertRaisesRegex(ValueError,'versions'):
+                updater.verify_installed(root,{'controller-runtime'},'new')
+            versions.return_value=['new']*3
+            updater.verify_installed(root,{'controller-runtime'},'new')
+            (root/'bin'/name).write_bytes(b'previous')
+            with self.assertRaisesRegex(ValueError,'readers'):
+                updater.verify_installed(root,{'controller-runtime'},'new')
+
     def test_remote_input_staged_package_enables_socket_for_next_boot(self):
         installer=runpy.run_path(str(SRC_DIR/'bcm-components/bcm-toolkit/install-components.py'))
         setup=installer['setup_ydotool']
@@ -351,11 +370,11 @@ assert g['HOME'] == home
 rc = home/'.bashrc'
 rc.write_text('# Keep this line')
 def install(*args):
-    with patch.object(sys,'argv',[str(installer),'--defer-packages',*args]):
+    with patch.object(sys,'argv',[str(installer),*(() if '--upgrade' in args else ('--defer-packages',)),*args]):
         assert main() == 0
 
 with (patch.dict(g,{'setup_power':Mock(),'setup_display_manager':Mock(),'setup_ssh':Mock(),
-                    'setup_ydotool':Mock(),'sudo':Mock(side_effect=AssertionError),
+                    'setup_ydotool':Mock(),'stage_packages':Mock(),'sudo':Mock(side_effect=AssertionError),
                     'command_available':lambda _:True}),
       patch.object(g['host_dependencies'],'deployment_snapshot',return_value={'available':False}),
       patch.object(g['subprocess'],'run',return_value=g['subprocess'].CompletedProcess([],0)),
@@ -379,6 +398,22 @@ with (patch.dict(g,{'setup_power':Mock(),'setup_display_manager':Mock(),'setup_s
     assert changes()==[]
     assert 'ssh' in json.loads(manifest.read_text())['components']
     assert g['setup_power'].call_count==1 and g['setup_ssh'].call_count==1
+    preserved = {}
+    for name in ('action-favorites.json','displays.json','automations.json','controllers/steam.json',
+                 'remote-settings.json','remote-devices.json','hotkeys.json'):
+        path = g['CONF']/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        if not path.exists():
+            path.write_text('{}')
+        preserved[path]=path.read_bytes()
+    script=directory.parent/'actions'/'fixture.sh'
+    script.parent.mkdir(exist_ok=True)
+    script.write_text('exit 0')
+    preserved[script]=script.read_bytes()
+    for _ in range(2):
+        install('--upgrade','--components','ssh')
+        assert all(path.read_bytes()==before for path,before in preserved.items())
+        assert rc.read_text().count('# >>> BCM SSH COMMANDS >>>')==1
 ''',str(payload),str(home)],check=True,stdout=subprocess.DEVNULL)
 
     def test_remote_backend_imports_after_staging_from_release(self):
@@ -605,6 +640,7 @@ with patch.object(Path,'home',return_value=home):
     with (patch.object(update_install,'installed_components',return_value=parts),
           patch.object(install_selected,'snapshot_paths',side_effect=isolated_snapshot),
           patch.object(update_install,'stop_controller_audio'),
+          patch.object(update_install,'verify_installed') as verify,
           patch.object(install_selected,'snapshot_services',return_value=[]),
           patch.object(subprocess,'run',side_effect=run_update),
           patch.object(update_install.release,'install_launcher',return_value={'path':str(home/'application')}) as install):
@@ -627,6 +663,7 @@ with patch.object(Path,'home',return_value=home):
             assert applied == (['install-components.py'] if fail else
                 ['install-components.py','install.sh','decky_installer.py'])
             assert install.called is not fail
+            assert verify.call_count == 1
             header = 'Bearer ' + '1'*32 + '.' + credentials['1'*32]
             assert access.authorize(header) == ('1'*32,['control'])
             if fail:

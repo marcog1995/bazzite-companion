@@ -1,4 +1,21 @@
-# Experimental handoff · 28 December 2026
+# Experimental handoff · 29 December 2026
+
+**1.6.3-experimental.2** on experimental. The uncommitted .1 sources were preserved in 8e8890f. The personal work plan remains untracked.
+
+- [x] Display and backup. One strict reader accepts single-output and wildcard files. A .1 backup already serialized as Automatic cannot recover the former connector. Synthetic exports with the packaged 1.6.2 and .1 readers restored in .2 with ordered Favorites. Existing rollback and protected-file checks passed.
+- [x] Pairing, Quick Access, Allowed Controllers and Streaming Profile selector. Reuse mounted controls, shared symbols and physical identity, retaining linked Steam receiver exclusions.
+- [x] Adapter acquisition isolates dormant peer grants with the BlueZ journal. Currently Playing uses Steam tracking and Gamescope window evidence for remapped paths. Neither change adds a monitor.
+- [x] Maintenance and removal. Repeated private controller upgrades reproduced 11 bundled and 13 saved actions with 11 assignments each, unchanged saved bytes. Check service restarts and payloads, keep the full operation log, deduplicate KWin launcher removal and distinguish optional layer cleanup. Privilege, deployment, radio and cleanup exercises used fixtures only.
+- [x] 615 Python tests passed with one live PipeWire skip. Ruff, ShellCheck, 46 Node and 46 JavaScriptCore tests, ten headless Gamescope keyboard layouts and seven WebKitGTK suites passed. Remote disclosure timing passed on repeat. Paired migration and simulated rotation used the local .1 package. Previous Manager accepted both new files. Archive CRCs, Remote assets, embedded launcher and Decky version matched.
+- [ ] Verify branch and tag workflows, public pre-release flags and both download hashes.
+- [ ] Owner to run [physical acceptance](.agents/hardware.md). Live PipeWire, hardware wake, session transitions, real games, live deployment and destructive removal remain open.
+
+Local SHA-256
+
+- PYZ `d50734f836e6488c5502a10f1b0b09811574c488dddb6907f95a905625bd2518`
+- ZIP `83f2b91d7cb918ed7f827b702151607f80568b35052632d6818cefb6306e22fd`
+
+## Previous local checkpoint · 28 December 2026
 
 Local cumulative release **1.6.3-experimental.1** on experimental. [Archived checkpoints and unchanged issue table](.agents/archive/PLAN.md).
 
@@ -40,4 +57,4 @@ The installed inspector requires the three desktop JS re-exports. Keep them thro
 
 ## Next steps
 
-- [ ] Marco to run [physical acceptance](.agents/hardware.md) and record results. No tracker or publication work authorized.
+- [ ] Marco to run [physical acceptance](.agents/hardware.md) and record results. Tracker changes remain out of scope.

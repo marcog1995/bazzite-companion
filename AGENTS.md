@@ -134,6 +134,10 @@ The active units are `bcm-remote.service`, `bcm-controller-steam.service`, `bcm-
 
 Build and verify the experimental archive before publishing `experimental`. Do not commit packages. For normal local releases, save both versioned files directly in `/var/home/Mugo/Projects/`. Set both `--pyz-dir` and `--zip-dir` to that directory. Do not create per-release or per-phase output folders. Let the release workflow attach both packages and verify GitHub’s SHA-256 values. After the push, compare the remote branch commit with the local one. Synchronize and test `main` separately when authorized. Keep experimental coordination files outside the stable tree, and publish tags or GitHub Releases only when the user asks.
 
+## Corrective release checks
+
+Use bcm_paths.managed_game_output for the legacy single connector and the current connector with wildcard. Test Automatic against an existing legacy file and preserve unmanaged content. Keep receiver identity for wake policies while listing physical pads for session switching. Protect saved Bluetooth grants and journal dormant peer changes before acquiring an adapter. Compare bundled defaults and saved controller counts separately during Refresh. Verify installed payloads inside the rollback boundary. Keep generated Sunshine capture entries under a single removal handler.
+
 ## Required reading by task
 
 Read [the collaboration workflow](.agents/rules/bcm-experimental.md) and [verification checklist](.agents/verification.md) before editing. The following files are binding parts of section 4. Read each applicable file from disk before touching its scope, including tests and documentation. Follow every matching row for changes across components. For full audits read all rows. Recheck the list when scope expands. Pass these instructions to each delegated agent. Relative links start at the repository root here. Linked files require explicit reading.

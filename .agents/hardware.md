@@ -1,7 +1,8 @@
-# Marco’s hardware checklist · 1.6.3-experimental.1 local build
+# Marco’s hardware checklist · 1.6.3-experimental.2
 
 Use a disposable test account. Save work first. Record build hash, OS, Steam and browser versions, device, session, network and actual result. Use harmless actions for timing tests. Leave unavailable equipment unchecked.
 
+- [ ] **Corrective release** Save Automatic and a connected output from both hosts, restart Game Mode and verify Quick Access. Restore disposable backups with ordered Favorites. Compare Bluetooth grants before and after the first enable, a second enable, one disable, reconnection, sleep and reboot. Test Puck selection, native and Proton games, shortcuts, artwork and exit with Manager closed. Check guided pairing, both File Transfer icons and Base layout at fractional scale. Refresh twice and compare settings and listeners. Only the owner performs real removal on an isolated test installation.
 - [ ] **F1 · A1 A10 #2** Cycle real speakers and headphones with normal and pinned streams. Check microphone selection and Bluetooth DualSense audio. Cancel and replace a timer, suspend and resume, compare both clients with the unit. Simulate stop failures in fixtures only.
 - [ ] **F2 · #4–6 A5 A6** Check all nine holds just below and at threshold with harmless targets. Release Shift early on Ctrl+Alt+Shift+P. Verify KDE conflicts, native copy/paste, hot reload and all four controller families. With sync off edit Xbox in Decky and reopen Manager. Test packaged virtual_pad_smoke.py on an isolated uinput PC.
 - [ ] **F3–4 · A2–4 A7 #3 #7 #13** Reimport both shortcut exports on PC and phone. Edit concurrently and resolve a conflict. Restore Quick Panel and an unplugged Game Mode output. Check Local HTTP grant prompts and revocation, then HTTPS and Tailscale. Use synthetic secrets for bundle inspection.

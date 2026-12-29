@@ -91,7 +91,7 @@ def launch_manager_update(http, package, plan, *, newer_only=False):
             + 'trap ' + shlex.quote('rm -rf -- ' + shlex.quote(str(jobdir))) + ' EXIT\n'
             + command + '\n', encoding='utf-8')
         launcher.chmod(0o700)
-        result = manager_jobs.terminal(launcher, 'Manager — update',
+        result = manager_jobs.terminal(launcher, 'Manager — '+plan.get('operation','Update'),
                           on_completion=lambda status: finish_manager_update(http,status))
     except Exception:
         shutil.rmtree(jobdir,ignore_errors=True)

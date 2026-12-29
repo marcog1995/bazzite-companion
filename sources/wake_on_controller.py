@@ -3771,6 +3771,12 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True, sources_only=Fals
     view = SimpleNamespace(host=host, uid=uid, inputs=inputs, objects=objects, records=records, known=known, monitor=monitor, classes=classes, links=links, counters=counters, hubs=hubs, restored_rows=restored_rows, observations=observations, sleep=sleep, test=test, audio=audio, audio_matches=audio_matches, audio_bt_matches=audio_bt_matches, managed=managed, radios=radios, scans=scans)
     device_rows = [_device_row(target,view) for target in sorted(
         devices.values(), key=lambda item: (not item.present, item.name.casefold(), item.key))]
+    # Resume evidence identifies the USB parent. Keep existing parent exclusions
+    # effective on the linked controller without changing its hardware wake policy.
+    by_id = {row['id']:row for row in device_rows}
+    for child, parent in links.items():
+        if child in by_id and by_id.get(parent,{}).get('steamReceiver'):
+            by_id[child]['gameModeEnabled'] &= by_id[parent]['gameModeEnabled']
     result = {
         'devices': device_rows,
         'adapters': adapter_rows, 'sleep': sleep, 'diagnostics': diagnostics, 'dependencies': deps, 'packages': packages,
@@ -4170,6 +4176,22 @@ def privileged_radio_command(key,action):
             '--radio',key,action]
 
 
+def dormant_bluetooth_controllers(host, home, key, settings):
+    """Find implicit BlueZ grants hidden by a disabled adapter, before enabling it."""
+    objects = host.bluez()
+    records = bt_records(home)
+    devices, _ = host.bluetooth_targets(objects, bluetooth_addresses(host.gamepad_inputs()),
+                                         known_targets(records, include_observed=True))
+    target = devices.get(key)
+    if not target or not any(a.adapter == target.adapter and a.value is False
+                             for a in host.adapter_wake_targets(objects).values()):
+        return []
+    return [peer for peer, device in devices.items()
+            if peer != key and device.adapter == target.adapter and device.paired and device.value is True
+            and classification(settings,peer,device.automatic) == CONTROLLER
+            and peer not in records and settings.get('wakeDesired',{}).get(peer) is not True]
+
+
 def change_device(home, key, action, *, host=None, confirmed=False, interactive=False, apply_usb=None, remote=False):
     host = host or Host()
     row = next((item for item in inventory(host,home)['devices'] if item['id'] == key),None)
@@ -4245,13 +4267,21 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
         if row.get('canRetry') is False:
             raise ValueError(row['diagnostic'])
         acquire = desired and row.get('adapterSetup')
-        if acquire:
-            radio('acquire')
+        isolated = []
+        acquired = False
         try:
+            if acquire:
+                for peer in dormant_bluetooth_controllers(host, home, key, settings):
+                    change_bluetooth(host,home,peer,'disable',elevated=interactive)
+                    isolated.append(peer)
+                radio('acquire')
+                acquired = True
             result = change_bluetooth(host,home,key,'enable' if desired else 'disable',elevated=interactive)
         except (OSError,ValueError,subprocess.TimeoutExpired):
-            if acquire and not row.get('usesAdapter'):
+            if acquired and not row.get('usesAdapter'):
                 radio('release')
+            for peer in reversed(isolated):
+                change_bluetooth(host,home,peer,'restore',elevated=interactive)
             raise
         if not desired and row.get('usesAdapter'):
             radio('release')

@@ -313,6 +313,8 @@ def main():
           if(labels.join('|')!=='Open Quick Menu|Open Function Bar|Open Keyboard|Open Gamepad|Open App Launcher|Open Actions|Open Select Audio|Open File Transfer|None')return false;
           const home=dashboard({...pc,quickAccess:['file-transfer','file-transfer-menu']},state,{});
           if(home.querySelector('.quick a[href="#file-transfer"]')?.textContent!=='File Transfer Menu')return false;
+          const menu=home.querySelector('.quick a[href="#file-transfer"] path');
+          if(menu?.getAttribute('d')!==bcmCompanion.paths['file-transfer'])return false;
           [...home.querySelectorAll('button')].find(b=>b.textContent==='Edit Quick Access').click();
           const editor=document.querySelector('#quick-editor');
           const file=editor.querySelector('[data-quick-choice="file-transfer"]');

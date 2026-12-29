@@ -528,3 +528,6 @@ select option,select optgroup{background:var(--panel);color:var(--fg)}
 #automation .automation-list .automation-controls:has(:nth-child(4)){flex-shrink:1}
 #desktopTools label.tool-line{min-height:1.55rem;flex-wrap:nowrap}
 #desktopTools label.tool-line input{margin-top:.15rem}
+
+#guidedPairControls #remotePairToggle {display:none}
+.sp-create .sp-base-field select {padding-block:0;line-height:normal}

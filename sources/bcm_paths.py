@@ -13,7 +13,7 @@ def managed_game_output(home):
     if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
         return None
     try:
-        match=re.fullmatch(rb'OUTPUT_CONNECTOR=([A-Za-z][A-Za-z0-9_-]{0,60}),\*\n',path.read_bytes())
+        match=re.fullmatch(rb'OUTPUT_CONNECTOR=([A-Za-z][A-Za-z0-9_-]{0,60})(?:,\*)?\n',path.read_bytes())
         return match[1].decode() if match else None
     except OSError:
         return None

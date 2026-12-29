@@ -699,7 +699,7 @@ def main():
                   + ("ACCESSIBLE" if d["readable"] else "INACCESSIBLE: " + d["error"]))
     elif args.check:
         actions, bindings = load_config(args.config)
-        print(f"CONFIG OK: {len(actions)} actions, {len(bindings)} active combinations")
+        print(f"CONFIG OK: {len(actions)} available actions, {len(bindings)} assigned combinations")
         if not args.summary:
             for b in bindings:
                 print(" + ".join(sorted(b["buttons"])), "->", b["action"],

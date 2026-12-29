@@ -422,7 +422,7 @@ function renderWakeDevices(payload){
   const test=testStatus?'<p class="mini-note">'+esc(testStatus)+'</p>':'';
   const verify=device.canTest&&setting?.canTest?'<button class="btn tiny" type="button" data-wake-test="'+esc(device.id)+
    '"'+(device.testStatus==='pending'?' disabled':'')+'>Verify Wake</button>':'';
-  const gameMode=device.classification==='Controller'&&setting?.available?'<label><input type="checkbox" role="switch" aria-label="Game Mode after wake from '+
+  const gameMode=bcmCompanion.physicalController(device)&&setting?.available?'<label><input type="checkbox" role="switch" aria-label="Game Mode after wake from '+
    esc(device.name)+'" data-wake-session="'+esc(device.id)+'"'+(device.gameModeEnabled?' checked':'')+'> Game Mode</label>':'<span class="mini-note">'+(device.classification==='Controller'?'Unavailable':'—')+'</span>';
   const lastReconnect=device.lastReconnection?'<p class="mini-note">Last activity after resume · '+
    esc(new Date(device.lastReconnection.observed*1000).toLocaleString())+' · '+
@@ -459,7 +459,7 @@ function renderWakeDevices(payload){
  }).join(''):
   '<p class="mini-note">No wake-eligible devices detected. Pair a Bluetooth device, connect a USB peripheral or classify a device in the Devices tab, then refresh.</p>';
  const allowedBox=$('wakeAllowedControllersBox'),allowedHost=$('wakeAllowedControllers');
- const gmControllers=payload.devices.filter(d=>d.classification==='Controller');
+ const gmControllers=payload.devices.filter(bcmCompanion.physicalController);
  if(allowedBox&&allowedHost){
   allowedBox.hidden=!setting?.available||!gmControllers.length;
   allowedHost.innerHTML=gmControllers.map(d=>'<label class="check"><input type="checkbox" role="switch" aria-label="Game Mode after wake from '+
