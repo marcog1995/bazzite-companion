@@ -2667,20 +2667,24 @@ class Sessions:
                 return
             if client is not None and current['client'] != client:
                 raise PermissionError
-            self.restoring = True
-            self.current = None
-            self.changed()
-            stopped = False
+            self._finish_session(current)
+
+    def _finish_session(self, current):
+        """Detach under the session lock and recover even if media shutdown fails."""
+        self.restoring = True
+        self.current = None
+        self.changed()
+        stopped = False
+        try:
+            self.stop_media(current)
+            stopped = True
+        finally:
             try:
-                self.stop_media(current)
-                stopped = True
+                if current.get('layoutChanged'):
+                    self.recover_layout(force=True,capture_stopped=stopped)
             finally:
-                try:
-                    if current.get('layoutChanged'):
-                        self.recover_layout(force=True,capture_stopped=stopped)
-                finally:
-                    self.restoring = False
-                    self.changed()
+                self.restoring = False
+                self.changed()
 
     def layout_pending(self):
         with self.lock:

@@ -152,6 +152,41 @@ def device_info(open_nodes=()):
     return out
 
 
+# BEGIN hold policy
+CRITICAL={
+ 'target:builtin:DisplayManagerRestart':6500, 'force-quit-game':1200, 'refresh-steam-ui':1600, 'restart-steam':2500,
+ 'restart-gamescope':3000, 'poweroff':3500, 'reboot':3500,
+ 'suspend':2800, 'desktop-mode':2800, 'session-plasma':2800, 'session-game':2800,
+ 'target:builtin:SteamQuitGame':1200, 'target:builtin:SteamRefresh':1600,
+ 'target:builtin:SteamRestart':2500, 'target:builtin:GamescopeRestart':3000,
+ 'target:builtin:PowerOff':3500, 'target:builtin:PowerReboot':3500,
+ 'target:builtin:PowerSuspend':2800, 'target:builtin:PlasmaDesktop':2800,
+ 'target:builtin:SteamGameMode':2800,
+}
+DEFAULT_HOLD = {
+    'target:builtin:AudioCycle': 500,
+    'target:builtin:SteamQuitGame': 2000,
+    'target:builtin:SteamRefresh': 2500,
+    'target:builtin:SteamRestart': 3500,
+    'target:builtin:GamescopeRestart': 4500,
+    'target:builtin:PlasmaDesktop': 3900,
+    'target:builtin:PowerSuspend': 4200,
+    'target:builtin:PowerReboot': 5500,
+    'target:builtin:PowerOff': 7200,
+}
+
+
+def minimum_hold_ms(action):
+    if action.startswith(('user-', 'screen:', 'target:profile:', 'target:hdr:')):
+        return 1800
+    return CRITICAL.get(action, 100)
+
+
+def default_hold_ms(action):
+    return DEFAULT_HOLD.get(action,max(1800,minimum_hold_ms(action)))
+# END hold policy
+
+
 def load_config(path: Path):
     with path.open(encoding="utf-8") as f:
         cfg = json.load(f)
@@ -187,30 +222,10 @@ def load_config(path: Path):
         hold = bind.get("hold_ms", 0)
         if not isinstance(cooldown, int) or not 0 <= cooldown <= 60000:
             raise ValueError(f"Binding {i}: cooldown_ms must be between 0 and 60000")
-        if not isinstance(hold, int) or not 0 <= hold <= 20000:
-            raise ValueError(f"Binding {i}: hold_ms must be between 0 and 20000")
-        # Minimum hold time for destructive actions, even if JSON was edited.
-        dangerous = {"force-quit-game": 1200, "refresh-steam-ui": 1600,
-                     "restart-steam": 2500, "restart-gamescope": 3000,
-                     "poweroff": 3500, "reboot": 3500, "suspend": 2800,
-                     "desktop-mode": 2800, "session-plasma": 2800, "session-game": 2800, "target:builtin:DisplayManagerRestart": 6500}
-        if isinstance(action,str) and action.startswith("screen:") and hold < 1800:
-            raise ValueError("Display changes require a hold of at least 1.8 seconds")
-        dangerous.update({
-            'target:builtin:SteamQuitGame': 1200,
-            'target:builtin:SteamRefresh': 1600,
-            'target:builtin:SteamRestart': 2500,
-            'target:builtin:GamescopeRestart': 3000,
-            'target:builtin:PowerOff': 3500,
-            'target:builtin:PowerReboot': 3500,
-            'target:builtin:PowerSuspend': 2800,
-            'target:builtin:PlasmaDesktop': 2800,
-            'target:builtin:SteamGameMode': 2800,
-        })
-        if isinstance(action,str) and action.startswith(('target:profile:', 'target:hdr:')) and hold < 1800:
-            raise ValueError('Display actions require at least 1800 ms hold')
-        if action in dangerous and hold < dangerous[action]:
-            raise ValueError(f'Binding {i}: {action} requires hold_ms >= {dangerous[action]}')
+        if type(hold) is not int or not 100 <= hold <= 15000:
+            raise ValueError(f"Binding {i}: hold_ms must be between 100 and 15000")
+        if hold < minimum_hold_ms(action):
+            raise ValueError(f'Binding {i}: {action} requires hold_ms >= {minimum_hold_ms(action)}')
         bindings.append({"name": bind.get("name", "+".join(sorted(names))),
                          "buttons": names, "action": action,
                          "cooldown": cooldown / 1000.0, "hold": hold / 1000.0})

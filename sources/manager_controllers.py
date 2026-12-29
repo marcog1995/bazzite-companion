@@ -65,6 +65,11 @@ def set_preferred_controller(kind):
             'message':'Preferred controller updated.'}
 
 
+def validate_name(value):
+    if not isinstance(value,str) or len(value)>100 or any(ord(c)<32 or ord(c)==127 for c in value):
+        raise ValueError('Controller name must be at most 100 printable characters.')
+
+
 def controller_bindings(which):
     path,fallback,_,_=core.controller_path(which)
     doc=json.loads((path if path.exists() else fallback).read_text(encoding='utf-8'))
@@ -85,8 +90,7 @@ def controller_sync_preference():
 def save_controller_sync_preference(enabled):
     import remote_access
     path = core.CONF/'remote-controller-preference.json'
-    if any(config.get('enabled') for config in remote_access.connections().values()) or path.is_file():
-        remote_access.write(path,{'sync':enabled})
+    remote_access.write(path,{'sync':enabled})
 
 
 def get_controller(which):
@@ -104,6 +108,8 @@ def save_controller(which,bindings,new_action=None,sync=False,restart_reader=Tru
         raise ValueError('Invalid number of bindings (maximum 80)')
     eligible=manager_actions.aliased_target_ids()
     for b in bindings:
+        if isinstance(b,dict):
+            validate_name(b.get('name',''))
         if not isinstance(b,dict) or b.get('action') not in eligible:
             raise ValueError('Assign an action with an alias in Aliases & SSH before saving controller mappings')
     if new_action:

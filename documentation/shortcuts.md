@@ -23,6 +23,8 @@ Avoid **Ctrl + Alt + F1–F12**. Linux can switch to another virtual terminal (T
 
 Install **Keyboard Shortcuts** and the feature you want to control. For commands that require an alias, see [Aliases & SSH](action_aliases.md). Open **Shortcuts → Keyboard** to see names, actions, key combinations and enabled states. Expand a row to edit it, choose a letter or F1–F12 with two or three of Ctrl, Alt and Shift, or select **Record Shortcut** and press the combination directly. Press Escape to cancel recording. Recording rejects combinations with fewer than two modifiers or a duplicate assignment, and while recording or editing it does not activate registered actions. Enable the shortcut and select **Save keyboard shortcuts**. The listener reloads saved changes automatically. It runs as your user with access to the input devices, never as root. Check overlap warnings against KDE global shortcuts if another application also responds.
 
+Hold the main key with the exact modifiers for **Hold Time** (100–15000 ms, subject to the action minimum). Release early to cancel. Cooldown limits repeated launches separately. The nine defaults leave Ctrl+C and Ctrl+V to your applications. If keyboard settings disappear, the listener keeps its last valid settings until restart. Restore defaults explicitly to replace missing settings.
+
 Use **Export keyboard** to back up your shortcuts before restoring defaults.
 
 ## Shortcut reference

@@ -109,15 +109,10 @@ class RemoteStreamingTests(unittest.TestCase):
             old = root/'remote-desktop'
             old.mkdir()
             self.assertEqual(bcm_paths.streaming_dir(root),old)
-            backend = bcm_paths.data_dir(root)/'backend'
-            backend.mkdir(parents=True)
-            (backend/'remote_desktop.py').touch()
             with patch.object(Path,'home',return_value=root):
                 component_state.set_enabled('remote-input',False,root)
-                self.assertIn('remote-desktop',path.read_text())
-                self.assertNotIn('remote-streaming',path.read_text())
                 self.assertFalse(component_state.enabled('remote-streaming',root))
-                (backend/'remote_streaming.py').touch()
+                self.assertNotIn('remote-desktop',path.read_text())
                 component_state.set_enabled('remote-streaming',True,root)
             self.assertTrue(component_state.enabled('remote-streaming',root))
             self.assertFalse(component_state.enabled('remote-input',root))

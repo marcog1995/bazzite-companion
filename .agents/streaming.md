@@ -1,5 +1,7 @@
 # Streaming, display transactions, capture, recovery, geometry, floating controls and clipboard
 
+Keep Dark local through Mini Player, reconnect and teardown. Bind resume to owner, peer and endpoint. Require Streaming scope for shared restore. Debounce rotation for two seconds. Keep the same lease across Mini Player transitions, detach the Apple standalone mirror when hidden and pause controller forwarding under overlays. Never save a temporary collision adjustment to the Floating Button position.
+
 ### 1.5.3-experimental.33
 
 For a keyboard hold, wait for pointerup to invoke the same keyboard command in the activation event. A drag, cancellation or lost capture must not toggle it. Verify the software keyboard on physical iOS.

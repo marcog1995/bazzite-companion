@@ -682,7 +682,8 @@ def perform(row,started,cancel,parent=None):
     verify(row)
     if row['kind']=='launch':
         launch_app(row['app'])
-        return
+        return True
+    pending = False
     for i,step in enumerate(row['steps']):
         deadline = time.monotonic()+step['delay']
         resume_cancel = (parent or row).get('_resume_cancel')
@@ -704,10 +705,11 @@ def perform(row,started,cancel,parent=None):
         if item['id'] in records:
             child = records[item['id']]
             child['_start'] = row['_start']
-            perform(child,started,cancel,row)
+            pending |= perform(child,started,cancel,row)
         else:
             if item.get('safeAudio'):
-                manager_catalog.run_test_action(item['id'],'',True,'',registered=start_registered)
+                outcome = manager_catalog.run_test_action(item['id'],'',True,'',registered=start_registered)
+                pending |= isinstance(outcome,dict) and outcome.get('pending') is True
                 continue
             if remote_layout.journal_path().exists() or remote_streaming.audio_recovery_path().exists():
                 raise ValueError('Streaming recovery pending.')
@@ -715,14 +717,17 @@ def perform(row,started,cancel,parent=None):
             if item.get('selector'):
                 manager_displays.apply_selection(item['selector'], step.get('params'))
                 continue
-            manager_catalog.run_test_action(item['id'],'',True,'EXECUTE' if item['risk'] else '',registered=start_registered)
+            outcome = manager_catalog.run_test_action(item['id'],'',True,'EXECUTE' if item['risk'] else '',registered=start_registered)
+            pending |= isinstance(outcome,dict) and outcome.get('pending') is True
+    return pending
 
 
 def execute(row,lock):
     result = 'Completed'
     try:
         row['_start'] = time.time()
-        perform(row,time.monotonic(),bcm_paths.runtime_dir()/('bcm-stop-'+row['id']))
+        if perform(row,time.monotonic(),bcm_paths.runtime_dir()/('bcm-stop-'+row['id'])):
+            result = 'Launch requested. Completion unconfirmed.'
     except Exception as error:
         bcm_log.record('automation','run-failed',error)
         result = 'Stopped or failed. Check permissions, actions and streaming.'
@@ -734,7 +739,7 @@ def execute(row,lock):
             if saved and saved['revision']==row['revision']:
                 saved.update(last=time.strftime('%Y-%m-%d %H:%M %Z'),result=result)
                 access.write(access.ROOT/FILE,records)
-    return result=='Completed'
+    return result in ('Completed','Launch requested. Completion unconfirmed.')
 
 
 def submit(row,wait=False):
@@ -919,7 +924,7 @@ def has_enabled_wake_automations():
     )
 
 
-def dispatch_wake_cycle(reconnected_ids, *, device_types=None, pre_mode='desktop', detection_failed=False, cancel_event=None):
+def dispatch_wake_cycle(reconnected_ids, *, device_types=None, pre_mode=None, detection_failed=False, cancel_event=None):
     """Deterministically evaluate and execute matching Wake from Sleep automations once per resume."""
     eligible = []
     for row in sorted(store().values(), key=lambda r: (r.get('executionDelay', 0), r.get('name', '').casefold(), r.get('id', ''))):

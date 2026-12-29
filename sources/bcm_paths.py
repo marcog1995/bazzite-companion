@@ -4,6 +4,21 @@ import os
 import re
 from pathlib import Path
 
+def game_output_path(home):
+    return home/'.config/environment.d/90-bcm-gamemode-display.conf'
+
+
+def managed_game_output(home):
+    path=game_output_path(home)
+    if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+        return None
+    try:
+        match=re.fullmatch(rb'OUTPUT_CONNECTOR=([A-Za-z][A-Za-z0-9_-]{0,60}),\*\n',path.read_bytes())
+        return match[1].decode() if match else None
+    except OSError:
+        return None
+
+
 SLUG = 'bazzite-companion-manager'
 NAME = 'Bazzite Companion Manager'
 APP_ID = 'io.github.marcog1995.BazziteCompanionManager'
@@ -13,7 +28,6 @@ DECKY_FOLDER = 'BazziteCompanionManager'
 PROJECT_NAME = 'Bazzite Companion'
 DECKY_NAMES = (PROJECT_NAME, NAME)
 DECKY_PACKAGE = 'bazzite-companion-decky'
-LEGACY_DECKY_PACKAGE = SLUG + '-decky'
 
 REMOTE_UNIT = 'bcm-remote.service'
 REMOTE_STREAMING_UNIT = 'bcm-remote-streaming.service'
@@ -91,6 +105,12 @@ def cache_dir(home=None):
 
 def runtime_dir():
     return Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
+
+
+def sudoers_path(username, feature):
+    if feature not in ('power','display-manager'):
+        raise ValueError('Unknown sudoers feature')
+    return Path('/etc/sudoers.d') / f'bcm-{feature}-{username}'
 
 
 def sudoers_rule(username, feature):

@@ -181,6 +181,29 @@ class FileTransferTests(unittest.TestCase):
         self.assertEqual((self.inbox/'name').read_bytes(),b'existing')
         self.assertEqual((self.inbox/reply['name']).read_bytes(),b'new file')
 
+    def test_partial_download_never_masks_terminal_state(self):
+        source = self.home/'source'
+        source.write_bytes(b'pending')
+        for index,state in enumerate(('declined','cancelled','expired','completed','clear'),1):
+            with self.subTest(state=state):
+                key = self.store.enqueue(str(index)*32,self.phone,source)
+                self.store.download_progress(key,self.phone,3)
+                def recent():
+                    return next(row for row in self.store.activity()['recent'] if row['id']==key)
+                self.assertEqual(recent()['state'],'downloading')
+                if state=='expired':
+                    with self.store.database(write=True) as db:
+                        db.execute('UPDATE transfers SET expires=1 WHERE id=?',(key,))
+                    self.assertNotEqual(recent()['state'],'downloading')
+                    self.store.cleanup()
+                elif state=='clear':
+                    self.store.clear_staged()
+                else:
+                    self.store.remove(key,device=None if state=='cancelled' else self.phone,saved=state=='completed')
+                self.store.download_progress(key,self.phone,5)
+                self.assertEqual(recent()['state'],'cancelled' if state=='clear' else state)
+                self.assertIsNone(next(row for row in self.store.rows() if row['id']==key)['downloadBytes'])
+
     def test_expiry_keeps_a_download_that_already_started(self):
         source = self.home/'source'
         source.write_bytes(b'pending')

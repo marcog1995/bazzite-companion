@@ -14,7 +14,7 @@ import re
 
 import component_state
 from components import FEATURES, PACKAGE_CHOICES, CONTROLLER_RUNTIME, component_id
-from config_transaction import refresh_changed_controller_readers, rollback_files, snapshot_files
+from config_transaction import owned_links, refresh_changed_controller_readers, restore_links, rollback_files, snapshot_files
 import manager_actions
 import manager_catalog
 import manager_components
@@ -29,7 +29,7 @@ FORMAT = 'bazzite-companion-backup'
 SCHEMA = 1
 MAX_BACKUP_BYTES = 1_048_576
 SECTIONS = frozenset({
-    'displays', 'controllers', 'keyboard', 'aliases',
+    'quickPanel','gameModeDisplay','displays', 'controllers', 'keyboard', 'aliases',
     'favorites', 'customActions', 'componentState','appearance','desktop','automations','streaming','inventory',
 })
 FORBIDDEN_KEYS = frozenset({
@@ -172,6 +172,8 @@ def export_backup():
         streaming = remote_access.read(bcm_paths.streaming_dir(core.CONF)/'settings.json',{})
         grants = remote_access.read(core.CONF/'remote-integrations.json',{}).get('items',{})
         sections = {
+            'quickPanel': manager_preferences.quick_panel_layout(core.CONF/'quick-panel.json'),
+            'gameModeDisplay': bcm_paths.managed_game_output(core.HOME) or '',
             'appearance': manager_preferences.settings(core.CONF/'manager-ui.json'),
             'desktop': desktop_tools.settings(),
             'automations': automation.portable(),
@@ -227,6 +229,20 @@ def _validate_document(document):
     import desktop_tools
     import manager_preferences
     import remote_streaming
+    if 'quickPanel' in raw_sections:
+        panel=raw_sections['quickPanel']
+        if not isinstance(panel,dict) or manager_preferences._panel_layout(panel)!=panel:
+            raise ValueError('Invalid Quick Panel layout.')
+        validated['quickPanel']=panel
+        summary['quickPanel']=len(panel['quickAccess'])
+    if 'gameModeDisplay' in raw_sections:
+        output=raw_sections['gameModeDisplay']
+        if not isinstance(output,str) or output and not re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,60}',output):
+            raise ValueError('Invalid Game Mode display connector.')
+        if output and output not in manager_displays.installed_display_names():
+            warnings.append(f'{output} is disconnected. Only the Game Mode preference will be saved.')
+        validated['gameModeDisplay']=output
+        summary['gameModeDisplay']=output or 'Automatic'
     if 'appearance' in raw_sections:
         prefs = raw_sections['appearance']
         if (not isinstance(prefs,dict) or prefs.get('theme') not in manager_preferences.THEMES
@@ -463,7 +479,7 @@ def _validate_document(document):
 
     # If aliases are restored without replacing controllers or keyboard, ensure
     # existing assigned mappings are not orphaned.
-    if 'aliases' in validated:
+    if 'aliases' in validated or 'displays' in validated:
         if 'controllers' not in validated:
             for kind in core.CONTROLLER_KINDS:
                 for row in manager_controllers.controller_bindings(kind):
@@ -474,6 +490,12 @@ def _validate_document(document):
                 if row.get('action') not in future_eligible:
                     raise ValueError('Backup aliases would orphan an existing keyboard shortcut: ' + str(row.get('action')))
 
+    if 'displays' in validated or 'aliases' in validated:
+        mappings=dict(validated['controllers']['bindings']) if 'controllers' in validated else {
+            kind:manager_controllers.controller_bindings(kind) for kind in core.CONTROLLER_KINDS}
+        mappings['keyboard']=(validated['keyboard'] if 'keyboard' in validated else manager_keyboard.get_hotkeys())['bindings']
+        manager_displays.check_profile_references({'profiles':future_profiles},mappings=mappings,
+            preferences=future_aliases,automations=validated.get('automations'))
     return {
         'validated': validated,
         'requirements': _requirements(raw_sections),
@@ -513,11 +535,13 @@ def restore_backup(document, *, confirmed=False):
         import remote_streaming
         stream_path = bcm_paths.streaming_dir(core.CONF)/'settings.json'
         touched = [
+            *([bcm_paths.game_output_path(core.HOME)] if 'gameModeDisplay' in validated else []),
+            core.CONF/'quick-panel.json',
             core.CONF/'manager-ui.json',core.CONF/'desktop-tools.json',core.CONF/'automations.json',
             *([stream_path] if 'streaming' in validated else []),
             core.CONF / 'displays.json',
             manager_actions.custom_actions_path(),
-            core.ALIASES.PREFERENCES,
+            core.ALIASES.PREFERENCES, core.ALIASES.MANIFEST,
             core.CONF / 'hotkeys.json',
             core.CONF / 'action-favorites.json',
             core.CONF / 'remote-controller-preference.json',
@@ -529,9 +553,14 @@ def restore_backup(document, *, confirmed=False):
         import desktop_tools
         wrapper = core.CUSTOM_BIN/'bcm-automation.py'
         create = any(entry['script']==wrapper.name for entry in validated.get('customActions',{}).get('actions',{}).values()) and not wrapper.exists()
+        links=owned_links()
         originals = snapshot_files(touched)
         created = False
         try:
+            if 'quickPanel' in validated:
+                remote_access.write(core.CONF/'quick-panel.json',validated['quickPanel'])
+            if 'gameModeDisplay' in validated:
+                manager_displays.save_gamemode_display(validated['gameModeDisplay'])
             if create:
                 core.CUSTOM_BIN.mkdir(mode=0o700,parents=True,exist_ok=True)
                 with os.fdopen(os.open(wrapper,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o700),'wb') as out:
@@ -548,7 +577,7 @@ def restore_backup(document, *, confirmed=False):
                 else:
                     plan['warnings'].append('Configure managed streaming before importing encoder settings.')
             if 'displays' in validated:
-                manager_displays.save_screens(validated['displays'])
+                core.backup_atomic(core.CONF/'displays.json',core.SCREENS.canonical_document(validated['displays']))
             if 'customActions' in validated:
                 core.backup_atomic(manager_actions.custom_actions_path(), validated['customActions'])
             if 'aliases' in validated:
@@ -569,17 +598,19 @@ def restore_backup(document, *, confirmed=False):
             if 'componentState' in validated:
                 desired_disabled = set(validated['componentState']['disabled'])
                 for feature in sorted(FEATURES):
-                    component_state.set_enabled(feature, feature not in desired_disabled, core.HOME)
+                    if feature=='system-power' and feature in desired_disabled:
+                        with release_manager.installation_lock():
+                            release_manager.retire_timer(core.CONF)
+                            component_state.set_enabled(feature,False,core.HOME)
+                    else:
+                        component_state.set_enabled(feature, feature not in desired_disabled, core.HOME)
             if 'desktop' in validated and release_manager.APP_FILE.is_file():
                 desktop_tools.startup(validated['desktop']['autostart'],core.HOME)
         except Exception:
             if created:
                 wrapper.unlink(missing_ok=True)
             rollback_files(originals)
-            try:
-                core.ALIASES.sync_aliases()
-            except (OSError, ValueError, RuntimeError):
-                pass
+            restore_links(links)
             try:
                 refresh_changed_controller_readers(core.CONTROLLER_KINDS, strict=False)
             except (OSError, ValueError, RuntimeError):

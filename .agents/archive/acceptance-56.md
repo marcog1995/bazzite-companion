@@ -1,0 +1,18 @@
+# Local F5–F6 acceptance
+
+Use a disposable Bazzite account and save all work first. Record OS, Steam build, session, controller, transport, wake source and timestamps. Do not retain input or credentials.
+
+## F5
+
+1. Start the gamepad reader with switching off and no rules. Check for the sleep delay in `systemd-inhibit --list`. Create an Every wake rule with a harmless observable action and immediately suspend. Verify one result on resume and a renewed inhibitor. Cancel a suspend before sleep and expect no action.
+2. Repeat in Desktop and Game Mode with switching off and on. Use distinct observable actions for Any, Desktop and Game filters. Test the power button alone, an allowed Bluetooth pad, a USB receiver with a real pad, both pads at 1 and 4 seconds and a late connection after 7 seconds. Expect Any plus the original mode once each. Compare the reconnect rule with the observed devices. A receiver alone is insufficient. Verify no negative match on inventory failure.
+3. Check Devices & Wake diagnostics and the Steam display after a delayed rule. Expect at most one switch, only from the same eligible Desktop session with switching on and valid controller evidence. Repeat locked with and without supported switching. Never unlock automatically. Suspend again during the delay and check that the old switch is cancelled.
+4. In Game Mode record the active Gamescope unit and InvocationID. Request Restart Steam once. Compare user journal and InvocationID after recovery. Expect one replacement, no second Steam launch and no display manager restart. Check Manager and Remote report launch before observed completion. Decky edits mappings only. Save a mapping and verify the mapped action separately.
+
+## F6
+
+1. On KDE Wayland, record whether KWin hidecursor is loaded. With it initially off, use the Remote gamepad, move the pointer, close the pad and repeat across a session change. Verify pointer recovery after each transition. Repeat with the effect already enabled and check that it stays enabled. For a transient D-Bus failure use the isolated cursor test, never stop the live user bus.
+2. With Clipboard absent and File Transfer granted, start a large synthetic download. After progress appears, separately decline, cancel, allow expiry after disconnect and confirm a save. Check the latest activity immediately and after refresh. Expect the terminal state without stale progress. A download already holding the file may finish before expiry cleanup.
+3. On a test PC with a CEC adapter, record the adapter path, service state and connector. Send ten Active Source commands in sequence from Displays, each after the previous reply. Record elapsed request time per call and count systemctl, cec-ctl and steamosctl invocations with a test wrapper that logs only tool name and elapsed time. Compare first and median times. Disconnect the adapter, repeat once, reconnect on another port and rescan. Verify an unavailable result while unplugged and the current adapter on recovery. Use simulated failures for busy commands and power actions.
+4. Open Manager in Light, Dark and System. Click Profile description and check focus. Close a browser-hosted Manager and check foreground and background if the tab remains open. On the paired phone check pinch and double tap outside the viewer, then Move View at Fit and while zoomed. Expect no page zoom and independent picture movement.
+5. In a streaming test session, hold A on the touch pad, open the pad editor and release. Verify neutral input and no controller removal. Cancel, hide and show the pad, then disconnect. Check one removal on viewer teardown.

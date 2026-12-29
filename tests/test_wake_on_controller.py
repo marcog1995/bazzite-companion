@@ -501,7 +501,7 @@ class WakeTests(unittest.TestCase):
         from unittest.mock import Mock
 
         wake.switch_on_wake_path(self.home).parent.mkdir(parents=True)
-        wake.switch_on_wake_path(self.home).touch()
+        marker = wake.switch_on_wake_path(self.home)
         adapter_usb = self.host.usb(4,value='enabled')
         adapter = self.host.adapter(0,adapter_usb)
         pad = self.host.bluetooth(adapter,1,allowed=True)
@@ -524,7 +524,12 @@ class WakeTests(unittest.TestCase):
         node = Path('/dev/input/event23')
         alternate = Path('/dev/input/event24')
         bus = Mock()
-        bus.call_with_unix_fd_list_sync.side_effect = OSError('fixture')
+        descriptors = []
+        def inhibit(*args):
+            fd = os.open(os.devnull,os.O_RDONLY)
+            descriptors.append(fd)
+            return SimpleNamespace(unpack=lambda:(0,)), SimpleNamespace(get=lambda index:fd)
+        bus.call_with_unix_fd_list_sync.side_effect = inhibit
         callbacks, timers = {}, {}
         clock = [0]
         slept = [0]
@@ -560,17 +565,26 @@ class WakeTests(unittest.TestCase):
 
         def dispatch(ids, **options):
             cycles.append((ids,options))
+
+        def schedule_idle(callback):
+            idle.append(callback)
             completed.set()
 
+        idle = []
+        mode = 'desktop'
+
         def loop():
-            nonlocal collecting
+            nonlocal mode, collecting
+            self.assertTrue(bus.call_with_unix_fd_list_sync.called)
+            marker.touch()
             for index, scenario in enumerate(('early','late input','competing inputs','disabled Game Mode',
                     'disabled wake','new peer','same evdev number','unchanged input','competing Bluetooth mouse',
                     'unrelated USB','unrelated IRQ','unrelated IRQ with button activity','no suspend',
                     'late reconnect','two reconnects','excluded first','ACPI power button counter','disabled direct USB wake',
-                    'staggered controllers','automation only')):
+                    'staggered controllers','game on','unknown','automation only','game off','ordinary wake','cancelled wake')):
                 with self.subTest(scenario=scenario):
-                    collecting = scenario in ('staggered controllers','automation only')
+                    collecting = scenario in ('staggered controllers','automation only','game on','game off','unknown','ordinary wake','cancelled wake')
+                    mode = 'game' if scenario.startswith('game ') else None if scenario=='unknown' else 'desktop'
                     completed.clear()
                     cycles.clear()
                     if scenario == 'automation only':
@@ -604,8 +618,12 @@ class WakeTests(unittest.TestCase):
                     if props['Connected']:
                         original = self.host.input(adapter_usb,1,'Bluetooth gamepad','0005',props['Address'])
                         live[node] = wake.ResumeInput(key,'Controller','Bluetooth',original,True,peer=pad)
+                    os.fstat(descriptors[-1])
                     emit(True)
-                    if scenario != 'no suspend':
+                    with self.assertRaises(OSError):
+                        os.fstat(descriptors[-1])
+                    original_mode, mode = mode, 'game' if mode=='desktop' else 'desktop'
+                    if scenario not in ('no suspend','cancelled wake'):
                         slept[0] += 10
                     if scenario in ('unrelated USB','disabled direct USB wake'):
                         self.host.put(other_counter/'event_count','5')
@@ -616,7 +634,7 @@ class WakeTests(unittest.TestCase):
                     if scenario in ('early','late input','competing inputs','unrelated IRQ with button activity'):
                         live[node] = wake.ResumeInput(key,'Controller','Bluetooth',node,False,peer=pad)
                         frames[node] = [activity(clock[0])]
-                    elif scenario != 'unchanged input':
+                    elif scenario not in ('unchanged input','ordinary wake'):
                         props['Connected'] = True
                         if scenario == 'same evdev number':
                             self.host.inputs.remove(original)
@@ -639,7 +657,8 @@ class WakeTests(unittest.TestCase):
                             execute.assert_not_called()
                             self.assertFalse(completed.is_set())
                             clock[0] += 2
-                            live[alternate] = wake.ResumeInput(other,'Second pad','USB',alternate,True)
+                            if scenario != 'ordinary wake':
+                                live[alternate] = wake.ResumeInput(other,'Second pad','USB',alternate,True)
                             frames[alternate] = []
                             tick()
                             self.assertFalse(completed.is_set())
@@ -647,9 +666,17 @@ class WakeTests(unittest.TestCase):
                         clock[0] += 5
                         tick()
                         if collecting:
+                            if scenario == 'cancelled wake':
+                                self.assertFalse(completed.wait(.05))
+                                execute.assert_not_called()
+                                continue
                             self.assertTrue(completed.wait(2))
+                            self.assertEqual(cycles[0][1]['pre_mode'],original_mode)
+                            execute.assert_not_called()
+                            while idle:
+                                idle.pop(0)()
                             self.assertEqual(len(cycles),1)
-                            self.assertEqual(cycles[0][0],{key,other})
+                            self.assertEqual(cycles[0][0],set() if scenario=='ordinary wake' else {key,other})
                             self.assertFalse(cycles[0][1]['detection_failed'])
                     state = wake.wake_monitor_settings(self.home)
                     if scenario in ('staggered controllers','early','new peer','same evdev number','competing Bluetooth mouse','unrelated USB',
@@ -668,7 +695,7 @@ class WakeTests(unittest.TestCase):
         fake_gi = SimpleNamespace(
             Gio=SimpleNamespace(bus_get_sync=lambda *_:bus,BusType=SimpleNamespace(SYSTEM=1),
                                 DBusSignalFlags=SimpleNamespace(NONE=0),DBusCallFlags=SimpleNamespace(NONE=0)),
-            GLib=SimpleNamespace(MainLoop=lambda:SimpleNamespace(run=loop),Variant=lambda *_:None,
+            GLib=SimpleNamespace(idle_add=schedule_idle,MainLoop=lambda:SimpleNamespace(run=loop),Variant=lambda *_:None,
                                  VariantType=SimpleNamespace(new=lambda *_:None),Error=RuntimeError,
                                  timeout_add=schedule,source_remove=lambda timer:timers.pop(timer,None),
                                  SOURCE_REMOVE=False,SOURCE_CONTINUE=True))
@@ -678,6 +705,7 @@ class WakeTests(unittest.TestCase):
              patch('socket.socket',side_effect=OSError('fixture')), \
              patch.object(wake.time,'clock_gettime',side_effect=lambda _:clock[0]+slept[0]), \
              patch.object(wake.time,'monotonic',side_effect=lambda:clock[0]), \
+             patch.object(wake,'suspend_mode',side_effect=lambda _:mode), \
              patch.object(wake,'active_desktop_session',return_value=('5',True)), \
              patch.object(wake.shutil,'which',return_value='/usr/bin/steamosctl'), \
              patch.object(wake,'command',return_value='') as execute:
@@ -1108,6 +1136,37 @@ class WakeTests(unittest.TestCase):
         import errno
         with patch.object(Path,'read_text',side_effect=OSError(errno.ENODATA,'No data available')):
             self.assertIsNone(wake.read_text(self.host.sysfs/'power/pm_wakeup_irq'))
+
+    def test_suspend_mode_requires_unambiguous_desktop(self):
+        for name, mode in [('KDE','desktop'),('gamescope','game'),('steam','game'),('',None),('other',None)]:
+            with patch.object(wake,'command',return_value=name):
+                self.assertEqual(wake.suspend_mode('5'),mode)
+        with patch.object(wake,'command',side_effect=ValueError):
+            self.assertIsNone(wake.suspend_mode('5'))
+
+    def test_restart_steam_rechecks_original_unit(self):
+        from unittest.mock import Mock
+        spec = importlib.util.spec_from_file_location('steam_actions',Path(__file__).resolve().parents[1]/
+            'sources/bcm-components/bcm-toolkit/bin/steam-actions.py')
+        action = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(action)
+        unit = 'gamescope-session-plus@steam.service'
+        with patch.object(action,'gamescope_services',return_value=[unit]), patch.object(action,'cmd',side_effect=str), \
+                patch.object(action.time,'sleep'), patch.object(action,'call',side_effect=[
+                    Mock(stdout=b'abc'),None,Mock(stdout=b'def')]) as call:
+            action.restart_steam()
+            self.assertEqual(call.call_count,3)
+        for after, expected in [([], 'start'),([unit],'restart'),(['other.service'],None),([unit,'other.service'],None)]:
+            with patch.object(action,'gamescope_services',side_effect=[[unit],after]), \
+                    patch.object(action,'cmd',side_effect=str), patch.object(action.time,'sleep'), \
+                    patch.object(action,'call',return_value=Mock(stdout=b'abc\n')) as call:
+                if expected:
+                    action.restart_steam()
+                else:
+                    with self.assertRaises(RuntimeError):
+                        action.restart_steam()
+                commands = [c.args[0] for c in call.call_args_list if 'show' not in c.args[0]]
+                self.assertEqual(commands,[['steam','-shutdown']]+([['systemctl','--user',expected,unit]] if expected else []))
 
     def test_locked_session_is_identified_without_requesting_unlock(self):
         with patch.object(wake,'command', side_effect=[
@@ -1698,6 +1757,7 @@ class WakeTests(unittest.TestCase):
             self.assertEqual(wake.read_text(hub/'power/wakeup'),'enabled')
 
     def test_full_uninstall_keeps_only_pending_wake_record_when_restore_fails(self):
+        self.enterContext(patch.object(reset_tool.release_manager,'timer_state',return_value=False))
         state = wake.state_file(self.home)
         state.parent.mkdir(parents=True,exist_ok=True)
         state.write_text('{}')

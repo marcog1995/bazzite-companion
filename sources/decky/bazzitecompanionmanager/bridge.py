@@ -76,6 +76,7 @@ def snapshot(manager, which):
     dormant = sorted({item['action'] for item in data['bindings']
                       if item.get('action') and item['action'] not in active_actions})
     return {
+        'syncControllers': data['syncControllers'],
         'dormantActions': dormant,
         'dormantHoldMs': {action: manager.core.CONTROLLER.minimum_hold_ms(action) for action in dormant},
         'which': which,

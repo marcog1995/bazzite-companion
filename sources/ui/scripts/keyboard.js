@@ -7,7 +7,7 @@ function shortcutKeycapsHTML(binding){
 }
 function rowShortcutValues(row){
  const get=key=>row.querySelector(`[data-f="${key}"]`);
- return {name:get('name')?.value.trim()||'',key:get('key')?.value||'',action:get('action')?.value||'',enabled:Boolean(get('enabled')?.checked),modifiers:[...row.querySelectorAll('[data-mod]')].filter(e=>e.checked).map(e=>e.dataset.mod)};
+ return {hold_ms:Number(get('hold_ms').value),name:get('name')?.value.trim()||'',key:get('key')?.value||'',action:get('action')?.value||'',enabled:Boolean(get('enabled')?.checked),modifiers:[...row.querySelectorAll('[data-mod]')].filter(e=>e.checked).map(e=>e.dataset.mod)};
 }
 function shortcutRisk({key,modifiers}){
  if(!modifiers.includes('CTRL')||!modifiers.includes('ALT'))return '';
@@ -96,13 +96,21 @@ function startShortcutRecording(index){
  document.addEventListener('keydown',handler,true);
  button?.focus({preventScroll:true});
 }
+function keyboardDefaultHold(action){
+ return aliasTargets().find(t=>'target:'+t.target===action)?.defaultHoldMs??Math.max(1800,minHoldForAction(action));
+}
 function renderKeyboard(openRows){
  if(shortcutRecorder)stopShortcutRecording('');
  const open=openRows instanceof Set?openRows:new Set([...document.querySelectorAll('#keyboardRows [data-krow][open]')].map(row=>Number(row.dataset.krow)));
  const actionOptions=aliasOptions().map(x=>x.id);
- $('keyboardRows').innerHTML=keyboard.bindings.map((b,i)=>`<details class="shortcut-row controller-card" data-krow="${i}" data-details-key="keyboard-row:${esc(b.id||i)}" data-default-open="0" ${open.has(i)?'open':''}><summary><span class="shortcut-summary"><strong data-shortcut-name>${esc(b.name??b.id??'Shortcut')}</strong><small class="action-label" data-shortcut-action>${esc(actionLabel(b.action))}</small></span><span class="key-combo" data-keycaps>${shortcutKeycapsHTML(b)}</span><span class="badge ${b.enabled!==false?'success':'neutral'}" data-enabled-state>${b.enabled!==false?'Enabled':'Disabled'}</span></summary><div class="controller-card-body"><div class="grid2"><div class="field"><label>Shortcut name</label><input class="keyboard-name" data-f="name" aria-label="Shortcut name" maxlength="70" value="${esc(b.name??b.id??'Shortcut')}" placeholder="Shortcut name"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,actionOptions)}${actionOptions.map(a=>`<option value="${esc(a)}" ${a===b.action?'selected':''}>${esc(actionLabel(a))}</option>`).join('')}</select></div></div><div class="shortcut-recorder"><button class="btn tiny" type="button" data-krecord="${i}" aria-pressed="false">Record Shortcut</button><span class="mini-note" data-krecord-status role="status">Press the button, then press a letter or F1–F12 with at least two modifiers. Escape cancels.</span></div><div class="grid2 shortcut-key-grid"><div class="field"><label for="keybind-${i}">Keybind</label><select id="keybind-${i}" data-f="key" aria-describedby="risk-${i}">${keyOptions(b.key)}</select><div class="chord-warning" role="alert" data-key-risk id="risk-${i}" hidden></div></div><div class="field"><span class="field-label">Modifiers</span><div class="check-row modifier-row">${['CTRL','ALT','SHIFT'].map(m=>`<label class="modifier-option"><input data-mod="${m}" type="checkbox" ${b.modifiers.includes(m)?'checked':''}><span>${m==='CTRL'?'Ctrl':m==='ALT'?'Alt':'Shift'}</span></label>`).join('')}</div></div></div><div class="controls shortcut-toggle-row"><label class="check"><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" type="button" data-kdel="${i}">Remove shortcut</button></div></div></details>`).join('');
+ $('keyboardRows').innerHTML=keyboard.bindings.map((b,i)=>`<details class="shortcut-row controller-card" data-krow="${i}" data-details-key="keyboard-row:${esc(b.id||i)}" data-default-open="0" ${open.has(i)?'open':''}><summary><span class="shortcut-summary"><strong data-shortcut-name>${esc(b.name??b.id??'Shortcut')}</strong><small class="action-label" data-shortcut-action>${esc(actionLabel(b.action))}</small></span><span class="key-combo" data-keycaps>${shortcutKeycapsHTML(b)}</span><span class="badge ${b.enabled!==false?'success':'neutral'}" data-enabled-state>${b.enabled!==false?'Enabled':'Disabled'}</span></summary><div class="controller-card-body"><div class="grid2"><div class="field"><label>Shortcut name</label><input class="keyboard-name" data-f="name" aria-label="Shortcut name" aria-description="Up to 70 characters" value="${esc(b.name??b.id??'Shortcut')}" placeholder="Shortcut name"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,actionOptions)}${actionOptions.map(a=>`<option value="${esc(a)}" ${a===b.action?'selected':''}>${esc(actionLabel(a))}</option>`).join('')}</select></div></div><div class="field"><label>Hold Time (ms)<input data-f="hold_ms" type="number" min="${minHoldForAction(b.action)}" max="15000" value="${esc(b.hold_ms??keyboardDefaultHold(b.action))}"></label></div><div class="shortcut-recorder"><button class="btn tiny" type="button" data-krecord="${i}" aria-pressed="false">Record Shortcut</button><span class="mini-note" data-krecord-status role="status">Press the button, then press a letter or F1–F12 with at least two modifiers. Escape cancels.</span></div><div class="grid2 shortcut-key-grid"><div class="field"><label for="keybind-${i}">Keybind</label><select id="keybind-${i}" data-f="key" aria-describedby="risk-${i}">${keyOptions(b.key)}</select><div class="chord-warning" role="alert" data-key-risk id="risk-${i}" hidden></div></div><div class="field"><span class="field-label">Modifiers</span><div class="check-row modifier-row">${['CTRL','ALT','SHIFT'].map(m=>`<label class="modifier-option"><input data-mod="${m}" type="checkbox" ${b.modifiers.includes(m)?'checked':''}><span>${m==='CTRL'?'Ctrl':m==='ALT'?'Alt':'Shift'}</span></label>`).join('')}</div></div></div><div class="controls shortcut-toggle-row"><label class="check"><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" type="button" data-kdel="${i}">Remove shortcut</button></div></div></details>`).join('');
  document.querySelectorAll('#keyboardRows [data-krow]').forEach((row,i)=>{
   wireShortcutName(row,keyboard.bindings[i]);
+  const hold=row.querySelector('[data-f="hold_ms"]');
+  row.querySelector('[data-f="action"]').addEventListener('change',event=>{
+   hold.min=minHoldForAction(event.target.value);
+   hold.value=keyboardDefaultHold(event.target.value);
+  });
   showShortcutRisk(row,rowShortcutValues(row));
   row.querySelectorAll('input,select').forEach(field=>{field.addEventListener('input',()=>updateShortcutRowSummary(row));field.addEventListener('change',()=>updateShortcutRowSummary(row));});
   row.querySelector('[data-kdel]')?.addEventListener('click',()=>{
@@ -147,7 +155,7 @@ $('keyboardSave').onclick=()=>run(async()=>{
 $('keyboardRestoreDefaults').onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Restore the default keyboard shortcuts? All currently saved keyboard mappings will be replaced. Controller mappings, aliases and custom actions will be kept.'))return;const r=await api('/api/hotkeys/defaults',{confirmed:true});await loadKeyboard();notify(r.message)});
 
 const autoNamedShortcuts=new WeakSet();
-function suggestedShortcutName(action){return (action.label||action.alias).slice(0,70)}
+function suggestedShortcutName(action){return Array.from(action.label||action.alias).slice(0,70).join('')}
 function wireShortcutName(row,binding){
  const name=row.querySelector('[data-f="name"]');
  const action=row.querySelector('[data-f="action"]');

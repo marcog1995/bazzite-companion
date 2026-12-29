@@ -1,6 +1,6 @@
 /* Keep edits and status visible as the content pane changes width. */
 @container (min-width:1200px){#dashboardSummary{grid-template-columns:repeat(3,minmax(0,1fr))}}
-#install>.core-package,#install>h3,#dashboardDetails{grid-column:1/-1}
+#install>h3,#dashboardDetails{grid-column:1/-1}
 #install>h3{margin:.5rem 0 0}
 .remote-connection{border-inline-start:4px solid var(--border)}
 .remote-connection[data-configured=no] [data-connection-state]:not(.success){color:var(--warn);background:var(--warn-bg)}

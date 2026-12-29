@@ -10,7 +10,6 @@ import manager_controllers
 import manager_core as core
 import manager_displays
 import manager_keyboard
-import release_manager
 
 # Desktop configuration archives contain only settings, never executable paths,
 # LAN credentials, passwords, session tokens or arbitrary commands.
@@ -19,6 +18,7 @@ PROFILE_SCHEMA = 1
 PROFILE_KINDS = ('displays', 'controllers', 'keyboard')
 
 
+@core.controller_config_lock()
 def export_portable_profile(kind):
     if kind not in PROFILE_KINDS:
         raise ValueError('Unknown configuration section')
@@ -102,24 +102,14 @@ def import_portable_profile(kind, document):
     # One transaction across the Steam JSON and shared generic JSON. Use
     # existing save functions to honor live reader restart and hold checks.
     with core.controller_config_lock():
-        originals = {}
-        for kind_name in core.CONTROLLER_KINDS:
-            path=core.controller_path(kind_name)[0]
-            if path not in originals:
-                if path.is_symlink():
-                    raise ValueError('Controller configuration must not be a symlink')
-                originals[path]=path.read_bytes() if path.is_file() else None
+        originals = config_transaction.snapshot_files(
+            core.controller_path(kind)[0] for kind in core.CONTROLLER_KINDS)
         try:
             for kind_name in core.CONTROLLER_KINDS:
                 manager_controllers.save_controller(kind_name, copy.deepcopy(payload[kind_name]), sync=False, restart_reader=False)
             config_transaction.refresh_changed_controller_readers(core.CONTROLLER_KINDS)
         except Exception:
-            for path, content in originals.items():
-                if content is None:
-                    path.unlink(missing_ok=True)
-                else:
-                    path.parent.mkdir(parents=True,exist_ok=True)
-                    release_manager._atomic_bytes(path,content,0o600)
+            config_transaction.rollback_files(originals)
             # Restore live readers only once after the JSON rollback.
             config_transaction.refresh_changed_controller_readers(core.CONTROLLER_KINDS,strict=False)
             raise

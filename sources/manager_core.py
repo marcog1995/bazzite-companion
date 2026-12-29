@@ -4,6 +4,7 @@ This is the lowest Manager layer. It never imports another manager_* module."""
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -84,6 +85,10 @@ COMPONENT_LABELS = {
     'ssh-commands': 'SSH Commands',
     'manager': 'Manager core',
 }
+
+
+def catalog_action_id(group,name,command):
+    return group+'-'+hashlib.sha256((name+'\0'+command).encode('utf-8')).hexdigest()[:12]
 
 
 def script_check(args, timeout=12):
@@ -228,6 +233,8 @@ SCREENS = load_py('bazzite_screen_profiles', 'display_profiles.py')
 DISPLAY_AUDIO = load_py('bazzite_display_audio', 'display_audio.py')
 ALIASES = load_py('bazzite_action_registry', 'bcm_action_registry.py')
 CONTROLLER = load_py('bazzite_controller_configurator','controller_configurator.py')
+for binding in HOTKEY_DEFAULT['bindings']:
+    binding['hold_ms'] = CONTROLLER.default_hold_ms(binding['action'])
 STEAM_ACTIONS = load_py('bazzite_steam_actions', 'steam-actions.py')
 
 

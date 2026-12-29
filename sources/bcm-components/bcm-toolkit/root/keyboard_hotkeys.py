@@ -49,6 +49,40 @@ OPTIONAL_ACTIONS = {"audio:"+x for x in ("volume-up","volume-down","volume-mute"
 ACTION_NAMES = { "session-plasma", "session-game",
                 "steam:refresh-ui", "steam:restart-steam",
                 "steam:restart-gamescope", "steam:force-quit-game", "steam:screen-lock"}
+# BEGIN hold policy
+CRITICAL={
+ 'target:builtin:DisplayManagerRestart':6500, 'force-quit-game':1200, 'refresh-steam-ui':1600, 'restart-steam':2500,
+ 'restart-gamescope':3000, 'poweroff':3500, 'reboot':3500,
+ 'suspend':2800, 'desktop-mode':2800, 'session-plasma':2800, 'session-game':2800,
+ 'target:builtin:SteamQuitGame':1200, 'target:builtin:SteamRefresh':1600,
+ 'target:builtin:SteamRestart':2500, 'target:builtin:GamescopeRestart':3000,
+ 'target:builtin:PowerOff':3500, 'target:builtin:PowerReboot':3500,
+ 'target:builtin:PowerSuspend':2800, 'target:builtin:PlasmaDesktop':2800,
+ 'target:builtin:SteamGameMode':2800,
+}
+DEFAULT_HOLD = {
+    'target:builtin:AudioCycle': 500,
+    'target:builtin:SteamQuitGame': 2000,
+    'target:builtin:SteamRefresh': 2500,
+    'target:builtin:SteamRestart': 3500,
+    'target:builtin:GamescopeRestart': 4500,
+    'target:builtin:PlasmaDesktop': 3900,
+    'target:builtin:PowerSuspend': 4200,
+    'target:builtin:PowerReboot': 5500,
+    'target:builtin:PowerOff': 7200,
+}
+
+
+def minimum_hold_ms(action):
+    if action.startswith(('user-', 'screen:', 'target:profile:', 'target:hdr:')):
+        return 1800
+    return CRITICAL.get(action, 100)
+
+
+def default_hold_ms(action):
+    return DEFAULT_HOLD.get(action,max(1800,minimum_hold_ms(action)))
+# END hold policy
+
 DEFAULT_BINDINGS = [
     {'id': 'audio', 'name': 'Cycle audio output', 'key': 'A', 'modifiers': ['CTRL', 'ALT'], 'action': 'target:builtin:AudioCycle', 'enabled': True},
     {'id': 'steam-quit-game', 'name': 'Force-close game', 'key': 'Q', 'modifiers': ['CTRL', 'ALT', 'SHIFT'], 'action': 'target:builtin:SteamQuitGame', 'enabled': True},
@@ -60,6 +94,10 @@ DEFAULT_BINDINGS = [
     {'id': 'power-reboot', 'name': 'Reboot PC', 'key': 'R', 'modifiers': ['CTRL', 'ALT', 'SHIFT'], 'action': 'target:builtin:PowerReboot', 'enabled': True},
     {'id': 'power-off', 'name': 'Shut down PC', 'key': 'O', 'modifiers': ['CTRL', 'ALT', 'SHIFT'], 'action': 'target:builtin:PowerOff', 'enabled': True},
 ]
+
+
+for binding in DEFAULT_BINDINGS:
+    binding['hold_ms'] = default_hold_ms(binding['action'])
 
 
 # Validate arguments for imported custom actions.
@@ -91,7 +129,7 @@ def user_config(path, uid, limit):
     return json.loads(data.decode('utf-8'))
 
 
-def read_hotkeys(username):
+def read_hotkeys(username, previous=None):
     """Read user-owned shortcuts; only allow fixed actions / validated screen profiles.
 
     This listener sees every key press, so the config must NEVER be
@@ -101,58 +139,87 @@ def read_hotkeys(username):
     path = Path(user.pw_dir) / '.config/bazzite-companion-manager/hotkeys.json'
     try:
         doc = user_config(path, user.pw_uid, 65536)
-        # Accept a concise two-binding format.
-        if isinstance(doc, dict) and 'bindings' not in doc:
-            doc = {'bindings': [
-                {**doc[k], 'id': k, 'action': 'target:builtin:AudioCycle' if k == 'audio' else 'target:builtin:PlasmaDesktop', 'enabled': True}
-                for k in ('audio','plasma')
-            ]}
         items = doc['bindings']
         if not isinstance(items, list) or len(items) > 64:
             raise ValueError('Invalid list of keyboard shortcuts')
         result = []
         seen = set()
+        identities = set()
         for item in items:
-            try:
-                if not isinstance(item, dict):
-                    raise ValueError('Invalid binding')
-                key = str(item['key']).upper()
-                mod_list = item['modifiers']
-                if not isinstance(mod_list,list):
-                    raise ValueError('Invalid modifiers')
-                mods = {str(m).upper() for m in mod_list}
-                if key not in LETTERS or len(mods) < 2 or len(mods) > 3 or not mods <= {'CTRL','ALT','SHIFT'}:
-                    raise ValueError('Key or modifiers not allowed')
-                action = str(item['action'])
-                if action not in ACTION_NAMES and action not in OPTIONAL_ACTIONS and not re.fullmatch(r'target:(?:builtin:[A-Za-z][A-Za-z0-9]{0,70}|custom:user-[a-z][a-z0-9-]{1,40}|profile(?:-(?:preview|show))?:[A-Za-z](?:[A-Za-z0-9 _-]{0,39}[A-Za-z0-9_-])?|hdr:(?:enable|disable|toggle|status):[A-Za-z0-9_-]+)', action):
-                    if not re.fullmatch(r'screen:[A-Za-z](?:[A-Za-z0-9 _-]{0,39}[A-Za-z0-9_-])?', action):
-                        # Validate against the same registry used by the GUI, never
-                        # treat an action string as an executable command.
-                        if not re.fullmatch(r'user-[a-z][a-z0-9-]{1,40}',action):
-                            raise ValueError('Unknown action: ' + action)
-                        registry = path.with_name('custom-actions.json')
-                        script_name = user_config(registry, user.pw_uid, 512_000).get('actions',{}).get(action)
-                        custom_registry_entry(script_name)
-                combo = (key, frozenset(mods))
-                if combo in seen:
-                    raise ValueError('Duplicate shortcut')
-                seen.add(combo)
-                result.append({'key': key, 'modifiers': mods, 'action': action,
-                               'enabled': item.get('enabled',True) is True})
-            except (OSError, ValueError, KeyError, TypeError, AttributeError) as item_exc:
-                print('WARNING: Skipping invalid keyboard shortcut entry: '+str(item_exc),flush=True)
+            if not isinstance(item, dict):
+                raise ValueError('Invalid binding')
+            key = str(item['key']).upper()
+            mod_list = item['modifiers']
+            if not isinstance(mod_list,list):
+                raise ValueError('Invalid modifiers')
+            mods = {str(m).upper() for m in mod_list}
+            if key not in LETTERS or len(mods) < 2 or len(mods) > 3 or not mods <= {'CTRL','ALT','SHIFT'}:
+                raise ValueError('Key or modifiers not allowed')
+            action = str(item['action'])
+            if action not in ACTION_NAMES and action not in OPTIONAL_ACTIONS and not re.fullmatch(r'target:(?:builtin:[A-Za-z][A-Za-z0-9]{0,70}|custom:user-[a-z][a-z0-9-]{1,40}|profile(?:-(?:preview|show))?:[A-Za-z](?:[A-Za-z0-9 _-]{0,39}[A-Za-z0-9_-])?|hdr:(?:enable|disable|toggle|status):[A-Za-z0-9_-]+)', action):
+                if not re.fullmatch(r'screen:[A-Za-z](?:[A-Za-z0-9 _-]{0,39}[A-Za-z0-9_-])?', action):
+                    # Validate against the same registry used by the GUI, never
+                    # treat an action string as an executable command.
+                    if not re.fullmatch(r'user-[a-z][a-z0-9-]{1,40}',action):
+                        raise ValueError('Unknown action: ' + action)
+                    registry = path.with_name('custom-actions.json')
+                    script_name = user_config(registry, user.pw_uid, 512_000).get('actions',{}).get(action)
+                    custom_registry_entry(script_name)
+            combo = (key, frozenset(mods))
+            if combo in seen:
+                raise ValueError('Duplicate shortcut')
+            seen.add(combo)
+            name=item.get('name','')
+            if not isinstance(name,str) or len(name)>70 or any(ord(c)<32 or ord(c)==127 for c in name):
+                raise ValueError('Invalid keyboard name')
+            identity = item['id']
+            if not re.fullmatch('[a-z][a-z0-9-]{0,40}',identity) or identity in identities:
+                raise ValueError('Invalid shortcut identity')
+            identities.add(identity)
+            hold = item.get('hold_ms',default_hold_ms(action))
+            if (type(hold) is not int or not minimum_hold_ms(action) <= hold <= 15000
+                    or type(item.get('enabled',True)) is not bool or len(mod_list)!=len(mods)):
+                raise ValueError('Invalid keyboard settings')
+            result.append(dict(key=key,modifiers=mods,action=action,enabled=item.get('enabled',True),hold_ms=hold))
         return result
-    except FileNotFoundError:
-        return [{**row, 'modifiers': set(row['modifiers'])} for row in DEFAULT_BINDINGS]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        print('WARNING: Invalid shortcut configuration; using defaults: '+str(exc),flush=True)
-        return [{**row, 'modifiers': set(row['modifiers'])} for row in DEFAULT_BINDINGS]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        print('WARNING: Keyboard settings unavailable. Keeping last valid shortcuts.'
+              if previous else 'WARNING: Keyboard settings unavailable. No active shortcuts.',flush=True)
+        return previous if previous is not None else []
 
 
-def triggered(down, binding):
-    mods = {'CTRL':CTRL, 'ALT':ALT, 'SHIFT':SHIFT}
-    return (LETTERS[binding['key']] in down and
-            all(bool(down & keys) == (m in binding['modifiers']) for m,keys in mods.items()))
+class Keys:
+    def __init__(self):
+        self.down = set()
+        self.deadline = None
+        self.action = None
+
+    def event(self,code,value,now,bindings):
+        if value == 2 or (value == 1) == (code in self.down):
+            return
+        self.deadline = None
+        if not value:
+            self.down.discard(code)
+            return
+        self.down.add(code)
+        mods = {name for name,keys in (('CTRL',CTRL),('ALT',ALT),('SHIFT',SHIFT)) if keys & self.down}
+        if self.down - CTRL - ALT - SHIFT != {code}:
+            return
+        for binding in bindings:
+            if (binding['enabled'] and LETTERS[binding['key']] == code
+                    and set(binding['modifiers']) == mods):
+                self.action = binding['action']
+                self.deadline = now + binding['hold_ms']
+                break
+
+    def due(self,now):
+        if self.deadline is not None and now >= self.deadline:
+            self.deadline = None
+            return self.action
+
+
+def suspend_offset():
+    return time.clock_gettime(time.CLOCK_BOOTTIME)-time.monotonic()
 
 
 def run_as_user(action, username):
@@ -214,12 +281,13 @@ def monitor(username):
     by_fd={}
     last_trigger={}
     children = set()
+    offset=suspend_offset()
     next_scan=0.0
     config_path=Path(pwd.getpwnam(username).pw_dir)/'.config/bazzite-companion-manager/hotkeys.json'
     def config_stamp():
         try:
             st=config_path.stat()
-            return (st.st_mtime_ns,st.st_size)
+            return (st.st_ino,st.st_ctime_ns,st.st_mtime_ns,st.st_size)
         except OSError:
             return None
     stamp=config_stamp()
@@ -231,13 +299,15 @@ def monitor(username):
             children = {child for child in children if child.poll() is None}
             current=config_stamp()
             if current!=stamp:
-                bindings=read_hotkeys(username)
+                bindings=read_hotkeys(username,bindings)
+                for entry in devs.values():
+                    entry[1]=Keys()
                 stamp=current
             next_scan=now+2.0
             available=get_keyboard_paths()
             for p in list(devs):
                 if p not in available:
-                    fd,_,_=devs.pop(p)
+                    fd,_=devs.pop(p)
                     by_fd.pop(fd,None)
                     try:
                         poll.unregister(fd)
@@ -257,12 +327,20 @@ def monitor(username):
                     except OSError:
                         os.close(fd)
                         raise
-                    devs[p]=[fd,set(),set()]
+                    devs[p]=[fd,Keys()]
                     by_fd[fd]=p
                     print('Monitoring keyboard: '+p,flush=True)
                 except OSError:
                     continue
-        for fd,flags in poll.poll(max(0, int((next_scan-time.monotonic())*1000)+1)):
+        wake=min([next_scan]+[k.deadline/1000 for _,k in devs.values() if k.deadline is not None])
+        events=poll.poll(max(0,int((wake-time.monotonic())*1000)+1))
+        new_offset=suspend_offset()
+        if abs(new_offset-offset)>0.01:
+            for entry in devs.values():
+                entry[1]=Keys()
+            offset=new_offset
+        backlog=False
+        for fd,flags in events:
             p=by_fd.get(fd)
             if not p:
                 continue
@@ -280,41 +358,41 @@ def monitor(username):
                 continue
             try:
                 raw=os.read(fd,EVENT.size*48)
-            except (BlockingIOError,OSError):
+            except BlockingIOError:
                 continue
+            except OSError:
+                raw=b''
             if not raw:
+                devs[p][1]=Keys()
                 continue
-            usable=len(raw)-len(raw)%EVENT.size
-            for _,_,typ,code,value in EVENT.iter_unpack(raw[:usable]):
-                if typ!=EV_KEY or value not in (0,1):
-                    continue
-                entry=devs.get(p)
-                if not entry:
-                    continue
-                down=entry[1]
-                if value==1:
-                    down.add(code)
+            backlog |= len(raw)==EVENT.size*48
+            for _,_,typ,code,value in EVENT.iter_unpack(raw):
+                if typ==0 and code==3:  # SYN_DROPPED
+                    devs[p][1]=Keys()
+                    break
+                if typ==EV_KEY and value in (0,1):
+                    devs[p][1].event(code,value,time.monotonic()*1000,bindings)
+        # Drain queued releases before firing. Check for replacement even
+        # during holds shorter than the ordinary device discovery interval.
+        if backlog:
+            continue
+        now=time.monotonic()
+        if not any(k.deadline is not None and now*1000>=k.deadline for _,k in devs.values()):
+            continue
+        if config_stamp()!=stamp:
+            next_scan=0
+            continue
+        for _,keys in devs.values():
+            action=keys.due(now*1000)
+            if action and now-last_trigger.get(action,-2)>=1.2:
+                last_trigger[action]=now
+                try:
+                    child=run_as_user(action,username)
+                except OSError:
+                    print('Could not launch the keyboard shortcut.',flush=True)
                 else:
-                    down.discard(code)
-                for b in bindings:
-                    if not b['enabled']:
-                        continue
-                    sig=(b['key'],frozenset(b['modifiers']))
-                    active=triggered(down,b)
-                    if not active:
-                        entry[2].discard(sig)
-                    elif sig not in entry[2]:
-                        entry[2].add(sig)
-                        now=time.monotonic()
-                        if now-last_trigger.get(sig,0)>=1.2:
-                            last_trigger[sig]=now
-                            try:
-                                child = run_as_user(b['action'],username)
-                            except OSError:
-                                print('Could not launch the keyboard shortcut.',flush=True)
-                            else:
-                                if child is not None:
-                                    children.add(child)
+                    if child is not None:
+                        children.add(child)
 
 
 def check_config(username):

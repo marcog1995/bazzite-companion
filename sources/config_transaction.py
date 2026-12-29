@@ -5,6 +5,7 @@ Importing this module registers the recovery that controller_config_lock runs be
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 import os
 
 import bcm_paths
@@ -41,8 +42,24 @@ def files():
     return {'steam': core.controller_path('steam')[0], 'generic': core.controller_path('xbox')[0],
             'hotkeys': core.CONF / 'hotkeys.json', 'displays': core.CONF / 'displays.json',
             'preferences': core.PREFERRED_CONTROLLER_FILE, 'sync': PREFERENCE,
-            'aliases': core.ALIASES.MANIFEST, 'receipts': RECEIPTS,
+            'aliasSettings': core.ALIASES.PREFERENCES, 'aliases': core.ALIASES.MANIFEST, 'receipts': RECEIPTS,
             'favorites': core.CONF/'action-favorites.json'}
+
+
+def owned_links():
+    return {p.name for p in core.BIN.iterdir() if core.ALIASES._owned_link(p.name)} if core.BIN.is_dir() else set()
+
+
+@contextmanager
+def alias_changes(*paths):
+    originals=snapshot_files([*paths,core.ALIASES.MANIFEST,core.ALIASES.PREFERENCES])
+    links=owned_links()
+    try:
+        yield
+    except Exception:
+        rollback_files(originals)
+        restore_links(links)
+        raise
 
 
 def copy_files():
@@ -51,12 +68,11 @@ def copy_files():
         if path.is_symlink() or (path.exists() and not path.is_file()):
             raise ValueError('Configuration paths must be regular files')
         originals[key] = base64.b64encode(path.read_bytes()).decode() if path.exists() else None
-    return {'files': originals, 'links': sorted(core.ALIASES._previous_aliases())}
+    return {'files': originals, 'links': sorted(owned_links())}
 
 
-def restore(previous):
-    links = set(previous['links'])
-    current = core.ALIASES._previous_aliases()
+def restore_links(links):
+    current = owned_links()
     for name in current - links:
         if core.ALIASES._owned_link(name):
             (core.BIN / name).unlink()
@@ -64,8 +80,12 @@ def restore(previous):
         path = core.BIN / name
         if not path.exists() and not path.is_symlink():
             path.symlink_to('bcm-action')
+
+
+def restore(previous):
+    restore_links(set(previous['links']))
     for key, path in files().items():
-        if key == 'favorites' and key not in previous['files']:
+        if key in ('favorites','aliasSettings') and key not in previous['files']:
             continue
         data = previous['files'][key]
         if data is None:

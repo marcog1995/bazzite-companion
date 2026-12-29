@@ -17,7 +17,7 @@ $('configBackupFile').addEventListener('change',()=>run(async()=>{
  const preview=await api('/api/backup/preview',{document:doc});
  pendingConfigBackup={doc,preview};
  const labels={displays:'Display profiles',controllers:'Controller mappings',keyboard:'Keyboard shortcuts',
-  aliases:'Aliases & SSH',favorites:'Action favorites',customActions:'Custom Actions',componentState:'Disabled features'};
+  quickPanel:'Quick Panel shortcuts',gameModeDisplay:'Game Mode output',aliases:'Aliases & SSH',favorites:'Action favorites',customActions:'Custom Actions',componentState:'Disabled features'};
  const lines=[
   'Backup file: '+file.name,
   preview.appVersion?'Created by version: '+preview.appVersion:'',

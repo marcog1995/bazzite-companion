@@ -17,10 +17,31 @@ sys.path.insert(0,str(SRC_DIR))
 import decky_installer
 import release_manager as release
 import reset_tool
+import selective_uninstall
 
 
 class CleanupTests(unittest.TestCase):
     manager = None
+
+    def test_shell_removal_preserves_edited_stanza(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            path = home / '.bashrc'
+            edited = ('# >>> BCM SSH COMMANDS >>>\n'
+                      'echo bazzite-companion-manager/bin\n'
+                      '# <<< BCM SSH COMMANDS <<<\n')
+            path.write_text(edited)
+            with patch.object(selective_uninstall, 'HOME', home), self.assertRaises(ValueError):
+                selective_uninstall.remove_shell_integration()
+            self.assertEqual(path.read_text(), edited)
+            path.write_bytes(b'echo hello\r\n')
+            path.chmod(0o640)
+            release.shell_path(home,install=True)
+            self.assertTrue(path.read_bytes().startswith(release.SHELL_BLOCK.encode()))
+            with patch.object(selective_uninstall, 'HOME', home):
+                selective_uninstall.remove_shell_integration()
+            self.assertEqual(path.read_bytes(),b'echo hello\r\n')
+            self.assertEqual(path.stat().st_mode & 0o777,0o640)
 
     @classmethod
     def setUpClass(cls):
@@ -63,6 +84,7 @@ class CleanupTests(unittest.TestCase):
         return file
 
     def test_reinstall_reuses_launcher_id_after_each_full_removal_mode(self):
+        self.enterContext(patch.object(reset_tool.release_manager,'timer_state',return_value=False))
         for mode in ('uninstall','complete'):
             with self.subTest(mode=mode):
                 release.install_launcher(self.payload)
@@ -99,7 +121,52 @@ class CleanupTests(unittest.TestCase):
             self.assertEqual(release.launcher_artifacts(self.home,system=True),[owner])
         self.assertTrue(other.is_file())
 
+    def test_cleanup_probes_timer_even_without_record(self):
+        config = self.home/'.config/bazzite-companion-manager'
+        with patch.object(release.subprocess,'run') as run:
+            active = subprocess.CompletedProcess([],0,stdout='active')
+            failed = subprocess.CompletedProcess([],1,stdout='')
+            run.side_effect = [active,failed,active]
+            with self.assertRaises(ValueError):
+                release.retire_timer(config)
+            self.assertEqual([c.args[0][2] for c in run.call_args_list],['is-active','stop','is-active'])
+            run.side_effect = [active,subprocess.CompletedProcess([],0,stdout='')]
+            release.retire_timer(config)
+            self.assertEqual(run.call_args.args[0],['systemctl','--user','stop',release.SLEEP_TIMER_UNIT])
+
+    def test_complete_cleanup_preserves_uncertain_timer(self):
+        path=self.put('.config/bazzite-companion-manager/sleep-timer.json','{}')
+        with patch.object(release,'subprocess',wraps=subprocess) as service:
+            run=service.run
+            run.return_value=subprocess.CompletedProcess([],1,stdout='')
+            self.assertNotEqual(reset_tool.apply('complete',self.home,'fixture'),0)
+            self.assertTrue(path.exists())
+            self.assertEqual(run.call_args.args[0],['systemctl','--user','is-active','bcm-sleep-timer.service'])
+            run.return_value=subprocess.CompletedProcess([],0,stdout='')
+            self.assertEqual(reset_tool.apply('complete',self.home,'fixture'),0)
+            self.assertFalse(path.exists())
+
+    def test_game_output_cleanup(self):
+        self.enterContext(patch.object(reset_tool.release_manager,'timer_state',return_value=False))
+        name='.config/environment.d/90-bcm-gamemode-display.conf'
+        path=self.put(name,'OUTPUT_CONNECTOR=DP-2,*\n')
+        self.assertIn(str(path),reset_tool.preview('complete',self.home,'fixture'))
+        self.assertNotIn(str(path),reset_tool.preview('uninstall',self.home,'fixture'))
+        self.assertEqual(reset_tool.apply('uninstall',self.home,'fixture'),0)
+        self.assertTrue(path.exists())
+        self.assertEqual(reset_tool.apply('complete',self.home,'fixture'),0)
+        self.assertFalse(path.exists())
+        target=self.put('other','OUTPUT_CONNECTOR=DP-1,*\n')
+        path.symlink_to(target)
+        self.assertEqual(reset_tool.apply('complete',self.home,'fixture'),0)
+        self.assertTrue(path.is_symlink() and target.exists())
+        path.unlink()
+        path.write_text('OUTPUT_CONNECTOR=DP-1,*\nOTHER=1\n')
+        self.assertEqual(reset_tool.apply('complete',self.home,'fixture'),0)
+        self.assertTrue(path.exists())
+
     def test_cleanup_keeps_decky_and_shared_runtime_for_both_loader_origins(self):
+        self.enterContext(patch.object(reset_tool.release_manager,'timer_state',return_value=False))
         for mode,origin in (('uninstall','preinstalled'),('complete','preinstalled'),
                             ('complete','legacy-manager-record')):
             with self.subTest(mode=mode,origin=origin):
@@ -142,6 +209,7 @@ class CleanupTests(unittest.TestCase):
                 self.assertEqual(len(run.call_args_list),len(probe))
 
     def test_cleanup_is_repeatable_and_keeps_unrelated_installation_state(self):
+        self.enterContext(patch.object(reset_tool.release_manager,'timer_state',return_value=False))
         config = self.put('.config/bazzite-companion-manager/settings.json','{}')
         copied = self.put('.local/share/bazzite-companion-manager/actions/copy.sh')
         source = self.put('documents/original-action.sh')
@@ -164,6 +232,7 @@ class CleanupTests(unittest.TestCase):
         self.assertEqual(path.read_text(),'{"name":"Another plugin"}')
 
     def test_cleanup_keeps_remote_state_and_dependencies_when_stop_fails(self):
+        self.enterContext(patch.object(reset_tool.release_manager,'timer_state',return_value=False))
         unit = reset_tool.bcm_paths.REMOTE_UNIT
         self.put('.config/systemd/user/'+unit,
                  '[Unit]\nDescription=Bazzite Companion Manager - BCM Remote\n[Service]\nExecStart=/usr/bin/python3 "%h/.local/share/bazzite-companion-manager/backend/remote_server.py"\n')
@@ -247,7 +316,8 @@ monitor = conf/'controller-wake-devices.json'
 monitor.write_text('{}')
 
 def run_cleanup(audio_failure):
-    with patch.object(reset_tool,'admin_removals',return_value=[]), \
+    with patch.object(release_manager,'timer_state',return_value=False), \
+         patch.object(reset_tool,'admin_removals',return_value=[]), \
          patch.object(reset_tool,'system_launchers',return_value=[]), \
          patch.object(reset_tool,'remaining_managed_units',return_value=[]), \
          patch.object(reset_tool,'remaining_remote_listeners',return_value=[]), \
@@ -284,6 +354,7 @@ assert not state.exists()
             self._stage_payload(payload, staged)
             home = root/'home'
             home.mkdir()
+            (home/'run').mkdir(mode=0o700)
             env = {**os.environ, 'HOME':str(home),'DBUS_SESSION_BUS_ADDRESS':'',
                    'XDG_CONFIG_HOME':str(home/'.config'),
                    'XDG_DATA_HOME':str(home/'.local/share'),
@@ -556,11 +627,24 @@ assert not state.exists()
         with patch.object(manager.core,'HOME',self.home), \
              patch.object(manager.core,'BIN',bin_dir), \
              patch.object(manager.manager_components,'component_enabled',return_value=True), \
-             patch.object(manager.core.subprocess,'Popen') as popen:
+             patch.object(manager.core.subprocess,'Popen') as popen, \
+             patch.object(manager.core,'script_check') as check:
             with self.assertRaisesRegex(ValueError,'Confirm'):
                 manager.manager_install.system_reboot(False)
             popen.assert_not_called()
-            result = manager.manager_install.system_reboot(True)
-            popen.assert_called_once()
-            self.assertEqual(popen.call_args.args[0],[str(power),'reboot'])
-            self.assertEqual(result['message'],'Restart requested.')
+            check.assert_not_called()
+            for confined in (0,1):
+                with patch.object(Path,'read_text',return_value=f'NoNewPrivs: {confined}'):
+                    check.return_value={'code':0}
+                    result=manager.manager_install.system_reboot(True)
+                    self.assertEqual(result['message'],'Restart requested.')
+                    runner,other=(check,popen) if confined else (popen,check)
+                    runner.assert_called_once()
+                    other.assert_not_called()
+                    self.assertEqual(runner.call_args.args[0],[str(power),'reboot'])
+                    check.return_value={'code':1,'output':'failed'}
+                    popen.side_effect=OSError()
+                    with self.assertRaises(ValueError if confined else OSError):
+                        manager.manager_install.system_reboot(True)
+                    popen.reset_mock(side_effect=True)
+                    check.reset_mock()

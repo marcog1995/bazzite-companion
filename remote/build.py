@@ -32,7 +32,7 @@ def site_files(version=VERSION):
             if path.is_symlink():
                 raise ValueError('The PWA bundle must contain regular files')
             files[path.relative_to(PUBLIC).as_posix()] = path.read_bytes()
-    # Pre-1.0.14 launchers check these module names against the integrity map.
+    # The published 1.6.2 experimental launcher still requires these integrity entries.
     for module in ('viewer','keyboard','audio'):
         files[f'desktop-{module}.js'] = f"export * from './streaming-{module}.js';\n".encode()
     guide_path = 'documentation/remote_app.md'

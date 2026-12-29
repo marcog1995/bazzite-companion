@@ -18,6 +18,7 @@
 * {box-sizing:border-box}
 [hidden] {display:none!important}
 body {margin:0;background:var(--bg);color:var(--fg)}
+.manager-closed {padding:4rem;background:var(--bg);color:var(--fg);font:20px system-ui}
 button,input,select,textarea {font:inherit;color:inherit}
 button,select,summary,input[type=checkbox],input[type=radio] {cursor:pointer}
 a {color:var(--accent)}

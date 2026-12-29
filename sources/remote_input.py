@@ -4,6 +4,7 @@ from __future__ import annotations
 import fcntl
 import struct
 import time
+import threading
 import json
 import os
 from pathlib import Path
@@ -697,6 +698,9 @@ class KdeCursorVisibility:
         self._failed = False
         self._supported = None
         self._last_error = ''
+        self._owner = None
+        self._retry = None
+        self._lock = threading.Lock()
 
     def _kind(self):
         if callable(self._session_kind):
@@ -712,9 +716,12 @@ class KdeCursorVisibility:
         if not busctl:
             return None
         try:
+            destination = (self._owner or self.BUS, self.PATH, self.IFACE)
+            if method == 'GetNameOwner':
+                destination = ('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus')
             result = self._runner(
-                [busctl, '--user', 'call', self.BUS, self.PATH, self.IFACE, method, *args],
-                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=2, check=False)
+                [busctl, '--user', 'call', *destination, method, *args],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=.4 if method=='unloadEffect' else 2, check=False)
             if result.returncode != 0:
                 self._last_error = (result.stderr or result.stdout or '').strip()[:120]
                 return None
@@ -732,30 +739,82 @@ class KdeCursorVisibility:
         return self._supported
 
     def hide(self):
+        with self._lock:
+            if self._retry is not None and self._owned and self._kind() != 'wayland':
+                return False
+            self._retry = None
+            return self._hide()
+
+    def _hide(self):
         if self._owned or self._external:
             return True
         if self._failed or not self.available():
             return False
+        # Pin every ownership check and retry to the same compositor instance.
+        reply = self._call('GetNameOwner','s',self.BUS)
+        owner = re.fullmatch(r's "(:[0-9]+[.][0-9]+)"',reply or '')
+        if not owner:
+            self._failed = True
+            return False
+        self._owner = owner[1]
         loaded = self._call('isEffectLoaded', 's', self.EFFECT)
         if loaded == 'b true':
             # Already enabled by the user; leave ownership untouched and avoid per-frame busctl stalls.
             self._external = True
+            self._owner = None
             return True
+        if loaded != 'b false':
+            self._owner = None
+            self._failed = True
+            return False
         reply = self._call('loadEffect', 's', self.EFFECT)
         if reply == 'b true':
             self._owned = True
             return True
+        self._owner = None
         self._failed = True
         return False
 
-    def restore(self):
-        self._external = False
-        self._failed = False
-        if not self._owned:
+    def _unload(self):
+        if self._call('unloadEffect', 's', self.EFFECT) not in ('', 'b true'):
             return False
         self._owned = False
-        self._call('unloadEffect', 's', self.EFFECT)
+        self._owner = None
         return True
+
+    def _retry_restore(self):
+        for delay in (.1,.3):
+            time.sleep(delay)
+            with self._lock:
+                if self._retry is not threading.current_thread() or self._unload():
+                    return
+
+    def restore(self, *, explicit=True):
+        # Pointer frames must neither wait on a retry nor renew its budget.
+        if not self._lock.acquire(blocking=explicit):
+            return False
+        try:
+            self._external = False
+            self._failed = False
+            if not self._owned:
+                return False
+            if self._retry is not None:
+                if not explicit or self._retry.is_alive():
+                    return False
+                self._retry = None
+            if self._unload():
+                return True
+            self._retry = threading.Thread(target=self._retry_restore, name='bcm-cursor-restore', daemon=True)
+            self._retry.start()
+            return False
+        finally:
+            self._lock.release()
+
+    def close(self):
+        self.restore()
+        retry = self._retry
+        if retry is not None:
+            retry.join()
 
     def status(self):
         kind = self._kind()
@@ -797,12 +856,12 @@ def _run_session():
                 event = json.loads(raw.decode('utf-8'),parse_constant=lambda _value: (_ for _ in ()).throw(ValueError()))
                 argv = event_arguments(event)
                 if event['type'] == 'buttons':
-                    cursor.restore()
+                    cursor.restore(explicit=False)
                     mouse.apply(event['held'])
                 elif event['type'] == 'click' and event['button'] in mouse.held:
                     raise ValueError('Mouse button already held.')
                 elif uinput_pointer is not None and event['type'] in ('move', 'scroll', 'click'):
-                    cursor.restore()
+                    cursor.restore(explicit=False)
                     try:
                         if event['type'] == 'move':
                             uinput_pointer.move(event['dx'], event['dy'])
@@ -839,7 +898,7 @@ def _run_session():
                         mouse.apply(mouse.neutral)
                 elif argv is not None:
                     if event['type'] in ('move','scroll','click','key','text'):
-                        cursor.restore()
+                        cursor.restore(explicit=False)
                     if argv[0] == '__text__':
                         # Reuse the desktop keyboard's committed UTF-8 input path.
                         # Text travels over stdin, never in the process arguments.
@@ -865,7 +924,7 @@ def _run_session():
     finally:
         if uinput_pointer is not None:
             uinput_pointer.close()
-        cursor.restore()
+        cursor.close()
     return 0
 
 

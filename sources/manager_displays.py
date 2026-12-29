@@ -9,6 +9,8 @@ import re
 import shlex
 from pathlib import Path
 
+import bcm_paths
+import config_transaction
 import manager_core as core
 import release_manager
 
@@ -111,7 +113,7 @@ def get_screens():
     if from_default:
         f=core.BASE/'BCM-Toolkit/config/displays.json'
     data=json.loads(f.read_text(encoding='utf-8'))
-    core.SCREENS.validate(data)
+    core.SCREENS.validate(data,allow_long_description=True)
     changes=[]
     if any(re.fullmatch(r'\d+',str(opt.get('mode','')))
            for profile in data.get('profiles',{}).values()
@@ -133,8 +135,48 @@ def get_screens():
     return {'doc':data,'installed':not from_default,'recoveredModes':changes}
 
 
+def check_profile_references(data, *, mappings=None, automations=None, preferences=None):
+    before=get_screens()['doc']['profiles']
+    after=data['profiles']
+    removed=set(before)-set(after)
+    if not removed and preferences is None:
+        return
+    old=core.ALIASES._registry(profiles=before)[1]
+    new=core.ALIASES._registry(profiles=after,preferences=preferences)[1]
+    if mappings is None:
+        mappings={}
+        for kind in core.CONTROLLER_KINDS:
+            path=core.controller_path(kind)[0]
+            if path.exists():
+                doc=json.loads(path.read_text())
+                mappings[kind]=doc['bindings'] if kind=='steam' else doc['profiles'][kind]
+        path=core.CONF/'hotkeys.json'
+        if path.exists():
+            mappings['keyboard']=json.loads(path.read_text())['bindings']
+    for kind,rows in mappings.items():
+        for row in rows:
+            action=row.get('action','')
+            match=re.fullmatch(r'(?:target:profile(?:-show|-preview)?|screen):(.+)',action)
+            if match and (match[1] not in after or
+                          action.startswith('target:') and action[7:] not in new.values()):
+                raise ValueError(f'Reassign the {kind} shortcut for display profile {match[1]} first.')
+    prefix='~/.local/share/bazzite-companion-manager/bin/'
+    lost={core.catalog_action_id('aliases',alias,prefix+alias) for alias,target in old.items()
+          if new.get(alias)!=target}
+    for name in removed:
+        for op in ('apply','preview','show'):
+            lost.add(core.catalog_action_id('displays',op.title()+': '+name,
+                     prefix+'display-profiles '+op+' '+shlex.quote(name)))
+    if automations is None:
+        path=core.CONF/'automations.json'
+        automations=json.loads(path.read_text()) if path.exists() else {}
+    for entry in automations.values():
+        if any(step['id'] in lost for step in entry.get('steps',[])):
+            raise ValueError('Reassign the automation step before removing its display profile or alias.')
+
+
 @core.controller_config_lock()
-def save_screens(data, baseline=None):
+def save_screens(data, baseline=None, *, mappings=None, automations=None):
     if baseline is not None and baseline != get_screens()['doc']:
         raise ValueError('The saved display profiles changed. Keep this editor open to review your edits before reloading.')
     if isinstance(data,dict) and 'streamingProfiles' not in data and baseline is None:
@@ -146,8 +188,10 @@ def save_screens(data, baseline=None):
         backup=core.backup_atomic(core.CONF/'displays.json',data)
         return {'message':'Display profiles saved.','backup':backup,'doc':data}
     core.ALIASES.validate_aliases(profiles=data)
-    backup=core.backup_atomic(core.CONF/'displays.json',data)
-    aliases=core.ALIASES.sync_aliases(profiles=data)
+    check_profile_references(data,mappings=mappings,automations=automations)
+    with config_transaction.alias_changes(core.CONF/'displays.json'):
+        backup=core.backup_atomic(core.CONF/'displays.json',data)
+        aliases=core.ALIASES.sync_aliases(profiles=data)
     return {'message':'Screen profiles saved. No display settings were applied. '+aliases['message'],'backup':backup,'doc':data}
 
 
@@ -306,6 +350,9 @@ def save_gamemode_display(output_name):
     """Persist or clear the default Game Mode display via environment.d."""
     import re
     env_file = core.HOME / '.config/environment.d/90-bcm-gamemode-display.conf'
+    if (env_file.parent.is_symlink() or env_file.is_symlink() or
+            env_file.exists() and bcm_paths.managed_game_output(core.HOME) is None):
+        raise ValueError('Game Mode display settings contain unmanaged data.')
     value = str(output_name or '').strip()
     if value and not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,60}', value):
         raise ValueError('Invalid display connector name.')
@@ -313,8 +360,7 @@ def save_gamemode_display(output_name):
         env_file.unlink(missing_ok=True)
         return {**gamemode_display_state(), 'message': 'Game Mode display reset to Automatic (Bazzite default).'}
     env_file.parent.mkdir(parents=True, exist_ok=True)
-    env_file.write_text(f'OUTPUT_CONNECTOR={value},*\n', encoding='utf-8')
-    env_file.chmod(0o600)
+    release_manager._atomic_bytes(env_file,f'OUTPUT_CONNECTOR={value},*\n'.encode(),0o600)
     return {**gamemode_display_state(), 'message': f'Default Game Mode display set to {value}. Takes effect on the next Game Mode start.'}
 
 

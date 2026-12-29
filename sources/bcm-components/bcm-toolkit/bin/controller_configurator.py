@@ -20,6 +20,7 @@ BASE=HOME/'.config/bazzite-companion-manager/controllers'
 STEAM_ONLY=BASE/'steam.json'
 STEAM_BUTTONS=('QAM','L4','L5','R4','R5','A','B','X','Y','VIEW','MENU','LB','RB','LT','RT','L3','R3','DPAD_UP','DPAD_DOWN','DPAD_LEFT','DPAD_RIGHT')
 GENERIC_BUTTONS=('MOD','MENU','L1','R1','L2','R2','L3','R3','A','B','X','Y','DPAD_UP','DPAD_DOWN','DPAD_LEFT','DPAD_RIGHT')
+# BEGIN hold policy
 CRITICAL={
  'target:builtin:DisplayManagerRestart':6500, 'force-quit-game':1200, 'refresh-steam-ui':1600, 'restart-steam':2500,
  'restart-gamescope':3000, 'poweroff':3500, 'reboot':3500,
@@ -30,6 +31,28 @@ CRITICAL={
  'target:builtin:PowerSuspend':2800, 'target:builtin:PlasmaDesktop':2800,
  'target:builtin:SteamGameMode':2800,
 }
+DEFAULT_HOLD = {
+    'target:builtin:AudioCycle': 500,
+    'target:builtin:SteamQuitGame': 2000,
+    'target:builtin:SteamRefresh': 2500,
+    'target:builtin:SteamRestart': 3500,
+    'target:builtin:GamescopeRestart': 4500,
+    'target:builtin:PlasmaDesktop': 3900,
+    'target:builtin:PowerSuspend': 4200,
+    'target:builtin:PowerReboot': 5500,
+    'target:builtin:PowerOff': 7200,
+}
+
+
+def minimum_hold_ms(action):
+    if action.startswith(('user-', 'screen:', 'target:profile:', 'target:hdr:')):
+        return 1800
+    return CRITICAL.get(action, 100)
+
+
+def default_hold_ms(action):
+    return DEFAULT_HOLD.get(action,max(1800,minimum_hold_ms(action)))
+# END hold policy
 STEAM_READER=(BIN/'steam_hid.py',BIN/'steam-controller-reader.py')
 GENERIC_READER=BIN/'bcm-controller-gamepads.py'
 
@@ -88,12 +111,6 @@ def find_entries(doc,which):
     return doc['profiles'][which]
 
 
-def minimum_hold_ms(action):
-    if action.startswith(('user-', 'screen:', 'target:profile:', 'target:hdr:')):
-        return 1800
-    return CRITICAL.get(action, 100)
-
-
 def validate_basic(doc,which):
     if not isinstance(doc,dict) or not isinstance(doc.get('actions'),dict):
         raise ValueError('Missing actions')
@@ -104,6 +121,9 @@ def validate_basic(doc,which):
     unique=set()
     identities=set()
     for item in entries:
+        label=item.get('name','')
+        if not isinstance(label,str) or len(label)>100 or any(ord(c)<32 or ord(c)==127 for c in label):
+            raise ValueError('Controller name must be at most 100 printable characters.')
         uid=item.get('sync_id')
         if uid is not None:
             if not isinstance(uid,str) or not re.fullmatch(r'[0-9a-f]{32}',uid) or uid in identities:

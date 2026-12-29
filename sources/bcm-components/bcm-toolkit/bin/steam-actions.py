@@ -35,13 +35,13 @@ def cmd(name):
     return path
 
 
-def gamescope_services():
+def gamescope_services(*, strict=False):
     """List active Gamescope user units without assuming an instance name."""
     try:
         result=call([cmd('systemctl'),'--user','list-units','--type=service',
-                     '--state=active','--no-legend','--plain'],check=False,timeout=4)
+                     '--state=active,activating,reloading' if strict else '--state=active','--no-legend','--plain'],check=False,timeout=4)
         if result.returncode:
-            return []
+            raise RuntimeError("Cannot list Gamescope services")
         matches=[]
         for line in result.stdout.decode(errors='replace').splitlines():
             unit=line.split()[0] if line.split() else ''
@@ -49,6 +49,8 @@ def gamescope_services():
                 matches.append(unit)
         return matches
     except (OSError,subprocess.TimeoutExpired,subprocess.CalledProcessError,RuntimeError):
+        if strict:
+            raise
         return []
 
 
@@ -234,17 +236,28 @@ def refresh_ui():
 
 
 def restart_steam():
-    if not gamescope_active():
-        raise RuntimeError("Restarting Steam requires Game Mode")
-    # In Game Mode the Steam session runner manages the process lifecycle.
+    units = gamescope_services(strict=True)
+    if len(units) != 1:
+        raise RuntimeError("Restarting Steam requires one Game Mode session")
+    unit, = units
+
+    def invocation():
+        return call([cmd("systemctl"), "--user", "show", unit, "-p", "InvocationID",
+                     "--value"], timeout=4).stdout.strip()
+
+    original = invocation()
+    if not original:
+        raise RuntimeError("Cannot identify the Game Mode session")
     call([cmd("steam"), "-shutdown"], timeout=15)
-    # The SteamOS session runner also stops Gamescope when Steam exits.
-    # Restart the existing session unit; do not launch a second Steam instance.
     time.sleep(3)
-    unit=gamescope_service()
-    if not unit:
-        raise RuntimeError('No unambiguous active Gamescope user service found; restart cancelled')
-    call([cmd("systemctl"), "--user", "restart",unit], timeout=20)
+    current = gamescope_services(strict=True)
+    if current and current != [unit]:
+        raise RuntimeError("Game Mode session changed. Restart cancelled")
+    if current and invocation() != original:
+        print("Game Mode session already replaced")
+        return
+    # start is idempotent if systemd has already begun recovering the stopped unit.
+    call([cmd("systemctl"), "--user", "restart" if current else "start", unit], timeout=20)
     print("Steam restart requested through the Game Mode session service")
 
 

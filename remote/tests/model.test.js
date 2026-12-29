@@ -143,6 +143,33 @@ const snapshot = {
 };
 const copy = () => structuredClone(config);
 
+test('controller names and layout descriptions count Unicode code points',()=>{
+  const edited=copy();
+  edited.keyboard.a.name='😀'.repeat(71);
+  assert.throws(()=>validateConfig(edited,snapshot),/Keyboard shortcut name/);
+  edited.keyboard.a.name='😀'.repeat(70);
+  edited.displays.desk.description='😀'.repeat(300);
+  for(const size of [70,71,100]) {
+    edited.controllers.steam[id].name='😀'.repeat(size);
+    validateConfig(edited,snapshot);
+  }
+  edited.controllers.steam[id].name+='!';
+  assert.throws(()=>validateConfig(edited,snapshot),/Controller name/);
+  edited.controllers.steam[id].name='Edited';
+  edited.displays.desk.description+='!';
+  assert.throws(()=>validateConfig(edited,snapshot),/description/);
+});
+
+test('keyboard timing survives export and enforces action limits',()=>{
+  const edited=copy();
+  edited.keyboard.a.hold_ms=500;
+  assert.equal(validateConfig(edited,snapshot).keyboard.a.hold_ms,500);
+  for(const ms of [99,15001,1.5,false]){
+    edited.keyboard.a.hold_ms=ms;
+    assert.throws(()=>validateConfig(edited,snapshot),/Hold Time/);
+  }
+});
+
 test('device choices migrate independently and profiles merge by stable ID',()=>{
   assert.equal(physicalMode({isolate:true}),'off');
   assert.equal(physicalMode({isolate:false}),'keep');
@@ -332,6 +359,17 @@ test('blocks local duplicate shortcuts and validates backups without credentials
   const manager = {format:'bazzite-companion-manager-profile',schema:1,section:'keyboard',
     data:{version:2,bindings:[{...config.keyboard.a,key:'B'}]}};
   assert.equal(importBackup(manager,config,snapshot).keyboard.a.key,'B');
+});
+
+test('busy commands surface one error without replaying toggles or power requests',async()=>{
+  for(const action of ['toggle','poweroff']){
+    let calls=0;
+    await assert.rejects(()=>request({endpoint:'https://pc.example.org'},'action',{action},async()=>{
+      calls++;
+      return {ok:false,status:409,json:async()=>({error:'Another action is running.',code:'action_busy'})};
+    }),{status:409,code:'action_busy'});
+    assert.equal(calls,1);
+  }
 });
 
 test('enforces HTTPS origins and handles authentication or version rejection', async () => {

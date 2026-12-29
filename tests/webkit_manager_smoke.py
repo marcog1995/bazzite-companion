@@ -602,7 +602,9 @@ window.fetch = async (path, opts = {}) => {
       pending:waitingFiles,names:{recipient:'Fixture phone'},retention:retainSeconds,stagedBytes:0});
   }
   if (operation === 'file-transfer-permission') {
-    fileAccess = JSON.parse(opts.body).enabled;
+    const grant=JSON.parse(opts.body);
+    if(grant.enabled!==grant.unencryptedConfirmed)throw Error('Missing or spurious HTTP confirmation');
+    fileAccess = grant.enabled;
     return Response.json({});
   }
   if (operation === 'streaming-permission') {
@@ -2563,6 +2565,8 @@ def exercise(html, origin, width):
 
     run("document.querySelector('[data-tab=keyboard]').click();return true;")
     wait_for(lambda: run("return document.querySelectorAll('#keyboardRows details.shortcut-row').length===2") == 'true')
+    assert run("""const input=document.querySelector('#keyboardRows [data-f="hold_ms"]');
+      input.value='812'; return input.max==='15000' && rowShortcutValues(input.closest('details')).hold_ms===812;""") == 'true'
     assert run("""const rows=[...document.querySelectorAll('#keyboardRows details.shortcut-row')];
       return currentTab==='keyboard' && rows.every(row=>!row.open) &&
         rows[0].querySelector('summary [data-shortcut-name]').textContent==='Volume up' &&
@@ -2979,6 +2983,15 @@ def exercise(html, origin, width):
           return true;
         """)
         wait_for(lambda: run(f"return preferences.theme==={selected}") == 'true')
+        assert run("""
+          const notice=managerClosedNotice();
+          document.body.append(notice);
+          const css=getComputedStyle(notice),body=getComputedStyle(document.body);
+          const ok=css.color===body.color && css.backgroundColor===body.backgroundColor &&
+                   css.color!==css.backgroundColor && notice.textContent.includes('Manager closed');
+          notice.remove();
+          return ok;
+        """) == 'true'
         for width in (860,1440):
             window.set_default_size(width,760)
             wait_for(lambda: int(run("return innerWidth")) == width)

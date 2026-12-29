@@ -1,5 +1,7 @@
 # Manager and Remote UI, permissions, navigation, guides, status, settings and media
 
+Keep Search focus, the favorite-actions ID, non-editable initial dialog focus and recording warnings. Preserve native select pointer guards and session action IDs during Quick Panel refresh. Share action symbols, launcher pickers and confirmation dialogs through companion.js.
+
 ### 1.6.0-experimental.1
 
 Use conditionFields and deviceSymbol on both hosts. Present Start maximized in the startup group. Preserve a manual Remote features collapse through in-place refreshes. Check component cards at narrow and wide widths.

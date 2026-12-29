@@ -274,6 +274,8 @@ class RemoteInputTests(unittest.TestCase):
         def runner(argv, **_kwargs):
             method = argv[6]
             calls.append((method, *argv[7:]))
+            if method == 'GetNameOwner':
+                return SimpleNamespace(returncode=0,stdout='s ":1.19"',stderr='')
             if method == 'isEffectSupported':
                 return SimpleNamespace(returncode=0, stdout='b true\n', stderr='')
             if method == 'isEffectLoaded':
@@ -292,6 +294,7 @@ class RemoteInputTests(unittest.TestCase):
                 calls,
                 [
                     ('isEffectSupported', 's', 'hidecursor'),
+                    ('GetNameOwner','s','org.kde.KWin'),
                     ('isEffectLoaded', 's', 'hidecursor'),
                     ('loadEffect', 's', 'hidecursor'),
                     ('unloadEffect', 's', 'hidecursor'),
@@ -302,11 +305,78 @@ class RemoteInputTests(unittest.TestCase):
             self.assertFalse(game_vis.status()['supported'])
             self.assertIn('Gamescope', game_vis.status()['reason'])
 
+    def test_cursor_handoff_on_pointer_session_change_pad_close_and_eof(self):
+        pad = dict(type='gamepad',buttons=1,axes=[0]*4,triggers=[0,0])
+        events = [pad,dict(type='move',dx=1,dy=2),pad,dict(type='gamepad-session'),
+                  pad,dict(type='gamepad-close'),pad]
+        source = b''.join((json.dumps(event)+'\n').encode() for event in events)
+        with (patch.object(remote_input,'socket_available',return_value=True),
+              patch.object(remote_input,'pad_available',return_value=False),
+              patch.object(remote_input.shutil,'which',return_value='/usr/bin/ydotool'),
+              patch.object(remote_input.VirtualPad,'messages',return_value=source.splitlines(True)),
+              patch.object(remote_input,'GamepadRouting',return_value=Mock(menu=False)),
+              patch.object(remote_input,'KdeCursorVisibility') as cursor,
+              patch.object(remote_input.subprocess,'run',return_value=SimpleNamespace(returncode=0)),
+              redirect_stdout(StringIO())):
+            self.assertEqual(remote_input._run_session(),0)
+        self.assertEqual([c[0] for c in cursor.return_value.method_calls],['hide','restore']*3+['hide','close'])
+
+    def test_cursor_restore_retains_ownership_and_bounds_retries(self):
+        for failures in (1,10):
+            with self.subTest(failures=failures), patch.object(remote_input.shutil,'which',return_value='busctl'):
+                attempts = []
+                def runner(argv, **kwargs):
+                    method = argv[6]
+                    if method == 'unloadEffect':
+                        attempts.append(argv[3])
+                        if len(attempts)<=failures:
+                            raise OSError
+                    reply = {'GetNameOwner':'s ":1.19"','isEffectLoaded':'b false','unloadEffect':''}
+                    return SimpleNamespace(returncode=0,stdout=reply.get(method,'b true'))
+                kind = 'wayland'
+                vis = remote_input.KdeCursorVisibility(session_kind=lambda:kind,runner=runner)
+                self.assertTrue(vis.hide())
+                self.assertFalse(vis.restore())
+                kind = 'game'
+                self.assertFalse(vis.hide())
+                self.assertTrue(vis.status()['owned'])
+                for _ in range(50):
+                    vis.restore()
+                vis.close()
+                self.assertEqual(attempts,[':1.19'] * (2 if failures==1 else 3))
+                self.assertEqual(vis.status()['owned'],failures>1)
+
+    def test_cursor_explicit_recovery_after_exhaustion(self):
+        for recovery in ('restore','close'):
+            with self.subTest(recovery=recovery), patch.object(remote_input.shutil,'which',return_value='busctl'):
+                attempts = []
+                def runner(argv, **kwargs):
+                    method = argv[6]
+                    if method == 'unloadEffect':
+                        attempts.append(argv[3])
+                        if len(attempts) <= 3:
+                            raise OSError
+                    replies = {'GetNameOwner':'s ":1.19"','isEffectLoaded':'b false','unloadEffect':''}
+                    return SimpleNamespace(returncode=0,stdout=replies.get(method,'b true'))
+                vis = remote_input.KdeCursorVisibility(session_kind=lambda:'wayland',runner=runner)
+                self.assertTrue(vis.hide())
+                self.assertFalse(vis.restore())
+                vis._retry.join()
+                self.assertTrue(vis.status()['owned'])
+                for _ in range(50):
+                    vis.restore(explicit=False)
+                self.assertEqual(len(attempts),3)
+                getattr(vis,recovery)()
+                self.assertFalse(vis.status()['owned'])
+                self.assertEqual(attempts,[':1.19']*4)
+
     def test_kde_cursor_visibility_leaves_user_loaded_effect(self):
         calls = []
         def runner(argv, **_kwargs):
             method = argv[6]
             calls.append(method)
+            if method == 'GetNameOwner':
+                return SimpleNamespace(returncode=0,stdout='s ":1.19"',stderr='')
             if method == 'isEffectSupported':
                 return SimpleNamespace(returncode=0, stdout='b true\n', stderr='')
             if method == 'isEffectLoaded':

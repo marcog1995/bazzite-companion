@@ -251,6 +251,100 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'sensitive'):
             self.backup.preview_backup(bad)
 
+    def test_panel_and_game_output(self):
+        bcm=self.manager
+        path=self.cfg/'quick-panel.json'
+        path.write_text(json.dumps({'quickAccess':['select-display']}))
+        path.chmod(0o600)
+        env=self.home/'.config/environment.d/90-bcm-gamemode-display.conf'
+        env.parent.mkdir(exist_ok=True)
+        env.write_text('OUTPUT_CONNECTOR=DP-17,*\n')
+        bcm.manager_controllers.save_controller_sync_preference(False)
+        shortcuts=bcm.manager_keyboard.get_hotkeys()
+        shortcuts['bindings'][0]['hold_ms']=714
+        bcm.manager_keyboard.save_hotkeys(shortcuts)
+        backup=self.backup.export_backup()
+        bcm.manager_controllers.save_controller_sync_preference(True)
+        bcm.manager_profiles.restore_default_keyboard(True)
+        self.assertEqual(backup['sections']['gameModeDisplay'],'DP-17')
+        path.unlink()
+        env.unlink()
+        with patch.object(bcm.manager_displays,'installed_display_names',return_value=[]):
+            preview=self.backup.preview_backup(backup)
+            self.assertTrue(any('DP-17' in w for w in preview['warnings']))
+            with patch.object(bcm.manager_keyboard,'save_hotkeys',side_effect=OSError):
+                with self.assertRaises(OSError):
+                    self.backup.restore_backup(backup,confirmed=True)
+            self.assertFalse(env.exists())
+            self.assertFalse(path.exists())
+            self.backup.restore_backup(backup,confirmed=True)
+        self.assertFalse(bcm.manager_controllers.controller_sync_preference())
+        self.assertEqual(bcm.manager_keyboard.get_hotkeys()['bindings'][0]['hold_ms'],714)
+        self.assertEqual(json.loads(path.read_text())['quickAccess'],['select-display'])
+        self.assertEqual(env.read_text(),'OUTPUT_CONNECTOR=DP-17,*\n')
+        backup['sections']['quickPanel']['hidden']=['invalid']
+        with self.assertRaises(ValueError):
+            self.backup.preview_backup(backup)
+
+    def test_restore_keyboard_against_new_display_catalog(self):
+        manager=self.manager
+        profile={'description':'Test','outputs':{'DP-1':{'enabled':True,'mode':'1920x1080@60'}}}
+        row=dict(manager.core.HOTKEY_DEFAULT['bindings'][0],action='target:profile:Desk',hold_ms=2200)
+        candidate=self.backup.export_backup()
+        candidate['sections']['displays']={'profiles':{'Desk':profile}}
+        candidate['sections']['keyboard']={'version':2,'bindings':[row]}
+        self.backup.restore_backup(candidate,confirmed=True)
+        self.assertEqual(manager.manager_keyboard.get_hotkeys()['bindings'],[row])
+        candidate['sections']['displays']['profiles'].clear()
+        with self.assertRaisesRegex(ValueError,'Keyboard shortcut'):
+            self.backup.preview_backup(candidate)
+        candidate['sections']['keyboard']['bindings']=[]
+        self.backup.restore_backup(candidate,confirmed=True)
+        self.assertFalse(manager.manager_displays.get_screens()['doc']['profiles'])
+
+    def test_alias_rollback_and_profile_dependencies(self):
+        bcm=self.manager
+        displays=bcm.manager_displays
+        aliases=bcm.core.ALIASES
+        doc={'profiles':{'Test':{'outputs':{'DP-1':{'enabled':True,'mode':'1920x1080@60'}}}}}
+        displays.save_screens(doc)
+        def state():
+            return ({p.name:p.read_bytes() for p in self.cfg.glob('*.json')},
+                    {p.name:p.readlink() for p in self.bin_dir.iterdir() if p.is_symlink()})
+        before=state()
+        real=aliases.sync_aliases
+        def fail(**kw):
+            real(**kw)
+            raise OSError('fixture')
+        with patch.object(aliases,'sync_aliases',side_effect=fail):
+            with self.assertRaises(OSError):
+                displays.save_screens({'profiles':{}})
+            self.assertEqual(state(),before)
+            prefs=aliases.load_preferences()
+            prefs['overrides']['profile:Test']='test-alias'
+            with self.assertRaises(OSError):
+                bcm.manager_catalog.save_alias_settings(prefs)
+            self.assertEqual(state(),before)
+        for prefix in ('profile','profile-preview','profile-show'):
+            row=dict(bcm.core.HOTKEY_DEFAULT['bindings'][0],action='target:'+prefix+':Test',hold_ms=2000)
+            (self.cfg/'hotkeys.json').write_text(json.dumps(dict(bindings=[row])))
+            with self.assertRaisesRegex(ValueError,'keyboard'):
+                displays.save_screens({'profiles':{}})
+        (self.cfg/'hotkeys.json').unlink()
+        for kind in bcm.core.CONTROLLER_KINDS:
+            path=bcm.core.controller_path(kind)[0]
+            path.parent.mkdir(parents=True,exist_ok=True)
+            rows=[dict(action='target:profile-preview:Test')]
+            path.write_text(json.dumps({'bindings':rows} if kind=='steam' else {
+                'profiles':{key:rows if key==kind else [] for key in bcm.core.CONTROLLER_KINDS}}))
+            with self.assertRaisesRegex(ValueError,kind):
+                displays.save_screens({'profiles':{}})
+            path.unlink()
+        identity=bcm.manager_catalog.catalog_action_id('displays','Apply: Test','~/.local/share/bazzite-companion-manager/bin/display-profiles apply Test')
+        (self.cfg/'automations.json').write_text(json.dumps({'routine':{'steps':[{'id':identity}]}}))
+        with self.assertRaisesRegex(ValueError,'automation'):
+            displays.save_screens({'profiles':{}})
+
     def test_restore_rolls_back_all_files_on_mid_transaction_error(self):
         bcm = self.manager
         bcm.manager_controllers.set_preferred_controller('steam')
@@ -285,6 +379,9 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             'DUCKDNS_TOKEN=abcd1234efgh5678\n'
             '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj\n-----END PRIVATE KEY-----\n'
         )
+        import remote_acme
+        secrets={name:'private-fixture-'+str(i) for i,(_,name,_,_) in enumerate(remote_acme.PROVIDERS.values())}
+        raw+='\n'+'\n'.join(f'{name}={value}\n"{name}": "{value}"' for name,value in secrets.items())
         sanitized = bcm.manager_diagnostics.sanitize_diagnostic_text(raw, home=self.home)
         for leak in ('SecretTokenValue', 'SecretWsTokenValue', 'eyJjb2Rl', '0123456789abcdef',
                      'abcd1234efgh5678', 'MIIEvQIBADAN', str(self.home)):
@@ -296,6 +393,8 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
              patch.object(bcm.core, 'script_check', return_value={'code': 0, 'output': 'token=my-secret-value-999'}):
             bundle = bcm.manager_diagnostics.support_bundle()
         self.assertTrue(bundle['filename'].startswith('bazzite-companion-diagnostics-'))
+        for secret in secrets.values():
+            self.assertNotIn(secret,bundle['content'])
         self.assertNotIn('my-secret-value-999', bundle['content'])
         self.assertNotIn('SecretTokenValue', bundle['content'])
         self.assertNotIn(str(self.home), bundle['content'])
@@ -411,6 +510,25 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             a.dispatch_wake_cycle(set())
             run.assert_not_called()
             self.assertIn('Skipped',a.store()[row['id']]['result'])
+
+    def test_wake_launch_does_not_claim_completion(self):
+        a, item = self.automation_fixture()
+        a.manage(dict(op='save',kind='profile',event='wake',name='Resume',steps=[dict(id=item['id'])]))
+        with patch.object(a.manager_catalog,'run_test_action',return_value={'pending':True}):
+            a.dispatch_wake_cycle(set())
+        row, = a.store().values()
+        self.assertIn('requested',row['result'])
+
+    def test_wake_filters_use_only_the_saved_mode(self):
+        a, item = self.automation_fixture()
+        for mode in ('any','desktop','game'):
+            a.manage(dict(op='save',kind='profile',event='wake',name=mode,
+                          modeFilter=mode,steps=[dict(id=item['id'])]))
+        for mode in ('desktop','game',None):
+            with patch.object(a,'submit') as submit:
+                a.dispatch_wake_cycle(set(),**({'pre_mode':mode} if mode else {}))
+                self.assertCountEqual([c.args[0]['name'] for c in submit.call_args_list],
+                                      ['any',mode] if mode else ['any'])
 
     def test_wake_dispatch_uses_one_delay_origin(self):
         from unittest.mock import Mock

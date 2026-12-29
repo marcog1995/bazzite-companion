@@ -938,8 +938,8 @@ def run(legacy=None):
                     if(area.hasAttribute('data-asleep')||!blank.defaultPrevented||overlay.classList.contains('pad-asleep')||reports.length!==count)throw Error('Blank-video touch must reveal controls without moving the mouse under the active pad');
                     document.getElementById('streaming-gamepad').click();
                     if(document.querySelector('.pad-pointer-toggle')) throw Error('Unexpected Pointer button on streaming Virtual Pad');
-                    if (reports.at(-1)!=='remove') throw Error('Controller was not released');
-                    if (document.querySelector('.pad-overlay')) throw Error('Virtual Pad remained visible');
+                    if (reports.at(-1)!==false || reports.includes('remove')) throw Error('Hidden pad must remain neutral and attached');
+                    if (!overlay.isConnected || !overlay.hidden || overlay.getClientRects().length) throw Error('Virtual Pad must stay mounted and hidden');
                     const stage=document.getElementById('streaming-stage');
                     stage.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'touch',pointerId:90}));
                     if(area.hasAttribute('data-asleep'))throw Error('Normal streaming touch did not reveal controls');
@@ -1080,6 +1080,7 @@ def run(legacy=None):
                 wait_for(lambda: web.js('return document.getElementById("streaming-start").disabled') == 'false')
                 assert web.version() == editor.version() == PREVIOUS
                 assert fixture.counts['bcm/v1/streaming-stop'] == 1
+                assert web.js("return reports.filter(value=>value==='remove').length") == '1'
                 # Clear is a programmatic edit, so the app must reevaluate when it completes.
                 editor.js('document.querySelector(\'[aria-label="Clear text"]\').click(); return true')
                 wait_for(lambda: editor.version() == VERSION)

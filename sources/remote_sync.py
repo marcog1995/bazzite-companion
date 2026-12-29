@@ -29,7 +29,7 @@ import bcm_paths
 import remote_access as access
 
 CONTROLLER_FIELDS = {'name', 'buttons', 'action', 'hold_ms', 'cooldown_ms', 'enabled', 'sync_id'}
-KEYBOARD_FIELDS = {'id', 'name', 'key', 'modifiers', 'action', 'enabled'}
+KEYBOARD_FIELDS = {'hold_ms', 'id', 'name', 'key', 'modifiers', 'action', 'enabled'}
 OUTPUT_FIELDS = {'enabled', 'primary', 'mode', 'scale', 'orientation', 'hdr', 'position', 'mirror', 'vrr'}
 BACKUP = access.ROOT / 'remote-last-backup.json'
 
@@ -306,13 +306,21 @@ def display_profiles(doc):
     } for name, profile in doc['profiles'].items()}
 
 
+def keyboard_rows():
+    bindings=manager_keyboard.get_hotkeys()['bindings']
+    rows={row['id']: only(KEYBOARD_FIELDS,row) for row in bindings}
+    if len(rows)!=len(bindings):
+        raise ValueError('Duplicate keyboard identities')
+    return rows
+
+
 def model():
     screens = manager_displays.get_screens()['doc']
     return {
         'streamingProfiles':screens.get('streamingProfiles',{}),
         'controllers': {kind: {manager_controllers.remote_controller_id(kind, row): only(CONTROLLER_FIELDS, row)
                                for row in manager_controllers.controller_bindings(kind)} for kind in core.CONTROLLER_KINDS},
-        'keyboard': {row['id']: only(KEYBOARD_FIELDS, row) for row in manager_keyboard.get_hotkeys()['bindings']},
+        'keyboard': keyboard_rows(),
         'displays': display_profiles(screens),
         'preferred': manager_controllers.preferred_controller(),
         'controllerSync': access.read(config_transaction.PREFERENCE, {}).get('sync', True),
@@ -371,12 +379,14 @@ def catalog():
     supported = manager_actions.supported_actions()
     return {'groups': ssh, 'aliases': aliases['aliases'], 'targets': aliases['targets'],
             'selectable': manager_actions.selectable_actions(), 'supported': supported,
+            'defaultHoldMs': {action: core.CONTROLLER.default_hold_ms(action) for action in supported},
             'minHoldMs': {action: core.CONTROLLER.minimum_hold_ms(action) for action in supported}}
 
 
-def snapshot(device=None):
+def snapshot(device=None, *, committing=False):
     with core.controller_config_lock():
-        config_transaction.recover()
+        if not committing:
+            config_transaction.recover()
         config = model()
         defaults = {}
         for kind in core.CONTROLLER_KINDS:
@@ -411,11 +421,10 @@ def clean_controllers(doc, source):
         result[kind] = []
         for key, row in entries.items():
             strict(row, CONTROLLER_FIELDS)
+            manager_controllers.validate_name(row.get('name',''))
             if (not re.fullmatch(r'[0-9a-f]{32}', key) or not isinstance(row.get('buttons'), list) or
                     not all(isinstance(button, str) for button in row['buttons']) or
                     not isinstance(row.get('action'), str) or
-                    not isinstance(row.get('name', ''), str) or len(row.get('name', '')) > 70 or
-                    any(ord(c) < 32 or ord(c) == 127 for c in row.get('name', '')) or
                     not isinstance(row.get('enabled', True), bool)):
                 raise ValueError('Invalid controller binding')
             uid = row.get('sync_id')
@@ -486,7 +495,8 @@ def apply(request, device):
                     raise ValueError('Display profiles changed. Synchronize before saving.')
                 profiles = baseline['profiles'] if before['displays']==after['displays'] else after['displays']
                 manager_displays.save_screens({**baseline,'profiles':profiles,
-                                               'streamingProfiles':after['streamingProfiles']},baseline)
+                                               'streamingProfiles':after['streamingProfiles']},baseline,
+                    mappings={**rows,'keyboard':after['keyboard'].values()})
             if source:
                 manager_controllers.save_controller_synchronized(source, rows[source])
             else:
@@ -504,7 +514,7 @@ def apply(request, device):
                 manager_keyboard.save_hotkeys(hotkeys)
             if before['displays'] != after['displays']:
                 lost = {row['action'] for group in (*rows.values(), after['keyboard'].values())
-                        for row in group if row['action'].startswith('target:profile:')} - manager_actions.aliased_target_ids()
+                        for row in group if row['action'].startswith(('target:profile:','target:profile-preview:','target:profile-show:'))} - manager_actions.aliased_target_ids()
                 if lost:
                     raise ValueError('Reassign mappings that use the removed display profiles')
             if before['preferred'] != after['preferred']:
@@ -518,8 +528,12 @@ def apply(request, device):
             receipts = {key: value for key, value in receipts.items() if key in access.devices()}
             receipts[device] = transaction
             access.write(config_transaction.RECEIPTS, receipts)
+            response=snapshot(device,committing=True)
             config_transaction.finish_transaction()
         except Exception:
-            config_transaction.recover()
+            if config_transaction.JOURNAL.exists():
+                config_transaction.recover()
+            else:
+                config_transaction.restore(previous)
             raise
-        return snapshot(device)
+        return response

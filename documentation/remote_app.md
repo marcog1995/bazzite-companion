@@ -217,9 +217,7 @@ In **Edit Function Bar**, use **Single command** + **Add** for individual keys o
 
 ### Mouse & Touch
 
-**Mouse & Touch** offers separate Touchscreen, Physical Mouse & Trackpad and Cursor Appearance settings. **Trackpad** is the default for new or reset touchscreen settings and moves the PC pointer like a touchpad. Choose **Direct Pointer** to position the pointer on touch down, then slide one finger without clicking, tap to click, double-tap to double-click, hold then slide to drag, or use two fingers to right-click or scroll. Pointer Offset positions the pointer above your finger in CSS pixels and decreases near visible edges. Set it to zero for exact positioning. **Point and Drag** clicks on tap and drags immediately when sliding, and **Local Cursor** pairs relative movement with a zero-latency client-side cursor for higher-latency links.
-
-Physical Mouse & Trackpad offers **Absolute Pointer**, **Relative Mouse** (with Lock Mouse for 3D games) and **Local Cursor**. Host cursor capture depends on Sunshine.
+Choose a touchscreen mode and a separate physical mouse mode in **Mouse & Touch**. Use **Direct Pointer** to position the pointer where you touch or **Trackpad** for relative movement. Check **Cursor Appearance** if the cursor is hard to see.
 
 #### Move View
 

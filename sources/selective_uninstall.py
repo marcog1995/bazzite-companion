@@ -29,7 +29,7 @@ import wake_on_controller
 import controller_bt_audio
 import decky_installer
 
-from release_manager import KEYBOARD_UNITS
+from release_manager import KEYBOARD_UNITS, shell_path
 
 HOME=Path.home()
 SHARE=bcm_paths.data_dir(HOME)
@@ -263,31 +263,7 @@ def remove_owned(path):
 
 
 def remove_shell_integration():
-    # Only remove the exact block created by the installer.
-    path=HOME/'.bashrc'
-    if path.is_symlink() or not path.is_file():
-        return
-    head='# >>> BCM SSH COMMANDS >>>\n'
-    tail='# <<< BCM SSH COMMANDS <<<\n'
-    contents=path.read_text(encoding='utf-8')
-    if head not in contents:
-        return
-    start=contents.index(head)
-    end=contents.find(tail,start)
-    if end<0:
-        raise ValueError('Modified Manager SSH PATH block; leaving it in place')
-    end+=len(tail)
-    expected=contents[start:end]
-    if 'bazzite-companion-manager/bin' not in expected or expected.count('\n')!=3:
-        raise ValueError('Modified SSH PATH block; leaving it in place')
-    tmp=path.with_name('.bashrc.bcm-uninstall-'+str(os.getpid()))
-    try:
-        tmp.write_text(contents[:start]+contents[end:],encoding='utf-8')
-        tmp.chmod(path.stat().st_mode&0o777)
-        os.replace(tmp,path)
-    finally:
-        tmp.unlink(missing_ok=True)
-    print('Removed Manager SSH PATH block',flush=True)
+    shell_path(HOME,strict=True)
 
 
 def remove(plan):

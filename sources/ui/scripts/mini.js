@@ -161,7 +161,7 @@
   try{
    const timer=await api('/api/sleep-timer');
    const statusEl=document.createElement('small');statusEl.className='dim';
-   statusEl.textContent=timer.active?sleepTimerLabel(timer):'No active sleep timer.';
+   statusEl.textContent=timer.active||timer.unknown?sleepTimerLabel(timer):'No active sleep timer.';
    const actionSel=document.createElement('select');actionSel.setAttribute('aria-label','Timer action');
    actionSel.append(new Option('Suspend','suspend',false,timer?.action!=='shutdown'),
     new Option('Shut down','shutdown',false,timer?.action==='shutdown'));
@@ -172,7 +172,7 @@
     btns.append(b);
    }
    const cancelBtn=document.createElement('button');cancelBtn.type='button';cancelBtn.className='btn tiny warning';
-   cancelBtn.textContent='Cancel timer';cancelBtn.disabled=!timer?.active;
+   cancelBtn.textContent='Cancel timer';cancelBtn.disabled=!timer?.active&&!timer?.unknown;
    cancelBtn.onclick=()=>updateTimer({cancel:true});
    const feedback=document.createElement('output');
    feedback.className='error';
@@ -187,8 +187,8 @@
    }
    area.updateTimer=state=>{
     if(area.inert||!statusEl.isConnected)return;
-    statusEl.textContent=state.active?sleepTimerLabel(state):'No active sleep timer.';
-    cancelBtn.disabled=!state.active;
+    statusEl.textContent=state.active||state.unknown?sleepTimerLabel(state):'No active sleep timer.';
+    cancelBtn.disabled=!state.active&&!state.unknown;
     if(state.active&&timer.deadline!==state.deadline)actionSel.value=state.action||'suspend';
     timer.deadline=state.deadline;
    };
@@ -409,8 +409,8 @@
       b.onclick=async()=>{
        if(item.highRisk&&!await bcmCompanion.ask(`Run "${item.label}" now?`))return;
        try{
-        await api('/api/actions-test/run',{action:item.id,confirmed:true});
-        miniMessage(`Ran ${item.label}.`);
+        const result=await api('/api/actions-test/run',{action:item.id,confirmed:true});
+        miniMessage(result.message||'Action requested.');
        }catch(err){miniMessage(err.message,true);}
       };
       return b;

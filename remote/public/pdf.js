@@ -85,7 +85,7 @@ export function referencePDF(pc, sections) {
           glyph(section, token, 53 + index * 46, y - 3);
         });
         text((row.name || row.action).slice(0, 42), 245, y - 3);
-        if (!keyboard) text((row.hold_ms / 1000).toFixed(2) + 's', 517, y - 3, 9);
+        if (Number.isFinite(row.hold_ms)) text((row.hold_ms / 1000).toFixed(2) + 's', 517, y - 3, 9);
         y -= 23;
       }
     }

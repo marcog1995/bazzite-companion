@@ -12,7 +12,8 @@ function devicePermissionLabel(device,permission,label,operation,confirmEnable='
  check.dataset.permission=permission;
  check.onchange=()=>run(async()=>{
   const enabled=check.checked;
-  if(enabled&&device.realm==='http'&&UNENCRYPTED_CONFIRMATIONS[permission]
+  const unencryptedConfirmed=enabled&&device.realm==='http'&&Boolean(UNENCRYPTED_CONFIRMATIONS[permission]);
+  if(unencryptedConfirmed
    &&!await bcmCompanion.ask(device.name+' uses Local HTTP, which is not encrypted. '+UNENCRYPTED_CONFIRMATIONS[permission]+' Continue?')){
    check.checked=false;return;
   }
@@ -21,7 +22,7 @@ function devicePermissionLabel(device,permission,label,operation,confirmEnable='
    check.checked=true;return;
   }
   check.disabled=true;
-  try{await api('/api/lan/remote',{operation,id:device.id,enabled});}
+  try{await api('/api/lan/remote',{operation,id:device.id,enabled,unencryptedConfirmed});}
   finally{await refreshRemote();}
  });
  wrapper.append(check,' '+label);

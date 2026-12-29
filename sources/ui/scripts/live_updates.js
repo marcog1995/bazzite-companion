@@ -161,13 +161,26 @@ document.addEventListener('focusout',()=>{
  if(deferredEditors.has(currentTab))queueLive(['retry-editor']);
 });
 
- $('quit').onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Close Manager?'))return;await api('/api/stop',{});document.body.innerHTML='<main style="padding:4rem;color:white;font:20px system-ui">Manager closed. You can close this window.</main>';try{window.close()}catch(_){}});
+function managerClosedNotice(){
+ const notice=document.createElement('main');
+ notice.className='manager-closed';
+ notice.textContent='Manager closed. You can close this window.';
+ return notice;
+}
+$('quit').onclick=()=>run(async()=>{
+ if(!await bcmCompanion.ask('Close Manager?'))return;
+ await api('/api/stop',{});
+ document.body.replaceChildren(managerClosedNotice());
+ try{window.close()}catch(_){}
+});
 document.querySelectorAll('[data-sleep-timer]').forEach(button=>button.onclick=()=>run(async()=>{
  const result=await api('/api/sleep-timer',{minutes:Number(button.dataset.sleepTimer),action:$('sleepTimerAction').value});
  renderSleepTimer(result);notify('Sleep timer set.');
 }));
 $('sleepTimerCancel').onclick=()=>run(async()=>{
- renderSleepTimer(await api('/api/sleep-timer',{cancel:true}));notify('Sleep timer cancelled.');
+ try{renderSleepTimer(await api('/api/sleep-timer',{cancel:true}));}
+ catch(error){renderSleepTimer({unknown:true});throw error;}
+ notify('Sleep timer cancelled.');
 });
 setInterval(()=>{
  if(currentTab!=='steam'||document.hidden||!sleepTimerAvailable)return;

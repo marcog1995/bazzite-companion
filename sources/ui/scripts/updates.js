@@ -69,10 +69,8 @@ function showReleasePreview(result, name){
 const updateScope='The update adds any missing System Features, including power and display manager recovery permissions. Existing settings are kept.';
 async function triggerSelfUpdate(){
  const currentVer=$('runningVersion')?.textContent||'this release';
- const migrateLegacy=lastState?.legacyExperimentalUpdate===true;
- const choice=migrateLegacy?'Switch this legacy installation to the Experimental update channel?\n\n':'';
- if(!await bcmCompanion.ask(`${choice}Update the installed Manager and all installed components to v${currentVer}?\n\n${updateScope}`))return;
- const result=await api('/api/update/self',{confirmed:true,migrateLegacy});
+ if(!await bcmCompanion.ask(`Update the installed Manager and all installed components to v${currentVer}?\n\n${updateScope}`))return;
+ const result=await api('/api/update/self',{confirmed:true});
  showManagerUpdate({running:true,operation:result.jobToken,output:result.message});
  void watchManagerUpdate({reload:true});
 }

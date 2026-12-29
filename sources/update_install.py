@@ -98,11 +98,11 @@ def inspect_package(path):
     return {**release.inspect_archive(path), 'kind': 'zip'}
 
 
-def preview(path, mode, *, allow_legacy=False, newer_only=False, switch_from=None):
+def preview(path, mode, *, newer_only=False, switch_from=None):
     if mode!='manager':
         raise ValueError('Only full Manager updates are supported')
     info=inspect_package(path)
-    current=release.check_update_version(info, allow_legacy=allow_legacy, newer_only=newer_only,
+    current=release.check_update_version(info, newer_only=newer_only,
                                          switch_from=switch_from)
     if switch_from is not None:
         if not newer_only or info['kind'] != 'pyz' or release.VERSION != switch_from:
@@ -152,10 +152,10 @@ def validate_switch_settings(source, backup, parts):
         raise ValueError('The target Manager could not validate the settings or installed components. No changes made.')
 
 
-def apply_locked(package, mode, *, expected_sha256=None, allow_legacy=False, newer_only=False,
+def apply_locked(package, mode, *, expected_sha256=None, newer_only=False,
                  switch_from=None, backup=None):
-    plan=preview(package, mode, allow_legacy=allow_legacy, newer_only=newer_only, switch_from=switch_from)
-    if switch_from and (not expected_sha256 or not backup or allow_legacy):
+    plan=preview(package, mode, newer_only=newer_only, switch_from=switch_from)
+    if switch_from and (not expected_sha256 or not backup):
         raise ValueError('A verified download and configuration backup are required to switch channels.')
     if expected_sha256 and plan['sha256'] != expected_sha256:
         raise ValueError('The selected release changed after verification. Select it again.')
@@ -195,8 +195,6 @@ def apply_locked(package, mode, *, expected_sha256=None, allow_legacy=False, new
             command = [sys.executable, str(core), '--components', ','.join(sorted(parts)), '--upgrade']
             if switch_from:
                 command.extend(['--switch-from', switch_from])
-            if allow_legacy:
-                command.append('--migrate-legacy-experimental')
             subprocess.run(command, check=True)
             if CONTROLLER_RUNTIME in parts:
                 print('\n=== Update existing controller readers ===',flush=True)
@@ -206,7 +204,7 @@ def apply_locked(package, mode, *, expected_sha256=None, allow_legacy=False, new
                 print('\n=== Update installed Decky plugin ===',flush=True)
                 subprocess.run([sys.executable,str(source/'decky_installer.py'),'--upgrade','--strict'],check=True)
             print('\n=== Install/update permanent KDE application ===',flush=True)
-            installed=release.install_launcher(candidate, allow_legacy=allow_legacy, switch_from=switch_from)
+            installed=release.install_launcher(candidate, switch_from=switch_from)
             if switch_from and set(release.installed_versions()) != {plan['version']}:
                 raise ValueError('Installed component versions do not match the target release.')
             if switch_from and 'decky' in parts:
@@ -233,12 +231,11 @@ def main():
     ap.add_argument('--switch-from')
     ap.add_argument('--backup', type=Path)
     ap.add_argument('--newer-only', action='store_true')
-    ap.add_argument('--migrate-legacy-experimental', action='store_true')
     args=ap.parse_args()
     try:
         return apply(args.apply, args.mode, expected_sha256=args.expected_sha256,
                      switch_from=args.switch_from, backup=args.backup,
-                     newer_only=args.newer_only, allow_legacy=args.migrate_legacy_experimental)
+                     newer_only=args.newer_only)
     except (OSError,ValueError,RuntimeError,subprocess.CalledProcessError) as exc:
         print('UPDATE FAILED:',exc,file=sys.stderr)
         print('Existing user configuration was not intentionally cleared. Review the error and retry after resolving it.',file=sys.stderr)

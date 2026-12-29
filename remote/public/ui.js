@@ -1410,8 +1410,16 @@ function openJsonExchangeDialog(section, online, h) {
       node('h2', {}, 'Import / Export Configuration'),
       node('p', {class:'muted'}, `Export or import ${section === 'keyboard' ? 'keyboard shortcuts' : 'controller mappings'} as a portable JSON file.`),
       row(
-        button('Export Configuration', () => { close(); h.exportProfile(section); }, {kind:'primary', disabled:!online}),
-        button('Import Configuration', () => { close(); h.importProfile(section); }, {disabled:!online}),
+        button('Export Configuration', () => { close(); h.profile(section); }, {kind:'primary', disabled:!online}),
+        button('Import Configuration', () => {
+          const picker=node('input',{type:'file',accept:'.json,application/json'});
+          picker.onchange=async()=>{
+            const file=picker.files[0];
+            if(file && confirm('Replace this section on the PC with the selected profile?') &&
+               await h.profile(section,file))close();
+          };
+          picker.click();
+        }, {disabled:!online}),
         button('Close', close))));
   dialog.addEventListener('cancel', close);
   document.body.append(dialog);
@@ -1426,18 +1434,21 @@ function shortcutAvailability(components,enabled) {
   };
 }
 
+function shortcutTools(pc,state,h,active,currentController) {
+  return pc?.draft ? node('div', {class:'toolbar'},
+    button('Import / Export Configuration', () => openJsonExchangeDialog(active, state.connection === 'Online', h), {disabled:state.connection !== 'Online'}),
+    button('Download PDF', () => openPdfPickerDialog(active === 'keyboard' ? 'keyboard' : currentController, sections => h.pdf(sections)))) : null;
+}
+
 export function shortcutsPage(pc, state, h, subtab, currentController) {
   const components = state.components || pc?.snapshot?.components;
   const enabled = state.componentEnabled || pc?.snapshot?.componentEnabled;
   const {controllers:ctrlOk,keyboard:kbOk} = shortcutAvailability(components,enabled);
   const active = (subtab === 'keyboard' && kbOk) || !ctrlOk ? 'keyboard' : 'controllers';
-  const profileSection = active === 'keyboard' ? 'keyboard' : 'controllers';
   const tabs = node('div', {class:'toolbar', role:'group', 'aria-label':'Shortcuts sections'},
     ctrlOk && button('Controller Mappings', () => h.shortcutsTab('controllers'), {kind:active === 'controllers' ? 'primary' : '', 'aria-pressed':String(active === 'controllers')}),
     kbOk && button('Keyboard Shortcuts', () => h.shortcutsTab('keyboard'), {kind:active === 'keyboard' ? 'primary' : '', 'aria-pressed':String(active === 'keyboard')}));
-  const exportBar = pc?.draft ? node('div', {class:'toolbar'},
-    button('Import / Export Configuration', () => openJsonExchangeDialog(profileSection, state.connection === 'Online', h), {disabled:state.connection !== 'Online'}),
-    button('Download PDF', () => openPdfPickerDialog(active === 'keyboard' ? 'keyboard' : currentController, sections => h.pdf(sections)))) : null;
+  const exportBar = shortcutTools(pc,state,h,active,currentController);
   const body = mappings(pc, state, h, active === 'keyboard' ? 'keyboard' : currentController, true);
   return node('div', {class:'stack'},
     title('Shortcuts', 'Manage controller mappings and keyboard shortcuts. Edits sync to your PC.'),
@@ -1704,11 +1715,11 @@ export function mappings(pc, state, h, kind, embedded = false) {
     editors.length ? editors : notice('No mappings saved.')));
 
   function editor(id, binding, fresh = false) {
-    const name = input(binding.name || '', {maxlength:70});
+    const name = input(binding.name || '');
     const options = actions.some(([key]) => key === binding.action) ? actions : [[binding.action,binding.action], ...actions];
     const action = select(options, binding.action);
     if (fresh) {
-      const suggestedName = () => (action.selectedOptions[0]?.textContent || '').slice(0, 70);
+      const suggestedName = () => Array.from(action.selectedOptions[0]?.textContent || '').slice(0,keyboard?70:100).join('');
       let customized = false;
       name.value = suggestedName();
       name.addEventListener('input', () => { customized = Boolean(name.value.trim()) && name.value !== suggestedName(); });
@@ -1718,9 +1729,14 @@ export function mappings(pc, state, h, kind, embedded = false) {
     let comboInput, getRow, summary, timing;
     if (keyboard) {
       const key = select(KEYS, binding.key);
+      const minimum = () => catalog.minHoldMs?.[action.value] ?? 100;
+      const defaultHold = () => catalog.defaultHoldMs?.[action.value] ?? Math.max(1800,minimum());
+      const hold = input(binding.hold_ms ?? defaultHold(), {type:'number',min:minimum(),max:15000});
+      timing = field('Hold Time (ms)',hold);
+      action.addEventListener('change',()=>{hold.min=minimum();hold.value=defaultHold();});
       const mods = MODIFIERS.map(m => check(m, binding.modifiers.includes(m)));
       comboInput = grid(field('Key', key), row(mods.map(([label]) => label)));
-      getRow = () => ({...binding, id, key:key.value, modifiers:MODIFIERS.filter((_, i) => mods[i][1].checked)});
+      getRow = () => ({...binding, id, hold_ms:Number(hold.value), key:key.value, modifiers:MODIFIERS.filter((_, i) => mods[i][1].checked)});
       summary = [...binding.modifiers, binding.key].join(' + ');
     } else {
       const btns = pc.snapshot.controllers[kind].buttons;
@@ -1786,7 +1802,7 @@ function sleepTimerCard(state,h) {
   const actionSelect = select([['suspend','Suspend'],['shutdown','Shut down']], state.sleepTimerAction || 'suspend',
     {id:'sleep-timer-action','aria-label':'Timer action','data-deadline':String(state.sleepTimer)});
   const actionText = state.sleepTimerAction === 'shutdown' ? 'Shut down' : 'Suspend';
-  const statusText = Number.isFinite(state.sleepTimer)
+  const statusText = state.timerUnknown ? 'Timer status unknown. Retry cancellation.' : Number.isFinite(state.sleepTimer)
     ? `${actionText} ${sleepTimerLabel(state.sleepTimer)}`
     : sleepTimerLabel(state.sleepTimer);
   return node('section',{class:'card stack',id:'sleep-timer-card','aria-label':'Sleep timer'},
@@ -1797,7 +1813,7 @@ function sleepTimerCard(state,h) {
       ...bcmCompanion.timerMinutes.map(minutes => button(minutes + ' min', () => h.sleepTimer({minutes, action:actionSelect.value}),
         {title:'Run after ' + minutes + ' minutes'})),
       button('Cancel', () => h.sleepTimer({cancel:true}), {id:'sleep-timer-cancel',
-        disabled:!Number.isFinite(state.sleepTimer)})),
+        disabled:!state.timerUnknown&&!Number.isFinite(state.sleepTimer)})),
     notice('Suspends or shuts down the PC after the selected delay. Starting a new timer replaces the current one.'));
 }
 
@@ -2563,7 +2579,7 @@ export function displaysPage(pc, state, h) {
   function displayEditor(name, profile) {
     const editingNew = !name;
     const profileName = editingNew ? input('', {maxlength:41, placeholder:'living-room'}) : null;
-    const description = input(profile.description || '', {maxlength:300});
+    const description = input(profile.description || '');
     const extraOutput = input('', {maxlength:60, placeholder:'HDMI-A-1'});
     const audio = profile.audio;
     const audioModes = [['keep','Keep current output'],['auto','Automatic'],['display','Follow display audio'],['device','Choose an output']];

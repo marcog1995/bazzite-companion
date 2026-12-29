@@ -6,7 +6,7 @@ Channel switches require switchCompatibility 2. A reader that ignores deviceType
 
 ### 1.5.3-experimental.33 · Startup checks and release channels
 
-Keep startupCheck independent of updateCheck in saved preferences and backups. Automatic startup needs both. Foreground and minimized login run one forced check per process. Only periodic checks honor the daily interval. Track failed attempts separately from successful checks. See [channel switch requirements](checklist-33.md). A manual check remains an explicit request.
+Keep startupCheck independent of updateCheck in saved preferences and backups. Automatic startup needs both. Foreground and minimized login run one forced check per process. Only periodic checks honor the daily interval. Track failed attempts separately from successful checks. See channel switch requirements above. A manual check remains an explicit request.
 
 ### 1.5.3-experimental.30 · Shared launcher and controls
 

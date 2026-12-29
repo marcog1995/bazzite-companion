@@ -684,11 +684,11 @@ def revoke(key):
         write(DEVICES, registered)
 
 
-def streaming_permission(key, enabled):
-    set_device_permission(key, enabled, 'streaming')
+def streaming_permission(key, enabled, *, unencrypted_confirmed=False):
+    set_device_permission(key, enabled, 'streaming',unencrypted_confirmed=unencrypted_confirmed)
 
 
-def set_device_permission(key, enabled, permission):
+def set_device_permission(key, enabled, permission, *, unencrypted_confirmed=False):
     if permission not in ('streaming', 'file-transfer', 'remote-input','integrations','automation'):
         raise ValueError('Choose an available device permission.')
     with pairing_lock():
@@ -696,6 +696,9 @@ def set_device_permission(key, enabled, permission):
         if not isinstance(key, str) or key not in registered or type(enabled) is not bool:
             raise ValueError('Choose a paired device and its permission.')
         entry = registered[key]
+        if (enabled and permission in SENSITIVE_SCOPES and permission not in entry['scopes']
+                and entry.get('realm')=='http' and unencrypted_confirmed is not True):
+            raise PermissionError('Confirm unencrypted Local HTTP access before granting this permission.')
         if permission=='integrations' and enabled and (entry.get('realm','https')!='https' or
                 not {'control','configuration'}.issubset(entry['scopes'])):
             raise PermissionError

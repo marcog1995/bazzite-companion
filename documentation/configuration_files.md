@@ -34,6 +34,12 @@ The streaming directory keeps Bazzite Companion's private Sunshine profile and i
 
 The private pairing file `remote-devices.json` holds notification subscriptions, category choices and deduplication state. `remote-push-key.json` stores the installation signing key. `remote-integrations.json` holds action grants and credential hashes. Keep these files private. Ordinary maintenance retains them. Complete Cleanup removes them. Use Manager to revoke individual devices and integrations.
 
+## Manager backup
+
+The PC backup includes Quick Panel order, hidden sections and Quick Access, the preferred Game Mode connector, keyboard Hold Time and controller synchronization. Restoring a disconnected connector shows a warning. The preference takes effect on the next Game Mode start. Restore never applies a display layout. Remote keeps its local preferences on each device.
+
+Complete Cleanup removes the BC Game Mode override only when the file contains the single connector setting written by Manager. Uninstall keeps it.
+
 ## Migration checklist
 
 Use **System Management → Settings → Configuration Backup** for display profiles including profile audio, controller and keyboard mappings, controller synchronization and preference, aliases, favorites, action metadata, feature activation, appearance, desktop notifications, tray preferences, PC metrics, managed encoder preferences and automation definitions. Restore validates the document first and rolls back configuration writes on failure. Restoring a profile does not apply it to a display.

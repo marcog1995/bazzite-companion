@@ -881,6 +881,61 @@ def main():
         run("location.hash='#controllers'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Shortcuts')
         check_context_guide(run, 'shortcuts', 'Controller Mappings')
+        assert run("""
+          const fetchBefore=window.fetch,confirmBefore=window.confirm;
+          const anchor=HTMLAnchorElement.prototype.click,input=HTMLInputElement.prototype.click;
+          const wait=async fn=>{for(let n=0;n<150;n++){if(fn())return;await new Promise(r=>setTimeout(r,20));}
+            throw Error('Profile exchange timeout '+String(fn));};
+          const button=label=>[...document.querySelectorAll('main button,dialog button')].find(b=>b.textContent===label&&!b.disabled);
+          const create=URL.createObjectURL, downloads=new Map();
+          let blob, imported, file;
+          const assign=control=>{const dt=new DataTransfer();dt.items.add(file);control.files=dt.files;};
+          try{
+            window.confirm=()=>true;
+            window.fetch=async (url,options)=>{
+              if(!String(url).endsWith('/profile-exchange'))return fetchBefore(url,options);
+              const {section,document}=JSON.parse(options.body);
+              if(document){imported=document;return Response.json({message:'Imported'});}
+              const data=section==='keyboard'?{version:2,bindings:[{id:'audio',hold_ms:500}]}:
+                {steam:[],xbox:[],dualsense:[],dualshock4:[]};
+              return Response.json({format:'bazzite-companion-manager-profile',schema:1,section,data});
+            };
+            URL.createObjectURL=value=>{const url=create.call(URL,value);downloads.set(url,value);return url;};
+            HTMLAnchorElement.prototype.click=function(){blob=downloads.get(this.href);};
+            HTMLInputElement.prototype.click=function(){assign(this);this.dispatchEvent(new Event('change'));};
+            for(const settings of [false,true])for(const section of ['controllers','keyboard']){
+              blob=imported=null;
+              location.hash=settings?'#settings':'#'+section;
+              const open='Import / Export Configuration';
+              if(settings){
+                await wait(()=>document.querySelector('#profile-section')&&button('Export from PC'));
+                document.querySelector('#profile-section').value=section;
+                button('Export from PC').click();
+              }else{
+                await wait(()=>button(open)&&button(section==='keyboard'?'Keyboard Shortcuts':'Controller Mappings')?.getAttribute('aria-pressed')==='true');
+                button(open).click();button('Export Configuration').click();
+              }
+              await wait(()=>blob);
+              const parsed=JSON.parse(await blob.text());
+              if(parsed.section!==section||!parsed.data)throw Error('Incorrect profile');
+              file=new File([blob],'test.json',{type:'application/json'});
+              if(settings){
+                const control=document.querySelector('#profile-section').closest('details').querySelector('input[type=file]');
+                assign(control);button('Import to PC').click();
+              }else{button(open).click();button('Import Configuration').click();}
+              await wait(()=>imported);
+              if(JSON.stringify(imported)!==JSON.stringify(parsed))throw Error('Wrong imported document');
+              await wait(()=>!document.querySelector('#shortcuts-json-dialog'));
+              await new Promise(r=>setTimeout(r,150));
+            }
+          }finally{
+            URL.createObjectURL=create;window.fetch=fetchBefore;window.confirm=confirmBefore;
+            HTMLAnchorElement.prototype.click=anchor;HTMLInputElement.prototype.click=input;
+            location.hash='#controllers';
+          }
+          return true;
+        """) == 'true'
+        wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Shortcuts')
         assert run("""const version=document.querySelector('[name=bcm-remote-build]').content;
           const {openGuide}=await import('./ui.js?b='+version);
           for (const [alias,expected] of [['controllers-and-shortcuts','shortcuts'],['keyboard','shortcuts'],['virtual-pad','remote-input']]) {
@@ -923,11 +978,15 @@ def main():
           [...document.querySelectorAll('button')].find(b => b.textContent === 'Add shortcut').click();
           const editor = document.querySelector('main details');
           editor.querySelector('input').value = 'Keyboard fixture';
+          const hold=editor.querySelector('input[type=number]');
+          if(!hold || hold.max!=='15000')throw Error('Keyboard hold editor unavailable');
+          hold.value='875';
           window.scrollTo(0,document.body.scrollHeight);
           [...editor.querySelectorAll('button')].find(b => b.textContent === 'Save locally').click();
           return true;
         """)
         wait_for(lambda: run("return document.querySelector('main summary')?.textContent") == 'Keyboard fixture')
+        assert run("return document.querySelector('main details input[type=number]').value")=='875'
         wait_for(lambda:run("return !document.querySelector('details[open]') && scrollY === 0")=='true')
         run("""
           const editor = document.querySelector('main details');

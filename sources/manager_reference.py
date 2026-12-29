@@ -40,7 +40,7 @@ def shortcut_reference():
         if binding.get('enabled',True) and binding.get('action') in live_actions:
             mods=[m.title() for m in ('CTRL','ALT','SHIFT') if m in binding['modifiers']]
             keyboard.append({'buttons':' + '.join([*mods,binding['key']]),
-                             'tokens':[], 'action':binding.get('name') or binding['action'], 'hold':'—'})
+                             'tokens':[], 'action':binding.get('name') or binding['action'], 'hold':f"{binding['hold_ms']/1000:.2f}s"})
     state=manager_components.installed_components()
     if state['keyboard']:
         sections.append({'id':'keyboard','title':'Keyboard','entries':keyboard})

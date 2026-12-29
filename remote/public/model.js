@@ -103,7 +103,7 @@ function object(value, keys, max = 256) {
     throw Error('Invalid configuration format.');
   }
 }
-function text(value, limit) { return typeof value === 'string' && value.length <= limit && !/[\x00-\x1f\x7f]/.test(value); }
+function text(value, limit) { return typeof value === 'string' && Array.from(value).length <= limit && !/[\x00-\x1f\x7f]/.test(value); }
 function number(value, min, max) { return Number.isInteger(value) && value >= min && value <= max; }
 
 export function validateConfig(config, snapshot, previous) {
@@ -125,7 +125,8 @@ export function validateConfig(config, snapshot, previous) {
       object(row, ['name','buttons','action','hold_ms','cooldown_ms','enabled','sync_id']);
       const min = snapshot.catalog.minHoldMs?.[row.action] ?? known.get(row.action)?.minHoldMs ?? 100;
       const chord = Array.isArray(row.buttons) && [...row.buttons].sort().join('+');
-      if (!ID.test(id) || !text(row.name ?? '', 70) || !chord || ![2,3].includes(row.buttons.length) ||
+      if (!text(row.name ?? '',100)) throw Error('Controller name must be at most 100 printable characters.');
+      if (!ID.test(id) || !chord || ![2,3].includes(row.buttons.length) ||
           new Set(row.buttons).size !== row.buttons.length || row.buttons.some(b => !snapshot.controllers[kind].buttons.includes(b)) ||
           !number(row.hold_ms, min, 15000) || !number(row.cooldown_ms ?? 1000, 0, 60000) ||
           !knownAction(row, previous?.controllers[kind][id]) || typeof (row.enabled ?? true) !== 'boolean' ||
@@ -137,8 +138,12 @@ export function validateConfig(config, snapshot, previous) {
   object(config.keyboard, null, 64);
   const combos = new Set();
   for (const [id, row] of Object.entries(config.keyboard)) {
-    object(row, ['id','name','key','modifiers','action','enabled']);
-    if (!HOTKEY.test(id) || row.id !== id || !text(row.name ?? '', 70) || !KEYS.includes(row.key) ||
+    object(row, ['id','name','key','modifiers','action','enabled','hold_ms']);
+    const minimum = snapshot.catalog.minHoldMs?.[row.action] ?? known.get(row.action)?.minHoldMs ?? 100;
+    if (row.hold_ms !== undefined && !number(row.hold_ms,minimum,15000))
+      throw Error('Keyboard Hold Time must be between ' + minimum + ' and 15000 ms.');
+    if (!text(row.name ?? '',70)) throw Error('Keyboard shortcut name must be at most 70 printable characters.');
+    if (!HOTKEY.test(id) || row.id !== id || !KEYS.includes(row.key) ||
         !Array.isArray(row.modifiers) || row.modifiers.length < 2 || new Set(row.modifiers).size !== row.modifiers.length ||
         row.modifiers.some(m => !MODIFIERS.includes(m)) || !knownAction(row, previous?.keyboard[id]) ||
         typeof (row.enabled ?? true) !== 'boolean') throw Error('Choose a supported key, at least two modifiers and an action.');
@@ -170,7 +175,8 @@ export function validateConfig(config, snapshot, previous) {
         throw Error('Review the streaming profile displays and anchor.');
     }
     object(profile, ['description','outputs','audio']);
-    if (name.trim() !== name || !PROFILE.test(name) || !text(profile.description ?? '', 300)) throw Error('Use a profile name that starts with a letter and contains letters, digits, spaces, - or _.');
+    if (!text(profile.description ?? '',300)) throw Error('Display description must be at most 300 printable characters.');
+    if (name.trim() !== name || !PROFILE.test(name)) throw Error('Use a profile name that starts with a letter and contains letters, digits, spaces, - or _.');
     const uniqueKey=(streaming?'stream:':'standard:')+name.toLowerCase();
     if (names.has(uniqueKey)) throw Error('A profile already uses this name.');
     names.add(uniqueKey);
@@ -357,11 +363,15 @@ export function importBackup(file, current, snapshot) {
   if (current.favorites && !candidate.favorites) {
     candidate.favorites = file.preferences?.favorites ? favoriteMap(file.preferences.favorites) : current.favorites;
   } else if (!current.favorites) delete candidate.favorites;
+  for (const row of Object.values(candidate.keyboard ?? {})) {
+    const fallback=snapshot.catalog.defaultHoldMs?.[row?.action];
+    if(row && row.hold_ms===undefined && fallback!==undefined)row.hold_ms=fallback;
+  }
   return validateConfig(candidate, snapshot, current);
 }
 
 export class ApiError extends Error {
-  constructor(message, status) { super(message); this.status = status; }
+  constructor(message, status, code) { super(message); this.status = status; this.code = code; }
 }
 
 export async function request(pc, route, body, fetcher = fetch, signal) {
@@ -388,7 +398,7 @@ export async function request(pc, route, body, fetcher = fetch, signal) {
     if (response.status === 404 || (payload.protocol !== undefined && payload.protocol !== 1)) {
       throw new ApiError('This endpoint needs a Manager with Remote API v1.', 426);
     }
-    if (!response.ok) throw new ApiError(payload.error || 'The Manager rejected the request.', response.status);
+    if (!response.ok) throw new ApiError(payload.error || 'The Manager rejected the request.', response.status, payload.code);
     if (['pair','status','snapshot','sync'].includes(route) && payload.protocol !== 1) {
       throw new ApiError('Unsupported Remote protocol.', 426);
     }

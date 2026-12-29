@@ -23,7 +23,7 @@ jobs:
       - name: Install runtime and headless browser test dependencies
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-            git python3 python3-gobject python3-cryptography ruff nodejs npm ImageMagick openssl qrencode-libs curl diffutils \
+            git python3 python3-gobject python3-cryptography ruff ShellCheck nodejs npm ImageMagick openssl qrencode-libs curl diffutils \
             xorg-x11-server-Xvfb xorg-x11-xauth xdotool gtk4 webkitgtk6.0 mesa-dri-drivers \
             systemd shadow-utils util-linux dbus-daemon dejavu-sans-fonts \
             gobject-introspection glib-networking gstreamer1-plugins-good gstreamer1-plugins-bad-free
@@ -44,8 +44,10 @@ jobs:
         run: |
           python3 -B tools/release_workflow.py check "$GITHUB_REF_NAME" "$GITHUB_SHA" "$GITHUB_REPOSITORY"
 
-      - name: Check the Python sources with Ruff
-        run: ruff check .
+      - name: Check Python and Bash sources
+        run: |
+          ruff check .
+          git grep -IlzE '^#!(/usr/bin/env |/bin/)bash' -- sources | xargs -0 shellcheck -S error
 
       - name: Build Remote PWA bundle
         run: python3 -B remote/build.py

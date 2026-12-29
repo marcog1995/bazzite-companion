@@ -365,6 +365,10 @@ def audio():
             'media': audio_read('playerctl', 'status')}
 
 
+class ActionBusy(Exception):
+    payload = {'error':'Another action is running. Wait for it to finish.', 'code':'action_busy'}
+
+
 class ClipboardError(ValueError):
     pass
 
@@ -876,7 +880,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if not access.active_config(config) or not manager_components.component_enabled('bcm-remote',{'bcm-remote':access.addon_installed()}):
                 return self.send(409,{'error':'Remote is disabled.'})
             if not self.server.action_gate.acquire(blocking=False):
-                return self.send(409,{'error':'Another action is running.'})
+                raise ActionBusy
             try:
                 allowed,scopes = integrations.authorize(self.headers['Authorization'],operation,data)
                 result = {'ok':True}
@@ -888,6 +892,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
                     run_action(dict(action=action,confirmation='EXECUTE' if allowed[action]['risk'] else ''),scopes)
             finally:
                 self.server.action_gate.release()
+        except ActionBusy:
+            return self.send(409,ActionBusy.payload)
         except PermissionError:
             return self.send(403,{'error':'Invalid credential or action not authorized.'})
         except (ValueError,TypeError,RecursionError):
@@ -958,8 +964,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return self.send(422, {'error': str(error)})
         except ClipboardError as error:
             return self.send(422, {'error': str(error), 'feature': 'clipboard'})
+        except ActionBusy:
+            return self.send(409,ActionBusy.payload)
         except sync.RevisionConflict:
-            return self.send(409, {'error': 'Configuration changed. Read the latest revision.'})
+            return self.send(409, {'error':'Configuration changed. Read the latest revision.', 'code':'revision_conflict'})
         except (ValueError, KeyError, TypeError, RecursionError, RuntimeError) as error:
             message = str(error)[:350] if route in {'sync', 'select-audio-output', 'select-microphone', 'apply-display', 'select-display',
                 'streaming-start','streaming-stop','streaming-layout','streaming-recover','streaming-keep-layout','streaming-text','streaming-qam','aliases-update','profile-exchange','action-preview','display-preview',
@@ -1069,7 +1077,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             raise PermissionError
         if route in {'streaming-recover','streaming-keep-layout'}:
             if not self.server.action_gate.acquire(blocking=False):
-                raise ValueError('Another action is running.')
+                raise ActionBusy
             try:
                 if route == 'streaming-keep-layout':
                     if data.get('confirmed') is not True:
@@ -1083,7 +1091,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                                   'displayRecovery':self.server.streaming.recovery_status()})
         if route == 'streaming-start':
             if not self.server.action_gate.acquire(blocking=False):
-                raise ValueError('Another action is running.')
+                raise ActionBusy
             try:
                 if 'resumeInputId' in data:
                     result, cookie = self.server.streaming.reconnect(device,self.media_peer(),config,data['resumeInputId'])
@@ -1113,7 +1121,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
             return self.send(200,result)
         if route == 'streaming-layout':
             if not self.server.action_gate.acquire(blocking=False):
-                raise ValueError('Another action is running.')
+                raise ActionBusy
             try:
                 result = self.server.streaming.update_layout(
                     device, self.media_peer(), data, remote=config)
@@ -1322,6 +1330,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
                       'cursor':cursor, **sync.version_info(device)}
             if 'control' in scopes:
                 timer = manager_wake.sleep_timer_status()
+                result['timerUnknown'] = timer.get('unknown',False)
                 result['sleepTimerAction'] = timer.get('action','suspend')
                 result['sleepTimer'] = timer.get('deadline') if timer.get('active') else None
             return result
@@ -1400,7 +1409,7 @@ class RemoteHandler(BaseHTTPRequestHandler):
 
     def run_route(self, route, scopes, data):
         if not self.server.action_gate.acquire(blocking=False):
-            raise ValueError('Another action is running')
+            raise ActionBusy
         try:
             if route == 'keyboard-defaults':
                 if 'configuration' not in scopes:

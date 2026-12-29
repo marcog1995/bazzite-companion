@@ -13,7 +13,6 @@ from unittest.mock import patch
 import build_release
 import manager_fixture
 from build_release import SRC_DIR, build_pyz, current_version
-from remote.build import site_files
 
 sys.path.insert(0, str(SRC_DIR))
 import release_manager
@@ -241,33 +240,6 @@ class BackendPackagingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,error):
                     release_manager.inspect_pyz(candidate)
 
-    def test_updater_accepts_installed_release_before_automatic_remote_updates(self):
-        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        stable = current_version().partition('-')[0]
-        archive = build_pyz(stable, directory)
-        previous = directory / 'installed.pyz'
-        site = site_files('1.0.1')
-        metadata = {'release.json','release_manager.py','Decky/BazziteCompanionManager/package.json'}
-        with ZipFile(archive) as source, ZipFile(previous,'w') as package:
-            for entry in source.namelist():
-                if entry == 'BCM-Remote/app-update.js':
-                    continue
-                data = source.read(entry)
-                if entry in metadata:
-                    data = data.replace(stable.encode(), b'1.0.1')
-                if entry.endswith('/package.json'):
-                    data = data.replace(b'bazzite-companion-decky', b'bazzite-companion-manager-decky')
-                if entry.endswith('/plugin.json'):
-                    data = data.replace(b'"Bazzite Companion"', b'"Bazzite Companion Manager"')
-                if entry.startswith('BCM-Remote/'):
-                    data = site[entry.removeprefix('BCM-Remote/')]
-                package.writestr(entry,data)
-        with (patch.object(release_manager, 'CHANNEL', 'stable'),
-              patch.object(release_manager, 'APP_FILE', previous),
-              patch.object(release_manager.bcm_paths,'data_dir',return_value=directory),
-              patch.object(release_manager.bcm_paths,'config_dir',return_value=directory)):
-            self.assertEqual(release_manager.check_update_version(release_manager.inspect_pyz(archive)), '1.0.1')
-
     def test_release_requires_both_wake_helpers(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         archive = build_pyz(current_version(), directory)
@@ -283,64 +255,14 @@ class BackendPackagingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'missing required'):
                     release_manager.inspect_pyz(candidate)
 
-    def test_controller_bt_audio_required_from_1_2_10_while_1_2_9_remains_valid(self):
+    def test_current_payload_requires_installed_helpers(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        stable = current_version().partition('-')[0]
-        archive = build_pyz(stable, directory)
-        older = directory / 'older-1.2.9.pyz'
-        site = site_files('1.2.9')
-        metadata = {'release.json', 'release_manager.py', 'guides.json', 'Decky/BazziteCompanionManager/package.json'}
-        with ZipFile(archive) as source, ZipFile(older, 'w') as package:
-            for member in source.namelist():
-                if member == 'controller_bt_audio.py':
-                    continue
-                data = source.read(member)
-                if member in metadata:
-                    data = data.replace(stable.encode(), b'1.2.9')
-                if member.startswith('BCM-Remote/'):
-                    data = site[member.removeprefix('BCM-Remote/')]
-                package.writestr(member, data)
-        self.assertEqual(release_manager.inspect_pyz(older)['version'], '1.2.9')
-        if release_manager.version_tuple(current_version()) >= (1, 2, 10):
-            with (patch.object(release_manager, 'CHANNEL', 'stable'),
-                  patch.object(release_manager, 'APP_FILE', older),
-                  patch.object(release_manager.bcm_paths, 'data_dir', return_value=directory),
-                  patch.object(release_manager.bcm_paths, 'config_dir', return_value=directory)):
-                self.assertEqual(
-                    release_manager.check_update_version(release_manager.inspect_pyz(archive)),
-                    '1.2.9')
-            broken = directory / 'missing-controller-bt-audio.pyz'
-            with ZipFile(archive) as source, ZipFile(broken, 'w') as package:
+        archive = build_pyz(current_version(), directory)
+        for missing in ('controller_bt_audio.py', 'config_backup.py', 'component_state.py'):
+            broken = directory / 'broken.pyz'
+            with self.subTest(missing=missing), ZipFile(archive) as source, ZipFile(broken,'w') as package:
                 for member in source.infolist():
-                    if member.filename != 'controller_bt_audio.py':
-                        package.writestr(member, source.read(member))
-            with self.assertRaisesRegex(ValueError, 'missing required'):
-                release_manager.inspect_pyz(broken)
-
-    def test_config_backup_required_from_1_2_3_while_1_2_2_remains_valid(self):
-        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        stable = current_version().partition('-')[0]
-        archive = build_pyz(stable, directory)
-        # Validate that a 1.2.2 launcher without config_backup.py stays valid for maintenance updates.
-        older = directory / 'older-1.2.2.pyz'
-        site = site_files('1.2.2')
-        metadata = {'release.json', 'release_manager.py', 'guides.json', 'Decky/BazziteCompanionManager/package.json'}
-        with ZipFile(archive) as source, ZipFile(older, 'w') as package:
-            for member in source.namelist():
-                if member == 'config_backup.py':
-                    continue
-                data = source.read(member)
-                if member in metadata:
-                    data = data.replace(stable.encode(), b'1.2.2')
-                if member.startswith('BCM-Remote/'):
-                    data = site[member.removeprefix('BCM-Remote/')]
-                package.writestr(member, data)
-        self.assertEqual(release_manager.inspect_pyz(older)['version'], '1.2.2')
-        if release_manager.version_tuple(current_version()) >= (1, 2, 3):
-            broken = directory / 'missing-config-backup.pyz'
-            with ZipFile(archive) as source, ZipFile(broken, 'w') as package:
-                for member in source.infolist():
-                    if member.filename != 'config_backup.py':
+                    if member.filename != missing:
                         package.writestr(member, source.read(member))
             with self.assertRaisesRegex(ValueError, 'missing required'):
                 release_manager.inspect_pyz(broken)
@@ -643,8 +565,7 @@ with patch.object(Path,'home',return_value=home):
     assert 'remote_access' not in sys.modules
     conf = install_selected.CONF
     conf.mkdir(parents=True)
-    (conf/'version').write_text('1.4.9')
-    options = {'allow_legacy': update_install.release.CHANNEL == 'experimental'}
+    (conf/'version').write_text(update_install.release.VERSION)
     sys.path.append(str(package))
     import remote_access as access
     credentials = {'1'*32:'a'*43, '2'*32:'b'*43}
@@ -689,7 +610,7 @@ with patch.object(Path,'home',return_value=home):
           patch.object(update_install.release,'install_launcher',return_value={'path':str(home/'application')}) as install):
         active = True
         try:
-            update_install.apply_locked(package, 'manager', **options)
+            update_install.apply_locked(package, 'manager')
         except ValueError as error:
             assert 'Streaming is active' in str(error)
         else:
@@ -700,7 +621,7 @@ with patch.object(Path,'home',return_value=home):
             applied.clear()
             install.reset_mock()
             try:
-                assert update_install.apply_locked(package, 'manager', **options) == 0
+                assert update_install.apply_locked(package, 'manager') == 0
             except subprocess.CalledProcessError:
                 assert fail
             assert applied == (['install-components.py'] if fail else

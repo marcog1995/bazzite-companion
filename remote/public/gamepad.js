@@ -226,6 +226,8 @@ export function gamepads(send,signal,{streaming=false,warning=()=>{},congested=(
     if (signal.aborted || document.hidden) return;
     if (suspended) {
       if (streaming) {
+        // The layout editor replaces the touch surface while the pad stays attached.
+        if (editing && !state) return;
         touch=state ? neutral() : null;
         if (!state) publish();
       }

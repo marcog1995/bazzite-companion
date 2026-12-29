@@ -68,18 +68,13 @@ class ReleaseChannelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.release_channel(dict(format=2, **self.candidate('1.5.1-experimental.1')))
 
-    def test_legacy_migration_requires_consent_and_cannot_switch_new_stable(self):
+    def test_ordinary_updates_cannot_switch_any_stable_installation(self):
         candidate = self.candidate('1.5.1-experimental.1', 'experimental')
         with patch.multiple(release, CHANNEL='experimental', VERSION=candidate['version']):
             for version in ('1.4.9', '1.5.0', '1.5.1'):
                 self.backend.write_text(json.dumps(dict(format=2, **self.candidate(version))))
                 with self.assertRaisesRegex(ValueError, 'Stable'):
                     release.check_update_version(candidate)
-                if version == '1.5.1':
-                    with self.assertRaisesRegex(ValueError, 'Stable'):
-                        release.check_update_version(candidate, allow_legacy=True)
-                else:
-                    self.assertEqual(release.check_update_version(candidate, allow_legacy=True), version)
 
     def test_online_install_requires_a_newer_release_after_a_concurrent_update(self):
         self.backend.write_text(json.dumps(dict(format=2, **self.candidate('1.5.2'))))

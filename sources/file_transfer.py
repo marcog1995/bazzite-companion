@@ -235,14 +235,18 @@ class Transfers:
             return {'recent': [], 'pending': [], 'stagedBytes': 0}
         with self.database() as db:
             since = access.read(self.settings, {}).get('activitySince', 0)
-            recent = db.execute(f'SELECT {ROW_FIELDS} FROM transfers WHERE updated>? ORDER BY updated DESC,id LIMIT 3',
+            fields = f'{ROW_FIELDS}, {EXPIRY} AS deadline'
+            recent = db.execute(f'SELECT {fields} FROM transfers WHERE updated>? ORDER BY updated DESC,id LIMIT 3',
                                 (since,)).fetchall()
-            pending = db.execute(f'SELECT {ROW_FIELDS} FROM transfers WHERE {PENDING_STATES} ORDER BY created,id').fetchall()
+            pending = db.execute(f'SELECT {fields} FROM transfers WHERE {PENDING_STATES} ORDER BY created,id').fetchall()
         staged = sum(row['size'] if row['state'] == 'ready' else row['bytes']
                      for row in pending if row['direction'] == 'sent')
         def activity_row(row):
             result = dict(row)
-            if result['downloadBytes'] is not None and time.time()-result['updated'] < 20:
+            deadline = result.pop('deadline')
+            now = time.time()
+            if (result['state']=='ready' and result['direction']=='sent' and now < deadline
+                    and result['downloadBytes'] is not None and now-result['updated'] < 20):
                 result['state'] = 'downloading'
             return result
         return {'recent': [activity_row(row) for row in recent], 'pending': [activity_row(row) for row in pending],
@@ -255,7 +259,7 @@ class Transfers:
             rows = db.execute("SELECT id FROM transfers WHERE direction='sent' AND state='ready'").fetchall()
             for row in rows:
                 (self.root/identifier(row['id'])).unlink(missing_ok=True)
-                db.execute("UPDATE transfers SET state='cancelled', updated=? WHERE id=?", (time.time(),row['id']))
+                db.execute("UPDATE transfers SET state='cancelled', downloadBytes=NULL, updated=? WHERE id=?", (time.time(),row['id']))
         self.notify()
 
     def verify_space(self, fd, size):
@@ -323,7 +327,7 @@ class Transfers:
 
     def state(self, key, old, new, digest=None):
         with self.database(write=True) as db:
-            cursor = db.execute('UPDATE transfers SET state=?, updated=?, digest=COALESCE(?,digest) WHERE id=? AND state=?',
+            cursor = db.execute('UPDATE transfers SET state=?, downloadBytes=NULL, updated=?, digest=COALESCE(?,digest) WHERE id=? AND state=?',
                                 (new, time.time(), digest, key, old))
         return cursor.rowcount == 1
 
@@ -498,7 +502,7 @@ class Transfers:
             if saved and (not device or row['state']!='ready'):
                 raise TransferError('Wait for the download to finish.')
             state = 'completed' if saved else 'declined' if device is not None else 'cancelled'
-            db.execute('UPDATE transfers SET state=?, updated=? WHERE id=?', (state, time.time(), key))
+            db.execute('UPDATE transfers SET state=?, downloadBytes=NULL, updated=? WHERE id=?', (state, time.time(), key))
             if row['direction'] == 'sent' and row['state'] == 'ready':
                 (self.root / key).unlink(missing_ok=True)
         self.notify()
@@ -585,7 +589,7 @@ class Transfers:
                             blocked = True
                             continue
                     final = state if orphan_part else 'cancelled' if revoked or discard else 'expired' if expired else 'failed'
-                    db.execute('UPDATE transfers SET state=?, updated=?, folder=NULL WHERE id=?', (final, now, key))
+                    db.execute('UPDATE transfers SET state=?, downloadBytes=NULL, updated=?, folder=NULL WHERE id=?', (final, now, key))
                     changed = True
                 elif state not in ('ready', 'transferring', 'publishing') and row['updated'] < now - RETENTION:
                     db.execute('DELETE FROM transfers WHERE id=?', (key,))

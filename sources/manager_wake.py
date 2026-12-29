@@ -68,7 +68,7 @@ def wake_inventory(*, rescan=False):
 
 
 SLEEP_TIMER_DELAYS = (15, 30, 60, 90, 120)
-SLEEP_TIMER_UNIT = 'bcm-sleep-timer.service'
+SLEEP_TIMER_UNIT = release_manager.SLEEP_TIMER_UNIT
 SLEEP_TIMER_WORKER = (
     'import subprocess, sys, time\n'
     'time.sleep(int(sys.argv[1]))\n'
@@ -78,11 +78,6 @@ SLEEP_TIMER_WORKER = (
 
 def _sleep_timer_path():
     return core.CONF/'sleep-timer.json'
-
-
-def _sleep_timer_unit_active():
-    result = core.script_check(['systemctl','--user','is-active',SLEEP_TIMER_UNIT],4)
-    return result['code'] == 0 and result['output'].strip() == 'active'
 
 
 SLEEP_TIMER_ACTIONS = {'suspend':'PowerSuspend', 'shutdown':'PowerOff'}
@@ -98,16 +93,25 @@ def _power_timer_command(action='suspend'):
 
 
 def sleep_timer_status():
+    with release_manager.timer_lock():
+        return _timer_status()
+
+
+def _timer_status():
     path = _sleep_timer_path()
     inactive = {'active':False, 'deadline':None, 'minutes':None}
-    if path.is_symlink():
+    running = release_manager.timer_state(core.script_check)
+    if running is None:
+        return {**inactive,'unknown':True}
+    if not running:
         try:
             path.unlink(missing_ok=True)
         except OSError:
             pass
         return inactive
-    if not path.is_file():
-        return inactive
+    missing = dict(active=True,unknown=True,deadline=None,minutes=None)
+    if path.is_symlink() or not path.is_file():
+        return missing
     deadline = minutes = None
     action = 'suspend'
     active = False
@@ -115,28 +119,34 @@ def sleep_timer_status():
         data = json.loads(path.read_text(encoding='utf-8'))
         if isinstance(data,dict):
             deadline = data.get('deadline')
+            target = data.get('monotonicDeadline')
+            if isinstance(target,(float,int)):
+                adjusted = time.time() + max(0,target-time.monotonic())
+                if abs(adjusted-deadline) > 1:
+                    deadline = adjusted
             minutes = data.get('minutes')
             if data.get('action') in SLEEP_TIMER_ACTIONS:
                 action = data['action']
             active = (isinstance(deadline,(int,float)) and not isinstance(deadline,bool)
-                      and time.time() < deadline < 10**12
+                      and 0 < deadline < 10**12
                       and isinstance(minutes,int) and not isinstance(minutes,bool)
                       and minutes in SLEEP_TIMER_DELAYS)
     except (OSError, ValueError, TypeError):
         active = False
-    if active and _sleep_timer_unit_active():
-        result = {'active':True, 'deadline':deadline, 'minutes':minutes}
-        if action != 'suspend':
-            result['action'] = action
-        return result
-    try:
-        path.unlink(missing_ok=True)
-    except OSError:
-        pass
-    return inactive
+    if not active:
+        return missing
+    result = {'active':True, 'deadline':deadline, 'minutes':minutes}
+    if action != 'suspend':
+        result['action'] = action
+    return result
 
 
 def start_sleep_timer(minutes, action='suspend'):
+    with release_manager.installation_lock(), release_manager.timer_lock():
+        return _start_timer(minutes,action)
+
+
+def _start_timer(minutes,action):
     if isinstance(minutes,bool) or not isinstance(minutes,int) or minutes not in SLEEP_TIMER_DELAYS:
         raise ValueError('Choose 15, 30, 60, 90 or 120 minutes.')
     if action is None:
@@ -147,33 +157,41 @@ def start_sleep_timer(minutes, action='suspend'):
     kind, command = _power_timer_command(action)
     if not Path(command[0]).is_file() or not os.access(command[0], os.X_OK):
         raise ValueError('Install the power module first.')
-    core.script_check(['systemctl','--user','stop',SLEEP_TIMER_UNIT],4)
     path = _sleep_timer_path()
-    path.unlink(missing_ok=True)
+    running = release_manager.timer_state(core.script_check)
+    if running is None:
+        raise ValueError('Cannot confirm sleep timer status. Retry cancellation before starting a timer.')
+    if running:
+        release_manager.stop_timer(path,core.script_check)
     delay = minutes * 60
+    # A timeout or name collision cannot prove which process owns the unit.
+    record = dict(deadline=time.time()+delay, monotonicDeadline=time.monotonic()+delay, minutes=minutes)
+    if kind != 'suspend':
+        record['action'] = kind
+    core.backup_atomic(path, {'pending':True})
     result = core.script_check([
         'systemd-run','--user','--unit=bcm-sleep-timer','--collect',
         '-p',f'RuntimeMaxSec={delay + 120}s','--',
         sys.executable,'-c',SLEEP_TIMER_WORKER,str(delay),*command,
     ],8)
     if result['code']:
+        if release_manager.timer_state(core.script_check) is False:
+            path.unlink(missing_ok=True)
         raise ValueError('The sleep timer could not start. '+result['output'][-500:])
-    deadline = time.time() + delay
-    record = {'deadline':deadline, 'minutes':minutes}
-    if kind != 'suspend':
-        record['action'] = kind
-    core.backup_atomic(path, record)
-    return sleep_timer_status()
+    try:
+        core.backup_atomic(path, record)
+    except (OSError,ValueError):
+        release_manager.stop_timer(path,core.script_check)
+        raise
+    status = _timer_status()
+    if not status['active'] or status.get('unknown'):
+        raise ValueError('Cannot confirm the sleep timer started. Check its status.')
+    return status
 
 
 def cancel_sleep_timer():
-    result = core.script_check(['systemctl','--user','stop',SLEEP_TIMER_UNIT],4)
-    if result['code'] and _sleep_timer_unit_active():
-        raise ValueError('The sleep timer could not be stopped.')
-    try:
-        _sleep_timer_path().unlink(missing_ok=True)
-    except OSError:
-        pass
+    with release_manager.timer_lock():
+        release_manager.stop_timer(_sleep_timer_path(),core.script_check)
     return {'active':False, 'deadline':None, 'minutes':None}
 
 

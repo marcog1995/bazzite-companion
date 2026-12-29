@@ -150,6 +150,10 @@ def write_config(component):
     out=CONF/fname
     if out.is_symlink():
         raise ValueError('Unsafe configuration path: '+str(out))
+    if component=='keyboard' and not out.exists() and (KEYBOARD_LISTENER.exists() or
+            (CONF/'components.json').exists() and 'keyboard' in json.loads((CONF/'components.json').read_text()).get('components',[])):
+        print('Missing keyboard settings. Restore defaults explicitly in Manager.')
+        return
     if not out.exists():
         release_manager._atomic_bytes(out,(SRC/'config'/source).read_bytes(),0o600)
         print('DEFAULT CONFIG:',out)
@@ -171,9 +175,6 @@ def setup_shared_backend():
         if target.is_symlink():
             raise ValueError('Unsafe backend resource: '+str(target))
         release_manager._atomic_bytes(target,origin.read_bytes())
-    previous = dest/'remote_desktop.py'
-    if previous.is_file() and not previous.is_symlink():
-        previous.unlink()
     icons=dest/'assets'
     if icons.is_symlink():
         raise ValueError('Backend assets directory cannot be a symlink')
@@ -412,7 +413,7 @@ def has_sudo_nopasswd(command):
 
 def setup_power(upgrade=False):
     username=pwd.getpwuid(os.getuid()).pw_name
-    target='/etc/sudoers.d/bcm-power-'+username
+    target=str(bcm_paths.sudoers_path(username,'power'))
     if upgrade:
         if all(has_sudo_nopasswd('/usr/bin/systemctl '+op) for op in ('poweroff','reboot','suspend')):
             print('Power sudoers rule already active; preserved on update.')
@@ -455,7 +456,7 @@ def setup_display_manager(upgrade=False):
         if marker.is_file() and not sys.stdin.isatty():
             print('NOTE: Display Manager sudoers rule is missing; skipped interactive sudo during non-interactive update.')
             return
-    target='/etc/sudoers.d/bcm-display-manager-'+username
+    target=str(bcm_paths.sudoers_path(username,'display-manager'))
     if release_manager.owned_sudoers_rule(Path(target),username) is False:
         raise ValueError('An unverified Bazzite Companion display sudoers file already exists.')
     content=bcm_paths.sudoers_rule(username,'display-manager')+'\n'
@@ -498,26 +499,7 @@ def ensure_alias_path_for_bash():
     if Path(shell).name!='bash':
         print('NOTE: for non-Bash shells, add ~/.local/share/bazzite-companion-manager/bin to the remote shell PATH to use names without ~/.local/share/bazzite-companion-manager/bin/.')
         return
-    rc=HOME/'.bashrc'
-    if rc.is_symlink() or (rc.exists() and not rc.is_file()):
-        print('WARNING: ~/.bashrc is not a regular file. Configure SSH PATH manually.')
-        return
-    marker='# >>> BCM SSH COMMANDS >>>'
-    source=rc.read_text(encoding='utf-8') if rc.exists() else ''
-    if marker in source:
-        return
-    line=(marker+'\n'
-          'case ":$PATH:" in *":$HOME/.local/share/bazzite-companion-manager/bin:"*) ;; *) export PATH="$HOME/.local/share/bazzite-companion-manager/bin:$PATH" ;; esac\n'
-          '# <<< BCM SSH COMMANDS <<<\n')
-    rc.parent.mkdir(parents=True,exist_ok=True)
-    tmp=rc.with_name('.bashrc.bcm-'+str(os.getpid())+'.tmp')
-    try:
-        tmp.write_text(line+source,encoding='utf-8')
-        tmp.chmod(rc.stat().st_mode&0o777 if rc.exists() else 0o644)
-        os.replace(tmp,rc)
-    finally:
-        tmp.unlink(missing_ok=True)
-    print('SSH Bash PATH: ~/.local/share/bazzite-companion-manager/bin added with a removable managed block in ~/.bashrc.')
+    release_manager.shell_path(HOME,install=True)
 
 
 def main():
@@ -532,7 +514,6 @@ def main():
     install_mode=ap.add_mutually_exclusive_group()
     install_mode.add_argument('--upgrade',action='store_true',help='Refresh installed components while preserving optional service state')
     ap.add_argument('--switch-from')
-    ap.add_argument('--migrate-legacy-experimental', action='store_true')
     install_mode.add_argument('--defer-packages',action='store_true',help=argparse.SUPPRESS)
     a=ap.parse_args()
     if a.certificate_support:
@@ -629,7 +610,7 @@ def main():
     metadata=json.loads((SRC.parent.parent/'release.json').read_text(encoding='utf-8'))
     if a.switch_from and (not a.upgrade or metadata.get('switchCompatibility') != 2):
         raise ValueError('Channel changes require a compatible full update.')
-    release_manager.check_update_version(metadata, allow_legacy=a.upgrade and a.migrate_legacy_experimental,
+    release_manager.check_update_version(metadata,
                                          switch_from=a.switch_from)
     # Stage or repair every dependency for the selected components in one
     # consolidated transaction. The bundled installer defers this to the end

@@ -58,8 +58,6 @@ Periodic checks reuse a successful result for 24 hours and wait at least an hour
 
 Use **Choose Release ZIP / PYZ…** to reapply the current package or install a newer package from your channel. You can also launch a trusted new PYZ and select **Update Installed Manager**. This uses the new package’s compatibility checks.
 
-For a legacy 1.4.9 or 1.5.0 development installation, quit the running Manager and download the Experimental PYZ from GitHub Releases. Open it directly in KDE, select **Update Installed Manager** and confirm the switch to Experimental. These older packages used Stable metadata. The explicit switch preserves your existing installation and enables future Experimental updates. The older Manager’s file picker may reject the new version identifier.
-
 ### Origin of an update file
 
 When you select a release file, the Manager compares it with the files published on GitHub. The preview shows the result and the SHA-256.

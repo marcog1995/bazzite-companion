@@ -214,6 +214,8 @@ def files_for_user(home: Path, *, uninstall: bool = False, preserve: bool = Fals
         if override.is_file() and not override.is_symlink():
             if 'bazzite-companion-manager/' in override.read_text(errors='replace'):
                 paths.append(override)
+    if uninstall and not preserve and bcm_paths.managed_game_output(home):
+        paths.append(bcm_paths.game_output_path(home))
     if uninstall:
         paths.extend(release_manager.launcher_artifacts(home))
         paths.extend(managed_bundles(home))
@@ -228,8 +230,8 @@ def files_for_admin(username: str) -> list[Path]:
             *(Path('/etc/systemd/system')/(unit+'.d')/'zzzz-bcm.conf' for unit in SYSTEM_UNITS),
             *(Path('/etc/systemd/system/multi-user.target.wants')/unit for unit in SYSTEM_UNITS),
             *(Path('/run/systemd/system/multi-user.target.wants')/unit for unit in SYSTEM_UNITS),
-            Path('/etc/sudoers.d')/('bcm-power-'+username),
-            Path('/etc/sudoers.d')/('bcm-display-manager-'+username)]
+            bcm_paths.sudoers_path(username,'power'),
+            bcm_paths.sudoers_path(username,'display-manager')]
 
 
 def admin_removals(username):
@@ -303,33 +305,7 @@ def remove_except(path, retained):
         remove_path(path)
 
 
-def remove_shell_path(home: Path) -> None:
-    """Remove only the exact Bash PATH stanza installed by the Manager.
-
-    The stanza can move within .bashrc after users edit their configuration;
-    do not require it to be the first line, and do not erase unrelated text.
-    """
-    rc = home/'.bashrc'
-    if not rc.is_file() or rc.is_symlink():
-        return
-    block = ('# >>> BCM SSH COMMANDS >>>\n'
-             'case ":$PATH:" in *":$HOME/.local/share/bazzite-companion-manager/bin:"*) ;; *) export PATH="$HOME/.local/share/bazzite-companion-manager/bin:$PATH" ;; esac\n'
-             '# <<< BCM SSH COMMANDS <<<\n')
-    source = rc.read_text(encoding='utf-8')
-    if block not in source:
-        if '# >>> BCM SSH COMMANDS >>>' in source:
-            print('WARNING: Managed Bash PATH stanza was modified; review ~/.bashrc manually.',flush=True)
-        return
-    content = source.replace(block, '')
-    fd,tmp = tempfile.mkstemp(dir=home,prefix='.bcm-rc-')
-    try:
-        with os.fdopen(fd,'w',encoding='utf-8') as f:
-            f.write(content)
-        os.chmod(tmp,rc.stat().st_mode & 0o777)
-        os.replace(tmp,rc)
-        print('Removed Manager PATH entry from ~/.bashrc',flush=True)
-    finally:
-        Path(tmp).unlink(missing_ok=True)
+remove_shell_path = release_manager.shell_path
 
 
 def preview(mode: str, home: Path, username: str, dependencies=None) -> str:
@@ -468,6 +444,9 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
             print('Administrator authentication failed; nothing was removed.',file=sys.stderr)
             return record_incomplete(2)
         failed.append('Administrator authentication failed. Managed system files were kept for retry.')
+    if not attempt('Stop sleep timer', lambda: release_manager.retire_timer(config)):
+        return record_incomplete(1)
+
     def cleanup_audio():
         controller_bt_audio.cleanup(home)
         return True
@@ -583,6 +562,8 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
     attempt('Remove the Manager PATH entry',lambda: remove_shell_path(home))
     attempt('Remove the Manager Decky plugin',lambda: decky_installer.remove_plugin(home))
     for path in user_paths:
+        if path==bcm_paths.game_output_path(home) and not bcm_paths.managed_game_output(home):
+            continue
         attempt('Remove '+str(path),lambda: remove_except(path,retained))
         if path.parent.name.endswith('.service.d') and path.parent.is_dir() and not any(path.parent.iterdir()):
             attempt('Remove '+str(path.parent),path.parent.rmdir)

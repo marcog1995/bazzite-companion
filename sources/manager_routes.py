@@ -444,7 +444,8 @@ def remote_revoke(server, data, operation):
 def remote_file_transfer_permission(server, data, operation):
     if data.get('enabled') is True and not manager_components.file_transfer_ready():
         raise ValueError('Install or update Remote to use File Transfer.')
-    remote_access.set_device_permission(data.get('id'),data.get('enabled'),'file-transfer')
+    remote_access.set_device_permission(data.get('id'),data.get('enabled'),'file-transfer',
+        unencrypted_confirmed=data.get('unencryptedConfirmed'))
     import file_transfer
     file_transfer.Transfers().cleanup()
     return {}
@@ -453,12 +454,14 @@ def remote_file_transfer_permission(server, data, operation):
 def remote_input_permission(server, data, operation):
     if data.get('enabled') is True and not has_scripts(core.BIN,'remote-input'):
         raise ValueError('Install the Remote Input component to enable this permission.')
-    remote_access.set_device_permission(data.get('id'),data.get('enabled'),'remote-input')
+    remote_access.set_device_permission(data.get('id'),data.get('enabled'),'remote-input',
+        unencrypted_confirmed=data.get('unencryptedConfirmed'))
     return {}
 
 
 def remote_streaming_permission(server, data, operation):
-    remote_access.streaming_permission(data.get('id'),data.get('enabled'))
+    remote_access.streaming_permission(data.get('id'),data.get('enabled'),
+        unencrypted_confirmed=data.get('unencryptedConfirmed'))
     return {}
 
 
@@ -661,7 +664,7 @@ def post_launcher_refresh(server, data):
 
 
 def post_update_self(server, data):
-    return manager_updates.start_self_update(server, data.get('confirmed'), data.get('migrateLegacy'))
+    return manager_updates.start_self_update(server, data.get('confirmed'))
 
 
 def post_update_start(server, data):

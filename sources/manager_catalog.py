@@ -1,7 +1,6 @@
 """Aliases, SSH command catalog, favorites and running actions."""
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shlex
@@ -9,6 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
+import config_transaction
 import manager_actions
 import manager_components
 import manager_controllers
@@ -32,6 +32,7 @@ def get_aliases(*, commands=False):
             if target['target'][7:] in kinds:
                 target['appKind']=kinds[target['target'][7:]]
             target['label']=names.get(target['target'][7:],'Custom action')
+        target['defaultHoldMs']=core.CONTROLLER.default_hold_ms('target:'+target['target'])
         target['minHoldMs']=core.CONTROLLER.minimum_hold_ms('target:'+target['target'])
         target['defaultAlias']=core.ALIASES.default_alias(target['target'])
         if commands:
@@ -84,9 +85,11 @@ def save_alias_settings(doc):
                 raise ValueError('Cannot remove the last alias from an assigned keyboard action: '+binding['action'])
     # Full collision checking includes filesystem and system commands.
     core.ALIASES.validate_aliases(preferences=doc)
-    backup=core.backup_atomic(core.ALIASES.PREFERENCES,{'version':1,'overrides':doc['overrides'],'extra':doc['extra']})
-    result=core.ALIASES.sync_aliases()
-    return {'message':result['message'],'backup':backup,**get_aliases()}
+    manager_displays.check_profile_references(manager_displays.get_screens()['doc'],preferences=doc)
+    with config_transaction.alias_changes():
+        backup=core.backup_atomic(core.ALIASES.PREFERENCES,doc)
+        result=core.ALIASES.sync_aliases()
+        return {'message':result['message'],'backup':backup,**get_aliases()}
 
 
 @core.controller_config_lock()
@@ -143,8 +146,7 @@ def restore_default_aliases(confirmed=False):
             **{k:v for k,v in result.items() if k in ('aliases','targets','preferences')}}
 
 
-def catalog_action_id(group,name,command):
-    return group+'-'+hashlib.sha256((name+'\0'+command).encode('utf-8')).hexdigest()[:12]
+catalog_action_id = core.catalog_action_id
 
 
 def ssh_command_catalog(known=None):
@@ -491,12 +493,12 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,regi
         # Never write clipboard text into temporary scripts or the application log.
         subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,start_new_session=True)
-        return {'message':'Clipboard test action started; check the focused field on your PC.'}
+        return {'pending':True,'message':'Clipboard test action started; check the focused field on your PC.'}
     if is_dm_restart:
         # The action itself checks the separate narrow sudo permission.
         subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,start_new_session=True)
-        return {'message':'Display Manager restart explicitly requested.'}
+        return {'pending':True,'message':'Display Manager restart explicitly requested.'}
     if item['component']=='power':
         # Sandboxed LAN clients (NoNewPrivileges=1) use a transient systemd
         # user unit via power-ssh. Check relay-start errors immediately; do not
@@ -511,11 +513,11 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,regi
             outcome=core.script_check(args,6)
             if outcome['code']:
                 raise ValueError('Power request failed ('+str(outcome['code'])+'): '+outcome['output'][-1500:])
-            return {'message':'Power request submitted.',
+            return {'pending':True,'message':'Power request submitted.',
                     'output':'The system is processing the requested power action.'}
         subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,start_new_session=True)
-        return {'message':'Power request started.',
+        return {'pending':True,'message':'Power request started.',
                 'output':'The system is processing the requested power action.'}
     automation_args = args
     if Path(args[0]).parent==core.BIN and item['component']=='custom':
@@ -525,7 +527,7 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,regi
             automation_args = manager_actions.custom_script_command(target[7:]) or args
     if Path(automation_args[0])==core.CUSTOM_BIN/'bcm-automation.py':
         if registered is not None and registered(automation_args):
-            return {'message':'Started. See Apps & Automation for the result.'}
+            return {'pending':True,'message':'Started. See Apps & Automation for the result.'}
     # Only reviewed read-only commands return a user-facing report.
     operation = (item['component'],Path(args[0]).name,tuple(args[1:]))
     if (operation in {('session','session-switch',('status',)),
@@ -543,7 +545,7 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,regi
     if high or item['component'] in ('session','steam','system'):
         subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,start_new_session=True)
-        return {'message':'Action started.','output':'Command launched without opening a terminal.'}
+        return {'pending':True,'message':'Action started.','output':'Command launched without opening a terminal.'}
     result=core.script_check(args,18)
     if result['code']:
         raise ValueError('Action failed ('+str(result['code'])+'): '+result['output'][-3000:])

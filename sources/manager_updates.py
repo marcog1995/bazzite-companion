@@ -55,7 +55,7 @@ def finish_manager_update(http, status):
         http.shutdown()
 
 
-def launch_manager_update(http, package, plan, *, allow_legacy=False, newer_only=False):
+def launch_manager_update(http, package, plan, *, newer_only=False):
     if http.update_job_token:
         raise ValueError('A Manager update is already running')
     jobdir = Path(tempfile.mkdtemp(prefix='bcm-update-job-'))
@@ -84,8 +84,6 @@ def launch_manager_update(http, package, plan, *, allow_legacy=False, newer_only
                                '-' + secrets.token_hex(4) + '.json')
             release_manager._atomic_bytes(backup, payload, 0o600)
             args.extend(['--switch-from', plan['switchFrom'], '--backup', str(backup)])
-        if allow_legacy:
-            args.append('--migrate-legacy-experimental')
         if newer_only:
             args.append('--newer-only')
         command = shlex.join(args)
@@ -103,7 +101,7 @@ def launch_manager_update(http, package, plan, *, allow_legacy=False, newer_only
     return {**result, 'plan': plan}
 
 
-def start_self_update(http, confirmed, migrate_legacy=False):
+def start_self_update(http, confirmed):
     """One-click full update directly from the currently running Manager PYZ."""
     if confirmed is not True:
         raise ValueError('Confirm the Manager update')
@@ -112,9 +110,8 @@ def start_self_update(http, confirmed, migrate_legacy=False):
         raise ValueError('Cannot locate the running Manager package (.pyz). Use Choose Release ZIP / PYZ instead.')
     package=Path(source).resolve()
     with http.update_lock:
-        allow_legacy = migrate_legacy is True
-        plan = update_install.preview(package, 'manager', allow_legacy=allow_legacy)
-        return launch_manager_update(http, package, plan, allow_legacy=allow_legacy)
+        plan = update_install.preview(package, 'manager')
+        return launch_manager_update(http, package, plan)
 
 
 def prepare_release(http, path, plan, origin, *, online=False):

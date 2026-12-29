@@ -1879,6 +1879,19 @@ def active_desktop_session(switch=None):
 
 
 
+def suspend_mode(session):
+    """Classify the verified local session without assuming Plasma on probe failure."""
+    try:
+        desktop = command('loginctl','show-session',session,'-p','Desktop','--value').strip().lower()
+    except (OSError,ValueError,subprocess.SubprocessError):
+        return None
+    if desktop in ('kde','plasma','plasmawayland'):
+        return 'desktop'
+    if 'gamescope' in desktop or desktop == 'steam':
+        return 'game'
+    return None
+
+
 def steam_game_mode_ready(proc=Path('/proc')):
     """Check that the Gamescope compositor has started and Steam is using it."""
     uid = os.getuid()
@@ -1904,15 +1917,9 @@ def steam_game_mode_ready(proc=Path('/proc')):
     return False
 
 
-def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=None):
-    """Watch logind from the existing controller reader."""
+def _wake_event_sockets():
+    """Open optional passive wake monitors independently."""
     import socket
-    from gi.repository import Gio, GLib
-
-    switch = home/'.local/share/bazzite-companion-manager'/'bin/session-switch'
-    host = Host()
-    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM,None)
-    before_sleep = None
     bluetooth = None
     try:
         # Management events are passive. Hardened kernels may restrict the
@@ -1934,6 +1941,18 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
         if topology_socket is not None:
             topology_socket.close()
         topology_socket = None
+    return bluetooth, topology_socket
+
+
+def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=None):
+    """Watch logind from the existing controller reader."""
+    from gi.repository import Gio, GLib
+
+    switch = home/'.local/share/bazzite-companion-manager'/'bin/session-switch'
+    host = Host()
+    bus = Gio.bus_get_sync(Gio.BusType.SYSTEM,None)
+    before_sleep = None
+    bluetooth, topology_socket = _wake_event_sockets()
 
     def record(message):
         log.info('Controller wake: %s',message)
@@ -2015,18 +2034,21 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
     switch_candidates = {}
     detection_failed = False
 
-    def trigger_wake_automations(pre_mode='desktop', detection_failed=False):
-        if not collect_cycle or not callable(on_resume_cycle):
-            return
+    pre_mode = None
+    switch_eligible = False
+
+    def trigger_wake_automations(then):
         ids = reconnected_cycle | sources.reconnected
-        ev = resume_cancel
-        threading.Thread(
-            target=on_resume_cycle,
-            args=(ids,),
-            kwargs={'pre_mode': pre_mode, 'device_types': dict(sources.types), 'detection_failed': detection_failed or sources.failed, 'cancel_event': ev},
-            name='bcm-wake-automations',
-            daemon=True,
-        ).start()
+        options = dict(pre_mode=pre_mode, device_types=dict(sources.types),
+                       detection_failed=detection_failed or sources.failed, cancel_event=resume_cancel)
+
+        def dispatch():
+            try:
+                on_resume_cycle(ids, **options)
+            finally:
+                GLib.idle_add(then)
+
+        threading.Thread(target=dispatch, name='bcm-wake-automations', daemon=True).start()
 
     def cancel_pending():
         nonlocal wake_timer, game_timer, resume_cancel
@@ -2112,7 +2134,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
             observation(key, 'skipped', observed, reconnected=reconnected)
             record(source + '. Wake practice complete. Session left unchanged.')
             return True
-        enabled = switch_on_wake_path(home).is_file()
+        enabled = switch_eligible and switch_on_wake_path(home).is_file()
         permitted = game_mode_enabled(settings, key, classification(settings, key, CONTROLLER), receiver)
         if not (enabled and permitted):
             if key not in refused:
@@ -2286,7 +2308,20 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
             return GLib.SOURCE_CONTINUE
 
         key = resume_decision(resume_activity, bool(conflicts))
-        trigger_wake_automations(detection_failed=detection_failed)
+        if collect_cycle and callable(on_resume_cycle):
+            cycle = resume_cancel
+
+            def after_actions():
+                if not cycle.is_set():
+                    decide(session, prior, live, key)
+                return GLib.SOURCE_REMOVE
+
+            finish_resume()
+            trigger_wake_automations(after_actions)
+            return GLib.SOURCE_REMOVE
+        return decide(session, prior, live, key)
+
+    def decide(session, prior, live, key):
         for candidate, (source, receiver, reconnected) in switch_candidates.items():
             if request_switch(session,source,candidate,receiver=receiver,reconnected=reconnected):
                 return finish_resume()
@@ -2304,6 +2339,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
 
     def on_sleep(_bus, _sender, _path, _interface, _member, args, _data=None):
         nonlocal sources, before_sleep, inhibitor, wake_timer, armed_test, topology_timer, collect_cycle, detection_failed
+        nonlocal pre_mode, switch_eligible
         sleeping, = args.unpack()
         try:
             if sleeping:
@@ -2323,7 +2359,12 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                     log.info('Controller wake: Wake on Controller is off. Session left unchanged.')
                     return
                 offset = sleep_offset()
-                session = active_desktop_session(switch if switch_on_wake_path(home).is_file() else None)
+                switch_eligible = switch_on_wake_path(home).is_file()
+                session = active_desktop_session(switch if switch_eligible and not collect_cycle else None)
+                pre_mode = suspend_mode(session[0]) if session and collect_cycle else None
+                if collect_cycle:
+                    switch_eligible = (switch_eligible and pre_mode == 'desktop'
+                                       and evidence(active_desktop_session,None,switch) == session)
                 if session is None:
                     observation(None,None,None)
                     record('No local active Plasma session before suspend. Session switching skipped.')
@@ -2368,7 +2409,8 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
             after = evidence(wake_event_counters,{},host)
             (offset, prepared, session, direct, usb, peers, counters, eligible, connections, objects, hubs,
              ports, retained_inputs, blockers) = previous
-            prior = 'Before suspend: Plasma (' + ('locked' if session[1] else 'unlocked') + '). '
+            label = {None:'Unknown', 'desktop':'Plasma', 'game':'Game Mode'}[pre_mode] if collect_cycle else 'Plasma'
+            prior = 'Before suspend: ' + label + ' (' + ('locked' if session[1] else 'unlocked') + '). '
             if sleep_offset()-offset < .02:
                 close_resume_inputs()
                 observation(None,None,None)
@@ -2432,12 +2474,14 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
             if sleeping and inhibitor is not None:
                 os.close(inhibitor)
                 inhibitor = None
-            elif not sleeping and inhibitor is None and monitoring():
+            elif not sleeping and inhibitor is None:
                 inhibitor = hold_sleep()
 
     bus.signal_subscribe('org.freedesktop.login1','org.freedesktop.login1.Manager',
         'PrepareForSleep','/org/freedesktop/login1',None,Gio.DBusSignalFlags.NONE,on_sleep)
-    inhibitor = hold_sleep() if monitoring() else None
+    # A rule may be enabled immediately before the first PrepareForSleep.
+    # Release the delay fd in on_sleep even when there is nothing to collect.
+    inhibitor = hold_sleep()
     if topology_socket is not None:
         channel = GLib.IOChannel.unix_new(topology_socket.fileno())
         topology_watch = GLib.io_add_watch(channel,GLib.PRIORITY_DEFAULT,GLib.IO_IN,topology_changed)

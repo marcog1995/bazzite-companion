@@ -83,7 +83,6 @@
 .check-list .check-row .badge {justify-self:start;margin-top:.08rem}
 .check-list .check-row .check-title {font-weight:650;display:block;overflow-wrap:anywhere}
 .check-list .check-row .check-detail {display:block;color:var(--muted);font-size:.82rem;line-height:1.4;overflow-wrap:anywhere}
-.check-passed {margin-top:.45rem}
 .guide-topics {list-style:none;padding:0;margin:.75rem 0 0;max-height:62vh;overflow:auto;display:grid;gap:.12rem;align-content:start}
 .guide-group-label {font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:750;padding:.65rem .35rem .2rem;list-style:none}
 .guide-topic {margin:0}

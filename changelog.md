@@ -1,5 +1,21 @@
 # Release notes
 
+## 1.6.3-experimental.1
+
+### Experimental release · 2026-12-28
+
+- Detect a running Sleep Timer even if its settings file is missing. Keep cancellation and cleanup available without showing details from a failed replacement.
+- Retry restoring the KDE cursor on an explicit request or session close after a temporary KWin outage.
+- Preserve edited Bash startup entries during removal. Use the same rollback code for controller imports and configuration changes.
+- Retire the two-shortcut keyboard format and the legacy development channel migration. Use the regular channel switch for compatible installations.
+- Keep the virtual controller attached while editing its layout. Clear download progress when a transfer ends. Explain when another Remote action is running and distinguish configuration conflicts.
+- Use the selected theme after Manager closes and link the display profile description to its label.
+- Match wake rules against the session before suspend and finish them before requesting Game Mode. Recheck the Gamescope unit when restarting Steam. Distinguish launch requests from completed actions.
+- Redact credentials for every DNS provider in Support Bundles. Confirm sensitive permissions added to Local HTTP devices. Remove the managed Game Mode output override during Complete Cleanup.
+- Share profile exchange across Remote settings and shortcuts. Protect display references and roll back failed alias changes. Include Quick Panel and the Game Mode connector in PC backups. Allow 100 characters for controller names and 300 for display descriptions.
+- Edit Hold Time for keyboard shortcuts on the PC or in Remote. Keep the last valid shortcuts while running and save controller synchronization even with Remote disabled.
+- Keep Sleep Timer cancellation available when service status is uncertain. Pause the countdown during suspend and stop the timer before disabling Power or removing BC. Move eligible playback streams when cycling audio outputs.
+
 ## 1.6.2-experimental.1
 
 ### Experimental release · 2026-12-28

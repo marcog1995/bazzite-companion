@@ -129,10 +129,10 @@ def snapshot_paths(parts, directory, system_backups, extra_paths=(), *, installi
     if {'clipboard','remote-input'} & set(parts) and (installing or not (SYSTEM_UNITS/YDO_UNIT).exists()):
         privileged.append(SYSTEM_UNITS/YDO_UNIT)
     if 'power' in parts:
-        privileged.append(Path('/etc/sudoers.d')/('bcm-power-'+username))
+        privileged.append(bcm_paths.sudoers_path(username,'power'))
     if 'display-manager' in parts:
         user.append(CONF/'display-manager-installed.json')
-        privileged.append(Path('/etc/sudoers.d')/('bcm-display-manager-'+username))
+        privileged.append(bcm_paths.sudoers_path(username,'display-manager'))
     if 'decky' in parts:
         from decky_installer import DEST, PLUGINS
         owner = PLUGINS if PLUGINS.exists() else PLUGINS.parent

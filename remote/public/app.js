@@ -481,6 +481,7 @@ function learnHost(pc, data, recoveryGeneration) {
     runtime.controllerBatteries = [];
   }
   if (data.sleepTimer !== undefined && !runtime.timerWriting) {
+    runtime.timerUnknown=!!data.timerUnknown;
     runtime.sleepTimerAction=data.sleepTimerAction==='shutdown'?'shutdown':'suspend';
     runtime.timerStale=false;
     runtime.sleepTimer = typeof data.sleepTimer === 'number' && Number.isFinite(data.sleepTimer) ? data.sleepTimer : null;
@@ -3413,7 +3414,7 @@ function draw(force = false) {
   }
   const actionsKey = route === 'actions' && JSON.stringify([selected,pc?.scopes,pc?.draft?.favorites,pc?.favorites,
     status.connection,status.nowPlaying,status.components || pc?.snapshot?.components,
-    status.componentEnabled || pc?.snapshot?.componentEnabled,status.audio,status.sleepTimer,
+    status.componentEnabled || pc?.snapshot?.componentEnabled,status.audio,status.sleepTimer,status.timerUnknown,
     status.actionGroups || pc?.snapshot?.catalog?.groups]);
   if (actionsKey && !force && !viewChanged && renderedActionsKey === actionsKey) return;
   renderedActionsKey = actionsKey;
@@ -3772,6 +3773,13 @@ function accept(pc, snapshot, draft = snapshot.configuration) {
     draft,pendingPush:null,lastSync:Date.now()});
 }
 
+function refreshVisibleCatalog(pc,runtime,latest) {
+  if (pc.id===selected && latest.catalogStamp!==runtime.launcherStamp) {
+    runtime.launcherStamp=latest.catalogStamp;
+    document.querySelectorAll('.tool-host').forEach(host=>host.refreshCatalog?.());
+  }
+}
+
 async function synchronize(id, choices, expectedRevision, automatic = false, profileId = '') {
   const done = completionNotice({returnToTop:true});
   let pc = paired.find(item => item.id === id);
@@ -3806,10 +3814,7 @@ async function synchronize(id, choices, expectedRevision, automatic = false, pro
         runtime.checkedAt = Date.now();
         return;
       }
-      if (pc.id===selected && latest.catalogStamp!==runtime.launcherStamp) {
-        runtime.launcherStamp=latest.catalogStamp;
-        document.querySelectorAll('.tool-host').forEach(host=>host.refreshCatalog?.());
-      }
+      refreshVisibleCatalog(pc,runtime,latest);
       if (pc.autoSync && runtime.conflict && latest.revision === runtime.conflict.revision) return;
       const needsPush = pc.autoSync && (pc.pendingPush || !equal(pc.base,pc.draft));
       if (!runtime.conflict && !needsPush && latest.revision && latest.revision === pc.snapshot?.revision &&
@@ -3880,7 +3885,7 @@ async function synchronize(id, choices, expectedRevision, automatic = false, pro
         await accept(profileOnly?pc:{...pc,restoreAll:false},cacheSnapshot(updated),retained);
         break;
       } catch (error) {
-        if (error.status === 409 && tries < 2) continue;
+        if (error.status === 409 && error.code === 'revision_conflict' && tries < 2) continue;
         throw error;
       }
     }
@@ -4140,18 +4145,18 @@ function syncSleepTimerElements(runtime) {
   const banner=document.getElementById('timer-banner');
   const stale=runtime.timerStale||runtime.connection!=='Online';
   const active=Number.isFinite(runtime.sleepTimer)&&runtime.sleepTimer*1000>Date.now();
-  banner.hidden=!active||!powerControlsAvailable(current(),runtime);
+  banner.hidden=(!active&&!runtime.timerUnknown)||!powerControlsAvailable(current(),runtime);
   const actionText = runtime.sleepTimerAction === 'shutdown' ? 'Shut down' : 'Suspend';
   const text = Number.isFinite(runtime.sleepTimer)
     ? `${actionText} ${sleepTimerLabel(runtime.sleepTimer)}`
     : sleepTimerLabel(runtime.sleepTimer);
-  const status=stale?'Last known · '+text:active?text:Number.isFinite(runtime.sleepTimer)?'Checking timer…':text;
+  const status=runtime.timerUnknown?'Timer status unknown. Retry cancellation.':stale?'Last known · '+text:active?text:Number.isFinite(runtime.sleepTimer)?'Checking timer…':text;
   if(!banner.hidden){
-    const summary=(stale?'Sleep Timer · ':'Sleep Timer active · ')+status;
+    const summary=(stale||runtime.timerUnknown?'Sleep Timer · ':'Sleep Timer active · ')+status;
     if(banner.textContent!==summary)banner.replaceChildren(icon('timer'),summary);
   }
   for (const label of document.querySelectorAll('#sleep-timer-remaining')) if(label.textContent!==status)label.textContent=status;
-  for (const cancelBtn of document.querySelectorAll('#sleep-timer-cancel')) cancelBtn.disabled = !active||runtime.timerWriting===true;
+  for (const cancelBtn of document.querySelectorAll('#sleep-timer-cancel')) cancelBtn.disabled = !runtime.timerUnknown&&!active||runtime.timerWriting===true;
   for (const sel of document.querySelectorAll('#sleep-timer-action')) {
     if (sel.dataset.deadline!==String(runtime.sleepTimer)) {
       sel.dataset.deadline=String(runtime.sleepTimer);
@@ -4179,7 +4184,8 @@ async function refreshSleepTimer(force = false) {
     runtime.timerStale=false;
     const deadline = info && info.active && Number.isFinite(info.deadline) ? info.deadline : null;
     const action = info?.action === 'shutdown' ? 'shutdown' : 'suspend';
-    const changed = runtime.sleepTimer !== deadline || runtime.sleepTimerAction !== action;
+    const changed = runtime.timerUnknown !== !!info?.unknown || runtime.sleepTimer !== deadline || runtime.sleepTimerAction !== action;
+    runtime.timerUnknown=!!info?.unknown;
     runtime.sleepTimer = deadline;
     runtime.sleepTimerAction = action;
     if (changed && route === 'actions') draw(true);
@@ -4204,6 +4210,32 @@ function showResult(title, text) {
   dialog.addEventListener('close',() => dialog.remove(),{once:true});
   document.body.append(dialog);
   bcmCompanion.showDialog(dialog);
+}
+
+function validProfile(document,section) {
+  return document?.format==='bazzite-companion-manager-profile' && document.schema===1 &&
+    document.section===section && Boolean(document.data);
+}
+
+async function exchangeProfile(section,file) {
+  const done = completionNotice();
+  if (!file) {
+    const profile = await online('profile-exchange',{section});
+    if (!validProfile(profile,section))
+      throw Error('Invalid profile returned by the PC.');
+    download('bcm-'+section+'.json',JSON.stringify(profile,null,2),'application/json');
+    return;
+  }
+  if (file.size > 490_000) throw Error('This profile file is too large.');
+  const id = selected;
+  const document=JSON.parse(await file.text());
+  if (id!==selected) throw Error('The selected PC changed.');
+  if (!validProfile(document,section))
+    throw Error('File format or section does not match this import.');
+  const result = await online('profile-exchange',{section,document});
+  await synchronize(id,undefined,undefined,true);
+  done(result.message);
+  return true;
 }
 
 const handlers = {
@@ -4257,10 +4289,16 @@ const handlers = {
         throw Error('The PC did not confirm the requested timer state.');
     } catch(error){
       runtime.timerStale=true;
+      runtime.timerUnknown=true;
       throw error;
-    } finally {runtime.timerWriting=false;runtime.timerRead=Symbol();}
+    } finally {
+      runtime.timerWriting=false;
+      runtime.timerRead=Symbol();
+      if(runtime.timerUnknown && current()?.id===pc.id)syncSleepTimerElements(runtime);
+    }
     if (current()?.id !== pc.id) return result;
     runtime.timerStale=false;
+    runtime.timerUnknown=false;
     runtime.sleepTimer = result && result.active && Number.isFinite(result.deadline) ? result.deadline : null;
     runtime.sleepTimerAction = result?.action === 'shutdown' ? 'shutdown' : 'suspend';
     syncSleepTimerElements(runtime);
@@ -4301,20 +4339,7 @@ const handlers = {
     done('Aliases saved on the PC.');
     return result;
   }),
-  profile: safe(async (section,file) => {
-    const done = completionNotice();
-    if (!file) {
-      const profile = await online('profile-exchange',{section});
-      download('bcm-'+section+'.json',JSON.stringify(profile,null,2),'application/json');
-      return;
-    }
-    if (file.size > 490_000) throw Error('This profile file is too large.');
-    const id = selected;
-    const result = await online('profile-exchange',{section,document:JSON.parse(await file.text())});
-    await synchronize(id);
-    done(result.message);
-    return true;
-  }),
+  profile: safe(exchangeProfile),
   previewAction: safe(async action => {
     const result = await online('action-preview',{action:action.id});
     showResult(action.name,result.command || result.preview || result.description || action.description);
@@ -4421,26 +4446,6 @@ const handlers = {
     }
     done(res?.message || 'Device setting updated.');
     return res;
-  }),
-  exportProfile: safe(async section => {
-    const res = await online('profile-exchange', {section});
-    const text = JSON.stringify(res.document, null, 2);
-    download(`bcm-${section}-shortcuts.json`, text, 'application/json');
-    completionNotice()('Shortcuts exported.');
-  }),
-  importProfile: safe(async section => {
-    const picker = node('input', {type:'file', accept:'.json,application/json'});
-    picker.onchange = () => {
-      const file = picker.files?.[0];
-      if (!file) return;
-      void attempt(async () => {
-        const doc = JSON.parse(await file.text());
-        const res = await online('profile-exchange', {section, document:doc});
-        completionNotice({returnToTop:true})(res?.message || 'Shortcuts imported.');
-        await synchronize(selected, undefined, undefined, true);
-      }, selected);
-    };
-    picker.click();
   }),
   cecCommand: safe(async payload => {
     const done = completionNotice({returnToTop:true});

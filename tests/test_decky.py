@@ -20,7 +20,7 @@ class DeckyMappingsTests(unittest.TestCase):
         manager.manager_controllers.controller_bindings.side_effect = bindings.__getitem__
         manager.manager_controllers.get_controller.side_effect = lambda kind: {
             'actions':[], 'bindings':bindings[kind], 'buttons':[], 'installed':True,
-            'reader':True, 'service':'active',
+            'reader':True, 'service':'active', 'syncControllers':False,
         }
         manager.core.CONTROLLER.minimum_hold_ms.return_value = 100
         manager.core.ALIASES.alias_listing.return_value = {}
@@ -30,6 +30,7 @@ class DeckyMappingsTests(unittest.TestCase):
         with patch.dict(namespace,{'manager_module':lambda:manager}):
             editor = bridge['run']('get',{})
             reference = bridge['run']('reference',{})
+            self.assertFalse(editor['syncControllers'])
             self.assertEqual(editor['which'],'dualshock4')
             self.assertEqual(reference['preferredController'],'dualshock4')
             self.assertEqual(reference['controllerOrder'][0],'dualshock4')

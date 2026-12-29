@@ -10,7 +10,9 @@ from urllib.parse import urlencode
 import bcm_paths
 import host_dependencies
 import manager_components
+import remote_acme
 import manager_core as core
+import manager_keyboard
 from release_manager import KEYBOARD_UNIT, KEYBOARD_UNITS
 
 
@@ -107,16 +109,28 @@ def diagnose():
             status_value='passed' if code==0 else 'failed'
         host_checks.append({'id':identifier,'category':category,'label':name,
                             'status':status_value,'detail':detail})
+    if keyboard:
+        try:
+            if not (core.CONF/'hotkeys.json').is_file():
+                raise ValueError
+            manager_keyboard.get_hotkeys()
+        except (OSError,ValueError,TypeError,KeyError):
+            detail='Keyboard settings unavailable. The listener keeps its last valid shortcuts until restart. Review the file or restore defaults.'
+            text.append(detail)
+            host_checks.append(dict(id='keyboard-configuration',category='controllers-input',
+                                    label='Keyboard settings',status='warning',detail=detail))
     return {'output':'\n'.join(text),'checks':host_checks}
 
 
+_DNS_KEYS = '|'.join(re.escape(key) for _,key,_,_ in remote_acme.PROVIDERS.values())
 _DIAGNOSTIC_REDACTIONS = (
     (re.compile(r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----'), '[REDACTED PRIVATE KEY]'),
     (re.compile(r'(?i)\b(Bearer|Token)\s+[A-Za-z0-9._~+/=-]{8,}'), r'\1 [REDACTED]'),
     (re.compile(r'(?i)(bcm-auth\.)[0-9a-f]{32}\.[A-Za-z0-9_-]{16,}'), r'\1[REDACTED]'),
     (re.compile(r'(?i)(#pair=|\b(?:token|code|password|secret|api[_-]?key)\s*[=:]\s*)[^\s&"\']+'), r'\1[REDACTED]'),
     (re.compile(r'https://login\.tailscale\.com/\S+'), 'https://login.tailscale.com/[REDACTED]'),
-    (re.compile(r'(?i)\b(DUCKDNS_TOKEN|CF_DNS_API_TOKEN|DESEC_TOKEN|DO_AUTH_TOKEN|X-Bazzite-Token)\s*[:=]\s*\S+'), r'\1=[REDACTED]'),
+    (re.compile(rf"""(?i)\b({_DNS_KEYS}|X-Bazzite-Token)["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'[^']*'|\S+)"""),
+     r'\1=[REDACTED]'),
 )
 
 
@@ -231,7 +245,6 @@ def support_bundle():
     import component_state
     import platform
     import remote_access as access
-    import remote_acme
     import remote_layout
     import remote_streaming
 

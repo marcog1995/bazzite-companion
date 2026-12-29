@@ -43,6 +43,7 @@ function renderControllerBatteries(rows){
 }
 let sleepTimer={active:false,deadline:null,minutes:null};
 function sleepTimerLabel(status){
+ if(status?.unknown)return 'Timer status unknown. Retry cancellation.';
  if(!status||!status.active||typeof status.deadline!=='number')return 'No timer set.';
  const remaining=Math.max(0,status.deadline*1000-Date.now());
  if(!remaining)return 'Due now';
@@ -53,11 +54,11 @@ function sleepTimerLabel(status){
 function renderSleepTimer(status){
  const active=Boolean(status&&status.active&&typeof status.deadline==='number');
  if(active&&(sleepTimer.deadline!==status.deadline||sleepTimer.action!==status.action))$('sleepTimerAction').value=status.action||'suspend';
- sleepTimer=active?{active:true,action:status.action,deadline:status.deadline,minutes:status.minutes??null}:{active:false,deadline:null,minutes:null};
+ sleepTimer=status?.unknown?status:active?{active:true,action:status.action,deadline:status.deadline,minutes:status.minutes??null}:{active:false,deadline:null,minutes:null};
  if(!$('sleepTimerStatus'))return;
  $('sleepTimerStatus').textContent=sleepTimerLabel(sleepTimer);
- $('sleepTimerState').textContent=active?'Active':'Off';
- $('sleepTimerCancel').disabled=!active;
+ $('sleepTimerState').textContent=status?.unknown?'Unknown':active?'Active':'Off';
+ $('sleepTimerCancel').disabled=!active&&!status?.unknown;
 }
 async function refreshSleepTimer(){
  if(!sleepTimerAvailable){renderSleepTimer(null);return;}

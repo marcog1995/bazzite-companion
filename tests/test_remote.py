@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import ssl
 import subprocess
 import sys
@@ -239,6 +240,19 @@ class RemoteTests(unittest.TestCase):
             probe.assert_called_once_with('game',data['layouts'])
             sessions.layout.options.assert_not_called()
             sessions.inventory.assert_not_called()
+
+    def test_busy_streaming_operations_do_not_start_or_mutate(self):
+        port = self.start_https()
+        auth,_ = self.pair(port,streaming=True)
+        sessions = Mock()
+        with patch.object(self.server,'streaming',sessions,create=True), \
+                patch.object(self.backend.capture,'local_app',return_value=True), \
+                patch.object(self.manager.manager_components,'component_enabled',return_value=True), \
+                self.server.action_gate:
+            for route in ('streaming-start','streaming-layout','streaming-recover','streaming-keep-layout'):
+                status,error,_ = self.send(port,route,{},auth=auth)
+                self.assertEqual((status,error.get('code')),(409,'action_busy'),route)
+            self.assertFalse(sessions.method_calls)
 
     def test_streaming_lifecycle_routes_forward_the_peer_and_reject_mismatch(self):
         port = self.start_https()
@@ -658,6 +672,10 @@ class RemoteTests(unittest.TestCase):
         with patch.object(self.manager.manager_components,'component_enabled',side_effect=lambda name,*a:name!='audio'):
             self.assertEqual(post('execute',{'action':action})[0],409)
         execute.assert_not_called()
+        with self.server.action_gate:
+            status,error,_ = post('execute',{'action':action})
+            self.assertEqual((status,error.get('code')),(409,'action_busy'))
+            execute.assert_not_called()
         payload = dict(action=action,requestId='sample_00001')
         self.assertEqual(post('execute',payload)[1],{'ok':True})
         self.assertEqual(post('execute',payload)[0],409)
@@ -794,7 +812,10 @@ class RemoteTests(unittest.TestCase):
         self.assertNotIn('private',str(notices))
         self.assertIn('Gamepad',notices[1][1])
         self.assertEqual(collect(),[])
-        facts.update(session='Game Mode',deadline=None,batteries=[])
+        facts.update(timerUnknown=True,deadline=None)
+        self.assertEqual(collect(),[])
+        self.assertEqual(settings['state']['deadline'],160)
+        facts.update(timerUnknown=False,session='Game Mode',deadline=None,batteries=[])
         self.assertEqual([e[0] for e in collect()],['session','timer'])
         self.assertEqual(list(push.events('one',settings,set(),100,facts)),[])
         runtime = push.Notifications()
@@ -1085,7 +1106,9 @@ class RemoteTests(unittest.TestCase):
             status = manager.manager_wake.start_sleep_timer(15)
             self.assertEqual(status, {'active':True, 'deadline':clock[0] + 900, 'minutes':15})
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-            self.assertEqual(json.loads(path.read_text(encoding='utf-8')),
+            record=json.loads(path.read_text(encoding='utf-8'))
+            self.assertGreater(record.pop('monotonicDeadline'),0)
+            self.assertEqual(record,
                              {'deadline':clock[0] + 900, 'minutes':15})
             launch = [call for call in calls if call[0] == 'systemd-run'][-1]
             self.assertEqual(launch[:7], [
@@ -1123,6 +1146,115 @@ class RemoteTests(unittest.TestCase):
             path.write_text('{broken', encoding='utf-8')
             self.assertFalse(manager.manager_wake.sleep_timer_status()['active'])
             self.assertFalse(path.exists())
+
+    def test_sleep_timer_missing_record_and_failed_replacement(self):
+        wake = self.manager.manager_wake
+        path = wake._sleep_timer_path()
+        power = self.manager.core.BIN/'power-ssh'
+        power.write_text('#!/bin/sh\nexit 0\n')
+        power.chmod(0o700)
+        active = dict(code=0,output='active')
+        inactive = dict(code=3,output='inactive')
+        failed = dict(code=1,output='')
+        with patch.object(self.manager.core,'script_check') as check:
+            check.return_value = active
+            self.assertEqual(wake.sleep_timer_status(),
+                             dict(active=True,unknown=True,minutes=None,deadline=None))
+            check.side_effect = [active, failed, active]
+            with self.assertRaisesRegex(ValueError,'stopped'):
+                wake.start_sleep_timer(30,'shutdown')
+            self.assertFalse(path.exists())
+            check.side_effect = [failed]
+            with self.assertRaises(ValueError):
+                wake.start_sleep_timer(30,'shutdown')
+            check.side_effect = [inactive,failed,inactive]
+            with self.assertRaisesRegex(ValueError,'could not start'):
+                wake.start_sleep_timer(30,'shutdown')
+            self.assertFalse(path.exists())
+            check.side_effect = [active,dict(code=0,output=''),failed,active,active]
+            with self.assertRaisesRegex(ValueError,'could not start'):
+                wake.start_sleep_timer(30,'shutdown')
+            self.assertEqual(wake.sleep_timer_status(),
+                             dict(active=True,unknown=True,minutes=None,deadline=None))
+            check.side_effect = [failed,active]
+            with self.assertRaises(ValueError):
+                wake.cancel_sleep_timer()
+            check.side_effect = [dict(code=0,output=''),inactive]
+            self.assertFalse(wake.cancel_sleep_timer()['active'])
+            self.assertFalse(wake.sleep_timer_status()['active'])
+            check.side_effect = [failed]
+            self.assertTrue(wake.sleep_timer_status()['unknown'])
+            check.side_effect = [inactive,dict(code=0,output=''),active]
+            self.assertEqual(wake.start_sleep_timer(15)['minutes'],15)
+
+    def test_sleep_timer_failed_record_commit_recovers(self):
+        wake = self.manager.manager_wake
+        power = self.manager.core.BIN/'power-ssh'
+        power.write_text('#!/bin/sh\nexit 0\n')
+        power.chmod(0o700)
+        save = self.manager.core.backup_atomic
+        def fail_commit(path, data):
+            if 'minutes' in data:
+                raise OSError
+            save(path,data)
+        inactive = dict(code=3,output='inactive')
+        active = dict(code=0,output='active')
+        success = dict(code=0,output='')
+        failed = dict(code=1,output='')
+        with (patch.object(self.manager.core,'backup_atomic',side_effect=fail_commit),
+              patch.object(self.manager.core,'script_check') as check):
+            check.side_effect = [inactive,success,success]
+            with self.assertRaises(OSError):
+                wake.start_sleep_timer(15)
+            self.assertEqual(check.call_args.args[0],['systemctl','--user','stop',wake.SLEEP_TIMER_UNIT])
+            self.assertFalse(wake._sleep_timer_path().exists())
+            check.side_effect = [inactive,success,failed,active,active,success]
+            with self.assertRaisesRegex(ValueError,'stopped'):
+                wake.start_sleep_timer(30,'shutdown')
+            self.assertEqual(wake.sleep_timer_status(),
+                             dict(active=True,unknown=True,minutes=None,deadline=None))
+            wake.cancel_sleep_timer()
+            self.assertFalse(wake._sleep_timer_path().exists())
+
+    def test_sleep_timer_uncertain_and_resume(self):
+        wake=self.manager.manager_wake
+        path=wake._sleep_timer_path()
+        path.write_text(json.dumps(dict(deadline=1,minutes=15,monotonicDeadline=500)))
+        with patch.object(self.manager.core,'script_check',return_value=dict(code=1,output='')) as check:
+            with self.assertRaises(ValueError):
+                wake.cancel_sleep_timer()
+            self.assertTrue(wake.sleep_timer_status()['unknown'])
+            self.assertTrue(path.exists())
+            check.return_value=dict(code=0,output='active')
+            with patch.object(wake.time,'monotonic',return_value=400), patch.object(wake.time,'time',return_value=200):
+                self.assertEqual(wake.sleep_timer_status()['deadline'],300)
+            wake.cancel_sleep_timer()
+            self.assertFalse(path.exists())
+
+    def test_sleep_timer_write_failure_and_disable(self):
+        manager=self.manager
+        wake=manager.manager_wake
+        components=manager.manager_components
+        power=manager.core.BIN/'power-ssh'
+        power.write_text('#!/bin/sh\nexit 0\n')
+        power.chmod(0o700)
+        with patch.object(manager.core,'backup_atomic',side_effect=OSError), \
+             patch.object(manager.core,'script_check',return_value=dict(code=3,output='inactive')) as run:
+            with self.assertRaises(OSError):
+                wake.start_sleep_timer(15)
+            self.assertFalse(any(c.args[0][0]=='systemd-run' for c in run.call_args_list))
+        path=wake._sleep_timer_path()
+        path.write_text('{"minutes":15,"deadline":5}')
+        health={'system-power':dict(installed=True,health='healthy')}
+        with patch.object(components,'component_health',return_value=health), \
+             patch.object(manager.core.subprocess,'run',return_value=subprocess.CompletedProcess([],1,stdout='')) as run:
+            with self.assertRaises(ValueError):
+                components.set_component_activation('system-power',False)
+            self.assertTrue(path.exists())
+            run.return_value=subprocess.CompletedProcess([],0,stdout='')
+            components.set_component_activation('system-power',False)
+            self.assertFalse(path.exists())
+            self.assertEqual(run.call_args.args[0],['systemctl','--user','stop',wake.SLEEP_TIMER_UNIT])
 
     def test_sleep_timer_requires_enabled_power_component(self):
         import component_state
@@ -1223,7 +1355,11 @@ class RemoteTests(unittest.TestCase):
             self.assertNotIn('sleepTimer', status)
             self.assertTrue(self.server.action_gate.acquire(blocking=False))
             try:
-                self.assertEqual(self.send(port, 'sleep-timer', {'minutes':15}, auth=control)[0], 422)
+                start.reset_mock()
+                status, error, _ = self.send(port,'sleep-timer',{'minutes':15},auth=control)
+                self.assertEqual((status,error.get('code')),(409,'action_busy'))
+                self.assertIn('Another action',error['error'])
+                start.assert_not_called()
             finally:
                 self.server.action_gate.release()
         component_state.set_enabled('system-power', False, self.manager.core.HOME)
@@ -1501,6 +1637,21 @@ class RemoteTests(unittest.TestCase):
             recovered = self.backend.RemoteServer(config)
             self.addCleanup(recovered.server_close)
             self.assertGreater(recovered.server_port,0)
+
+    def test_http_scope_changes_require_consent(self):
+        access=self.access
+        for realm in ('http','https','tailscale'):
+            for scope in ('streaming','file-transfer','remote-input'):
+                access.write(access.DEVICES,{'fixture':dict(scopes=['control'],realm=realm)})
+                if realm=='http':
+                    with self.assertRaises(PermissionError):
+                        access.set_device_permission('fixture',True,scope)
+                    self.assertNotIn(scope,access.devices()['fixture']['scopes'])
+                    access.set_device_permission('fixture',True,scope,unencrypted_confirmed=True)
+                access.set_device_permission('fixture',True,scope)
+                self.assertIn(scope,access.devices()['fixture']['scopes'])
+                access.set_device_permission('fixture',False,scope)
+                self.assertNotIn(scope,access.devices()['fixture']['scopes'])
 
     def test_http_pairing_and_token_survive_listener_restart_and_isolate_https(self):
         access = self.access
@@ -2672,8 +2823,76 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(final['receipt'],'a'*32)
         self.assertEqual(final['configuration'],config)
         self.assertEqual(self.send(port,'sync',write,auth=auth)[0],200)
-        self.assertEqual(self.send(port,'sync',{**write,'transaction':'b'*32},auth=auth)[0],409)
+        status,error,_ = self.send(port,'sync',{**write,'transaction':'b'*32},auth=auth)
+        self.assertEqual((status,error.get('code')),(409,'revision_conflict'))
         self.assertTrue(self.sync.BACKUP.exists())
+
+    def test_profile_exchange_roundtrip(self):
+        port=self.start_https()
+        auth,_=self.pair(port)
+        for section in ('keyboard','controllers'):
+            code,doc,_=self.send(port,'profile-exchange',dict(section=section),auth=auth)
+            self.assertEqual(code,200,doc)
+            self.assertEqual(doc['section'],section)
+            row=doc['data']['bindings' if section=='keyboard' else 'steam'][0]
+            row['hold_ms']+=23
+            row['name']='😀'*(70 if section=='keyboard' else 100)
+            code,result,_=self.send(port,'profile-exchange',dict(section=section,document=doc),auth=auth)
+            self.assertEqual(code,200,result)
+            code,again,_=self.send(port,'profile-exchange',dict(section=section),auth=auth)
+            saved=again['data']['bindings' if section=='keyboard' else 'steam'][0]
+            self.assertEqual((row['hold_ms'],row['name']),(saved['hold_ms'],saved['name']))
+            row['name']+='!'
+            code,result,_=self.send(port,'profile-exchange',dict(section=section,document=doc),auth=auth)
+            self.assertEqual(code,422,result)
+
+    def test_profile_limits_and_references(self):
+        manager=self.manager
+        profiles=manager.manager_profiles
+        for size in (70,71,100,101):
+            doc=profiles.export_portable_profile('controllers')
+            doc['data']['steam'][0]['name']='😀'*size
+            if size>100:
+                with self.assertRaisesRegex(ValueError,'name'):
+                    profiles.import_portable_profile('controllers',doc)
+            else:
+                profiles.import_portable_profile('controllers',doc)
+                self.assertEqual(next(iter(self.sync.model()['controllers']['steam'].values()))['name'],'😀'*size)
+        displays=manager.manager_displays
+        doc=dict(profiles={'Test':dict(description='😀'*300,outputs={'DP-1':dict(enabled=True,mode='1920x1080@60')})})
+        displays.save_screens(doc)
+        if shutil.which('node'):
+            snapshot=self.sync.snapshot()
+            subprocess.run(['node','--input-type=module','-e',
+                "import {validateConfig} from './remote/public/model.js';"
+                "import {readFileSync} from 'node:fs';const s=JSON.parse(readFileSync(0,'utf8'));"
+                "validateConfig(s.configuration,s,s.configuration);"],
+                cwd=Path(__file__).resolve().parents[1],input=json.dumps(snapshot),text=True,check=True)
+        doc['profiles']['Test']['description']+='x'
+        with self.assertRaisesRegex(ValueError,'description'):
+            displays.save_screens(doc)
+        row=dict(manager.core.HOTKEY_DEFAULT['bindings'][0],action='target:profile:Test',hold_ms=2000)
+        manager.manager_keyboard.save_hotkeys(dict(bindings=[row]))
+        first=self.sync.snapshot()
+        config=first['configuration']
+        config['displays']={}
+        with self.assertRaisesRegex(ValueError,'keyboard'):
+            self.sync.apply(dict(revision=first['revision'],configuration=config,transaction='e'*32),'fixture')
+        config['keyboard']={}
+        result=self.sync.apply(dict(revision=first['revision'],configuration=config,transaction='e'*32),'fixture')
+        self.assertEqual(result['configuration']['keyboard'],{})
+        self.assertEqual(result['configuration']['displays'],{})
+
+    def test_failed_response_rolls_back_receipt(self):
+        first=self.sync.snapshot()
+        config=deepcopy(first['configuration'])
+        config['controllerSync']=not config['controllerSync']
+        with patch.object(self.sync,'catalog',side_effect=ValueError('bad catalog')):
+            with self.assertRaises(ValueError):
+                self.sync.apply(dict(revision=first['revision'],configuration=config,transaction='c'*32),'fixture')
+        restored=self.sync.snapshot('fixture')
+        self.assertIsNone(restored['receipt'])
+        self.assertEqual(first['configuration'],restored['configuration'])
 
     def test_rollback_on_validation_after_a_configuration_write(self):
         port = self.start_https()
@@ -2709,6 +2928,62 @@ class RemoteTests(unittest.TestCase):
         _, recovered, _ = self.send(port,'snapshot',auth=auth,origin=None)
         self.assertEqual(recovered['revision'],first['revision'])
         self.assertFalse(self.transaction.JOURNAL.exists())
+
+    def test_keyboard_roundtrip_and_concurrent_edit(self):
+        manager=self.manager
+        profiles=manager.manager_profiles
+        stale=self.sync.snapshot()
+        exported=profiles.export_portable_profile('keyboard')
+        bindings=exported['data']['bindings']
+        for row in bindings:
+            row.pop('hold_ms')
+        bindings[0]['hold_ms']=825
+        profiles.import_portable_profile('keyboard',exported)
+        with self.assertRaises(self.sync.RevisionConflict):
+            self.sync.apply(dict(revision=stale['revision'],configuration=stale['configuration'],
+                                 transaction='d'*32),'fixture')
+        self.assertEqual(self.sync.model()['keyboard']['audio']['hold_ms'],825)
+        self.assertEqual(self.sync.model()['keyboard']['power-off']['hold_ms'],7200)
+        profiles.restore_default_keyboard(True)
+        self.assertEqual(self.sync.model()['keyboard']['audio']['hold_ms'],500)
+        path=manager.core.CONF/'hotkeys.json'
+        path.unlink()
+        (manager.core.CONF/'components.json').write_text(json.dumps({'components':['keyboard']}))
+        self.assertEqual(self.sync.model()['keyboard'],{})
+        profiles.restore_default_keyboard(True)
+        self.assertEqual(len(self.sync.model()['keyboard']),9)
+
+    def test_hotkeys_and_local_preference(self):
+        manager=self.manager
+        hot=manager.manager_keyboard
+        doc=hot.get_hotkeys()
+        self.assertEqual(len(doc['bindings']),9)
+        first=doc['bindings'][0]
+        first['hold_ms']=815
+        hot.save_hotkeys(doc)
+        self.assertEqual(self.sync.model()['keyboard'][first['id']]['hold_ms'],815)
+        first['id']=doc['bindings'][1]['id']
+        with self.assertRaisesRegex(ValueError,'Duplicate'):
+            hot.save_hotkeys(doc)
+        first.update(key='F1',modifiers=['CTRL','ALT'])
+        kde=manager.core.HOME/'.config/kglobalshortcutsrc'
+        kde.parent.mkdir(exist_ok=True)
+        kde.write_text('a=Ctrl+Alt+F10,Ctrl+Alt+F1,description\nb=none,Ctrl+Alt+F1,test\nc=Meta+Ctrl+Alt+F1,,test')
+        self.assertFalse(hot.keyboard_conflicts(dict(bindings=[first])))
+        kde.parent.mkdir(exist_ok=True)
+        kde.write_text('a=Ctrl+Alt+F10\\tAlt+Control+f1,none,test')
+        self.assertTrue(hot.keyboard_conflicts(dict(bindings=[first])))
+        controllers=manager.manager_controllers
+        with patch.object(self.access,'connections',return_value={}):
+            controllers.save_controller_sync_preference(False)
+            before=self.sync.model()
+            self.assertFalse(before['controllerSync'])
+            rows=controllers.controller_bindings('xbox')
+            rows[0]['name']='Xbox only'
+            controllers.save_controller('xbox',rows)
+            after=self.sync.model()
+            for kind in manager.core.CONTROLLER_KINDS:
+                self.assertEqual(before['controllers'][kind]==after['controllers'][kind],kind!='xbox')
 
     def test_desktop_controller_editor_retains_remote_identity_and_preference(self):
         kind = 'steam'
@@ -3282,6 +3557,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_full_uninstall_removes_bundled_app_tls_copies_and_pairing_state(self):
         reset = importlib.import_module('reset_tool')
+        self.enterContext(patch.object(reset.release_manager,'timer_state',return_value=False))
         home = Path.home()
         user_config = home/'.config/bazzite-companion-manager'
         data_dir = self.access.app_directory()
@@ -3317,6 +3593,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_standard_uninstall_keeps_user_configuration_and_certificate(self):
         reset = importlib.import_module('reset_tool')
+        self.enterContext(patch.object(reset.release_manager,'timer_state',return_value=False))
         home = Path.home()
         config = home/'.config/bazzite-companion-manager'
         data = home/'.local/share/bazzite-companion-manager'
@@ -3378,6 +3655,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_external_failure_leaves_retry_ledger_but_removes_app_data(self):
         reset = importlib.import_module('reset_tool')
+        self.enterContext(patch.object(reset.release_manager,'timer_state',return_value=False))
         home = Path.home()
         data = home/'.local/share/bazzite-companion-manager'
         data.mkdir(parents=True,exist_ok=True)

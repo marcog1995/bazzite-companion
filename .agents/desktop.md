@@ -1,5 +1,7 @@
 # Desktop integration, tray, Steam, apps, actions and automation
 
+Preserve reviewed action IDs and original device delegation for saved launches. Keep the four tabs and registration in Apps & Automation. Check capture recovery in automation.launch_app and Desktop Mode in pc_status.launch. Share device_sources and conditionFields for connection and resume triggers. Keep legacy controller filters, sound card IDs and owner grants.
+
 ### 1.6.0-experimental.1
 
 Activate one startup job per persistent Manager, including minimized login. Reopening checks a stale result after 60 seconds or after a five-minute failure backoff. Preserve daily periodic checks. Keep old audio card bindings separate from physical peripheral IDs.

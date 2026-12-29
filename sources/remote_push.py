@@ -259,7 +259,7 @@ def events(device, push, enabled, now, facts):
                 low.add(key)
                 yield 'battery',row['deviceName'][:64]+' · '+str(capacity)+'% battery','controllers','low'+key
         state['low'] = sorted(low)[:64]
-    if 'timer' in enabled:
+    if 'timer' in enabled and not facts.get('timerUnknown'):
         deadline = facts.get('deadline')
         old = state.get('deadline')
         if deadline!=old:
@@ -376,7 +376,9 @@ class Notifications:
         if 'battery' in needed and manager_components.component_enabled('controller-input',installed):
             facts['batteries'] = wake_on_controller.controller_status(home=core.HOME)['batteries']
         if 'timer' in needed and manager_components.component_enabled('power',installed) and manager_wake._sleep_timer_path().exists():
-            facts['deadline'] = manager_wake.sleep_timer_status()['deadline']
+            timer = manager_wake.sleep_timer_status()
+            facts['timerUnknown'] = timer.get('unknown',False)
+            facts['deadline'] = timer['deadline']
             if facts['deadline']:
                 self.next_check = min(self.next_check,time.monotonic()+max(5,facts['deadline']-now-60))
         if native:

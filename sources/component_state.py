@@ -56,13 +56,6 @@ def set_enabled(key, value, home=None):
             current.discard(key)
         else:
             current.add(key)
-        # A portable Manager may run before its backend has been upgraded.
-        # Write one spelling understood by that backend until it is replaced.
-        backend = bcm_paths.data_dir(home)/'backend'
-        if ('remote-streaming' in current and (backend/'remote_desktop.py').is_file()
-                and not (backend/'remote_streaming.py').is_file()):
-            current.remove('remote-streaming')
-            current.add('remote-desktop')
         _atomic_bytes(path, json.dumps({'disabled': sorted(current)}, sort_keys=True).encode() + b'\n', 0o600)
         fcntl.flock(lock.fileno(),fcntl.LOCK_UN)
     return {'feature': key, 'enabled': value}

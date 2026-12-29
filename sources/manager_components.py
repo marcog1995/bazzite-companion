@@ -278,6 +278,10 @@ def _set_component_activation(feature, enabled):
             except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):
                 component_state.set_enabled(feature,previous,core.HOME)
                 raise
+    elif feature == 'system-power' and not enabled:
+        with release_manager.installation_lock():
+            release_manager.retire_timer(core.CONF)
+            component_state.set_enabled(feature,False,core.HOME)
     elif feature == 'file-transfer':
         import file_transfer
         with file_transfer.maintenance_gate(exclusive=True):

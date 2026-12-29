@@ -127,7 +127,7 @@ def validate_streaming(profiles):
             raise ValueError('Choose an active physical reference display.')
 
 
-def validate(doc):
+def validate(doc, *, allow_long_description=False):
     if not isinstance(doc, dict) or not isinstance(doc.get('profiles'), dict):
         raise ValueError('The file must contain profiles')
     if 'streamingProfiles' in doc:
@@ -142,6 +142,10 @@ def validate(doc):
         if name.casefold() in names:
             raise ValueError(f'Duplicate profile name: {name!r}')
         names.add(name.casefold())
+        if isinstance(profile,dict) and not allow_long_description:
+            description=profile.get('description','')
+            if not isinstance(description,str) or len(description)>300 or any(ord(c)<32 or ord(c)==127 for c in description):
+                raise ValueError(f'{name}: display description must be at most 300 printable characters')
         outs = profile.get('outputs') if isinstance(profile, dict) else None
         if not isinstance(outs, dict) or not outs:
             raise ValueError(f'{name}: no outputs configured')

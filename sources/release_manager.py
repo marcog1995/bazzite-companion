@@ -35,8 +35,6 @@ REPOSITORY_URL = 'https://github.com/' + REPOSITORY
 RELEASE_BRANCHES = {'stable': 'main', 'experimental': 'experimental'}
 _NUMBER = r'(?:0|[1-9][0-9]{0,8})'
 RELEASE_VERSION = rf'{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-experimental\.[1-9][0-9]{{0,8}})?'
-# These releases predate the separate Experimental channel.
-LEGACY_EXPERIMENTAL = {'1.4.9', '1.5.0'}
 APP_DIR = bcm_paths.app_dir()
 APP_FILE = APP_DIR/bcm_paths.APP_FILE_NAME
 WINDOW_CLASS = bcm_paths.SLUG
@@ -144,6 +142,43 @@ def installation_lock():
         yield
 
 
+SLEEP_TIMER_UNIT = 'bcm-sleep-timer.service'
+
+
+@contextmanager
+def timer_lock():
+    with (runtime_dir() / 'bcm-sleep-timer.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def timer_state(check):
+    result = check(['systemctl','--user','is-active',SLEEP_TIMER_UNIT],4)
+    state = result['output'].strip()
+    if result['code'] == 0 and state == 'active':
+        return True
+    if result['code'] in (3,4) and state in ('inactive','failed'):
+        return False
+    return None
+
+
+def stop_timer(path, check):
+    result = check(['systemctl','--user','stop',SLEEP_TIMER_UNIT],4)
+    if result['code'] and timer_state(check) is not False:
+        raise ValueError('Cannot confirm the sleep timer stopped. Retry cancellation.')
+    path.unlink(missing_ok=True)
+
+
+def retire_timer(config):
+    def check(args, timeout):
+        result = subprocess.run(args, timeout=timeout, capture_output=True, text=True)
+        return dict(code=result.returncode,output=result.stdout)
+    with timer_lock():
+        path = config/'sleep-timer.json'
+        if path.exists() or timer_state(check) is not False:
+            stop_timer(path, check)
+
+
 def version_tuple(value):
     """Return the base version for feature and compatibility thresholds."""
     if not isinstance(value, str) or not re.fullmatch(RELEASE_VERSION, value):
@@ -211,39 +246,21 @@ def inspect_pyz(pyz):
             # Validate an installed launcher against the requirements of its
             # own release. New resources must not make the preceding valid
             # launcher look corrupt while a maintenance update is replacing it.
-            required_content = set(MINIMUM_CONTENT)
-            if version_tuple(version) < (1,0,14):
-                required_content.remove('remote_streaming.py')
-                required_content.add('remote_desktop.py')
-            if version_tuple(version) >= (1,0,7):
-                required_content.update(REMOTE_INPUT_CONTENT)
-            if version_tuple(version) >= (1,0,10):
-                required_content.add('BCM-Components/BCM-Toolkit/bin/gamescope_keyboard.py')
-            if version_tuple(version) >= (1,0,8):
-                required_content.add('component_state.py')
-            if version_tuple(version) >= (1,2,3):
-                required_content.add('config_backup.py')
-            if version_tuple(version) >= (1,2,10):
-                required_content.add('controller_bt_audio.py')
-            if version_tuple(version) >= (1,3,1):
-                required_content.add('remote_media.py')
-            if version_tuple(version) >= (1,3,2):
-                required_content.update(('remote_push.py','remote_integrations.py'))
-            if version_tuple(version) >= (1,3,3):
-                required_content.update(('pc_status.py','desktop_tools.py','automation.py'))
-            if version_tuple(version) >= (1,3,4):
-                required_content.add('kwin_virtual.py')
-            if version_tuple(version) >= (1,5,0):
-                from components import MANAGER_MODULES
-                required_content.update(MANAGER_MODULES)
+            from components import MANAGER_MODULES
+            required_content = {
+                *MINIMUM_CONTENT, *REMOTE_INPUT_CONTENT, *MANAGER_MODULES,
+                'BCM-Components/BCM-Toolkit/bin/gamescope_keyboard.py',
+                'component_state.py', 'config_backup.py', 'controller_bt_audio.py',
+                'remote_media.py', 'remote_push.py', 'remote_integrations.py',
+                'pc_status.py', 'desktop_tools.py', 'automation.py', 'kwin_virtual.py',
+                'file_transfer.py', 'components.py', 'guides.json', 'manager_preferences.py',
+            }
             if not required_content.issubset(names):
                 raise ValueError('The application payload is missing required Manager or Decky files')
             plugin=json.loads(z.read('Decky/BazziteCompanionManager/package.json'))
             identity=json.loads(z.read('Decky/BazziteCompanionManager/plugin.json'))
             if not all(isinstance(data, dict) for data in (info, plugin, identity)):
                 raise ValueError('Invalid Manager or Decky release metadata')
-            # Maintenance validates the installed package as well as the candidate.
-            # The automatic update client first shipped in 1.0.2.
             assets = set(REMOTE_ASSETS)
             # Same-version local builds can add modules. Older validated
             # packages remain usable, but a bundle referencing either new
@@ -254,34 +271,10 @@ def inspect_pyz(pyz):
                          name.encode() in z.read('BCM-Remote/streaming-viewer.js')))
                        for name in STREAM_CONTROL_ASSETS):
                 assets.difference_update(STREAM_CONTROL_ASSETS)
-            if version_tuple(version)<(1,3,3):
-                assets.discard('companion.js')
-            if version_tuple(version)<(1,3,2):
-                assets.difference_update(SECURE_ASSETS)
-            if version_tuple(version) < (1,0,14):
-                assets.difference_update(LEGACY_MODULES.values())
-                assets.discard('gamepad.js')
-            if version_tuple(version) < (1,0,13):
-                assets.discard('icons/maskable-512.png')
-            if version_tuple(version) < (1,0,2):
-                assets = assets - {'app-update.js'}
-            if version_tuple(version) < (1,0,4):
-                assets = assets - {'file-transfer.js'}
-            elif 'file_transfer.py' not in names:
-                raise ValueError('Missing Bazzite Companion File Transfer backend')
-            if version_tuple(version) < (1,0,7):
-                assets = assets - {'remote-input.js'}
-            if version_tuple(version) >= (1,0,5):
-                if not {'guides.json','manager_preferences.py'}.issubset(names):
-                    raise ValueError('Missing Manager preferences or integrated guides')
-                manual = json.loads(z.read('guides.json'))
-                if manual.get('version') != version or not manual.get('guides'):
-                    raise ValueError('The integrated guides do not match the Manager release')
-            if version_tuple(version) >= (1,0,6) and 'components.py' not in names:
-                raise ValueError('Missing Bazzite Companion component registry')
-            if version_tuple(version) < (1,0,10):
-                assets.discard('remote-worker.js')
-            elif z.read('BCM-Remote/remote-worker.js') != z.read('BCM-Remote/sw.js'):
+            manual = json.loads(z.read('guides.json'))
+            if manual.get('version') != version or not manual.get('guides'):
+                raise ValueError('The integrated guides do not match the Manager release')
+            if z.read('BCM-Remote/remote-worker.js') != z.read('BCM-Remote/sw.js'):
                 raise ValueError('Remote service worker entry points do not match')
             remote = {'BCM-Remote/'+name for name in (*assets,'LICENSE')}
             if not remote.issubset(names):
@@ -293,9 +286,8 @@ def inspect_pyz(pyz):
                 checksum = base64.b64encode(hashlib.sha256(z.read('BCM-Remote/'+asset)).digest()).decode('ascii')
                 if json.dumps(asset)+':'+json.dumps('sha256-'+checksum) not in worker:
                     raise ValueError('Remote asset integrity mismatch: '+asset)
-            branded = version_tuple(version) >= (1,2,0)
-            package = bcm_paths.DECKY_PACKAGE if branded else bcm_paths.LEGACY_DECKY_PACKAGE
-            title = bcm_paths.PROJECT_NAME if branded else bcm_paths.NAME
+            package = bcm_paths.DECKY_PACKAGE
+            title = bcm_paths.PROJECT_NAME
             if (plugin.get('version')!=version or plugin.get('name')!=package
                     or identity.get('name')!=title):
                 raise ValueError('Manager and Decky release identifiers do not match')
@@ -328,7 +320,7 @@ def inspect_archive(path):
             if len(found) != 1 or '/' in found[0]:
                 raise ValueError('The ZIP must contain exactly one Manager .pyz at the top level')
             member = found[0]
-            if not re.fullmatch(rf'Bazzite-Companion(?:-Manager)?-{RELEASE_VERSION}\.pyz', member, re.I):
+            if not re.fullmatch(rf'Bazzite-Companion-{RELEASE_VERSION}\.pyz', member, re.I):
                 raise ValueError('Unexpected Manager executable name in release ZIP')
             if z.getinfo(member).file_size>MAX_ARCHIVE_BYTES:
                 raise ValueError('Embedded application exceeds the size limit')
@@ -337,8 +329,7 @@ def inspect_archive(path):
                 with z.open(member) as inp, app.open('wb') as out:
                     shutil.copyfileobj(inp,out,128*1024)
                 meta=inspect_pyz(app)
-            slug = 'bazzite-companion' if version_tuple(meta['version']) >= (1,2,0) else bcm_paths.SLUG
-            if member.lower()!=f'{slug}-{meta["version"]}.pyz':
+            if member.lower()!=f'bazzite-companion-{meta["version"]}.pyz':
                 raise ValueError('The package filename and embedded release version differ')
             return {**meta,'member':member,'size':path.stat().st_size}
     except (zipfile.BadZipFile,KeyError,OSError,RuntimeError) as e:
@@ -400,7 +391,7 @@ def check_channel_switch(candidate, source, *, finishing=False):
     return source
 
 
-def check_update_version(candidate, *, allow_legacy=False, newer_only=False, switch_from=None):
+def check_update_version(candidate, *, newer_only=False, switch_from=None):
     """Keep automatic updates on one channel and protect all installed versions."""
     if switch_from is not None:
         return check_channel_switch(candidate, switch_from)
@@ -412,8 +403,7 @@ def check_update_version(candidate, *, allow_legacy=False, newer_only=False, swi
     for existing in installed:
         if version_channel(existing) == CHANNEL:
             continue
-        if not (allow_legacy and CHANNEL == 'experimental' and existing in LEGACY_EXPERIMENTAL):
-            raise ValueError(f'This installation uses the {version_channel(existing).title()} channel.')
+        raise ValueError(f'This installation uses the {version_channel(existing).title()} channel.')
     newest = max([VERSION, *installed], key=version_order)
     incoming = version_order(version)
     if incoming < version_order(newest):
@@ -425,9 +415,9 @@ def check_update_version(candidate, *, allow_legacy=False, newer_only=False, swi
 
 def owned_sudoers_rule(path, username):
     """Return None if absent, or check an exact BCM per-user rule under sudo."""
-    from_name = {f'bcm-{name}-{username}':name for name in ('power','display-manager')}
-    feature = from_name.get(path.name)
-    if path.parent != Path('/etc/sudoers.d') or not feature:
+    features = {bcm_paths.sudoers_path(username,name):name for name in ('power','display-manager')}
+    feature = features.get(path)
+    if not feature:
         return False
     if subprocess.run(['sudo','test','-L',str(path)],timeout=10).returncode == 0:
         return False
@@ -546,8 +536,44 @@ def _safe_parent(path):
         raise ValueError('The destination conflicts with an existing file or link')
 
 
+SHELL_BLOCK = ('# >>> BCM SSH COMMANDS >>>\n'
+             'case ":$PATH:" in *":$HOME/.local/share/bazzite-companion-manager/bin:"*) ;; *) export PATH="$HOME/.local/share/bazzite-companion-manager/bin:$PATH" ;; esac\n'
+             '# <<< BCM SSH COMMANDS <<<\n')
+
+
+def shell_path(home, *, install=False, strict=False):
+    path = home/'.bashrc'
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        if install:
+            print('WARNING: ~/.bashrc is not a regular file. Configure SSH PATH manually.')
+        return
+    original = path.read_bytes() if path.exists() else b''
+    block = SHELL_BLOCK.encode()
+    marker = block.splitlines()[0]
+    if install:
+        if marker in original:
+            return
+        updated = block + original
+    else:
+        if marker not in original:
+            return
+        if original.count(marker) != 1 or block not in original or not (
+                original.startswith(block) or b'\n'+block in original):
+            if strict:
+                raise ValueError('Modified SSH PATH block; leaving it in place')
+            print('WARNING: Managed Bash PATH stanza was modified; review ~/.bashrc manually.',flush=True)
+            return
+        updated = original.replace(block,b'',1)
+    _replace_bytes(path,updated,path.stat().st_mode & 0o777 if path.exists() else 0o644)
+    print('Installed Manager PATH in ~/.bashrc' if install else 'Removed Manager PATH entry from ~/.bashrc',flush=True)
+
+
 def _atomic_bytes(dest,data,mode=0o644):
     _safe_parent(dest)
+    _replace_bytes(dest,data,mode)
+
+
+def _replace_bytes(dest,data,mode):
     fd,tmp=tempfile.mkstemp(prefix='.bcm-',dir=dest.parent)
     try:
         with os.fdopen(fd,'wb') as f:
@@ -682,7 +708,7 @@ def _remove_obsolete_versioned_bundles():
     for old in APP_DIR.iterdir():
         if old==APP_FILE or old.is_symlink() or not old.is_file():
             continue
-        if not re.fullmatch(r'Bazzite-Companion(?:-Manager)?-\d+\.\d+\.\d+\.pyz', old.name, re.I):
+        if not re.fullmatch(r'Bazzite-Companion-\d+\.\d+\.\d+\.pyz', old.name, re.I):
             continue
         try:
             if inspect_pyz(old)['app_id']!=APP_ID:
@@ -696,13 +722,13 @@ def _remove_obsolete_versioned_bundles():
     return removed
 
 
-def install_launcher(pyz, *, allow_legacy=False, switch_from=None):
+def install_launcher(pyz, *, switch_from=None):
     pyz=Path(pyz).resolve()
     metadata=inspect_pyz(pyz)
     if switch_from is not None:
         check_channel_switch(metadata, switch_from, finishing=True)
     else:
-        check_update_version(metadata, allow_legacy=allow_legacy)
+        check_update_version(metadata)
     _safe_parent(APP_FILE)
     if DESKTOP_FILE.is_symlink() and DESKTOP_FILE in launcher_artifacts(Path.home()):
         DESKTOP_FILE.unlink()

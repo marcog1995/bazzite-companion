@@ -37,7 +37,7 @@ const buttonNames = {
 };
 const buttonLabel = (button, kind) => buttonNames[kind]?.[button] || String(button).replaceAll('_', ' ');
 const copy = data => ({ ...data, bindings: (data.bindings || []).map(b => ({ ...b, buttons: [...b.buttons] })) });
-const shortcutName = action => (action.name || action.label).slice(0, 70);
+const shortcutName = action => Array.from(action.name || action.label).slice(0,100).join('');
 const keyOf = buttons => [...buttons].sort().join('+');
 const txt = (text, color = '#b8c8d9') => h('div', { style: { color, fontSize: 14, lineHeight: 1.45, margin: '5px 0' }, role: 'status' }, text);
 const section = (title, child, extra = {}) => h('div', { style: { marginBottom: 14, ...extra } },
@@ -295,7 +295,7 @@ function EditorPage(props) {
       confirmDiscard && txt('Select Confirm discard again to reload saved settings.', '#ffcf7d'),
       binding ? h(React.Fragment, null,
         section('Shortcut name', h(TextField, { value: binding.name || '', disabled: busy,
-          onChange: v => apply({ name: String(v?.target?.value ?? v ?? '').slice(0, 70), autoName: false }) }),
+          onChange: v => apply({ name: String(v?.target?.value ?? v ?? ''), autoName: false }) }),
           { maxWidth: 650 }),
         section('Action', row(button(`${action?.label || 'Select action'} ▾`, () => openPicker('action'), busy, 'action-picker'))),
         section('Button combination · select two or three', row(...slots.map((key, index) =>
