@@ -1,4 +1,4 @@
-# Marco’s hardware checklist · 1.6.3-experimental.2
+# Marco’s hardware checklist · 1.6.3-experimental.3
 
 Use a disposable test account. Save work first. Record build hash, OS, Steam and browser versions, device, session, network and actual result. Use harmless actions for timing tests. Leave unavailable equipment unchecked.
 

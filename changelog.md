@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.6.3-experimental.3
+
+### Experimental release · 2026-12-29
+
+- Publish the 1.6.3 fixes with the corrected CI checkout check. Application behavior is unchanged from the local experimental.2 build.
+- Save and restore Game Mode display preferences from earlier single-connector files. Keep ordered action favorites when restoring settings.
+- Enable Bluetooth controller wake individually and select the Steam Controller instead of its receiver for automatic Game Mode switching.
+- Recognize tracked Gamescope games across remapped paths. Simplify guided pairing, align File Transfer icons and improve the Streaming Profiles selector.
+- Distinguish Refresh from Update, verify installed components and clarify removal previews and optional dependency cleanup.
+
 ## 1.6.3-experimental.2
 
 ### Experimental release · 2026-12-29

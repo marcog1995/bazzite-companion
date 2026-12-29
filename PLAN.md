@@ -1,5 +1,14 @@
 # Experimental handoff · 29 December 2026
 
+**1.6.3-experimental.3** · Publication retry with the corrected container checkout check.
+
+- [x] Confirmed revision availability and preserved the .2 tag. Application sources match .2 apart from the manifest.
+- [x] Local build passed both prior Manager inspectors, archive and Remote checks, 46 JavaScriptCore tests and 615 Python tests with one live PipeWire skip.
+- [ ] Verify the official branch and tag workflows, public release flags, Manager feed and both download digests.
+- [ ] Physical acceptance remains with the owner. See [hardware checklist](.agents/hardware.md).
+
+## Previous local build · 1.6.3-experimental.2
+
 **1.6.3-experimental.2** on experimental. The uncommitted .1 sources were preserved in 8e8890f. The personal work plan remains untracked.
 
 - [x] Display and backup. One strict reader accepts single-output and wildcard files. A .1 backup already serialized as Automatic cannot recover the former connector. Synthetic exports with the packaged 1.6.2 and .1 readers restored in .2 with ordered Favorites. Existing rollback and protected-file checks passed.
@@ -9,7 +18,7 @@
 - [x] 615 Python tests passed with one live PipeWire skip. Ruff, ShellCheck, 46 Node and 46 JavaScriptCore tests, ten headless Gamescope keyboard layouts and seven WebKitGTK suites passed. Remote disclosure timing passed on repeat. Paired migration and simulated rotation used the local .1 package. Previous Manager accepted both new files. Archive CRCs, Remote assets, embedded launcher and Decky version matched.
 - [x] Commit 7006e0a and tag v1.6.3-experimental.2 matched on origin. CI 52422922066 and Release 52422925917 failed before ShellCheck because Git rejected the container checkout owner. No release or draft was created. Scope safe.directory to the git grep command, as in the release verifier.
 - [x] [CI 52423251353](https://github.com/marcog1995/bazzite-companion/actions/runs/52423251353) passed on f10ef5f. Confirmed 615 Python passes, one skip, both reproducible builds, migration and WebKit. Only workflow and coordination files differ from the tag. Both packaged Refresh previews accepted the staged Manager, backend, Remote, Decky and reader files.
-- [ ] Publication blocked. [Release 52422925917](https://github.com/marcog1995/bazzite-companion/actions/runs/52422925917) attempt 2 still used the original workflow and failed the checkout ownership check. No draft or public assets. Keep the existing tag. Await owner approval for the next experimental revision, then verify the release flags, feed and both downloads.
+- [x] Publication of .2 was blocked. [Release 52422925917](https://github.com/marcog1995/bazzite-companion/actions/runs/52422925917) attempt 2 still used the original workflow and failed the checkout ownership check. No draft or public assets. Keep the existing tag. Owner authorized .3 on 29 December.
 - [ ] Owner to run [physical acceptance](.agents/hardware.md). Live PipeWire, hardware wake, session transitions, real games, live deployment and destructive removal remain open.
 
 Local SHA-256

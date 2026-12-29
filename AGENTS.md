@@ -136,6 +136,8 @@ Build and verify the experimental archive before publishing `experimental`. Do n
 
 ## Corrective release checks
 
+For a CI-only retry on a new experimental revision, verify that the application sources match the previous tag apart from the release manifest. Keep the failed tag in place.
+
 Use bcm_paths.managed_game_output for the legacy single connector and the current connector with wildcard. Test Automatic against an existing legacy file and preserve unmanaged content. Keep receiver identity for wake policies while listing physical pads for session switching. Protect saved Bluetooth grants and journal dormant peer changes before acquiring an adapter. Compare bundled defaults and saved controller counts separately during Refresh. Verify installed payloads inside the rollback boundary. Keep generated Sunshine capture entries under a single removal handler.
 
 ## Required reading by task
