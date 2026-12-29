@@ -47,7 +47,7 @@ jobs:
       - name: Check Python and Bash sources
         run: |
           ruff check .
-          git grep -IlzE '^#!(/usr/bin/env |/bin/)bash' -- sources | xargs -0 shellcheck -S error
+          git -c safe.directory="$PWD" grep -IlzE '^#!(/usr/bin/env |/bin/)bash' -- sources | xargs -0 shellcheck -S error
 
       - name: Build Remote PWA bundle
         run: python3 -B remote/build.py

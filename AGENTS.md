@@ -89,7 +89,7 @@ The product is in English only. The owner does not want translations. Do not add
 
 1. Set the version and channel in `sources/release.json` and add the matching section in `changelog.md`. The build stamps the Manager, Remote and Decky metadata from the manifest.
 2. With explicit release authorization, push the verified branch and then the matching tag. Use `vX.Y.Z-experimental.N` on `experimental` and `vX.Y.Z` on `main`. Increment the Experimental revision for the same base version. Keep historical tags in place.
-3. The tag workflow verifies the tagged commit using the reusable CI workflow and publishes only the exact PYZ and ZIP built and tested in that run. It verifies both GitHub asset digests before publishing. Experimental is a pre-release and preserves GitHub’s Latest Stable selection.
+3. Scope Git checkout ownership exceptions in CI to the exact workspace and individual command. The tag workflow verifies the tagged commit using the reusable CI workflow and publishes only the exact PYZ and ZIP built and tested in that run. It verifies both GitHub asset digests before publishing. Experimental is a pre-release and preserves GitHub’s Latest Stable selection.
 4. Manager downloads require the GitHub digest and matching channel and embedded version. Manual local-file installs show provenance for review and support test builds on the same channel. GitHub provides the asset hashes and the project has no signing keys or checksum file.
 5. Follow the workflow, verify the release and both public downloads, and record the results in `PLAN.md`. See [Contributing](CONTRIBUTING.md#publish-a-release).
 

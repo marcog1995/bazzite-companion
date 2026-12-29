@@ -7,7 +7,8 @@
 - [x] Adapter acquisition isolates dormant peer grants with the BlueZ journal. Currently Playing uses Steam tracking and Gamescope window evidence for remapped paths. Neither change adds a monitor.
 - [x] Maintenance and removal. Repeated private controller upgrades reproduced 11 bundled and 13 saved actions with 11 assignments each, unchanged saved bytes. Check service restarts and payloads, keep the full operation log, deduplicate KWin launcher removal and distinguish optional layer cleanup. Privilege, deployment, radio and cleanup exercises used fixtures only.
 - [x] 615 Python tests passed with one live PipeWire skip. Ruff, ShellCheck, 46 Node and 46 JavaScriptCore tests, ten headless Gamescope keyboard layouts and seven WebKitGTK suites passed. Remote disclosure timing passed on repeat. Paired migration and simulated rotation used the local .1 package. Previous Manager accepted both new files. Archive CRCs, Remote assets, embedded launcher and Decky version matched.
-- [ ] Verify branch and tag workflows, public pre-release flags and both download hashes.
+- [x] Commit 7006e0a and tag v1.6.3-experimental.2 matched on origin. CI 52422922066 and Release 52422925917 failed before ShellCheck because Git rejected the container checkout owner. No release or draft was created. Scope safe.directory to the git grep command, as in the release verifier.
+- [ ] Verify corrected CI, public pre-release flags and both download hashes.
 - [ ] Owner to run [physical acceptance](.agents/hardware.md). Live PipeWire, hardware wake, session transitions, real games, live deployment and destructive removal remain open.
 
 Local SHA-256
