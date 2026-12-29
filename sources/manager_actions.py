@@ -37,11 +37,23 @@ def visible_target(target,category,states=None):
     return manager_components.visible_category(category,states)
 
 
+def disabled_registrations():
+    import remote_access
+    rows = remote_access.read(core.CONF/'automations.json',{})
+    disabled = set()
+    for action,value in load_custom_actions()['actions'].items():
+        name,args = custom_action_entry(value)
+        if name=='bcm-automation.py' and len(args)==2 and not rows.get(args[0],{}).get('enabled'):
+            disabled.add(action)
+    return disabled
+
+
 def selectable_actions():
     """Selectable aliases only. Do not delete dormant saved shortcuts."""
     available=manager_components.installed_components()
     catalog=core.ALIASES.alias_listing(outputs=manager_displays.installed_display_names() if available['displays'] else [])
-    return sorted('target:'+t['target'] for t in catalog['targets']
+    disabled = {'custom:'+key for key in disabled_registrations()}
+    return sorted('target:'+t['target'] for t in catalog['targets'] if t['target'] not in disabled
                   if t.get('aliases') and visible_target(t['target'],t.get('category'),available))
 
 
@@ -155,7 +167,10 @@ def custom_script_command(action):
 
 def available_custom_commands():
     commands = {}
+    disabled = disabled_registrations()
     for action,value in load_custom_actions()['actions'].items():
+        if action in disabled:
+            continue
         name, args = custom_action_entry(value)
         try:
             path = valid_custom_script(name)

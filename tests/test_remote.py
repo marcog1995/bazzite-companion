@@ -2546,14 +2546,14 @@ class RemoteTests(unittest.TestCase):
         with (patch.object(displays,'connected_displays',return_value=live),
               patch.object(displays,'save_gamemode_display',return_value={'selected':'DP-1'}) as save,
               patch.object(self.manager.core,'script_check') as shell):
-            choice = displays.selection_inventory('display')['display'][0]
-            result = displays.apply_selection('display',{'display':choice['id']})
-            self.assertIn('next Game Mode start',result['message'])
+            choice = displays.selection_inventory('gameDisplay')['display'][0]
+            result = displays.apply_selection('gameDisplay',{'display':choice['id']})
+            self.assertEqual(result['selected'],'DP-1')
             save.assert_called_once_with('DP-1')
             shell.assert_not_called()
             live['connected'].append(dict(monitor,id='card1-DP-1'))
             with self.assertRaisesRegex(ValueError,'ambiguous'):
-                displays.apply_selection('display',{'display':choice['id']})
+                displays.apply_selection('gameDisplay',{'display':choice['id']})
             save.assert_called_once()
 
     def test_missing_port_does_not_redirect_to_another_output(self):

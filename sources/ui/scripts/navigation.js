@@ -370,7 +370,9 @@ function resetSection(which){
   $('lanWakeMessage').hidden=true;
  }
  if(which==='reference')refSelected.clear();
- if(which==='screens'||which==='screens-profiles'){setProfileVisibility(false);$('streamProfiles').replaceChildren();curScreen='';selectedOutputId='';$('screenSnap').checked=true;$('displayLayoutSvg').replaceChildren();$('displayLayoutSvg').hidden=false;$('displayLayoutDetails').textContent='';const fb=$('displayLayoutFallback');if(fb){fb.textContent='';fb.hidden=true;}$('displayMonitorBar')?.replaceChildren();}
+ if(which==='screens'||which==='screens-profiles'){
+  discardScreenDraft();
+  setProfileVisibility(false);$('streamProfiles').replaceChildren();curScreen='';selectedOutputId='';$('screenSnap').checked=true;$('displayLayoutSvg').replaceChildren();$('displayLayoutSvg').hidden=false;$('displayLayoutDetails').textContent='';const fb=$('displayLayoutFallback');if(fb){fb.textContent='';fb.hidden=true;}$('displayMonitorBar')?.replaceChildren();}
  if(which==='steam'){
   $('actionTestCommand').value='';
   $('actionSearch').value='';

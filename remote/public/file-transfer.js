@@ -42,7 +42,7 @@ export function filePanels(pc, state, h, node, sendOnly=false) {
   const output = node('output',{'aria-live':'polite',class:'small'});
   const progress = node('progress',{hidden:true,'aria-label':'Sending file'});
   const send = box('Send Files');
-  const selected = node('div',{class:'stack'});
+  const selected = node('div',{class:'stack selected-files'});
   const chooser = node('input',{type:'file',multiple:'',id:'transfer-files'});
   const items = [];
   let xhr;
@@ -271,9 +271,10 @@ export function filePanels(pc, state, h, node, sendOnly=false) {
     cancel.hidden = !running;
     chooser.disabled = running;
     selected.replaceChildren(...items.map(item => node('div',{class:'file-row'},
-      node('div',{},node('strong',{},item.file.name),note(size(item.file.size))),
-      action('Remove', () => { items.splice(items.indexOf(item),1); renderSelection(); h.editorChanged?.(); },
-        {disabled:running}))));
+      sendOnly?[node('strong',{},item.file.name),note(size(item.file.size))]:
+        node('div',{},node('strong',{},item.file.name),note(size(item.file.size))),
+      action(sendOnly?'×':'Remove', () => { items.splice(items.indexOf(item),1); renderSelection(); h.editorChanged?.(); },
+        {disabled:running,'aria-label':'Remove '+item.file.name}))));
   }
 
   const start = action('Send Files', async () => {
@@ -317,7 +318,7 @@ export function filePanels(pc, state, h, node, sendOnly=false) {
   });
   send.append(node('label',{for:'transfer-files'},'Choose files'),chooser,selected,controls(start,cancel));
   renderSelection();
-  const panel = node('div',{class:'stack',id:'file-transfer-panel',onfilechange:event => refresh(event.detail)},
+  const panel = node('div',{class:sendOnly?'stack send-only':'stack',id:'file-transfer-panel',onfilechange:event => refresh(event.detail)},
     pc.mode === 'http' || pc.endpoint.startsWith('http:') ?
       note('Local HTTP sends files without encryption. Use Local HTTPS or Tailscale HTTPS for sensitive files.') : null,
     sendOnly?null:incoming,send,progress,output,node('details',{},node('summary',{},'Transfer limits and downloads'),note('The PC sets the expiry when it sends a file. Downloads go to the browser’s Downloads folder or the location you choose.'),

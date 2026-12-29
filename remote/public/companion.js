@@ -343,7 +343,7 @@ globalThis.bcmCompanion = (()=>{
       }
       menu.replaceChildren(new Option(filtered.length?emptyLabel:'No matching actions or routines',''),...groups.values());
       menu.value=next;
-      if(next!==selected){selected=next;onSelect?.(next);}
+      if(next!==selected&&(q||next)){selected=next;onSelect?.(next);}
       if(q){
         hint.textContent=filtered.length
           ?(filtered.length===1?'1 matching action':'Showing '+filtered.length+' matching actions')
@@ -506,19 +506,29 @@ globalThis.bcmCompanion = (()=>{
     }catch(error){out.textContent=error.message;}
   }
 
+  function activation(item,op){
+    return button(item.enabled?'Disable':'Enable',async()=>{
+      if(!item.enabled&&item.risk&&!await bcmCompanion.ask('Allow the reviewed disruptive or custom actions to run?'))return;
+      return op(item.enabled?'disable':'enable',{confirm:true});
+    });
+  }
   function conditionFields(event,item,state,request,out,changed){
     const type=select(Object.entries(state.deviceTypes||{}),item.deviceType||'any');
     const typeField=field('Device Type',type);
     const target=select([]),single=field('Source',target),multiple=stack();
     let boxes=[],serial=0,ready=false;
-    const selected=()=>['wake-selected','wake-none-selected'].includes(event.value);
-    const filters=()=>typeField.hidden?{}:{deviceType:type.value,
+    const filter=select([['any','Any Device'],['type','Device Type'],['selected','Selected Devices']],
+      item.targets?.length||item.event==='wake-selected'||item.event==='wake-none-selected'?'selected':item.deviceType&&item.deviceType!=='any'?'type':'any');
+    const filterField=field('Device filter',filter);
+    const selected=()=>!filterField.hidden&&filter.value==='selected';
+    const filters=()=>filterField.hidden?{}:typeField.hidden?{deviceType:'any'}:{deviceType:type.value,
       legacyAudio:Boolean(item.legacyAudio&&type.value==='Audio Device'&&event.value.startsWith('device'))};
     async function refresh(){
       const id=++serial,ev=event.value;
+      filterField.hidden=!(ev.startsWith('device')||ev.startsWith('wake-'));
       const specific=selected();
-      typeField.hidden=!(ev.startsWith('device')||ev.startsWith('wake-'));
-      single.hidden=!/^(device|game)[+-]$/.test(ev);
+      typeField.hidden=filterField.hidden||filter.value==='any';
+      single.hidden=!/^game[+-]$/.test(ev);
       multiple.hidden=!specific;
       boxes=[];
       target.replaceChildren(new Option('Any',''));
@@ -527,7 +537,7 @@ globalThis.bcmCompanion = (()=>{
       target.disabled=true;
       multiple.replaceChildren(el('small','Loading devices…'));
       try{
-        const data=await request({op:'targets',event:ev,...filters()});
+        const data=await request({op:'targets',event:specific&&ev.startsWith('wake-')?'wake-selected':ev,...filters()});
         if(id!==serial)return;
         const same=typeField.hidden?item.event===ev:item.deviceType===type.value;
         const known={...data.targets};
@@ -551,17 +561,105 @@ globalThis.bcmCompanion = (()=>{
         ready=true;
       }catch(error){if(id===serial){multiple.replaceChildren();out.textContent=error.message;}}
     }
-    type.onchange=refresh;
+    filter.onchange=type.onchange=refresh;
     event.onchange=()=>{changed?.();return refresh();};
     event.onchange();
-    return {nodes:[typeField,single,multiple],values(){
+    return {nodes:[filterField,typeField,single,multiple],values(){
       if(!ready)throw Error('Wait for event sources or select the event again.');
       const targets=boxes.filter(b=>b.checked).map(b=>b.value);
       if(selected()&&!targets.length)throw Error('Select at least one device for this trigger.');
-      return {event:event.value,...filters(),...(WAKE_EVENTS.has(event.value)?{targets}:{target:target.value})};
+      if(!filterField.hidden&&filter.value==='type'&&type.value==='any')throw Error('Select a device type.');
+      const trigger=selected()?({'wake-any':'wake-selected','wake-none':'wake-none-selected'})[event.value]:null;
+      return {event:trigger||event.value,...filters(),targets,target:single.hidden?'':target.value};
     }};
   }
 
+  function sequenceEditor({root,page,kind,state,request,send,load,out,item,afterWake=false}){
+      root.dataset.editing='true';
+      const name=input('text',item.name);
+      name.maxLength=64;
+      const enabled=check('Enabled',item.enabled??true);
+      const steps=structuredClone(item.steps||[{id:'',delay:0}]);
+      const sequence=stack();
+      let available;
+      page.refreshChoices=()=>draw();
+      const draw=()=>{
+        available=state.actions.filter(a=>(kind!=='routine'||a.group!=='Routines') &&
+          (kind!=='profile'||event.value!=='stream+'||a.safeAudio));
+        sequence.replaceChildren(...steps.map((step,i)=>{
+          const picker=stepPicker(available,step,request,kind==='routine'?'Step '+(i+1):'Action');
+          const part=stack(picker.wrap);
+          if(kind==='profile'&&event.value==='stream+')part.append(el('small','Only built-in audio actions can run during capture.'));
+          if(step.id&&!picker.value())part.append(el('small','Unavailable. Choose another action.'));
+          {
+            const delay=input('number',step.delay);
+            delay.min=0;delay.max=60;
+            delay.oninput=()=>step.delay=Number(delay.value);
+            const move=delta=>{
+              const b=button(delta===1?'↓':'↑',()=>{[steps[i],steps[i+delta]]=[steps[i+delta],step];draw();});
+              b.disabled=!steps[i+delta];b.setAttribute('aria-label','Move step '+(i+1)+(delta===1?' down':' up'));return b;
+            };
+            part.classList.add('tool-entry');
+            part.append(box('tool-line routine-order',field('Delay (s)',delay),move(-1),move(1),
+              button('Remove',()=>{steps.splice(i,1);draw();})));
+          }
+          return part;
+        }));
+      };
+      page.replaceChildren(el('h3',(item.id?'Edit ':'New ')+({routine:'routine',schedule:'scheduled action',profile:'automation'})[kind]),field('Name',name));
+      reveal(page);
+      const repeat=select([['once','Once'],['daily','Daily'],['weekly','Weekly']],item.repeat);
+      const date=input('date',item.date);
+      const clock=input('text',item.time);
+      clock.placeholder='HH:MM';
+      clock.maxLength=5;
+      clock.inputMode='numeric';
+      clock.oninput=()=>{
+        if(/^\d{3,4}$/.test(clock.value))clock.value=clock.value.slice(0,2)+':'+clock.value.slice(2);
+      };
+      const days=checks(['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],(item.days||[]).map(String));
+      if(kind==='schedule'){
+        const day=field('Date',date);
+        repeat.onchange=()=>{day.hidden=repeat.value!=='once';days.hidden=repeat.value!=='weekly';};
+        repeat.onchange();
+        const zone=el('small','PC time · '+state.zone);
+        page.append(field('Repeat',repeat),day,days,field('Time',clock));
+        page.append(zone);
+      }
+      const events=Object.entries(state.events).filter(([id])=>WAKE_EVENTS.has(id)===afterWake&&!['wake-selected','wake-none-selected'].includes(id));
+      const event=select(events,({'wake-selected':'wake-any','wake-none-selected':'wake-none'})[item.event]||item.event);
+      let conditions;
+      const modeFilter=select(MODE_FILTERS,item.modeFilter||'any');
+      const execDelay=select(DELAY_CHOICES.map(([v,l])=>[String(v),l]),String(item.executionDelay||0));
+      const wakeAdv=details('Advanced Options',field('Only run in',modeFilter),field('Execution delay',execDelay));
+      wakeAdv.hidden=true;
+      if(kind==='profile'){
+        conditions=conditionFields(event,item,state,request,out,()=>{
+          draw();
+          wakeAdv.hidden=false;
+        });
+        page.append(field('When',event),...conditions.nodes,wakeAdv);
+      }
+      page.append(sequence);
+      page.append(line(button('Add step',()=>{if(steps.length<16){steps.push({id:'',delay:0});draw();reveal(sequence.lastElementChild);}})));
+      page.append(enabled);
+      draw();
+      page.append(line(button(kind==='routine'?'Save as action':'Save',async()=>{
+        if(!name.value.trim()||!steps.length||steps.some(s=>!available.some(a=>a.id===s.id)))throw Error('Enter a name and select each action.');
+        if(steps.some(s=>available.find(a=>a.id===s.id).risk)&&!await bcmCompanion.ask('Allow disruptive or custom actions to run without another prompt?'))return;
+        const data={op:'save',id:item.id,kind,name:name.value,steps:steps.map(savedStep),enabled:enabled.firstChild.checked,register:kind==='routine'&&enabled.firstChild.checked,stamp:item.stamp,confirm:true};
+        if(kind==='schedule'){
+          if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(clock.value))throw Error('Enter PC time as HH:MM.');
+          if(repeat.value==='once'&&!date.value)throw Error('Choose a date for a one-time action.');
+          Object.assign(data,{repeat:repeat.value,date:date.value,time:clock.value,days:days.values().map(Number)});
+        }
+        if(kind==='profile'){
+          Object.assign(data,conditions.values());
+          Object.assign(data,{modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0});
+        }
+        return send(data);
+      },true),button('Cancel',()=>load())));
+    }
   async function actions(root,request,initial='launch',manager=false,quick=false){
     const out=el('output');
     out.setAttribute('role','status');
@@ -660,7 +758,7 @@ globalThis.bcmCompanion = (()=>{
         page.replaceChildren(list);
         out.textContent='';
         if(message)result(out,message);
-        const entries=state.items.filter(item=>item.kind===kind);
+        const entries=state.items.filter(item=>(!quick||item.enabled)&&item.kind===kind&&(kind!=='profile'||!WAKE_EVENTS.has(item.event)));
         if(kind==='launch'){
           list.classList.add('saved-app-results');
           launcher(apps.apps,entries,list,id);
@@ -678,15 +776,13 @@ globalThis.bcmCompanion = (()=>{
             else controls.append(button('Run',async()=>{if(!item.risk||await bcmCompanion.ask('Run this disruptive action now?'))return op('run',{confirm:true});},true));
             if(kind==='routine')controls.append(button('Stop',()=>op('cancel')));
           }
-          if(!quick&&item.local&&kind==='launch'&&!item.enabled)
-            controls.append(button('Enable and save',async()=>await bcmCompanion.ask('Enable '+item.name+' if still installed?')&&op('save',{kind,name:item.name,app:item.app,enabled:true,register:true}),true));
           if(item.local&&kind!=='launch'){
             controls.append(button('Edit',()=>edit(item)));
             if(kind==='routine')controls.append(button('Duplicate',()=>edit({...item,id:undefined,name:item.name+' copy'})));
           }
           if(!quick&&(item.local||manager)&&item.enabled&&!item.registered&&['routine','launch'].includes(kind))
             controls.append(kind==='launch'?compact('Save as action',()=>op('register'),'☆'):button('Save as action',()=>op('register')));
-          if(item.enabled&&['profile','schedule'].includes(kind))controls.append(button('Disable',()=>op('disable')));
+          if(!quick)controls.append(activation(item,op));
           if(!quick&&kind==='launch')controls.append(compact('Rename',async()=>{
             const name=await bcmCompanion.ask('Saved application name',item.name);
             if(name&&name!==item.name)return op('rename',{name});
@@ -705,6 +801,7 @@ globalThis.bcmCompanion = (()=>{
           if(item.steps.length)block.append(el('small',item.steps.map(s=>(s.delay?s.delay+'s → ':'')+s.name).join(' → ')));
           if(item.enabled&&item.nextText)block.append(el('small','Next · '+item.nextText));
           if(kind==='launch'&&item.enabled)block.append(appState(app));
+          if(item.trace?.length)block.append(el('small',item.trace.join(' → ')));
           if(kind!=='launch'&&item.last)block.append(el('small',item.last+' · '+item.result));
           const row=box('automation-entry',block,controls);
           row.dataset.name=item.name.toLowerCase();
@@ -802,7 +899,8 @@ globalThis.bcmCompanion = (()=>{
         const rows=apps.filter(a=>a.name?.trim()&&!(a.kind==='Game'&&/^(?:steam[-_ ]*)?(?:app(?:id)?[-_ ]*)?\d+$/i.test(a.name.trim()))&&
           (!filter.value||a.kind===filter.value)&&a.name.toLowerCase().includes(query));
         results.replaceChildren(...rows.slice(0,limit).map(a=>{
-          const controls=box('automation-controls',launchButton(a,null,id));
+          const savedApp=state.items.find(item=>item.kind==='launch'&&(a.id===item.app||a.legacyIds?.includes(item.app)));
+          const controls=box('automation-controls',savedApp&&!savedApp.enabled?el('small','Disabled'):launchButton(a,null,id));
           if(!quick&&!pins.has(a.id)&&!a.legacyIds?.some(k=>pins.has(k)))
             controls.append(compact('Save as action',()=>send({op:'save',kind,catalogVersion,name:a.name.slice(0,64),app:a.id,register:true}),'☆'));
           return box('automation-entry',appSymbol(a.kind,a),box('automation-entry-copy',el('strong',a.name),appState(a)),controls);
@@ -815,80 +913,7 @@ globalThis.bcmCompanion = (()=>{
       page.replaceChildren(box('launcher-fields',section,filter,search),list,results,empty);
     }
     function edit(item={}){
-      root.dataset.editing='true';
-      const name=input('text',item.name);
-      name.maxLength=64;
-      const enabled=check('Enabled',item.enabled??true);
-      const steps=(item.steps||[{id:'',delay:0}]).map(s=>({...s}));
-      const sequence=stack();
-      let available;
-      page.refreshChoices=()=>draw();
-      const draw=()=>{
-        available=state.actions.filter(a=>(kind!=='routine'||a.group!=='Routines') &&
-          (kind!=='profile'||event.value!=='stream+'||a.safeAudio));
-        sequence.replaceChildren(...steps.map((step,i)=>{
-          const picker=stepPicker(available,step,request,kind==='routine'?'Step '+(i+1):'Action');
-          const part=stack(picker.wrap);
-          if(kind==='profile'&&event.value==='stream+')part.append(el('small','Only built-in audio actions can run during capture.'));
-          if(step.id&&!picker.value())part.append(el('small','Unavailable. Choose another action.'));
-          if(kind==='routine'){
-            const delay=input('number',step.delay);
-            delay.min=0;delay.max=60;
-            delay.oninput=()=>step.delay=Number(delay.value);
-            const move=delta=>{
-              const b=button(delta===1?'↓':'↑',()=>{[steps[i],steps[i+delta]]=[steps[i+delta],step];draw();});
-              b.disabled=!steps[i+delta];b.setAttribute('aria-label','Move step '+(i+1)+(delta===1?' down':' up'));return b;
-            };
-            part.classList.add('tool-entry');
-            part.append(box('tool-line routine-order',field('Delay (s)',delay),move(-1),move(1),
-              button('Remove',()=>{steps.splice(i,1);draw();})));
-          }
-          return part;
-        }));
-      };
-      page.replaceChildren(el('h3',(item.id?'Edit ':'New ')+({routine:'routine',schedule:'scheduled action',profile:'automation'})[kind]),field('Name',name));
-      reveal(page);
-      const repeat=select([['once','Once'],['daily','Daily'],['weekly','Weekly']],item.repeat);
-      const date=input('date',item.date);
-      const clock=input('time',item.time);
-      const days=checks(['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],(item.days||[]).map(String));
-      if(kind==='schedule'){
-        const day=field('Date',date);
-        repeat.onchange=()=>{day.hidden=repeat.value!=='once';days.hidden=repeat.value!=='weekly';};
-        repeat.onchange();
-        const zone=el('small','PC time · '+state.zone);
-        if(!manager)page.append(zone);
-        page.append(field('Repeat',repeat),day,days,field('Time',clock));
-        if(manager)page.append(zone);
-      }
-      const event=select(Object.entries(state.events),item.event);
-      let conditions;
-      const modeFilter=select(MODE_FILTERS,item.modeFilter||'any');
-      const execDelay=select(DELAY_CHOICES.map(([v,l])=>[String(v),l]),String(item.executionDelay||0));
-      const wakeAdv=details('Advanced Options',field('Only run in',modeFilter),field('Execution delay',execDelay));
-      wakeAdv.hidden=true;
-      if(kind==='profile'){
-        conditions=conditionFields(event,item,state,request,out,()=>{
-          draw();
-          wakeAdv.hidden=!WAKE_EVENTS.has(event.value);
-        });
-        page.append(field('When',event),...conditions.nodes,wakeAdv);
-      }
-      page.append(sequence);
-      if(kind==='routine')page.append(line(button('Add step',()=>{if(steps.length<16){steps.push({id:'',delay:0});draw();reveal(sequence.lastElementChild);}})));
-      else page.append(enabled);
-      draw();
-      page.append(line(button(kind==='routine'?'Save as action':'Save',async()=>{
-        if(!name.value.trim()||!steps.length||steps.some(s=>!available.some(a=>a.id===s.id)))throw Error('Enter a name and select each action.');
-        if(steps.some(s=>available.find(a=>a.id===s.id).risk)&&!await bcmCompanion.ask('Allow disruptive or custom actions to run without another prompt?'))return;
-        const data={op:'save',id:item.id,kind,name:name.value,steps:steps.map(savedStep),enabled:kind==='routine'||enabled.firstChild.checked,register:kind==='routine',confirm:true};
-        if(kind==='schedule')Object.assign(data,{repeat:repeat.value,date:date.value,time:clock.value,days:days.values().map(Number)});
-        if(kind==='profile'){
-          Object.assign(data,conditions.values());
-          if(WAKE_EVENTS.has(event.value))Object.assign(data,{modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0});
-        }
-        return send(data);
-      },true),button('Cancel',()=>load())));
+      sequenceEditor({root,page,kind,state,request,send,load,out,item,afterWake:WAKE_EVENTS.has(item.event)});
     }
     await load();
     if(quick&&manager){
@@ -921,6 +946,7 @@ globalThis.bcmCompanion = (()=>{
     const wakeOnly=ev=>WAKE_EVENTS.has(ev);
     async function load(message=''){
       const id=++serial;
+      root.dataset.editing='';
       body.refreshChoices=null;
       body.replaceChildren(el('p','Loading wake automations…'));
       try{
@@ -931,24 +957,21 @@ globalThis.bcmCompanion = (()=>{
         if(message)result(out,message);
         const entries=state.items.filter(item=>item.kind==='profile'&&wakeOnly(item.event));
         const headBtns=[button('Add Automation',()=>edit(),true)];
+        const switchAction=state.actions.find(a=>a.transition==='game');
+        if(switchAction)headBtns.push(button('Switch to Game Mode after wake',()=>{
+          const existing=entries.find(r=>['wake-any','wake-selected'].includes(r.event)&&r.deviceType==='Controller'&&r.steps.some(s=>s.id===switchAction.id));
+          edit(existing||{name:'Switch to Game Mode',event:'wake-any',deviceType:'Controller',modeFilter:'desktop',steps:[{id:switchAction.id,delay:0}]});
+        }));
         if(typeof opts.onManageAll==='function')headBtns.push(button('Manage all automations',opts.onManageAll));
         const list=box('automation-list');
         if(!entries.length){
           list.append(el('small','No wake automations yet. Add one to run an action or routine after the PC resumes from sleep.'));
         }
         for(const item of entries){
-          const op=(opName,extra={})=>send({op:opName,id:item.id,...extra});
+          const op=(opName,extra={})=>send({op:opName,id:item.id,stamp:item.stamp,...extra});
           const controls=box('automation-controls',
             button('Edit',()=>edit(item)),
-            item.enabled?button('Disable',()=>op('disable')):button('Enable',async()=>{
-              const risky=item.risk||item.steps.some(step=>state.actions.find(action=>action.id===step.id)?.risk);
-              if(risky&&!await bcmCompanion.ask('Allow this disruptive or custom action to run automatically after wake?'))return;
-              return op('save',{
-                kind:'profile',name:item.name,event:item.event,deviceType:item.deviceType,targets:item.targets||[],
-                modeFilter:item.modeFilter||'any',executionDelay:item.executionDelay||0,
-                steps:item.steps.map(savedStep),enabled:true,confirm:Boolean(risky)
-              });
-            }),
+            activation(item,op),
             button('Delete',async()=>{if(await bcmCompanion.ask('Delete wake automation "'+item.name+'"?'))return op('remove');}));
           const trig=state.events[item.event]||item.event;
           const extras=item.deviceType?[state.deviceTypes[item.deviceType]]:[];
@@ -959,6 +982,7 @@ globalThis.bcmCompanion = (()=>{
           const block=box('automation-entry-copy',
             el('small',trig+(extras.length?' · '+extras.join(' · '):'')),
             stepSummary?el('small','Run: '+stepSummary):el('small','No action selected'));
+          if(item.trace?.length)block.append(el('small',item.trace.join(' → ')));
           if(item.last)block.append(el('small',item.last+' · '+item.result));
           const summary=el('summary','','automation-entry-summary');
           summary.append(el('strong',item.name),el('small',trig+(item.enabled?'':' · Disabled')));
@@ -977,39 +1001,8 @@ globalThis.bcmCompanion = (()=>{
       await load(result?.message||'');
     }
     function edit(item={}){
-      const name=input('text',item.name||'');
-      name.maxLength=64;
-      const wakeEntries=Object.entries(state.events).filter(([k])=>wakeOnly(k));
-      const event=select(wakeEntries,item.event||'wake-any');
-      const conditions=conditionFields(event,item,state,request,out);
-      const step={id:'',...item.steps?.[0]};
-      const picker=stepPicker(state.actions,step,request,'Run (Action or Routine)');
-      body.refreshChoices=picker.fill;
-      const modeFilter=select(MODE_FILTERS,item.modeFilter||'any');
-      const execDelay=select(DELAY_CHOICES.map(([v,l])=>[String(v),l]),String(item.executionDelay||0));
-      const adv=details('Advanced Options',field('Only run in',modeFilter),field('Execution delay',execDelay));
-      const enabled=check('Enabled',item.enabled??true);
-      reveal(body);
-      body.replaceChildren(
-        el('h4',(item.id?'Edit':'New')+' Wake Automation'),
-        field('Name',name),
-        field('When',event),
-        ...conditions.nodes,
-        picker.wrap,
-        adv,
-        enabled,
-        line(button('Save',async()=>{
-          const chosenAction=picker.value();
-          if(!name.value.trim()||!chosenAction)throw Error('Enter a name and select an action or routine.');
-          const act=state.actions.find(a=>a.id===chosenAction);
-          if(act?.risk&&!await bcmCompanion.ask('Allow this disruptive or custom action to run automatically after wake?'))return;
-          return send({
-            op:'save',id:item.id,kind:'profile',name:name.value,...conditions.values(),
-            modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0,
-            steps:[savedStep(step)],enabled:enabled.firstChild.checked,confirm:true
-          });
-        },true),button('Cancel',()=>load()))
-      );
+      sequenceEditor({root,page:body,kind:'profile',state,request,send,load,out,
+        item:{event:'wake-any',...item},afterWake:true});
     }
     await load();
   }

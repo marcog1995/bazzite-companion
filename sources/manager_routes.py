@@ -292,6 +292,8 @@ def post_device_selection(server, data):
     if kind not in ('audio','display'):
         raise ValueError('Unknown selector.')
     manager_components.require_component_enabled('audio' if kind=='audio' else 'displays')
+    if kind=='display':
+        kind='directDisplay'
     if 'params' in data:
         return manager_displays.apply_selection(kind, data['params'])
     return manager_displays.selection_inventory(kind)
@@ -554,10 +556,6 @@ def post_controller_wake(server, data):
 
 def post_controller_wake_dependencies(server, data):
     return manager_wake.wake_install_dependencies()
-
-
-def post_controller_wake_session(server, data):
-    return manager_wake.set_wake_switch(data.get('enabled'),data.get('confirmed'))
 
 
 def post_controller_wake_device(server, data):
@@ -881,7 +879,6 @@ POST_ROUTES = {
     '/api/controller/preference': post_controller_preference,
     '/api/controller/wake': post_controller_wake,
     '/api/controller/wake/dependencies': post_controller_wake_dependencies,
-    '/api/controller/wake/session': post_controller_wake_session,
     '/api/controller/wake/device': post_controller_wake_device,
     '/api/controller/audio': post_controller_audio,
     '/api/controller/defaults': post_controller_defaults,

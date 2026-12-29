@@ -430,7 +430,7 @@ def game_mode_apps():
 
 
 _NON_GAME = re.compile(
-    r'helper|launcher|crash|server|updater|unins|setup|anticheat|browser|media player|'
+    r'helper|launcher|crash[-_ ]?(?:handler|report|pad|dump|sender)|server|updater|unins|setup|anticheat|browser|media player|'
     r'^(?:firefox|chrome|chromium|brave|msedge|vlc|mpv|spotify|discord|kodi|steam|lutris|heroic|'
     r'bash|sh|flatpak|bwrap|env|python[.0-9]*|electron|wine(?:64)?(?:-preloader)?|'
     r'blender|obs(?:64)?|wallpaper engine|retroarch)(?:[ ._-]|$)',re.I)
@@ -508,7 +508,18 @@ def playing(include_art=True):
                     tracked_pid=pid in live.get(app,())
                     if not tracked_pid and app not in process_apps(process):
                         continue
-                    exe=(process/'exe').resolve(strict=True)
+                    # Steam runtime mounts can hide /proc/PID/exe from the
+                    # host. Restore the tracked Gamescope window evidence in
+                    # that case, while still excluding named helper processes.
+                    try:
+                        exe=(process/'exe').resolve(strict=True)
+                    except OSError:
+                        if app not in library or not tracked_pid or app not in window_apps:
+                            continue
+                        comm=text(process/'comm')
+                        if not comm:
+                            continue
+                        exe=Path(comm)
                     if _NON_GAME.search(name):
                         continue
                     if app in library:

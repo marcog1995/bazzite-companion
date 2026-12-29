@@ -631,10 +631,6 @@ class ResumeInput:
     slot: str = ''
 
 
-def switch_on_wake_path(home):
-    return home/'.config/bazzite-companion-manager'/'controller-wake-game-mode'
-
-
 def controller_wake_irq(host, eligible=None):
     """Map only a directly assigned, unshared kernel IRQ to a controller."""
     if eligible is None:
@@ -794,12 +790,8 @@ def migrate_usb_preferences(settings, key, legacy, receiver, records):
         legacy_receivers.add(receiver)
     if legacy_receivers.intersection(settings.get('wakeDisabledReceivers',[])):
         settings.setdefault('wakeDesired',{})[key] = False
-    if (set(candidates).intersection(settings.get('excluded',[])) or
-            legacy_receivers.intersection(settings.get('excludedReceivers',[]))):
-        settings['excluded'] = sorted(set(settings.get('excluded',[])).difference(candidates) | {key})
-    for field in ('wakeDisabledReceivers','excludedReceivers'):
-        if field in settings:
-            settings[field] = sorted(set(settings[field]).difference(legacy_receivers))
+    if 'wakeDisabledReceivers' in settings:
+        settings['wakeDisabledReceivers'] = sorted(set(settings['wakeDisabledReceivers']).difference(legacy_receivers))
     test = settings.get('test')
     if test and test['id'] in candidates:
         test['id'] = key
@@ -818,8 +810,7 @@ def resolve_usb_targets(devices, settings, *, records=None):
         instance = usb_device_instance(target) if target.path else None
         key = device_key('usb',proof) if proof else legacy
         if records is None and proof and key not in registry and (
-                any(legacy in settings.get(field,{}) for field in ('classifications','wakeDesired')) or
-                legacy in settings.get('excluded',[])):
+                any(legacy in settings.get(field,{}) for field in ('classifications','wakeDesired'))):
             key = legacy
         if proof in ambiguous:
             target.ambiguous = True
@@ -885,29 +876,6 @@ def set_receiver_wake_permission(home, row, enabled):
             excluded.add(receiver)
         state['wakeDisabledReceivers'] = sorted(excluded)
         remember_hub_receiver(state,row)
-
-
-def game_mode_enabled(settings, key, device_class, receiver=None):
-    return bool(key and device_class == CONTROLLER and key not in settings.get('excluded', [])
-                and (not receiver or receiver not in settings.get('excludedReceivers', [])))
-
-
-def set_game_mode_permission(home, key, receiver, enabled, *, hub_receiver=None):
-    with edit_wake_monitor(home) as state:
-        excluded = set(state.get('excluded', []))
-        receivers = set(state.get('excludedReceivers', []))
-        if enabled:
-            excluded.discard(key)
-            receivers.discard(receiver)
-        elif receiver:
-            # A wireless receiver can change USB product ID as a pad connects.
-            receivers.add(receiver)
-        else:
-            excluded.add(key)
-        state['excluded'] = sorted(excluded)
-        state['excludedReceivers'] = sorted(receivers)
-        if hub_receiver:
-            remember_hub_receiver(state,hub_receiver)
 
 
 def _audio_env():
@@ -1948,7 +1916,6 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
     """Watch logind from the existing controller reader."""
     from gi.repository import Gio, GLib
 
-    switch = home/'.local/share/bazzite-companion-manager'/'bin/session-switch'
     host = Host()
     bus = Gio.bus_get_sync(Gio.BusType.SYSTEM,None)
     before_sleep = None
@@ -1968,7 +1935,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
         return time.clock_gettime(time.CLOCK_BOOTTIME) - time.monotonic()
 
     inhibitor = None
-    wake_timer = game_timer = 0
+    wake_timer = 0
     topology_watch = topology_timer = 0
     reconciling = threading.Lock()
     attempted = set()
@@ -2013,8 +1980,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
         return GLib.SOURCE_CONTINUE
 
     def monitoring():
-        return (switch_on_wake_path(home).is_file()
-                or pending_wake_test(wake_monitor_settings(home))
+        return (pending_wake_test(wake_monitor_settings(home))
                 or bool(wake_automation_check and wake_automation_check()))
 
     def hold_sleep():
@@ -2031,11 +1997,10 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
     reconnected_cycle = set()
     sources = ResumeDevices()
     collect_cycle = False
-    switch_candidates = {}
+    source_candidates = {}
     detection_failed = False
 
     pre_mode = None
-    switch_eligible = False
 
     def trigger_wake_automations(then):
         ids = reconnected_cycle | sources.reconnected
@@ -2051,15 +2016,14 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
         threading.Thread(target=dispatch, name='bcm-wake-automations', daemon=True).start()
 
     def cancel_pending():
-        nonlocal wake_timer, game_timer, resume_cancel
+        nonlocal wake_timer, resume_cancel
         resume_cancel.set()
         resume_cancel = threading.Event()
         reconnected_cycle.clear()
-        switch_candidates.clear()
-        for timer in (wake_timer, game_timer):
-            if timer:
-                GLib.source_remove(timer)
-        wake_timer = game_timer = 0
+        source_candidates.clear()
+        if wake_timer:
+            GLib.source_remove(wake_timer)
+        wake_timer = 0
         close_resume_inputs()
         resume_activity.clear()
         refused.clear()
@@ -2085,39 +2049,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
         except (OSError,ValueError) as error:
             log.warning('Controller wake: Could not save the verification result: %s', error)
 
-    game_starting = False
-
-    def check_game_mode(key, observed, deadline, session, reconnected=False):
-        nonlocal game_timer, game_starting
-        result, message = None, None
-        try:
-            status = command(str(switch),'status').strip()
-            if status == 'Plasma: 0 | Game Mode: 1':
-                game_starting = True
-                # A session launcher can be active while it runs Bazzite's recovery
-                # and returns to Plasma before even starting the compositor.
-                if steam_game_mode_ready():
-                    result = 'confirmed'
-                    message = 'Steam Game Mode started in Gamescope after the controller wake request.'
-            elif status == 'Plasma: 1 | Game Mode: 0':
-                current = active_desktop_session()
-                if current is not None and (game_starting or current[0] != session):
-                    result = 'returned'
-                    message = 'Bazzite returned to Desktop Mode before Steam Game Mode started. Check the Gamescope journal.'
-        except (OSError,ValueError,subprocess.SubprocessError):
-            pass
-        if result is None and time.monotonic() < deadline:
-            return GLib.SOURCE_CONTINUE
-        if result is None:
-            result = 'unconfirmed'
-            message = 'Bazzite accepted the controller wake request, but Steam Game Mode startup could not be confirmed.'
-        game_timer = 0
-        observation(key,result,observed,reconnected=reconnected)
-        record(message)
-        return GLib.SOURCE_REMOVE
-
-    def request_switch(session, source, key, *, receiver=None, reconnected=False):
-        nonlocal game_timer, game_starting
+    def observe_source(session, source, key, *, receiver=None, reconnected=False):
         observed = int(time.time())
         settings = wake_monitor_settings(home)
         origin = 'manual' if key in settings.get('classifications', {}) else 'automatic'
@@ -2134,44 +2066,15 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
             observation(key, 'skipped', observed, reconnected=reconnected)
             record(source + '. Wake practice complete. Session left unchanged.')
             return True
-        enabled = switch_eligible and switch_on_wake_path(home).is_file()
-        permitted = game_mode_enabled(settings, key, classification(settings, key, CONTROLLER), receiver)
-        if not (enabled and permitted):
-            if key not in refused:
-                observation(key, 'disabled', observed, reconnected=reconnected)
-                reason = 'Wake on Controller is off' if not enabled else 'Game Mode switching is disabled for this controller'
-                record(source + f'. {reason}.')
-                refused.add(key)
-            return False
-        current = active_desktop_session(switch)
-        if current is None or current[0] != session[0]:
-            observation(key, 'skipped', observed, reconnected=reconnected)
-            record(source + '. The original active Plasma session could not be verified after resume. No switch requested.')
-            return True
-        context = source + '. Plasma after resume: ' + ('locked' if current[1] else 'unlocked') + '. '
-        if current[1] and not shutil.which('steamosctl'):
-            observation(key, 'skipped', observed, reconnected=reconnected)
-            record(context + 'Supported Bazzite session switch unavailable while locked. Session left unchanged.')
-            return True
-        record(context + 'Requesting Game Mode through session-switch.')
-        try:
-            command(str(switch), 'wake-game')
-        except (OSError,ValueError,subprocess.SubprocessError) as error:
-            observation(key, 'failed', observed, reconnected=reconnected)
-            record(context + 'Bazzite session switch failed: ' + str(error).strip()[-200:])
-            return True
-        observation(key, 'requested', observed, reconnected=reconnected)
-        record(context + 'Bazzite accepted the session switch request. Game Mode startup is managed by the system.')
-        if key:
-            game_starting = False
-            game_timer = GLib.timeout_add(500,check_game_mode,key,observed,time.monotonic()+30,session[0],reconnected)
+        observation(key, 'skipped', observed, reconnected=reconnected)
+        record(source + '. Wake source observed.')
         return True
 
-    def consider_switch(session, source, key, *, receiver=None, reconnected=False):
+    def consider_source(session, source, key, *, receiver=None, reconnected=False):
         if not collect_cycle:
-            return request_switch(session, source, key, receiver=receiver, reconnected=reconnected)
+            return observe_source(session, source, key, receiver=receiver, reconnected=reconnected)
         # Keep the first evidence for each controller until the window closes.
-        switch_candidates.setdefault(key, (source, receiver, reconnected))
+        source_candidates.setdefault(key, (source, receiver, reconnected))
         return False
 
     def close_resume_inputs():
@@ -2232,7 +2135,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                         receiver = usb_receiver_key(identity)
                         if allows_controller_wake(settings,key,receiver):
                             reconnected_cycle.add(key)
-                        if consider_switch(session, prior + source,key,receiver=receiver,reconnected=True):
+                        if consider_source(session, prior + source,key,receiver=receiver,reconnected=True):
                             return finish_resume()
 
             try:
@@ -2278,7 +2181,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                     source += ' (Bluetooth adapter wake event counter)'
                 if conflicts:
                     source += ' and took priority over ' + ', '.join(sorted(conflicts))
-                if consider_switch(session,prior + source,item.key,receiver=item.receiver,reconnected=True):
+                if consider_source(session,prior + source,item.key,receiver=item.receiver,reconnected=True):
                     return finish_resume()
 
             for node, (fd, path) in tuple(resume_inputs.items()):
@@ -2322,11 +2225,11 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
         return decide(session, prior, live, key)
 
     def decide(session, prior, live, key):
-        for candidate, (source, receiver, reconnected) in switch_candidates.items():
-            if request_switch(session,source,candidate,receiver=receiver,reconnected=reconnected):
+        for candidate, (source, receiver, reconnected) in source_candidates.items():
+            if observe_source(session,source,candidate,receiver=receiver,reconnected=reconnected):
                 return finish_resume()
         item = next((entry for entry in live.values() if entry.key == key), None)
-        if item is not None and request_switch(
+        if item is not None and observe_source(
                 session, prior + f'Inferred controller wake: {item.name} via {item.transport} (gamepad button activity)',
                 item.key, receiver=item.receiver, reconnected=True):
             return finish_resume()
@@ -2339,7 +2242,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
 
     def on_sleep(_bus, _sender, _path, _interface, _member, args, _data=None):
         nonlocal sources, before_sleep, inhibitor, wake_timer, armed_test, topology_timer, collect_cycle, detection_failed
-        nonlocal pre_mode, switch_eligible
+        nonlocal pre_mode
         sleeping, = args.unpack()
         try:
             if sleeping:
@@ -2355,16 +2258,12 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                 if collect_cycle:
                     sources = ResumeDevices()
                     sources.sample(home, host)
-                if not switch_on_wake_path(home).is_file() and not armed_test and not collect_cycle:
+                if not armed_test and not collect_cycle:
                     log.info('Controller wake: Wake on Controller is off. Session left unchanged.')
                     return
                 offset = sleep_offset()
-                switch_eligible = switch_on_wake_path(home).is_file()
-                session = active_desktop_session(switch if switch_eligible and not collect_cycle else None)
+                session = active_desktop_session()
                 pre_mode = suspend_mode(session[0]) if session and collect_cycle else None
-                if collect_cycle:
-                    switch_eligible = (switch_eligible and pre_mode == 'desktop'
-                                       and evidence(active_desktop_session,None,switch) == session)
                 if session is None:
                     observation(None,None,None)
                     record('No local active Plasma session before suspend. Session switching skipped.')
@@ -2433,7 +2332,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                     index, address = device
                     key = bluetooth_device_key(objects,f'/org/bluez/hci{index}',address)
                 receiver = usb_receiver_key(eligible[device].usb) if isinstance(device,Path) else None
-                if consider_switch(session,prior + label,key,receiver=receiver):
+                if consider_source(session,prior + label,key,receiver=receiver):
                     close_resume_inputs()
                     return
 
@@ -2443,7 +2342,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                 device = event_wake_device(counters, after)
                 if irq is None and device in eligible and device in detected:
                     target = eligible[device]
-                    if consider_switch(session, prior + 'USB controller (unique device wake event counter)',
+                    if consider_source(session, prior + 'USB controller (unique device wake event counter)',
                                       target.key,receiver=usb_receiver_key(target.usb)):
                         close_resume_inputs()
                         return
@@ -3584,7 +3483,6 @@ def _device_row(target, view):
         wake_eligible and target.connection != 'Wireless' and isinstance(path, Path)
         and target.key.startswith('usb-') and target.value is None) else None
     receiver = usb_receiver_key(target.usb) or view.known.get(target.key,{}).get('usbReceiver')
-    allowed = game_mode_enabled(view.monitor,target.key,selected,receiver)
     hub_wake = None
     wake_allowed = allows_controller_wake(view.monitor,target.key,receiver)
     if hub and receiver and view.sleep['supported'] is True:
@@ -3630,7 +3528,7 @@ def _device_row(target, view):
                wakeVerified=bool(observed), lastWake=observed, hubWake=hub_wake,
                canTest=bool(selected == CONTROLLER and view.sleep['supported'] and target.present and wake_allowed and
                             (target.status == 'Enabled' or (hub and hub.status == 'Enabled'))),
-               gameModeEnabled=allowed, usbReceiver=receiver, hardwareId=target.hardware_key,
+               usbReceiver=receiver, hardwareId=target.hardware_key,
                hardwareEnabled=hub.value if hub else target.value,
                requiresWakeConfirmation=bool(target.key.startswith('usb-') and target.path is not None and
                    ((hub and hub.value is False and hub_wake and hub_wake['shared']) or
@@ -3727,8 +3625,18 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True, sources_only=Fals
             monitor.setdefault('pairedDevices',{}).update(paired)
     links = _receiver_links(devices,adapters,known)
     hubs, restored_rows = _restore_standby_receivers(host,monitor,devices,adapters,known)
+    # Persist only observed physical identities, never a receiver-derived placeholder.
+    pads = {key:target.name for key,target in devices.items()
+            if target.present and target.connection != RECEIVER and target.steam_role != 'receiver'
+            and classification(monitor,key,target.automatic)==CONTROLLER
+            and key not in removed}
+    if any(monitor.get('knownControllers',{}).get(k)!=v for k,v in pads.items()):
+        with edit_wake_monitor(home) as monitor:
+            monitor.setdefault('knownControllers',{}).update(pads)
     if sources_only:
-        rows = {}
+        rows = {key:dict(name=monitor.get('aliases',{}).get(key) or name,
+                         deviceType='Controller',connected=False,instance=None)
+                for key,name in monitor.get('knownControllers',{}).items() if key not in removed}
         for key, target in devices.items():
             selected = classification(monitor, key, target.automatic)
             category = categorize_device(dict(classification=selected, connection=target.connection,
@@ -3771,12 +3679,6 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True, sources_only=Fals
     view = SimpleNamespace(host=host, uid=uid, inputs=inputs, objects=objects, records=records, known=known, monitor=monitor, classes=classes, links=links, counters=counters, hubs=hubs, restored_rows=restored_rows, observations=observations, sleep=sleep, test=test, audio=audio, audio_matches=audio_matches, audio_bt_matches=audio_bt_matches, managed=managed, radios=radios, scans=scans)
     device_rows = [_device_row(target,view) for target in sorted(
         devices.values(), key=lambda item: (not item.present, item.name.casefold(), item.key))]
-    # Resume evidence identifies the USB parent. Keep existing parent exclusions
-    # effective on the linked controller without changing its hardware wake policy.
-    by_id = {row['id']:row for row in device_rows}
-    for child, parent in links.items():
-        if child in by_id and by_id.get(parent,{}).get('steamReceiver'):
-            by_id[child]['gameModeEnabled'] &= by_id[parent]['gameModeEnabled']
     result = {
         'devices': device_rows,
         'adapters': adapter_rows, 'sleep': sleep, 'diagnostics': diagnostics, 'dependencies': deps, 'packages': packages,
@@ -4242,12 +4144,10 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
             state['wakeDisabledReceivers'] = [item for item in state.get('wakeDisabledReceivers',[]) if item != receiver]
             if action == 'remove':
                 for setting in ('classifications','aliases','observations','reconnections',
-                                'usbDevices','pairedDevices','audioOutput','audioOutputTarget',
+                                'usbDevices','pairedDevices','knownControllers','audioOutput','audioOutputTarget',
                                 'audioInput','audioInputSource','audioMuteSync'):
                     state.get(setting,{}).pop(key,None)
                 state.get('hubReceivers',{}).pop(receiver,None)
-                state['excluded'] = [item for item in state.get('excluded',[]) if item != key]
-                state['excludedReceivers'] = [item for item in state.get('excludedReceivers',[]) if item != receiver]
                 if (state.get('test') or {}).get('id') == key:
                     state.pop('test')
                 if row.get('instance'):

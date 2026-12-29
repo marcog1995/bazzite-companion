@@ -236,10 +236,11 @@ def audio_choices(inventory, microphones, microphone):
 
 
 def selection_inventory(kind):
-    if kind == 'audio':
+    if kind in ('audio','microphone'):
         _, source, _ = core.DISPLAY_AUDIO._run_pactl(['get-default-source'])
-        return audio_choices(screen_audio_outputs(), core.DISPLAY_AUDIO.microphone_inventory(), source.strip())
-    if kind != 'display':
+        choices = audio_choices(screen_audio_outputs(), core.DISPLAY_AUDIO.microphone_inventory(), source.strip())
+        return {'input':choices['input']} if kind=='microphone' else choices
+    if kind not in ('display','directDisplay','gameDisplay'):
         raise ValueError('Unknown selector.')
     data = connected_displays()
     game = data['sessionMode']=='game'
@@ -248,14 +249,14 @@ def selection_inventory(kind):
         connector = row['name']
         unique = sum(other['name']==connector for other in data['connected'])==1
         rows.append(dict(id=_selection_key('display', connector, row.get('edidHash')),
-                         live=row['id'], label=' · '.join(filter(None, (row.get('label'), connector, row.get('mode')))),
-                         available=bool(unique and data['canSelect'] and row.get('output')),
-                         current=connector==data['gameModeDisplay'] if game else row['enabled']))
+                         live=row['id'], connector=row.get('output'), label=' · '.join(filter(None, (row.get('label'), connector, row.get('mode')))),
+                         available=bool(unique and (kind=='gameDisplay' or data['canSelect'] and (not game or kind=='directDisplay')) and row.get('output')),
+                         current=connector==data['gameModeDisplay'] if kind=='gameDisplay' or game else row['enabled']))
     return dict(display=rows, sessionMode=data['sessionMode'], message=data['message'])
 
 
 def selection_params(kind, params):
-    fields = {'output','input'} if kind=='audio' else {'display'}
+    fields = {'output','input'} if kind=='audio' else {'input'} if kind=='microphone' else {'display'}
     if (not isinstance(params,dict) or not params or set(params)-fields
             or any(not isinstance(value,str) or not re.fullmatch('[a-f0-9]{64}',value)
                    for value in params.values())):
@@ -278,7 +279,13 @@ def resolve_selection(kind, params):
 def apply_selection(kind, params):
     with core.controller_config_lock():
         selected = resolve_selection(kind, params)
-        if kind=='display':
+        if kind=='gameDisplay':
+            connector = selected['display']['connector']
+            result = save_gamemode_display(connector)
+            if result.get('selected') != connector:
+                raise ValueError('Game Mode output could not be verified.')
+            return result
+        if kind in ('display','directDisplay'):
             result = select_display(selected['display']['live'])
             return {'message':result.get('message') or 'Display selection verified.'}
         if 'output' in selected:

@@ -168,8 +168,7 @@ export function streamingDisplayArea(bounds,layout,insets,preference,orientation
   const custom=customMargins(bounds,prefs[orientation]);
   const usable=prefs.mode==='safe'?safeBounds:prefs.mode==='custom'?
     rectangle(bounds.left+custom.left,bounds.top+custom.top,bounds.width-custom.left-custom.right,bounds.height-custom.top-custom.bottom):bounds;
-  const controls=intersect(usable,safeBounds);
-  return {bounds,layout,insets,usable,controls:controls.width&&controls.height?controls:usable,orientation,custom};
+  return {bounds,layout,insets,usable,controls:safeBounds,orientation,custom};
 }
 
 // Rotate the same measured rectangle and safe edges for setup and capture.
@@ -323,7 +322,8 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
     const controls=intersect(area.controls,rectangle(visibleLeft,visibleTop,visibleWidth,Math.max(0,visibleBottom-visibleTop)));
     // Keep the full controls bounds for saved positions. Pan limits use
     // the currently reachable part in iframe-local CSS pixels.
-    const visibleArea=rectangle(controls.left-area.usable.left,controls.top-area.usable.top,controls.width,controls.height);
+    const videoBounds=intersect(controls,area.usable);
+    const visibleArea=rectangle(videoBounds.left-area.usable.left,videoBounds.top-area.usable.top,videoBounds.width,videoBounds.height);
     stage.streamingArea={...area,keyboard:active,visibleArea};
     setGeometry('area-top',area.usable.top-bounds.top);
     setGeometry('area-left',area.usable.left-bounds.left);
@@ -636,6 +636,9 @@ export function attachStreamingViewer(frame, handlers) {
   if(modalParent){
     const connectionResult=()=>{
       const modal=modalParent.querySelector('.modal-video-connect');
+      // The bridge owns its modal inside the iframe. Expand only while the
+      // connection dialog is visible, then restore the video coordinate space.
+      doc.defaultView.frameElement?.classList.toggle('connection-dialog',Boolean(modal?.getClientRects().length));
       const message=modal?.querySelector(':scope > p')?.textContent||'';
       // Moonlight Web copies addDebugLine into the progress paragraph as well
       // as Show Logs. Leave both the original text and fatal results intact.

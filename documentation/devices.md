@@ -32,9 +32,9 @@ DualShock 4 audio output remains USB-only. Over Bluetooth, and when a supported 
 
 ## Wake on Controller
 
-In **Wake Settings**, use **Wake from Sleep** for hardware wake. Under **After Wake**, choose allowed controllers for the Game Mode switch and review **Wake Automations**. Select **Manage All Automations** to edit the same rules in **Apps & Automation**. Expand **Advanced Wake Settings** for diagnostics.
+In **Wake Settings**, use **Wake from Sleep** for hardware wake. Use **After Wake** to run actions when the PC resumes.
 
-Wake Automations use the local session recorded before a completed suspend. They work in Desktop Mode and Game Mode with automatic switching on or off. If the mode is unknown, only rules for any mode qualify. The six-second observation window and matching rules run before an eligible switch from Desktop Mode. A delayed rule can postpone the switch. Game Mode never requests another switch. **Every wake** has no device filter. For **Any device reconnects** or **No device reconnects**, choose a type or **Any device type**. For **Selected device reconnects** or **No selected device reconnects**, also select one or more devices under **Source**. One matching reconnection is enough. Negative conditions require a complete six-second observation window without a match. An inventory failure suppresses negative results. Button activity alone does not count. A connected receiver does not establish that its controller reconnected. Existing wake rules keep their Controller filter.
+Wake Automations use the local session recorded before a completed suspend. Choose **Every wake**, a connection or the absence of a connection. Filter by device type or select several known devices. The controller reader observes the full six seconds after resume, even for controllers that were off before suspend. A negative rule needs a successful scan. A session change alone cannot trigger a wake rule.
 
 Remote shows the current permission. Change USB hardware settings, dedicated hub settings and Bluetooth adapter setup in Manager when indicated. Remote can change permitted BlueZ settings and the per-device preference on an already enabled shared hub. The hub itself may remain enabled. Enabling a permission does not prove that the device can physically wake the PC.
 
@@ -76,33 +76,33 @@ Open **Details & verification** to see the Bluetooth services reported by the co
 
 To check one controller, leave the others off and select **Verify wake**. Try one cycle while connected. For a second cycle, turn the controller off and wait for Bluetooth to show it as disconnected before suspending. Once the PC is asleep, turn on the controller. If the PC stays asleep, wake it independently.
 
-Linux may leave the wake source unidentified even when the controller turns the PC on. A reconnection within six seconds can trigger **Game Mode after wake** regardless of what woke the PC. **Last activity after resume** records that separate event.
+Linux can leave the wake source unidentified. A device connecting within six seconds can still match a Wake Automation regardless of what woke the PC.
 
 ### Wake through a USB hub or host controller
 
 The controller and its wake path appear in one row. Bazzite Companion checks the USB device and its USB or HID interfaces. It looks for a usable hub or USB root hub when the device lacks its own wake control. On an identified USB PCI host that blocks an otherwise usable path, **Retry Wake Setup** can enable that host's wake control with confirmation and verify the result. Shared paths can also wake the PC for other devices on that path. [Linux USB power management](https://docs.kernel.org/driver-api/usb/power-management.html#the-user-interface-for-dynamic-pm)
 
-On a shared hub, turning **Enable wake** off excludes the receiver from Bazzite Companion's wake logic. The shared hardware may still resume the PC, but that receiver cannot trigger an automatic switch. Wake settings for other controllers, keyboards and mice stay with their respective devices. The row shows **Disabled for this controller** while hardware wake remains enabled on the hub.
+On a shared hub, disabling wake for one controller can leave the hub powered for other devices. A controller can still match a connection rule when something else wakes the PC.
 
 When the first controller enables wake on a disabled Bluetooth adapter, Manager turns off dormant BlueZ wake grants for other paired controllers without a saved authorization on that adapter. Enable additional controllers individually. **Restore Previous Setting** returns a changed pairing to its recorded permission. Other device types keep their permissions.
 
-Choose controllers independently in **After Wake → Allowed Controllers for Game Mode switch**. For a Steam Controller connected through a Puck, select the controller. The receiver keeps its hardware wake controls. Turn the switch off to keep hardware wake and resume to the current session. Changing **Enable wake** preserves the saved Game Mode preference. Turn on the controller once for initial detection if the receiver looks generic in standby. A previously identified receiver can stay configurable in a known standby mode. The monitor waits for a new physical gamepad connection or other verified wake evidence.
+Choose the physical Steam Controller in the automation editor. Its Puck manages hardware wake and can serve multiple controllers. Each observed controller remains selectable while offline.
 
 If Linux confirms a single-port hub with only the controller attached, **Enable wake** also changes the dedicated hub's hardware wake setting when authorized. **Restore Previous Setting** returns that hub to its recorded policy. USB hardware can reset its wake setting on reconnect or reboot. The Bazzite Companion exclusion remains saved, and the row reports when hardware wake is still enabled.
 
 ### Switch to Game Mode after waking with a controller
 
-The optional **Switch to Game Mode after wake** setting is off by default. It requires the controller reader and the **Desktop / Game Mode Switch** component. Once enabled, use **Allowed Controllers for Game Mode switch** to choose which ones may switch sessions. A switch can close open desktop programs and discard unsaved work.
+Select **Switch to Game Mode after wake** to open a Wake Automation with the Controller filter, Desktop Mode condition and Game Mode action. Choose **Selected Devices** to limit the rule to particular controllers. Review the steps and confirm before saving. Switching sessions can close open apps.
 
-The controller reader captures the state before logind suspends the PC. It checks kernel wake IRQs, USB device and hub counters, and Bluetooth wake reports. A verified eligible controller wake can switch immediately. After a completed suspend, an authorized physical controller that reconnects within six seconds can switch to Game Mode even if Linux reports another wake source. A new Bluetooth gamepad or USB receiver input is sufficient on its own. Bazzite Companion honors individual exclusions, ignores virtual inputs and duplicate interfaces, and makes one switch request per resume. A controller that stays connected throughout suspend can qualify through meaningful gamepad button activity if the wake evidence is unambiguous.
+Add **Select Audio Output** and **Select Game Mode Display** above the switch to prepare the next session. Steps below the switch wait for the session to start. A failed preparation stops the sequence.
 
-The panel distinguishes a verified wake from an inference. It shows the last wake decision and whether the switch was requested, Steam started in Gamescope, or Bazzite returned to Desktop Mode during startup. For details, read the journal for the user service `bcm-controller-gamepads.service`. If wake is verified and the PC returns to Desktop Mode, also check the Gamescope session service journal. Bazzite can return to KDE when its short-session recovery is triggered.
+The preset opens an existing matching rule if you have one. Edit, disable or delete the rule in **Wake Automations**. Hardware wake settings stay independent.
 
 With Plasma locked, the Manager requests Game Mode only through the supported Bazzite session switch. The desktop lock stays in place. If that path is unavailable or your login setup requires authentication, the ordinary sign-in flow still applies. [Bazzite's session switch](https://github.com/ublue-os/bazzite/blob/main/system_files/deck/shared/usr/bin/return-to-gamemode) · [BlueZ wake events](https://github.com/bluez/bluez/wiki/MGMT#controller-resume)
 
 ### Choose your controller and connection
 
-Start with **Devices & Wake → Devices** and confirm the device is listed as **Controller** or **Wireless Receiver**. Then locate its row in **Wake Settings**. If it is missing, expand **Uncategorized** in **Devices**, compare its name and USB port or Bluetooth pairing, and use **Refresh Devices**. With **Switch to Game Mode after Wake** on, select the controller under **Allowed Controllers for Game Mode switch** to test the automatic transition. Open **Details & verification** and use **Verify Wake**, then repeat the hardware check below for each connection you use.
+Start with **Devices & Wake → Devices** and confirm the device is listed as **Controller** or **Wireless Receiver**. Then locate its row in **Wake Settings**. If it is missing, expand **Uncategorized** in **Devices**, compare its name and USB port or Bluetooth pairing, and use **Refresh Devices**. To test automatic switching, create a rule with the **After Wake** preset and select the physical controller in its device filter. Open **Details & verification** and use **Verify Wake**, then repeat the hardware check below for each connection you use.
 
 | Controller or connection | Connect and find it | Hardware setting and known limits |
 | --- | --- | --- |
@@ -115,17 +115,17 @@ Start with **Devices & Wake → Devices** and confirm the device is listed as **
 | Wired USB controller | Use a data cable. Connect directly first and look for the name and USB connection. | Use the device's **Enable wake** if Linux exposes it. Test after reconnecting and with your normal hub topology. USB recognition itself does not verify physical wake. |
 | Generic Bluetooth controller | Pair in Desktop Mode, confirm the row belongs to the pad, and identify it once with the controller powered on. | Use **Enable wake** if available, then check the adapter. A generic name or a working mapping alone is insufficient evidence of hardware wake. |
 | Proprietary 2.4 GHz receiver | Use its matched receiver, connect and turn on the pad once so Linux can enumerate both states. Find its USB port and detected name. | Follow the shared hub procedure if there is no device-level control. A prior test demonstrates this path for one receiver. Other receivers and firmware remain unverified. |
-| Any USB controller through a hub | Find the hub name and port in the controller row. | Use **Enable wake** to control the receiver and **Game Mode after wake** to choose whether its wake starts Game Mode. On a shared hub, Bazzite Companion can exclude the receiver individually while keeping shared hardware wake enabled. |
+| Any USB controller through a hub | Find the hub name and port in the controller row. | Use **Enable wake** to control the receiver and an **After Wake** rule to switch sessions when the controller connects. On a shared hub, Bazzite Companion can exclude the receiver individually while keeping shared hardware wake enabled. |
 
 Driver recognition of an XInput-compatible controller does not verify wake with an original Xbox controller, either over Bluetooth or through the Xbox Wireless Adapter.
 
 ### Verify on real hardware
 
-1. Enable the available wake setting and select **Refresh Devices**. With the controller connected, select **Verify wake** on its row. Leave **Switch to Game Mode after wake** off to test wake alone. To test the session switch too, turn it on and check **Game Mode after wake** for the selected controller.
+1. Enable hardware wake, select **Refresh Devices** and use **Verify wake** on the controller row. The verification cycle tests the wake source alone.
 2. Save your work and make sure you can resume with the PC's power button. For a controller power-on test, turn off the controller before suspending the PC from the desktop. Leave its USB receiver connected.
 3. Wait until it is suspended. Try turning on the controller, pressing a button or reconnecting it. Use the power button if the PC stays asleep.
-4. Select **Refresh Devices** after resuming. The controller's row shows the wake result and whether the Manager requested or confirmed Game Mode. Repeat with the connection and suspend mode you plan to use.
-5. To verify switching after another wake source, resume with the power button and turn on the enabled controller immediately. Check that the journal records its reconnection and one Game Mode request.
+4. Select **Refresh Devices** after resuming and check the wake result. Repeat with the connection and suspend mode you plan to use.
+5. To test switching, save and enable the preset, then suspend normally. Resume with the power button and turn on a selected controller immediately. Check the automation result after returning to Desktop Mode.
 
 Some PCs keep the Bluetooth adapter or USB receiver powered during suspend and cut power to it after shutdown. Wake on Controller configures suspend wake. Power-on from shutdown and wake from hibernation are outside this feature. Automated tests use simulated devices and never change the PC's power state.
 

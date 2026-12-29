@@ -22,7 +22,7 @@ Review installation, removal and reset results in the global **Operation Log**. 
 | --- | --- |
 | A controller shortcut is visible but does nothing | Check that its feature and alias are installed, the row is enabled, and the buttons and hold time match. Run **Open dry-run reader** before changing the mapping. |
 | A controller does not wake the PC | Open **Devices & Wake → Wake Settings**, refresh the device list and read the diagnostic. Check the connection and selected sleep mode, then follow the [hardware verification steps](devices.md#verify-on-real-hardware). |
-| The PC wakes and stays in Desktop Mode | Check **Switch to Game Mode after wake** and the controller's **Game Mode after wake** switch. Run **Verify wake**, then refresh the device list after the test to see the result. [Hardware verification steps](devices.md#verify-on-real-hardware) |
+| The PC wakes and stays in Desktop Mode | Check the enabled rule under **After Wake**, its device filter and the last step result. Turn on a selected controller within six seconds of resume. |
 | A remote shell cannot find an alias | Copy the full executable path from **Actions → Aliases & SSH**. Connect as the account that owns the mappings. |
 | Remote cannot be reached | Check the active mode and its address in the Manager. For Local HTTP, make sure the device is on the same local network. |
 | A display profile restores the wrong output | Inspect `display-profiles audio-list`, preview the profile and capture its audio again with the desired device active. |

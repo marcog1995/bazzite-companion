@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
 import time
 from pathlib import Path
@@ -49,18 +48,7 @@ def remote_wake_inventory(*, rescan=False):
 
 def wake_inventory(*, rescan=False):
     inventory = wake_on_controller.inventory(wake_on_controller.Host(), core.HOME, rescan=rescan)
-    path = wake_on_controller.switch_on_wake_path(core.HOME)
-    status_path = wake_on_controller.switch_diagnostic(core.HOME)
-    last = ''
-    if status_path.is_file() and not status_path.is_symlink():
-        try:
-            with status_path.open(encoding='utf-8',errors='replace') as status_file:
-                last = status_file.read(450).strip()
-        except OSError:
-            pass
-    inventory['sessionSwitch'] = {'enabled':path.is_file(), 'available':wake_switch_available(),
-                                  'canTest':wake_reader_available(),
-                                  'last':last}
+    inventory['sessionSwitch'] = {'canTest':wake_reader_available()}
     inventory['categories'] = list(wake_on_controller.DEVICE_CATEGORIES)
     inventory['deviceTypes'] = list(wake_on_controller.DEVICE_TYPE_OPTIONS)
     inventory['resumeWindow'] = wake_on_controller.RESUME_WINDOW
@@ -200,36 +188,6 @@ def wake_reader_available():
     return core.installed_universal() and find_spec('gi') is not None
 
 
-def wake_switch_available():
-    return ((core.BIN/'session-switch').is_file() and wake_reader_available()
-            and (Path('/sys/power/pm_wakeup_irq').is_file() or Path('/sys/class/wakeup').is_dir())
-            and (shutil.which('steamosctl') or shutil.which('steamos-session-select')) is not None)
-
-
-def set_wake_switch(enabled, confirmed):
-    if type(enabled) is not bool or (enabled and confirmed is not True):
-        raise ValueError('Confirm switching to Game Mode after a controller wake.')
-    if enabled and not wake_switch_available():
-        raise ValueError('Install Controller support and Desktop / Game Mode Switch and check kernel support.')
-    unit = bcm_paths.GAMEPAD_UNIT
-    path = wake_on_controller.switch_on_wake_path(core.HOME)
-    with release_manager.installation_lock():
-        before = path.is_file()
-        if enabled:
-            release_manager._atomic_bytes(path,b'enabled\n',0o600)
-        else:
-            path.unlink(missing_ok=True)
-        if core._fresh_status(unit,user=True)=='active':
-            result = core.script_check(['systemctl','--user','restart',unit],8)
-            if result['code']:
-                if before:
-                    release_manager._atomic_bytes(path,b'enabled\n',0o600)
-                else:
-                    path.unlink(missing_ok=True)
-                raise ValueError('Could not reload the controller reader.')
-    return {'enabled':enabled}
-
-
 def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
     devices = wake_inventory()['devices']
     row = next((row for row in devices if row['id'] == key), None)
@@ -267,16 +225,6 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
                     'automatic':row['automaticClassification'],'usbModel':row['usbModel'],
                     'usbReceiver':row.get('usbReceiver')}}
         return {'message':'Device type saved.'}
-    if action == 'session':
-        if row['classification'] != wake_on_controller.CONTROLLER or type(enabled) is not bool or not wake_switch_available():
-            raise ValueError('Game Mode switching is unavailable for this controller.')
-        parent = next((device for device in devices if device['id'] == row.get('receiverId')
-                       and device.get('steamReceiver')),None)
-        receiver = (parent.get('usbReceiver') if parent else
-                    row.get('usbReceiver') if row.get('hardwareId') in (None,key) else None)
-        wake_on_controller.set_game_mode_permission(core.HOME,key,receiver,enabled,
-                                                     hub_receiver=row if row.get('hubWake') else None)
-        return {'message':'Game Mode preference saved for this controller.'}
     if action != 'test' or not row['canTest'] or not wake_reader_available():
         raise ValueError('Enable a supported wake path and install controller support to test this device.')
     unit = bcm_paths.GAMEPAD_UNIT

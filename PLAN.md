@@ -1,5 +1,15 @@
 # Experimental handoff · 29 December 2026
 
+**1.6.3-experimental.4** · Shared automation sequences and resume handling
+
+- [x] Manager and Remote share sequence editing, device filters, activation controls, clock validation and an editable After Wake preset. The hardware wake path stays separate. Persist known physical controllers independently of receivers. Establish an event baseline on session changes and evaluate wake conditions after the six-second resume window.
+- [x] Serialize execution, check ownership and permissions again at execution, prepare Gamescope output separately from KDE and wait for session readiness. Block a wake batch transition on preparation failure. Continuation requires the executing worker to survive the session change.
+- [x] Restore activation flags and valid bindings without exporting credentials. Verified Standard and Streaming profiles in full and selective backup. Reset display drafts from saved state. Updated Steam title filtering and process evidence, Remote file selection, video margins and guide icons.
+- [x] Two local builds matched byte for byte. The .3 inspector accepted both packages. Ruff, ShellCheck, 46 Node, 46 JavaScriptCore and ten headless Gamescope layouts passed.
+- [x] Python ran 619 tests with one live PipeWire skip. WebKit passed on both hosts, including component management, guided setup, input layouts, PWA update and streaming rotation. A diagnostic expansion assertion failed once and passed on repeat. Updated the restore fixture with preview counts.
+- [ ] Verify branch CI, tag workflow and public downloads.
+- [ ] Owner acceptance on real controllers and suspend, KDE and Gamescope transitions with audio and displays, Steam titles and covers with Manager closed, and iOS/iPadOS streaming and transfers. See [hardware checklist](.agents/hardware.md).
+
 **1.6.3-experimental.3** · Publication retry with the corrected container checkout check.
 
 - [x] Confirmed revision availability and preserved the .2 tag. Application sources match .2 apart from the manifest.

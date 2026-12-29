@@ -85,7 +85,7 @@ async function importConfiguration(section){
  let doc;
  try{doc=JSON.parse(await file.text())}catch(e){throw Error('Not a valid JSON configuration file.')}
  if(doc.format!=='bazzite-companion-manager-profile'||doc.schema!==1||doc.section!==section)throw Error('This file is not a '+section+' configuration archive.');
- const description=section==='controllers'?'ALL FOUR controllers':section==='displays'?'ALL saved display profiles':'ALL keyboard shortcuts';
+ const description=section==='controllers'?'ALL FOUR controllers':section==='displays'?'ALL Standard and Streaming display profiles':'ALL keyboard shortcuts';
  if(!await bcmCompanion.ask('Import '+file.name+'?\n\nThis REPLACES '+description+' on this computer. Existing settings in this section will be overwritten.\n\nExport your current settings first if you want a copy.'))return;
  const response=await api('/api/profile/import',{section,document:doc});
  completed(response.message);

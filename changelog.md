@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.6.3-experimental.4
+
+### Experimental release · 2026-12-29
+
+- Edit ordered action sequences in shared automations, schedules and After Wake rules. Configure Game Mode switching with an editable preset.
+- Restore saved activation states and Standard and Streaming display profiles. Discard unsaved display edits when leaving the page.
+- Separate desktop display selection from the next Gamescope output and improve Remote controls.
+
 ## 1.6.3-experimental.3
 
 ### Experimental release · 2026-12-29

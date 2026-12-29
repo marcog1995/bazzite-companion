@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 import re
 
 import component_state
+import wake_on_controller
 from components import FEATURES, PACKAGE_CHOICES, CONTROLLER_RUNTIME, component_id
 from config_transaction import owned_links, refresh_changed_controller_readers, restore_links, rollback_files, snapshot_files
 import manager_actions
@@ -29,7 +30,7 @@ FORMAT = 'bazzite-companion-backup'
 SCHEMA = 1
 MAX_BACKUP_BYTES = 1_048_576
 SECTIONS = frozenset({
-    'quickPanel','gameModeDisplay','displays', 'controllers', 'keyboard', 'aliases',
+    'knownControllers','quickPanel','gameModeDisplay','displays', 'controllers', 'keyboard', 'aliases',
     'favorites', 'customActions', 'componentState','appearance','desktop','automations','streaming','inventory',
 })
 FORBIDDEN_KEYS = frozenset({
@@ -40,14 +41,12 @@ FORBIDDEN_KEYS = frozenset({
 
 def _controller_inventory(home):
     """Provide a review list without exporting hardware addresses or wake ownership."""
-    import wake_on_controller
     state = wake_on_controller.wake_monitor_settings(home)
     mappings = {name:state.get(name,{}) for name in ('aliases','wakeDesired','audioOutput','classifications')}
-    keys = sorted(set().union(*mappings.values(),state.get('excluded',[])))
+    keys = sorted(set().union(*mappings.values()))
     return [dict(name=mappings['aliases'].get(key) or mappings['classifications'].get(key,{}).get('name','Controller'),
                  classification=mappings['classifications'].get(key,{}).get('classification'),
-                 wake=mappings['wakeDesired'].get(key),audio=mappings['audioOutput'].get(key),
-                 gameModeExcluded=key in state.get('excluded',[])) for key in keys]
+                 wake=mappings['wakeDesired'].get(key),audio=mappings['audioOutput'].get(key)) for key in keys]
 
 
 def _installation():
@@ -177,6 +176,7 @@ def export_backup():
             'appearance': manager_preferences.settings(core.CONF/'manager-ui.json'),
             'desktop': desktop_tools.settings(),
             'automations': automation.portable(),
+            'knownControllers': wake_on_controller.wake_monitor_settings(core.HOME).get('knownControllers',{}),
             'inventory': {
                 'controllerPreferences':_controller_inventory(core.HOME),
                 **_installation(),
@@ -229,6 +229,15 @@ def _validate_document(document):
     import desktop_tools
     import manager_preferences
     import remote_streaming
+    if 'knownControllers' in raw_sections:
+        pads = raw_sections['knownControllers']
+        if not isinstance(pads,dict) or any(
+                not re.fullmatch(r'(?:usb|bt)-[0-9a-f]{32}',key) or
+                not isinstance(name,str) or not 1<=len(name)<=256 or not name.isprintable()
+                for key,name in pads.items()):
+            raise ValueError('Invalid controller inventory.')
+        validated['knownControllers'] = pads
+        summary['knownControllers'] = len(pads)
     if 'quickPanel' in raw_sections:
         panel=raw_sections['quickPanel']
         if not isinstance(panel,dict) or manager_preferences._panel_layout(panel)!=panel:
@@ -258,7 +267,7 @@ def _validate_document(document):
         validated['automations'] = automation.imported(raw_sections['automations'])
         summary['automations'] = len(validated['automations'])
         if summary['automations']:
-            warnings.append('Restored automations are disabled. Review and save apps, then routines and triggers. Register shortcuts again.')
+            warnings.append('Enabled automations will run on future events. Restore only a trusted backup. Remote permissions are checked on this PC.')
     if 'streaming' in raw_sections:
         prefs = raw_sections['streaming']
         if not isinstance(prefs,dict) or set(prefs)-set(remote_streaming.PREFERENCE_KEYS):
@@ -278,7 +287,7 @@ def _validate_document(document):
         if not isinstance(displays, dict):
             raise ValueError('Invalid display profiles section.')
         validated['displays'] = core.SCREENS.validate(copy.deepcopy(displays))
-        summary['displays'] = len(validated['displays'].get('profiles', {}))
+        summary['displays'] = sum(len(validated['displays'].get(k,{})) for k in ('profiles','streamingProfiles'))
     future_profiles = (validated['displays']['profiles'] if 'displays' in validated
                        else manager_displays.get_screens()['doc'].get('profiles', {}))
 
@@ -306,8 +315,7 @@ def _validate_document(document):
                             not path.is_file() or path.stat().st_size!=len(automation.WRAPPER)
                             or path.read_bytes()!=automation.WRAPPER or not os.access(path,os.X_OK)):
                         raise ValueError('Conflicting local automation script.')
-                    # The imported row gets a new revision and is disabled. Preserve
-                    # the original wrapper arguments so saved action IDs survive restore.
+                    row['registration'] = sorted(set(row.get('registration',[])) | {args[1]})
                 else:
                     manager_actions.valid_custom_script(filename)
             except ValueError:
@@ -537,6 +545,7 @@ def restore_backup(document, *, confirmed=False):
         touched = [
             *([bcm_paths.game_output_path(core.HOME)] if 'gameModeDisplay' in validated else []),
             core.CONF/'quick-panel.json',
+            *([wake_on_controller.wake_monitor_path(core.HOME)] if 'knownControllers' in validated else []),
             core.CONF/'manager-ui.json',core.CONF/'desktop-tools.json',core.CONF/'automations.json',
             *([stream_path] if 'streaming' in validated else []),
             core.CONF / 'displays.json',
@@ -566,7 +575,7 @@ def restore_backup(document, *, confirmed=False):
                 with os.fdopen(os.open(wrapper,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o700),'wb') as out:
                     created = True
                     out.write(automation.WRAPPER)
-            for section,filename in (('appearance','manager-ui.json'),('desktop','desktop-tools.json'),('automations','automations.json')):
+            for section,filename in (('appearance','manager-ui.json'),('desktop','desktop-tools.json')):
                 if section in validated:
                     remote_access.write(core.CONF/filename,validated[section])
             if 'streaming' in validated:
@@ -606,6 +615,12 @@ def restore_backup(document, *, confirmed=False):
                         component_state.set_enabled(feature, feature not in desired_disabled, core.HOME)
             if 'desktop' in validated and release_manager.APP_FILE.is_file():
                 desktop_tools.startup(validated['desktop']['autostart'],core.HOME)
+            if 'knownControllers' in validated:
+                with wake_on_controller.edit_wake_monitor(core.HOME) as monitor:
+                    monitor.setdefault('knownControllers',{}).update(validated['knownControllers'])
+            # Publish fresh trigger generations only after all dependencies are in place.
+            if 'automations' in validated:
+                remote_access.write(core.CONF/'automations.json',validated['automations'])
         except Exception:
             if created:
                 wrapper.unlink(missing_ok=True)

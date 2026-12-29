@@ -326,6 +326,8 @@ def main():
           for(const name of ['one','two'])selected.items.add(new File(['test'],name));
           files.files=selected.files;files.dispatchEvent(new Event('change'));
           if(picker.querySelectorAll('.file-row').length!==2||picker.querySelector('#incoming-files'))return false;
+          const panel=picker.querySelector('#file-transfer-panel'),card=panel.querySelector('.card');
+          if(card.clientWidth<panel.clientWidth*.9||!card.querySelector('.file-row button[aria-label]'))return false;
           picker.querySelector('.file-row button').click();
           if(picker.querySelectorAll('.file-row').length!==1)return false;
           [...picker.querySelectorAll('button')].find(b=>b.textContent==='Send Files').click();
@@ -356,7 +358,7 @@ def main():
               zone:'UTC',actions:[{id:'one',group:'Audio',name:'Volume',safeAudio:true},{id:'two',group:'Apps',name:'Viewer'}]};
             const saved=[];
             const request=async data=>{
-              if(data.op==='save'){saved.push(data);return {message:'Saved'};}
+              if(['save','enable','disable'].includes(data.op)){saved.push(data);return {message:'Saved'};}
               if(data.op==='apps')return {apps:[{id:'steam-220',name:'Saved Game',kind:'Game',legacyIds:['legacy-game']},
                                                {id:'app-test',name:'KDE App',kind:'App'}]};
               if(data.op==='targets')return {targets:{pad:'DualSense'}};
@@ -410,7 +412,7 @@ def main():
               if(kind==='routine')click('Add step');
               if(kind==='schedule'){
                 pick(host.querySelectorAll('select')[0],'daily');
-                host.querySelector('input[type=time]').value='08:30';
+                host.querySelector('input[placeholder="HH:MM"]').value='08:30';
               }
               if(kind==='profile'){
                 pick(host.querySelectorAll('select')[0],'stream+');
@@ -428,14 +430,15 @@ def main():
             click('Add automation');
             host.querySelector('input').value='Controller profile';
             pick(host.querySelectorAll('select')[0],'device+');
-            pick(host.querySelectorAll('select')[1],'Controller');
+            pick(host.querySelectorAll('select')[1],'selected');
+            pick(host.querySelectorAll('select')[2],'Controller');
             await new Promise(resolve=>setTimeout(resolve,0));
-            const source=Array.from(host.querySelectorAll('select')).find(s=>s.querySelector('option[value=pad]'));
+            const source=host.querySelector('input[value=pad]');
             if(!source)return 'controller sources missing';
-            pick(source,'pad');
+            source.click();
             pick(Array.from(host.querySelectorAll('select')).find(s=>s.querySelector('option[value=one]')),'one');
             click('Save');
-            if(saved[3]?.target!=='pad'||saved[3].deviceType!=='Controller')return 'controller source lost';
+            if(saved[3]?.targets[0]!=='pad'||saved[3].deviceType!=='Controller')return 'controller source lost';
             choices.events['wake-selected']='Selected device reconnects';
             choices.items=[{id:'wake-rule',name:'After wake',kind:'profile',event:'wake-selected',deviceType:'Controller',targets:['pad'],
               steps:[{id:'one',name:'Volume'}],enabled:false,risk:true}];
@@ -450,7 +453,7 @@ def main():
               await new Promise(resolve=>setTimeout(resolve,0));
               click('Enable');
               await Promise.resolve();
-              if(!saved[4]?.confirm || saved[4].deviceType!=='Controller' || saved[4].targets[0]!=='pad')return 'wake review lost';
+              if(!saved[4]?.confirm || saved[4].op!=='enable'||saved[4].id!=='wake-rule')return 'wake review lost';
             } finally {bcmCompanion.ask=previousConfirm;}
             return 'ok';
           }finally{host.remove();}
@@ -2115,7 +2118,7 @@ def main():
             }
             viewerLife.abort();iframe.remove();
             // Layout and cutout rotate independently. Custom margins ignore
-            // the reported safe margins, while controls remain in both areas.
+            // the reported safe margins, while controls follow only the system edges.
             orient(844,390);Object.assign(viewport,landscape);
             root.style.setProperty('--streaming-safe-top','0px');
             root.style.setProperty('--streaming-safe-bottom','21px');
@@ -2123,7 +2126,7 @@ def main():
             root.style.setProperty('--streaming-safe-right','52px');
             viewport.dispatchEvent(new Event('resize'));await settle();
             expectViewer([0,60,764,390],'Independent landscape margins');
-            if(!same(rect(area),[0,60,732,369]))throw Error('Landscape controls intersection');
+            if(!same(rect(area),[0,52,740,369]))throw Error('Landscape controls intersection');
             orient(390,844);Object.assign(viewport,portrait);dynamic(390,824);
             root.style.setProperty('--streaming-safe-top','20px');
             root.style.setProperty('--streaming-safe-bottom','34px');

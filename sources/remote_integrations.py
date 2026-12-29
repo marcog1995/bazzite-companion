@@ -51,8 +51,14 @@ def registry(scopes, *, automation=False):
                     # Explicit edits and new registrations require renewed grants.
                     if row.get('registration'):
                         binding = access.digest(ascii((binding,row['revision'])))
-            result[item['id']] = dict(id=item['id'], name=item['name'], group=group['title'],
+            apply = group['id']=='displays' and item['name'].startswith('Apply: ')
+            name = 'Apply Display Profile · '+item['name'][7:] if apply else item['name']
+            title = {'audio':'Audio','displays':'Display'}.get(group['id'],group['title'])
+            result[item['id']] = dict(id=item['id'], name=name, group=title,profileApply=apply,
                                       risk=bool(item['confirm']), binding=binding,
+                                      transition=({'game':'game','plasma':'desktop'}.get(item['command'].split()[-1])
+                                                  if item['component']=='session' and not item['custom']
+                                                  and group['id']=='sessions' else None),
                                       safeAudio=item['component']=='audio' and not item['custom'] and not item['confirm'],
                                       wrapper=wrapper, alias=group['id']=='aliases')
     return result

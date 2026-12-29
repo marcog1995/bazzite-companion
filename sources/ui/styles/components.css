@@ -287,9 +287,6 @@
 .device-info-list dd{margin:0;overflow-wrap:anywhere}
 .wake-table{display:grid;gap:.4rem;min-width:0}
 .wake-table-head,.wake-row{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1.15fr) minmax(0,.95fr);gap:.5rem .55rem;align-items:start;min-width:0}
-.wake-allowed-box{margin-top:.55rem}
-.wake-allowed-box .details-body{display:grid;gap:.45rem;padding-top:.45rem}
-.wake-allowed-box label.check{display:flex;align-items:center;gap:.55rem;margin:0}
 .wake-table-head{padding:0 .55rem;color:var(--muted);font-size:.75rem;font-weight:750;letter-spacing:.05em;text-transform:uppercase}
 .wake-row{padding:.45rem .55rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2)}
 .wake-row-name{display:grid;gap:.12rem;min-width:0}
@@ -305,9 +302,6 @@
 .wake-row-details-body p{margin:0}
 .wake-row-details-body .controls{margin:0;gap:.4rem .5rem}
 .wake-tab-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:.6rem 1rem}
-.wake-global-setting{display:grid;gap:.3rem;padding:.7rem .85rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2);margin:.65rem 0}
-.wake-global-setting label{font-weight:700}
-.wake-global-setting p{margin:0}
 #wakeAdvanced{margin-top:.85rem}
 #wakeAdvanced .details-body{gap:.65rem}
 .controller-mapping-tools{display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;align-items:end;margin-bottom:.5rem}

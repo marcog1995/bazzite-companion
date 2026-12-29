@@ -1491,12 +1491,10 @@ class RemoteHandler(BaseHTTPRequestHandler):
                 if 'configuration' not in scopes:
                     raise PermissionError
                 action = data.get('action', '')
-                if action == 'wake-session':
-                    return manager_wake.set_wake_switch(data.get('enabled'), data.get('confirmed') is True)
                 if action == 'audio':
                     return manager_wake.controller_audio_action(
                         data.get('id'), data.get('enabled'), output_target=data.get('outputTarget'))
-                if action in ('rename', 'classify', 'session', 'test'):
+                if action in ('rename', 'classify', 'test'):
                     return manager_wake.wake_device_action(
                         data.get('id'), action, data.get('enabled'), data.get('name'), data.get('confirmed') is True)
                 if action in ('enable', 'disable'):

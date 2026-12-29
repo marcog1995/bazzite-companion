@@ -1658,7 +1658,7 @@ def exercise(html, origin, width):
         }
         await bcmCompanion.actions(host,request,'schedule',true);
         [...host.querySelectorAll('button')].find(b=>b.textContent==='Add schedule').click();
-        const date=host.querySelector('input[type=date]'),time=host.querySelector('input[type=time]');
+        const date=host.querySelector('input[type=date]'),time=host.querySelector('input[placeholder="HH:MM"]');
         if(!date||!time||date.offsetTop===time.offsetTop)return false;
         fixture.style.width='1200px';
         return date.offsetTop===time.offsetTop&&date.offsetLeft<time.offsetLeft;
@@ -1840,14 +1840,12 @@ def exercise(html, origin, width):
         [...document.querySelectorAll('#controller-devices select option')].some(option=>option.textContent==='Mouse') &&
         ![...document.querySelectorAll('#controller-devices select option')].some(option=>option.textContent.includes('Not a Controller')) &&
         document.querySelectorAll('#detectedOtherDevices [data-wake-toggle],#detectedOtherDevices [data-wake-session]').length === 0;""") == 'true'
-    assert run("return document.querySelector('#wakeCount').textContent === 'Enabled · 1 of 2 wake sources' && document.querySelector('#wakeModeSummary').textContent === 'Game Mode after wake · On'") == 'true'
+    assert run("return document.querySelector('#wakeCount').textContent === 'Enabled · 1 of 2 wake sources' && !document.querySelector('#wakeModeSummary')") == 'true'
     run("document.querySelector('[data-tab=controller-wake]').click();return true;")
     assert run("""return currentTab === 'controller-wake' && document.querySelector('#controller-wake').classList.contains('visible') &&
       document.querySelector('#tab-controller-wake').getAttribute('aria-selected') === 'true' &&
       window.scrollY === 0;""") == 'true'
-    assert run("""const toggle=document.querySelector('#wakeGameMode');
-      return !toggle.closest('details') && toggle.closest('.wake-global-setting') !== null &&
-        toggle.closest('label').textContent.includes('Switch to Game Mode after Wake') &&
+    assert run("""return !document.querySelector('#wakeGameMode,#wakeAllowedControllers') &&
         !!document.querySelector('#controller-wake #wakeRefresh') &&
         document.querySelector('#wakeAdvanced').tagName === 'DETAILS' && !document.querySelector('#wakeAdvanced').open &&
         document.querySelector('#wakeAdvanced summary').textContent.includes('Advanced Wake Settings') &&
@@ -1858,7 +1856,7 @@ def exercise(html, origin, width):
       const rows=[...document.querySelectorAll('#wakeControllerRows .wake-row')];
       return head.includes('Device') && head.includes('Connection status') && head.includes('Enable Wake') &&
         rows.length === 2 && rows.every(row=>row.querySelector('.wake-row-status') && row.querySelector('[data-wake-toggle]') && row.querySelector('details[data-options]')) &&
-        document.querySelectorAll('#wakeAllowedControllers [data-wake-session]').length === 2 &&
+        !document.querySelector('[data-wake-session]') &&
         rows.every(row=>!row.querySelector('details[data-options]').open) &&
         document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').querySelector('[data-wake-test]') !== null &&
         document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').querySelector('[data-wake-retry]') !== null &&
@@ -1871,20 +1869,16 @@ def exercise(html, origin, width):
     assert run("return document.querySelector('#wakeDevices').textContent.includes('Via USB hub') && !document.querySelector('#wakeDevices').textContent.includes('Fixture keyboard')") == 'true'
     run("document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture] summary').click();return true;")
     assert run("return document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').open && document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').innerText.includes('Verify Wake')") == 'true'
-    run("document.querySelector('[data-wake-session]').click();return true;")
-    wait_for(lambda: run("return wakeRequests.length === 1 && !document.querySelector('[data-wake-session]').checked") == 'true')
-    assert run("return wakeRequests[0].id === 'usb-fixture' && wakeRequests[0].enabled === false && document.querySelector('#wakeAdapters').hidden && !document.querySelector('[data-adapter-enable]')") == 'true'
     run("document.querySelector('[data-wake-toggle=usb-fixture]').click();return true;")
     wait_for(lambda: 'Disabled for this controller' in run("return document.querySelector('#wakeControllerRows').textContent"))
-    assert run("return wakeRequests[1].id === 'usb-fixture' && wakeRequests[1].action === 'disable' && document.querySelector('#wakeCount').textContent === 'Disabled · 0 of 2 wake sources'") == 'true'
+    assert run("return wakeRequests[0].id === 'usb-fixture' && wakeRequests[0].action === 'disable' && document.querySelector('#wakeCount').textContent === 'Disabled · 0 of 2 wake sources'") == 'true'
     assert 'hub may still wake the PC' in run("return document.querySelector('#wakeControllerRows').textContent")
     run("document.querySelector('[data-wake-toggle=usb-fixture]').click();return true;")
     wait_for(lambda: run("return document.querySelector('[data-wake-toggle=usb-fixture]').checked") == 'true')
-    assert run("return !document.querySelector('[data-wake-session=usb-fixture]').checked") == 'true'
     run("document.querySelector('[data-wake-test]').click();return true;")
     wait_for(lambda: 'Test ready' in run("return document.querySelector('#wakeDevices').textContent"))
     assert run("return !document.querySelector('#detectedOtherDevices').open") == 'true'
-    assert run("return wakeRequests[3].action") == 'test'
+    assert run("return wakeRequests[2].action") == 'test'
     run("wakeTest='verified';document.querySelector('#wakeRefresh').click();return true;")
     wait_for(lambda: 'Game Mode confirmed' in run("return document.querySelector('#wakeDevices').textContent"))
     run("wakeGameModeResult='returned';document.querySelector('#wakeRefresh').click();return true;")
@@ -2183,6 +2177,27 @@ def exercise(html, origin, width):
         profile.outputs[id]=saved;
         renderSelectedOutput(profile);
       }""") == 'true'
+    assert run('''const before=structuredClone(screenBaseline),id=curScreen;
+      const ask=bcmCompanion.ask;
+      try{
+        bcmCompanion.ask=async()=>true;
+        await $('screenRemove').onclick();
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(screens.profiles[id]||!changedSections.has('screens'))return false;
+        bcmCompanion.ask=async()=>false;
+        tab('overview');
+        await Promise.resolve();
+        if(currentTab!=='screens-profiles'||screens.profiles[id])return false;
+        bcmCompanion.ask=async()=>true;
+        await $('screenDiscard').onclick();
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(JSON.stringify(screens)!==JSON.stringify(before)||changedSections.has('screens'))return false;
+        delete screens.profiles[id];syncScreenDraftState();
+        tab('overview');await new Promise(resolve=>setTimeout(resolve,0));
+        tab('screens-profiles');
+        curScreen=id;selectedOutputId='HDMI-A-1';displayScreen();
+        return JSON.stringify(screens)===JSON.stringify(before)&&!changedSections.has('screens-profiles');
+      }finally{bcmCompanion.ask=ask;}''')=='true'
     run("document.querySelector('#screenOutputs [data-f=posX]').value='222';document.querySelector('#screenOutputs [data-f=posX]').dispatchEvent(new Event('input',{bubbles:true}));return true;")
     assert run("return document.querySelector('#screens-profiles').classList.contains('has-draft') && getComputedStyle(document.querySelector('#screenDraftBadge')).display!=='none'") == 'true'
     run("document.querySelector('#screenOutputs [data-f=posX]').value='1920';document.querySelector('#screenOutputs [data-f=posX]').dispatchEvent(new Event('input',{bubbles:true}));return true;")
@@ -3016,7 +3031,7 @@ def exercise(html, origin, width):
       lastState={application:{installed:false}};
       bcmCompanion.ask=async()=>true;
       const requirements={components:['bcm-remote'],services:{'bcm-remote':true},connections:['tailscale'],streaming:true};
-      pendingConfigBackup={doc:{},preview:{requirements,skippedCustomActions:{}}};
+      pendingConfigBackup={doc:{},preview:{requirements,counts:{automations:1},skippedCustomActions:{}}};
       api=async(path,data)=>{
         if(path==='/api/install/preview'){steps.push('plan');return {components:requirements.components};}
         if(path==='/api/install/start'){steps.push(data.components[0]);return {jobToken:'install'};}

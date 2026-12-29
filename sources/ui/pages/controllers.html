@@ -43,18 +43,10 @@
  <p class="mini-note" id="wakeMessage" role="status" hidden></p>
 
  <section class="panel wake-after-section" id="wakeAfterSection">
-  <div class="topline"><h3>After Wake</h3><span class="chip" id="wakeModeSummary">Game Mode after wake</span></div>
-  <div class="wake-global-setting">
-   <label><input id="wakeGameMode" role="switch" type="checkbox" disabled> Switch to Game Mode after Wake</label>
-   <p class="mini-note" id="wakeGameModeStatus">Checking prerequisites…</p>
-   <details class="details-card compact-details wake-allowed-box" id="wakeAllowedControllersBox" hidden>
-    <summary>Allowed Controllers for Game Mode switch</summary>
-    <div id="wakeAllowedControllers" class="details-body device-list"></div>
-   </details>
-  </div>
+  <h3>After Wake</h3>
   <div class="wake-automations-block">
    <div class="topline"><h4>Wake Automations</h4><button class="btn tiny" type="button" id="wakeOpenAutomations" data-goto="automation">Manage All Automations</button></div>
-   <p class="mini-note">Run registered actions or routines after a genuine resume from sleep (shared 6-second reconnection window).</p>
+   <p class="mini-note">Run registered actions or routines after a genuine resume from sleep (shared 6-second connection window).</p>
    <div id="wakeAutomationsHost"></div>
   </div>
  </section>

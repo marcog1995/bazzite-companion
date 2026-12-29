@@ -19,19 +19,69 @@ try{
   if(new Set(icons).size!==types.length||icons.at(-1)!==bcmCompanion.deviceSymbol({}).outerHTML)throw Error('Device icon classification');
   if(icons[2]===bcmCompanion.symbol('shortcuts').outerHTML||icons[2]!==bcmCompanion.symbol('hardware-keyboard').outerHTML)
     throw Error('Hardware keyboard symbol');
-  const deviceCatalog={events:{'wake-selected':'Selected device reconnects','wake-none':'No device reconnects',wake:'Every wake'},
+  const deviceCatalog={events:{'wake-any':'Device connects','wake-none':'No device connects',wake:'Every wake'},
     deviceTypes:{any:'Any device type',Mouse:'Mouse',Keyboard:'Keyboard'},actions:[],items:[]};
   await bcmCompanion.wakeAutomations(catalog,async data=>data.op==='targets'?
     {targets:data.deviceType==='Mouse'?{mouse:'Pointer'}:{keyboard:'Keys'}}:deviceCatalog);
   catalog.querySelector('button').click();
-  const [when,deviceType]=catalog.querySelectorAll('select');
-  when.value='wake-selected';await when.onchange();
+  const [when,filterMode,deviceType]=catalog.querySelectorAll('select');
+  filterMode.value='selected';await filterMode.onchange();
   deviceType.value='Mouse';await deviceType.onchange();
   if(!catalog.querySelector('input[value=mouse]')||catalog.querySelector('input[value=keyboard]'))throw Error('Wake device filter');
-  when.value='wake-none';await when.onchange();
+  filterMode.value='type';when.value='wake-none';await when.onchange();
   if(deviceType.parentElement.hidden||catalog.querySelector('input[value=mouse]')?.closest('.tool-stack')?.hidden===false)throw Error('Unexpected wake source');
   when.value='wake';await when.onchange();
   if(!deviceType.parentElement.hidden)throw Error('Every wake filter');
+  const clickTool=label=>[...catalog.querySelectorAll('button')].find(b=>b.textContent===label).onclick();
+  const saves=[];
+  const requestTool=async data=>{
+    if(data.op==='save'){saves.push(data);return {message:'Saved'};}
+    if(data.op==='targets')return {targets:{a:'First pad',b:'Second pad'}};
+    return {...deviceCatalog,zone:'UTC',deviceTypes:{any:'Any device',Controller:'Controller'},
+      actions:[{id:'switch',name:'Switch to Game Mode',transition:'game',group:'Session'},
+               {id:'volume',name:'Volume',group:'Audio'}]};
+  };
+  await bcmCompanion.wakeAutomations(catalog,requestTool);
+  await clickTool('Switch to Game Mode after wake');
+  const [,filter,category]=catalog.querySelectorAll('select');
+  if(category.value!=='Controller')throw Error('Missing preset filter');
+  filter.value='selected';await filter.onchange();
+  for(const key of ['a','b'])catalog.querySelector('input[value='+key+']').click();
+  await clickTool('Add step');
+  const chooseVolume=()=>{const menu=[...catalog.querySelectorAll('.tool-entry select')].at(-1);menu.value='volume';menu.onchange();};
+  chooseVolume();
+  await clickTool('↓');
+  await clickTool('Save');
+  if(saves[0]?.steps.map(s=>s.id).join()!=='volume,switch'||saves[0].targets.join()!=='a,b'||
+      saves[0].event!=='wake-selected'||saves[0].modeFilter!=='desktop')throw Error('Preset sequence lost');
+  await bcmCompanion.actions(catalog,requestTool,'schedule');
+  for(const clock of ['12:30','11:30','11:00','11:22']){
+    await clickTool('Add schedule');
+    catalog.querySelector('input').value='Timer';
+    const repeat=catalog.querySelector('select');repeat.value='daily';repeat.onchange();
+    const time=catalog.querySelector('input[placeholder="HH:MM"]');
+    time.value=clock.replace(':','');time.oninput();
+    chooseVolume();
+    await clickTool('Save');
+    if(saves.at(-1)?.time!==clock)throw Error('Schedule time lost');
+  }
+  const routine={id:'routine-a',name:'Morning',kind:'routine',enabled:true,local:true,registered:true,steps:[]};
+  const transitions=[];
+  await bcmCompanion.actions(catalog,async data=>{
+    if(['enable','disable'].includes(data.op)){
+      transitions.push(data.op);
+      routine.enabled=data.op==='enable';
+      return {message:'Saved'};
+    }
+    return {items:[routine],actions:[],events:{}};
+  },'routine');
+  for(const label of ['Disable','Enable']){
+    const button=[...catalog.querySelectorAll('button')].find(b=>b.textContent===label);
+    if(!button)throw Error('Missing '+label);
+    button.click();
+    await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  if(transitions.join()!=='disable,enable'||!routine.enabled)throw Error('Activation cycle');
   const app={id:'a',kind:'Game',name:'Portal 2'};
   let items=[{...app,kind:'launch',id:'pin',app:'a',steps:[],enabled:true}];
   await bcmCompanion.actions(catalog,async()=>({apps:[app],items}),'launch',false,true);

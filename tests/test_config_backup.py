@@ -313,6 +313,56 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.backup.preview_backup(backup)
 
+    def test_display_roundtrip_in_both_archives(self):
+        manager = self.manager
+        screens = manager.manager_displays.get_screens()['doc']
+        screens['streamingProfiles'] = {'d'*32:dict(name='Tablet',outputs={'DP-1':{'enabled':True}},
+            identities={'DP-1':'a'*64},virtualPrimary=True,
+            anchor=dict(reference='DP-1',side='right',align='center',offset=7))}
+        manager.manager_displays.save_screens(screens)
+        expected = manager.manager_displays.get_screens()['doc']
+        full = self.backup.export_backup()
+        profiles = manager.manager_profiles
+        section = profiles.export_portable_profile('displays')
+        self.assertEqual(full['sections']['displays'],expected)
+        self.assertEqual(section['data'],expected)
+        for restore in (lambda:self.backup.restore_backup(full,confirmed=True),
+                        lambda:profiles.import_portable_profile('displays',section)):
+            manager.manager_displays.save_screens(dict(profiles={},streamingProfiles={}))
+            restore()
+            self.assertEqual(manager.manager_displays.get_screens()['doc'],expected)
+
+    def test_shared_activation_sequence_restore_and_expiration(self):
+        a,item = self.automation_fixture()
+        step = dict(id=item['id'])
+        pad = 'usb-'+'a'*32
+        with a.wake.edit_wake_monitor(self.home) as state:
+            state['knownControllers'] = {pad:'Steam Controller'}
+        a.manage(dict(op='save',kind='routine',name='Quiet',steps=[step]))
+        key, = a.store()
+        with patch.object(a,'authority',return_value=['control','custom']):
+            self.assertEqual(a.manage({},'phone')['items'][0]['id'],key)
+            a.manage(dict(op='save',kind='profile',event='wake',name='Wake',steps=[step,dict(id=key)]),'phone')
+            a.manage(dict(op='disable',id=key),'phone')
+            self.assertNotIn(key,a.choices(a.store(),None,'profile'))
+            self.assertFalse(a.manage({})['items'][0]['enabled'])
+            a.manage(dict(op='enable',id=key))
+            self.assertIn(key,a.choices(a.store(),'phone','profile'))
+        for clock in ('12:30','11:30','11:00','11:22'):
+            a.manage(dict(op='save',kind='schedule',name=clock,time=clock,repeat='daily',
+                          enabled=clock!='11:22',steps=[dict(id=key),step]))
+        backup = self.backup.export_backup()
+        entries = backup['sections']['automations']
+        entries[-2].update(repeat='once',date='2000-01-01')
+        with patch.object(a,'submit') as submit:
+            self.backup.restore_backup(backup,confirmed=True)
+            submit.assert_not_called()
+        records = a.store()
+        self.assertEqual([r['enabled'] for r in records.values()],[True,True,True,True,False,False])
+        self.assertEqual(list(records.values())[2]['steps'][0]['binding'],a.signature(records[key]))
+        self.assertTrue(records[list(records)[1]]['owner'])
+        self.assertIn(pad,a.wake.wake_monitor_settings(self.home)['knownControllers'])
+
     def test_restore_keyboard_against_new_display_catalog(self):
         manager=self.manager
         profile={'description':'Test','outputs':{'DP-1':{'enabled':True,'mode':'1920x1080@60'}}}
@@ -455,6 +505,8 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
               patch.object(audio,'select_microphone') as mic):
             ids = {item['selector']:key for key,item in a.choices({},None,'routine').items() if 'selector' in item}
             data = a.manage(dict(op='devices',action=ids['audio']))
+            self.assertEqual(list(data),['output'])
+            data.update(a.manage(dict(op='devices',action=ids['microphone'])))
             params = {key:rows[0]['id'] for key,rows in data.items()}
             self.assertTrue(data['input'][0]['current'])
             displays.apply_selection('audio',dict(input=params['input']))
@@ -465,12 +517,14 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             mic.assert_not_called()
             sink.reset_mock()
             display = displays.selection_inventory('display')['display'][0]['id']
-            steps = [dict(id=ids['audio'],params=params),dict(id=ids['display'],params=dict(display=display))]
+            steps = [dict(id=ids['audio'],params=dict(output=params['output'])),
+                     dict(id=ids['microphone'],params=dict(input=params['input'])),
+                     dict(id=ids['display'],params=dict(display=display))]
             a.manage(dict(op='save',kind='routine',name='Devices',steps=steps,confirm=True))
             saved, = a.store().values()
             restored, = a.imported(a.portable()).values()
-            self.assertFalse(restored['enabled'])
-            self.assertEqual(restored['steps'][0]['params'],params)
+            self.assertTrue(restored['enabled'])
+            self.assertEqual(restored['steps'][0]['params']|restored['steps'][1]['params'],params)
             monitor['id']='card2-DP-1'
             output['id']='active-sink::headphones'
             self.assertTrue(a.submit(saved,True))
@@ -513,6 +567,34 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.assertTrue(automation.submit(restored,True))
             idle.assert_called_once_with()
             self.assertEqual(run.call_args.args[0],item['id'])
+
+    def test_ordered_wake_preparation_and_session_barrier(self):
+        a,item = self.automation_fixture()
+        order = []
+        output = dict(id='devices-'+'1'*12,name='Game output',selector='gameDisplay',risk=True,binding='output')
+        switch = dict(id='sessions-'+'2'*12,name='Switch',transition='game',risk=True,binding='session')
+        choices = {v['id']:v for v in (item,output,switch)}
+        steps = [dict(id=item['id']),dict(id=output['id'],params={'display':'a'*64}),
+                 dict(id=switch['id']),dict(id=item['id'])]
+        with (patch.object(a,'choices',return_value=choices),
+              patch.object(a.manager_displays,'resolve_selection'),
+              patch.object(a.remote_streaming,'require_capture_idle'),
+              patch.object(a.manager_catalog,'run_test_action',side_effect=lambda *args,**kwargs:order.append('audio')),
+              patch.object(a.manager_displays,'apply_selection',side_effect=lambda *args:order.append('output')) as apply,
+              patch.object(a.remote_streaming,'session_kind',side_effect=['wayland','game']),
+              patch.object(a.wake,'steam_game_mode_ready',side_effect=lambda:order.append('ready') or True),
+              patch.object(a.core,'script_check',side_effect=lambda *args:order.append('switch') or {'code':0})):
+            data = dict(op='save',kind='profile',event='wake',name='Resume',steps=steps)
+            with self.assertRaisesRegex(ValueError,'Confirm'):
+                a.manage(data)
+            a.manage(dict(data,confirm=True))
+            a.dispatch_wake_cycle(set())
+            self.assertEqual(order,['audio','output','switch','ready','audio'])
+            order.clear()
+            apply.side_effect = ValueError('Unavailable')
+            a.dispatch_wake_cycle(set())
+            self.assertEqual(order,['audio'])
+            self.assertIn('failed',next(iter(a.store().values()))['result'])
 
     def test_wake_rule_retains_delegation_and_cancels_pending_steps(self):
         from threading import Event
@@ -599,11 +681,10 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         (self.cfg/'desktop-tools.json').unlink()
         self.backup.restore_backup(backup,confirmed=True)
         restored = a.store()[row['id']]
-        self.assertFalse(restored['enabled'])
+        self.assertTrue(restored['enabled'])
         self.assertEqual(restored['steps'][0]['id'],item['id'])
         self.assertEqual(self.access.read(self.cfg/'desktop-tools.json',{})['metrics'],['memory'])
-        with self.assertRaises(ValueError):
-            a.submit(restored,True)
+        self.assertFalse(a.submit(restored,True))
         entries = backup['sections']['automations']
         entries[0]['steps'][0]['id']='../../sh'
         with self.assertRaises(ValueError):
@@ -639,7 +720,8 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.backup.restore_backup(backup,confirmed=True)
             self.assertEqual(wrapper.read_bytes(),a.WRAPPER)
             self.assertIn(name,self.manager.manager_actions.load_custom_actions()['actions'])
-            self.assertFalse(a.store()[key]['enabled'])
+            self.assertTrue(a.store()[key]['enabled'])
+            self.assertIn(argv[-1],a.store()[key]['registration'])
             a.manage(dict(op='save',kind='launch',app=target['id'],name='App',id=key))
             with self.assertRaises(ValueError):
                 a.execute_registered(self.manager.manager_actions.custom_script_command(name)[1:])
@@ -1189,6 +1271,10 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
              patch.object(capture,'composition_target',return_value=({'display':':9'},'0')), \
              patch.object(capture,'successful',return_value=props) as query:
             self.assertEqual(pc.playing(False)['id'],'42')
+            (proc/'exe').unlink()
+            (proc/'comm').write_text('CrashRacing.exe')
+            self.assertEqual(pc.playing(False)['id'],'42')
+            (proc/'exe').symlink_to(exe)
             query.return_value='GAMESCOPE_FOCUSABLE_APPS(CARDINAL) = 769'
             self.assertIsNone(pc.playing(False))
             query.return_value=props
@@ -1274,6 +1360,11 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             (pid/'maps').unlink()
             with patch.object(pc,'game_mode_apps',return_value=({'42'},'42')):
                 self.assertEqual(pc.playing(False)['id'],'42')
+            with patch.object(pc,'games',return_value=[('42','Crash Racing',game)]):
+                for binary in ('CrashRacing.exe','CrashReportClient.exe','crashpad_handler.exe'):
+                    (pid/'cmdline').write_bytes(binary.encode()+b'\0')
+                    (pid/'maps').write_text(f'123-234 r-xp 0 00:00 0 {game}/{binary}\n')
+                    self.assertEqual(bool(pc.playing(False)),binary=='CrashRacing.exe')
             (pid/'cmdline').write_bytes(b'helper.exe\0')
             self.assertIsNone(pc.playing())
             (pid/'environ').unlink()

@@ -78,7 +78,8 @@ function renderAudioControls(p){
   summary.textContent=mode==='auto'?'No fixed device saved — will automatically follow the enabled display HDMI/DP audio, or click "Capture current audio" to save the current device.':'Choose a target audio output or click "Capture current audio".';
  }
 }
-function readScreen(){if(!screens||!screens.profiles[curScreen])return;screens.profiles[curScreen].description=$('screenDescription').value;
+function readScreen(){if(!screens||!screens.profiles[curScreen])return;const profile=screens.profiles[curScreen];
+ if($('screenDescription').value||Object.hasOwn(profile,'description'))profile.description=$('screenDescription').value;
  const modeEl=$('screenAudioMode'),devEl=$('screenAudioDevice'),moveEl=$('screenAudioMoveStreams');
  if(modeEl){
   const mode=modeEl.value||'auto';
@@ -94,7 +95,7 @@ function readScreen(){if(!screens||!screens.profiles[curScreen])return;screens.p
   }
  }
  const outputs=screens.profiles[curScreen].outputs;
- document.querySelectorAll('[data-output]').forEach(row=>{
+ $('screenOutputs').querySelectorAll('[data-output]').forEach(row=>{
   const id=row.dataset.output;
   const field=name=>row.querySelector(`[data-f="${name}"]`);
   const value=name=>field(name).value;
@@ -272,9 +273,25 @@ function renderSelectedOutput(p){
   layoutPreview();
  }));
 }
+function discardScreenDraft(){
+ if(!screenBaseline)return;
+ ++screensLoadEpoch;
+ screens=structuredClone(screenBaseline);
+ if(!Object.hasOwn(screens.profiles,curScreen))curScreen=Object.keys(screens.profiles)[0]||'';
+ selectedOutputId='';
+ syncScreenDraftState();
+}
+$('screenDiscard').onclick=()=>run(async()=>{
+ if(changedSections.has('screens')&&await bcmCompanion.ask('Discard unsaved display profile changes?')){
+  discardScreenDraft();
+  displayScreen();
+ }
+});
 function syncScreenDraftState(){
  if(!screens||!screenBaseline)return;
- const dirty=JSON.stringify(screens)!==JSON.stringify(screenBaseline);
+ const canonical=doc=>JSON.stringify(doc,(_,value)=>value&&typeof value==='object'&&!Array.isArray(value)
+  ?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value);
+ const dirty=canonical(screens)!==canonical(screenBaseline);
  if(dirty){changedSections.add('screens');changedSections.add('screens-profiles');}
  else{changedSections.delete('screens');changedSections.delete('screens-profiles');}
 }
@@ -297,6 +314,7 @@ function showStreamProfiles(){
    const r=await api('/api/screens/save',{doc:{...baseline,streamingProfiles:next},baseline});
    screenBaseline=r.doc;
    screens.streamingProfiles=structuredClone(r.doc.streamingProfiles);
+   syncScreenDraftState();
    const preview=$('streamProfiles').querySelector('[data-stream-preview="'+CSS.escape(id)+'"]');
    if(preview)preview.open=false;
    detailsState.delete('stream-preview:'+id);
@@ -473,9 +491,9 @@ function arrangeScreens(vertical){
 }
 $('screenArrangeH').onclick=()=>run(async()=>arrangeScreens(false));
 $('screenArrangeV').onclick=()=>run(async()=>arrangeScreens(true));
-$('screenSave').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});changedSections.delete('screens');changedSections.delete('screens-profiles');await loadScreens();completed(r.message,$('standardProfiles'))});
+$('screenSave').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=r.doc;screens=structuredClone(r.doc);changedSections.delete('screens');changedSections.delete('screens-profiles');await loadScreens();completed(r.message,$('standardProfiles'))});
 $('screenPreview').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',r.command);notify('Preview generated. No profile saved or applied.')});
-$('screenApply').onclick=()=>run(async()=>{readScreen();let preview=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',preview.command);if(!await bcmCompanion.ask(`Apply display profile "${curScreen}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;const saved=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=saved.doc;changedSections.delete('screens');changedSections.delete('screens-profiles');let r=await api('/api/screens/apply',{name:curScreen,confirmed:true});output('screenLog',r.message||'Command executed');if(r.exit===0)completed('Display profile applied.',$('standardProfiles'));else notify('Display command returned an error.',true)});
+$('screenApply').onclick=()=>run(async()=>{readScreen();let preview=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',preview.command);if(!await bcmCompanion.ask(`Apply display profile "${curScreen}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;const saved=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=saved.doc;screens=structuredClone(saved.doc);changedSections.delete('screens');changedSections.delete('screens-profiles');let r=await api('/api/screens/apply',{name:curScreen,confirmed:true});output('screenLog',r.message||'Command executed');if(r.exit===0)completed('Display profile applied.',$('standardProfiles'));else notify('Display command returned an error.',true)});
 $('screenStatus').onclick=()=>run(async()=>{let r=await loadDetected();output('screenStatusLog',r.available?'Connected outputs and resolution lists refreshed.':r.message)});
 async function loadGameModeAndCec(rescan=false){
  try{

@@ -110,6 +110,7 @@ async function flushLive(){
  if(page==='keyboard'&&(catalog||has('hotkeys.json','displays.json')||deferredEditors.has(page)))
   tasks.push(loadLiveEditor(page,loadKeyboard));
  if(page==='aliases'&&(catalog||deferredEditors.has(page)))tasks.push(loadLiveEditor(page,loadAliases));
+ if(page==='controller-wake'&&catalog)$('wakeAutomationsHost').refreshCatalog?.();
  if(page==='automation'&&catalog)$('automationTools').refreshCatalog?.();
  if(page==='custom'&&(catalog||deferredEditors.has(page)))tasks.push(loadLiveEditor(page,loadCustomActions));
  if(page==='reference'&&(catalog||has('steam.json','generic.json','hotkeys.json')))tasks.push(loadReference());

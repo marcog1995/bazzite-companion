@@ -25,7 +25,7 @@ test('display area respects already excluded viewport edges and asymmetric custo
   assert.deepEqual(configuredArea(area,custom,'auto').usable,area.usable);
   assert.deepEqual(configuredArea(area,{mode:'safe'},'landscape').usable,rect(20,0,790,390));
   assert.deepEqual(area.usable,rect(0,20,390,744));
-  assert.deepEqual(area.controls,area.usable);
+  assert.deepEqual(area.controls,rect(0,20,390,790));
   const landscape=rect(0,0,844,390),landscapeInsets={top:0,bottom:21,left:52,right:52};
   assert.deepEqual(streamingDisplayArea(landscape,landscape,landscapeInsets,custom).usable,rect(42,0,784,390));
   assert.deepEqual(streamingDisplayArea(visible,layout,insets,custom).usable,area.usable);

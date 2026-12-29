@@ -105,19 +105,6 @@ function readController(){if(!controller)return;controller.bindings=[...document
    action:get('action').value,hold_ms:Number(get('hold_ms').value),
    cooldown_ms:Number(get('cooldown_ms').value),enabled:get('enabled').checked});
  });}
-$('wakeGameMode').onchange=event=>run(async()=>{
- const control=event.target,enabled=control.checked;
- if(wakeLoading||wakeBusy){control.checked=!enabled;return;}
- if(enabled&&!await bcmCompanion.ask('A controller wake or an enabled controller reconnecting within six seconds after resume can end the Plasma session and start Game Mode, even when Plasma is locked. Open apps and unsaved work may be lost. Enable this option?')){
-  control.checked=false;return;
- }
- control.disabled=true;
- try{
-  await api('/api/controller/wake/session',{enabled,confirmed:true});
-  await loadWakeDevices();
- }
- catch(error){control.checked=!enabled;control.disabled=false;throw error;}
-});
 let wakeBusy=false,wakeLoading=false;
 const DETECTED_CLASSIFICATIONS=[
  ['Automatic','Automatic'],
@@ -373,14 +360,6 @@ function renderWakeDevices(payload){
  $('wakeCount').textContent=!count?'No wake-eligible devices detected':payload.sleep.supported===false?
   'Suspend unavailable':(enabled?'Enabled':'Disabled')+' · '+enabled+' of '+count+(count===1?' wake source':' wake sources');
  const setting=payload.sessionSwitch;
- $('wakeModeSummary').textContent='Game Mode after wake · '+(setting?.enabled?'On':setting?.available?'Off':'Unavailable');
- $('wakeGameMode').checked=Boolean(setting?.enabled);
- $('wakeGameMode').disabled=!setting?.enabled&&!setting?.available;
- $('wakeGameModeStatus').textContent=setting?.available?
-  'Selected controllers can switch sessions if they reconnect within six seconds, even if another device woke the PC. Switching can close desktop apps.':
-  'Requires controller support and Desktop / Game Mode Switch.';
- if(setting?.last)$('wakeGameModeStatus').textContent+=' '+setting.last;
-
  const modes=payload.sleep.modes.length?payload.sleep.modes:payload.sleep.states;
  $('wakeSleep').textContent=modes.length?'Kernel suspend modes: '+modes.join(', ')+
   (payload.sleep.active?' · Selected memory sleep mode: '+payload.sleep.active:''):'';
@@ -422,8 +401,6 @@ function renderWakeDevices(payload){
   const test=testStatus?'<p class="mini-note">'+esc(testStatus)+'</p>':'';
   const verify=device.canTest&&setting?.canTest?'<button class="btn tiny" type="button" data-wake-test="'+esc(device.id)+
    '"'+(device.testStatus==='pending'?' disabled':'')+'>Verify Wake</button>':'';
-  const gameMode=bcmCompanion.physicalController(device)&&setting?.available?'<label><input type="checkbox" role="switch" aria-label="Game Mode after wake from '+
-   esc(device.name)+'" data-wake-session="'+esc(device.id)+'"'+(device.gameModeEnabled?' checked':'')+'> Game Mode</label>':'<span class="mini-note">'+(device.classification==='Controller'?'Unavailable':'—')+'</span>';
   const lastReconnect=device.lastReconnection?'<p class="mini-note">Last activity after resume · '+
    esc(new Date(device.lastReconnection.observed*1000).toLocaleString())+' · '+
    esc(gameModeLabel(device.lastReconnection.gameMode))+'</p>':'';
@@ -458,14 +435,7 @@ function renderWakeDevices(payload){
    children.map(child=>esc(child.name)).join(', ')+'</summary>'+children.map(renderDevice).join('')+'</details></section>';
  }).join(''):
   '<p class="mini-note">No wake-eligible devices detected. Pair a Bluetooth device, connect a USB peripheral or classify a device in the Devices tab, then refresh.</p>';
- const allowedBox=$('wakeAllowedControllersBox'),allowedHost=$('wakeAllowedControllers');
- const gmControllers=payload.devices.filter(bcmCompanion.physicalController);
- if(allowedBox&&allowedHost){
-  allowedBox.hidden=!setting?.available||!gmControllers.length;
-  allowedHost.innerHTML=gmControllers.map(d=>'<label class="check"><input type="checkbox" role="switch" aria-label="Game Mode after wake from '+
-   esc(d.name)+'" data-wake-session="'+esc(d.id)+'"'+(d.gameModeEnabled?' checked':'')+'> <span>'+esc(d.name)+' <span class="mini-note">('+(deviceConnected(d)?'Connected':'Disconnected')+')</span></span></label>').join('');
- }
- if($('wakeAutomationsHost')&&window.bcmCompanion?.wakeAutomations){
+ if($('wakeAutomationsHost')&&!$('wakeAutomationsHost').dataset.editing&&window.bcmCompanion?.wakeAutomations){
   bcmCompanion.wakeAutomations($('wakeAutomationsHost'),data=>api('/api/automation',data));
  }
  $('controllerWake').querySelectorAll('details[data-options]').forEach(el=>el.open=options.has(el.dataset.options));
@@ -489,7 +459,7 @@ async function loadWakeDevices(rescan=false){
   $('wakeAdapters').hidden=true;
   $('wakeCount').classList.remove('active');
   $('wakeCount').textContent='Status unavailable';
-  $('wakeModeSummary').textContent='';
+
  }
  finally{wakeLoading=false;refreshButtons.forEach(button=>button.disabled=false);}
 }
@@ -542,21 +512,7 @@ $('controllerDetected').onclick=async event=>{
  const label=await bcmCompanion.ask('Controller name in Bazzite Companion. Leave empty to restore the detected name.',button.dataset.name||'');
  if(label!==null)run(()=>runWakeOperation('/api/controller/wake/device',{id:button.dataset.wakeRename,action:'rename',name:label}));
 };
-$('wakeAllowedControllers')?.addEventListener('change',event=>{
- const {wakeSession}=event.target.dataset;
- if(!wakeSession)return;
- const enabled=event.target.checked;
- event.target.checked=!enabled;
- run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeSession,action:'session',enabled}));
-});
 $('wakeDevices').onchange=async event=>{
- const {wakeSession}=event.target.dataset;
- if(wakeSession){
-  const enabled=event.target.checked;
-  event.target.checked=!enabled;
-  run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeSession,action:'session',enabled}));
-  return;
- }
  const id=event.target.dataset.wakeToggle;
  if(!id)return;
  const action=event.target.checked?'enable':'disable';

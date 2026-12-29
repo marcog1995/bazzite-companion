@@ -35,6 +35,8 @@ const paths = {
   Previous:'M5 5v14 M19 5 8 12l11 7z',
   Next:'M19 5v14 M5 5l11 7-11 7z',
   warning:'M12 3 2 21h20L12 3zm0 6v5m0 3v.2',
+  privacy:'M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3 M12 14v3',
+  bell:'M4 17h16l-2-3V9a6 6 0 0 0-12 0v5z M10 20q2 3 4 0',
   guide:'M12 6Q7 2 2 5v15q5-3 10 1 5-4 10-1V5q-5-3-10 1v15',
   dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   keyboard:'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z M6 9h1m3 0h1m3 0h1m3 0h1M6 13h1m3 0h1m3 0h1m3 0h1M8 16h8',
@@ -1224,7 +1226,8 @@ export function openGuide(topicId) {
   const route = typeof topicId === 'string' ? topicId : location.hash.slice(1).replace(/^launch\//,'').split('/')[0];
   topicId = {controllers:'shortcuts',keyboard:'shortcuts','controllers-and-shortcuts':'shortcuts',
     'devices-wake':'devices--wake','virtual-pad':'remote-input',streaming:'remote-streaming'}[route] || route;
-  const topicIcons = {dashboard:'dashboard',actions:'actions',shortcuts:'shortcuts','devices--wake':'devices-wake',
+  const topicIcons = {'moving-between-pages':'guide','https-and-compatibility':'privacy',
+    notifications:'bell','android-launcher-shortcuts':'launcher','external-integrations':'automation',dashboard:'dashboard',actions:'actions',shortcuts:'shortcuts','devices--wake':'devices-wake',
     displays:'displays',clipboard:'clipboard','file-transfer':'file-transfer','remote-input':'remote-input',
     'remote-streaming':'streaming',settings:'settings','sync-permissions-and-offline-use':'sync'};
   const content = node('article',{class:'guide-content',tabindex:'0','aria-label':'Guide topic'});
@@ -1236,7 +1239,7 @@ export function openGuide(topicId) {
     node('div',{class:'guide-picker'},picker),
     node('div',{class:'guide-body'},index,content));
   for (const topic of guideTopics) {
-    const control = button(topic.title,() => reveal(topic.id),{symbol:topicIcons[topic.id] || 'actions'});
+    const control = button(topic.title,() => reveal(topic.id),{symbol:topicIcons[topic.id] || 'guide'});
     control.dataset.topic = topic.id;
     index.append(control);
   }
@@ -1620,25 +1623,6 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
   }
   root.append(wakeSection);
 
-  // After Wake section: Switch to Game Mode + Allowed Controllers + Wake Automations.
-  const setting = inv.sessionSwitch || {};
-  const [gmLabel, gmBox] = check('Switch to Game Mode after Wake', Boolean(setting.enabled));
-  gmBox.disabled = !setting.enabled && !setting.available;
-  gmBox.onchange = () => {
-    if (gmBox.checked && !confirm('An allowed controller reconnecting within 6 seconds after resume can close desktop apps and switch to Steam Game Mode. Enable this option?')) {
-      gmBox.checked = false;
-      return;
-    }
-    void h.deviceAction({action:'wake-session', enabled:gmBox.checked, confirmed:true});
-  };
-  const physicalControllers = devices.filter(bcmCompanion.physicalController);
-  const allowedDetails = physicalControllers.length && setting.available ? node('details', {'data-group':'allowed-controllers'},
-    node('summary', {}, 'Allowed Controllers'),
-    node('div', {class:'stack'}, ...physicalControllers.map(d => {
-      const [lbl, box] = check(`${d.name} (${isConnected(d) ? 'Connected' : 'Disconnected'})`, Boolean(d.gameModeEnabled));
-      box.onchange = () => h.deviceAction({action:'session', id:d.id, enabled:box.checked});
-      return lbl;
-    }))) : null;
   const wakeAutoHost = node('div', {class:'stack'});
   if (globalThis.bcmCompanion?.wakeAutomations && pc.scopes.includes('automation')) {
     void globalThis.bcmCompanion.wakeAutomations(wakeAutoHost, data => h.companion(pc, 'automation', data), {
@@ -1649,11 +1633,6 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
   }
   root.append(card(
     node('h2', {}, 'After Wake'),
-    gmLabel,
-    notice(setting.available
-      ? 'Allowed controllers can switch to Game Mode within 6 seconds after resume. Switching may close open desktop apps.' + (setting.last ? ' ' + setting.last : '')
-      : 'Requires Controller support and Desktop / Game Mode Switch.'),
-    allowedDetails,
     node('h3', {}, 'Wake Automations'),
     wakeAutoHost));
 

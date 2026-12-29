@@ -275,12 +275,13 @@ def ssh_command_catalog(known=None):
                     entry['appKind']=kinds[action]
                 entry['generated']=shlex.split(entry['command'])[0]==str(core.CUSTOM_BIN/'bcm-automation.py')
     by_target={t['target']:t for t in known['targets']}
+    disabled = {'custom:'+key for key in manager_actions.disabled_registrations()}
     alias_commands=[]
     for entry in known['aliases']:
         alias=entry['name']
         target=entry['target']
         desc=by_target.get(target)
-        if not manager_actions.visible_target(target,desc['category'] if desc else 'custom',state):
+        if target in disabled or not manager_actions.visible_target(target,desc['category'] if desc else 'custom',state):
             continue
         alias_commands.append(item(alias,'~/.local/share/bazzite-companion-manager/bin/'+alias,
             names.get(target[7:], 'Custom action') if target.startswith('custom:') else (desc['label'] if desc else target),

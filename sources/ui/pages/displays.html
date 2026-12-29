@@ -9,7 +9,7 @@
 <div class="panel display-editor" id="standardProfiles">
 <div class="toolbar profile-toolbar">
  <label for="screenSelect">Display profile <select id="screenSelect"></select></label>
- <div class="controls profile-primary-actions"><button class="btn" id="screenNew">New Profile</button><button class="btn" id="screenCapture">Capture current layout</button><button class="btn primary" id="screenSave">Save profiles</button><button class="btn warning" id="screenApply">Apply this layout</button><span class="chip draft-note" id="screenDraftBadge" role="status">Unsaved changes</span></div>
+ <div class="controls profile-primary-actions"><button class="btn" id="screenNew">New Profile</button><button class="btn" id="screenCapture">Capture current layout</button><button class="btn primary" id="screenSave">Save profiles</button><button class="btn" id="screenDiscard">Discard Changes</button><button class="btn warning" id="screenApply">Apply this layout</button><span class="chip draft-note" id="screenDraftBadge" role="status">Unsaved changes</span></div>
 </div>
 <div class="field compact"><label for="screenDescription">Profile description</label><input id="screenDescription" placeholder="Describe this layout"><small id="screenAlias" class="mini-note">Profile aliases can be reviewed and edited under Aliases &amp; SSH.</small></div>
 <div class="layout-preview display-preview-hero">
@@ -33,7 +33,7 @@
  </div>
 </details>
 <div class="controls display-page-actions"><label class="field">Available display <select id="screenOutputChoice" class="select-inline"><option value="">Detect displays first</option></select></label><button class="btn" id="screenAddOutput">Add selected display</button><button class="btn" id="screenArrangeH">Arrange side by side</button><button class="btn" id="screenArrangeV">Stack vertically</button></div>
-<details class="display-detail details-card display-profile-tools"><summary>Profile tools</summary><div class="controls"><button class="btn" id="screenExport">Export all profiles</button><button class="btn" id="screenImport">Import profiles</button><button class="btn" id="screenPreview">Preview commands</button><button class="btn warning" id="screenRemove">Delete profile</button></div></details>
+<details class="display-detail details-card display-profile-tools"><summary>Profile tools</summary><div class="controls"><button class="btn" id="screenExport">Export Standard and Streaming profiles</button><button class="btn" id="screenImport">Import Standard and Streaming profiles</button><button class="btn" id="screenPreview">Preview commands</button><button class="btn warning" id="screenRemove">Delete profile</button></div></details>
 <pre id="screenLog" hidden></pre>
 </div>
 <details class="panel"><summary>Connected Displays · <span id="connectedSummary"></span></summary><div id="displayDiscovery" class="mini-note">Detection runs automatically in KDE Plasma.</div><div class="controls"><button class="btn" id="screenStatus">Refresh detected displays</button></div><p class="mini-note">Connected displays and supported resolution/refresh-rate options are read from KDE Plasma automatically. Start this manager from KDE Plasma to configure outputs.</p><pre id="screenStatusLog" hidden></pre></details>
