@@ -4,7 +4,10 @@
 
 - [x] Confirmed revision availability and preserved the .2 tag. Application sources match .2 apart from the manifest.
 - [x] Local build passed both prior Manager inspectors, archive and Remote checks, 46 JavaScriptCore tests and 615 Python tests with one live PipeWire skip.
-- [ ] Verify the official branch and tag workflows, public release flags, Manager feed and both download digests.
+- [x] Published [v1.6.3-experimental.3](https://github.com/marcog1995/bazzite-companion/releases/tag/v1.6.3-experimental.3) at f3cfa41 on experimental. [Branch CI](https://github.com/marcog1995/bazzite-companion/actions/runs/52471274843) and [Release](https://github.com/marcog1995/bazzite-companion/actions/runs/52471278276) passed, including reproducible builds and WebKit. Confirmed one public pre-release, no draft, both assets uploaded. The Manager feed selects .3. Main and the .2 tag stayed unchanged.
+- [x] Both public downloads matched the local files byte for byte and verified against GitHub SHA-256, CRCs and the package inspector. The ZIP contains the identical executable.
+  - PYZ `5ebc13198c29cfc42eff51462b17185e769a4e0a51102c7c6b9825b2c7b1a2df`
+  - ZIP `2e11b1d7d988d6037fe80ea478af4f022fdac037b3d703b3818e65acc2c290eb`
 - [ ] Physical acceptance remains with the owner. See [hardware checklist](.agents/hardware.md).
 
 ## Previous local build · 1.6.3-experimental.2
