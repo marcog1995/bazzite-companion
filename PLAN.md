@@ -7,7 +7,9 @@
 - [x] Restore activation flags and valid bindings without exporting credentials. Verified Standard and Streaming profiles in full and selective backup. Reset display drafts from saved state. Updated Steam title filtering and process evidence, Remote file selection, video margins and guide icons.
 - [x] Two local builds matched byte for byte. The .3 inspector accepted both packages. Ruff, ShellCheck, 46 Node, 46 JavaScriptCore and ten headless Gamescope layouts passed.
 - [x] Python ran 619 tests with one live PipeWire skip. WebKit passed on both hosts, including component management, guided setup, input layouts, PWA update and streaming rotation. A diagnostic expansion assertion failed once and passed on repeat. Updated the restore fixture with preview counts.
-- [ ] Verify branch CI, tag workflow and public downloads.
+- [x] Published [v1.6.3-experimental.4](https://github.com/marcog1995/bazzite-companion/releases/tag/v1.6.3-experimental.4) from 4884658. [Branch CI](https://github.com/marcog1995/bazzite-companion/actions/runs/52490850107) and [Release](https://github.com/marcog1995/bazzite-companion/actions/runs/52490857007) passed. The public pre-release has both packages and the Manager feed selects .4. Verified both public downloads against the local bytes, GitHub digests and package checks.
+  - PYZ `4b917a1da7df8598a9b46e4c422c0bd3f931ded86fcda00c8b57be1ea1980f18`
+  - ZIP `d58f4f91f33736bc24c6417fd41b6fb61604094c4c598701a9ea4e73cf764cfd`
 - [ ] Owner acceptance on real controllers and suspend, KDE and Gamescope transitions with audio and displays, Steam titles and covers with Manager closed, and iOS/iPadOS streaming and transfers. See [hardware checklist](.agents/hardware.md).
 
 **1.6.3-experimental.3** · Publication retry with the corrected container checkout check.
