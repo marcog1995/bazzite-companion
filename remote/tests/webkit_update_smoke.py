@@ -27,7 +27,7 @@ import remote_access
 
 # A release ending in .0 also needs a distinct, older worker.
 def previous_fixture_version(version):
-    base, _, revision = version.partition('-experimental.')
+    base, _, revision = version.removesuffix('-experimental').partition('-experimental.')
     if revision and int(revision) > 1:
         return f'{base}-experimental.{int(revision)-1}'
     major, minor, patch = map(int, base.split('.'))

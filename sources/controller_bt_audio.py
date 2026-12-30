@@ -43,7 +43,6 @@ import zlib
 UNIT = 'bcm-controller-bt-audio.service'
 UNIT_NAME = 'bcm-controller-bt-audio'
 SINK_PREFIX = 'bcm_dualsense_bt_'
-SOURCE_PREFIX = 'bcm_dualsense_bt_mic_'
 STATE_FILENAME = 'controller-bt-audio.json'
 CONFIG_DIRNAME = 'bazzite-companion-manager'
 DEV_ROOT = Path('/dev')
@@ -165,14 +164,6 @@ def sink_name_for_mac(mac):
     if not normalized:
         return ''
     return SINK_PREFIX + normalized.replace(':', '')
-
-
-def description_for_product(product):
-    product = str(product or '').strip().lower()
-    for (vendor, known), meta in SUPPORTED.items():
-        if vendor == '054c' and known == product:
-            return meta['description']
-    return ''
 
 
 def model_for_product(product):
@@ -327,20 +318,6 @@ def check_prerequisites(device=None, *, which=None, access=None,
 
 def crc32_seeded(payload):
     return zlib.crc32(SEED + bytes(payload)) & 0xFFFFFFFF
-
-
-def build_headphone_report(seq=0):
-    """Build the 78-byte report 0x31 enabling 3.5 mm headphone output."""
-    packet = bytearray(HEADPHONE_REPORT_LENGTH)
-    packet[0] = 0x31
-    packet[1] = (int(seq) << 4) & 0xF0
-    packet[2] = 0x10
-    packet[3] = 0x90
-    packet[4] = 0x00
-    packet[7] = 0x7F
-    packet[10] = 0x00
-    struct.pack_into('<I', packet, 74, crc32_seeded(packet[:74]))
-    return bytes(packet)
 
 
 def build_audio_config_report(seq=0, *, output_target='jack',

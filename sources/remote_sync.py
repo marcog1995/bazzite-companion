@@ -336,7 +336,7 @@ def revision(document):
 def catalog_stamp():
     paths = (core.ALIASES.MANIFEST, core.ALIASES.PREFERENCES, manager_actions.custom_actions_path(),
              core.BIN, core.CUSTOM_BIN, core.HOME/'.bashrc', core.CONF/'components.json',
-             core.CONF/'component-state.json',core.CONF/'automations.json')
+             core.CONF/'component-state.json',core.CONF/'automations.json',access.DEVICES)
     marks = []
     for path in paths:
         try:
@@ -353,10 +353,10 @@ def version_info(device):
                 'receipt': access.read(config_transaction.RECEIPTS, {}).get(device)}
 
 
-def catalog():
+def catalog(*, reviewed_cec=False):
     """Publish safe command references without copying fixed custom argv to a device."""
     aliases = manager_catalog.get_aliases()
-    ssh = manager_catalog.ssh_command_catalog(aliases)['groups']
+    ssh = manager_catalog.ssh_command_catalog(aliases,reviewed_cec=reviewed_cec)['groups']
     menu = {entry['id']: entry for group in manager_catalog.actions_test_catalog(ssh)['groups'] for entry in group['entries']}
     alias_targets = {row['name']:row['target'] for row in aliases['aliases']}
     for group in ssh:

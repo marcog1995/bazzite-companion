@@ -39,9 +39,9 @@ const guideTopics = /* guide topics */ [];
 export function openGuide(topicId) {
   if (document.getElementById('bcm-guide')) return;
   const route = typeof topicId === 'string' ? topicId : location.hash.slice(1).replace(/^launch\//,'').split('/')[0];
-  topicId = {controllers:'shortcuts',keyboard:'shortcuts','controllers-and-shortcuts':'shortcuts',
+  topicId = {launcher:'apps--automation',controllers:'shortcuts',keyboard:'shortcuts','controllers-and-shortcuts':'shortcuts',
     'devices-wake':'devices--wake','virtual-pad':'remote-input',streaming:'remote-streaming'}[route] || route;
-  const topicIcons = {'moving-between-pages':'guide','https-and-compatibility':'privacy',
+  const topicIcons = {'apps--automation':'automation','moving-between-pages':'guide','https-and-compatibility':'privacy',
     notifications:'bell','android-launcher-shortcuts':'launcher','external-integrations':'automation',dashboard:'dashboard',actions:'actions',shortcuts:'shortcuts','devices--wake':'devices-wake',
     displays:'displays',clipboard:'clipboard','file-transfer':'file-transfer','remote-input':'remote-input',
     'remote-streaming':'streaming',settings:'settings','sync-permissions-and-offline-use':'sync'};
@@ -247,6 +247,13 @@ function sleepTimerCard(state,h) {
     notice('Suspends or shuts down the PC after the selected delay. Starting a new timer replaces the current one.'));
 }
 
+export function launcherPage(pc,state,h) {
+  const host=node('div',{});
+  if(state.connection==='Online') bcmCompanion.actions(host,data=>h.companion(pc,'automation',data));
+  else host.append(notice('Connect to the PC to use these tools.'));
+  return node('div',{class:'stack'},title('Apps & Automation'),node('div',{'data-automations':''},host));
+}
+
 export function actionPage(pc,state,h,expanded,category) {
   const groups = actionGroups(pc,state).filter(group => group.id !== 'aliases' && (!category || category===group.id));
   const audio = pc && audioControlsAvailable(pc,state);
@@ -268,19 +275,6 @@ export function actionPage(pc,state,h,expanded,category) {
         id === 'power' && power && sleepTimerCard(state,h),
         node('div',{class:'action-list'},group.entries.filter(action => !action.openTimer).map(action => renderAction(group,action)))));
   });
-  if (pc?.scopes.includes('automation') && (!category || category==='launcher'||category==='automations')) {
-    const host=node('div',{});
-    const group=node('details',{class:'action-category','data-automations':'','data-action-category':'launcher',
-      open:category==='launcher'||category==='automations'||expanded.has('launcher')},
-      node('summary',{},icon('automation'),node('span',{},'Apps & Automation')),host);
-    group.ontoggle=()=>{
-      if(!group.open)return;
-      if(host.childElementCount){host.refreshCatalog?.();return;}
-      if(!online){host.textContent='Connect to the PC to use these tools.';return;}
-      bcmCompanion.actions(host,data=>h.companion(pc,'automation',data),category==='automations'?'profile':'launch');
-    };
-    sections.unshift(group);
-  }
   return node('div',{class:'stack'},title('Actions'),category && link('All actions','actions'),sections.length ? sections :
     card(notice('There are no actions available for this device.')));
 

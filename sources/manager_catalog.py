@@ -159,7 +159,7 @@ def informational(component, args):
                  (len(args)==3 and args[1] in ('preview','show')))))
 
 
-def ssh_command_catalog(known=None):
+def ssh_command_catalog(known=None, *, reviewed_cec=False):
     """Single-source SSH command inventory; refreshes saved display profiles and custom actions.
 
     Entries document a literal command to paste into an SSH client's script
@@ -214,7 +214,7 @@ def ssh_command_catalog(known=None):
         cec = manager_displays.cec_quick_state() if has_displays else {}
     except (OSError, ValueError):
         cec = {}
-    if cec.get('actionsAvailable'):
+    if cec.get('actionsAvailable') or reviewed_cec and has_displays:
         ops = set(cec.get('supportedOperations') or ())
         cec_items = [
             ('power-on', 'HDMI-CEC: Power On TV', 'Send HDMI-CEC Image View On to wake the connected TV.'),
@@ -225,14 +225,14 @@ def ssh_command_catalog(known=None):
             ('mute', 'HDMI-CEC: TV Mute', 'Toggle HDMI-CEC mute on the TV/receiver.'),
         ]
         for op_key, label, desc in cec_items:
-            if op_key in ops:
+            if reviewed_cec or op_key in ops:
                 display.append(item(label,
                     '~/.local/share/bazzite-companion-manager/bin/display-profiles cec ' + op_key,
                     desc, 'displays'))
     add('displays','Display profiles and HDR',display)
     add('steam','Steam management',[
         item('Refresh Steam UI','~/.local/share/bazzite-companion-manager/bin/steam-ssh refresh-ui','Refresh the Steam interface.','steam'),
-        item('Quit active game','~/.local/share/bazzite-companion-manager/bin/steam-ssh force-quit-game','Force termination may lose progress. Try Quit Game in Currently Playing first.','steam','', 'May lose unsaved game data'),
+        item('Quit active game','~/.local/share/bazzite-companion-manager/bin/steam-ssh force-quit-game','Force termination may lose unsaved progress.','steam','', 'May lose unsaved game data'),
         item('Restart Steam','~/.local/share/bazzite-companion-manager/bin/steam-ssh restart-steam','Restart the Steam client.','steam','', 'May close running Steam games'),
         item('Restart Gamescope','~/.local/share/bazzite-companion-manager/bin/steam-ssh restart-gamescope','Restart the Gamescope session.','steam','', 'May terminate active session'),
         item('Dry-run Steam action','~/.local/share/bazzite-companion-manager/bin/steam-ssh restart-steam --dry-run','Example preview; replace restart-steam with a supported operation.','steam'),

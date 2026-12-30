@@ -13,12 +13,12 @@ PATH = '/bcm/v1/integrations/'
 ADMIN = {'configuration', 'control', 'integrations'}
 
 
-def registry(scopes, *, automation=False):
+def registry(scopes, *, automation=False, reviewed_cec=False):
     import remote_sync
     import manager_actions
     import manager_components
     import manager_core
-    catalog = remote_sync.catalog()
+    catalog = remote_sync.catalog(reviewed_cec=True) if automation and reviewed_cec else remote_sync.catalog()
     aliases = {a['name']:a['target'] for a in catalog['aliases']}
     result = {}
     installed = manager_components.installed_components()

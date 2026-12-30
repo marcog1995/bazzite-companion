@@ -597,7 +597,8 @@ def start_wake_switch():
                 threading.Thread(target=_auto.dispatch_startup,name='controller-startup',daemon=True).start()
             except Exception:
                 pass
-            module.run_wake_switch(home, LOG, wake_automation_check=wake_check, on_resume_cycle=wake_dispatch)
+            module.run_wake_switch(home, LOG, wake_automation_check=wake_check, on_resume_cycle=wake_dispatch,
+                                   window_factory=_auto.WakeWindow if wake_dispatch else None)
         except Exception as error:
             LOG.warning('Controller wake session monitor unavailable: %s', error)
     threading.Thread(target=monitor, name='controller-wake-monitor', daemon=True).start()

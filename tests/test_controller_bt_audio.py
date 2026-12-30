@@ -46,14 +46,14 @@ class ProtocolTests(unittest.TestCase):
     def test_headphone_report_has_expected_flags_volume_route_and_crc(self):
         for seq in (0, 1, 7, 15, 23):
             with self.subTest(seq=seq):
-                packet = audio.build_headphone_report(seq)
+                packet = audio.build_audio_config_report(seq,output_target='jack')
                 self.assertEqual(len(packet), 78)
                 self.assertEqual(packet[0], 0x31)
                 self.assertEqual(packet[1], (seq << 4) & 0xF0)
                 self.assertEqual(packet[2], 0x10)
-                self.assertEqual(packet[3], 0x90)
-                self.assertEqual(packet[4], 0x00)
-                self.assertEqual(packet[7], 0x7F)
+                self.assertEqual(packet[3], 0xB0)
+                self.assertEqual(packet[4], 0x80)
+                self.assertEqual(packet[7], audio.HEADPHONE_HARDWARE_VOLUME)
                 self.assertEqual(packet[10], 0x00)
                 self.assertEqual(packet[5:7], b'\x00\x00')
                 self.assertEqual(packet[8:10], b'\x00\x00')
@@ -648,7 +648,7 @@ class ServiceReconcileTests(unittest.TestCase):
             return [{
                 'mac': 'aa:bb:cc:dd:ee:01', 'product': '0ce6', 'model': 'DualSense',
                 'node': '/dev/hidraw9', 'sink_name': 'bcm_dualsense_bt_aabbccddee01',
-                'description': audio.description_for_product('0ce6'),
+                'description': audio.SUPPORTED[('054c','0ce6')]['description'],
             }]
 
         with patch.object(audio, 'check_prerequisites', return_value=(True, '')):
@@ -707,7 +707,7 @@ class ServiceReconcileTests(unittest.TestCase):
             return [{
                 'mac': 'aa:bb:cc:dd:ee:01', 'product': '0ce6', 'model': 'DualSense',
                 'node': '/dev/hidraw9', 'sink_name': 'bcm_dualsense_bt_aabbccddee01',
-                'description': audio.description_for_product('0ce6'),
+                'description': audio.SUPPORTED[('054c','0ce6')]['description'],
             }]
 
         with patch.object(audio, 'check_prerequisites', return_value=(True, '')):

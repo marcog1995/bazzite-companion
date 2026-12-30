@@ -13,3 +13,5 @@ python3 build_release.py --experimental --pyz-dir /var/home/Mugo/Projects/ --zip
 Use fixed_entry for archive members. Verify CRC, the single top-level PYZ in the ZIP, allowlisted docs and profiles, Decky version, Remote identity and service worker integrity. Exclude developer tools and notes. Validate new requirements against the embedded version. Preserve desktop-*.js entries required by installed inspectors. Check installed_versions with both launchers and test upgrade with staged modules.
 
 Keep ZIP and PYZ staging in the chosen format. GitHub updates require matching channel, version and asset digest. Show provenance for local files. Keep CI checkout ownership exceptions command-local and workspace-specific. Publish only verified workflow artifacts. Do not add signing keys.
+
+For 1.6.5-experimental the unnumbered revision sorts before .1. Earlier desktop updaters require a direct package download. Check WebKit migration from 1.6.4-experimental.4 and 1.5.0. Hardware acceptance remains pending for Steam Controller wake, standby HDMI, streaming audio and game termination.

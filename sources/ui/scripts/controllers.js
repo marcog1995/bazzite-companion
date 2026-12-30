@@ -173,9 +173,9 @@ document.querySelectorAll('#detectedDeviceFilters [data-device-filter]').forEach
 });
 function renderDetectedDevices(payload){
  lastWakePayload=payload;
- const allControllers=payload.devices.filter(device=>device.classification==='Controller');
+ const allControllers=payload.devices.filter(device=>!device.hidden&&device.classification==='Controller');
  const physical=allControllers.filter(d=>d.connection!=='Wireless receiver');
- const allOthers=payload.devices.filter(device=>device.classification!=='Controller');
+ const allOthers=payload.devices.filter(device=>!device.hidden&&device.classification!=='Controller');
  const controllers=detectedDeviceFilter==='all'?allControllers:allControllers.filter(device=>{
   if(matchesDeviceFilter(device))return true;
   if(device.connection==='Wireless receiver'){
@@ -188,6 +188,8 @@ function renderDetectedDevices(payload){
  const infoList=rows=>'<dl class="device-info-list">'+rows.filter(([,value])=>value!==undefined&&value!==null&&String(value)!=='')
   .map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>';
  const renderDevice=device=>{
+  const visibility='<button type="button" class="btn tiny" data-visibility="'+esc(device.id)+'">'+(device.hidden?'Show':'Hide')+'</button>';
+  if(device.hidden)return '<div class="controls"><strong>'+esc(device.name)+'</strong>'+visibility+'</div>';
   const connected=deviceConnected(device);
   const effective=deviceEffectiveClassification(device.classification);
   const audio=device.audio||{};
@@ -259,7 +261,7 @@ function renderDetectedDevices(payload){
    '" data-name="'+esc(device.alias||device.name)+'" aria-label="Rename '+esc(device.name)+'" title="Rename controller"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10.5-10.5-4-4L4 16v4z"/><path d="M13.5 5.5l4 4"/></svg></button>':'';
   return '<article class="wake-device device-row '+(connected?'is-connected':'')+'" data-device-id="'+esc(device.id)+'" data-classification="'+esc(device.classification)+'">'+
    '<div class="device-row-main"><div class="device-row-info"><div class="device-row-head"><div class="device-row-name">'+bcmCompanion.deviceSymbol(device).outerHTML+'<strong title="'+esc(device.name)+'">'+esc(device.name)+
-   '</strong>'+rename+'</div></div>'+
+   '</strong>'+rename+visibility+'</div></div>'+
    (payload.devices.some(other=>other.id!==device.id&&other.name===device.name)&&device.location?
     '<small>'+esc(device.location)+'</small>':'')+
    '<div class="device-row-meta"><span class="chip neutral" data-device-connection data-device-role>'+esc(device.connection||'Unknown')+'</span>'+
@@ -306,12 +308,13 @@ function renderDetectedDevices(payload){
   else otherBucket.push(dev);
  }
  if(extraHost){
+  const hidden=payload.devices.filter(d=>d.hidden);
   extraHost.innerHTML=midCats.filter(c=>midBuckets.get(c).length).map(cat=>{
    const items=midBuckets.get(cat);
    return '<details class="wake-category" data-details-key="device-cat:'+esc(cat)+'" open data-default-open="1">'+
     '<summary>'+esc(cat)+' <span class="mini-note">('+items.length+')</span></summary>'+
     '<div class="device-list">'+items.map(renderDevice).join('')+'</div></details>';
-  }).join('');
+  }).join('')+(hidden.length?'<details class="wake-category" data-details-key="hidden-devices" data-default-open="0"><summary>Hidden Devices ('+hidden.length+')</summary>'+hidden.map(renderDevice).join('')+'</details>':'');
  }
  // Keep non-controller devices visible in Other Devices when no extra category matched (or all non-categorized).
  $('detectedOtherRows').innerHTML=(otherBucket.length?otherBucket:[]).map(renderDevice).join('');
@@ -329,7 +332,7 @@ function renderWakeDevices(payload){
  const options=new Set(Array.from($('controllerWake').querySelectorAll('details[open][data-options]'),el=>el.dataset.options));
  const drafts=new Map(Array.from($('wakeAdapterRows').querySelectorAll('input[data-dirty]'),el=>[el.dataset.interval,el.value]));
  renderDetectedDevices(payload);
- const wakeDevices=payload.devices.filter(d=>d.classification==='Controller'||
+ const wakeDevices=payload.devices.filter(d=>!d.hidden).filter(d=>d.classification==='Controller'||
   Boolean(d.manualClassification)||Boolean(d.deviceTypeOverride)||d.canToggle||d.enabled);
  const groups=controllerGroups(wakeDevices);
  const enabled=groups.filter(({device})=>device.enabled).length;
@@ -485,6 +488,9 @@ $('controllerDetected').onclick=async event=>{
   if(key)detailsState.set(key,details.open);
   return;
  }
+ const visibility=event.target.closest('[data-visibility]');
+ if(visibility)return run(()=>bcmCompanion.changeVisibility(lastWakePayload.devices.find(d=>d.id===visibility.dataset.visibility),
+   data=>runWakeOperation('/api/controller/wake/device',data)));
  const button=event.target.closest('[data-wake-rename]');
  if(!button)return;
  const label=await bcmCompanion.ask('Controller name in Bazzite Companion. Leave empty to restore the detected name.',button.dataset.name||'');

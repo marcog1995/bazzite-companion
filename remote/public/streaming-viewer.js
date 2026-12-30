@@ -359,7 +359,12 @@ export function trackStreamingViewport(stage, signal, keyboardDismissed, prefere
   window.addEventListener('scroll',resize,{signal,passive:true});
   const stageObserver=new ResizeObserver(resize);
   stageObserver.observe(stage);
-  stage.addEventListener('keyboard-visibility',resize,{signal});
+  stage.addEventListener('keyboard-visibility',()=>{
+    // A quick reopen can precede the final resize from the previous dismissal.
+    // Detect dismissal only after observing occlusion for this opening.
+    if(stage.classList.contains('streaming-keyboard-open'))covered=false;
+    resize();
+  },{signal});
   stage.addEventListener('focusin',resize,{signal});
   stage.addEventListener('focusout',resize,{signal});
   signal.addEventListener('abort',() => {
@@ -634,11 +639,13 @@ export function attachStreamingViewer(frame, handlers) {
   }
   const modalParent=doc.getElementById('modal-parent');
   if(modalParent){
+    const overlay=doc.getElementById('modal-overlay');
     const connectionResult=()=>{
       const modal=modalParent.querySelector('.modal-video-connect');
-      // The bridge owns its modal inside the iframe. Expand only while the
-      // connection dialog is visible, then restore the video coordinate space.
-      doc.defaultView.frameElement?.classList.toggle('connection-dialog',Boolean(modal?.getClientRects().length));
+      // The viewer hides its overlay without unmounting the dialog. Its
+      // visibility transition leaves client rectangles even after connection.
+      const visible=!overlay?.classList.contains('modal-disabled')&&!!modal?.getClientRects().length;
+      frame.classList.toggle('connection-dialog',visible);
       const message=modal?.querySelector(':scope > p')?.textContent||'';
       // Moonlight Web copies addDebugLine into the progress paragraph as well
       // as Show Logs. Leave both the original text and fatal results intact.
@@ -652,6 +659,7 @@ export function attachStreamingViewer(frame, handlers) {
     };
     const connectionObserver=new MutationObserver(connectionResult);
     connectionObserver.observe(modalParent,{subtree:true,childList:true,characterData:true});
+    if(overlay)connectionObserver.observe(overlay,{attributeFilter:['class']});
     handlers.signal.addEventListener('abort',()=>connectionObserver.disconnect(),{once:true});
     connectionResult();
   }

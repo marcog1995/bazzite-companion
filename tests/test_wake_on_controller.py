@@ -155,6 +155,24 @@ class WakeTests(unittest.TestCase):
     def row(self, connection):
         return next(device for device in self.rows() if device['connection'] == connection)
 
+    def test_hidden_device_keeps_identity_and_blocks_wake(self):
+        import manager_wake
+        peer,key = self.bt_pair(allowed=False)
+        self.host.objects[peer][wake.DEVICE]['Connected'] = True
+        with (patch.object(manager_wake.core,'HOME',self.home),
+              patch.object(manager_wake,'wake_inventory',side_effect=lambda:dict(devices=self.rows()))):
+            manager_wake.wake_device_action(key,'rename',name='Desk pad')
+            manager_wake.wake_device_action(key,'classify',name='Other Device')
+            manager_wake.wake_device_action(key,'hide',confirmed=True)
+            self.assertNotIn(key,wake.device_sources(self.home,host=self.host)[0])
+            self.assertIn(key,wake.hidden_references(self.home))
+            with self.assertRaisesRegex(ValueError,'Show'):
+                wake.change_device(self.home,key,'enable',host=self.host)
+            manager_wake.wake_device_action(key,'show')
+            row = self.row('Bluetooth')
+            self.assertEqual((row['category'],row['name']),('Other Devices','Desk pad'))
+            self.assertFalse(row['wakeDesired'])
+
     def bt_pair(self, **kwargs):
         adapter = self.host.adapter(0, self.host.usb(1, value='enabled'))
         path = self.host.bluetooth(adapter, 1, **kwargs)
@@ -2245,6 +2263,16 @@ class ControllerBatteryTests(unittest.TestCase):
         self.assertEqual(sum(bool(row.get('steamReceiver')) for row in data['devices']), 2)
         parent = next(r for r in data['devices'] if r['id']==paired[0]['receiverId'])
         self.assertIn(paired[0]['id'],wake.wake_monitor_settings(self.home)['knownControllers'])
+        samples = wake.ResumeDevices()
+        battery['connection'] = 1
+        observed(battery)
+        samples.sample(self.home,self.host)
+        samples.sample(self.home,self.host)
+        self.assertFalse(samples.reconnected)
+        battery['connection'] = 2
+        observed(battery)
+        samples.sample(self.home,self.host)
+        self.assertEqual(samples.reconnected,{paired[0]['id']})
         battery['connected'] = reader.decode_wireless_event(bytes([0x79, 1]))
         self.assertEqual(observed(battery), {'devices': [], 'batteries': []})
         data, _ = wake._detect(self.host, self.home, audio=False)

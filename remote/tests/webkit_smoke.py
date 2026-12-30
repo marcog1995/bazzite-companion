@@ -673,8 +673,8 @@ def exercise_site(directory):
           document.documentElement.dataset.theme = 'light';
           const light = getComputedStyle(dialog).backgroundColor;
           const works = fits && dialog.open && dark !== light && dialog.scrollWidth === dialog.clientWidth &&
-            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 16 &&
-            ['moving-between-pages','devices--wake','shortcuts','https-and-compatibility','notifications','android-launcher-shortcuts','external-integrations']
+            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 17 &&
+            ['moving-between-pages','apps--automation','devices--wake','shortcuts','https-and-compatibility','notifications','android-launcher-shortcuts','external-integrations']
               .every(id=>[...picker.options].some(option=>option.value===id));
           if(!works)throw Error(JSON.stringify({fits,dark,light,w:dialog.scrollWidth,c:dialog.clientWidth,children:[...dialog.children].map(c=>[c.className,c.clientWidth,c.scrollWidth]),topics:picker.options.length}));
           dialog.close();
@@ -1850,10 +1850,22 @@ def exercise_site(directory):
               const fixture=document.createElement('div');
               document.querySelector('main').append(fixture);
               try {
-                const onlinePC={...pc,scopes:[...pc.scopes,'automation'],quickAccess:['app-launcher']};
+                const onlinePC={...pc,scopes:[...pc.scopes,'automation'],quickAccess:['launcher','app-launcher']};
                 const companion=async(_,route,payload)=>payload.op==='apps'
                   ?{apps:[{id:'steam-220',kind:'Game',name:'Fixture',running:true}]}:{items:[]};
                 fixture.append(ui.dashboard(onlinePC,{connection:'Online'},{companion,sync:()=>{}}));
+                if(fixture.querySelector('.quick a[href="#launcher"]')?.textContent.trim()!=='Apps & Automation')
+                  throw Error('Apps link missing');
+                const empty=ui.dashboard(null,{connection:'Offline'},{});
+                if(!empty.textContent.includes('No paired PCs')||!empty.querySelector('a[href="#settings"]'))
+                  throw Error('Missing pairing link');
+                const tools=ui.launcherPage(onlinePC,{connection:'Online'},{companion});
+                fixture.append(tools);
+                await new Promise(resolve=>requestAnimationFrame(resolve));
+                if([...tools.querySelectorAll('[data-automation-tab]')].map(b=>b.textContent).join('|')!==
+                   'App Launcher|Routines|Scheduled Actions|Automations'||tools.scrollWidth>tools.clientWidth+1)
+                  throw Error('Apps navigation failed at '+innerWidth);
+                tools.remove();
                 fixture.querySelector('.quick button').click();
                 await new Promise(resolve=>requestAnimationFrame(resolve));
                 const launcher=document.querySelector('#quick-picker[open]');
@@ -2077,7 +2089,8 @@ def exercise_site(directory):
           const orient=(width,height)=>{Object.assign(layout,{width,height});dynamic(width,height);window.dispatchEvent(new Event('orientationchange'));};
           try{
             const controls=trackStreamingControls(stage,life.signal,{icon,preferences:{positions:{portrait:{collapsed:{x:0,y:.8},bar:{x:0,y:.5}},landscape:{collapsed:{x:1,y:.2},bar:{x:1,y:.5}}}}});
-            trackStreamingViewport(stage,life.signal,()=>{},()=>preference);fit([20,0,390,824],'Initial portrait');
+            let dismissals=0;
+            trackStreamingViewport(stage,life.signal,()=>dismissals++,()=>preference);fit([20,0,390,824],'Initial portrait');
             const first=rect(trigger);
             for(let cycle=0;cycle<2;cycle++){
               // Layout rotates before VisualViewport; the previous dimensions cannot fit.
@@ -2116,8 +2129,21 @@ def exercise_site(directory):
             Object.defineProperties(video,{videoWidth:{value:w},videoHeight:{value:h}});
             const viewerLife=new AbortController();
             life.signal.addEventListener('abort',()=>viewerLife.abort(),{once:true});
+            const overlay=doc.createElement('div');
+            overlay.id='modal-overlay';
+            overlay.innerHTML='<style>.modal-disabled{visibility:hidden;opacity:0}</style><div id="modal-parent"><div class="modal-video-connect">Connecting</div></div>';
+            doc.body.append(overlay);
             attachStreamingViewer(iframe,{stage,controls,signal:viewerLife.signal,keyboardState:()=>{},
               touchPreferences:()=>({touchMode:'directPointer',pointerOffset:0})});
+            expectViewer([0,0,390,844],'Visible connection dialog');
+            overlay.classList.add('modal-disabled');await frame();
+            expectViewer([20,0,390,744],'Hidden connection dialog restores custom margins');
+            change('safe');
+            overlay.classList.remove('modal-disabled');await frame();
+            expectViewer([0,0,390,844],'Reopened connection dialog');
+            overlay.classList.add('modal-disabled');await frame();
+            expectViewer([20,0,390,790],'Hidden connection dialog restores safe area');
+            change('custom',{bottom:80},{left:60,right:20});
             let leaked=0;
             doc.addEventListener('keydown',()=>leaked++,{signal:viewerLife.signal});
             controls.openSettings();
@@ -2228,6 +2254,16 @@ def exercise_site(directory):
             stage.dispatchEvent(new Event('keyboard-visibility'));await settle();
             if(!same(rect(viewer),originalRect)||!stage.streamingArea.keyboard)throw Error('Early keyboard dismissal resized media');
             Object.assign(viewport,portrait);
+            stage.classList.add('streaming-keyboard-open');
+            stage.dispatchEvent(new Event('keyboard-visibility'));await settle();
+            if(dismissals||!same(rect(viewer),originalRect))throw Error('Previous dismissal closed reopened keyboard or moved video');
+            viewport.height-=396;
+            viewport.dispatchEvent(new Event('resize'));await settle();
+            if(dismissals)throw Error('Keyboard closed while opening');
+            Object.assign(viewport,portrait);
+            viewport.dispatchEvent(new Event('resize'));await settle();
+            if(dismissals!==1)throw Error('Expected one native keyboard dismissal');
+            stage.classList.remove('streaming-keyboard-open');
             stage.dispatchEvent(new Event('keyboard-visibility'));await settle();fit([20,0,390,824],'Keyboard exit');
             controls.update({defaultInterface:'bar',positions:{portrait:{bar:{x:0,y:.5}},landscape:{bar:{x:1,y:.5}}}});
             trigger.click();

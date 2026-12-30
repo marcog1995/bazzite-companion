@@ -1073,7 +1073,7 @@ def _layers_from_deployment(info):
     return layers
 
 
-def stage(home, packages, runner, *, idempotent=False, components=()):
+def stage(home, packages, runner, *, components=()):
     selected = set(packages)
     if not selected or not selected <= PACKAGES:
         raise ValueError('Unknown Manager package selection.')

@@ -235,13 +235,13 @@ globalThis.bcmCompanion = (()=>{
     for(const [key,title] of [['output','Audio output'],['input','Audio input'],['display','Display']]){
       const rows=data[key];
       if(!rows)continue;
-      const available=rows.filter(row=>row.available);
+      const available=rows.filter(row=>!row.ambiguous&&(row.available||row.known));
       const matched=available.find(row=>row.aliases?.includes(params[key]));
       if(matched)params[key]=matched.id;
       if(key==='input'&&!available.length&&!params.input){fields.append(el('small','No audio input connected.'));continue;}
       const current=rows.filter(row=>row.current).map(row=>row.label).join(', ');
       const choices=[['',key==='display'?'Choose a display':'Keep unchanged']];
-      for(const row of available)choices.push([row.id,row.label+(row.current?' (current)':'')]);
+      for(const row of available)choices.push([row.id,row.label+(!row.available?' — Currently unavailable':row.current?' (current)':'')]);
       if(params[key]&&!available.some(row=>row.id===params[key]))choices.push([params[key],(labels[key]||'Saved device')+' — Currently unavailable']);
       const menu=select(choices,params[key]||'');
       menu.disabled=!available.length&&!params[key];
@@ -250,6 +250,7 @@ globalThis.bcmCompanion = (()=>{
         else delete params[key];
         changed();
       };
+      menu.dataset.parameter=key;
       const label=key==='display'&&data.sessionMode==='game'?'Game Mode default':'Current';
       fields.append(stack(field(title,menu),el('small',label+': '+(current||'Unknown')+
         (available.length?'':' · No available devices.'))));
@@ -317,6 +318,7 @@ globalThis.bcmCompanion = (()=>{
       delete step.params;
       delete step.labels;
       render(id);
+      picker.refreshSummary?.();
     },title);
     render(step.id);
     picker.parameters=options;
@@ -406,7 +408,7 @@ globalThis.bcmCompanion = (()=>{
     const note=el('small');
     note.setAttribute('role','status');
     const quit=button('Quit Game',async()=>{
-      if(!await bcmCompanion.ask('Quit '+game.name+'? Save your progress first.'))return;
+      if(!await bcmCompanion.ask('Force quit '+game.name+'? Unsaved progress may be lost.'))return;
       try{
         const response=await request({op:'quitGame',id:game.id,instance:game.instance,confirm:true});
         note.textContent=response.message;
@@ -530,7 +532,17 @@ globalThis.bcmCompanion = (()=>{
     }catch(error){out.textContent=error.message;}
   }
 
+  async function changeVisibility(device,send){
+    if(!device.hidden){
+      const warning=device.referenced?' A saved automation uses this device and will be blocked.':'';
+      if(!await bcmCompanion.ask('Hide '+device.name+' from controls, wake and automations?'+warning+' Shared hardware can still wake the PC.'))return;
+    }
+    return send({id:device.id,action:device.hidden?'show':'hide',confirmed:true});
+  }
   function activation(item,op){
+    if(item.recoverable)return button('Recover',async()=>{
+      if(await bcmCompanion.ask('Recover '+item.name+' using your current permissions? It will stay disabled until you enable it.'))return op('recover',{confirm:true});
+    });
     return button(item.enabled?'Disable':'Enable',async()=>{
       if(!item.enabled&&item.risk&&!await bcmCompanion.ask('Allow the reviewed disruptive or custom actions to run?'))return;
       return op(item.enabled?'disable':'enable',{confirm:true});
@@ -556,14 +568,47 @@ globalThis.bcmCompanion = (()=>{
     }
     return {controls,read:()=>Object.fromEntries(Object.entries(values).map(([k,v])=>[k,v()]))};
   }
+  // WebKitGTK can display a neighbouring option as an optgroup heading.
+  // Keep the native picker, with a disabled row for each nonempty category.
+  const ruleGroups=[
+    ['System & Session',['desktop','game','locked+','locked-','idle+','idle-'],['desktop','game','locked','unlocked','idle','time']],
+    ['Startup & Wake',['startup','wake','both'],[]],
+    ['Devices',['device+','device-','controllerBattery+'],['connected','absent','controller','output','input']],
+    ['Applications & Games',['app+','app-','game+','game-'],['running','stopped']],
+    ['Streaming & Remote',['stream+','stream-','remote+','remote-'],['stream','offline']],
+    ['Display, Network & Power',['display+','display-','layout+','network+','network-','ac+','battery+'],
+      ['display','missing','layout','network','ac','battery']]
+  ];
+  function ruleMenu(catalog,current,condition=false){
+    const menu=select(condition?[['','Choose condition']]:[]);
+    for(const [title,events,states] of ruleGroups){
+      const keys=(condition?states:events).filter(key=>catalog[key]);
+      if(!keys.length)continue;
+      const heading=new Option('— '+title+' —','');
+      heading.disabled=true;
+      menu.add(heading);
+      for(const key of keys)menu.add(new Option(catalog[key],key,false,key===current));
+    }
+    if(current&&menu.value!==current){
+      const name=({'idle+':'System idle','idle-':'System active',idle:'System is idle'})[current];
+      menu.add(new Option((name||(condition?'Condition':'Event'))+' — Currently unavailable',current,false,true));
+    }
+    return menu;
+  }
+  function removeButton(label,remove){
+    const b=button('×',remove);
+    b.title=label;
+    b.setAttribute('aria-label',label);
+    b.classList.add('rule-remove');
+    return b;
+  }
   function conditionEditor(state,item,request,out){
     const sources={running:'games',stopped:'games',connected:'devices',absent:'devices',display:'display',
       missing:'display',layout:'layout',input:'input',output:'output'};
     function leaf(saved,remove){
-      const options=Object.entries(state.conditions||{});
-      if(saved.kind&&!state.conditions?.[saved.kind])options.push([saved.kind,'Unavailable condition']);
-      const kind=select([['','Choose condition'],...options],saved.kind);
-      const params=stack();
+      const kind=ruleMenu(state.conditions||{},saved.kind,true);
+      kind.setAttribute('aria-label','Condition');
+      const params=box('rule-params');
       let read;
       function draw(){
         const k=kind.value,source=sources[k],initial=k===saved.kind?saved:{};
@@ -598,23 +643,45 @@ globalThis.bcmCompanion = (()=>{
       }
       kind.onchange=draw;
       draw();
-      return {node:stack(line(field('Condition',kind),button('Remove condition',remove)),params),read:()=>read()};
+      return {node:box('rule-row',kind,params,removeButton('Remove condition',remove)),read:()=>{
+        if(!kind.value)throw Error('Choose a condition or remove the empty row.');
+        return read();
+      }};
     }
     function group(saved,nested=false,remove=null){
-      const match=select([['all','Match All'],['any','Match Any']],saved.match);
-      const policy=field('Logic',match);
+      let match=saved.match||'all';
+      const policy=box('rule-match');
+      policy.setAttribute('role','group');
+      policy.setAttribute('aria-label',nested?'Subgroup logic':'Main group logic');
+      function choose(value){
+        match=value;
+        for(const b of policy.children)b.setAttribute('aria-pressed',String(b.value===match));
+      }
+      for(const [value,title] of [['all','All (AND)'],['any','Any (OR)']]){
+        const b=el('button',title,'btn');
+        b.type='button';b.value=value;b.onclick=()=>choose(value);
+        policy.append(b);
+      }
+      choose(match);
       const list=stack(),rows=[];
-      const add=button('Add Condition',()=>append({}));
+      const add=button('Add condition',()=>append({}));
       const subgroup=button('Add subgroup',()=>append({items:[{}]}));
       const controls=line(add);
-      if(nested)controls.append(button('Remove subgroup',remove));
-      else controls.append(subgroup);
+      const header=line(policy);
+      if(nested){
+        header.prepend(el('strong','Subgroup'));
+        header.append(removeButton('Remove subgroup',remove));
+      }else controls.append(subgroup);
       function update(){
         policy.hidden=rows.length<2;
-        add.disabled=rows.length>=(nested?2:12);
-        subgroup.hidden=add.disabled||rows.some(r=>r.group);
+        header.hidden=!nested&&policy.hidden;
+        add.hidden=rows.length>=(nested?2:12);
+        subgroup.hidden=add.hidden||rows.some(r=>r.group);
+        controls.hidden=add.hidden;
+        list.hidden=!rows.length;
       }
       function append(data,editing=true){
+        if(editing&&(add.hidden||data.items&&subgroup.hidden))return;
         const drop=()=>{
           rows.splice(rows.indexOf(row),1);
           row.node.remove();
@@ -629,9 +696,12 @@ globalThis.bcmCompanion = (()=>{
       }
       for(const row of saved.items||[])append(row,false);
       update();
-      const node=stack(policy,list,controls);
-      if(nested)node.classList.add('tool-entry');
-      return {node,group:true,read:()=>({match:match.value,items:rows.map(r=>r.read())})};
+      const node=stack(header,list,controls);
+      if(nested)node.classList.add('rule-subgroup');
+      return {node,group:true,read:()=>{
+        if(nested&&!rows.length)throw Error('Add a condition or remove the empty subgroup.');
+        return {match,items:rows.map(r=>r.read())};
+      }};
     }
     return group(item.conditions||{});
   }
@@ -650,7 +720,12 @@ globalThis.bcmCompanion = (()=>{
     let boxes=[],serial=0,ready=false;
     const filter=select([['any','Any Device'],['type','Device Type'],['selected','Selected Devices']],
       item.targets?.length||item.event==='wake-selected'||item.event==='wake-none-selected'?'selected':item.deviceType&&item.deviceType!=='any'?'type':'any');
-    const filterField=field('Device filter',filter);
+    const filterField=field('Device Filter',filter);
+    function describeDevices(){
+      const names=boxes.filter(b=>b.checked).map(b=>b.parentElement.textContent);
+      sources.firstChild.textContent=names.length?'Selected Devices · '+names.join(', '):'Select devices';
+    }
+    multiple.onchange=describeDevices;
     const selected=()=>!filterField.hidden&&filter.value==='selected';
     const filters=()=>filterField.hidden?{}:typeField.hidden?{deviceType:'any'}:{deviceType:type.value,
       legacyAudio:Boolean(item.legacyAudio&&type.value==='Audio Device'&&event.value.startsWith('device'))};
@@ -662,6 +737,7 @@ globalThis.bcmCompanion = (()=>{
       single.hidden=!/^(game|app|display|layout)[+-]$/.test(ev);
       sources.hidden=multiple.hidden=!specific;
       boxes=[];
+      describeDevices();
       target.replaceChildren(new Option(ev.startsWith('game')?'Any Game':ev.startsWith('app')?'Any Application':'Any',''));
       ready=single.hidden&&!specific;
       if(ready)return;
@@ -674,18 +750,19 @@ globalThis.bcmCompanion = (()=>{
         const known={...data.targets};
         if(specific){
           const saved=new Set(same?item.targets||[]:[]);
-          for(const k of saved)if(!known[k])known[k]=(item.targetNames?.[k]||k)+' (disconnected)';
+          for(const k of saved)if(!known[k])known[k]=(item.targetNames?.[k]||'Saved device')+' — Currently unavailable';
           multiple.replaceChildren(el('strong','Source'));
           for(const [k,v] of ordered(known)){
-            const label=check(v,saved.has(k));
+            const label=check(data.offline?.includes(k)?v+' — Currently unavailable':v,saved.has(k));
             label.firstChild.value=k;
             boxes.push(label.firstChild);
             multiple.append(label);
           }
+          describeDevices();
           if(!boxes.length)multiple.append(el('small','No matching devices. Check Devices & Wake.'));
         }else{
           const saved=same&&item.event?.slice(0,-1)===ev.slice(0,-1)?item.target:'';
-          if(saved&&!known[saved])known[saved]=item.targetName||'Saved source';
+          if(saved&&!known[saved])known[saved]=(item.targetName||'Saved source')+' — Currently unavailable';
           for(const [k,v] of ordered(known))target.add(new Option(v,k,false,k===saved));
           target.disabled=false;
         }
@@ -725,7 +802,7 @@ globalThis.bcmCompanion = (()=>{
           {
             const delay=input('number',step.delay);
             delay.min=0;delay.max=60;
-            delay.oninput=()=>step.delay=Number(delay.value);
+            delay.oninput=()=>{step.delay=Number(delay.value);picker.refreshSummary();};
             const move=delta=>{
               const b=button(delta===1?'↓':'↑',()=>{[steps[i],steps[i+delta]]=[steps[i+delta],step];draw();});
               b.disabled=!steps[i+delta];b.setAttribute('aria-label','Move step '+(i+1)+(delta===1?' down':' up'));return b;
@@ -734,8 +811,8 @@ globalThis.bcmCompanion = (()=>{
             part.append(box('tool-line routine-order',field('Delay (s)',delay),move(-1),move(1),
               button('Remove',()=>{steps.splice(i,1);draw();})));
           }
-          const summary=()=>[available.find(a=>a.id===step.id)?.name||step.name||'Select action',
-            ...Object.keys(step.params||{}).map(key=>picker.parameters.querySelector('select')?.selectedOptions[0]?.textContent||step.labels?.[key]||'Saved device'),
+          const summary=()=>[(i+1)+'. '+(available.find(a=>a.id===step.id)?.name||step.name||'Select action'),
+            ...Object.keys(step.params||{}).map(key=>picker.parameters.querySelector('select[data-parameter="'+CSS.escape(key)+'"]')?.selectedOptions[0]?.textContent||step.labels?.[key]||'Saved device'),
             (step.delay||0)+'s delay'].join(' · ');
           const row=details(summary(),part);
           row.open=!step.id;
@@ -744,6 +821,10 @@ globalThis.bcmCompanion = (()=>{
         }));
       };
       page.replaceChildren(el('h3',(item.id?'Edit ':'New ')+({routine:'routine',schedule:'scheduled action',profile:'automation'})[kind]),field('Name',name));
+      if(kind==='profile'){
+        page.classList.add('rule-editor');
+        page.append(box('rule-identity',page.lastChild,enabled));
+      }
       reveal(page);
       const repeat=select([['once','Once'],['daily','Daily'],['weekly','Weekly']],item.repeat);
       const date=input('date',item.date||state.today||new Date().toLocaleDateString('sv-SE'));
@@ -766,33 +847,60 @@ globalThis.bcmCompanion = (()=>{
         page.append(field('Repeat',repeat),day,days,field('Time',clock));
         page.append(zone);
       }
-      const events=Object.entries(state.events).filter(([id])=>(!afterWake||WAKE_EVENTS.has(id))&&!['wake-selected','wake-none-selected'].includes(id));
-      if(item.event&&!state.events[item.event])events.push([item.event,'Unavailable event']);
-      const event=select(events,({'wake-selected':'wake-any','wake-none-selected':'wake-none'})[item.event]||item.event);
-      const cycle=select([['startup','After Startup'],['wake','After Wake'],['both','After Startup & Wake']],item.cycle||'wake');
-      const cycleField=field('Run',cycle);
+      const cycles={startup:'After Startup',wake:'After Wake',both:'After Startup or Wake'};
+      const wake=WAKE_EVENTS.has(item.event);
+      const hasWake=Object.keys(state.events).some(id=>WAKE_EVENTS.has(id));
+      const current=wake?item.cycle||'wake':item.event||(afterWake?'wake':'');
+      const when=ruleMenu({...(afterWake?{}:state.events),...(hasWake?cycles:{})},current);
+      const detection=select([['wake','Always'],['wake-any','Device Present'],['wake-none','Device Not Present']],
+        ({'wake-selected':'wake-any','wake-none-selected':'wake-none'})[item.event]||item.event);
+      const detectionField=field('Detection',detection);
+      const event={get value(){return cycles[when.value]?detection.value:when.value;}};
       let conditions,parameters;
-      const eventParams=stack();
+      const eventParams=box('rule-params');
       const predicates=conditionEditor(state,item,request,out);
       const modeFilter=select(MODE_FILTERS,item.modeFilter||'any');
       const execDelay=select(DELAY_CHOICES.map(([v,l])=>[String(v),l]),String(item.executionDelay||0));
       const sessionField=field('Only run in',modeFilter);
-      const wakeAdv=details('Advanced Options',sessionField,field('Execution delay',execDelay));
-      wakeAdv.hidden=true;
+      const timing=el('small');
+      const advanced=details('Advanced Options',box('rule-fields',sessionField,field('Execution Delay',execDelay)),timing);
+      const describeOptions=()=>{
+        const active=modeFilter.value!=='any'?modeFilter.selectedOptions[0].text+' only':'';
+        advanced.firstChild.textContent=['Advanced Options',active,Number(execDelay.value)?execDelay.value+'s delay':''].filter(Boolean).join(' · ');
+      };
+      modeFilter.onchange=execDelay.onchange=describeOptions;
+      describeOptions();
+      function section(title,icon,...children){
+        const heading=el('strong',title,'rule-heading');
+        heading.prepend(symbol(icon));
+        return box('rule-section',heading,...children);
+      }
       if(kind==='profile'){
         conditions=conditionFields(event,item,state,request,out,()=>{
           draw();
           parameters=parameterFields(event.value==='controllerBattery+'?'controller':event.value.slice(0,-1),item);
           eventParams.replaceChildren(...parameters.controls);
-          cycleField.hidden=!WAKE_EVENTS.has(event.value);
-          sessionField.hidden=cycleField.hidden&&modeFilter.value==='any';
-          wakeAdv.hidden=false;
+          sessionField.hidden=!cycles[when.value]&&modeFilter.value==='any';
+          timing.hidden=sessionField.hidden;
+          timing.textContent=cycles[when.value]
+            ?'The mode at startup or before sleep is required. Conditions check the current state after delays.'
+            :'The selected mode is required after delays, even when Any is selected.';
         });
-        page.append(field('When',event),...conditions.nodes,eventParams,cycleField,wakeAdv);
+        when.setAttribute('aria-label','When');
+        page.append(section('When','timer',box('rule-fields',when,...conditions.nodes,eventParams)));
+        if(cycles[when.value])when.after(detectionField);
+        when.onchange=()=>{
+          if(cycles[when.value])when.after(detectionField);
+          else detectionField.remove();
+          return event.onchange();
+        };
+        detection.onchange=()=>event.onchange();
       }
-      page.append(el('strong','Conditions (optional)'),predicates.node,el('strong','Then'),sequence);
-      page.append(line(button('Add step',()=>{if(steps.length<16){steps.push({id:'',delay:0});draw();reveal(sequence.lastElementChild);}})));
-      page.append(enabled);
+      const addStep=line(button('Add step',()=>{if(steps.length<16){steps.push({id:'',delay:0});draw();reveal(sequence.lastElementChild);}}));
+      if(kind==='profile'){
+        page.append(section('Conditions (optional)','automation',predicates.node),
+          section('Then','actions',sequence,addStep),advanced);
+      }else page.append(el('strong','Conditions (optional)'),predicates.node,el('strong','Then'),sequence,addStep,enabled);
       draw();
       const submit=async(checkOnly=false)=>{
         if(!name.value.trim()||!steps.length||steps.some(s=>!available.some(a=>a.id===s.id)))throw Error('Enter a name and select each action.');
@@ -806,7 +914,7 @@ globalThis.bcmCompanion = (()=>{
         }
         if(kind==='profile'){
           Object.assign(data,conditions.values(),parameters.read());
-          if(!cycleField.hidden)data.cycle=cycle.value;
+          if(cycles[when.value])data.cycle=when.value;
           Object.assign(data,{modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0});
         }
         const tree=predicates.read();
@@ -906,6 +1014,7 @@ globalThis.bcmCompanion = (()=>{
       const id=++serial;
       syncTabs();
       root.dataset.editing='';
+      page.classList.remove('rule-editor');
 
       if(!background)page.replaceChildren(el('p','Loading…'));
       try{
@@ -951,7 +1060,7 @@ globalThis.bcmCompanion = (()=>{
           const op=(op,extra={})=>send({op,id:item.id,stamp:item.stamp,copies:item.copies,catalogVersion,...extra});
           const controls=box('automation-controls');
           const app=apps?.apps.find(a=>a.id===item.app||a.legacyIds?.includes(item.app));
-          if(item.enabled&&['routine','launch'].includes(kind)){
+          if(!item.blocked&&item.enabled&&['routine','launch'].includes(kind)){
             if(kind==='launch')controls.append(launchButton(app,item,id));
             else controls.append(button('Run',async()=>{if(!item.risk||await bcmCompanion.ask('Run this disruptive action now?'))return op('run',{confirm:true});},true));
             if(kind==='routine')controls.append(button('Stop',()=>op('cancel')));
@@ -960,7 +1069,7 @@ globalThis.bcmCompanion = (()=>{
             controls.append(button('Edit',()=>edit(item)));
             if(kind==='routine')controls.append(button('Duplicate',()=>edit({...item,id:undefined,name:item.name+' copy'})));
           }
-          if(!quick&&(item.local||manager)&&item.enabled&&!item.registered&&['routine','launch'].includes(kind))
+          if(!quick&&!item.blocked&&(item.local||manager)&&item.enabled&&!item.registered&&['routine','launch'].includes(kind))
             controls.append(kind==='launch'?compact('Save as action',()=>op('register'),'☆'):button('Save as action',()=>op('register')));
           if(!quick)controls.append(activation(item,op));
           if(!quick&&kind==='launch')controls.append(compact('Rename',async()=>{
@@ -977,10 +1086,11 @@ globalThis.bcmCompanion = (()=>{
             node.classList.add('run-disclosure',key);
             block.append(node);
           }
-          if(kind!=='launch'||!item.enabled)block.append(el('small',item.enabled?'Enabled':'Disabled'));
+          if(item.blocked)block.append(el('small','Blocked · '+item.blocked));
+          else if(kind!=='launch'||!item.enabled)block.append(el('small',item.enabled?'Enabled':'Disabled'));
           if(item.unavailable)block.append(el('small','Unavailable action — edit the sequence.'));
           if(kind==='profile'){
-            const triggerText=(WAKE_EVENTS.has(item.event)?({startup:'After Startup',wake:'After Wake',both:'After Startup & Wake'}[item.cycle||'wake']+' · '):'')+(state.events[item.event]||item.event);
+            const triggerText=(WAKE_EVENTS.has(item.event)?({startup:'After Startup',wake:'After Wake',both:'After Startup or Wake'}[item.cycle||'wake']+' · '):'')+(state.events[item.event]||({'idle+':'System Idle','idle-':'System Active'}[item.event]||'Unavailable event')+' — Currently unavailable');
             const targetText=item.targetName?' · '+item.targetName:(/^(app|game|layout|display|device)[+-]$/.test(item.event)?' · Any':'');
             const extras=item.deviceType?[state.deviceTypes[item.deviceType]]:[];
             if(item.modeFilter&&item.modeFilter!=='any')extras.push(item.modeFilter==='game'?'Game Mode only':'Desktop Mode only');
@@ -1012,11 +1122,11 @@ globalThis.bcmCompanion = (()=>{
             disclosure(detail,'steps');
             detail.firstChild.addEventListener('click',()=>{if(!detail.open)reveal(detail);});
           }
-          if(item.enabled&&item.nextText)block.append(el('small','Next · '+item.nextText));
+          if(!item.blocked&&item.enabled&&item.nextText)block.append(el('small','Next · '+item.nextText));
           if(kind==='launch'&&item.enabled)block.append(appState(app));
           if(!quick&&item.trace?.length&&!(kind==='launch'&&item.trace.join(' ')==='launch'))(kind==='launch'?block:detail).append(el('small',item.trace.join(' → ')));
           if(kind!=='launch'&&item.last)block.append(el('small',item.result,'latest-run'));
-          if(!quick&&item.history?.length)disclosure(details('Recent runs',...item.history.map(entry=>el('small',entry.at+' · '+entry.result))),'runs');
+          if(!quick&&item.history?.length)disclosure(details('Recent runs',...item.history.map(entry=>el('small',[entry.at,entry.result,...(entry.trace||[])].join(' · ')))),'runs');
           const row=box('automation-entry',block,controls);
           if(kind!=='launch')row.classList.add('sequence-row');
           row.dataset.name=item.name.toLowerCase();
@@ -1210,5 +1320,5 @@ function chordOverlapWarnings(bindings){
       showDialog(dialog);
     });
   }
-  return {paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,deviceSymbol,actionIcon,actionGroups,symbol,timerMinutes,appLabel,ask,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,quitControl};
+  return {paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,timerMinutes,appLabel,ask,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,quitControl};
 })();

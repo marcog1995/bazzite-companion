@@ -30,7 +30,7 @@ FORMAT = 'bazzite-companion-backup'
 SCHEMA = 1
 MAX_BACKUP_BYTES = 1_048_576
 SECTIONS = frozenset({
-    'knownControllers','quickPanel','gameModeDisplay','displays', 'controllers', 'keyboard', 'aliases',
+    'knownControllers','devicePreferences','quickPanel','gameModeDisplay','displays', 'controllers', 'keyboard', 'aliases',
     'favorites', 'customActions', 'componentState','appearance','desktop','automations','streaming','inventory',
 })
 FORBIDDEN_KEYS = frozenset({
@@ -47,6 +47,74 @@ def _controller_inventory(home):
     return [dict(name=mappings['aliases'].get(key) or mappings['classifications'].get(key,{}).get('name','Controller'),
                  classification=mappings['classifications'].get(key,{}).get('classification'),
                  wake=mappings['wakeDesired'].get(key),audio=mappings['audioOutput'].get(key)) for key in keys]
+
+
+def _device_preferences(home):
+    state = wake_on_controller.wake_monitor_settings(home)
+    known = {**wake_on_controller.registered_usb_inventory(state),**state.get('pairedDevices',{}),
+             **wake_on_controller.classification_inventory(state),**state.get('rememberedDevices',{})}
+    devices = {}
+    for key in set().union(*(state.get(field,{}) for field in ('aliases','classifications','hidden','rememberedDevices'))):
+        info = known.get(key,{})
+        override = state.get('classifications',{}).get(key,{})
+        devices[key] = dict(name=info.get('name') or state.get('knownControllers',{}).get(key,'Device'),
+            connection=info.get('connection','Bluetooth' if key.startswith('bt-') else 'USB'),
+            automatic=info.get('automatic',wake_on_controller.UNCLASSIFIED),
+            alias=state.get('aliases',{}).get(key,''),hidden=key in state.get('hidden',{}),
+            audioLinks=state.get('audioLinks',{}).get(key,[]),audioReferences=state.get('audioReferences',{}).get(key,[]),
+            deviceType=override.get('deviceType') or override.get('classification','Automatic'))
+    return dict(devices=devices,selections=state.get('knownSelections',{}))
+
+
+def _validate_devices(data):
+    def text(value,limit):
+        return isinstance(value,str) and 0<len(value)<=limit and value.isprintable()
+    wake = wake_on_controller
+    if not isinstance(data,dict) or set(data)!={'devices','selections'} or not all(isinstance(v,dict) for v in data.values()):
+        raise ValueError('Invalid device preferences.')
+    for key,row in data['devices'].items():
+        if (not re.fullmatch(r'(usb|bt)-[0-9a-f]{32}',key) or not isinstance(row,dict)
+                or set(row)!={'name','connection','automatic','alias','hidden','deviceType','audioLinks','audioReferences'}
+                or not isinstance(row['audioReferences'],list) or len(row['audioReferences'])>128
+                or not isinstance(row['audioLinks'],list) or len(row['audioLinks'])>2
+                or any(not isinstance(token,str) or not re.fullmatch('[a-f0-9]{64}',token) for token in row['audioLinks']+row['audioReferences'])
+                or not text(row['name'],256) or row['alias']!='' and not text(row['alias'],64)
+                or row['connection'] not in ('Bluetooth','USB','Wireless',wake.RECEIVER)
+                or row['automatic'] not in wake.DEVICE_CLASSES or type(row['hidden']) is not bool
+                or row['deviceType'] not in (*wake.DEVICE_TYPE_OPTIONS,*wake.DEVICE_CLASSES)):
+            raise ValueError('Invalid device preference.')
+    for field,items in data['selections'].items():
+        if (field not in ('input','output','display') or not isinstance(items,dict) or len(items)>128
+                or any(not re.fullmatch('[a-f0-9]{64}',k) or not text(v,256) for k,v in items.items())):
+            raise ValueError('Invalid saved selector.')
+    return data
+
+
+def _restore_devices(state,data):
+    for field,items in data['selections'].items():
+        memory = state.setdefault('knownSelections',{}).setdefault(field,{})
+        memory.update(items)
+        while len(memory)>128:
+            del memory[next(iter(memory))]
+    for key,row in data['devices'].items():
+        info = {name:row[name] for name in ('name','connection','automatic')}
+        state.setdefault('rememberedDevices',{})[key] = info
+        for field,value in [('aliases',row['alias']),('hidden',row['hidden'])]:
+            state.setdefault(field,{}).pop(key,None)
+            if value:
+                state[field][key] = value
+        for field in ('audioLinks','audioReferences'):
+            if row[field]:
+                state.setdefault(field,{})[key] = row[field]
+        if row['hidden']:
+            state.setdefault('wakeDesired',{})[key] = False
+        kind = row['deviceType']
+        classes = state.setdefault('classifications',{})
+        classes.pop(key,None)
+        if kind!='Automatic':
+            classes[key] = dict(device=info,classification=wake_on_controller.DEVICE_TYPE_TO_CLASS.get(kind,kind))
+            if kind in wake_on_controller.DEVICE_TYPE_OPTIONS:
+                classes[key]['deviceType'] = kind
 
 
 def _installation():
@@ -176,6 +244,7 @@ def export_backup():
             'appearance': manager_preferences.settings(core.CONF/'manager-ui.json'),
             'desktop': desktop_tools.settings(),
             'automations': automation.portable(),
+            'devicePreferences': _device_preferences(core.HOME),
             'knownControllers': wake_on_controller.wake_monitor_settings(core.HOME).get('knownControllers',{}),
             'inventory': {
                 'controllerPreferences':_controller_inventory(core.HOME),
@@ -229,6 +298,9 @@ def _validate_document(document):
     import desktop_tools
     import manager_preferences
     import remote_streaming
+    if 'devicePreferences' in raw_sections:
+        validated['devicePreferences'] = _validate_devices(raw_sections['devicePreferences'])
+        summary['devicePreferences'] = len(validated['devicePreferences']['devices'])
     if 'knownControllers' in raw_sections:
         pads = raw_sections['knownControllers']
         if not isinstance(pads,dict) or any(
@@ -545,7 +617,7 @@ def restore_backup(document, *, confirmed=False):
         touched = [
             *([bcm_paths.game_output_path(core.HOME)] if 'gameModeDisplay' in validated else []),
             core.CONF/'quick-panel.json',
-            *([wake_on_controller.wake_monitor_path(core.HOME)] if 'knownControllers' in validated else []),
+            *([wake_on_controller.wake_monitor_path(core.HOME)] if {'knownControllers','devicePreferences'} & validated.keys() else []),
             core.CONF/'manager-ui.json',core.CONF/'desktop-tools.json',core.CONF/'automations.json',
             *([stream_path] if 'streaming' in validated else []),
             core.CONF / 'displays.json',
@@ -615,6 +687,9 @@ def restore_backup(document, *, confirmed=False):
                         component_state.set_enabled(feature, feature not in desired_disabled, core.HOME)
             if 'desktop' in validated and release_manager.APP_FILE.is_file():
                 desktop_tools.startup(validated['desktop']['autostart'],core.HOME)
+            if 'devicePreferences' in validated:
+                with wake_on_controller.edit_wake_monitor(core.HOME) as monitor:
+                    _restore_devices(monitor,validated['devicePreferences'])
             if 'knownControllers' in validated:
                 with wake_on_controller.edit_wake_monitor(core.HOME) as monitor:
                     monitor.setdefault('knownControllers',{}).update(validated['knownControllers'])

@@ -1,7 +1,7 @@
 import {physicalMode, KINDS, destinations, destinationId, quickAccess, equal, merge, request, cancelPCRequests, connectionAddress, localId, validateConfig, backup, backupPreferences,
   importBackup, favoriteEntries, favoriteMap} from './model.js';
 import {pcs, putPC, patchPreferences, removePC, getSetting, putSetting} from './storage.js';
-import {node, chrome, dashboard, dashboardLayout, updateMedia, refreshVolume, mappings, shortcutsPage, devicesWakePage, actionPage, fileTransferPage, displaysPage, displaySummary, connectedDisplays, gameModeDisplayPanel, hdmiCecPanel, canApplyDisplay,
+import {node, chrome, dashboard, dashboardLayout, updateMedia, refreshVolume, mappings, shortcutsPage, devicesWakePage, launcherPage, actionPage, fileTransferPage, displaysPage, displaySummary, connectedDisplays, gameModeDisplayPanel, hdmiCecPanel, canApplyDisplay,
   settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, streamingStage, streamingSettingsMode, collapseStreamingDetails, selectStreamSection, streamingInputNotes, wakeInfo, permittedSection,
   clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel, quickPicker, audioControlsAvailable, powerControlsAvailable,
   controllerBatterySection,readPhoneClipboard,clipboardAvailable,icon} from './ui.js';
@@ -145,8 +145,8 @@ function draw(force = false) {
     }
   }
   reconcileMedia(pc);
-  if (!viewChanged && route==='actions' && status.connection==='Online' &&
-      pc?.scopes.includes('automation') && view.querySelector('[data-automations][open]')) return;
+  if (!viewChanged && route==='launcher' && status.connection==='Online' &&
+      pc?.scopes.includes('automation') && view.querySelector('[data-automations] .tool-host')) return;
   if (mediaMode(pc) && !viewChanged && (status.volumePending || view.querySelector('[data-adjusting]') ||
       (!force && view.querySelector('.now-playing select:focus')))) return;
   const offline = pc && !['Online','Connecting','Synchronizing'].includes(status.connection);
@@ -315,6 +315,7 @@ function draw(force = false) {
   editingForm = false;
   const screens = {
     dashboard: () => dashboard(pc, local, {...handlers,streaming:hasStreaming(pc)}),
+    launcher: () => launcherPage(pc,local,handlers),
     actions: () => actionPage(pc,local,handlers,actionCategory?new Set([actionCategory]):actionSections,actionCategory),
     shortcuts: () => shortcutsPage(pc, local, handlers, shortcutsSubtab, currentController),
     'devices-wake': () => devicesWakePage(pc, local, handlers, devicesSubtab),

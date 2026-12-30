@@ -135,6 +135,7 @@ class RemoteTests(unittest.TestCase):
                                       session_lock=threading.RLock(), action_gate=threading.BoundedSemaphore(1))
         self.server.rate = lambda *args: self.backend.RemoteServer.rate(self.server, *args)
         self.server.application = SimpleNamespace(transfers=self.backend.transfers.Transfers(),
+            idle_connections=threading.BoundedSemaphore(4),
             transfer_slots=threading.BoundedSemaphore(3), input_slot=threading.BoundedSemaphore(1),
             download_tickets={}, session_lock=self.server.session_lock)
         self.server.finished = threading.Event()
@@ -623,6 +624,7 @@ class RemoteTests(unittest.TestCase):
         class Streams(self.backend.RemoteHandler):
             def setup(handler):
                 handler.rfile = BytesIO(request)
+                handler.connection = SimpleNamespace(settimeout=lambda seconds: None)
                 handler.wfile = reply
 
             def finish(handler):
@@ -1002,6 +1004,9 @@ class RemoteTests(unittest.TestCase):
         privileged, _ = self.pair(port,control=True,custom=True,configuration=True)
         device = privileged.split('.')[0].split()[1]
         self.access.set_device_permission(device,True,'automation')
+        for scope in ('custom','control','configuration'):
+            with self.assertRaises(PermissionError):
+                self.access.set_device_permission(device,False,scope)
         with patch.object(self.manager.manager_components,'component_enabled',return_value=True):
             self.assertEqual(self.send(port,'automation',{'op':'list'},auth=privileged)[0],200)
             self.access.set_device_permission(device,False,'automation')
@@ -1389,6 +1394,42 @@ class RemoteTests(unittest.TestCase):
         component_state.set_enabled('system-power', False, self.manager.core.HOME)
         self.assertEqual(self.send(port, 'sleep-timer', auth=control)[0], 409)
 
+    def test_keep_alive_reauthenticates_and_closes_bounded_connections(self):
+        import socket
+        port = self.start_https()
+        auth,_ = self.pair(port)
+        def request(extra=''):
+            return (f'GET /bcm/v1/status HTTP/1.1\r\nHost: pc.example.test:{port}\r\n'
+                    f'Origin: https://app.example.test\r\nAuthorization: {auth}\r\n'
+                    f'X-BCM-Remote: 1\r\n{extra}\r\n').encode()
+        def connect():
+            client,server = socket.socketpair()
+            self.addCleanup(client.close)
+            client.settimeout(4)
+            def serve():
+                with server:
+                    self.backend.RemoteHandler(server,('127.0.0.1',12345),self.server)
+            worker = threading.Thread(target=serve,daemon=True)
+            worker.start()
+            return client
+        def get(client,extra=''):
+            client.sendall(request(extra))
+            response = HTTPResponse(client)
+            response.begin()
+            payload = response.read()
+            self.assertEqual(len(payload),int(response.getheader('Content-Length')))
+            return response.status,response.will_close
+        clients = [connect() for _ in range(5)]
+        for i,client in enumerate(clients):
+            self.assertEqual(get(client),(200,i==4))
+        self.assertEqual(get(clients[0]),(200,False))
+        self.assertEqual(get(clients[1],'Connection: close\r\n'),(200,True))
+        self.assertEqual(get(clients[2],'Content-Length: 0\r\n'),(200,True))
+        self.access.revoke(auth.split()[1].split('.')[0])
+        self.assertEqual(get(clients[0]),(401,True))
+        self.assertEqual(clients[3].recv(1),b'')
+        self.assertEqual(get(connect()),(401,True))
+
     def test_https_origin_auth_replay_revocation_and_cache_headers(self):
         port = self.start_https()
         auth, code = self.pair(port)
@@ -1411,7 +1452,16 @@ class RemoteTests(unittest.TestCase):
         self.access.revoke(device_id)
         self.assertEqual(self.send(port,'status',auth=auth)[0],401)
 
-    def test_audio_inventory_excludes_sunshine_sinks(self):
+    def test_dynamic_sources_exclude_monitors_and_hidden_nodes(self):
+        audio = self.manager.core.DISPLAY_AUDIO
+        sources = [dict(name='voice',description='Virtual input'),dict(name='output.monitor'),
+                   dict(name='monitor',monitor_of_sink=4),dict(name='internal',properties={'node.hidden':'true'})]
+        with patch.object(audio,'_pactl_json',side_effect=[[],sources,[]]):
+            self.assertEqual(audio.microphone_inventory(),[])
+            self.assertEqual(audio.microphone_inventory(),[dict(id='voice',label='Virtual input')])
+            self.assertEqual(audio.microphone_inventory(),[])
+
+    def test_audio_inventory_includes_virtual_sinks(self):
         audio = self.manager.core.DISPLAY_AUDIO
         physical = {'name':'physical-output','index':3,'description':'Test speakers'}
         virtual = {'name':'sink-sunshine-stereo','index':4,'description':'Test streaming sink'}
@@ -1421,7 +1471,7 @@ class RemoteTests(unittest.TestCase):
                 patch.object(audio,'drm_display_edids',return_value={}), \
                 patch.object(audio,'alsa_eld_entries',return_value=[]):
             inventory = audio.inventory()
-        self.assertEqual([row['target']['sink_name'] for row in inventory['outputs']], ['physical-output'])
+        self.assertEqual([row['target']['sink_name'] for row in inventory['outputs']], ['physical-output','sink-sunshine-stereo'])
         self.assertEqual(inventory['current']['target']['sink_name'], 'physical-output')
 
     def test_audio_inventory_includes_active_controller_sink_and_hides_disabled_controller_card(self):
@@ -1483,7 +1533,7 @@ class RemoteTests(unittest.TestCase):
         names = [row['target'].get('sink_name') for row in inventory['outputs']]
         self.assertIn('alsa_output.usb-Sony_DualSense-00.analog-stereo', names)
         self.assertIn('bcm_dualsense_bt_aabbccddee01', names)
-        self.assertNotIn('sink-sunshine-stereo', names)
+        self.assertIn('sink-sunshine-stereo', names)
         bluetooth_controller = next(
             row for row in inventory['outputs']
             if row['target'].get('sink_name') == 'bcm_dualsense_bt_aabbccddee01')
@@ -1665,7 +1715,7 @@ class RemoteTests(unittest.TestCase):
     def test_http_scope_changes_require_consent(self):
         access=self.access
         for realm in ('http','https','tailscale'):
-            for scope in ('streaming','file-transfer','remote-input'):
+            for scope in ('streaming','file-transfer','remote-input','custom','clipboard'):
                 access.write(access.DEVICES,{'fixture':dict(scopes=['control'],realm=realm)})
                 if realm=='http':
                     with self.assertRaises(PermissionError):
@@ -2420,11 +2470,16 @@ class RemoteTests(unittest.TestCase):
                 '#!/usr/bin/python3\nimport os,subprocess,sys,time\n'
                 'from pathlib import Path\n'
                 'root=Path(os.environ["FIXTURE_ROOT"])\n'
+                'if "--list-types" in sys.argv:\n'
+                '    print((root/"types").read_text() if (root/"types").exists() else "text/plain");sys.exit()\n'
+                'if "--watch" not in sys.argv:\n'
+                '    sys.stdout.buffer.write((root/"text").read_bytes());sys.exit()\n'
                 'previous=None\n'
                 'while True:\n'
                 '    current=(root/"generation").read_text()\n'
                 '    if current!=previous:\n'
-                '        subprocess.run(sys.argv[sys.argv.index("--watch")+1:],input=(root/"text").read_bytes(),check=True)\n'
+                '        if previous is not None: print("nil",flush=True)\n'
+                '        subprocess.run(sys.argv[sys.argv.index("--watch")+1:],input=b"",check=True)\n'
                 '        previous=current\n'
                 '    time.sleep(.02)\n')
             helper.chmod(0o700)
@@ -2438,9 +2493,35 @@ class RemoteTests(unittest.TestCase):
             with patch.object(globals_['shutil'],'which',return_value=str(helper)):
                 self.assertEqual(operation(),new)
                 self.assertEqual(operation(),new)
+                (root/'types').write_text('text/plain\nx-kde-passwordManagerHint')
+                with self.assertRaisesRegex(RuntimeError,'Sensitive'):
+                    operation()
+                (root/'types').write_text('text/plain\napplication/x-kde-onlyReplaceEmpty')
+                with self.assertRaisesRegex(RuntimeError,'No fresh clipboard'):
+                    operation()
+                (root/'types').unlink()
                 globals_['ydo'] = lambda *args: None
                 with self.assertRaisesRegex(RuntimeError,'No fresh clipboard'):
                     operation()
+
+    def test_x11_clipboard_repeat_requires_owner_event(self):
+        import runpy
+        toolkit = self.manager.core.BASE/'BCM-Toolkit/bin'
+        operation = runpy.run_path(str(toolkit/'clipboard_bridge.py'))['copy_selection_text']
+        formats = b'TIMESTAMP\nUTF8_STRING'
+        def run(args,env,timeout):
+            self.assertEqual(env['DISPLAY'],':9')
+            return subprocess.CompletedProcess(args,0,{'TARGETS':formats,'UTF8_STRING':b'same'}[args[-1]])
+        operation.__globals__.update(mode=lambda:'game',session_environment=dict,ydo=lambda *args:None,
+            get_pc_clipboard=lambda:(b'same','X11 :9'),run=run,x_copy_event=lambda display:display==':9')
+        self.assertEqual(operation(),b'same')
+        formats = b'x-kde-passwordManagerHint'
+        with self.assertRaisesRegex(RuntimeError,'Sensitive'):
+            operation()
+        formats = b'UTF8_STRING'
+        operation.__globals__['x_copy_event'] = lambda display:False
+        with self.assertRaisesRegex(RuntimeError,'Could not verify'):
+            operation()
 
     def test_clipboard_reads_and_sends_through_active_session(self):
         manager = self.manager
@@ -2468,15 +2549,39 @@ class RemoteTests(unittest.TestCase):
             "game_chords=lambda: {'?': (42,12), '-': (53,)})\n"
             "main()\n")
         for binary, code in {
-            'wl-copy':'cat > "$BCM_FIXTURE_SELECTION"',
-            'wl-paste':'cat "$BCM_FIXTURE_SELECTION"',
+            'busctl':'printf "b true\\n"',
+            'wl-copy':'''
+                if test "$1" = --foreground; then
+                    test "$*" = "--foreground --sensitive --type text/plain"
+                    cat > "$BCM_FIXTURE_SELECTION.pending"
+                    mv "$BCM_FIXTURE_SELECTION.pending" "$BCM_FIXTURE_SELECTION.live"
+                    test "$WAYLAND_DEBUG" = client
+                    while test -f "$BCM_FIXTURE_SELECTION.live"; do sleep 0.005; done
+                    echo 'zwlr_data_control_source_v1#7.send("text/plain", fd 5)' >&2
+                    echo 'zwlr_data_control_source_v1#7.send("text/plain", fd 6)' >&2
+                    exec sleep 1
+                else
+                    cat > "$BCM_FIXTURE_SELECTION"
+                fi
+            ''',
+            'wl-paste':'''
+                if test "$1" = --list-types; then
+                    if test -f "$BCM_FIXTURE_SELECTION.live"; then echo x-kde-passwordManagerHint; fi
+                else
+                    cat "$BCM_FIXTURE_SELECTION"
+                fi
+            ''',
             'xclip':'test "$*" = "-selection clipboard -out -target UTF8_STRING" && printf "X11 text"',
             'ydotool':'''
                 test "${BCM_FIXTURE_FAIL:-0}" != 1 || exit 1
                 test "$1" = key
                 printf '%s\n' "$*" >> "$BCM_FIXTURE_KEYS"
                 if test "$*" = "key 29:1 47:1 47:0 29:0"; then
-                    cat "$BCM_FIXTURE_SELECTION" > "$BCM_FIXTURE_INPUT"
+                    if test -f "$BCM_FIXTURE_SELECTION.live"; then
+                        mv "$BCM_FIXTURE_SELECTION.live" "$BCM_FIXTURE_INPUT"
+                    else
+                        cat "$BCM_FIXTURE_SELECTION" > "$BCM_FIXTURE_INPUT"
+                    fi
                 fi
             ''',
             'sg':'exit 1',
@@ -2536,10 +2641,12 @@ class RemoteTests(unittest.TestCase):
             env['BCM_FIXTURE_MODE']='plasma'
             keys.write_text('')
             literal = 'Été 42\n😀'
+            clipboard.write_text('Original selection')
             edits = [{'erase':2,'text':literal},{'key':'Enter'},{'key':'Delete'}]
             self.backend.clipboard({'operation':'live-edits','edits':edits},plain=True)
             self.assertEqual(json.loads(forwarded[-1]),edits)
             self.assertEqual(injected.read_bytes(),literal.encode())
+            self.assertEqual(clipboard.read_text(),'Original selection')
             expected = ['key 14:1 14:0 14:1 14:0','key 29:1 47:1 47:0 29:0','key 28:1 28:0','key 111:1 111:0']
             self.assertEqual(keys.read_text().splitlines(),expected)
             for invalid in ({'erase':257},{'key':'F12'},{'text':'invalid\0text'}):

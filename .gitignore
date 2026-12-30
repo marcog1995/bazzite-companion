@@ -8,3 +8,9 @@ __pycache__/
 
 /bazzite-companion-*.pyz
 .ruff_cache/
+.mypy_cache/
+.venv/
+.coverage
+.coverage.*
+.pytest_cache/
+htmlcov/

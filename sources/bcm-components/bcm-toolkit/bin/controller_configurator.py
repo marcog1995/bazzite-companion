@@ -339,7 +339,7 @@ def interactive():
 
 
 def main():
-    if len(sys.argv)>1 and sys.argv[1] in ('--help','-h','guida'):
+    if len(sys.argv)>1 and sys.argv[1] in ('--help','-h'):
         print('Usage: ~/.local/share/bazzite-companion-manager/bin/controller-shortcuts-config [--check]\nChoose a controller, then add or edit bindings and actions.\nCustom actions require an imported executable in the actions directory.\nThe editor backs up, validates and restarts only the active reader.')
         return
     if len(sys.argv)>1 and sys.argv[1]=='--check':

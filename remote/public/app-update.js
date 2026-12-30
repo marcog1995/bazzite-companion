@@ -4,12 +4,12 @@ const workers = globalThis.isSecureContext ? navigator.serviceWorker : undefined
 
 function accepts(offered, switched = false) {
   const parts = value => {
-    const match = /^(\d+)\.(\d+)\.(\d+)(?:-experimental\.(\d+))?$/.exec(value);
-    return match && [...match.slice(1,4).map(Number),Number(match[4] ?? Infinity)];
+    const match = /^(\d+)\.(\d+)\.(\d+)(?:-experimental(?:\.(\d+))?)?$/.exec(value);
+    return match && [...match.slice(1,4).map(Number),Number(match[4] ?? (value.endsWith('-experimental')?0:Infinity))];
   };
   const candidate = parts(offered), current = parts(version);
   if (!candidate || !current) return false;
-  if (switched && offered.includes('-experimental.') !== version.includes('-experimental.')) return true;
+  if (switched && offered.includes('-experimental') !== version.includes('-experimental')) return true;
   const change = candidate.map((part,i) => part-current[i]).find(Boolean);
   return change === undefined || change > 0;
 }
@@ -51,7 +51,7 @@ export function appUpdates(canReload, offlineReady) {
       channel.port1.close();
       if (controller !== workers.controller) return;
       // An active worker has already checked the installed version and switch receipt.
-      const ready = !!data && /^[a-f0-9]{16}$/.test(data.build) && accepts(data.releaseVersion ?? data.version,true);
+      const ready = !!data && /^[a-f0-9]{16}$/.test(data.build) && accepts(data.release ?? data.releaseVersion ?? data.version,true);
       if (ready) offlineReady();
       if (ready && data.build === build) controller.postMessage('bcm-retire-assets');
       nextBuild = ready && data.build !== build;
@@ -78,7 +78,7 @@ export function appUpdates(canReload, offlineReady) {
           const next = shell.querySelector('meta[name="bcm-remote-version"]')?.content;
           const from=response.headers.get('X-BCM-Switch-From');
           const switched = response.headers.get('X-BCM-Switch-To') === next && !!from &&
-            from.includes('-experimental.')===version.includes('-experimental.') && accepts(from);
+            from.includes('-experimental')===version.includes('-experimental') && accepts(from);
           nextBuild = /^[a-f0-9]{16}$/.test(offered) && offered !== build && accepts(next,switched);
         });
     } else return;

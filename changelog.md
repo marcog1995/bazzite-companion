@@ -1,5 +1,50 @@
 # Release notes
 
+## 1.6.5-experimental
+
+### Experimental pre-release · 2026-12-31
+
+- Open Apps & Automation directly in Remote. Existing launcher pins and the App Launcher quick control remain available. Dashboard links to pairing when no PCs are saved.
+- Change all nine applicable permissions after pairing. Review and recover entries with a missing Remote grant, then enable them separately.
+- Hide devices without deleting their classification or rules. Backups preserve device preferences without granting hardware wake.
+- Include routable virtual sound devices, keep reviewed selectors available offline and distinguish display connection from Desktop activation.
+- Use Quit Active Game from Currently Playing. Save first, as this can force termination.
+- Improve resume evidence for Steam Controller receiver slots. Physical wake, HDMI standby, streaming audio and Game Mode still need testing on the target hardware.
+
+Earlier Managers require a numbered experimental suffix. Download and run this PYZ directly to upgrade. Keep your configuration and refresh Remote after updating the PC.
+
+## 1.6.4-experimental.4
+
+### Experimental pre-release · 2026-12-30
+
+- Let Copy to Device follow clipboard ownership changes through temporary clears, non-text selections and Klipper restoration. Use XFixes selection events when available to recognize repeated text.
+- Group events and conditions with distinct headings in Manager and Remote. Show selected devices, subgroup logic, action order and execution settings in the shared automation editor.
+- Clarify when Startup & Wake checks the session mode. Existing rules keep their original evaluation order.
+
+Hardware acceptance is pending.
+
+## 1.6.4-experimental.3
+
+### Experimental pre-release · 2026-12-30
+
+- Allow repeated clipboard reads during live typing in web fields on Plasma. The temporary selection stays sensitive so Klipper can skip typed fragments and restore the previous item.
+- Give late clipboard requests a short grace period without delaying the next keystroke when reads finish during Ctrl+V.
+- Keep the streaming keyboard open on iOS when reopening it quickly from the Quick Menu.
+- Restore Safe Area and custom video margins when the streaming connection dialog closes.
+
+## 1.6.4-experimental.2
+
+### Experimental pre-release · 2026-12-30
+
+Full hardware acceptance is pending.
+
+- Resolve reviewed audio and display targets at their own steps. Keep offline references editable and show availability warnings in Check sequence.
+- Continue after an optional routine's conditions fail to match. Record separate outcomes and coordinate successful Startup & Wake preparations before one session switch.
+- Group events in Manager and Remote. Distinguish device transitions from startup and wake detection and show blocked Remote delegations.
+- Use Plasma Wayland idle notifications and detect exported Flatpak application instances.
+- Clarify physical and virtual streaming layouts, mask network addresses in Support Bundles and bound Remote connection reuse for successful GET requests.
+- Remove unused local handlers and redundant device and installation helpers.
+
 ## 1.6.4-experimental.1
 
 ### Experimental pre-release · 2026-12-30
@@ -344,7 +389,7 @@ Full hardware acceptance is pending.
 - Add native KDE display replication (**Replica of** / `kscreen-doctor` `mirror`) and **VRR / Adaptive Sync** (`vrrPolicy`) detection, validation and controls across Manager and Remote (`#15`, `#16`), plus Manager **Profile tools** layout polish (`#13`).
 - Add a **Game Mode Display** panel (`OUTPUT_CONNECTOR` via `~/.config/environment.d/90-bcm-gamemode-display.conf`) with honest live-switching capability notes (`#17`, `#18`).
 - Add a native Bazzite **HDMI-CEC** status, diagnostics and control panel (`cecd.service`, `/dev/cec*`, `cec-ctl`) with honest hardware-unavailable / masked states (`#20`, `#21`).
-- Record persistent local Bazzite 45 workflow notes in `.agents/rules/bcm-experimental.md` and the full 23-issue tracker table in `PLAN.md`.
+- Record persistent local Bazzite 45 workflow notes in `.agents/rules/bcm-experimental.md`.
 
 ## 1.5.2-experimental.2
 

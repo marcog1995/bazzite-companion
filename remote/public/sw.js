@@ -32,13 +32,13 @@ const baseRelease = release.split('-')[0];
 const floorCache = 'bcm-shell-version:' + scope.pathname;
 const floorKey = new URL('.bcm-activated-shell',scope).href;
 const fullFloorKey = new URL('.bcm-activated-release',scope).href;
-const releasePattern = /^(\d+)\.(\d+)\.(\d+)(?:-experimental\.(\d+))?$/;
-const cacheVersionPattern = /^(\d+\.\d+\.\d+(?:-experimental\.\d+)?)-[a-f0-9]{16}$/;
+const releasePattern = /^(\d+)\.(\d+)\.(\d+)(?:-experimental(?:\.(\d+))?)?$/;
+const cacheVersionPattern = /^(\d+\.\d+\.\d+(?:-experimental(?:\.\d+)?)?)-[a-f0-9]{16}$/;
 
 function compareRelease(a,b) {
   const parts = value => {
     const match = releasePattern.exec(value);
-    return [...match.slice(1,4).map(Number),Number(match[4] ?? Infinity)];
+    return [...match.slice(1,4).map(Number),Number(match[4] ?? (value.endsWith('-experimental')?0:Infinity))];
   };
   const right = parts(b);
   return parts(a).map((part,i) => part-right[i]).find(Boolean) || 0;
@@ -49,12 +49,12 @@ async function currentVersionAllowed() {
   const [base,full] = await Promise.all([floorKey,fullFloorKey].map(async key => (await cache.match(key))?.text()));
   const installed = releasePattern.test(full) && full.split('-')[0] === base ? full : base;
   if (!releasePattern.test(installed) || compareRelease(release,installed) >= 0) return true;
-  if (installed.includes('-experimental.') === release.includes('-experimental.')) return false;
+  if (installed.includes('-experimental') === release.includes('-experimental')) return false;
   try {
     const response = await fetch(assetRequest('index.html'));
     const from = response.headers.get('X-BCM-Switch-From');
     return response.ok && response.headers.get('X-BCM-Switch-To') === release &&
-      releasePattern.test(from) && from.includes('-experimental.') === installed.includes('-experimental.') &&
+      releasePattern.test(from) && from.includes('-experimental') === installed.includes('-experimental') &&
       compareRelease(installed,from) <= 0;
   } catch { return false; }
 }
@@ -130,7 +130,7 @@ async function retireUnusedAssets() {
   const prior = (await olderCaches()).filter(key => {
     const version = cacheVersionPattern.exec(key.slice(prefix.length))?.[1];
     return version && (compareRelease(version,release) <= 0 ||
-      version.includes('-experimental.') !== release.includes('-experimental.'));
+      version.includes('-experimental') !== release.includes('-experimental'));
   });
   if (!prior.length) return;
   const clients = await appClients();
@@ -181,7 +181,10 @@ self.addEventListener('message', event => {
   }
   if (event.data === 'bcm-update-version') {
     event.waitUntil(completeShell().then(shell => {
-      event.ports[0]?.postMessage(shell ? {build,version:baseRelease,releaseVersion:release} : null);
+      // Older open tabs parse only numeric revisions. The unnumbered
+      // experimental release sorts before .1, with the same rank as .0.
+      const releaseVersion=release.endsWith('-experimental')?release+'.0':release;
+      event.ports[0]?.postMessage(shell ? {build,version:baseRelease,releaseVersion,release} : null);
     }));
   }
   if (event.data === 'bcm-retire-assets') event.waitUntil(retireUnusedAssets());

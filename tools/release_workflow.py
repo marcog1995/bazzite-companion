@@ -62,7 +62,7 @@ def check_tag(tag, sha, repo):
     if subprocess.run([*GIT, 'merge-base', '--is-ancestor', sha, 'FETCH_HEAD'], check=False).returncode:
         raise ValueError(f'The tagged commit must belong to {branch}.')
     if channel == 'stable' and command(*GIT, 'ls-tree', '--name-only', 'HEAD', '--',
-                                      'AGENTS.md', 'PLAN.md', '.agents', 'archive'):
+                                      'AGENTS.md', '.agents', 'archive'):
         raise ValueError('Remove Experimental collaboration files from the Stable release tree.')
 
 

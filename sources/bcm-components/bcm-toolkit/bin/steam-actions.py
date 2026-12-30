@@ -209,6 +209,9 @@ def force_quit_game():
         target = next(iter(tagged))
     if target is None:
         raise RuntimeError("Multiple games recognized and focused window unclear; no process terminated")
+    expected = os.environ.get('BCM_EXPECTED_GAME')
+    if expected and expected != target:
+        raise RuntimeError("The active game changed. Refresh Currently Playing.")
     victims = [(pid, comm, start) for pid, comm, start, _ in tagged[target]]
     print(f"Force-closing Steam game appid={target}; recognized processes: {len(victims)}")
     safe_signal(victims, signal.SIGTERM)

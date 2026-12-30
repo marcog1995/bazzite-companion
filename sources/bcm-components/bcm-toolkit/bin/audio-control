@@ -31,7 +31,12 @@ if [[ "$action" != volume-mute && "$action" != microphone-mute && ${BAZZITE_AUDI
 fi
 case "$action" in
   cycle-output)
-    mapfile -t sinks < <(pactl list short sinks | awk '$2 !~ /^sink-sunshine-/ {print $2}')
+    audio_helper="${BASH_SOURCE[0]%/*}/../backend/BCM-Components/BCM-Toolkit/bin/display_audio.py"
+    if [[ ! -f "$audio_helper" ]]; then
+      audio_helper="${BASH_SOURCE[0]%/*}/display_audio.py"
+    fi
+    mapfile -t sinks < <(LC_ALL=C.UTF-8 pactl --format=json list sinks 2>/dev/null |
+      python3 "$audio_helper" --selectable-sinks)
     if ((${#sinks[@]} == 0)); then echo 'No audio output available' >&2; exit 1; fi
     current="$(pactl get-default-sink 2>/dev/null || true)"
     index=-1
@@ -61,10 +66,6 @@ for row in rows:
     fi
     # Move active playback streams while preserving pinned/keep-alive silent streams
     # (such as pacat /dev/zero anti-suspend helpers).
-    audio_helper="${BASH_SOURCE[0]%/*}/../backend/BCM-Components/BCM-Toolkit/bin/display_audio.py"
-    if [[ ! -f "$audio_helper" ]]; then
-      audio_helper="${BASH_SOURCE[0]%/*}/display_audio.py"
-    fi
     mapfile -t movable_streams < <(LC_ALL=C.UTF-8 pactl --format=json list sink-inputs 2>/dev/null |
       python3 "$audio_helper" --movable-streams || true)
     for stream in "${movable_streams[@]}"; do

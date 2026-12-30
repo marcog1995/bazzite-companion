@@ -407,10 +407,11 @@ function showDisplayConfiguration() {
     recovering ? 'Finish display recovery before using Virtual Display.' :
     !layouts?.virtual ? 'Requires KDE Plasma Wayland with managed Sunshine and Automatic or KWin capture.' :
     '';
-  document.getElementById('streaming-layout-note').textContent = virtual.value==='virtual' ? '' : game ? 'Adaptive Streaming adjusts the video and keeps the PC display settings.' :
+  document.getElementById('streaming-layout-note').textContent = virtual.value==='virtual' ? '' : game ? 'Game Mode keeps the current physical layout. Stream resolution and FPS are separate.' :
     selector.value === 'adaptive' && (recovering || (layouts && !layouts.adaptive))
     ? 'Temporary display changes are unavailable. Adaptive Streaming will use the current layout.'
-    : '';
+    : selector.value==='adaptive' ? 'At startup, KDE may change the primary display mode and scale and turn off other outputs until streaming ends.'
+    : selector.value==='current' ? 'Keeps the PC layout and refresh rate. Stream resolution and FPS are separate.' : '';
 }
 
 function virtualScale(value){

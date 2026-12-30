@@ -7,6 +7,7 @@ No clipboard content is logged or stored persistently.
 from __future__ import annotations
 import argparse
 import codecs
+import ctypes
 from html.parser import HTMLParser
 import json
 import re
@@ -19,6 +20,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 SOCKET = "/run/ydotool/socket"
 MAX_BYTES = 128 * 1024  # normalized plain-text limit
@@ -463,6 +465,77 @@ def send_game_keys(events):
     ydo('key','--key-delay','0',*events)
 
 
+def plasma_typing_environment():
+    env = session_environment()
+    display = plasma_wayland(env)
+    if not display:
+        raise RuntimeError('No Plasma Wayland display')
+    env['WAYLAND_DISPLAY'] = display
+    result = run(['busctl','--user','call','org.freedesktop.DBus','/org/freedesktop/DBus',
+                  'org.freedesktop.DBus','NameHasOwner','s','org.kde.klipper'],env=env,timeout=1)
+    if result.returncode:
+        raise RuntimeError('Could not check the Plasma clipboard manager')
+    return env if result.stdout.strip() == b'b true' else None
+
+
+def sensitive_selection(env):
+    result = run(['wl-paste','--list-types'],env=env,timeout=.5)
+    return b'x-kde-passwordManagerHint' in result.stdout.splitlines()
+
+
+def watch_text_requests(stream,requests):
+    # wl-copy has no read notification API. Drain its private Wayland trace
+    # continuously, retaining only the latest text request time. Klipper's
+    # password hint request must not count as a paste.
+    for line in stream:
+        if b'_source' in line and b'.send(' in line and (
+                b'text/plain' in line or b'UTF8_STRING' in line):
+            requests[:] = [time.monotonic()]
+
+
+def wait_for_text_reads(owner,requests):
+    # Most clients finish during Ctrl+V. Allow a short quiet interval for
+    # late reads, bounded even if the client keeps requesting the offer.
+    deadline = time.monotonic()+.100
+    while owner.poll() is None:
+        now = time.monotonic()
+        if requests and now-requests[0] >= .005:
+            return
+        if now >= deadline:
+            if requests:
+                return
+            raise RuntimeError('Temporary paste was not observed')
+        time.sleep(.001)
+    raise RuntimeError('Temporary selection expired')
+
+
+def paste_live_text(data,env):
+    # Let Klipper reoffer the previous item. Never overwrite a concurrent copy.
+    command = ['wl-copy','--foreground','--sensitive','--type','text/plain']
+    with subprocess.Popen(command,env={**env,'WAYLAND_DEBUG':'client'},stdin=subprocess.PIPE,
+                          stdout=subprocess.DEVNULL,stderr=subprocess.PIPE) as owner:
+        requests = []
+        watcher = threading.Thread(target=watch_text_requests,args=(owner.stderr,requests))
+        watcher.start()
+        try:
+            owner.stdin.write(data)
+            owner.stdin.close()
+            deadline = time.monotonic()+.5
+            while not sensitive_selection(env):
+                if owner.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError('Temporary selection unavailable')
+                time.sleep(.005)
+            if owner.poll() is not None:
+                raise RuntimeError('Temporary selection expired')
+            ydo('key','29:1','47:1','47:0','29:0')
+            wait_for_text_reads(owner,requests)
+        finally:
+            if owner.poll() is None:
+                owner.kill()
+            owner.wait()
+            watcher.join()
+
+
 def insert_live_edits(edits):
     if mode() == 'game':
         from gamescope_keyboard import text_events, insert_edits
@@ -479,12 +552,18 @@ def insert_live_edits(edits):
                 events.extend((code+':1',code+':0'))
         send_game_keys(events)
         return
+    env = plasma_typing_environment() if any(data for _,data,_ in edits) else None
     for erase,data,key in edits:
+        if data and env and sensitive_selection(env):
+            raise RuntimeError('A sensitive clipboard selection is already active')
         keys = ['14:1','14:0']*erase
         if keys:
             ydo('key',*keys)
         if data:
-            insert_text(data)
+            if env:
+                paste_live_text(data,env)
+            else:
+                insert_text(data)
         if key:
             code = '28' if key == 'Enter' else '111'
             ydo('key',code+':1',code+':0')
@@ -496,76 +575,141 @@ def copy_selected():
     print('Ctrl+C sent to focused application ('+mode()+'); behavior depends on the application')
 
 
+def verified_text(data):
+    if not data or len(data)>MAX_BYTES or b'\0' in data:
+        raise RuntimeError('No supported plain text was copied.')
+    try:
+        data.decode('utf-8')
+    except UnicodeDecodeError:
+        raise RuntimeError('No supported UTF-8 text was copied.') from None
+    return data
+
+
+def wayland_copy(wl,env):
+    # Watch ownership, without filtering out a non-text initial selection.
+    # A callback is only a notification. Never forward its untyped payload.
+    command = [wl,'--watch',sys.executable,'-c',
+               'import os; print(os.environ.get("CLIPBOARD_STATE","data"),flush=True)']
+    with subprocess.Popen(command,env=env,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                          start_new_session=True,bufsize=0) as watcher, selectors.DefaultSelector() as selector:
+        selector.register(watcher.stdout,selectors.EVENT_READ)
+        def offer(deadline):
+            remaining = deadline-time.monotonic()
+            if remaining<=0 or not selector.select(remaining):
+                raise TimeoutError
+            state = watcher.stdout.readline(32).strip()
+            if not state:
+                raise TimeoutError
+            return state
+        try:
+            offer(time.monotonic()+2)
+            if selector.select(0):
+                raise RuntimeError('Clipboard changed before Copy.')
+            ydo('key','29:1','46:1','46:0','29:0')
+            deadline = time.monotonic()+3
+            while True:
+                state = offer(deadline)
+                # Replacing an owner can first clear the selection. Klipper
+                # can also restore its previous item between two offers.
+                if state in (b'nil',b'clear'):
+                    continue
+                if state!=b'data':
+                    raise RuntimeError('No supported text was copied.')
+                types = run([wl,'--list-types'],env=env,timeout=1)
+                formats = types.stdout.splitlines()
+                if types.returncode or b'application/x-kde-onlyReplaceEmpty' in formats or b'application/x-kde-syncselection' in formats:
+                    continue
+                if b'x-kde-passwordManagerHint' in formats:
+                    raise RuntimeError('Sensitive clipboard selection.')
+                result = run([wl,'--type','text','--no-newline'],env=env,timeout=2)
+                current = run([wl,'--list-types'],env=env,timeout=1)
+                if current.returncode or current.stdout!=types.stdout or selector.select(0):
+                    continue
+                if result.returncode:
+                    raise RuntimeError('No supported text was copied.')
+                return verified_text(result.stdout)
+        except TimeoutError:
+            raise RuntimeError('No fresh clipboard selection was received.') from None
+        finally:
+            try:
+                os.killpg(watcher.pid,signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+def x_copy_event(display):
+    # GTK can return zero for TIMESTAMP even after a successful copy.
+    # XFixes reports SetSelectionOwner even when the owner and bytes repeat.
+    try:
+        x = ctypes.CDLL('libX11.so.6')
+        fixes = ctypes.CDLL('libXfixes.so.3')
+    except OSError:
+        return False
+    x.XOpenDisplay.restype = ctypes.c_void_p
+    connection = ctypes.c_void_p(x.XOpenDisplay(display.encode()))
+    if not connection:
+        raise RuntimeError('Cannot open clipboard display.')
+    try:
+        base,error = ctypes.c_int(),ctypes.c_int()
+        if not fixes.XFixesQueryExtension(connection,ctypes.byref(base),ctypes.byref(error)):
+            return False
+        atom = x.XInternAtom(connection,b'CLIPBOARD',0)
+        root = x.XDefaultRootWindow(connection)
+        fixes.XFixesSelectSelectionInput(connection,root,atom,1)  # SetSelectionOwnerNotifyMask
+        x.XSync(connection,1)  # Discard notifications from before Ctrl+C.
+        event = (ctypes.c_long*24)()  # XEvent.pad
+        with selectors.DefaultSelector() as selector:
+            selector.register(x.XConnectionNumber(connection),selectors.EVENT_READ)
+            ydo('key','29:1','46:1','46:0','29:0')
+            deadline = time.monotonic()+3
+            while True:
+                if x.XCheckTypedEvent(connection,base,event) and x.XGetSelectionOwner(connection,atom):
+                    return True
+                remaining = deadline-time.monotonic()
+                if remaining<=0 or not selector.select(remaining):
+                    raise RuntimeError('No fresh clipboard selection was received.')
+    finally:
+        x.XCloseDisplay(connection)
+
+
 def copy_selection_text():
-    # A data-control selection event identifies a fresh offer even when the
-    # newly copied text is byte-for-byte identical. The initial offer is
-    # consumed before sending Copy. Keep all data in private subprocess pipes.
     env = session_environment()
+    display = plasma_wayland(env) if mode()=='plasma' else None
     wl = shutil.which('wl-paste')
-    display = plasma_wayland(env) if mode() == 'plasma' else None
     if wl and display:
-        helper = ('import sys,json,os; data=sys.stdin.buffer.read(' + str(MAX_BYTES+1) +
-                  '); print(json.dumps([os.environ.get("CLIPBOARD_STATE","data"),'
-                  'data.hex() if len(data)<=' + str(MAX_BYTES) + ' else None]),flush=True)')
-        with subprocess.Popen([wl,'--type','text','--no-newline','--watch',sys.executable,'-c',helper],
-                              env={**env,'WAYLAND_DISPLAY':display},stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL,start_new_session=True) as watcher:
-            buffer = bytearray()
-            with selectors.DefaultSelector() as selector:
-                selector.register(watcher.stdout,selectors.EVENT_READ)
-                def offer(timeout):
-                    deadline = time.monotonic()+timeout
-                    while b'\n' not in buffer:
-                        remaining = deadline-time.monotonic()
-                        if remaining <= 0 or not selector.select(remaining):
-                            raise TimeoutError
-                        chunk = os.read(watcher.stdout.fileno(),65536)
-                        if not chunk or len(buffer)+len(chunk)>4*MAX_BYTES+4096:
-                            raise TimeoutError
-                        buffer.extend(chunk)
-                    line,_,rest = buffer.partition(b'\n')
-                    buffer[:] = rest
-                    return json.loads(line)
-                try:
-                    offer(2)
-                except (TimeoutError,ValueError):
-                    pass  # Some compositors do not support data-control watch.
-                else:
-                    ydo('key','29:1','46:1','46:0','29:0')
-                    try:
-                        state,encoded = offer(3)
-                    except (TimeoutError,ValueError):
-                        raise RuntimeError('No fresh clipboard selection was received.') from None
-                    if state in ('nil','clear','sensitive') or not encoded:
-                        raise RuntimeError('No supported text was copied.')
-                    try:
-                        data = bytes.fromhex(encoded)
-                        data.decode('utf-8')
-                    except (ValueError,TypeError):
-                        raise RuntimeError('No supported UTF-8 text was copied.') from None
-                    if b'\0' in data:
-                        raise RuntimeError('No supported plain text was copied.')
-                    return data
-                finally:
-                    try:
-                        os.killpg(watcher.pid,signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-    # X11 and older compositors may have no selection notification API.
-    # Accept only a changed nonempty value; an identical value is ambiguous.
-    before,_ = get_pc_clipboard()
+        return wayland_copy(wl,{**env,'WAYLAND_DISPLAY':display})
+    # Stay on one X display throughout. With XFixes the previous content
+    # never needs to be requested, even if it is sensitive or non-text.
+    if not env.get('DISPLAY'):
+        _,source = get_pc_clipboard()
+        if not source.startswith('X11 '):
+            raise RuntimeError('No supported clipboard display.')
+        env['DISPLAY'] = source[4:]
+
+    def read_text():
+        command = ['xclip','-selection','clipboard','-out','-target']
+        types = run(command+['TARGETS'],env=env,timeout=1)
+        if b'x-kde-passwordManagerHint' in types.stdout.splitlines():
+            raise RuntimeError('Sensitive clipboard selection.')
+        result = run(command+['UTF8_STRING'],env=env,timeout=2)
+        if not result.returncode:
+            if types.returncode:
+                raise RuntimeError('Clipboard formats unavailable.')
+            return result.stdout
+        if b'no owner' in result.stderr.lower() or b'target UTF8_STRING not available' in result.stderr:
+            return b''
+        raise RuntimeError('Cannot read clipboard selection.')
+
+    if x_copy_event(env['DISPLAY']):
+        return verified_text(read_text())
+    # Without XFixes, only a changed value can establish freshness.
+    before = read_text()
     ydo('key','29:1','46:1','46:0','29:0')
     deadline = time.monotonic()+3
     while time.monotonic()<deadline:
-        data,_ = get_pc_clipboard()
-        if data and data != before:
-            try:
-                data.decode('utf-8')
-            except UnicodeDecodeError:
-                raise RuntimeError('No supported UTF-8 text was copied.') from None
-            if b'\0' in data:
-                raise RuntimeError('No supported plain text was copied.')
-            return data
+        data = read_text()
+        if data and data!=before:
+            return verified_text(data)
         time.sleep(.15)
     raise RuntimeError('Could not verify a fresh clipboard selection.')
 

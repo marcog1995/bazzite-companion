@@ -29,3 +29,7 @@ Keep the five manifest shortcuts in scope and retain launch intent until pairing
 Start Lego installation only on an explicit automatic Local HTTPS setup request. Keep the form hidden until the supported executable is available and restore the pending setup route after reboot. Save only non-secret DNS and network fields, clear drafts on cancellation or completion, and recheck support before provisioning. Keep manual certificates independent of Lego. Use authenticated POST action URLs and clearly separate the Authorization header key and copied Bearer value.
 
 For existing devices recheck the stored realm before granting a new sensitive scope. Local HTTP requires explicit confirmation. Derive DNS credential redactions from remote_acme.PROVIDERS. Validate the response snapshot before completing a synchronization transaction.
+
+Bound HTTP reuse to successful bodyless GETs with spare idle slots. Reauthorize each request and close on errors, uploads, downloads and signaling. Mask IPv4, IPv6 and hardware addresses across each Support Bundle and keep arbitrary service output out of exports.
+
+Keep launcher as the general Apps & Automation page and app-launcher as its only Quick Control. Validate the stored realm and dependencies on permission changes. Verify migration from both numbered and unnumbered experimental versions.

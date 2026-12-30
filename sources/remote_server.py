@@ -156,6 +156,7 @@ class RemoteApplication:
         self.streaming = capture.Sessions({},manager_displays.connected_displays,remote_layout.Layout(core.SCREENS,capture.session_kind))
         self.attempts = {'pair':{},'auth':{},'automation':{},'management':{},'push':{},'companion':{}}
         self.slots = threading.BoundedSemaphore(MAX_REQUESTS)
+        self.idle_connections = threading.BoundedSemaphore(4)
         self.peers = {}
         self.peer_lock = threading.Lock()
         self.action_gate = threading.BoundedSemaphore(1)
@@ -163,6 +164,7 @@ class RemoteApplication:
         self.transfers = transfers.Transfers()
         self.transfer_slots = threading.BoundedSemaphore(3)
         self.input_slot = threading.BoundedSemaphore(1)
+        self.input_active = False
         self.download_tickets = {}
         import desktop_tools
         self.visits = desktop_tools.Connections()
@@ -233,6 +235,7 @@ class RemoteServer(ThreadingHTTPServer):
     def process_request_thread(self, request, client_address):
         try:
             request.settimeout(8)
+            request.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
             if self.tls is None:
                 self.finish_request(request, client_address)
             else:
@@ -461,6 +464,56 @@ def run_action(data, scopes):
 
 class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
     server_version = 'BazziteCompanionRemote'
+    protocol_version = 'HTTP/1.1'
+    idle_slot = False
+    requests_left = 24
+
+    def release_idle(self):
+        if self.idle_slot:
+            self.idle_slot = False
+            self.server.application.idle_connections.release()
+
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+            if self.idle_slot and not self.close_connection:
+                self.connection.settimeout(2)
+                return
+        except BaseException:
+            self.release_idle()
+            raise
+        self.release_idle()
+
+    def parse_request(self):
+        if self.idle_slot:
+            self.release_idle()
+            self.connection.settimeout(self.timeout)
+        self.requests_left -= 1
+        parsed = super().parse_request()
+        # Opt in only after a successfully handled, bodyless GET. In particular
+        # an early rejection must never reinterpret unread bytes as a request.
+        self.close_connection = True
+        return parsed
+
+    def handle_expect_100(self):
+        self.send_error(417)
+        return False
+
+    def end_headers(self):
+        if self.close_connection:
+            self.send_header('Connection','close')
+        super().end_headers()
+
+    def allow_reuse(self):
+        if (self.command!='GET' or self.request_version!='HTTP/1.1' or self.requests_left<=0
+                or self.path.startswith((capture.PREFIX,DOWNLOAD)) or self.server.finished.is_set()
+                or any(key in self.headers for key in ('Transfer-Encoding','Content-Length','Expect','Upgrade'))
+                or any(value.lower().strip()!='keep-alive' for value in self.headers.get_all('Connection',[]))):
+            return
+        if self.server.application.idle_connections.acquire(blocking=False):
+            self.idle_slot = True
+            self.close_connection = False
+
     timeout = 8
 
     def log_message(self, fmt, *args):
@@ -469,9 +522,12 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
     def send(self, code, payload=b'', mime='application/json; charset=utf-8', extra=None, *, embedded=False):
         if isinstance(payload, dict):
             payload = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()
+        if code==200 and not embedded:
+            self.allow_reuse()
         self.send_response(code)
         self.send_header('Content-Type', mime)
-        self.send_header('Content-Length', str(len(payload)))
+        if code!=204:
+            self.send_header('Content-Length', str(len(payload)))
         if not extra or not any(key.lower() == 'cache-control' for key in extra):
             self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
@@ -1180,7 +1236,7 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
                 if action == 'audio':
                     return manager_wake.controller_audio_action(
                         data.get('id'), data.get('enabled'), output_target=data.get('outputTarget'))
-                if action in ('rename', 'classify', 'test'):
+                if action in ('rename', 'classify', 'test', 'hide', 'show'):
                     return manager_wake.wake_device_action(
                         data.get('id'), action, data.get('enabled'), data.get('name'), data.get('confirmed') is True)
                 if action in ('enable', 'disable'):

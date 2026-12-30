@@ -284,11 +284,14 @@ def physical_displays(sysfs=Path('/sys/class/drm'), *, parse_edid=None, strict=F
                 raise ValueError('Display status unknown.')
             if status != 'connected':
                 continue
-            enabled = (entry/'enabled').read_text().strip()
         except OSError:
             if strict:
                 raise
             continue
+        try:
+            enabled = (entry/'enabled').read_text().strip()
+        except OSError:
+            enabled = 'unknown'
         name = match[1]
         row = {'id':entry.name, 'name':name, 'enabled':enabled == 'enabled'}
         if parse_edid is not None:

@@ -10,6 +10,7 @@ from pathlib import Path
 import bcm_paths
 import manager_components
 import manager_core as core
+import manager_displays
 import manager_jobs
 import release_manager
 import wake_on_controller
@@ -52,6 +53,18 @@ def remote_wake_inventory(*, rescan=False):
 
 def wake_inventory(*, rescan=False):
     inventory = wake_on_controller.inventory(wake_on_controller.Host(), core.HOME, rescan=rescan)
+    rules = wake_on_controller.load_json(core.CONF/'automations.json',{})
+    filters = [wake_on_controller.referenced_devices(rule) for rule in rules.values()]
+    has_audio = any(field in step.get('params',{}) for rule in rules.values()
+                    for step in rule.get('steps',[]) for field in ('input','output'))
+    has_audio |= any(leaf.get('kind') in ('input','output') for rule in rules.values()
+                     for clause in rule.get('conditions',{}).get('items',[]) for leaf in clause.get('items',[clause]))
+    linked = manager_displays.audio_references() if has_audio and any(
+        row.get('audioIdentity') for row in inventory['devices']) else {}
+    for row in inventory['devices']:
+        refs = wake_on_controller.device_references([row['id']])
+        refs.update(linked.get(row.get('audioIdentity'),()))
+        row['referenced'] = any(refs.intersection(keys) for keys in filters)
     inventory['sessionSwitch'] = {'canTest':wake_reader_available()}
     inventory['categories'] = list(wake_on_controller.DEVICE_CATEGORIES)
     inventory['deviceTypes'] = list(wake_on_controller.DEVICE_TYPE_OPTIONS)
@@ -199,6 +212,35 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
     row = next((row for row in devices if row['id'] == key), None)
     if row is None:
         raise ValueError('Choose a detected controller or receiver.')
+    if action in ('hide','show'):
+        if action=='hide' and confirmed is not True:
+            raise ValueError('Confirm hiding this device.')
+        if action=='hide' and row.get('audio',{}).get('enabled') and row['audio'].get('available'):
+            raise ValueError('Disable the managed audio output before hiding this device.')
+        if action=='hide' and (row.get('usesAdapter') or row.get('enabled') and row.get('canToggle')):
+            raise ValueError('Disable wake for this device before hiding it. Shared hardware may still wake the PC.')
+        audio_refs = []
+        if action=='hide' and row.get('audioIdentity'):
+            audio_refs = manager_displays.audio_references().get(row['audioIdentity'],[])[:128]
+        with wake_on_controller.edit_wake_monitor(core.HOME) as state:
+            hidden = state.setdefault('hidden',{})
+            if action=='hide':
+                hidden[key] = True
+                if row.get('audioIdentity'):
+                    state.setdefault('audioLinks',{})[key] = [row['audioIdentity']]
+                if audio_refs:
+                    state.setdefault('audioReferences',{})[key] = audio_refs
+                state.setdefault('wakeDesired',{})[key] = False
+                state.setdefault('rememberedDevices',{})[key] = {
+                    'name':row['originalName'],'connection':row['connection'],
+                    'automatic':row['automaticClassification'],'names':[]}
+                if state.get('test',{}).get('id')==key:
+                    state.pop('test')
+            else:
+                hidden.pop(key,None)
+        return {'message':'Device hidden. Shared hardware may still wake the PC.' if action=='hide' else 'Device shown. Wake was not enabled.'}
+    if row.get('hidden'):
+        raise ValueError('Show this device first.')
     if action in ('retry','remove'):
         return wake_device_setup(key,action,confirmed)
     if action == 'rename':
@@ -208,6 +250,9 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
         if len(name) > 64 or (name and not name.isprintable()):
             raise ValueError('Use up to 64 printable characters for the controller name.')
         with wake_on_controller.edit_wake_monitor(core.HOME) as state:
+            state.setdefault('rememberedDevices',{})[key] = {
+                'name':row['originalName'],'connection':row['connection'],
+                'automatic':row['automaticClassification'],'names':[]}
             aliases = state.setdefault('aliases',{})
             if name:
                 aliases[key] = name
@@ -254,6 +299,8 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
 def controller_audio_action(key, enabled, output_target=None):
     if not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key) or not key.startswith(('bt-', 'usb-')):
         raise ValueError('Choose a detected controller.')
+    if key in wake_on_controller.wake_monitor_settings(core.HOME).get('hidden',{}):
+        raise ValueError('Show this device first.')
     if type(enabled) is not bool:
         raise ValueError('Choose whether to enable controller audio output.')
     return wake_on_controller.set_controller_audio(

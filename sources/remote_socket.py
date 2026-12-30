@@ -115,6 +115,7 @@ class InputSocketHandler:
         app = self.server.application
         if not app.input_slot.acquire(blocking=False):
             return self.send(409,{'error':'Another device is controlling Remote Input.'})
+        app.input_active = True
         worker = None
         try:
             worker = remote_input.InputWorker(core.BIN)
@@ -216,6 +217,7 @@ class InputSocketHandler:
                 if worker is not None:
                     worker.close()
             finally:
+                app.input_active = False
                 app.input_slot.release()
 
     def _remote_input_still_authorized(self,device,token,config):

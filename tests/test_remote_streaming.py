@@ -986,9 +986,9 @@ class RemoteStreamingTests(unittest.TestCase):
                 for invalid in ('quicksync','Software',True,None,'wgc'):
                     with self.assertRaisesRegex(ValueError,'Choose Automatic'):
                         streaming.validate_encoder(invalid)
-                self.assertEqual(streaming.encoder_preference(
+                self.assertEqual(streaming.effective_encoder(
                     {'managed':True,'encoder':'vaapi'}),'vaapi')
-                self.assertEqual(streaming.encoder_preference(
+                self.assertEqual(streaming.effective_encoder(
                     {'managed':False,'encoder':'quicksync'}),'auto')
 
     def test_encoder_preference_persists_and_preserves_external_configuration(self):
@@ -1009,7 +1009,7 @@ class RemoteStreamingTests(unittest.TestCase):
               patch.object(streaming,'detect_hardware',return_value=hardware),
               patch.object(streaming,'capture_log',return_value='')):
             streaming.access.write(settings,original)
-            self.assertEqual(streaming.encoder_preference(),'auto')
+            self.assertEqual(streaming.stored_preferences(streaming.settings())['encoder'],'auto')
             result = streaming.set_encoder('software')
             self.assertEqual(result['encoder'],'software')
             saved = streaming.settings()
@@ -1231,7 +1231,7 @@ class RemoteStreamingTests(unittest.TestCase):
                 if key!='encoder':
                     self.assertEqual(saved[key],value)
             self.assertEqual(settings.stat().st_mode & 0o777,0o600)
-            self.assertEqual(streaming.encoder_preference(),'software')
+            self.assertEqual(streaming.stored_preferences(streaming.settings())['encoder'],'software')
             # Reload preserves explicit preferences and fills missing fields with defaults.
             partial = {**saved,'sunshine':{'encoder':'software','qp':30}}
             streaming.access.write(settings,partial)

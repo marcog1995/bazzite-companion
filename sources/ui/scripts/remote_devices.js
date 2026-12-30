@@ -1,6 +1,8 @@
 const scopeLabels={automation:'Manage automation',integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
  custom:'Custom actions',streaming:'Remote Streaming','file-transfer':'File Transfer','remote-input':'Remote Input'};
 const UNENCRYPTED_CONFIRMATIONS={
+ clipboard:'Other devices on this network could read or change clipboard contents.',
+ custom:'Other devices on this network could interfere with custom actions.',
  'file-transfer':'Other devices on this network could read or change the files you exchange.',
  'remote-input':'Other devices on this network could read what you type or control the pointer and keyboard.',
  streaming:'Other devices on this network could see and control the stream.'};
@@ -20,6 +22,11 @@ function devicePermissionLabel(device,permission,label,operation,confirmEnable='
   if(enabled&&confirmEnable&&!await bcmCompanion.ask(confirmEnable.replace('{name}',device.name))){check.checked=false;return;}
   if(!enabled&&permission==='integrations'&&!await bcmCompanion.ask('Delete all integrations created by '+device.name+' and remove its management permission?')){
    check.checked=true;return;
+  }
+  if(!enabled&&(['configuration','control'].includes(permission)&&device.scopes.includes('integrations')||
+     ['configuration','control','custom'].includes(permission)&&device.scopes.includes('automation'))){
+   check.checked=true;
+   throw Error('Remove dependent Apps and automation or integration permissions first.');
   }
   check.disabled=true;
   try{await api('/api/lan/remote',{operation,id:device.id,enabled,unencryptedConfirmed});}
@@ -51,7 +58,7 @@ function renderPairedDevices(devices,streaming){
    await refreshRemote();
   });
   let streamingControl=null;
-  if(streaming.configured){
+  if(streaming.configured||device.scopes.includes('streaming')){
    streamingControl=devicePermissionLabel(device,'streaming','Remote Streaming','streaming-permission',
     'Allow {name} to view and control the PC?');
   }
@@ -118,32 +125,23 @@ function deviceCard(device,revoke,streaming){
  details.append(summary);
  const list=document.createElement('div');
  list.className='device-permission-list';
- let added=0;
+ const base=['configuration','control','clipboard','custom'];
+ for(const scope of base)list.append(devicePermissionLabel(device,scope,scopeLabels[scope],scope+'-permission'));
  if(remoteConnection.fileTransfer||device.scopes.includes('file-transfer')){
   list.append(devicePermissionLabel(device,'file-transfer','File Transfer','file-transfer-permission'));
-  added++;
  }
  if(installedModules['remote-input']||device.scopes.includes('remote-input')){
   list.append(devicePermissionLabel(device,'remote-input','Remote Input','remote-input-permission'));
-  added++;
  }
  if(device.realm!=='http'&&device.scopes.includes('control')&&device.scopes.includes('configuration')){
   list.append(devicePermissionLabel(device,'integrations','Manage external integrations','integrations-permission',
    'Allow {name} to issue automation credentials for permitted actions and switch integrations on or off globally?'));
-  added++;
  }
  if(['control','configuration','custom'].every(k=>device.scopes.includes(k))){
   list.append(devicePermissionLabel(device,'automation','Apps and automation','automation-permission',
    'Allow {name} to launch installed apps, create routines and run actions unattended?'));
-  added++;
  }
- if(streaming){list.append(streaming);added++;}
- if(!added){
-  const note=document.createElement('p');
-  note.className='mini-note';
-  note.textContent='No optional permissions are available for this device.';
-  list.append(note);
- }
+ if(streaming)list.append(streaming);
  details.append(list);
  item.append(details);
  return item;

@@ -15,6 +15,7 @@ export function permittedSection(id,pc,state,streaming) {
     return scopes.includes('configuration') && (controllers || (id==='shortcuts' && keyboard));
   }
   if (id === 'file-transfer') return scopes.includes('file-transfer') && state.fileTransfer === true && enabled?.[id] !== false;
+  if (id === 'launcher') return scopes.includes('automation');
   if (id === 'actions') return actionGroups(pc,state).some(group => group.id !== 'aliases');
   return scopes.includes('configuration') && (!components||components[id]);
 }
@@ -78,7 +79,6 @@ function quickPages(pages,pc,state) {
   if(pages.streaming)pages['start-streaming']={name:'Start Streaming',group:'Quick Controls',icon:'start-streaming'};
   if(pages['file-transfer'])pages['file-transfer-menu']={name:'File Transfer Menu',group:'Application Menus',icon:'file-transfer',target:'file-transfer'};
   if(pages['file-transfer'])pages['file-transfer']={name:'File Transfer',icon:'file-transfer',picker:true,group:'Quick Controls'};
-  if(pc?.scopes.includes('automation'))pages.launcher={name:'Apps & Automation',icon:'automation',category:'launcher',group:'Action Categories'};
   if(pc&&audioControlsAvailable(pc,state)){
     pages['audio-output']={name:'Select Audio',icon:'audio',picker:true,group:'Quick Controls'};
     pages['system-volume']={name:'System Volume',icon:'volume',span:'full',inline:true,group:'Quick Controls'};

@@ -20,7 +20,8 @@ case "$*" in
 'list short sinks') [[ $MODE = empty ]] || printf '1 A\\n2 sink-sunshine-test\\n3 B\\n';;
 'get-default-sink') echo A;;
 *json*) if [[ $MODE = bad ]]; then echo broken
-elif [[ $3 = sinks ]]; then echo '[{"name":"B","properties":{"object.id":42}}]'
+elif [[ $MODE = empty ]]; then echo '[]'
+elif [[ $3 = sinks ]]; then echo '[{"name":"A"},{"name":"internal","properties":{"node.hidden":true}},{"name":"virtual","properties":{"object.id":42}}]'
 else echo '[{"index":1},{"index":2,"properties":{"node.dont-move":true}},{"index":3,"properties":{"media.name":"keepalive"}}]'; fi;;
 esac
 """)
@@ -33,8 +34,8 @@ esac
                 result=subprocess.run(['/bin/bash',script,'cycle-output'],cwd=root,env=dict(
                     os.environ,PATH=tmp,MODE=mode,BAZZITE_AUDIO_CONTROL_IN_SCOPE='1'),capture_output=True)
                 lines=log.read_text().splitlines()
-                self.assertEqual(result.returncode,int(mode=='empty'),result.stderr)
-                self.assertEqual('set-default-sink B' in lines,mode!='empty')
+                self.assertEqual(result.returncode,int(mode in ('empty','bad')),result.stderr)
+                self.assertEqual('set-default-sink virtual' in lines,mode not in ('empty','bad'))
                 self.assertEqual('set-default 42' in lines,mode=='normal')
                 self.assertEqual([x for x in lines if x.startswith('move-')],
-                                 ['move-sink-input 1 B'] if mode in ('normal','no-wp') else [])
+                                 ['move-sink-input 1 virtual'] if mode in ('normal','no-wp') else [])

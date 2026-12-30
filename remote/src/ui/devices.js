@@ -32,19 +32,22 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
     const categories = Array.isArray(inv.categories) && inv.categories.length ? inv.categories
       : ['Controllers','Wireless Receivers','Mice','Keyboards','Audio Devices','Other Devices','Uncategorized'];
     const sortDevs = list => [...list].sort((a, b) => (isConnected(b) ? 1 : 0) - (isConnected(a) ? 1 : 0) || String(a.name || '').localeCompare(String(b.name || '')));
-    const byCat = new Map(categories.map(c => [c, []]));
+    const sections=[...categories,'Hidden Devices'];
+    const byCat = new Map(sections.map(c => [c, []]));
     for (const dev of sortDevs(devices)) {
-      const cat = dev.category || (dev.classification === 'Controller' ? 'Controllers' : 'Uncategorized');
+      const cat = dev.hidden?'Hidden Devices':dev.category || (dev.classification === 'Controller' ? 'Controllers' : 'Uncategorized');
       (byCat.get(cat) || byCat.get('Uncategorized') || byCat.get('Other Devices')).push(dev);
     }
     let renderedAny = false;
-    for (const cat of categories) {
+    for (const cat of sections) {
       const items = byCat.get(cat) || [];
       if (!items.length) continue;
       renderedAny = true;
-      const section = node('details', {class:'card stack',open:cat!=='Uncategorized','data-group':'category-'+cat},
+      const section = node('details', {class:'card stack',open:cat!=='Uncategorized'&&cat!=='Hidden Devices','data-group':'category-'+cat},
         node('summary', {}, `${cat} (${items.length})`));
       for (const d of items) {
+        const visibility=button(d.hidden?'Show':'Hide',()=>bcmCompanion.changeVisibility(d,h.deviceAction));
+        if(d.hidden){section.append(row(node('strong',{},d.name),visibility));continue;}
         const connected = isConnected(d);
         const bat = batteryOf(d);
         const batText = bat && Number.isInteger(bat.capacity) ? `${bat.capacity}%${bat.status ? ' · ' + bat.status : ''}` : '';
@@ -103,7 +106,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
               const next = await bcmCompanion.ask('Device name (leave empty to restore original)', d.alias || d.name);
               if (next !== null) void h.deviceAction({action:'rename', id:d.id, name:next});
             }, {symbol:'edit'}),
-              field('Device Type', typeSelect),
+              visibility,field('Device Type', typeSelect),
               audioBox,
               detailsList)));
         section.append(rowItem);
@@ -121,7 +124,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
   }
 
   // Wake Settings tab: Wake from Sleep, After Wake, Advanced Wake Settings (collapsed).
-  const wakeEligible = devices.filter(d => d.classification === 'Controller' ||
+  const wakeEligible = devices.filter(d=>!d.hidden).filter(d => d.classification === 'Controller' ||
     Boolean(d.manualClassification) || Boolean(d.deviceTypeOverride) || d.canToggle || d.enabled);
   const wakeSection = card(node('h2', {}, 'Wake from Sleep'),
     notice('Hardware wake permissions are independent of device type and Startup & Wake actions.'));
@@ -166,7 +169,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
   const wakeAutoHost = node('div', {class:'stack','data-automations':''});
   if (globalThis.bcmCompanion?.wakeAutomations && pc.scopes.includes('automation')) {
     void globalThis.bcmCompanion.wakeAutomations(wakeAutoHost, data => h.companion(pc, 'automation', data), {
-      onManageAll: () => { location.hash = '#actions/automations'; },
+      onManageAll: () => { location.hash = '#launcher'; },
     });
   } else {
     wakeAutoHost.append(notice('Grant Apps and automation in Manager to edit Startup & Wake rules from Remote.'));

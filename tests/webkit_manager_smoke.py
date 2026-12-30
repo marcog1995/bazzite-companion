@@ -405,7 +405,6 @@ window.fetch = async (path, opts = {}) => {
     cleanupRequest = JSON.parse(opts.body);
     return Response.json({message:'Cleanup started.',jobToken:'fixture-job'});
   }
-  if (path === '/api/controller/wake/changes') return new Promise(() => {});
   if(operation==='certificate-support'){
     fixtureHttpsDraft.requested=true;
     if(certificateSupportState==='missing')return Response.json({jobToken:'certificate-job'});
@@ -1411,9 +1410,9 @@ def exercise(html, origin, width):
         [...row.querySelectorAll('.device-permission-list label')].every(label=>!label.textContent.includes('Paired phone')) &&
         [...row.querySelectorAll('.device-permission-list label')].some(label=>label.textContent.trim()==='File Transfer');''') == 'true'
     assert run("return document.querySelector('#lanWakeAdapters [data-lan-wake-adapter]') !== null && document.querySelector('#lanWakeAdapters').textContent.includes('Availability:') && document.querySelector('#lanWakeAdapters').textContent.includes('MAC address') && document.querySelector('#lanWakeAdapters [data-lan-wake-adapter] .chip').textContent === 'System default'") == 'true'
-    assert run("return !document.querySelector('#remoteDevices [type=checkbox]').checked") == 'true'
-    run("document.querySelector('#remoteDevices [type=checkbox]').click();return true;")
-    wait_for(lambda: run("return fileAccess && document.querySelector('#remoteDevices [type=checkbox]').checked") == 'true')
+    assert run("return !document.querySelector('#remoteDevices [data-permission=file-transfer]').checked") == 'true'
+    run("document.querySelector('#remoteDevices [data-permission=file-transfer]').click();return true;")
+    wait_for(lambda: run("return fileAccess && document.querySelector('#remoteDevices [data-permission=file-transfer]').checked") == 'true')
     wait_for(lambda: run("return document.querySelector('#lanWakeAdapters code')?.textContent") == '02:00:00:00:00:01')
     run("document.querySelector('[data-lan-wake-action=enable]').click();return true;")
     wait_for(lambda: 'Ethernet wake setting saved' in run("return document.querySelector('#lanWakeMessage').textContent"))
@@ -1531,7 +1530,7 @@ def exercise(html, origin, width):
     run("streamingManaged=true;await refreshRemote();return true;")
     wait_for(lambda: run("return !document.querySelector('#remoteStreamingManagedSettings').hidden && document.querySelector('#remoteStreamingExternalNote').hidden") == 'true')
     assert run("return document.querySelector('#remoteDevices label:last-of-type input').checked") == 'false'
-    assert run("return [...document.querySelectorAll('#remoteDevices .device-permission-list label')].every(label=>!label.textContent.includes('Paired phone')) && document.querySelector('#remoteDevices .device-permission-list label:last-of-type').textContent.trim() === 'Remote Streaming' && document.querySelector('#remoteDevices .device-permission-list label').textContent.trim() === 'File Transfer'") == 'true'
+    assert run("return [...document.querySelectorAll('#remoteDevices .device-permission-list label')].every(label=>!label.textContent.includes('Paired phone')) && document.querySelector('#remoteDevices .device-permission-list label:last-of-type').textContent.trim() === 'Remote Streaming' && ['configuration','control','clipboard','custom','file-transfer'].every(key=>document.querySelector('#remoteDevices [data-permission='+key+']'))") == 'true'
     run("bcmCompanion.ask=async()=>true;document.querySelector('#remoteDevices label:last-of-type input').click();return true;")
     wait_for(lambda: 'Remote Streaming is ready. Open Remote Streaming on your paired device and select Start Streaming.' == run(
         "return document.querySelector('#remoteStreamingStatus').textContent"))

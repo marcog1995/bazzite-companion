@@ -241,13 +241,6 @@ def validate_encoder(value):
     return value
 
 
-def encoder_preference(config=None):
-    config = settings() if config is None else config
-    if not config.get('managed'):
-        return 'auto'
-    return validate_encoder(stored_preferences(config)['encoder'])
-
-
 def set_encoder(value):
     value = validate_encoder(value)
     config = settings()

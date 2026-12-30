@@ -58,7 +58,7 @@ Publish only when the maintainer explicitly requests a release. The canonical re
 | Experimental | `experimental` | `X.Y.Z-experimental.N` | `vX.Y.Z-experimental.N` | Pre-release |
 | Stable | `main` | `X.Y.Z` | `vX.Y.Z` | Official release |
 
-Start the Experimental revision at `1`. Increment it for each new build of the same base version.
+An unnumbered experimental release such as `1.6.5-experimental` sorts before the first numbered revision. Start numbered Experimental revisions at `1`. Increment it for each new build of the same base version.
 The base version remains available for a later Stable publication. The historical `v1.5.0`
 pre-release keeps its original tag and files.
 

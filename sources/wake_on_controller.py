@@ -108,7 +108,6 @@ from wake_monitor import (
     meaningful_input as meaningful_input,
     resume_decision as resume_decision,
     transport_irqs,
-    wait_device_change as wait_device_change,
     wake_count,
     wake_event_changes as wake_event_changes,
 )
@@ -179,7 +178,6 @@ def categorize_device(row):
 OBSERVED = {}
 OBSERVED_LOCK = threading.Lock()
 SYSFS = Path('/sys')
-POWER_SUPPLY = SYSFS / 'class' / 'power_supply'
 STEAM_VENDOR = '28de'
 STEAM_WIRED_PRODUCTS = frozenset({'1102', '1302', '1303', '1305'})
 STEAM_RECEIVER_PRODUCTS = frozenset({'1142', '1304'})
@@ -268,7 +266,7 @@ def controller_status(home=None, *, host=None):
     devices = []
     for key, target in context['devices'].items():
         selected = context['classes'].get(key)
-        if selected != CONTROLLER:
+        if selected != CONTROLLER or key in monitor.get('hidden',{}):
             continue
         if getattr(target, 'steam_role', None) == 'receiver' or target.connection == RECEIVER:
             continue
@@ -328,7 +326,7 @@ def triton_slots(host, home, receiver):
         except (OSError, ValueError):
             continue
         if host.usb_parent(device) == receiver:
-            slots[device.parent.name.split(':')[-1]] = node
+            slots[device.parent.name.split(':')[-1]] = (node,entry.get('connection'))
     return slots
 
 
@@ -397,7 +395,7 @@ def legacy_usb_keys(target, records):
 
 def migrate_usb_preferences(settings, key, legacy, receiver, records):
     candidates = [candidate for candidate in legacy if candidate != key]
-    maps = ('classifications','aliases','wakeDesired','audioOutput','audioOutputTarget')
+    maps = ('classifications','hidden','rememberedDevices','audioLinks','audioReferences','aliases','wakeDesired','audioOutput','audioOutputTarget')
     for setting in maps:
         values = settings.get(setting,{})
         selected = [values[entry] for entry in (key,*candidates) if entry in values]
@@ -473,7 +471,9 @@ def resolve_usb_targets(devices, settings, *, records=None):
                 elif previous.get('hardware',[None])[0] != legacy:
                     target.note += f' Matched the saved device using {evidence} on a different USB path.'
                 stable_summary = {**target.remembered(),'usbReceiver':None}
-                registry[key] = {'device':stable_summary,'hardware':hardware}
+                if (previous or target.automatic==CONTROLLER or any(key in settings.get(field,{})
+                        for field in ('aliases','classifications','wakeDesired','hidden','rememberedDevices','audioOutput'))):
+                    registry[key] = {'device':stable_summary,'hardware':hardware}
         target.key = key
         result[key] = target
     if records is not None:
@@ -490,7 +490,7 @@ def receiver_wake_enabled(settings, receiver):
 
 def allows_controller_wake(settings, key, receiver):
     desired = settings.get('wakeDesired', {}).get(key)
-    return desired is not False and receiver_wake_enabled(settings,receiver)
+    return key not in settings.get('hidden',{}) and desired is not False and receiver_wake_enabled(settings,receiver)
 
 
 def remember_hub_receiver(settings, row):
@@ -630,6 +630,8 @@ def set_controller_audio(home, key, enabled, *, output_target=None, host=None):
     row = next((item for item in result['devices'] if item['id'] == key), None)
     if row is None:
         raise ValueError('Choose a detected controller.')
+    if row.get('hidden'):
+        raise ValueError('Show this device first.')
     if row.get('classification') != CONTROLLER:
         raise ValueError('Classify this device as a controller before changing its audio output.')
     audio = row.get('audio') or {}
@@ -708,6 +710,8 @@ def reconcile_controller_audio(home, host=None):
     home = Path(home)
     settings = wake_monitor_settings(home)
     prefs = settings.get('audioOutput')
+    if isinstance(prefs,dict):
+        prefs = {k:v for k,v in prefs.items() if k not in settings.get('hidden',{})}
     if not isinstance(prefs, dict) or not any(type(value) is bool for value in prefs.values()):
         try:
             bridge = controller_bt_audio.reconcile_service(home, [])
@@ -772,7 +776,7 @@ def eligible_usb_wake(host, inputs, settings=None):
     devices, _ = resolve_usb_targets(host.usb_targets(inputs,known),settings)
     for target in devices.values():
         path = target.path
-        if (target.value is not True or path is None or target.ambiguous or
+        if (target.key in settings.get('hidden',{}) or target.value is not True or path is None or target.ambiguous or
                 classification(settings, target.key, target.automatic) != CONTROLLER):
             continue
         # A combined receiver can wake from a keyboard or mouse; its counter
@@ -970,7 +974,7 @@ def steam_game_mode_ready(proc=Path('/proc')):
     return False
 
 
-def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=None):
+def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=None, window_factory=None):
     """Watch logind from the existing controller reader."""
     from gi.repository import Gio, GLib
 
@@ -1030,16 +1034,29 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
 
     pre_mode = None
 
-    def trigger_wake_automations(then):
+    progress = None
+    reported = set()
+
+    def trigger_wake_automations(then=None):
+        nonlocal reported
+        # The input monitor continues through the full attribution window.
         ids = reconnected_cycle | sources.reconnected
+        window = progress
+        if then is None and (not window or not ids-reported):
+            return
+        reported = ids
         options = dict(pre_mode=pre_mode, device_types=dict(sources.types),
                        detection_failed=detection_failed or sources.failed, cancel_event=resume_cancel)
 
         def dispatch():
             try:
-                on_resume_cycle(ids, **options)
+                if window:
+                    window.observe(ids,final=then is not None,**options)
+                else:
+                    on_resume_cycle(ids, **options)
             finally:
-                GLib.idle_add(then)
+                if then:
+                    GLib.idle_add(then)
 
         threading.Thread(target=dispatch, name='bcm-wake-automations', daemon=True).start()
 
@@ -1102,6 +1119,10 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
         if not collect_cycle:
             return observe_source(session, source, key, receiver=receiver, reconnected=reconnected)
         # Keep the first evidence for each controller until the window closes.
+        if not reconnected and key and allows_controller_wake(wake_monitor_settings(home),key,receiver):
+            # Keep verified hardware evidence under its own ID. A receiver
+            # counter cannot identify which of several wireless slots woke.
+            reconnected_cycle.add(key)
         source_candidates.setdefault(key, (source, receiver, reconnected))
         return False
 
@@ -1236,9 +1257,15 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
             detection_failed = True
             conflicts.add('Wake evidence became unavailable')
         if time.monotonic() < deadline:
+            if collect_cycle and progress:
+                trigger_wake_automations()
             return GLib.SOURCE_CONTINUE
 
         key = resume_decision(resume_activity, bool(conflicts))
+        if key and key in resume_activity and any(item.key==key for item in live.values()):
+            item = resume_activity[key]
+            if item.wake_allowed and allows_controller_wake(wake_monitor_settings(home),key,item.receiver):
+                reconnected_cycle.add(key)
         if collect_cycle and callable(on_resume_cycle):
             cycle = resume_cancel
 
@@ -1270,7 +1297,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
 
     def on_sleep(_bus, _sender, _path, _interface, _member, args, _data=None):
         nonlocal sources, before_sleep, inhibitor, wake_timer, armed_test, collect_cycle, detection_failed
-        nonlocal pre_mode
+        nonlocal pre_mode, progress, reported
         sleeping, = args.unpack()
         try:
             if sleeping:
@@ -1341,6 +1368,8 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                 observation(None,None,None)
                 record(prior + 'No completed suspend cycle was observed.')
                 return
+            progress = window_factory() if collect_cycle and window_factory else None
+            reported = set()
             irq = evidence(read_text,None,host.sysfs/'power/pm_wakeup_irq')
             irq = irq if irq and irq.isdecimal() and int(irq) else None
             details = set()
@@ -1489,6 +1518,7 @@ class Target:
     index: str | None = None
     steam_role: str | None = None
     runtime_node: str | None = None
+    generation: int | None = None
 
     def summary(self):
         return {'name': self.name, 'connection': self.connection, 'names': self.names}
@@ -1964,15 +1994,6 @@ class Host:
                 nodes[node] = name or 'Steam Controller'
         return nodes
 
-    def steam_controller_attached(self, path, grouped, supplies=None):
-        if grouped.get(path):
-            return True
-        if supplies is None:
-            supplies = self.steam_power_supplies()
-        return any(usb == path or (usb is not None and usb == path)
-                   or (folder == path or path in folder.parents)
-                   for _name, folder, usb in supplies)
-
     def usb_targets(self, inputs, known, *, discover=False):
         grouped = self.usb_gamepads(inputs)
         steam_interfaces = {}
@@ -2030,27 +2051,22 @@ class Host:
                     for _name, folder, usb in steam_supplies)
                 if attached:
                     controller_names = sorted(controller_nodes.values(), key=str.casefold)
-                    slot = ''
-                    for node in sorted(controller_nodes, key=str):
-                        uniq = read_text(node/'uniq') or ''
-                        if uniq:
-                            slot = uniq
-                            break
-                    if not slot:
+                    slots = {value for node in controller_nodes if (value:=read_text(node/'uniq'))}
+                    if not slots:
                         for supply_name, _folder, usb in steam_supplies:
                             if usb == path and '-' in supply_name:
-                                slot = supply_name.rsplit('-', 1)[-1]
-                                break
+                                slots.add(supply_name.rsplit('-', 1)[-1])
                     base_identity = identity if identity is not None else (str(path),)
-                    controller_key = device_key('usb', 'steam-wireless-controller', *base_identity, slot)
-                    controller_name = controller_names[0] if controller_names else 'Steam Controller'
-                    controller_target = Target(
-                        controller_key, controller_name, 'Wireless', None, 'Unsupported',
-                        'The Steam Controller is connected through its wireless receiver. Wake is configured on the receiver row.',
-                        present=True, connected=True, names=controller_names, usb=identity, path=path,
-                        location=identity[1] if identity else path.name, automatic=CONTROLLER,
-                        steam_role='controller')
-                    devices[controller_key] = controller_target
+                    for slot in sorted(slots or {''}):
+                        controller_key = device_key('usb', 'steam-wireless-controller', *base_identity, slot)
+                        controller_name = controller_names[0] if controller_names else 'Steam Controller'
+                        controller_target = Target(
+                            controller_key, controller_name, 'Wireless', None, 'Unsupported',
+                            'The Steam Controller is connected through its wireless receiver. Wake is configured on the receiver row.',
+                            present=True, connected=True, names=controller_names, usb=identity, path=path,
+                            location=identity[1] if identity else path.name, automatic=CONTROLLER,
+                            steam_role='controller')
+                        devices[controller_key] = controller_target
                 continue
             receiver = path in receivers or (
                 bool(names) and re.search(r'\b(receiver|dongle|wireless adapter)\b', product or '', re.I))
@@ -2255,7 +2271,7 @@ def _usb_devices_with_slots(host, home, inputs, known):
     for receiver in list(usb_devices.values()):
         if receiver.steam_role != 'receiver' or read_text(receiver.path/'idProduct') != '1304':
             continue
-        for slot, node in triton_slots(host, home, receiver.path).items():
+        for slot, (node,generation) in triton_slots(host, home, receiver.path).items():
             identity = receiver.serial_key or receiver.fingerprint or receiver.key
             if receiver_ids[identity] > 1:
                 # Identical descriptors cannot identify a controller across ports.
@@ -2264,7 +2280,7 @@ def _usb_devices_with_slots(host, home, inputs, known):
             controller = Target(key, 'Steam Controller', 'Wireless', None, 'Unsupported',
                                 'Configure wake on the wireless receiver.', present=True,
                                 connected=True, path=receiver.path, automatic=CONTROLLER,
-                                steam_role='controller', runtime_node=node)
+                                steam_role='controller', runtime_node=node,generation=generation)
             usb_devices[key] = controller
     return usb_devices
 
@@ -2336,14 +2352,14 @@ def _restore_standby_receivers(host, monitor, devices, adapters, known):
     return hubs, restored_rows
 
 
-def _audio_inventory(host, devices, classes, objects):
+def _audio_inventory(host, devices, classes, objects, hidden=()):
     """Find USB cards and Bluetooth devices for controllers that are present."""
     audio_cards = []
     audio_matches = {}
     audio_bt_devices = []
     audio_bt_matches = {}
     usb_audio_needed = any(
-        classes.get(key) == CONTROLLER and target.present and
+        (classes.get(key) == CONTROLLER or key in hidden) and target.present and
         target.connection != 'Bluetooth' and not str(key).startswith('bt-')
         for key, target in devices.items())
     bluetooth_audio_needed = any(
@@ -2490,11 +2506,16 @@ def _device_row(target, view):
             row.update(canToggle=True,enabled=False,hardwareEnabled=False)
         row['adapterSetup'] = bool(adapter.get('canEnable') or scan or
                                    (adapter.get('enabled') and view.host.scan_available))
-        if not scan and row['adapterSetup'] and row['enabled'] and row['canToggle'] and adapter.get('state') == 'Enabled':
+        if target.key not in view.monitor.get('hidden',{}) and not scan and row['adapterSetup'] and row['enabled'] and row['canToggle'] and adapter.get('state') == 'Enabled':
             adapter.setdefault('setupControllers',[]).append(target.key)
         if scan and scan['owner'] != view.uid:
             row.update(canToggle=False,canRetry=False,adapterSetup=False)
             row['diagnostic'] += ' Another desktop account manages wake on this adapter.'
+    audio_name = view.audio_matches.get(target.key,{}).get('name') or row.get('audio',{}).get('sink_name')
+    if audio_name:
+        row['audioIdentity'] = hashlib.sha256(audio_name.encode()).hexdigest()
+    if target.key in view.monitor.get('hidden',{}):
+        row.update(hidden=True,enabled=False,canToggle=False,canRetry=False,canTest=False,audio={})
     return row
 
 
@@ -2506,6 +2527,7 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True, sources_only=Fals
     monitor = wake_monitor_settings(home)
     known.update(classification_inventory(monitor) | registered_usb_inventory(monitor))
     known.update(monitor.get('pairedDevices',{}))
+    known.update(monitor.get('rememberedDevices',{}))
     test = monitor.get('test') or {}
     if test.get('device'):
         known.setdefault(test['id'],test['device'])
@@ -2578,10 +2600,10 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True, sources_only=Fals
             rows[key] = dict(name=monitor.get('aliases', {}).get(key) or target.name,
                              deviceType=CATEGORY_TO_DEVICE_TYPE[category],
                              connected=target.present and target.connected is not False,
-                             instance=usb_device_instance(target) if isinstance(target.path, Path) else None)
+                             instance=(usb_device_instance(target),target.generation) if isinstance(target.path, Path) else None)
         failed = {prefix for prefix, label in [('bt-', 'Bluetooth:'), ('usb-', 'USB:')]
                   if any(message.startswith(label) for message in diagnostics)}
-        return rows, failed
+        return {k:v for k,v in rows.items() if k not in monitor.get('hidden',{})}, failed
     # Keep a physical pad selectable after its live receiver association expires.
     for key, name in monitor.get('knownControllers', {}).items():
         if key not in devices and key not in removed and KEY.fullmatch(key):
@@ -2589,7 +2611,18 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True, sources_only=Fals
     counters = wake_event_counters(host)
     classes = {key: classification(monitor, key, target.automatic) for key, target in devices.items()}
     audio_cards, audio_matches, audio_bt_devices, audio_bt_matches = (
-        _audio_inventory(host,devices,classes,objects) if audio else ([],{},[],{}))
+        _audio_inventory(host,devices,classes,objects,monitor.get('hidden',{})) if audio else ([],{},[],{}))
+    if audio and monitor.get('hidden'):
+        # Bind only confirmed sound cards and the managed controller sink.
+        cards = _correlate_controller_audio(host,devices,audio_cards)
+        links_by_device = {}
+        for key in monitor['hidden']:
+            names = [cards.get(key,{}).get('name'),audio_bt_matches.get(key,{}).get('sink_name')]
+            if any(names):
+                links_by_device[key] = [hashlib.sha256(n.encode()).hexdigest() for n in names if n]
+        if any(monitor.get('audioLinks',{}).get(k)!=v for k,v in links_by_device.items()):
+            with edit_wake_monitor(home) as monitor:
+                monitor.setdefault('audioLinks',{}).update(links_by_device)
     observations = monitor.get('observations', {})
     diagnostics.append(('Wake source evidence: ' + str(len(counters)) +
                         ' readable device event counters. ' if counters else 'Wake source evidence: no readable device event counters. ') +
@@ -2956,11 +2989,47 @@ def dormant_bluetooth_controllers(host, home, key, settings):
             and peer not in records and settings.get('wakeDesired',{}).get(peer) is not True]
 
 
+def referenced_devices(rule):
+    keys = set(rule.get('targets',[]))
+    if rule.get('target'):
+        keys.add(rule['target'])
+    for clause in rule.get('conditions',{}).get('items',[]):
+        for leaf in clause.get('items',[clause]):
+            keys.update(leaf.get('ids',[]))
+    for step in rule.get('steps',[]):
+        keys.update(step.get('params',{}).values())
+    return keys
+
+
+def device_references(keys):
+    return set(keys) | {hashlib.sha256(ascii(k).encode('ascii')).hexdigest() for k in keys}
+
+
+def remember_references(home,rule):
+    keys = referenced_devices(rule)
+    with OBSERVED_LOCK:
+        matches = {k:v for k,v in OBSERVED.items() if k.startswith(('usb-','bt-'))
+                   and keys.intersection(device_references([k]))}
+    if matches:
+        with edit_wake_monitor(home) as settings:
+            known = settings.setdefault('rememberedDevices',{})
+            for key,info in matches.items():
+                known.setdefault(key,{field:info[field] for field in ('name','connection','automatic')})
+
+
+def hidden_references(home):
+    state = wake_monitor_settings(home)
+    hidden = state.get('hidden',{})
+    return device_references(hidden) | {ref for key in hidden for ref in state.get('audioReferences',{}).get(key,[])}
+
+
 def change_device(home, key, action, *, host=None, confirmed=False, interactive=False, apply_usb=None, remote=False):
     host = host or Host()
     row = next((item for item in inventory(host,home)['devices'] if item['id'] == key),None)
     if row is None:
         raise ValueError('This controller is unavailable. Refresh devices and choose it again.')
+    if row.get('hidden'):
+        raise ValueError('Show this device before changing wake settings.')
     if action == 'remove' and not confirmed:
         raise ValueError('Confirm removing the saved wake settings for this device.')
     settings = wake_monitor_settings(home)
@@ -3019,7 +3088,7 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
             state['wakeDisabledReceivers'] = [item for item in state.get('wakeDisabledReceivers',[]) if item != receiver]
             if action == 'remove':
                 for setting in ('classifications','aliases','observations','reconnections',
-                                'usbDevices','pairedDevices','knownControllers','audioOutput','audioOutputTarget',
+                                'usbDevices','pairedDevices','rememberedDevices','audioLinks','audioReferences','knownControllers','audioOutput','audioOutputTarget',
                                 'audioInput','audioInputSource','audioMuteSync'):
                     state.get(setting,{}).pop(key,None)
                 state.get('hubReceivers',{}).pop(receiver,None)

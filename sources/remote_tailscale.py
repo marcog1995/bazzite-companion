@@ -188,7 +188,7 @@ def enable_service(*, sign_in=False):
             raise ValueError('Tailscale is unavailable on this Bazzite image.')
         with installation_lock():
             host_dependencies.stage(Path.home(),['tailscale'],
-                                    lambda args: subprocess.run(args,check=True),idempotent=True)
+                                    lambda args: subprocess.run(args,check=True))
         raise ValueError('Restart Bazzite to activate Tailscale, then run setup again.')
     info = status()
     if info['state'] == 'Inactive':

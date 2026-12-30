@@ -616,6 +616,46 @@ class LayoutTests(unittest.TestCase):
     def fail_capture_shutdown(self):
         raise TimeoutError
 
+    def test_physical_adaptive_and_virtual_fixtures(self):
+        streaming = import_module('remote_streaming')
+        tv = [3840,2160,120]
+        full = [1920,1080,60]
+        fast = [1920,1080,165]
+        small = [1280,720,60]
+        options = dict(bitrate=20000,fps=60,resolution='1080p')
+        preset = streaming.quality(options)
+        cases = [
+            ((1920,1080,1,False,False),[tv,full],full,1,(1920,1080)),
+            ((1024,768,2,True,True),[fast,full,small],fast,1.5,(2048,1536)),
+            ((390,844,3,True,True),[full,small],small,1.25,(992,2160)),
+            ((844,390,3,True,True),[full,small],small,1.25,(2528,1168)),
+        ]
+        for viewport,modes,expected,scale,virtual in cases:
+            with self.subTest(viewport=viewport):
+                before = {'P':output(modes[0],[0,0],1,hdr=True)}
+                plan = layout.adaptive_plan(before,{'P':dict(enumerate(modes))},viewport)
+                self.assertEqual((plan['P']['mode'],plan['P']['scale']),(expected,scale))
+                self.assertEqual((before['P']['mode'],before['P']['scale']),(modes[0],1))
+                self.assertTrue(plan['P']['hdr'])
+                for row in (before['P'],plan['P']):
+                    display = dict(mode='%dx%d@%d'%tuple(row['mode']))
+                    self.assertEqual(streaming.stream_dimensions(options,preset,False,display,None)[0],(1920,1080))
+                w,h,dpr,coarse,touch = viewport
+                data = dict(width=w,height=h,screenWidth=w,screenHeight=h,dpr=dpr,coarse=coarse,touch=touch)
+                self.assertEqual(streaming.virtual_dimensions('1080p',True,data),virtual)
+                self.assertEqual(streaming.stream_dimensions(options,preset,True,None,(virtual,True,True))[0],virtual)
+        self.current['DP-2']['rotation'] = 'left'
+        original = deepcopy(self.current)
+        plan = layout.adaptive_plan(self.current,self.modes,cases[0][0])
+        self.assertEqual([k for k,v in plan.items() if v['enabled']],['DP-1'])
+        self.assertEqual(plan['DP-2']['rotation'],'left')
+        self.assertEqual(self.current,original)
+        for session in ('game','x11'):
+            instance = layout.Layout(None,lambda:session)
+            with patch.object(instance,'snapshot',side_effect=AssertionError):
+                self.assertIn('current configuration',instance._apply('adaptive',{},None))
+                self.assertEqual(instance._apply('current',{},None),'')
+
     def test_phone_tablet_and_desktop_choose_an_advertised_mode(self):
         configs = [
             layout.adaptive_plan(self.current,self.modes,data) for data in (

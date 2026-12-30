@@ -96,6 +96,8 @@ def publish_runtime_state(readers):
             if not isinstance(node, str) or not isinstance(info, dict):
                 continue
             entry = {'connected': info.get('connected') is True}
+            if type(info.get('connection')) is int:
+                entry['connection'] = info['connection']
             capacity = info.get('capacity')
             if isinstance(capacity, int) and not isinstance(capacity, bool) and 0 <= capacity <= 100:
                 entry['capacity'] = capacity
@@ -455,15 +457,18 @@ class HidReader:
             node = self.nodes[fd]
             battery = decode_battery(data)
             if battery is not None:
+                prior = self.wireless.get(node,{})
+                battery['connection'] = prior.get('connection') or time.monotonic_ns()
                 if self.wireless.get(node) != battery:
                     self.wireless[node] = battery
                     self._publish_runtime()
                 continue
             wireless = decode_wireless_event(data)
             if wireless is not None:
-                if not wireless or not self.wireless.get(node, {}).get('connected'):
-                    self.wireless[node] = {'connected': wireless}
-                    self._publish_runtime()
+                # A receiver may deliver disconnect and reconnect between wake samples.
+                self.wireless[node] = (dict(self.wireless.get(node,{}),connected=True,connection=time.monotonic_ns())
+                                       if wireless else {'connected':False})
+                self._publish_runtime()
                 if not wireless:
                     self.held[fd] = frozenset()
                     self._publish()
@@ -473,7 +478,7 @@ class HidReader:
                 self.other_reports += 1
                 continue
             if not self.wireless.get(node, {}).get('connected'):
-                self.wireless[node] = {'connected': True}
+                self.wireless[node] = {'connected': True, 'connection':time.monotonic_ns()}
                 self._publish_runtime()
             self.reports += 1
             self.last_report_at = self.loop.time()

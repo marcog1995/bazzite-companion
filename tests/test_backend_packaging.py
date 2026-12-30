@@ -93,7 +93,7 @@ class BackendPackagingTests(unittest.TestCase):
     def test_upgrade_installer_reconciles_missing_and_pending_removal_dependencies(self):
         source = (SRC_DIR/'bcm-components/bcm-toolkit/install-components.py').read_text()
         self.assertNotIn("optional host packages not present", source)
-        self.assertIn('stage_packages(pkgs, idempotent=a.upgrade, components=expanded)', source)
+        self.assertIn('stage_packages(pkgs, components=expanded)', source)
 
     def test_refresh_verifies_readers_and_detects_missing_version_sources(self):
         import update_install as updater

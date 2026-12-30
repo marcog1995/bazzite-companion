@@ -698,7 +698,7 @@ def streaming_permission(key, enabled, *, unencrypted_confirmed=False):
 
 
 def set_device_permission(key, enabled, permission, *, unencrypted_confirmed=False):
-    if permission not in ('streaming', 'file-transfer', 'remote-input','integrations','automation'):
+    if permission not in ('configuration','control','clipboard','custom','streaming', 'file-transfer', 'remote-input','integrations','automation'):
         raise ValueError('Choose an available device permission.')
     with pairing_lock():
         registered = devices()
@@ -711,7 +711,7 @@ def set_device_permission(key, enabled, permission, *, unencrypted_confirmed=Fal
         scopes = [scope for scope in entry['scopes'] if scope != permission]
         if enabled:
             scopes.append(permission)
-            validate_scopes(scopes,entry.get('realm','https'))
+        validate_scopes(scopes,entry.get('realm','https'))
         if permission=='integrations' and not enabled:
             _forget_integrations(key)
         entry['scopes'] = scopes

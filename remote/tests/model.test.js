@@ -576,6 +576,7 @@ test('creates fresh Remote storage for paired PCs and settings', async () => {
 
 test('keeps Quick Access ordering and hidden links independently from Favorites', () => {
   const favorites = [{id:'volume',label:''}];
+  assert.deepEqual(quickAccess(['actions/launcher','category:launcher','launcher','app-launcher']),['launcher','app-launcher']);
   assert.deepEqual(quickAccess(['audio','obsolete','system','controllers']),['actions','shortcuts']);
   assert.deepEqual(quickAccess(['app-launcher','sleep-timer','devices-wake']),['app-launcher','sleep-timer','devices-wake']);
   assert.deepEqual(quickAccess([]),[]);

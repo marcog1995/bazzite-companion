@@ -45,7 +45,7 @@ def receive(sock,deadline):
     return obj,header&65535,read(size-8)
 
 
-def connect(env):
+def bind_globals(env, protocols):
     name = env.get('WAYLAND_DISPLAY','')
     if not name or '/' in name or not env.get('XDG_RUNTIME_DIR'):
         raise ValueError('No local Wayland display.')
@@ -55,21 +55,28 @@ def connect(env):
         sock.connect(os.path.join(env['XDG_RUNTIME_DIR'],name))
         send(sock,1,1,words(2))  # get_registry
         send(sock,1,0,words(3))  # sync
-        global_id = None
+        bindings = {}
         deadline = time.monotonic()+2
         while True:
             obj,op,body = receive(sock,deadline)
             if obj==3:
                 break
-            if obj==2 and op==0 and body[4:-4]==string(PROTOCOL) and int.from_bytes(body[-4:],sys.byteorder)>=2:
-                global_id = int.from_bytes(body[:4],sys.byteorder)
-        if global_id is None:
-            raise ValueError('KWin virtual capture is unavailable.')
-        send(sock,2,0,words(global_id)+string(PROTOCOL)+words(2,4))
+            if obj==2 and op==0:
+                for interface,version in protocols:
+                    if body[4:-4]==string(interface) and int.from_bytes(body[-4:],sys.byteorder)>=version:
+                        bindings.setdefault(interface,int.from_bytes(body[:4],sys.byteorder))
+        for index,(interface,version) in enumerate(protocols,4):
+            if interface not in bindings:
+                raise ValueError('Required Wayland protocol unavailable.')
+            send(sock,2,0,words(bindings[interface])+string(interface)+words(version,index))
         return sock
     except BaseException:
         sock.close()
         raise
+
+
+def connect(env):
+    return bind_globals(env,[(PROTOCOL,2)])
 
 
 def create(sock,name,width,height):

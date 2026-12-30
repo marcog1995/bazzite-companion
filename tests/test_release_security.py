@@ -50,6 +50,9 @@ class ReleaseFeedTests(unittest.TestCase):
                 github_release('1.5.11-experimental.1', prerelease=False), {'tag_name': 'nightly'}, 'broken']
         self.assertEqual(release_feed.newest(rows, 'stable')['version'], '1.5.10')
         self.assertEqual(release_feed.newest(rows, 'experimental')['version'], '1.5.10-experimental.10')
+        versions = ['1.6.4-experimental.4','1.6.5-experimental','1.6.5-experimental.1','1.6.5']
+        self.assertEqual(sorted(reversed(versions),key=release_manager.version_order),versions)
+        self.assertEqual(release_feed.newest([github_release(versions[1])],'experimental')['version'],versions[1])
         self.assertIsNone(release_feed.newest({'message': 'rate limited'}, 'experimental'))
         asset = rows[3]['assets'][0]
         asset['browser_download_url'] = 'https://other.example/manager.pyz'

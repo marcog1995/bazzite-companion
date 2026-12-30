@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import struct
 import threading
-import time
 from wake_sysfs_host import (
     read_text,
 )
@@ -72,24 +71,6 @@ def transport_irqs(host, device):
         if irqs:
             return irqs
     return set()
-
-
-def wait_device_change():
-    import socket
-
-    with socket.socket(socket.AF_NETLINK,socket.SOCK_DGRAM | socket.SOCK_CLOEXEC,
-                       getattr(socket,'NETLINK_KOBJECT_UEVENT',15)) as events:
-        events.bind((0,1))
-        deadline = time.monotonic()+15
-        while (remaining := deadline-time.monotonic()) > 0:
-            events.settimeout(remaining)
-            try:
-                packet, sender = events.recvfrom(16384)
-            except TimeoutError:
-                break
-            if controller_uevent(packet,sender):
-                return True
-    return False
 
 
 def controller_uevent(packet, sender):

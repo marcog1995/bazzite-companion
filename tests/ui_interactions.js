@@ -30,7 +30,9 @@ try{
   await bcmCompanion.wakeAutomations(catalog,async data=>data.op==='targets'?
     {targets:data.deviceType==='Mouse'?{mouse:'Pointer'}:{keyboard:'Keys'}}:deviceCatalog);
   [...catalog.querySelectorAll('button')].find(b=>b.textContent==='Add automation').click();
-  const [when,filterMode,deviceType]=catalog.querySelectorAll('select');
+  const [cycle,when,filterMode,deviceType]=catalog.querySelectorAll('select');
+  if(cycle.value!=='wake'||cycle.querySelector('option:disabled')?.text!=='— Startup & Wake —')throw Error('Missing wake group');
+  when.value='wake-any';await when.onchange();
   filterMode.value='selected';await filterMode.onchange();
   deviceType.value='Mouse';await deviceType.onchange();
   if(!catalog.querySelector('input[value=mouse]')||catalog.querySelector('input[value=keyboard]'))throw Error('Wake device filter');
@@ -38,6 +40,15 @@ try{
   if(deviceType.parentElement.hidden||catalog.querySelector('input[value=mouse]')?.closest('.tool-stack')?.hidden===false)throw Error('Unexpected wake source');
   when.value='wake';await when.onchange();
   if(!deviceType.parentElement.hidden)throw Error('Every wake filter');
+  for(const width of [360,1040]){
+    catalog.style.width=width+'px';
+    for(const detection of ['wake','wake-any','wake-none']){
+      when.value=detection;await when.onchange();
+      if(when.getBoundingClientRect().width>width||cycle.getBoundingClientRect().width>width||
+         filterMode.parentElement.hidden!==(detection==='wake'))throw Error('Wake editor sizing or visibility');
+    }
+  }
+  catalog.style.removeProperty('width');
   const clickTool=label=>[...catalog.querySelectorAll('button')].find(b=>b.textContent===label).onclick();
   const saves=[];
   const requestTool=async data=>{
@@ -49,7 +60,7 @@ try{
   };
   await bcmCompanion.wakeAutomations(catalog,requestTool);
   await clickTool('Game Mode Switch');
-  const [,filter,category]=catalog.querySelectorAll('select');
+  const [,,filter,category]=catalog.querySelectorAll('select');
   if(category.value!=='Controller')throw Error('Missing preset filter');
   filter.value='selected';await filter.onchange();
   for(const key of ['a','b'])catalog.querySelector('input[value='+key+']').click();
@@ -75,8 +86,11 @@ try{
   const rule={id:'wake-1',kind:'profile',event:'game+',target:'2',enabled:true,local:true,name:'Play',
     history:[{at:'Today',result:'Completed'}],steps:[{id:'one',name:'Mute',delay:2}]};
   let revision=0;
-  const getRule=async data=>['targets','sources'].includes(data.op)?{targets:{1:'Game 10',2:'game 2'}}:
-    {items:[rule],catalogVersion:String(revision),events:{'game+':'Steam game started'},
+  let checkedRule;
+  const getRule=async data=>data.op==='validate'?(checkedRule=data,{message:'Checked'}):
+    data.op==='save'?(Object.assign(rule,data),{message:'Saved'}):['targets','sources'].includes(data.op)?{targets:{1:'Game 10',2:'game 2'}}:
+    {items:[rule],catalogVersion:String(revision),events:{'game+':'Steam game started','app+':'Application Started',desktop:'Desktop Mode Entered',
+        wake:'Always','device+':'Device Connected','remote+':'Remote Device Connected','network+':'Network Connected'},
       conditions:{running:'Steam game is running',time:'Time is within range'},actions:[{id:'one',name:'Mute',group:'Audio'}]};
   await bcmCompanion.actions(catalog,getRule,'profile');
   const folded=catalog.querySelectorAll('details[data-key]');
@@ -86,7 +100,13 @@ try{
   await catalog.refreshCatalog();
   if(!catalog.querySelector('details[data-key]').open)throw Error('Lost open automation');
   await clickTool('Edit');
-  await clickTool('Add Condition');
+  const grouped=catalog.querySelector('select');
+  if(grouped.querySelectorAll('option:disabled').length!==6||grouped.value!=='game+'||
+     grouped.querySelector('option[value="idle+"]'))throw Error('When groups and supported events');
+  const choices=[...grouped.options].filter(o=>!o.disabled);
+  if(new Set(choices.map(o=>o.value)).size!==choices.length||
+     choices.some(o=>!o.value)||grouped.querySelectorAll('option:disabled:checked').length)throw Error('Invalid event menu');
+  await clickTool('Add condition');
   await clickTool('Add subgroup');
   const gameSource=[...catalog.querySelectorAll('select')].find(s=>s.options[0]?.text==='Any Game');
   if(gameSource?.value!=='2'||gameSource.options[1].text!=='game 2')throw Error('Natural title order or selection lost');
@@ -94,6 +114,30 @@ try{
   if(conditions.length!==2)throw Error('Condition group');
   conditions[0].value='time';conditions[0].onchange();
   if(catalog.querySelectorAll('input[type=time]').length!==2)throw Error('Time range fields');
+  if(conditions[0].querySelectorAll('option:disabled').length!==2)throw Error('Condition categories');
+  let validationError;
+  catalog.addEventListener('bcm-result',event=>{validationError=event.detail.error&&event.detail.message;},{once:true});
+  await clickTool('Check sequence');
+  if(checkedRule||!validationError?.includes('Choose a condition'))throw Error('Incomplete subgroup accepted');
+  const nested=catalog.querySelector('.rule-subgroup');
+  const nestedAdd=[...nested.querySelectorAll('button')].find(b=>b.textContent==='Add condition');
+  await nestedAdd.onclick();
+  if(!nestedAdd.hidden||nested.querySelectorAll('.rule-row').length!==2)throw Error('Subgroup limit');
+  for(const menu of nested.querySelectorAll('select[aria-label="Condition"]')){
+    menu.value='time';menu.onchange();
+  }
+  await clickTool('Any (OR)');
+  await clickTool('Check sequence');
+  if(checkedRule?.conditions.match!=='any'||checkedRule.conditions.items[1].match!=='all'||
+     checkedRule.conditions.items[1].items.length!==2)throw Error('Independent group logic');
+  nested.querySelector('[aria-label="Remove condition"]').click();
+  if(nestedAdd.hidden||nested.querySelectorAll('.rule-row').length!==1)throw Error('Wrong condition removed');
+  await clickTool('Save');
+  await clickTool('Edit');
+  if(!catalog.querySelector('[aria-label="Main group logic"] [value="any"][aria-pressed=true]')||
+     catalog.querySelectorAll('.rule-subgroup .rule-row').length!==1)throw Error('Saved subgroup lost');
+  catalog.querySelector('.rule-subgroup [aria-label="Remove condition"]').click();
+  if(catalog.querySelector('.rule-subgroup')||catalog.querySelectorAll('.rule-row').length!==1)throw Error('Empty subgroup retained');
   await clickTool('Cancel');
   const routine={id:'routine-a',name:'Morning',kind:'routine',enabled:true,local:true,registered:true,steps:[]};
   const transitions=[];

@@ -13,6 +13,7 @@ import bcm_paths
 import config_transaction
 import manager_core as core
 import release_manager
+import wake_on_controller as wake
 
 
 def display_backend():
@@ -27,10 +28,14 @@ def detect_displays():
     return display_backend().discover()
 
 
-def connected_displays():
+def connected_displays(*, physical_only=False):
     discovery = display_backend()
     game = core.STEAM_ACTIONS.gamescope_active()
     physical = discovery.physical_displays(parse_edid=core.DISPLAY_AUDIO._parse_edid)
+    if physical_only:
+        return dict(connected=list(physical.values()),sessionMode='game' if game else 'desktop',
+                    gameModeDisplay=bcm_paths.managed_game_output(core.HOME) or '',canSelect=True,
+                    message='Sets the default connector for the next Game Mode session.')
     result = discovery.connected_displays(physical, {} if game else discovery.discover(), game=game)
     result['sessionMode'] = 'game' if game else 'desktop'
     result['gameModeDisplay'] = gamemode_display_state().get('selected', '')
@@ -224,13 +229,30 @@ def _selection_key(*parts):
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
+def output_key(row):
+    target = row.get('target', {})
+    card, port = target.get('card_name'), target.get('port_name')
+    return _selection_key('port', card, port) if card and port else _selection_key('sink', row['id'])
+
+
+def audio_references():
+    refs = {}
+    for row in core.DISPLAY_AUDIO.microphone_inventory():
+        if row.get('audioIdentity'):
+            refs.setdefault(row['audioIdentity'],[]).append(_selection_key('source',row['id']))
+    for row in screen_audio_outputs()['outputs']:
+        target = row.get('target',{})
+        for name in (target.get('card_name'),target.get('sink_name')):
+            if name:
+                refs.setdefault(hashlib.sha256(name.encode()).hexdigest(),[]).append(output_key(row))
+    return refs
+
+
 def audio_choices(inventory, microphones, microphone):
     """A card port keeps its identity when its profile becomes active."""
     outputs = []
     for row in inventory['outputs']:
-        target = row.get('target', {})
-        card, port = target.get('card_name'), target.get('port_name')
-        key = _selection_key('port', card, port) if card and port else _selection_key('sink', row['id'])
+        key = output_key(row)
         outputs.append(dict(id=key, live=row['id'], label=row['label'], available=row['available'],
                             current=row.get('active', False)))
     inputs = [dict(id=_selection_key('source', row['id']), live=row['id'], label=row['label'],
@@ -256,7 +278,7 @@ def selection_inventory(kind):
         return {'input':choices['input']} if kind=='microphone' else choices
     if kind not in ('display','directDisplay','gameDisplay'):
         raise ValueError('Unknown selector.')
-    data = connected_displays()
+    data = connected_displays(physical_only=True) if kind=='gameDisplay' else connected_displays()
     game = data['sessionMode']=='game'
     rows = []
     for row in data['connected']:
@@ -270,9 +292,42 @@ def selection_inventory(kind):
         rows.append(dict(id=key, aliases=[previous] if previous!=key else [],
                          live=row['id'], connector=connector if kind=='gameDisplay' else row.get('output'),
                          label=' · '.join(filter(None,(label,connector))),
-                         available=bool(unique and (kind=='gameDisplay' or data['canSelect'] and (not game or kind=='directDisplay') and row.get('output'))),
+                         ambiguous=not unique, available=bool(unique and (kind=='gameDisplay' or data['canSelect'] and (not game or kind=='directDisplay') and row.get('output'))),
                          current=connector==data['gameModeDisplay'] if kind=='gameDisplay' or game else row['enabled']))
     return dict(display=rows, sessionMode=data['sessionMode'], message=data['message'])
+
+
+def configuration_inventory(kind):
+    # Remember only opaque selector IDs and labels. Execution always probes again.
+    inventory = selection_inventory(kind)
+    hidden = wake.hidden_references(core.HOME)
+    # Backups made before selector history already carry reviewed step labels.
+    saved = wake.load_json(core.CONF/'automations.json',{})
+    with wake.edit_wake_monitor(core.HOME) as settings:
+        known = settings.setdefault('knownSelections',{})
+        for field in ('display','output','input'):
+            if field not in inventory:
+                continue
+            rows = list(inventory[field])
+            memory = known.setdefault(field,{})
+            for entry in saved.values():
+                for step in entry.get('steps',[]):
+                    key = step.get('params',{}).get(field)
+                    label = step.get('labels',{}).get(field)
+                    if key and label:
+                        memory.setdefault(key,label[:256])
+            live = set()
+            for row in rows:
+                live.update([row['id'],*row.get('aliases',[])])
+                if not row.get('ambiguous') and row.get('label'):
+                    memory[row['id']] = row['label'][:256]
+                for alias in row.get('aliases',[]):
+                    memory.pop(alias,None)
+            while len(memory)>128:
+                del memory[next(iter(memory))]
+            inventory[field] = [dict(r,known=not r.get('ambiguous')) for r in rows if r['id'] not in hidden] + [
+                dict(id=k,label=v,available=False,known=True,current=False) for k,v in memory.items() if k not in live and k not in hidden]
+    return inventory
 
 
 def selection_params(kind, params):
@@ -284,14 +339,24 @@ def selection_params(kind, params):
     return params
 
 
-def resolve_selection(kind, params):
+class SelectionUnavailable(ValueError):
+    """The reviewed device may still be connecting."""
+
+
+class AmbiguousSelection(ValueError):
+    pass
+
+
+def resolve_selection(kind, params, *, require_available=True):
     selection_params(kind, params)
-    inventory = selection_inventory(kind)
+    inventory = selection_inventory(kind) if require_available else configuration_inventory(kind)
     result = {}
     for field,key in params.items():
-        matches = [row for row in inventory[field] if (row['id']==key or key in row.get('aliases',())) and row['available']]
-        if len(matches)!=1:
-            raise ValueError(f'The selected {field} is unavailable or ambiguous. Scan again.')
+        matches = [row for row in inventory[field] if (row['id']==key or key in row.get('aliases',()))]
+        if len(matches)>1 or matches and matches[0].get('ambiguous'):
+            raise AmbiguousSelection(f'The selected {field} is ambiguous. Review the selection.')
+        if not matches or require_available and not matches[0]['available']:
+            raise SelectionUnavailable(f'The selected {field} is currently unavailable.')
         result[field] = matches[0]
     return result
 

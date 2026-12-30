@@ -365,7 +365,7 @@ def _controller_battery_records(prepared):
         matches = {key for key in matches
                    if getattr(devices.get(key), 'steam_role', None) != 'receiver'
                    and getattr(devices.get(key), 'connection', None) != RECEIVER}
-        if not matches or any(not evidence[key]['controller'] for key in matches):
+        if matches.intersection(monitor.get('hidden',{})) or not matches or any(not evidence[key]['controller'] for key in matches):
             continue
         present = [key for key in sorted(matches)
                    if devices.get(key) is not None and getattr(devices[key], 'present', True)
@@ -390,4 +390,5 @@ def _controller_battery_records(prepared):
             'originalName': original_name,
         })
     _steam_runtime_battery_records(prepared, result)
-    return sorted(result, key=lambda item: (item['name'].casefold(), item['model'].casefold()))
+    return sorted((item for item in result if item.get('deviceId') not in monitor.get('hidden',{})),
+                  key=lambda item: (item['name'].casefold(), item['model'].casefold()))

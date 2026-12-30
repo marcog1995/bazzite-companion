@@ -1,6 +1,7 @@
 """Diagnostics, sanitized support bundles and bug reports."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
@@ -137,6 +138,36 @@ _DIAGNOSTIC_REDACTIONS = (
 )
 
 
+# Validate candidates before replacing them. Colons also occur in timestamps.
+_IPV4 = r'(?:\d{1,3}\.){3}\d{1,3}'
+_ADDRESS = re.compile(
+    r'(?i)(?<![0-9a-f])(?:'
+    r'(?:[0-9a-f]{1,4}:|:(?=:))(?:[0-9a-f]{0,4}:){1,6}'
+    rf'(?:{_IPV4}|[0-9a-f]{{0,4}})(?:%[\w.-]+)?|'
+    r'(?:[0-9a-f]{2}[-_]){5}[0-9a-f]{2}|'
+    r'(?:(?<=bcm_dualsense_bt_)|(?<=mac=))[0-9a-f]{12}|'
+    rf'{_IPV4})(?![0-9a-f])')
+
+
+def mask_addresses(text):
+    aliases = {}
+    def mask(match):
+        raw = match.group()
+        if re.fullmatch(r'(?i)(?:[a-f0-9]{2}[:_-]?){5}[a-f0-9]{2}',raw):
+            key = re.sub('[:_-]','',raw.lower())
+            kind = 'MAC'
+        else:
+            try:
+                key = ipaddress.ip_address(raw.partition('%')[0])
+            except ValueError:
+                return raw
+            if key.version==4 and re.search(r'(?i)(?:version[ =:]+|\bv|kernel )$',text[max(0,match.start()-16):match.start()]):
+                return raw
+            kind = 'IP'
+        return aliases.setdefault(key,f'[{kind}-{len(aliases)+1}]')
+    return _ADDRESS.sub(mask,text)
+
+
 def sanitize_diagnostic_text(text, *, home=None):
     """Strip credentials, tokens, keys, pairing links and home paths from diagnostic text."""
     cleaned = str(text or '')
@@ -145,7 +176,7 @@ def sanitize_diagnostic_text(text, *, home=None):
     user_home = str(core.HOME if home is None else home)
     if user_home and user_home != '/':
         cleaned = cleaned.replace(user_home, '$HOME')
-    return cleaned
+    return mask_addresses(cleaned)
 
 
 def _bug_report_system_info():

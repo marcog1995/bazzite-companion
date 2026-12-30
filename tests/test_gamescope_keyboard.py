@@ -8,7 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 TOOLKIT = Path(__file__).resolve().parents[1]/'sources/bcm-components/bcm-toolkit/bin'
 sys.path.insert(0,str(TOOLKIT))
@@ -94,11 +94,59 @@ class GamescopeKeyboardTests(unittest.TestCase):
                 bridge.insert_live_edits([(2,'😀'.encode(),None)])
             keys.assert_not_called()
         with patch.object(bridge,'mode',return_value='plasma'), \
+                patch.object(bridge,'plasma_typing_environment',return_value=None), \
                 patch.object(bridge,'write_plasma_clipboard') as copy, \
                 patch.object(bridge,'ydo') as keys:
             bridge.insert_live_edits([(0,text,None)])
             copy.assert_called_once_with(text)
             keys.assert_called_once_with('key','29:1','47:1','47:0','29:0')
+
+    def test_plasma_sensitive_clipboard_blocks_replacement_before_deletion(self):
+        with patch.object(bridge,'mode',return_value='plasma'), \
+                patch.object(bridge,'plasma_typing_environment',return_value={'WAYLAND_DISPLAY':'fixture'}), \
+                patch.object(bridge,'sensitive_selection',return_value=True), \
+                patch.object(bridge,'paste_live_text') as paste, patch.object(bridge,'ydo') as keys:
+            with self.assertRaises(RuntimeError):
+                bridge.insert_live_edits([(1,b'a',None)])
+            paste.assert_not_called()
+            keys.assert_not_called()
+            bridge.insert_live_edits([(0,b'','Enter')])
+            keys.assert_called_once_with('key','28:1','28:0')
+
+    def test_plasma_live_paste_timeout_releases_owner_without_replay(self):
+        with patch.object(bridge.subprocess,'Popen') as launch, \
+                patch.object(bridge,'sensitive_selection',return_value=True), \
+                patch.object(bridge,'ydo') as keys:
+            owner=launch.return_value.__enter__.return_value
+            owner.poll.return_value=None
+            owner.stderr = iter([b'zwlr_data_control_source_v1#7.send("x-kde-passwordManagerHint", fd 5)'])
+            with self.assertRaisesRegex(RuntimeError,'not observed'):
+                bridge.paste_live_text(b'a',{})
+            owner.kill.assert_called_once()
+            keys.assert_called_once_with('key','29:1','47:1','47:0','29:0')
+            launch.assert_called_once()
+
+    def test_plasma_live_paste_tracks_only_last_text_read(self):
+        requests = []
+        trace = [b'zwlr_data_control_source_v1#7.send("text/plain", fd 5)',
+                 b'zwlr_data_control_source_v1#7.send("UTF8_STRING", fd 6)',
+                 b'zwlr_data_control_source_v1#7.send("x-kde-passwordManagerHint", fd 7)']
+        with patch.object(bridge.time,'monotonic',side_effect=[.020,.054]):
+            bridge.watch_text_requests(trace,requests)
+        self.assertEqual(requests,[.054])
+        owner = Mock()
+        owner.poll.return_value = None
+        with patch.object(bridge.time,'monotonic',side_effect=[.056,.056,.060]), \
+                patch.object(bridge.time,'sleep') as sleep:
+            bridge.wait_for_text_reads(owner,requests)
+            sleep.assert_called_once_with(.001)
+        with patch.object(bridge.time,'monotonic',return_value=.070), \
+                patch.object(bridge.time,'sleep') as sleep:
+            bridge.wait_for_text_reads(owner,requests)
+            sleep.assert_not_called()
+            owner.poll.return_value=0
+            with self.assertRaisesRegex(RuntimeError,'expired'):
+                bridge.wait_for_text_reads(owner,requests)
 
     def test_clipboard_text_and_live_text_use_the_same_game_layout(self):
         phrase = '?!-_ @#€ àèéìòù'.encode()

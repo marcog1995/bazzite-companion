@@ -912,7 +912,7 @@ def run_cec(action):
 
 def main(args):
     # Legacy CLI spellings remain accepted, but the public command set is English.
-    aliases={'guida':'help','configura':'configure','profili':'list',
+    aliases={'configura':'configure','profili':'list',
              'stato':'status','mostra':'show','prova':'preview'}
     if args and args[0] in aliases:
         args=[aliases[args[0]],*args[1:]]

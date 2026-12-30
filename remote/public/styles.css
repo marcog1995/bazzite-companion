@@ -105,6 +105,55 @@ input[type=checkbox]:not([role=switch]):disabled{opacity:.65;cursor:default}
 
 
 .tool-stack small:empty{display:none}
+.rule-editor{max-width:65rem;width:100%;container-type:inline-size}
+.rule-identity,.rule-fields,.rule-row,.rule-heading,.rule-match{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;min-width:0}
+.rule-identity,.rule-fields,.rule-row{align-items:flex-end}
+.rule-identity>.tool-field{max-width:32rem}
+.rule-identity>label.tool-line{flex-wrap:nowrap}
+.rule-section,.rule-subgroup{display:grid;grid-template-columns:minmax(0,1fr);gap:.6rem;min-width:0;padding:.8rem;border:1px solid var(--border,var(--line));border-radius:12px;background:var(--panel)}
+.rule-heading{color:var(--accent);font-size:.92rem;letter-spacing:.04em;text-transform:uppercase}
+.rule-fields>:is(select,.tool-field),.rule-row>:is(select,.tool-field),.rule-params>.tool-field{flex:1 1 11rem;min-width:0;max-width:21rem}
+.rule-fields>select,.rule-row>select{flex-basis:15rem;min-height:44px;width:100%;text-overflow:ellipsis}
+.rule-params{display:contents}
+.rule-fields details,.rule-row details{flex:1 1 100%;min-width:0}
+.rule-row{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.rule-row>select{grid-column:1;max-width:none}
+.rule-row>.rule-remove{grid-column:2;grid-row:1}
+.rule-params>*{grid-column:1/-1}
+.rule-subgroup{border-inline-start:3px solid var(--accent);background:var(--subtle,var(--bg));margin-inline-start:.35rem}
+.rule-subgroup>.tool-line:first-child{justify-content:space-between}
+.rule-match{gap:0;flex-wrap:nowrap}
+.rule-match .btn{background:var(--panel);color:inherit;min-height:38px;border-radius:0;padding:.4rem .6rem;font-size:.9rem}
+.rule-match .btn:first-child{border-radius:9px 0 0 9px}
+.rule-match .btn:last-child{border-radius:0 9px 9px 0}
+.rule-match .btn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.btn.rule-remove{min-width:40px;min-height:42px;padding:0 .45rem;font-size:1.35rem;line-height:1}
+.rule-editor details{margin:0;min-width:0;overflow-wrap:anywhere}
+.rule-editor details[open]>.rule-fields{margin:.5rem 0}
+.rule-editor .rule-section details{padding:0;border:0;background:transparent}
+.rule-editor .rule-section details+details{border-top:1px solid var(--border,var(--line))}
+.rule-section [hidden],.rule-subgroup [hidden],.rule-match[hidden]{display:none!important}
+.rule-section option:disabled,.rule-row option:disabled{color:var(--muted);font-weight:bold}
+@container (min-width:38rem){
+ .rule-row{display:flex;flex-wrap:wrap}
+ .rule-row>select{max-width:23rem;flex:2 1 16rem}
+ .rule-row>.rule-remove{margin-inline-start:auto}
+ .rule-params>.tool-field{flex:1 1 9rem}
+ .rule-row .rule-params>details{order:1}
+ .rule-section .routine-order>.tool-field{max-width:8rem}
+}
+@container (min-width:30rem) and (max-width:51rem){
+ .rule-fields>:is(select,.tool-field){flex-basis:45%}
+}
+@container (max-width:30rem){
+ .rule-section,.rule-subgroup{padding:.6rem}
+ .rule-fields>:is(select,.tool-field),.rule-params>.tool-field{flex-basis:100%;max-width:none}
+ .rule-editor .btn{font-size:.88rem;padding-inline:.6rem}
+ .rule-editor .rule-remove{font-size:1.4rem}
+ .rule-subgroup>.tool-line:first-child{display:grid;grid-template-columns:1fr auto}
+ .rule-subgroup .rule-match{grid-row:2;grid-column:1/-1}
+ .rule-subgroup .rule-match[hidden]{display:none}
+}
 .tool-line.routine-order{gap:.4rem}
 .routine-order .tool-field{flex:1 1 4.5rem}
 .routine-order .btn{min-width:42px;padding-inline:.6rem;min-height:44px}

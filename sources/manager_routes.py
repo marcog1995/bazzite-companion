@@ -13,7 +13,6 @@ import time
 import webbrowser
 from pathlib import Path
 
-import bcm_paths
 import manager_core as core
 import manager_actions
 import manager_catalog
@@ -35,11 +34,8 @@ import manager_wake
 import release_manager
 import remote_access
 import remote_acme
-import wake_on_controller
 import wake_on_lan
 from components import has_scripts
-from release_manager import KEYBOARD_UNITS
-from service_maintenance import SYSTEM_UNITS as MANAGED_SYSTEM_UNITS, USER_UNITS as MANAGED_USER_UNITS
 
 
 class Unavailable(Exception):
@@ -105,12 +101,6 @@ def post_manager_quick_panel(server, data):
 
 def get_manager_remote_setup(server, query):
     return manager_preferences.remote_setup()
-
-
-def get_manager_services(server, query):
-    import service_maintenance
-    return {'services':[service_maintenance.unit_info(unit,core.HOME)
-                      for unit in (*MANAGED_USER_UNITS,*MANAGED_SYSTEM_UNITS)]}
 
 
 def get_manager_devices(server, query):
@@ -222,10 +212,6 @@ def get_controller_wake(server, query):
     return manager_wake.wake_inventory(rescan=query=='rescan=1')
 
 
-def get_controller_wake_changes(server, query):
-    return {'changed':wake_on_controller.wait_device_change()}
-
-
 def get_controllers(server, query):
     from urllib.parse import parse_qs
     which=parse_qs(query).get('which',['steam'])[0]
@@ -249,16 +235,8 @@ def get_aliases(server, query):
     return data
 
 
-def get_supported_actions(server, query):
-    return {'actions':manager_actions.supported_actions()}
-
-
 def get_reference(server, query):
     return manager_reference.shortcut_reference()
-
-
-def get_ssh_commands(server, query):
-    return manager_catalog.ssh_command_catalog()
 
 
 def get_actions_test(server, query):
@@ -340,24 +318,33 @@ def post_window_compact(server, data):
     return {'ok':True}
 
 
-def post_manager_services(server, data):
-    import service_maintenance
-    unit,enabled = data.get('unit'),data.get('enabled')
-    if unit not in service_maintenance.TOGGLE_UNITS or type(enabled) is not bool or data.get('confirmed') is not True:
-        raise ValueError('Confirm the change to a managed Bazzite Companion service.')
-    feature = ('bcm-remote' if unit == bcm_paths.REMOTE_UNIT else
-               'keyboard-shortcuts' if unit in KEYBOARD_UNITS else 'controller-input')
-    return manager_components.set_component_activation(feature,enabled)
-
-
 def remote_manage_integrations(server, data, operation):
     import remote_integrations
     return remote_integrations.manage(data)
 
 
-def remote_automation_permission(server, data, operation):
-    remote_access.set_device_permission(data.get('id'),data.get('enabled'),'automation',
+def remote_base_permission(server, data, operation):
+    remote_access.set_device_permission(data.get('id'),data.get('enabled'),operation.removesuffix('-permission'),
                                         unencrypted_confirmed=data.get('unencryptedConfirmed') is True)
+    return {}
+
+
+def remote_automation_permission(server, data, operation):
+    key = data.get('id')
+    with core.controller_config_lock():
+        # Regranting a scope must never resume the old unattended jobs.
+        device = remote_access.devices().get(key) if isinstance(key,str) else None
+        if data.get('enabled') is True and device and 'automation' not in device['scopes']:
+            remote_access.validate_scopes([*device['scopes'],'automation'],device.get('realm','https'))
+            path = remote_access.ROOT/'automations.json'
+            records = remote_access.read(path,{})
+            paused = [r for r in records.values() if r.get('owner')==key and r.get('enabled')]
+            for entry in paused:
+                entry['enabled'] = False
+            if paused:
+                remote_access.write(path,records)
+        remote_access.set_device_permission(key,data.get('enabled'),'automation',
+                                            unencrypted_confirmed=data.get('unencryptedConfirmed') is True)
     return {}
 
 
@@ -532,10 +519,6 @@ def post_screens_apply(server, data):
     return manager_displays.apply_screen(data['name'],data.get('confirmed'))
 
 
-def post_screens_status(server, data):
-    return {'output':core.script_check([str(core.BIN/'display-ssh'),'-o'],15)['output']} if (core.BIN/'display-ssh').exists() else {'output':'Toolkit is not installed'}
-
-
 def post_controller_save(server, data):
     return manager_controllers.save_mapping(data)
 
@@ -651,10 +634,6 @@ def post_install_start(server, data):
     return manager_install.install_start(data['components'],data['choice'],data.get('confirmed'),data.get('preferredController'))
 
 
-def post_install_all(server, data):
-    return manager_install.install_all(data.get('confirmed') is True)
-
-
 def post_launcher_install(server, data):
     return manager_install.install_kde_launcher()
 
@@ -755,10 +734,6 @@ def post_system_reboot(server, data):
     return manager_install.system_reboot(data.get('confirmed'))
 
 
-def post_document(server, data):
-    return manager_diagnostics.open_document(data['key'])
-
-
 def post_lan_remote_hostname(server, data):
     return remote_acme.preview(data)
 
@@ -821,7 +796,6 @@ GET_ROUTES = {
     '/api/manager/settings': get_manager_settings,
     '/api/manager/quick-panel': get_manager_quick_panel,
     '/api/manager/remote-setup': get_manager_remote_setup,
-    '/api/manager/services': get_manager_services,
     '/api/manager/devices': get_manager_devices,
     '/api/lan/wake': get_lan_wake,
     '/api/lan/remote': get_lan_remote,
@@ -839,14 +813,11 @@ GET_ROUTES = {
     '/api/sleep-timer': get_sleep_timer,
     '/api/controller/preference': get_controller_preference,
     '/api/controller/wake': get_controller_wake,
-    '/api/controller/wake/changes': get_controller_wake_changes,
     '/api/controllers': get_controllers,
     '/api/hotkeys': get_hotkeys,
     '/api/actions': get_actions,
     '/api/aliases': get_aliases,
-    '/api/supported-actions': get_supported_actions,
     '/api/reference': get_reference,
-    '/api/ssh-commands': get_ssh_commands,
     '/api/actions-test': get_actions_test,
     '/api/action-favorites': get_action_favorites,
 }
@@ -867,7 +838,6 @@ POST_ROUTES = {
     '/api/desktop': post_desktop,
     '/api/window/expand': post_window_expand,
     '/api/window/compact': post_window_compact,
-    '/api/manager/services': post_manager_services,
     '/api/lan/remote': post_lan_remote,
     '/api/lan/wake': post_lan_wake,
     '/api/profile/import': post_profile_import,
@@ -875,7 +845,6 @@ POST_ROUTES = {
     '/api/screens/preview': post_screens_preview,
     '/api/screens/audio/test': post_screens_audio_test,
     '/api/screens/apply': post_screens_apply,
-    '/api/screens/status': post_screens_status,
     '/api/screens/gamemode': post_screens_gamemode,
     '/api/screens/cec': post_screens_cec,
     '/api/controller/save': post_controller_save,
@@ -900,7 +869,6 @@ POST_ROUTES = {
     '/api/install/uninstall/start': post_install_uninstall_start,
     '/api/install/preview': post_install_preview,
     '/api/install/start': post_install_start,
-    '/api/install/all': post_install_all,
     '/api/launcher/install': post_launcher_install,
     '/api/launcher/refresh': post_launcher_refresh,
     '/api/update/self': post_update_self,
@@ -918,7 +886,6 @@ POST_ROUTES = {
     '/api/reset/start': post_reset_start,
     '/api/reset/retry': post_reset_retry,
     '/api/system/reboot': post_system_reboot,
-    '/api/document': post_document,
     '/api/lan/remote/hostname': post_lan_remote_hostname,
     '/api/lan/remote/agreement': post_lan_remote_agreement,
     '/api/lan/remote/tailnet-dns': post_lan_remote_tailnet_dns,
@@ -928,6 +895,7 @@ POST_ROUTES = {
 
 REMOTE_OPERATIONS = {
     'integrations': remote_manage_integrations,
+    **{scope+'-permission':remote_base_permission for scope in ('configuration','control','clipboard','custom')},
     'automation-permission': remote_automation_permission,
     'integrations-permission': remote_integrations_permission,
     'enable': remote_enable,

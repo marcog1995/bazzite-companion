@@ -246,7 +246,14 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         }
         bcm.manager_displays.save_screens(screens)
 
+        wake = self.backup.wake_on_controller
+        key = 'usb-'+'a'*32
+        with wake.edit_wake_monitor(self.home) as state:
+            state.update(aliases={key:'Living room'},hidden={key:True},classifications={key:dict(
+                classification=wake.UNCLASSIFIED,deviceType='Other Device',device=dict(
+                name='Receiver',connection='USB',automatic=wake.CONTROLLER))})
         exported = self.backup.export_backup()
+        wake.wake_monitor_path(self.home).unlink()
         serialized = json.dumps(exported)
         self.assertEqual(exported['format'], self.backup.FORMAT)
         self.assertEqual(exported['schema'], self.backup.SCHEMA)
@@ -273,6 +280,11 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.backup.restore_backup(exported, confirmed=False)
 
         restored = self.backup.restore_backup(exported, confirmed=True)
+        prefs = wake.wake_monitor_settings(self.home)
+        self.assertEqual(prefs['aliases'][key],'Living room')
+        self.assertEqual(prefs['classifications'][key]['deviceType'],'Other Device')
+        self.assertTrue(prefs['hidden'][key])
+        self.assertFalse(prefs['wakeDesired'][key])
         self.assertIn('displays', restored['sections'])
         self.assertIn('Couch', bcm.manager_displays.get_screens()['doc']['profiles'])
         self.assertEqual(bcm.manager_controllers.preferred_controller(), 'dualsense')
@@ -503,6 +515,8 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             'DUCKDNS_TOKEN=abcd1234efgh5678\n'
             '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj\n-----END PRIVATE KEY-----\n'
         )
+        raw += ('peer 192.0.2.9:456 192.0.2.9 addr:fe80::a bcm_dualsense_bt_aabbccddeeff [2001:db8::ab]:443 fe80::1%wlan0 ::ffff:192.0.2.8 '
+                'AA:BB:CC:DD:EE:FF aa-bb-cc-dd-ee-ff 2026-12-30T12:23:34+01:00 version 1.2.3.4 1.6.4-experimental.2\n')
         import remote_acme
         secrets={name:'private-fixture-'+str(i) for i,(_,name,_,_) in enumerate(remote_acme.PROVIDERS.values())}
         raw+='\n'+'\n'.join(f'{name}={value}\n"{name}": "{value}"' for name,value in secrets.items())
@@ -519,7 +533,10 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         self.assertTrue(bundle['filename'].startswith('bazzite-companion-diagnostics-'))
         for secret in secrets.values():
             self.assertNotIn(secret,bundle['content'])
-        self.assertNotIn('my-secret-value-999', bundle['content'])
+        for sensitive in ('192.0.2.', '2001:db8', 'fe80:', '::ffff:', 'AA:BB:', 'aa-bb-', 'aabbccddeeff', 'my-secret-value-999'):
+            self.assertNotIn(sensitive,bundle['content'])
+        for value in ('2026-12-30T12:23:34+01:00','version 1.2.3.4','1.6.4-experimental.2','[IP-1]:456 [IP-1]'):
+            self.assertIn(value,bundle['content'])
         self.assertNotIn('SecretTokenValue', bundle['content'])
         self.assertNotIn(str(self.home), bundle['content'])
 
@@ -531,6 +548,208 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         self.enterContext(patch.object(a.remote_integrations,'registry',side_effect=lambda scopes,**kwargs:{key:entry}))
         self.enterContext(patch.object(a.bcm_paths,'runtime_dir',return_value=self.home))
         return a,entry
+
+    def test_device_steps_wait_only_for_the_reviewed_target(self):
+        a,action = self.automation_fixture()
+        action.update(name='Bluetooth On',safeAudio=False)
+        displays = a.manager_displays
+        key = 'f'*64
+        live = []
+        with (patch.object(a.manager_components,'component_enabled',return_value=True),
+              patch.object(a.remote_streaming,'require_capture_idle'),
+              patch.object(displays,'selection_inventory',side_effect=lambda kind:{'output':live,'display':live}),
+              patch.object(a.core.DISPLAY_AUDIO,'select_output') as sink,
+              patch.object(displays,'save_gamemode_display',return_value={'selected':'HDMI-A-1'}) as tv,
+              patch.object(a.manager_catalog,'run_test_action') as run,
+              patch.object(a.time,'sleep') as sleep):
+            ids = {v[0]:k for k,v in a.SELECTORS.items()}
+            for selector,field,label in [('audio','output','Headphones'),('gameDisplay','display','Living room TV')]:
+                device = dict(id=key,label=label,live='sink',connector='HDMI-A-1',available=True)
+                live[:] = [device]
+                steps = [dict(id=action['id']),dict(id=ids[selector],params={field:key})]
+                data = dict(kind='routine',name=label,steps=steps,confirm=True)
+                a.manage(dict(data,op='save'))
+                record = next(r for r in a.store().values() if r['name']==label)
+                data['id'] = record['id']
+                live.clear()
+                warning = a.manage(dict(data,op='validate'))['message']
+                self.assertIn(label+' — Currently unavailable',warning)
+                a.manage(dict(data,op='save',name=label+' offline'))
+                a.manage(dict(op='disable',id=data['id']))
+                a.manage(dict(op='enable',id=data['id'],confirm=True))
+                with self.assertRaises(ValueError):
+                    a.manage(dict(data,op='save',steps=[dict(id=ids[selector],params={field:'d'*64})]))
+                run.side_effect = lambda *args,**kwargs: live.append(device)
+                sleep.reset_mock()
+                self.assertTrue(a.submit(a.store()[data['id']],True))
+                sleep.assert_not_called()
+                live.append(device)
+                with self.assertRaisesRegex(ValueError,'ambiguous'):
+                    a.manage(dict(data,op='validate'))
+                live.clear()
+                run.side_effect = None
+                sleep.side_effect = lambda _:live.append(device)
+                self.assertTrue(a.submit(a.store()[data['id']],True))
+                sleep.assert_called_once_with(.5)
+                sleep.side_effect = None
+            self.assertEqual((sink.call_count,tv.call_count),(2,2))
+
+    def test_condition_identity_offline_reconnect_and_unknown_provider(self):
+        a,action = self.automation_fixture()
+        st = a.state
+        key = 'b'*64
+        tree = dict(match='all',items=[dict(kind='missing',ids=[key]),dict(kind='output',ids=[key])])
+        data = dict(op='save',name='TV',kind='routine',steps=[dict(id=action['id'])],conditions=tree)
+        rows = [dict(id=key,label='Living Room TV',available=True)]
+        with (patch.object(st,'catalog',return_value=(st.CONDITIONS,st.EVENTS)),
+              patch.object(st.displays,'selection_inventory',side_effect=lambda k:dict(display=rows,output=rows))):
+            a.manage(data)
+            data['id'], = a.store()
+            rows.clear()
+            a.manage(dict(data,name='Offline'))
+            for op in ('disable','enable'):
+                a.manage(dict(op=op,id=data['id']))
+            record, = a.imported(a.portable()).values()
+            for item in record['conditions']['items']:
+                self.assertEqual(item['labels'],{key:'Living Room TV'})
+            snap = st.Snapshot()
+            for value,expected in [(set(),True),(None,None),({key},False)]:
+                snap.cache['display'] = value
+                self.assertIs(snap.predicate(tree['items'][0]),expected)
+            snap.cache['audio'] = dict(output=[])
+            self.assertIsNone(snap.predicate(tree['items'][1]))
+            snap.cache['devices'] = ({key:dict(connected=False,deviceType='Controller')},set())
+            missing = dict(kind='absent',deviceType='Controller',ids=[key])
+            self.assertTrue(snap.predicate(missing))
+            snap.cache['devices'][1].add('usb-')
+            self.assertIsNone(snap.predicate(missing))
+            with self.assertRaises(ValueError):
+                a.manage(dict(data,conditions=dict(match='all',items=[dict(kind='missing',ids=['123'],labels={'123':'Fake'})])))
+
+    def test_nested_false_continues_unknown_and_failure_stop(self):
+        a,action = self.automation_fixture()
+        step = dict(id=action['id'])
+        a.manage(dict(op='save',kind='routine',name='Optional',steps=[step],
+                      conditions=dict(match='all',items=[dict(kind='desktop')])))
+        child, = a.store()
+        a.manage(dict(op='save',kind='profile',event='wake',name='Parent',steps=[dict(id=child),step]))
+        parent, = a.store().keys()-{child}
+        for mode,expected,count in [('game','Completed',1),(None,'unavailable state',0),('desktop','failed',1)]:
+            with (patch.object(a.state.Snapshot,'read',return_value=mode),
+                  patch.object(a.manager_catalog,'run_test_action',side_effect=ValueError if mode=='desktop' else None) as run):
+                a.dispatch_wake_cycle(set())
+                row = a.store()[parent]
+                self.assertIn(expected,row['result'])
+                self.assertEqual(run.call_count,count)
+                if mode=='game':
+                    self.assertIn('Optional · Skipped — conditions not met',row['history'][0]['trace'])
+                    self.assertEqual(row['trace'][-1],'ok')
+
+    def test_independent_wake_switches_prepare_once_and_conflict(self):
+        a,action = self.automation_fixture()
+        game,desktop = 'sessions-'+'1'*12,'sessions-'+'2'*12
+        options = {action['id']:action}
+        for key,destination in ((game,'game'),(desktop,'desktop')):
+            options[key] = dict(id=key,transition=destination,name=destination,binding=destination,risk=True)
+        def save(name,*actions):
+            a.manage(dict(op='save',kind='profile',name=name,event='wake',confirm=True,steps=[dict(id=k) for k in actions]))
+        order = []
+        with (patch.object(a,'choices',return_value=options),
+              patch.object(a.remote_streaming,'require_capture_idle'),
+              patch.object(a,'switch_session',side_effect=lambda *args:order.append('switch')),
+              patch.object(a.manager_catalog,'run_test_action',side_effect=[ValueError(),{},{}])):
+            save('A',action['id'])
+            save('B',action['id'],game)
+            save('C',action['id'],game)
+            a.dispatch_wake_cycle(set())
+            self.assertEqual(order,['switch'])
+            rows = {r['name']:r for r in a.store().values()}
+            self.assertIn('failed',rows['A']['result'])
+            for name in ('B','C'):
+                self.assertEqual(rows[name]['result'],'Completed')
+                self.assertEqual(len(rows[name]['history']),1)
+            save('D',desktop)
+            with patch.object(a.manager_catalog,'run_test_action'):
+                a.dispatch_wake_cycle(set())
+            self.assertEqual(order,['switch'])
+            for r in a.store().values():
+                if r['name']!='A':
+                    self.assertIn('Session conflict',r['result'])
+
+    def test_early_positive_once_and_full_negative_window(self):
+        a,item = self.automation_fixture()
+        for event,device in [('wake-any','Controller'),('wake-none','Mouse')]:
+            a.manage(dict(op='save',kind='profile',name=device,event=event,deviceType=device,steps=[dict(id=item['id'])]))
+        window = a.WakeWindow()
+        with patch.object(a,'submit') as submit:
+            window.observe({'pad'})
+            window.observe({'pad','second'})
+            submit.assert_called_once()
+            self.assertEqual(submit.call_args.args[0]['name'],'Controller')
+            window.observe({'pad','second'},final=True)
+            self.assertEqual([x.args[0]['name'] for x in submit.call_args_list],['Controller','Mouse'])
+
+    def test_idle_timers_rearm_and_reset_when_game_or_input_active(self):
+        from unittest.mock import Mock
+        a,_ = self.automation_fixture()
+        st = a.state
+        monitor = st.IdleMonitor()
+        app = Mock(input_active=False)
+        app.streaming.current = None
+        with (patch.object(st.streaming,'session_kind',return_value='wayland'),
+              patch.object(st,'idle_socket') as connect,patch.object(st.wayland,'send') as send,
+              patch.object(st.pc_status,'sample',return_value={'game':None}) as status,
+              patch.object(st.select,'select',return_value=([],[],[])) as poll,
+              patch.object(st.wayland,'receive') as receive):
+            def observe():
+                return monitor.observe({1,5},app)
+            self.assertEqual(observe(),0)
+            self.assertEqual(send.call_count,2)
+            for obj,op,value in [(6,0,1),(7,0,5),(7,1,1),(6,1,0),(6,0,1)]:
+                poll.side_effect = [([1],[],[]),([],[],[])]
+                receive.return_value = (obj,op,b'')
+                self.assertEqual(observe(),value)
+                self.assertEqual(st.Snapshot().predicate(dict(kind='idle',minutes=5)),value>=5)
+            connect.assert_called_once()
+            for field in ('input_active','streaming'):
+                if field=='input_active':
+                    app.input_active = True
+                else:
+                    app.input_active = False
+                    app.streaming.current = {'active':True}
+                self.assertIsNone(observe())
+            app.streaming.current = None
+            status.return_value = {'game':{'id':'42'}}
+            self.assertIsNone(observe())
+            self.assertIsNone(st.Snapshot().predicate(dict(kind='idle',minutes=1)))
+
+    def test_flatpak_first_and_last_instance_and_provider_failure(self):
+        from unittest.mock import Mock
+        a,_ = self.automation_fixture()
+        st = a.state
+        app = 'org.example.Music'
+        entries = []
+        for key in (app,app,'com.valvesoftware.Steam'):
+            item = Mock()
+            item.get_string.return_value = key
+            entries.append((dict(name='Music',id='old'),item))
+        with (patch.object(st.pc_status,'applications',return_value=entries),
+              patch.object(st.shutil,'which',return_value='/usr/bin/flatpak'),
+              patch.object(st.streaming,'successful') as ps):
+            target = 'flatpak:'+app
+            self.assertEqual(st.targets('app'),{target:'Music'})
+            for event in ('app+','app-'):
+                row = dict(revision='1',event=event,target=target)
+                edges = st.Edges()
+                edges.begin([row],'desktop',0)
+                changes = []
+                for i,n in enumerate([1,2,1,0,0,2,2,1,1]):
+                    ps.return_value = '\n'.join([app]*n+['org.example.Helper'])
+                    if edges.observe(row,st.Snapshot(),i*10):
+                        changes.append(i)
+                self.assertEqual(changes,[6] if event=='app+' else [4])
+            ps.side_effect = ValueError
+            self.assertIsNone(st.Snapshot().get('app'))
 
     def test_bounded_conditions_and_unknown_negatives(self):
         a,_ = self.automation_fixture()
@@ -613,6 +832,11 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 before,after = after,before
             self.assertFalse(observe(before,40))
             self.assertFalse(observe(None,42))
+            if kind in ('idle','app'):
+                self.assertFalse(observe(after,43))  # A recovery sample is a baseline.
+                edges.begin([],None,43)
+                edges.begin([rule],'desktop',44)
+                self.assertFalse(observe(before,44))
             if kind in ('app','remote','network','layout','display','ac'):
                 self.assertFalse(observe(after,45))
                 self.assertFalse(observe(before,46))
@@ -647,7 +871,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.assertIn('requested',pc.quit_game(data)['message'])
         proofs=[('42','5',10,'game'),('7','6',10,'other')]
         token=pc.instance('42',proofs)
-        with patch.object(pc,'playing') as playing,patch.object(pc,'close_window',return_value=True) as close:
+        with patch.object(pc,'playing') as playing,patch.object(pc,'quit_active_game',return_value=True) as close:
             playing.return_value=None
             self.assertFalse(pc.request_close('42',token))
             def current(*args,_instances):
@@ -657,7 +881,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.assertFalse(pc.request_close('42','b'*64))
             close.assert_not_called()
             self.assertTrue(pc.request_close('42',token))
-            close.assert_called_once_with({proofs[0]})
+            close.assert_called_once_with('42')
 
     def test_persistent_display_identity_and_labels(self):
         a,_ = self.automation_fixture()
@@ -670,7 +894,13 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             key=next(k for k,v in a.SELECTORS.items() if v[0]=='gameDisplay')
             params=dict(display=displays.selection_inventory('gameDisplay')['display'][0]['id'])
             a.manage(dict(op='save',kind='profile',event='wake',name='TV',confirm=True,steps=[dict(id=key,params=params)]))
+            screen.update(enabled=False,output=None)
+            live['canSelect']=False
+            self.assertEqual(displays.resolve_selection('gameDisplay',params)['display']['connector'],'HDMI-A-1')
             live['connected']=[]
+            offline = a.manage(dict(op='devices',action=key))['display']
+            self.assertEqual(offline[0]['id'],params['display'])
+            self.assertFalse(offline[0]['available'])
             restored, = a.imported(a.portable()).values()
             self.assertIn('TV',restored['steps'][0]['labels']['display'])
             with self.assertRaises(ValueError):
@@ -764,7 +994,8 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 displays.apply_selection('display',dict(display=display))
             inputs.clear()
             self.assertFalse(a.submit(saved,True))
-            sink.assert_called_once()
+            self.assertEqual(sink.call_count,2)  # The first step precedes the missing microphone.
+            self.assertIn('Step 2 · Microphone',a.store()[saved['id']]['result'])
             screen.assert_called_once()
             for invalid in ({},{'output':'42'},{'input':params['input']},{'display':display}):
                 with self.assertRaises(ValueError):
@@ -876,6 +1107,28 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.assertEqual(order,['audio'])
             self.assertIn('failed',next(iter(a.store().values()))['result'])
 
+    def test_recover_delegated_routine_and_schedule_from_backup(self):
+        a,item = self.automation_fixture()
+        grants = {'phone':{'scopes':list(a.SCOPES)}}
+        with (patch.object(a.access,'devices',return_value=grants),
+              patch.object(a.access,'addon_installed',return_value=True),
+              patch.object(a.manager_components,'component_enabled',return_value=True)):
+            for kind in ('routine','schedule'):
+                a.manage(dict(op='save',kind=kind,name=kind,repeat='daily',time='12:30',
+                              steps=[dict(id=item['id'])]),'phone')
+            backup = a.portable()
+            grants.clear()
+            a.access.write(a.access.ROOT/a.FILE,a.imported(backup))
+            grants['tablet']={'scopes':list(a.SCOPES)}
+            for entry in a.manage(dict(op='list'),'tablet')['items']:
+                request=dict(op='recover',id=entry['id'],stamp=entry['stamp'],confirm=True)
+                with self.assertRaises(PermissionError):
+                    a.manage(request,'phone')
+                a.manage(request,'tablet')
+                self.assertFalse(a.store()[entry['id']]['enabled'])
+                a.manage(dict(op='enable',id=entry['id'],confirm=True),'tablet')
+                self.assertTrue(a.store()[entry['id']]['enabled'])
+
     def test_wake_rule_retains_delegation_and_cancels_pending_steps(self):
         from threading import Event
         a, item = self.automation_fixture()
@@ -896,9 +1149,18 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.assertTrue(cancel.is_set())
             run.assert_not_called()
             grant.clear()
+            blocked = a.manage({'op':'list'})['items'][0]
+            self.assertTrue(blocked['recoverable'])
             a.dispatch_wake_cycle(set())
             run.assert_not_called()
             self.assertIn('Skipped',a.store()[row['id']]['result'])
+            recovery = dict(op='recover',id=row['id'],stamp=blocked['stamp'],confirm=True)
+            a.manage(recovery)
+            recovered = a.store()[row['id']]
+            self.assertIsNone(recovered['owner'])
+            self.assertFalse(recovered['enabled'])
+            a.manage(dict(op='enable',id=row['id'],confirm=True))
+            self.assertTrue(a.store()[row['id']]['enabled'])
 
     def test_wake_launch_does_not_claim_completion(self):
         a, item = self.automation_fixture()
@@ -1083,6 +1345,13 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             a.dispatch_wake_cycle({radio},device_types={radio:'Wireless Receiver'})
             self.assertEqual({call.args[0]['name'] for call in submit.call_args_list},{'Pointer','Radio','Legacy negative'})
             submit.reset_mock()
+            with a.wake.edit_wake_monitor(self.home) as state:
+                state['hidden']={pointer:True}
+            a.dispatch_wake_cycle({'pad'})
+            submit.assert_not_called()
+            self.assertTrue(a.store()[rule['id']]['enabled'])
+            with a.wake.edit_wake_monitor(self.home) as state:
+                state.pop('hidden')
             a.dispatch_wake_cycle({pointer,'pad'},device_types={pointer:'Mouse','pad':'Controller'})
             a.dispatch_wake_cycle(set(),detection_failed=True)
             submit.assert_not_called()
@@ -1157,6 +1426,18 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.access.write(self.access.DEVICES,{})
             with self.assertRaises(PermissionError):
                 a.execute_registered(args)
+            restored = a.imported(a.portable())
+            self.access.write(self.access.ROOT/a.FILE,restored)
+            self.access.write(self.access.DEVICES,{'new':{'scopes':list(a.SCOPES)}})
+            item = a.manage(dict(op='list'),'new')['items'][0]
+            recover = dict(op='recover',id=key,confirm=True,stamp=item['stamp'])
+            with self.assertRaises(PermissionError):
+                a.manage(recover,owner)
+            a.manage(recover,'new')
+            self.assertEqual(a.store()[key]['owner'],'new')
+            self.assertFalse(a.store()[key]['enabled'])
+            a.manage(dict(op='enable',id=key),'new')
+            self.assertTrue(a.store()[key]['enabled'])
 
     def test_steam_shortcuts_deduplicate_and_kde_launch_uses_user_manager(self):
         import pc_status as pc

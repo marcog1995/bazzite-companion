@@ -8,6 +8,7 @@ resolves outputs dynamically at apply time.
 """
 from __future__ import annotations
 import glob
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -296,6 +297,28 @@ def _normalize_target(raw: dict) -> dict:
     return clean
 
 
+def _hidden_audio():
+    path = Path.home()/'.config/bazzite-companion-manager/controller-wake-devices.json'
+    if path.is_symlink() or not path.is_file():
+        return set()
+    try:
+        settings = json.loads(path.read_text())
+        return {token for k in settings.get('hidden',{}) for token in settings.get('audioLinks',{}).get(k,[])}
+    except (OSError,ValueError,TypeError,AttributeError):
+        return set()
+
+
+def _selectable_node(node,hidden):
+    if not isinstance(node, dict) or not isinstance(node.get('name'), str) or not node['name']:
+        return False
+    props = node.get('properties') or {}
+    if hidden and any(hashlib.sha256(name.encode()).hexdigest() in hidden
+                      for name in (node['name'],props.get('device.name')) if isinstance(name,str)):
+        return False
+    return not any(str(props.get(key)).lower() in ('true','1','yes')
+                   for key in ('node.hidden','node.disabled','stream.monitor'))
+
+
 def inventory() -> dict:
     """Return all live audio outputs (active sinks + switchable card ports)."""
     if not _pactl_available():
@@ -304,9 +327,10 @@ def inventory() -> dict:
     rc, default_out, err = _run_pactl(['get-default-sink'], timeout=4)
     default_sink = _clean_str(default_out) if rc == 0 else ''
     try:
+        hidden = _hidden_audio()
         sinks = [sink for sink in _pactl_json(['list', 'sinks'])
-                 if isinstance(sink,dict) and not str(sink.get('name','')).startswith('sink-sunshine-')]
-        cards = _pactl_json(['list', 'cards'])
+                 if _selectable_node(sink,hidden)]
+        cards = [card for card in _pactl_json(['list', 'cards']) if _selectable_node(card,hidden)]
     except RuntimeError as exc:
         return {'available': False, 'default_sink': default_sink, 'outputs': [], 'current': None,
                 'message': 'Audio daemon unavailable: ' + str(exc)}
@@ -950,15 +974,18 @@ def _activate_candidate(cand: dict, move_streams: bool = True, *, exact=False) -
 
 
 def microphone_inventory():
-    """Return selectable physical inputs, excluding output monitors."""
+    """Return selectable inputs, excluding output monitors."""
     try:
         sources = _pactl_json(['list', 'sources'])
     except RuntimeError:
         return []
     result = []
+    hidden = _hidden_audio()
     for source in sources:
-        name = source.get('name')
-        if not isinstance(name, str) or not name or name.endswith('.monitor'):
+        if not _selectable_node(source,hidden) or source.get('monitor_of_sink') not in (None, '', 'n/a', 4294967295):
+            continue
+        name = source['name']
+        if name.endswith('.monitor'):
             continue
         ports = source.get('ports') or []
         if isinstance(ports, dict):
@@ -967,7 +994,11 @@ def microphone_inventory():
                          str(port.get('availability', 'unknown')).strip().lower() in
                          ('not available', 'no', 'unavailable') for port in ports):
             continue
-        result.append({'id': name, 'label': _clean_str(source.get('description') or name)})
+        row = {'id': name, 'label': _clean_str(source.get('description') or name)}
+        card = (source.get('properties') or {}).get('device.name')
+        if card:
+            row['audioIdentity'] = hashlib.sha256(card.encode()).hexdigest()
+        result.append(row)
     return result
 
 
@@ -1206,7 +1237,7 @@ def preview_profile_audio(profile: dict) -> str:
 
 if __name__ == '__main__':
     import sys
-    if sys.argv[1:] != ['--movable-streams']:
+    if sys.argv[1:] not in (['--movable-streams'],['--selectable-sinks']):
         raise SystemExit(2)
     try:
         streams = json.load(sys.stdin)
@@ -1214,6 +1245,12 @@ if __name__ == '__main__':
         raise SystemExit(1)
     if not isinstance(streams, list):
         raise SystemExit(1)
+    if sys.argv[1:] == ['--selectable-sinks']:
+        hidden = _hidden_audio()
+        for sink in streams:
+            if _selectable_node(sink,hidden) and sink['name'].isprintable():
+                print(sink['name'])
+        raise SystemExit(0)
     for stream in streams:
         if (isinstance(stream, dict) and str(stream.get('index')).isdecimal()
                 and isinstance(stream.get('properties') or {}, dict)

@@ -16,6 +16,12 @@ Each **Device details** area starts collapsed. While you stay on the same page o
 
 Choose the pencil **Rename** button beside a detected device name in **Devices** to give it a custom name in Bazzite Companion. Clear the name to restore the detected label. The custom name appears consistently in **Devices**, **Wake Settings**, battery information and paired Remote apps, and updates synchronize through the existing change feed without re-pairing. The hardware name remains in **Technical Device Info**, and renaming does not change stable device identifiers, classification, wake settings, audio settings or controller mappings.
 
+### Hidden Devices
+
+**Other Devices** changes classification. To exclude a device instead, turn off its managed wake and audio controls if active, then choose **Hide** in **Devices**. Existing rules referencing the device stay saved and are blocked, including negative conditions. Edit the reference or expand **Hidden Devices** and choose **Show**. This preserves the name and category and does not grant wake. Bluetooth pairing and operating system discovery stay intact. Shared receivers and hubs can still wake the PC.
+
+A receiver wake event identifies the receiver. Selecting a physical Steam Controller requires evidence for its own connection. A slot can reconnect between inventory updates.
+
 ## Controller batteries
 
 Controller battery readings are associated with their detected controller and shown directly in that controller's row header whenever a reliable identity match exists, using the custom name where set. Each indicator shows the remaining capacity, charging or discharging state and a **Low battery** warning when the level is low. A separate **Unassociated Battery Readings** panel appears only in the Manager when a reading cannot be reliably linked to one detected controller; it is never assigned to the wrong device or to receivers, headphones, keyboards or mice. Disconnecting a controller removes its stale reading. Remote shows only currently connected classified controllers in **Controller batteries**, omits disconnected controllers, wireless receivers and non-controller devices, and reports **Battery level unavailable** when no real level is available. Connection, battery, charging and custom-name changes refresh live through the existing change feed. Battery reporting is read-only in both the Manager and Remote.
@@ -34,11 +40,11 @@ DualShock 4 audio output remains USB-only. Over Bluetooth, and when a supported 
 
 In **Wake Settings**, use **Wake from Sleep** for hardware wake. **Startup & Wake** shows the same rules as **Apps & Automation → Automations**.
 
-Choose **After Startup**, **After Wake** or both. Startup requires the controller reader and a ready user session. Devices already connected at login count. Wake uses the session recorded before a completed suspend. Select **Every Startup/Wake**, a connection or the absence of a connection. Filter by device type or select several known devices. The controller reader observes the full six seconds after resume, even for controllers that were off before suspend. A negative rule needs a successful scan. A session change alone cannot trigger a wake rule.
+Choose **After Startup**, **After Wake** or both. Startup requires the controller reader and a ready user session. Devices already connected at login count. Wake uses the session recorded before a completed suspend. Set **Detection** to **Always**, **Device Present** or **Device Not Present**. Filter by device type or select several known devices. The controller reader observes the full six seconds after resume, even for controllers that were off before suspend. An independent positive rule can run as soon as its device reconnects. A negative rule waits for the full window and needs a successful scan. A session change alone cannot trigger a wake rule.
 
 Remote shows the current permission. Change USB hardware settings, dedicated hub settings and Bluetooth adapter setup in Manager when indicated. Remote can change permitted BlueZ settings and the per-device preference on an already enabled shared hub. The hub itself may remain enabled. Enabling a permission does not prove that the device can physically wake the PC.
 
-Execution delays start together after the observation window. Actions run one at a time. Suspending again cancels pending steps. Rules created from Remote require the creating device to retain **Apps and automation** and its required permissions. PC rules keep their ownership when edited remotely.
+Execution delays start together after the observation window. Actions run one at a time. Suspending again cancels pending steps. If the previous Remote authorization is missing, review the rule in **Apps & Automation**, choose **Recover**, then **Enable**. PC rules keep their ownership when edited remotely.
 
 1. Pair the Bluetooth controller or connect its USB cable or receiver.
 2. In **Devices & Wake → Devices**, confirm the device is classified as **Controller**. Open **Wake Settings** and check the wake count and the **Startup & Wake** section. Turn on **Enable wake** in the controller row. Approve any request in Konsole. If Bluetooth wake permission is already on, open **Advanced Wake Settings** and select **Set up Bluetooth wake** under **Bluetooth adapters** once for all enabled controllers.
@@ -94,9 +100,9 @@ If Linux confirms a single-port hub with only the controller attached, **Enable 
 
 Select **Game Mode Switch** to create an automation with the Controller filter, Desktop Mode condition and Game Mode action. Choose **Selected Devices** to limit the rule to particular controllers. Review the steps and confirm before saving. Switching sessions can close open apps.
 
-Add **Select Audio Output** and **Select Game Mode Display** above the switch to prepare the next session. The session switch must be the last step. A failed preparation stops the sequence.
+Add **Select Audio Output** and **Select Game Mode Display** above the switch to prepare the next session. The session switch must be the last step. A failed preparation stops its own sequence. Independent preparations run before a shared switch. Conflicting destinations prevent the switch.
 
-The device trigger uses boot or resume evidence. Optional **Conditions** check live state after the delay. Use **Match All** or **Match Any** and at most one subgroup with two conditions. A device absence rule waits for detection to finish. Failed detection cannot establish absence.
+The device trigger uses boot or resume evidence. **Only run in** under **Advanced Options** checks the mode at startup or before sleep. Optional **Conditions** check live state after the delay. Use **All (AND)** or **Any (OR)** and at most one subgroup with two conditions. A device absence rule waits for detection to finish. Failed detection cannot establish absence.
 
 Edit, disable or delete the saved rule in **Startup & Wake** or **Automations**. Hardware wake settings stay independent.
 

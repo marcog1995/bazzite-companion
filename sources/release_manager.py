@@ -34,7 +34,7 @@ REPOSITORY = 'marcog1995/bazzite-companion'
 REPOSITORY_URL = 'https://github.com/' + REPOSITORY
 RELEASE_BRANCHES = {'stable': 'main', 'experimental': 'experimental'}
 _NUMBER = r'(?:0|[1-9][0-9]{0,8})'
-RELEASE_VERSION = rf'{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-experimental\.[1-9][0-9]{{0,8}})?'
+RELEASE_VERSION = rf'{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-experimental(?:\.[1-9][0-9]{{0,8}})?)?'
 APP_DIR = bcm_paths.app_dir()
 APP_FILE = APP_DIR/bcm_paths.APP_FILE_NAME
 WINDOW_CLASS = bcm_paths.SLUG
@@ -189,7 +189,7 @@ def version_tuple(value):
 def version_order(value):
     base = version_tuple(value)
     _, _, revision = value.partition('-experimental.')
-    return (*base, not revision, int(revision or '0'))
+    return (*base, "-experimental" not in value, int(revision or '0'))
 
 
 def version_channel(version):
@@ -624,7 +624,7 @@ def _owned_executable(value, home):
         app = bcm_paths.app_dir(root)
         data = bcm_paths.data_dir(root)
         if path.parent == app and re.fullmatch(
-                r'Bazzite-Companion(?:-Manager)?(?:-\d+\.\d+\.\d+(?:-experimental\.[1-9][0-9]{0,8})?)?\.pyz',path.name,re.I):
+                r'Bazzite-Companion(?:-Manager)?(?:-\d+\.\d+\.\d+(?:-experimental(?:\.[1-9][0-9]{0,8})?)?)?\.pyz',path.name,re.I):
             return True
         if path.is_relative_to(bcm_paths.streaming_dir(data)) and path.name == 'sunshine':
             return True
@@ -714,7 +714,7 @@ def _remove_obsolete_versioned_bundles():
     for old in APP_DIR.iterdir():
         if old==APP_FILE or old.is_symlink() or not old.is_file():
             continue
-        if not re.fullmatch(r'Bazzite-Companion-\d+\.\d+\.\d+(?:-experimental\.[1-9][0-9]{0,8})?\.pyz', old.name, re.I):
+        if not re.fullmatch(r'Bazzite-Companion-\d+\.\d+\.\d+(?:-experimental(?:\.[1-9][0-9]{0,8})?)?\.pyz', old.name, re.I):
             continue
         try:
             if inspect_pyz(old)['app_id']!=APP_ID:

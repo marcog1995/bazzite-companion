@@ -4,7 +4,6 @@ from pc_metrics import (
     text,
 )
 import pc_metrics
-import ctypes
 import base64
 import json
 import fcntl
@@ -867,82 +866,10 @@ def launch(target):
     raise ValueError('The selected application is no longer available.')
 
 
-def close_window(proofs):
-    """Run only in the short-lived user helper. Ask one verified X client to close."""
-    import remote_streaming
-    display = os.environ.get('DISPLAY','')
-    gamescope = remote_streaming.game_display()
-    if gamescope:
-        target = remote_streaming.composition_target(gamescope)
-        display = target[0]['display'] if target else ''
-    if not re.fullmatch(r':\d{1,5}(?:\.\d+)?',display):
-        return False
-
-    x = ctypes.CDLL('libX11.so.6')
-    res = ctypes.CDLL('libXRes.so.1')
-    word,ptr,ref = ctypes.c_ulong,ctypes.c_void_p,ctypes.byref
-    x.XOpenDisplay.restype = ptr
-    d = ptr(x.XOpenDisplay(display.encode()))
-    if not d:
-        return False
-    root = x.XDefaultRootWindow(d)
-    delete = x.XInternAtom(d,b'WM_DELETE_WINDOW',1)
-    protocols = x.XInternAtom(d,b'WM_PROTOCOLS',1)
-    if not delete or not protocols:
-        return False
-    class Attributes(ctypes.Structure):
-        _fields_ = [('geometry',ctypes.c_int*6),('visual',ptr),('root',word),
-                    ('properties',ctypes.c_int*4),('planes',word),('pixel',word),
-                    ('save',ctypes.c_int),('colormap',word),('installed',ctypes.c_int),
-                    ('map_state',ctypes.c_int),('remaining',word*8)]
-
-    pending = [(root,0)]
-    windows = []
-    for _ in range(2048):
-        if not pending:
-            break
-        window,depth = pending.pop()
-        count = ctypes.c_uint()
-        parent,base = word(),word()
-        values = ctypes.POINTER(word)()
-        if depth<3 and x.XQueryTree(d,word(window),ref(base),ref(parent),ref(values),ref(count)):
-            pending.extend((child,depth+1) for child in values[:count.value] if child)
-            if values:
-                x.XFree(values)
-        if not depth:
-            continue
-        if not x.XGetWMProtocols(d,word(window),ref(values),ref(count)):
-            continue
-        accepts = delete in values[:count.value]
-        x.XFree(values)
-        if not accepts:
-            continue
-        attributes = Attributes()
-        if not x.XGetWindowAttributes(d,word(window),ref(attributes)) or attributes.map_state!=2:
-            continue
-        # XRes reports the kernel peer PID, unlike the client-supplied _NET_WM_PID.
-        spec = (word*2)(window,2)
-        clients,n = ptr(),ctypes.c_long()
-        if res.XResQueryClientIds(d,1,spec,ref(n),ref(clients))!=0:
-            continue
-        pid = res.XResGetClientPid(clients) if n.value==1 else -1
-        res.XResClientIdsDestroy(n,clients)
-        windows.extend((window,p) for p in proofs if p[1]==str(pid))
-    if pending or len(windows)!=1:
-        return False
-    window,proof = windows[0]
-    if _identity(proof[0],PROC/proof[1])!=proof:
-        return False
-
-    class Message(ctypes.Structure):
-        _fields_ = [('type',ctypes.c_int),('serial',word),('synthetic',ctypes.c_int),
-                    ('display',ptr),('window',word),('protocol',word),('format',ctypes.c_int),
-                    ('data',word*5),('padding',word*24)]
-
-    event = Message(33,0,1,d,window,protocols,32,(word*5)(delete,0,0,0,0))
-    sent = x.XSendEvent(d,word(window),0,0,ref(event))
-    x.XSync(d,0)
-    return bool(sent)
+def quit_active_game(key):
+    command = bcm_paths.data_dir()/'bin/steam-ssh'
+    return subprocess.run([str(command),'force-quit-game'],timeout=7,
+                          env={**os.environ,'BCM_EXPECTED_GAME':key}).returncode == 0
 
 
 def quit_game(data):
@@ -957,10 +884,10 @@ def quit_game(data):
              '-p','RuntimeMaxSec=8s','--','/usr/bin/python3','-EsB',str(Path(__file__).resolve()),
              '--close-game',key,token],capture_output=True,timeout=10)
         if result.returncode==0:
-            return {'message':'Close requested. Check the game for a save prompt.'}
+            return {'message':'Game termination requested.'}
     except (OSError,subprocess.SubprocessError):
         pass
-    raise ValueError('No unique, closable game window. Check Currently Playing or quit in the game.')
+    raise ValueError('Could not verify or quit the active game. Refresh Currently Playing.')
 
 
 def request_close(key,token):
@@ -968,7 +895,7 @@ def request_close(key,token):
     current = launched_app(proofs) if key.startswith('app-') else playing(False,_instances=proofs)
     if not current or current.get('id')!=key or current.get('instance')!=token:
         return False
-    return close_window({proof for proof in proofs if proof[0]==key})
+    return quit_active_game(key)
 
 
 def instance(key,proofs):

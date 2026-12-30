@@ -1,16 +1,22 @@
 """Bounded automation predicates and demand-driven, per-observation state."""
 import datetime
+import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import subprocess
 import time
 
+import bcm_paths
+import display_discovery
+import kwin_virtual as wayland
 import manager_components
 import manager_core as core
 import manager_displays as displays
 import pc_status
+import release_manager
 import remote_access as access
 import remote_layout
 import remote_streaming as streaming
@@ -50,6 +56,73 @@ def supplies():
             if not (p/'scope').exists() or (p/'scope').read_text().strip()!='Device'}
 
 
+def idle_socket():
+    if streaming.session_kind(require_plasma=True)!='wayland':
+        raise ValueError('Idle detection requires Plasma Wayland.')
+    env = next((e for e in display_discovery.discovery_environments()
+                if e.get('QT_QPA_PLATFORM')=='wayland'),None)
+    if not env:
+        raise ValueError('No local Wayland seat.')
+    return wayland.bind_globals(env,[(b'ext_idle_notifier_v1',1),(b'wl_seat',1)])
+
+
+def idle_path():
+    return bcm_paths.runtime_dir()/'bcm-idle.json'
+
+
+class IdleMonitor:
+    """One compositor timer per distinct threshold, shared across enabled rules."""
+    def __init__(self):
+        self.socket = None
+        self.timers = {}
+        self.idle = set()
+
+    def reset(self):
+        if self.socket:
+            self.socket.close()
+        self.socket = None
+        self.timers.clear()
+        self.idle.clear()
+
+    def observe(self,thresholds,app):
+        if not thresholds:
+            self.reset()
+            return None
+        try:
+            if streaming.session_kind(require_plasma=True)!='wayland' or app.streaming.current:
+                raise ValueError
+            # A pad may drive a game without generating Wayland seat activity.
+            if pc_status.sample(False,True,include_apps=True)['game'] or app.input_active:
+                raise ValueError
+            if set(self.timers.values())!=thresholds:
+                self.reset()
+                self.socket = idle_socket()
+                for obj,minutes in enumerate(sorted(thresholds),6):
+                    self.timers[obj] = minutes
+                    # get_idle_notification respects compositor idle inhibitors.
+                    wayland.send(self.socket,4,1,wayland.words(obj,minutes*60000,5))
+            deadline = time.monotonic()+1
+            while select.select([self.socket],[],[],0)[0]:
+                obj,op,_ = wayland.receive(self.socket,deadline)
+                if obj in self.timers:
+                    if op==0:
+                        self.idle.add(self.timers[obj])
+                    elif op==1:
+                        self.idle.discard(self.timers[obj])
+            value = max(self.idle,default=0)
+        except ERRORS:
+            self.reset()
+            value = None
+        # The local Manager and registered commands run in separate processes.
+        boot = time.clock_gettime(time.CLOCK_BOOTTIME)
+        sample = dict(minutes=value,at=boot,offset=boot-time.monotonic(),thresholds=sorted(thresholds))
+        path = idle_path()
+        info = path.parent.stat()
+        if info.st_uid==os.getuid() and not info.st_mode & 0o077 and not path.parent.is_symlink():
+            release_manager._replace_bytes(path,json.dumps(sample).encode(),0o600)
+        return value
+
+
 def catalog():
     disabled = set()
     try:
@@ -63,7 +136,11 @@ def catalog():
     if not shutil.which('nmcli'):
         disabled.add('network')
     if not shutil.which('loginctl'):
-        disabled.update(('idle','locked','unlocked'))
+        disabled.update(('locked','unlocked'))
+    try:
+        idle_socket().close()
+    except ERRORS:
+        disabled.add('idle')
     installed = manager_components.installed_components()
     if not manager_components.component_enabled('displays',installed):
         disabled.update(('display','missing','layout'))
@@ -107,6 +184,12 @@ def apps():
     # One desktop entry per executable. Shared runtimes cannot identify an app.
     result = {}
     for row,item in pc_status.applications(desktop_only=True):
+        flatpak = item.get_string('X-Flatpak') if hasattr(item,'get_string') else None
+        if isinstance(flatpak,str) and flatpak:
+            if (flatpak!='com.valvesoftware.Steam' and shutil.which('flatpak')
+                    and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_-]*(?:[.][A-Za-z0-9_-]+){2,}',flatpak)):
+                result.setdefault(flatpak,dict(row,id='flatpak:'+flatpak))
+            continue
         binary = shutil.which(item.get_executable() or '')
         if not binary:
             continue
@@ -114,26 +197,38 @@ def apps():
         if re.fullmatch(r'(?:env|flatpak|b?ash|dash|sh|python[.0-9]*|java|electron.*|gio|xdg-open|wine.*|steam|snap|perl|ruby|node)',path.name):
             continue
         result[path] = None if path in result else row
-    return {p:r for p,r in result.items() if r and p.is_file()}
+    return {p:r for p,r in result.items() if r and (isinstance(p,str) or p.is_file())}
 
 
-def targets(kind, device_type='any'):
+def targets(kind, device_type='any', *, selected=(),offline=None):
     if kind=='app':
         return {r['id']:r['name'] for r in apps().values()}
     if kind=='games':
         return {key:name for key,name,_ in pc_status.games()}
     if kind=='devices':
         rows,_ = wake.device_sources(core.HOME)
+        if offline is not None:
+            offline.update(access.digest(ascii(k)) for k,v in rows.items() if v.get('connected') is False)
         return {access.digest(ascii(k)):v['name'] for k,v in rows.items() if device_type in ('any',v['deviceType'])}
     if kind=='layout':
         return {name:name for name in displays.get_screens()['doc']['profiles']}
     if kind in ('input','output','display'):
-        rows = displays.selection_inventory('gameDisplay' if kind=='display' else 'audio')[kind]
-        return {v['id']:v['label'] for v in rows if v['available']}
+        rows = displays.configuration_inventory('gameDisplay' if kind=='display' else 'audio')[kind]
+        if offline is not None:
+            offline.update(r['id'] for r in rows if not r['available'])
+        if any(r['id'] in selected and (r.get('ambiguous') or sum(other['id']==r['id'] for other in rows)>1) for r in rows):
+            raise displays.AmbiguousSelection('Ambiguous condition device. Review the selection.')
+        return {v['id']:v['label'] for v in rows if (v['available'] or v.get('known')) and not v.get('ambiguous')
+                and sum(other['id']==v['id'] for other in rows)==1}
     raise ValueError('Invalid source.')
 
 
-def checked(tree, types, *, restoring=False, nested=False, supported=None):
+def leaves(tree):
+    for item in tree.get('items',[]):
+        yield from item['items'] if 'items' in item else [item]
+
+
+def checked(tree, types, *, restoring=False, nested=False, supported=None, previous=None, warnings=None):
     if not isinstance(tree,dict) or set(tree)!={'match','items'} or tree['match'] not in ('all','any'):
         raise ValueError('Choose Match All or Match Any.')
     items = tree['items']
@@ -148,7 +243,7 @@ def checked(tree, types, *, restoring=False, nested=False, supported=None):
             if grouped or nested:
                 raise ValueError('Only one subgroup is supported.')
             grouped = True
-            result.append(checked(item,types,restoring=restoring,nested=True,supported=supported))
+            result.append(checked(item,types,restoring=restoring,nested=True,supported=supported,previous=previous,warnings=warnings))
             continue
         kind = item.get('kind')
         if not isinstance(kind,str) or kind not in CONDITIONS or supported is not None and kind not in supported:
@@ -164,7 +259,24 @@ def checked(tree, types, *, restoring=False, nested=False, supported=None):
                     or not ids and source in ('input','output','layout')
                     or any(not isinstance(k,str) or not k.isprintable() or not 1<=len(k)<=128 for k in ids)):
                 raise ValueError('Choose a valid source.')
-            labels = item.get('labels',{}) if restoring else targets(source,row.get('deviceType','any')) if ids else {}
+            if source in ('display','input','output','devices') and any(not re.fullmatch('[a-f0-9]{64}',k) for k in ids):
+                raise ValueError('Invalid device reference.')
+            labels = item.get('labels',{}) if restoring else {}
+            if ids and not restoring:
+                # Trust only the PC's previous binding, never a submitted label.
+                saved = {k:v for old in leaves(previous or {})
+                         if REFERENCES.get(old['kind'])==source and old.get('deviceType')==row.get('deviceType')
+                         for k,v in old.get('labels',{}).items()}
+                try:
+                    offline = set()
+                    live = targets(source,row.get('deviceType','any'),selected=ids,offline=offline)
+                except displays.AmbiguousSelection:
+                    raise
+                except ERRORS:
+                    live = {}
+                labels = saved | live if source!='layout' else live
+                if warnings is not None:
+                    warnings.extend(labels[k]+' — Currently unavailable' for k in ids if k in labels and (k not in live or k in offline))
             if not isinstance(labels,dict) or any(not isinstance(labels.get(k),str) or
                     not 1<=len(labels[k])<=256 or not labels[k].isprintable() for k in ids):
                 raise ValueError('Condition source unavailable. Review the selection.')
@@ -190,7 +302,7 @@ def session_flags():
     session = streaming.successful('loginctl','show-user',uid,'-p','Display','--value',timeout=3)
     if not re.fullmatch('[a-zA-Z0-9]+',session):
         raise ValueError
-    lines = streaming.successful('loginctl','show-session',session,'-p','IdleHint','-p','IdleSinceHintMonotonic',
+    lines = streaming.successful('loginctl','show-session',session,
                                  '-p','LockedHint','-p','Active','-p','Remote',timeout=3)
     flags = dict(s.split('=',1) for s in lines.splitlines() if '=' in s)
     if flags.get('Active')!='yes' or flags.get('Remote')!='no':
@@ -277,21 +389,30 @@ class Snapshot:
         if kind=='locked':
             return {'yes':True,'no':False}.get((self.get('flags') or {}).get('LockedHint'))
         if kind=='idle':
-            flags = self.get('flags') or {}
-            if flags.get('IdleHint')=='no':
-                return 0
-            since = int(flags.get('IdleSinceHintMonotonic','0'))
-            if flags.get('IdleHint')=='yes' and since>0:
-                return (time.monotonic()-since/1e6)/60
-        if kind=='app':
-            known = apps()
+            data = access.read(idle_path(),{})
+            boot = time.clock_gettime(time.CLOCK_BOOTTIME)
+            if (0<=boot-data.get('at',-20)<=15 and abs(boot-time.monotonic()-data['offset'])<.5
+                    and streaming.session_kind(require_plasma=True)=='wayland'):
+                self.cache['timers'] = data['thresholds']
+                return data['minutes']
+        if kind in ('app','nativeApps','flatpakApps'):
+            if 'appCatalog' not in self.cache:
+                self.cache['appCatalog'] = apps()
+            known = self.cache['appCatalog']
             if not known:
                 return None
-            executables,unknown = pc_status.live_executables()
-            # A matching short name can suppress an uncertain close, never prove a launch.
-            if '' in unknown or any(path.name[:15] in unknown for path in known):
-                return None
-            return {known[path]['id'] for path in executables.intersection(known)}
+            self.cache['installedApps'] = {row['id'] for row in known.values()}
+            native = {p for p in known if isinstance(p,Path)}
+            running = set()
+            if native and kind!='flatpakApps':
+                executables,unknown = pc_status.live_executables()
+                if '' in unknown or any(path.name[:15] in unknown for path in native):
+                    return None
+                running.update(known[path]['id'] for path in executables.intersection(native))
+            if len(native)!=len(known) and kind!='nativeApps':
+                instances = streaming.successful('flatpak','ps','--columns=application',timeout=3)
+                running.update(known[key]['id'] for key in set(instances.splitlines()) if key in known)
+            return running
         return None
 
     def predicate(self,item):
@@ -317,7 +438,7 @@ class Snapshot:
                 return None
         elif source in ('input','output'):
             active = [r['id'] for r in value[source] if r['current']]
-            if len(active)!=1 or not ids.issubset({r['id'] for r in value[source] if r['available']}):
+            if len(active)!=1 or sum(r['id'] in ids for r in value[source])!=1 or not ids.issubset({r['id'] for r in value[source] if r['available']}):
                 return None
             return active[0] in ids
         elif source in ('games','display','layout'):
@@ -325,6 +446,8 @@ class Snapshot:
                 return None
             value = bool(ids & value if ids else value)
         elif kind=='idle':
+            if 'timers' in self.cache and item['minutes'] not in self.cache['timers']:
+                return None
             return value>=item['minutes']
         elif kind in ('battery','controller'):
             return any(v<item['threshold'] and s=='Discharging' for v,s in value.values()) if value else None
@@ -371,9 +494,14 @@ class Edges:
     def observe(self,row,snapshot,now):
         event,key = row['event'],row['revision']
         kind = group(event)
-        value = snapshot.get(kind)
+        provider = kind
+        if kind=='app' and row.get('target'):
+            provider = 'flatpakApps' if row['target'].startswith('flatpak:') else 'nativeApps'
+        value = snapshot.get(provider)
         old = self.previous.get(key)
-        if value is None or self.session is None:
+        if value is None or self.session not in ('desktop','game'):
+            if kind in ('idle','app'):
+                self.previous.pop(key,None)
             self.pending.pop(key,None)
             return False
         if kind in ('controller','battery'):
@@ -390,6 +518,8 @@ class Edges:
             value = {value}
         elif isinstance(value,bool):
             value = {kind} if value else set()
+        if kind=='app' and old is not None and 'installedApps' in snapshot.cache:
+            old = old & snapshot.cache['installedApps']
         if old is None or value==old or kind=='remote' and now-self.started<30:
             self.previous[key] = value
             self.pending.pop(key,None)

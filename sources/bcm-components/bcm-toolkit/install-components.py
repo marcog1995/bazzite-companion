@@ -56,11 +56,11 @@ def sudo(*argv,check=True):
     return run('sudo',*argv,check=check)
 
 
-def stage_packages(packages, *, idempotent=False, components=()):
+def stage_packages(packages, *, components=()):
     if not shutil.which('rpm-ostree'):
         raise ValueError('rpm-ostree required for missing system packages')
     host_dependencies.stage(HOME,packages,lambda argv:run(*argv),
-                            idempotent=idempotent,components=components)
+                            components=components)
     print('System packages staged. Reboot may be required to activate missing commands.')
 
 def script_validation(files):
@@ -517,7 +517,7 @@ def main():
                 current_state = host_dependencies.package_deployment_state(
                     'lego', available=command_available('lego'))
                 if current_state in ('missing', 'pending-removal') or (current_state is None and not command_available('lego')):
-                    stage_packages(['lego'],idempotent=True)
+                    stage_packages(['lego'])
         else:
             raise ValueError('Run the Manager as the desktop user.')
         return 0
@@ -549,7 +549,7 @@ def main():
                 if current in ('missing', 'pending-removal'):
                     packages = ['bluez']
                 if packages:
-                    stage_packages(packages, idempotent=True)
+                    stage_packages(packages)
         else:
             raise ValueError('Request Wake-on-Controller dependencies from the desktop Manager.')
         return 0
@@ -600,7 +600,7 @@ def main():
     # of its transaction so a later installer failure never leaves a staged
     # deployment behind.
     if not a.defer_packages and pkgs:
-        stage_packages(pkgs, idempotent=a.upgrade, components=expanded)
+        stage_packages(pkgs, components=expanded)
     installed=store_scripts(scripts)
     setup_shared_backend()
     for c in expanded:

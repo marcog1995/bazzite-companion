@@ -87,7 +87,7 @@ export function dashboard(pc, state, h, existing) {
   const hero = node('section', {class:'pc-summary'},
     node('div', {class:'pc-summary-head'},
       node('div',{class:'pc-identity'},
-        node('div',{},node('h2',{},pc?.name || 'Connect your Bazzite PC'),
+        node('div',{},node('h2',{},pc?.name || 'No paired PCs'),
           node('p',{},...(pc ? endpointHost(pc.endpoint) : ['Pair a PC to use its shortcuts, profiles and actions.'])))),
       pc ? status(online ? session || 'Connected' : syncing ? 'Connecting' : 'Disconnected',
         online ? 'online' : syncing ? 'warn' : 'offline') :
@@ -108,6 +108,7 @@ export function dashboard(pc, state, h, existing) {
       state.conflict && button('Review sync conflict',h.review,{kind:'primary'}),
       offlineWake && button('Copy WoL MAC',() => h.copy(offlineWake.mac),{symbol:'power'}),
       button('Sync now',h.sync,{disabled:syncing,symbol:'sync'})));
+  if(!pc)return node('div',{class:'stack dashboard'},title('Dashboard'),hero);
   const pages = quickPages(navigationChoices(pc,state,h.streaming),pc,state);
   const pinned = visibleFavorites(pc,state);
   const selected = quickAccess(pc?.quickAccess);

@@ -166,7 +166,7 @@ function renderManagerInstallState(s){
  setBadge($('overviewComponentsBadge'),componentCount?'Installed':'None',componentCount?'primary':'neutral');
  if($('runningVersion'))$('runningVersion').textContent=running;
  const installedVersion=s.application?.version||s.installedCoreVersion;
- $('installedChannel').textContent=installedVersion?(installedVersion.includes('-experimental.')?'Experimental':'Stable'):'Not installed';
+ $('installedChannel').textContent=installedVersion?(installedVersion.includes('-experimental')?'Experimental':'Stable'):'Not installed';
  if($('installedAppVersion'))$('installedAppVersion').textContent=installed;
  if($('kdeLauncherState')){
   $('kdeLauncherState').textContent=appInstalled?'Installed (menu entry registered)':'Not installed';
