@@ -1,4 +1,5 @@
 """Release publication gates and safe retries."""
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -20,6 +21,9 @@ class ReleaseWorkflowTests(unittest.TestCase):
             path.write_bytes(extension.encode())
             self.assets.append({'name': path.name, 'state': 'uploaded',
                                 'size': path.stat().st_size, 'digest': workflow.file_digest(path)})
+        self.checksum = ''.join(f"{a['digest'].split(':')[1]}  {a['name']}\n" for a in self.assets).encode()
+        self.assets.append({'name':f'bazzite-companion-{self.version}.sha256','state':'uploaded',
+                            'size':len(self.checksum),'digest':'sha256:'+hashlib.sha256(self.checksum).hexdigest()})
         self.draft = {'id': 42, 'tag_name': self.tag, 'draft': True, 'prerelease': self.prerelease,
                       'body': f'<!-- bazzite-companion-release:{self.sha} -->', 'assets': self.assets,
                       'html_url': 'https://example.test/release'}
@@ -38,6 +42,9 @@ class ReleaseWorkflowTests(unittest.TestCase):
             self.publish()
         gh.assert_called_once()
         self.assertIn('upload', gh.call_args.args)
+        checksum = self.folder/self.assets[-1]['name']
+        self.assertIn(str(checksum),gh.call_args.args)
+        self.assertEqual(checksum.read_bytes(),self.checksum)
         self.assertNotIn('--clobber', gh.call_args.args)
         self.assertTrue(api.call_args_list[1].kwargs['payload']['draft'])
         self.assertEqual(api.call_args.kwargs['payload'], {
@@ -52,6 +59,12 @@ class ReleaseWorkflowTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'both release assets'):
                 self.publish()
         self.assertEqual(api.call_count, 2)
+
+    def test_missing_checksum_blocks_publication(self):
+        partial = dict(self.draft,assets=self.assets[:2])
+        with patch.object(workflow,'gh_api',side_effect=[[[partial]],partial]),patch.object(workflow,'command'):
+            with self.assertRaisesRegex(ValueError,'checksum'):
+                self.publish()
 
     def test_published_release_is_read_only_on_a_retry(self):
         published = dict(self.draft, draft=False)

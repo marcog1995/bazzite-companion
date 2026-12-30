@@ -22,6 +22,7 @@ SRC = Path(__file__).resolve().parent
 if str(SRC.parent.parent) not in sys.path:
     sys.path.insert(0,str(SRC.parent.parent))
 import bcm_paths
+import sudo_policy
 from components import component_id, COMPONENTS, CONTROLLER_RUNTIME, SCRIPTS, SHARED_BACKEND, SYSTEM_FEATURES, required_modules
 import release_manager
 import host_dependencies
@@ -343,7 +344,7 @@ def setup_keyboard(upgrade=False):
     import component_state
     upgrade = upgrade or service.is_file() or not component_state.enabled('keyboard-shortcuts',HOME)
 
-    source = SRC/'root/keyboard_hotkeys.py'
+    source = SRC/'listeners/keyboard_hotkeys.py'
     rendered = (SRC/'services'/(KEYBOARD_UNIT+'.in')).read_text().replace('@USERNAME@', username)
     if (upgrade and service.is_file()
             and service.read_text() == rendered and KEYBOARD_LISTENER.is_file()
@@ -389,46 +390,7 @@ def has_sudo_nopasswd(command):
         return False
     if proc.returncode != 0:
         return False
-    lines = proc.stdout.splitlines()
-    start = 0
-    for idx, line in enumerate(lines):
-        if 'may run the following commands' in line.lower():
-            start = idx + 1
-            break
-    rules = []
-    for line in lines[start:]:
-        if not line.strip():
-            continue
-        if re.match(r'^\s+\(', line):
-            rules.append(line.strip())
-        elif rules and re.match(r'^\s+', line):
-            rules[-1] += ' ' + line.strip()
-    tag_re = re.compile(
-        r'^(NOPASSWD|PASSWD|SETENV|NOSETENV|EXEC|NOEXEC|FOLLOW|NOFOLLOW|'
-        r'LOG_INPUT|NOLOG_INPUT|LOG_OUTPUT|NOLOG_OUTPUT|INTERCEPT|NOINTERCEPT):\s*(.*)$'
-    )
-    for rule in rules:
-        m = re.match(r'^\(([^)]*)\)\s*(.*)$', rule)
-        if not m:
-            continue
-        runas_user = m.group(1).split(':', 1)[0].strip()
-        if runas_user not in ('root', 'ALL'):
-            continue
-        nopasswd = False
-        for raw_part in m.group(2).split(','):
-            part = raw_part.strip()
-            while True:
-                t = tag_re.match(part)
-                if not t:
-                    break
-                if t.group(1) == 'NOPASSWD':
-                    nopasswd = True
-                elif t.group(1) == 'PASSWD':
-                    nopasswd = False
-                part = t.group(2).strip()
-            if nopasswd and part in ('ALL', command):
-                return True
-    return False
+    return sudo_policy.allows(proc.stdout,command)
 
 
 def setup_power(upgrade=False):

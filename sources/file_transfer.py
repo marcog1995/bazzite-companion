@@ -557,7 +557,7 @@ class Transfers:
         blocked = False
         with self.database(write=True) as db:
             for row in db.execute('SELECT * FROM transfers').fetchall():
-                key = row['id']
+                key = identifier(row['id'])
                 stale = row['updated'] < now - STALE
                 expired = (row['expires'] or row['created'] + RETENTION) <= now
                 revoked = SCOPE not in devices.get(row['device'], {}).get('scopes', ())
@@ -568,7 +568,7 @@ class Transfers:
                     if row['direction'] == 'sent':
                         if state == 'ready' and expired and not (revoked or discard):
                             try:
-                                with (self.root/key).open('rb') as staged:
+                                with open(self.root/key,'rb',opener=lambda p,f: os.open(p,f|os.O_NOFOLLOW|os.O_NONBLOCK)) as staged:
                                     fcntl.flock(staged,fcntl.LOCK_EX | fcntl.LOCK_NB)
                             except BlockingIOError:
                                 continue

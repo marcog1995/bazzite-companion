@@ -121,7 +121,7 @@ def managed_bundles(home):
     managed = []
     for path in app.glob('*.pyz'):
         if (path.is_symlink() or not path.is_file() or not re.fullmatch(
-                r'Bazzite-Companion(?:-Manager)?(?:-\d+\.\d+\.\d+)?\.pyz',path.name,re.I)):
+                r'Bazzite-Companion(?:-Manager)?(?:-\d+\.\d+\.\d+(?:-experimental\.[1-9][0-9]{0,8})?)?\.pyz',path.name,re.I)):
             continue
         try:
             with zipfile.ZipFile(path) as archive:

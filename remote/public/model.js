@@ -374,11 +374,25 @@ export class ApiError extends Error {
   constructor(message, status, code) { super(message); this.status = status; this.code = code; }
 }
 
+const requestsByPC=new Map();
+
+export function cancelPCRequests(id){
+  const pending=requestsByPC.get(id);
+  requestsByPC.delete(id);
+  for(const controller of pending||[])controller.abort();
+}
+
 export async function request(pc, route, body, fetcher = fetch, signal) {
   const headers = {'X-BCM-Remote':'1','Accept':'application/json; bcm-favorites=1'};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (pc.token) headers.Authorization = 'Bearer ' + pc.device + '.' + pc.token;
   const controller = new AbortController();
+  const tracked=pc.id&&route!=='streaming-stop';
+  const pending=tracked&&(requestsByPC.get(pc.id)||new Set());
+  if(tracked){
+    pending.add(controller);
+    requestsByPC.set(pc.id,pending);
+  }
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   else signal?.addEventListener('abort', abort, {once:true});
@@ -404,6 +418,10 @@ export async function request(pc, route, body, fetcher = fetch, signal) {
     }
     return payload;
   } finally {
+    if(tracked){
+      pending.delete(controller);
+      if(!pending.size&&requestsByPC.get(pc.id)===pending)requestsByPC.delete(pc.id);
+    }
     clearTimeout(timeout);
     signal?.removeEventListener('abort', abort);
   }

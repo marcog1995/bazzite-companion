@@ -268,19 +268,26 @@ def discover(runner=None):
     return {'displays':[],'available':False,'message':hint}
 
 
-def physical_displays(sysfs=Path('/sys/class/drm'), *, parse_edid=None):
+def physical_displays(sysfs=Path('/sys/class/drm'), *, parse_edid=None, strict=False):
     """List physical connectors independently of the compositor."""
     connectors = {}
+    observed = False
     for entry in sorted(sysfs.glob('card*-*')):
         match = re.fullmatch(r'card[0-9]+-((?:DP|eDP|HDMI-[AB]|DVI-[AID]|VGA|LVDS|DSI|DPI|TV|Composite|SVIDEO|USB|SPI|DIN)-[0-9]+(?:-[0-9]+)*)',
                              entry.name)
         if not match:
             continue
         try:
-            if (entry/'status').read_text().strip() != 'connected':
+            status = (entry/'status').read_text().strip()
+            observed = True
+            if strict and status not in ('connected','disconnected'):
+                raise ValueError('Display status unknown.')
+            if status != 'connected':
                 continue
             enabled = (entry/'enabled').read_text().strip()
         except OSError:
+            if strict:
+                raise
             continue
         name = match[1]
         row = {'id':entry.name, 'name':name, 'enabled':enabled == 'enabled'}
@@ -289,12 +296,22 @@ def physical_displays(sysfs=Path('/sys/class/drm'), *, parse_edid=None):
                 edid = (entry/'edid').read_bytes()
                 if edid:
                     row['edidHash'] = hashlib.sha256(edid).hexdigest()
+                    # Extension blocks and timing lists can change with HDMI input settings.
+                    # Keep manufacturer/product, serial and text identity descriptors.
+                    if len(edid)>=128 and not sum(edid[:128])%256:
+                        identity = edid[8:18]+b''.join(edid[i:i+18] for i in range(54,126,18)
+                            if edid[i:i+4] in (b'\0\0\0\xff', b'\0\0\0\xfc'))
+                        row['panelHash'] = hashlib.sha256(identity).hexdigest()
                 monitor = parse_edid(edid).get('monitor_name')
                 if monitor:
                     row['label'] = monitor
             except OSError:
                 pass
+        if strict and (not row.get('edidHash') or any(r['name']==name for r in connectors.values())):
+            raise ValueError('Display identity unavailable.')
         connectors[entry.name] = row
+    if strict and not observed:
+        raise ValueError('Display status unavailable.')
     return connectors
 
 

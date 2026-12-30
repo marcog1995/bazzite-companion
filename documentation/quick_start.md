@@ -4,6 +4,8 @@ Three short guides for the most common tasks. Install the Manager first: open th
 
 For an existing installation, use **System Management → Install & Updates** to check for a release on your channel and review it before installing. [Update instructions](installation_and_updates.md#update-an-existing-installation)
 
+If KDE cannot launch the file, open Konsole in the download folder. Type `python3`, add a space, drag the extracted or downloaded `.pyz` into Konsole and press Enter. For example, if you named it `companion.pyz`, run `python3 ./companion.pyz`.
+
 ## Connect your phone
 
 You need the **Remote** component. Add it under **System Management → Install & Updates → Manage Components**.
@@ -13,7 +15,7 @@ You need the **Remote** component. Add it under **System Management → Install 
 3. Select **Create pairing QR and code**. Scan the QR with your phone within five minutes.
 4. On the phone, check the PC name and select **Pair and synchronize**.
 
-On Local HTTP, clipboard, custom actions, streaming, file transfer and Remote Input start switched off. Turn on only what you need, or use an HTTPS connection for full control.
+On Local HTTP, **Clipboard**, **Custom actions**, **Remote Streaming**, **File Transfer** and **Remote Input** start off. Enabling them requires confirmation. Pair on trusted HTTPS for browser installation, offline access and notifications where supported.
 
 If the page does not open, check that both devices use the same network. [Remote guide](remote.md)
 
@@ -34,7 +36,7 @@ You need **Remote** and a device that is already paired.
 
 1. Open **Remote → Streaming** and select **Configure Remote Streaming**. Approve the installation in Konsole if asked. Restart the PC if the Manager requests it.
 2. Open **Remote → Paired Devices** and allow **Remote Streaming** for your device.
-3. On the device, open **Remote Streaming** and start the stream.
+3. On the device, open **Streaming** and start the stream.
 
 Streaming needs a direct network path to the PC. Start on the same network, then try Tailscale. [Remote Streaming guide](remote_streaming.md)
 

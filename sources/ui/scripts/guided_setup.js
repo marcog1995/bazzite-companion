@@ -1,6 +1,11 @@
 // Guided Remote setup reuses the actual connection, service and pairing editors.
 const guidedDialog=$('guidedDialog');
 let guidedState=null,guidedStep=1,guidedBusy=false,guidedPoll=0,guidedOpening=false;
+const guidedDetails=new Map();
+function guidedExpand(detail){
+ if(!guidedDetails.has(detail))guidedDetails.set(detail,detail.open);
+ detail.open=true;
+}
 let guidedMounts=[],guidedInviteDevices=null,guidedWrite=Promise.resolve();
 const guidedDefaults={connection:'',streaming:'ask',pairingSkipped:false,dismissed:false,remindAfter:0};
 function guidedPreferences(live=lastDashboardRemote){return guidedState||live?.guidedSetup||guidedDefaults;}
@@ -58,7 +63,7 @@ function renderGuidedReminder(){
   action==='Continue Remote Setup'?'Continue the remaining Remote setup steps when you are ready.':'Choose a connection and pair a device to start using Remote.';
 }
 function guidedOperationBusy(){
- return guidedBusy||!!remoteConnectionBusy||remoteCertificateInstalling||!!remoteStreamingOperation||remoteInviteBusy;
+ return guidedBusy||remoteProvisionRunning||!!remoteConnectionBusy||remoteCertificateInstalling||!!remoteStreamingOperation||remoteInviteBusy;
 }
 function guidedMount(id,target){
  const element=$(id),marker=document.createComment(id);
@@ -81,7 +86,7 @@ function guidedShow(step){
  $('guidedStepLabel').textContent='Step '+step+' of 4';
  $('guidedError').hidden=true;
  if(step===3){
-  $('remotePairDevice').open=true;
+  guidedExpand($('remotePairDevice'));
   const select=$('remotePairConnection');
   if([...select.options].some(option=>option.value===guidedPreferences().connection))select.value=guidedPreferences().connection;
   resetPairPermissions();
@@ -200,9 +205,9 @@ async function openGuidedSetup(){
   guidedMount('remoteStreamingServices','guidedStreamingControls');
   guidedMount('remotePairDevice','guidedPairControls');
   guidedMount('remoteDevicePanel','guidedPairControls');
-  $('remoteStreamingServices').open=true;
+  guidedExpand($('remoteStreamingServices'));
   bcmCompanion.showDialog(guidedDialog);
-  if(guidedState.connection==='http')$('remoteNetwork').closest('details').open=true;
+  if(guidedState.connection==='http')guidedExpand($('remoteNetwork').closest('details'));
   guidedShow(guidedFirstStep(remoteConnection,guidedState));
   // The change feed normally observes pairing immediately. Recheck while this step is open.
   const poll=async()=>{
@@ -221,7 +226,7 @@ $('guidedConnection').onchange=event=>{
  return guidedAction(async()=>{
  $('remoteConnectionError').hidden=true;
  await saveGuidedSetup({connection});
- if(guidedState.connection==='http')$('remoteNetwork').closest('details').open=true;
+ if(guidedState.connection==='http')guidedExpand($('remoteNetwork').closest('details'));
  });
 };
 $('guidedWantStreaming').onclick=()=>guidedAction(()=>saveGuidedSetup({streaming:'requested'}));
@@ -248,12 +253,12 @@ $('guidedEnableStreaming').onclick=()=>guidedAction(async()=>{
  await refreshGuidedSetup();
 });
 $('guidedRefresh').onclick=()=>guidedAction(refreshGuidedSetup);
-$('guidedBack').onclick=()=>guidedShow(guidedStep-1);
+$('guidedBack').onclick=()=>{if(!guidedOperationBusy())guidedShow(guidedStep-1);};
 $('guidedNext').onclick=()=>guidedAction(async()=>{
  if(guidedStep===4){guidedDialog.close();return;}
  guidedShow(guidedStep+1);
 });
-$('guidedClose').onclick=()=>guidedDialog.close();
+$('guidedClose').onclick=()=>{if(!guidedOperationBusy())guidedDialog.close();};
 $('guidedRestart').onclick=()=>guidedAction(async()=>{
  if(await bcmCompanion.ask('Restart this PC now to finish the pending Remote setup? Save open work first.'))await api('/api/system/reboot',{confirmed:true});
 });
@@ -266,6 +271,8 @@ guidedDialog.addEventListener('close',()=>{
  clearTimeout(guidedPoll);guidedInviteDevices=null;clearRemoteInvite();
  $('remoteDnsToken').value=$('remoteStreamingPassword').value='';$('remoteAgreement').checked=false;updateRemoteProvisionButton();
  for(const [element,marker] of guidedMounts)marker.replaceWith(element);
+ for(const [detail,open] of guidedDetails)detail.open=open;
+ guidedDetails.clear();
  guidedMounts=[];
  for(const item of $('remoteConnections').querySelectorAll('[data-remote-connection]'))item.hidden=false;
  renderGuidedReminder();

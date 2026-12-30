@@ -11,6 +11,8 @@
  ];
  const PANEL_LABELS=Object.fromEntries(PANEL_META);
  const QUICK_ACCESS_META=[
+  ['search-actions','Search Actions'],
+  ['devices','Devices & Wake'],
   ['app-launcher','App Launcher'],
   ['sleep-timer','Sleep Timer'],
   ['select-audio','Select Audio'],
@@ -26,17 +28,8 @@
  let editMode=false;
  let installedState={};
 
- bindDeviceSelectors(panel,miniMessage);
+ bindDeviceSelectors(panel,notify);
 
- let toastTimeout;
- function miniMessage(text,bad=false){
-  clearTimeout(toastTimeout);
-  const el=$('miniToast');
-  if(!el)return;
-  el.textContent=text||'';
-  el.classList.toggle('bad',Boolean(bad));
-  toastTimeout=setTimeout(()=>{el.textContent='';},bad?8000:4000);
- }
 
  function miniPill(text,cls=''){
   const s=document.createElement('span');
@@ -46,28 +39,22 @@
  }
 
  function miniExpand(page=''){
-  api('/api/window/expand',{page}).catch(err=>miniMessage(err.message,true));
+  api('/api/window/expand',{page}).catch(err=>notify(err.message,true));
  }
 
  function miniCompact(){
   api('/api/window/compact',{}).catch(()=>{});
  }
 
+ function available(id){
+  return installedState[id]===true;
+ }
  function panelAvailable(id){
-  if(id==='displays')return installedState.displays!==false;
-  if(id==='controllers')return installedState.controllers!==false;
-  if(id==='remote')return installedState['bcm-remote']!==false;
-  return true;
+  return ['status','quick'].includes(id)||available(id);
  }
-
  function quickItemAvailable(id){
-  if(id==='select-audio'||id==='select-display')return installedState[id]===true;
-  if(id==='sleep-timer')return installedState.power!==false;
-  if(id==='qr-pairing')return installedState['bcm-remote']!==false;
-  if(id==='file-transfer')return installedState.fileTransfer!==false;
-  return true;
+  return id==='settings'||available(id);
  }
-
  function applyMiniLayout(){
   const body=$('miniBody');
   if(!body)return;
@@ -90,7 +77,7 @@
    panelLayout=await api('/api/manager/quick-panel',next);
    applyMiniLayout();
    renderEditRows();
-  }catch(err){miniMessage(err.message,true);}
+  }catch(err){notify(err.message,true);}
  }
 
  function renderEditRows(){
@@ -180,7 +167,7 @@
     area.inert=true;
     try{
      await api('/api/sleep-timer',data);
-     miniMessage(data.cancel?'Sleep timer cancelled.':`Sleep timer set (${data.minutes}m).`);
+     notify(data.cancel?'Sleep timer cancelled.':`Sleep timer set (${data.minutes}m).`);
      if(area.isConnected)await renderMiniSleepTimer(area);
     }catch(err){feedback.textContent=err.message;}
     finally{area.inert=false;}
@@ -236,35 +223,98 @@
  $('miniStopStream')?.addEventListener('click',async()=>{
   try{
    await api('/api/lan/remote',{operation:'streaming-stop'});
-   miniMessage('Streaming stopped.');
+   notify('Streaming stopped.');
    refreshMini();
-  }catch(err){miniMessage(err.message,true);}
+  }catch(err){notify(err.message,true);}
  });
 
- async function refreshMini(){
+ async function executeMiniAction(entry,dialog){
+  let text='';
+  if(entry.requiresText){
+   text=await bcmCompanion.ask('Text to send to the PC','','Enter text');
+   if(!text)return;
+  }
+  const preview=await api('/api/actions-test/preview',{action:entry.id,text});
+  if(!preview.installed)throw Error('Required module unavailable.');
+  if((entry.highRisk||preview.highRisk)&&!await bcmCompanion.ask('Run '+entry.name+'? '+(preview.risk||'')))return;
+  const result=await api('/api/actions-test/run',{action:entry.id,text,confirmed:true});
+  if(result.exit)throw Error(result.output||'Action failed.');
+  dialog?.close();
+  notify(result.message||'Action requested.',result.pending?'notice':false);
+ }
+ function runnable(entry,session){
+  return !entry.command?.endsWith('/display-profiles configure')&&!currentSessionAction(entry,session)
+   &&entry.enabled!==false&&entry.installed!==false;
+ }
+ $('miniSearchBtn').onclick=event=>{
+  const {body,dialog}=quickControlDialog(event.currentTarget);
+  run(async()=>{
+   const data=await api('/api/actions-test');
+   const search=document.createElement('input'),results=document.createElement('div');
+   search.type='search';search.placeholder='Search actions';search.setAttribute('aria-label',search.placeholder);
+   results.className='mini-chip-grid';
+   const entries=bcmCompanion.actionGroups(data.groups).flatMap(group=>group.entries)
+    .filter(entry=>runnable(entry,installedState.session));
+   search.oninput=()=>{
+    const query=search.value.trim().toLowerCase();
+    results.replaceChildren(...entries.filter(entry=>[entry.name,entry.description,entry.id].join(' ').toLowerCase().includes(query)).map(entry=>{
+     const button=document.createElement('button');
+     button.type='button';button.className='btn tiny';button.textContent=entry.name;
+     button.onclick=()=>run(async()=>{
+      button.disabled=true;
+      try{await executeMiniAction(entry,dialog);}finally{button.disabled=false;}
+     });
+     return button;
+    }));
+    if(!results.childElementCount)results.textContent='No matching actions.';
+   };
+   body.replaceChildren(search,results);search.oninput();
+  });
+ };
+ let refreshing,refreshTimer;
+ function scheduleMini(){
+  clearTimeout(refreshTimer);
+  refreshTimer=setTimeout(refreshMini,120);
+ }
+ function refreshMini(){
+  if(document.hidden||document.documentElement.dataset.mode!=='mini')return;
+  return refreshing??=readMini().catch(error=>notify(error.message,true)).finally(()=>{refreshing=null;});
+ }
+ async function readMini(){
   if(document.documentElement.dataset.mode!=='mini')return;
   const popup=document.querySelector('.quick-control-dialog[open] .quick-control-body');
-  if(popup?.updateTimer&&!popup.inert)api('/api/sleep-timer').then(popup.updateTimer).catch(()=>{});
-  const [layoutRes,stateRes,remoteRes,screensRes,actionsRes,filesRes,pcRes]=await Promise.allSettled([
-   api('/api/manager/quick-panel'),
-   api('/api/state'),
-   api('/api/lan/remote'),
-   api('/api/screens'),
-   api('/api/actions-test'),
-   api('/api/file-transfer'),
-   api('/api/pc-status',{metrics:true,game:true}),
+
+  const [layout,st]=await Promise.all([api('/api/manager/quick-panel'),api('/api/state')]);
+  if(document.documentElement.dataset.mode!=='mini')return;
+  if(layout?.order)panelLayout=layout;
+  const components=st.components||{};
+  const enabled=id=>st.componentState?.[id]?.enabled!==false&&st.componentState?.[id]?.installed!==false;
+  const controllers=st.installed?.controllers===true&&enabled('controller-input');
+  const remote=components['bcm-remote']===true&&enabled('bcm-remote');
+  const core=st.installed?.core===true;
+  const actions=core||Boolean(st.customActions)||['audio','displays','power','session','steam','system','clipboard'].some(k=>components[k]===true);
+  installedState={session:st.session,remote,controllers,devices:controllers,displays:selectorAvailable(st,'display'),
+   favorites:actions,'search-actions':actions,'sleep-timer':powerControlsAvailable(st),
+   'select-audio':selectorAvailable(st,'audio'),'select-display':selectorAvailable(st,'display'),
+   'file-transfer':remote&&st.fileTransfer===true&&enabled('file-transfer'),'qr-pairing':remote,'app-launcher':core,automation:core,
+   shortcuts:controllers||(components.keyboard===true&&enabled('keyboard-shortcuts'))||(components.ssh===true&&enabled('ssh-commands'))};
+  applyMiniLayout();
+  const shown=id=>panelAvailable(id)&&!panelLayout.hidden.includes(id);
+  if(!remote)$('miniStreamAlert').hidden=true;
+  const [remoteRes,screensRes,actionsRes,filesRes,pcRes]=await Promise.allSettled([
+   remote&&(shown('remote')||shown('status'))?api('/api/lan/remote'):null,
+   shown('displays')?api('/api/screens'):null,
+   shown('favorites')?api('/api/actions-test'):null,
+   shown('quick')&&!$('miniFilesBtn').hidden?api('/api/file-transfer'):null,
+   shown('status')?api('/api/pc-status',{metrics:true,game:true}):null,
+   popup?.updateTimer&&!popup.inert&&available('sleep-timer')?api('/api/sleep-timer').then(popup.updateTimer):null,
   ]);
-
-  if(layoutRes.status==='fulfilled'&&layoutRes.value?.order){
-   panelLayout=layoutRes.value;
-  }
-
+  if(document.documentElement.dataset.mode!=='mini')return;
+  const failure=[remoteRes,screensRes,actionsRes,filesRes,pcRes].find(r=>r.status==='rejected');
+  if(failure)notify(failure.reason.message,true);
   const pills=$('miniStatusPills');
   if(pills)pills.replaceChildren();
-  if(stateRes.status==='fulfilled'){
-   const st=stateRes.value||{};
-   installedState={...st.installed,'select-audio':selectorAvailable(st,'audio'),
-    'select-display':selectorAvailable(st,'display')};
+  {
    if($('miniVersion'))$('miniVersion').textContent=st.version?`v${st.version}`:'';
    if(sessionLabel(st.session)&&pills)pills.append(miniPill(sessionLabel(st.session),'good'));
    if(st.needsSelfUpdate&&pills)pills.append(miniPill('Update','accent'));
@@ -278,8 +328,8 @@
      ctrls.replaceChildren(...bats.slice(0,4).map(d=>{
       const row=document.createElement('div');row.className='mini-row';
       const name=document.createElement('strong');name.textContent=d.name||d.model||'Controller';
-      const cap=Number.isInteger(d.capacity)?`${d.capacity}%${d.status==='Charging'?' ⚡':''}`:(d.status||'Connected');
-      row.append(name,miniPill(cap,Number.isInteger(d.capacity)&&d.capacity<=20?'warn':'good'));
+      const cap=batteryLevelText(d)+(d.status==='Charging'?' ⚡':'');
+      row.append(name,miniPill(cap,bcmCompanion.isLowBattery(d)?'warn':'good'));
       return row;
      }));
     }
@@ -289,7 +339,7 @@
   applyMiniLayout();
   if(editMode)renderEditRows();
 
-  if(pcRes.status==='fulfilled'){
+  if(pcRes.value){
    const pc=pcRes.value||{};
    const host=$('miniStatusSummary');
    if(host){
@@ -314,6 +364,7 @@
      const row=document.createElement('div');row.className='mini-row';
      const lbl=document.createElement('strong');lbl.textContent='Playing: '+pc.game.name;
      row.append(lbl,miniPill('Steam','accent'));
+     if(pc.game.instance)row.append(bcmCompanion.quitControl(pc.game,data=>api('/api/pc-status',data)));
      np.replaceChildren(row);
     }else{
      np.hidden=true;
@@ -322,7 +373,7 @@
    }
   }
 
-  if(remoteRes.status==='fulfilled'){
+  if(remoteRes.value){
    const r=remoteRes.value||{};
    const statuses=r.status||{};
    const active=['tailscale','https','http'].filter(k=>statuses[k]?.state==='Active');
@@ -349,7 +400,7 @@
    }
   }
 
-  if(screensRes.status==='fulfilled'){
+  if(screensRes.value){
    const disp=$('miniDisplays');
    const profiles=Object.entries(screensRes.value?.doc?.profiles||{});
    if(disp){
@@ -365,10 +416,11 @@
       b.onclick=async()=>{
        if(!await bcmCompanion.ask(`Apply display profile "${id}"?`))return;
        try{
-        await api('/api/screens/apply',{name:id,confirmed:true});
-        miniMessage(`Applied ${id}.`);
+        const result=await api('/api/screens/apply',{name:id,confirmed:true});
+        if(result.exit!==0)throw Error(result.output||'Display profile was not applied.');
+        notify(`Applied ${id}.`);
         refreshMini();
-       }catch(err){miniMessage(err.message,true);}
+       }catch(err){notify(err.message,true);}
       };
       return b;
      }));
@@ -376,7 +428,7 @@
    }
   }
 
-  if(actionsRes.status==='fulfilled'){
+  if(actionsRes.value){
    const favEl=$('miniFavorites');
    const data=actionsRes.value||{};
    const favMap=data.favorites&&typeof data.favorites==='object'&&!Array.isArray(data.favorites)?data.favorites:{};
@@ -402,24 +454,18 @@
       if(byId.get(item.id).command?.endsWith('/display-profiles configure')){
        b.disabled=true;b.title='PC terminal only';
       }
-      if(currentSessionAction(byId.get(item.id),stateRes.value?.session)){
+      if(currentSessionAction(byId.get(item.id),st.session)){
        b.disabled=true;b.title='Already active';
       }
       if(item.modeIcon)b.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="'+item.modeIcon+'"/></svg>');
-      b.onclick=async()=>{
-       if(item.highRisk&&!await bcmCompanion.ask(`Run "${item.label}" now?`))return;
-       try{
-        const result=await api('/api/actions-test/run',{action:item.id,confirmed:true});
-        miniMessage(result.message||'Action requested.');
-       }catch(err){miniMessage(err.message,true);}
-      };
+      b.onclick=()=>run(()=>executeMiniAction(byId.get(item.id)));
       return b;
      }));
     }
    }
   }
 
-  if(filesRes.status==='fulfilled'&&$('miniFilesBtn')){
+  if(filesRes.value&&$('miniFilesBtn')){
    const f=filesRes.value||{};
    if(f.available===false)$('miniFilesBtn').hidden=true;
    const pending=Array.isArray(f.pending)?f.pending:[];
@@ -431,6 +477,7 @@
   document.querySelector('.quick-control-dialog[open]')?.close();
   if(mode==='mini'){
    document.documentElement.dataset.mode='mini';
+   liveWatch?.abort();
    panel.hidden=false;
    if(typeof loadManagerPreferences==='function')loadManagerPreferences().catch(()=>{});
    refreshMini();
@@ -438,16 +485,18 @@
   }else{
    delete document.documentElement.dataset.mode;
    panel.hidden=true;
+   watchLocalChanges();
    setEditMode(false);
    if(miniTimer){clearInterval(miniTimer);miniTimer=null;}
-   if(page&&typeof tab==='function')tab(page);
-   if(typeof loadState==='function')loadState().catch(()=>{});
+   if(typeof loadState==='function')loadState().then(()=>{
+    if(page&&document.documentElement.dataset.mode!=='mini')tab(page);
+   }).catch(()=>{});
    if(typeof loadReleaseCheck==='function')void loadReleaseCheck();
   }
  };
 
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMini();});
- window.addEventListener('focus',refreshMini);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleMini();});
+ window.addEventListener('focus',scheduleMini);
  if(new URLSearchParams(location.search).get('mode')==='mini'){
   window.setManagerMode('mini');
  }

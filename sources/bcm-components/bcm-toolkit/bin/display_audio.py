@@ -987,11 +987,14 @@ def select_microphone(source_id):
             time.sleep(.2)
     else:
         raise ValueError('The audio service kept a different default microphone.')
+    rc, sources, _ = _run_pactl(['list', 'short', 'sources'])
+    inputs = {parts[0] for line in sources.splitlines() if not rc and len(parts:=line.split())>=2
+              and not parts[1].endswith('.monitor')}
     rc, output, _ = _run_pactl(['list', 'short', 'source-outputs'])
     if not rc:
         for line in output.splitlines():
             fields = line.split()
-            if fields and fields[0].isdigit():
+            if len(fields)>=2 and fields[0].isdigit() and fields[1] in inputs:
                 _run_pactl(['move-source-output', fields[0], source_id])
     return {'message': 'Microphone selected.'}
 
@@ -1199,3 +1202,20 @@ def preview_profile_audio(profile: dict) -> str:
     cand, score = _find_best_target_match(target, inv) if inv.get('available') else (None, 0)
     status = f'currently matched -> "{cand["label"]}" (score {score})' if cand else 'currently offline (will wait for hotplug or fallback if auto)'
     return f'Audio ({mode}, {move_note}): target "{saved}" — {status}.'
+
+
+if __name__ == '__main__':
+    import sys
+    if sys.argv[1:] != ['--movable-streams']:
+        raise SystemExit(2)
+    try:
+        streams = json.load(sys.stdin)
+    except ValueError:
+        raise SystemExit(1)
+    if not isinstance(streams, list):
+        raise SystemExit(1)
+    for stream in streams:
+        if (isinstance(stream, dict) and str(stream.get('index')).isdecimal()
+                and isinstance(stream.get('properties') or {}, dict)
+                and not _is_pinned_keepalive_stream(stream)):
+            print(stream['index'])

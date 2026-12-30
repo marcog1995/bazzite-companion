@@ -124,8 +124,8 @@ def restore_default_controllers(confirmed=False):
     """
     if confirmed is not True:
         raise ValueError('Confirm restoration of default controller mappings')
-    steam_doc=json.loads((core.BASE/'BCM-Controller-Shortcuts/src/steam.json').read_text(encoding='utf-8'))
-    generic_doc=json.loads((core.BASE/'BCM-Controller-Shortcuts/src/generic.json').read_text(encoding='utf-8'))
+    steam_doc=json.loads((core.CONTROLLER_ROOT/'src/steam.json').read_text(encoding='utf-8'))
+    generic_doc=json.loads((core.CONTROLLER_ROOT/'src/generic.json').read_text(encoding='utf-8'))
     defaults={'steam':copy.deepcopy(steam_doc['bindings'])}
     defaults.update({kind:copy.deepcopy(generic_doc['profiles'][kind])
                      for kind in ('dualsense','dualshock4','xbox')})

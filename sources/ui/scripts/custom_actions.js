@@ -72,30 +72,21 @@ $('customActionSubmit').onclick=()=>run(async()=>{
   $('customImportFile').value='';$('customImportFileLabel').textContent='No file selected';$('customActionName').value='';$('customActionArgs').value='';customSuggestedName='';
   await loadCustomActions();
   if(r.script){const options=[...$('variantScript').options];if(options.some(option=>option.value===r.script))$('variantScript').value=r.script;}
-  completed(r.message,$('customAddPanel'));
+  changedSections.delete('custom');completed(r.message,$('customAddPanel'));
  }else if(method==='variant'){
   const script=$('variantScript').value;if(!script)throw Error('Choose an installed script first.');
   const r=await api('/api/actions/register',{slug,script,args,category});
   $('customActionName').value='';$('customActionArgs').value='';
-  await loadCustomActions();completed(r.message,$('customAddPanel'));
+  await loadCustomActions();changedSections.delete('custom');completed(r.message,$('customAddPanel'));
  }else{
   const script=$('customActionScript').value.trim();if(!script)throw Error('Enter an executable filename in the actions directory.');
   const r=await api('/api/actions/register',{slug,script,args,category});
   $('customActionName').value='';$('customActionScript').value='';$('customActionArgs').value='';
-  await loadCustomActions();completed(r.message,$('customAddPanel'));
+  await loadCustomActions();changedSections.delete('custom');completed(r.message,$('customAddPanel'));
  }
 });
 selectCustomMethod('import');
-async function copyTextToClipboard(text){
- if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
- else{
-  const field=document.createElement('textarea');
-  field.value=text;field.style.position='fixed';field.style.opacity='0';document.body.append(field);
-  field.select();
-  const copied=document.execCommand('copy');field.remove();
-  if(!copied)throw Error('Select and copy the displayed command.');
- }
-}
+const copyTextToClipboard=bcmCompanion.copyText;
 document.addEventListener('click',event=>{
  const button=event.target.closest?.('[data-copy-ssh],[data-copy-alias]');
  if(!button)return;

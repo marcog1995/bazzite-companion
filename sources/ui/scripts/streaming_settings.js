@@ -89,6 +89,7 @@ function renderStreamingOptions(streaming,hardware,settings,busy,managed){
  check('remoteStreamingVaapiStrict',settings.vaapi_strict_rc_buffer);
  set('remoteStreamingVkTune',settings.vk_tune);
  set('remoteStreamingVkRcMode',settings.vk_rc_mode);
+ streamingBaseline=streamingDraft();
 }
 function renderStreamingEncoderTuning(streaming,hardware,settings){
  const encoderSelect=$('remoteStreamingEncoder');
@@ -249,12 +250,20 @@ function renderRemoteStreaming(){
   $('remoteStreamingDiagnostics').textContent+=' Capture methods: '+methods.join('; ')+'.';
  }
 }
+let streamingBaseline='';
+function streamingDraft(){
+ const values=collectStreamingSettings();
+ delete values.encoder;
+ return JSON.stringify(values);
+}
 for(const id of streamingFieldIds){
  if(id==='remoteStreamingEncoder')continue;
  const field=$(id);
  const mark=()=>{
-  streamingSettingsDirty=true;
-  $('remoteStreamingSaveStatus').textContent='Unsaved changes.';
+  streamingSettingsDirty=streamingDraft()!==streamingBaseline;
+  if(streamingSettingsDirty)changedSections.add('remote-streaming');
+  else changedSections.delete('remote-streaming');
+  $('remoteStreamingSaveStatus').textContent=streamingSettingsDirty?'Unsaved changes.':'';
  };
  field.addEventListener('input',mark);
  field.addEventListener('change',mark);
@@ -284,7 +293,7 @@ $('remoteStreamingSave').onclick=()=>run(async()=>{
  try{
   const result=await api('/api/lan/remote',{operation:'streaming-settings',settings:collectStreamingSettings()});
   Object.assign(remoteConnection.streaming,result);
-  streamingSettingsDirty=false;
+  streamingSettingsDirty=false;changedSections.delete('remote-streaming');
   await refreshRemote();
   $('remoteStreamingSaveStatus').textContent='Saved for the next stream start.';
   completed('Sunshine settings saved.',$('remoteStreamingConfiguration'));
@@ -305,7 +314,7 @@ $('remoteStreamingDefaults').onclick=()=>run(async()=>{
  try{
   const result=await api('/api/lan/remote',{operation:'streaming-defaults'});
   Object.assign(remoteConnection.streaming,result);
-  streamingSettingsDirty=false;
+  streamingSettingsDirty=false;changedSections.delete('remote-streaming');
   await refreshRemote();
   $('remoteStreamingSaveStatus').textContent='Recommended defaults restored.';
   completed('Recommended Sunshine settings restored.',$('remoteStreamingConfiguration'));

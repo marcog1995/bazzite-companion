@@ -72,7 +72,7 @@ def patched_opener(opener):
 class PinnedAssetToolTests(unittest.TestCase):
     def test_check_compares_pinned_and_latest_release_tags(self):
         pinned = tool.load_pinned()
-        paths = (tool.HOST_DEPENDENCIES, tool.STREAMING_PROVIDER)
+        paths = (ROOT/'sources/host_dependencies.py', tool.STREAMING_PROVIDER)
         before = {path:path.read_bytes() for path in paths}
         latest = {
             tool.SUNSHINE_REPO:'v' + pinned['sunshine_version'].removeprefix('v'),
@@ -115,11 +115,11 @@ class PinnedAssetToolTests(unittest.TestCase):
             work = Path(work)
             host = work / 'host_dependencies.py'
             stream = work / 'streaming_provider.py'
-            shutil.copyfile(tool.HOST_DEPENDENCIES, host)
+            shutil.copyfile(ROOT/'sources/host_dependencies.py', host)
             shutil.copyfile(tool.STREAMING_PROVIDER, stream)
             original_host = host.read_text(encoding='utf-8')
             original_stream = stream.read_text(encoding='utf-8')
-            pinned = tool.load_pinned(host, stream)
+            pinned = tool.load_pinned(stream)
             rpm_arches = list(dict.fromkeys(arch for _fedora, arch in pinned['sunshine_rpms']))
             sunshine_arches = list(pinned['sunshine_assets'])
             bridge_arches = list(pinned['bridge_assets'])
@@ -138,7 +138,7 @@ class PinnedAssetToolTests(unittest.TestCase):
             opener = FakeOpener(respond)
             with patched_opener(opener), contextlib.redirect_stdout(StringIO()) as output:
                 code = tool.main(['--sunshine', sunshine_version, '--bridge', bridge_version,
-                                  '--fedora', '43,44'], host_path=host, streaming_path=stream)
+                                  '--fedora', '43,44'], streaming_path=stream)
             self.assertEqual(code, 0)
             preview = output.getvalue()
             self.assertIn(f"SUNSHINE_VERSION = '{sunshine_version}'", preview)
@@ -176,10 +176,10 @@ class PinnedAssetToolTests(unittest.TestCase):
             opener = FakeOpener(respond)
             with patched_opener(opener), contextlib.redirect_stdout(StringIO()) as output:
                 code = tool.main(['--sunshine', sunshine_version, '--bridge', bridge_version,
-                                  '--fedora', '43,44', '--apply'], host_path=host, streaming_path=stream)
+                                  '--fedora', '43,44', '--apply'], streaming_path=stream)
             self.assertEqual(code, 0)
             self.assertIn('Applied verified pinned asset updates.', output.getvalue())
-            updated = tool.load_pinned(host, stream)
+            updated = tool.load_pinned(stream)
             self.assertEqual(updated['sunshine_version'], sunshine_version)
             self.assertEqual(updated['sunshine_rpms'], expected_rpms)
             self.assertEqual(updated['sunshine_assets'], expected_sunshine)
@@ -235,10 +235,10 @@ class PinnedAssetToolTests(unittest.TestCase):
             work = Path(work)
             host = work / 'host_dependencies.py'
             stream = work / 'streaming_provider.py'
-            shutil.copyfile(tool.HOST_DEPENDENCIES, host)
+            shutil.copyfile(ROOT/'sources/host_dependencies.py', host)
             shutil.copyfile(tool.STREAMING_PROVIDER, stream)
-            tool.load_pinned(host, stream)
-            host.write_text(host.read_text(encoding='utf-8') + "SUNSHINE_VERSION = 'duplicate'\n",
+            tool.load_pinned(stream)
+            stream.write_text(stream.read_text(encoding='utf-8') + "SUNSHINE_VERSION = 'duplicate'\n",
                             encoding='utf-8')
             before = (host.read_bytes(), stream.read_bytes())
             with self.assertRaisesRegex(ValueError, 'exactly one SUNSHINE_VERSION'):
@@ -246,9 +246,9 @@ class PinnedAssetToolTests(unittest.TestCase):
                     '2099.101.1',
                     {('43', 'x86_64'):'a' * 64},
                     {'x86_64':'b' * 64},
-                ), host_path=host, streaming_path=stream)
+                ), streaming_path=stream)
             updates = tool.prepare_text_updates(bridge=('v9.1.0', {'x86_64':'c' * 64}),
-                                                host_path=host, streaming_path=stream)
+                                                streaming_path=stream)
             with patch.object(tool.os, 'replace', side_effect=OSError('fixture failure')):
                 with self.assertRaises(OSError):
                     tool.apply_text_updates(updates)

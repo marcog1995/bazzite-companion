@@ -234,5 +234,13 @@ self.addEventListener('notificationclick',event=>{
   event.notification.close();
   const page=event.notification.data;
   if (!notificationPages.has(page)) return;
-  event.waitUntil(self.clients.openWindow(scope.href+'#'+(['settings','dashboard'].includes(page)?'':'launch/')+page));
+  event.waitUntil((async()=>{
+    const hash='#'+(['settings','dashboard'].includes(page)?'':'launch/')+page;
+    const windows=await self.clients.matchAll({type:'window'});
+    const app=windows.find(client=>client.frameType!=='nested'&&appPage(new URL(client.url)));
+    if(app){
+      try{await app.focus();app.postMessage({type:'notification-route',hash});return;}catch{}
+    }
+    await self.clients.openWindow(scope.href+hash);
+  })());
 });

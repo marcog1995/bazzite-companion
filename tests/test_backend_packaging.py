@@ -145,7 +145,7 @@ class BackendPackagingTests(unittest.TestCase):
                 setup()
 
     def test_keyboard_service_reads_only_bounded_regular_user_configuration(self):
-        source = SRC_DIR/'bcm-components/bcm-toolkit/root/keyboard_hotkeys.py'
+        source = SRC_DIR/'bcm-components/bcm-toolkit/listeners/keyboard_hotkeys.py'
         read_config = runpy.run_path(str(source))['user_config']
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         path = directory/'hotkeys.json'
@@ -166,11 +166,13 @@ class BackendPackagingTests(unittest.TestCase):
 
     def test_release_zip_excludes_local_notes_and_private_profiles(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        for name in ('readme.md', 'changelog.md', 'LICENSE',
+        for name in ('readme.md', 'changelog.md', 'LICENSE', 'SECURITY.md',
+                     *(f'documentation/images/{image}' for image in build_release.RELEASE_IMAGES),
+                     'documentation/images/private.png',
                      *(f'documentation/{doc}.md' for doc in build_release.RELEASE_DOCS),
                      'profiles/controller-defaults.json', 'documentation/private.env', 'profiles/device.json'):
             path = directory / name
-            path.parent.mkdir(exist_ok=True)
+            path.parent.mkdir(parents=True,exist_ok=True)
             path.write_text('fixture')
         app = directory / 'app.pyz'
         app.touch()
@@ -178,6 +180,9 @@ class BackendPackagingTests(unittest.TestCase):
             output = build_release.build_release_zip(current_version(), app, directory)
         with ZipFile(output) as package:
             self.assertNotIn('documentation/private.env', package.namelist())
+            self.assertNotIn('documentation/images/private.png', package.namelist())
+            for image in build_release.RELEASE_IMAGES:
+                self.assertIn(f'documentation/images/{image}', package.namelist())
             self.assertNotIn('profiles/device.json', package.namelist())
             self.assertIn('profiles/controller-defaults.json', package.namelist())
             executables = [name for name in package.namelist() if name.lower().endswith('.pyz')]
@@ -277,12 +282,15 @@ class BackendPackagingTests(unittest.TestCase):
     def test_current_payload_requires_installed_helpers(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         archive = build_pyz(current_version(), directory)
-        for missing in ('controller_bt_audio.py', 'config_backup.py', 'component_state.py'):
+        for missing in ('controller_bt_audio.py', 'config_backup.py', 'component_state.py', 'remote_socket.py'):
             broken = directory / 'broken.pyz'
             with self.subTest(missing=missing), ZipFile(archive) as source, ZipFile(broken,'w') as package:
                 for member in source.infolist():
                     if member.filename != missing:
-                        package.writestr(member, source.read(member))
+                        data = source.read(member)
+                        if missing == 'remote_socket.py' and member.filename == 'components.py':
+                            data = data.replace(b'BACKEND_HELPERS',b'PARTIAL_HELPERS')
+                        package.writestr(member, data)
             with self.assertRaisesRegex(ValueError, 'missing required'):
                 release_manager.inspect_pyz(broken)
 

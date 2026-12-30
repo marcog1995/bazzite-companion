@@ -1,0 +1,97 @@
+body{touch-action:manipulation;touch-action:pan-x pan-y}
+dialog{touch-action:pan-x pan-y}input,select,textarea{font-size:max(1rem,16px)}
+.streaming-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:.75rem;margin:.75rem 0}
+.streaming-options[hidden],#streaming-screen [hidden]{display:none}
+.streaming-options label{display:grid;gap:.3rem}
+#streaming-display-label {display:grid;gap:.3rem}
+.streaming-active,.streaming-active body{height:100%;overflow:hidden;overscroll-behavior:none;overflow-anchor:none}
+/* Keep a real document viewport during browser chrome changes. A fixed body
+   leaves the document zero-height and can acquire a stale root scroll offset. */
+html.streaming-active body{position:relative;overflow:clip}
+.streaming-active #viewport-measure{position:absolute;contain:strict}
+.streaming-active #content{max-width:none;padding:0}
+.streaming-active #streaming-screen > .page-title,.streaming-active #banner{display:none}
+#streaming-stage {
+  position:relative;height:calc(100dvh - var(--header) - env(safe-area-inset-top));
+  height:calc(var(--streaming-height,100dvh) - var(--header) - env(safe-area-inset-top));
+  background:#090a0f;color:var(--ink);overflow:hidden;overscroll-behavior:none;touch-action:none;
+}
+#streaming-stage:is(.streaming-immersive,:fullscreen,:-webkit-full-screen) {
+  position:absolute;inset:0 auto auto 0;z-index:10;width:var(--streaming-width,100%);height:var(--streaming-height,100dvh);
+  max-width:none;max-height:none;margin:0;
+}
+#streaming-stage:is(:fullscreen,:-webkit-full-screen){position:fixed}
+#streaming-stage::backdrop {background:#090a0f}
+.streaming-active:has(.streaming-immersive) .masthead,
+.streaming-active:has(.streaming-immersive) .skip {visibility:hidden}
+/* Read the browser's current layout-relative safe edges in the viewport tracker. */
+:root {
+  --streaming-safe-top:env(safe-area-inset-top,0px);
+  --streaming-safe-bottom:env(safe-area-inset-bottom,0px);
+  --streaming-safe-left:env(safe-area-inset-left,0px);
+  --streaming-safe-right:env(safe-area-inset-right,0px);
+}
+#streaming-viewer {
+  position:absolute;inset:var(--streaming-area-top,0px) var(--streaming-area-right,0px)
+    var(--streaming-area-bottom,0px) var(--streaming-area-left,0px);
+}
+#streaming-viewer:has(.connection-dialog){inset:0}
+.streaming-stream{display:block;width:100%;height:100%;border:0;background:#090a0f;touch-action:none;transition:opacity .12s ease}
+.streaming-stream:not([data-loaded="1"]){opacity:0}
+#streaming-controls-shield {position:absolute;inset:0;z-index:2;touch-action:none}
+#streaming-controls-area {
+  position:absolute;z-index:3;pointer-events:none;
+  top:var(--streaming-overlay-top,0px);left:var(--streaming-overlay-left,0px);
+  right:var(--streaming-overlay-right,0px);height:var(--streaming-overlay-height,100%);
+}
+.streaming-float-button {
+  position:absolute;left:var(--control-x);top:var(--control-y);width:44px;height:44px;
+  display:grid;place-items:center;padding:0;border-radius:50%;border:1px solid #cdd8f572;
+  background:linear-gradient(150deg,#394765,#151d32);color:#fff;
+  box-shadow:0 3px 12px #0009,inset 0 1px 0 #ffffff23;
+  transform:translate(-50%,-50%);touch-action:none;user-select:none;-webkit-touch-callout:none;
+}
+.streaming-float-button .icon {width:20px;height:20px;pointer-events:none}
+.streaming-float-button:is(:hover,:focus-visible) {background:#46567c;border-color:#edf3ff}
+#streaming-controls-toggle {pointer-events:auto;z-index:1;cursor:grab}
+#streaming-keyboard[aria-pressed=true] {border-color:#dcccff;background:#553d91}
+#streaming-controls {position:absolute;z-index:2;pointer-events:auto;width:min(26rem,calc(100% - 8px));max-height:calc(100% - 8px)}
+.streaming-control-panel {
+  background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:10px;
+  box-shadow:0 8px 24px #0007;touch-action:pan-y;overscroll-behavior:contain;
+  max-height:max(36px,calc(var(--streaming-overlay-height,100dvh) - 8px));overflow:auto;
+}
+.streaming-control-panel h2 {font-size:1rem}
+.streaming-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-block:10px}
+.streaming-actions .btn {min-width:0;padding-inline:8px;gap:6px;white-space:normal}
+
+#streaming-reset-view {grid-column:1/-1}
+@media (prefers-reduced-motion:reduce) {
+  #streaming-shortcuts .streaming-float-button,#streaming-controls-toggle .icon {transition:none}
+}
+.streaming-control-panel p:empty {display:none}
+.streaming-control-panel label {margin-top:6px}
+.streaming-control-panel fieldset,#streaming-setup-quality fieldset {min-width:0;margin:.65rem 0 0;padding:.5rem;border:1px solid var(--line);border-radius:8px}
+.streaming-control-panel legend,#streaming-setup-quality legend {font-size:.84rem;font-weight:650}
+.streaming-control-panel .toolbar {gap:.4rem}
+.streaming-control-panel .streaming-options {grid-template-columns:repeat(3,minmax(0,1fr))}
+.streaming-live-status {
+  position:absolute;z-index:4;bottom:calc(var(--streaming-overlay-bottom,0px) + 8px);left:calc(var(--streaming-overlay-left,0px) + var(--streaming-overlay-width,100%)/2);
+  transform:translateX(-50%);max-width:calc(var(--streaming-overlay-width,100%) - 16px);width:max-content;margin:0;padding:5px 12px;
+  color:var(--ink);background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);box-shadow:var(--shadow);
+  border-radius:999px;font-size:.81rem;pointer-events:none;
+}
+#streaming-stage.streaming-connecting::before{content:"";position:absolute;inset:0;z-index:1;background:#090a0f}
+.streaming-connecting #streaming-viewer{pointer-events:none;isolation:isolate}
+.connection-logs {width:min(34rem,94vw);padding:14px;background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.connection-logs pre{font-size:.8rem;line-height:1.45;color:var(--ink);background:var(--subtle);padding:8px;max-height:50dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.streaming-connecting .streaming-live-status{border-radius:14px;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px}
+.streaming-connecting .streaming-live-status button{margin:0}
+#streaming-status.stream-error{padding:10px;border-radius:10px;background:var(--panel);color:var(--bad)}
+html.streaming-session,html.streaming-session body{background:#090a0f}
+.streaming-waiting #streaming-setup :is(#streaming-setup-quality,#streaming-start,#streaming-waiting){display:none}
+.streaming-live-status:empty {display:none}
+.streaming-live-status button{pointer-events:auto;margin-left:6px}
+#streaming-stage button[data-command=disconnect]{color:white;background:#912d40;border-color:#ffc2cb}
+#streaming-stage button[data-command=disconnect]:hover{background:#ac3247}
+#streaming-stage:has(#streaming-controls:not([hidden])) .streaming-live-status{display:none}

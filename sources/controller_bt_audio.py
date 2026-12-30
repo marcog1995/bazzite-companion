@@ -58,7 +58,6 @@ SUPPORTED = {
         'description': 'DualSense Edge Wireless Controller (Bluetooth Headphones)',
     },
 }
-USB_ONLY_HINTS = frozenset({'05c4', '09cc', '0ba0'})
 MAC_SEPARATED = re.compile(
     r'(?i)(?<![0-9a-f])[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}(?![0-9a-f])')
 HID_ID = re.compile(r'^([0-9a-f]{4}):([0-9a-f]{8}):([0-9a-f]{8})$', re.I)
@@ -205,6 +204,29 @@ def _parse_uevent(text):
         key, value = line.split('=', 1)
         values[key.strip()] = value.strip()
     return values
+
+
+def service_discovery():
+    # Keep the hotplug cadence. Re-read HID descriptors on replacement or once
+    # a second as a fallback for delayed sysfs initialization and inode reuse.
+    previous, devices, expires = None, [], 0
+
+    def discover(desired=()):
+        nonlocal previous, devices, expires
+        try:
+            with os.scandir(SYSFS_ROOT/'class/hidraw') as entries:
+                identity = sorted((entry.name,entry.inode()) for entry in entries)
+        except OSError:
+            previous = None
+            return []
+        now = time.monotonic()
+        ready = {(row.get('mac'), row.get('product')) for row in devices}
+        if previous != identity or now >= expires or not devices or not ready.issuperset(desired):
+            devices = discover_devices()
+            previous, expires = identity, now + 1
+        return devices
+
+    return discover
 
 
 def discover_devices(sysfs=None, dev_root=None):
@@ -508,7 +530,7 @@ class OpusEncoder:
             pass
 
 
-def _run_pactl(args, timeout=REQUEST_TIMEOUT):
+def run_pactl(args, timeout=REQUEST_TIMEOUT):
     command = ['pactl', *args]
     try:
         result = subprocess.run(
@@ -523,7 +545,7 @@ def _run_pactl(args, timeout=REQUEST_TIMEOUT):
 
 def _pactl_call(pactl, args, timeout=REQUEST_TIMEOUT):
     if pactl is None:
-        return _run_pactl(args, timeout=timeout)
+        return run_pactl(args, timeout=timeout)
     return pactl(list(args), timeout=timeout)
 
 
@@ -818,13 +840,13 @@ class AudioBridge:
                 self.fd = os.open(self.device['node'], rdwr_flags)
                 self._hidraw_readable = True
             except PermissionError:
-                wronly_flags = os.O_WRONLY | base_flags
+                wronly_flags = os.O_WRONLY | os.O_NONBLOCK | base_flags
                 self.fd = os.open(self.device['node'], wronly_flags)
                 self._hidraw_readable = False
             except OSError as exc:
                 if exc.errno != errno.EACCES:
                     raise
-                wronly_flags = os.O_WRONLY | base_flags
+                wronly_flags = os.O_WRONLY | os.O_NONBLOCK | base_flags
                 self.fd = os.open(self.device['node'], wronly_flags)
                 self._hidraw_readable = False
         try:
@@ -1166,7 +1188,7 @@ def run_service(state_path, *, stop_event=None, log=None, discover=None,
     state_path = Path(state_path)
     stop_event = stop_event or threading.Event()
     log = log or logging.getLogger(__name__)
-    discover = discover or (lambda: discover_devices())
+    cached_discovery = service_discovery() if discover is None else None
     cleanup_stale_modules(pactl=pactl)
     bridges = {}
     last_attempt = {}
@@ -1182,7 +1204,7 @@ def run_service(state_path, *, stop_event=None, log=None, discover=None,
             if not desired:
                 break
             discovered = {}
-            for device in discover():
+            for device in (cached_discovery(desired) if cached_discovery else discover()):
                 key = (device.get('mac'), device.get('product'))
                 if key in desired and key not in discovered:
                     discovered[key] = device

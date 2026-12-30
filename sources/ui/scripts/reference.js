@@ -88,6 +88,9 @@ async function importConfiguration(section){
  const description=section==='controllers'?'ALL FOUR controllers':section==='displays'?'ALL Standard and Streaming display profiles':'ALL keyboard shortcuts';
  if(!await bcmCompanion.ask('Import '+file.name+'?\n\nThis REPLACES '+description+' on this computer. Existing settings in this section will be overwritten.\n\nExport your current settings first if you want a copy.'))return;
  const response=await api('/api/profile/import',{section,document:doc});
+ const editor={displays:'screens-profiles',controllers:'controller-mappings',keyboard:'keyboard'}[section];
+ changedSections.delete(editor);
+ if(section==='displays')changedSections.delete('screens');
  completed(response.message);
  if(section==='displays'){await loadScreens();await loadAliases()}
  if(section==='controllers'){await loadController()}

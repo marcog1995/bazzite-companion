@@ -10,6 +10,7 @@ import threading
 import time
 import uuid
 
+import automation_state as state
 import bcm_log
 import bcm_paths
 from config_transaction import refresh_changed_controller_readers, rollback_files, snapshot_files
@@ -29,14 +30,14 @@ import wake_on_controller as wake
 
 FILE = remote_integrations.AUTOMATIONS
 SCOPES = {'control','custom','configuration','automation'}
-EVENTS = {'desktop':'Desktop Mode entered','game':'Game Mode entered',
-          'device+':'Device Connected','device-':'Device Disconnected',
+EVENTS = {**state.EVENTS,'desktop':'Desktop Mode entered','game':'Game Mode entered',
+          'device+':'Device Connects','device-':'Device Disconnects',
           'stream+':'Remote Streaming started','stream-':'Remote Streaming ended',
           'game+':'Steam game started','game-':'Steam game closed',
-          'wake':'Every wake',
-          'wake-any':'Any device connects',
+          'wake':'Every Startup/Wake',
+          'wake-any':'Device connected',
           'wake-selected':'Selected device connects',
-          'wake-none':'No device connects',
+          'wake-none':'Device not connected',
           'wake-none-selected':'No selected device connects'}
 WAKE_TRIGGERS = ('wake', 'wake-any', 'wake-selected', 'wake-none', 'wake-none-selected')
 WAKE_EXECUTION_DELAYS = (0, 2, 5, 10, 30)
@@ -156,7 +157,7 @@ def choices(records,owner,kind):
             options[key] = dict(id=key,group='Routines' if row['kind']=='routine' else 'Apps',
                                 name=row['name'],risk=row['risk'],binding=signature(row),
                                 appKind=manager_actions.saved_app_kind(row) if row['kind']=='launch' else None)
-    return {key:item for key,item in options.items() if not item.get('wrapper')}
+    return {key:item for key,item in options.items() if not item.get('wrapper') and item.get('automatable',True)}
 
 
 def next_time(row,now):
@@ -179,6 +180,8 @@ def next_time(row,now):
 def schedule_fields(data):
     repeat = data.get('repeat')
     clock = data.get('time')
+    if isinstance(clock,str) and (match:=re.fullmatch(r'([0-9]{1,2}):?([0-9]{2})',clock.strip())):
+        clock = match[1].zfill(2)+':'+match[2]
     if repeat not in ('daily','weekly','once') or not isinstance(clock,str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',clock):
         raise ValueError('Choose a valid time.')
     days = data.get('days',[])
@@ -194,9 +197,21 @@ def schedule_fields(data):
 def profile_fields(data, previous=None, *, restoring=False):
     data = normalized(data)
     event = data.get('event')
-    if event not in EVENTS:
+    if not isinstance(event,str) or event not in EVENTS:
         raise ValueError('Select an event.')
     fields = condition(data)
+    expected = state.parameters(state.group(event),data) if event in state.EVENTS else {}
+    if {'threshold','minutes'}.intersection(data)-expected.keys():
+        raise ValueError('Unexpected event parameter.')
+    if event in state.EVENTS:
+        if not restoring and event not in state.catalog()[1]:
+            raise ValueError('Event unavailable on this PC.')
+        fields.update(expected)
+    if event in WAKE_TRIGGERS:
+        cycle = data.get('cycle','wake')
+        if cycle not in ('startup','wake','both'):
+            raise ValueError('Choose Startup, Wake or both.')
+        fields['cycle'] = cycle
     mode, delay = data.get('modeFilter','any'),data.get('executionDelay',0)
     if mode not in WAKE_MODE_FILTERS or type(delay) is not int or delay not in WAKE_EXECUTION_DELAYS:
         raise ValueError('Choose a valid session mode and execution delay.')
@@ -206,7 +221,7 @@ def profile_fields(data, previous=None, *, restoring=False):
         raise ValueError('Choose valid devices.')
     targets = list(dict.fromkeys(raw))
     source = data.get('target','')
-    if not isinstance(source,str):
+    if not isinstance(source,str) or len(source)>128 or source and not source.isprintable():
         raise ValueError('Select a valid event source.')
     if event in SELECTED and not targets:
         raise ValueError('Select at least one device.')
@@ -215,16 +230,17 @@ def profile_fields(data, previous=None, *, restoring=False):
     if targets and event not in (*SELECTED,'device+','device-'):
         raise ValueError('Unexpected device filter.')
     if not targets and source:
-        if event not in ('game+','game-') or not re.fullmatch('[0-9]{1,10}',source):
+        if event not in ('app+','app-','layout+','display+','display-') and (
+                event not in ('game+','game-') or not re.fullmatch('[0-9]{1,10}',source)):
             raise ValueError('Select an available event source.')
     selected = targets or ([source] if source else [])
     names = {}
     if selected:
         previous = data if restoring else previous or {}
-        saved = previous.get('targetNames',{}) if condition(previous)==fields else {}
+        saved = previous.get('targetNames',{}) if previous.get('event')==event and condition(previous)==condition(data) else {}
         if not isinstance(saved,dict):
             raise ValueError('Invalid source names.')
-        known = {} if restoring else event_targets(event, **fields)
+        known = {} if restoring else event_targets(event, **condition(data))
         for key in selected:
             label = known.get(key) or saved.get(key)
             if not label and key==previous.get('target') and previous.get('event')==event:
@@ -236,6 +252,15 @@ def profile_fields(data, previous=None, *, restoring=False):
                 target=selected[0] if len(selected)==1 else '',targetNames=names,targetName=', '.join(names.values()))
 
 
+def check_filters(row):
+    tree = row.get('conditions',{})
+    if tree.get('match')=='all':
+        kinds = {v.get('kind') for v in tree['items']}
+        if (row.get('modeFilter')=='game' and 'desktop' in kinds or
+                row.get('modeFilter')=='desktop' and 'game' in kinds):
+            raise ValueError('Incompatible session conditions.')
+
+
 def checked(data,records,owner,key):
     kind,name = data.get('kind'),data.get('name')
     if kind not in KINDS or not isinstance(name,str) or not name.strip() or len(name)>64 or not name.isprintable():
@@ -243,7 +268,7 @@ def checked(data,records,owner,key):
     enabled = data.get('enabled',True)
     if type(enabled) is not bool:
         raise ValueError('Choose an activation state.')
-    # Shared wake profiles retain the saving device's delegation.
+    # Keep execution authority independent of the last editor.
     row = dict(id=key,owner=owner,kind=kind,name=name.strip(),revision=uuid.uuid4().hex,
                enabled=enabled,risk=False,steps=[])
     if kind=='launch':
@@ -268,6 +293,9 @@ def checked(data,records,owner,key):
         row['next'] = next_time(row,time.time())
         if enabled and not row['next']:
             raise ValueError('Choose a future time on the PC.')
+    if 'conditions' in data:
+        row['conditions'] = state.checked(data['conditions'],DEVICE_TYPES,supported=state.catalog()[0])
+        check_filters(row)
     available = choices(records,owner,kind)
     steps = data.get('steps')
     if not isinstance(steps,list) or not 1<=len(steps)<=16:
@@ -279,11 +307,11 @@ def checked(data,records,owner,key):
         if type(delay) is not int or not 0<=delay<=60:
             raise ValueError('Delay must be 0–60 seconds.')
         item = available.get(step.get('id'))
-        if not item or item['id']==key or item.get('wrapper'):
+        if not item or item['id']==key or item.get('wrapper') or not item.get('automatable',True):
             raise ValueError('Choose an available action.')
         if row.get('event')=='stream+' and not item.get('safeAudio'):
             raise ValueError('Stream start only supports built-in audio actions.')
-        if item['risk'] and not (item.get('selector') or item.get('transition') or item.get('profileApply')) and i<len(steps)-1:
+        if item['risk'] and item['id'] not in records and not (item.get('selector') or item.get('transition') or item.get('profileApply')) and i<len(steps)-1:
             raise ValueError('Place a disruptive or custom action last.')
         row['risk'] |= item['risk']
         saved = dict(id=item['id'],binding=item['binding'],delay=delay,name=item['name'])
@@ -293,8 +321,9 @@ def checked(data,records,owner,key):
             params = step.get('params')
             if item['selector']=='audio' and (not isinstance(params,dict) or set(params)!={'output'}):
                 raise ValueError('Choose an audio output.')
-            manager_displays.resolve_selection(item['selector'], params)
-            saved['params'] = params
+            selected = manager_displays.resolve_selection(item['selector'], params)
+            saved['labels'] = {field:r['label'][:256] for field,r in selected.items()}
+            saved['params'] = {field:r['id'] for field,r in selected.items()} or params
         elif 'params' in step:
             raise ValueError('This action takes no device selection.')
         row['steps'].append(saved)
@@ -320,8 +349,12 @@ def event_targets(event, deviceType='any', legacyAudio=False):
         if event.startswith('controller'):
             deviceType = 'Controller'
         rows, _ = wake.device_sources(core.HOME)
-        return {(key if event in SELECTED else access.digest(ascii(key))): row['name']
+        names = [r['name'] for r in rows.values() if deviceType in ('any', r['deviceType'])]
+        return {(key if event in SELECTED else access.digest(ascii(key))):
+                row['name']+(' · '+access.digest(ascii(key))[:6] if names.count(row['name'])>1 else '')
                 for key, row in rows.items() if deviceType in ('any', row['deviceType'])}
+    if event in state.EVENTS:
+        return state.targets(state.group(event))
     if event in ('game+','game-'):
         return {key:name for key,name,_ in pc_status.games()}
     return {}
@@ -338,7 +371,7 @@ def public(row):
 def portable():
     rows = []
     for row in store().values():
-        saved = {k:v for k,v in row.items() if k not in ('owner','last','lastTrigger','result','next','trace')}
+        saved = {k:v for k,v in row.items() if k not in ('owner','last','lastTrigger','result','next','trace','history')}
         if row.get('owner'):
             owner = row['owner']
             saved['delegation'] = owner[8:] if owner.startswith('missing-') else access.digest(owner)
@@ -386,6 +419,9 @@ def imported(entries):
             row.update(profile_fields(data,restoring=True))
         elif kind=='launch':
             row.update(app=reference(data.get('app'),'app-[a-f0-9]{24}|steam-[0-9]{1,20}'))
+        if 'conditions' in data and kind!='launch':
+            row['conditions'] = state.checked(data['conditions'],DEVICE_TYPES,restoring=True)
+            check_filters(row)
         steps = data.get('steps')
         if not isinstance(steps,list) or len(steps)>16 or (kind=='launch')!= (len(steps)==0):
             raise ValueError('Invalid automation steps.')
@@ -398,6 +434,8 @@ def imported(entries):
                 saved['transition'] = step['transition']
             if action in SELECTORS:
                 saved['params'] = manager_displays.selection_params(SELECTORS[action][0], step.get('params'))
+                if 'labels' in step:
+                    saved['labels'] = {key:label(step['labels'][key]) for key in saved['params'] if key in step['labels']}
             row['steps'].append(saved)
         if sum(s['delay'] for s in row['steps'])>120:
             raise ValueError('Total delay cannot exceed two minutes.')
@@ -573,7 +611,11 @@ def manage(data,owner=None):
     if op=='version':
         return {'catalogVersion':catalog_version()}
     if op=='apps':
-        return {'apps':sorted(pc_status.launcher_inventory(),key=lambda a:a['name'].casefold())}
+        def title(app):
+            return [int(part) if part.isdecimal() else part for part in re.split(r'(\d+)',app['name'].casefold())]
+        return {'apps':sorted(pc_status.launcher_inventory(),key=title)}
+    if op=='sources' and data.get('source') in state.REFERENCES.values():
+        return {'targets':state.targets(data['source'],data.get('deviceType','any'))}
     if op=='targets' and data.get('event') in EVENTS:
         return {'targets':event_targets(data['event'], **condition(data))}
     if op=='launch':
@@ -601,16 +643,26 @@ def manage(data,owner=None):
             for entry in records.values():
                 if entry.get('app')==current['app']:
                     entry['name'] = name.strip()
-        elif op=='save':
+        elif op in ('save','validate'):
             if current and current['kind']!=data['kind']:
                 raise PermissionError
             key = key or uuid.uuid4().hex
-            row = checked(data,records,owner,key)
+            principal = current['owner'] if current else owner
+            row = checked(data,records,principal,key)
+            if op=='validate' and row.get('targetNames'):
+                available = event_targets(row['event'],**condition(row))
+                if row['targetNames'].keys()-available.keys():
+                    raise ValueError('The selected event source is unavailable.')
+            validate_sequence(row,records)
+            if op=='validate':
+                return {'message':'Sequence checked. No actions ran.'}
+            if current and current.get('history'):
+                row['history'] = current['history']
             key = row['id']
             current = records.get(key)
             if not current and len(records)>=80:
                 raise ValueError('Remove an unused entry first.')
-            if current and row['kind']=='routine' and current['owner']==owner and current['steps']==row['steps']:
+            if current and row['kind']=='routine' and current['owner']==principal and current['steps']==row['steps'] and current.get('conditions')==row.get('conditions'):
                 row['revision'] = current['revision']
                 if current.get('registration'):
                     row['registration'] = current['registration']
@@ -634,7 +686,9 @@ def manage(data,owner=None):
                     choice = options.get(step['id'])
                     if choice:
                         step['name'] = choice['name']
-                    elif step['name'].startswith('user-bcm-'):
+                    else:
+                        item['unavailable'] = True
+                    if not choice and step['name'].startswith('user-bcm-'):
                         step['name'] = 'Unavailable automation'
                 items.append(item | {'local':True,
                                      'registered':bool(reviewed.intersection(tokens))})
@@ -649,11 +703,12 @@ def manage(data,owner=None):
             items = [entry for entry in items if entry['kind']!='launch' or primary[entry['app']] is entry]
             for entry in primary.values():
                 entry['copies'] = sum(r.get('app')==entry['app'] for r in records.values())
+            predicates,extra = state.catalog()
             return dict(items=items,catalogVersion=catalog_version(),
                         actions=[{k:v for k,v in a.items() if k not in ('binding','alias')} for a in options.values() if not a.get('alias')],
-                        events=EVENTS,deviceTypes=DEVICE_TYPES,wakeTriggers=list(WAKE_TRIGGERS),
+                        conditions=predicates,events={k:v for k,v in EVENTS.items() if k not in state.EVENTS or k in extra},deviceTypes=DEVICE_TYPES,wakeTriggers=list(WAKE_TRIGGERS),
                         wakeDelays=list(WAKE_EXECUTION_DELAYS),
-                        zone=time.strftime('%Z · UTC%z'))
+                        today=dt.date.today().isoformat(),zone=time.strftime('%Z · UTC%z'))
         elif not current:
             raise ValueError('Select an existing entry.')
         elif op=='remove':
@@ -666,6 +721,11 @@ def manage(data,owner=None):
         elif op in ('enable','disable'):
             if op=='enable':
                 authority(current['owner'])
+                if current.get('conditions'):
+                    state.checked(current['conditions'],DEVICE_TYPES,supported=state.catalog()[0])
+                if current.get('event') in state.EVENTS:
+                    profile_fields(current)
+                validate_sequence(current,records)
                 if current['risk'] and data.get('confirm') is not True:
                     raise ValueError('Confirm the disruptive action.')
                 if current['kind']=='schedule':
@@ -674,13 +734,18 @@ def manage(data,owner=None):
                         raise ValueError('Edit this schedule and choose a future time.')
             current['enabled'] = op=='enable'
         elif op=='cancel':
-            (bcm_paths.runtime_dir()/('bcm-stop-'+key)).touch(mode=0o600)
+            marker = bcm_paths.runtime_dir()/('bcm-stop-'+key)
+            try:
+                os.utime(marker,ns=(time.time_ns(),time.time_ns()),follow_symlinks=False)
+            except FileNotFoundError:
+                return {'message':'No running sequence.'}
             return {'message':'Stop requested before the next step.'}
         elif op=='run' and current['kind'] in ('routine','launch'):
             if not current['enabled']:
                 raise ValueError('Enable this entry first.')
             if current['risk'] and data.get('confirm') is not True:
                 raise ValueError('Confirm the disruptive action.')
+            validate_sequence(current,records)
             submit(current)
             return {'message':'Started. Refresh to see the result.'}
         elif op=='register' and current['enabled'] and current['kind'] in ('routine','launch'):
@@ -700,6 +765,49 @@ def verify(row):
     claimed = latest and row.get('_claim') and latest.get('lastTrigger')==row['_claim'] and row.get('repeat')=='once'
     if not latest or not (latest['enabled'] or claimed) or latest['revision']!=row['revision']:
         raise ValueError('Entry changed or disabled.')
+
+
+def validate_sequence(row, records, ancestors=()):
+    if row['id'] in ancestors:
+        raise ValueError('Circular automation dependency.')
+    actions = choices(records,row['owner'],row['kind']) if row['steps'] else {}
+    expanded = []
+    for step in row['steps']:
+        item = actions.get(step['id'])
+        if not item or not item.get('automatable',True) or item['binding']!=step['binding'] or (item['risk'] and not row['risk']):
+            raise ValueError('Missing or changed action. Review the sequence.')
+        if item.get('selector'):
+            manager_displays.resolve_selection(item['selector'],step.get('params'))
+        child = records.get(step['id'])
+        if child:
+            authority(child['owner'])
+        if child and child['kind']=='routine':
+            expanded.extend(validate_sequence(child,records,(*ancestors,row['id'])))
+        else:
+            expanded.append(item)
+    for item in expanded[:-1]:
+        if item.get('transition'):
+            raise ValueError('Place the session switch last.')
+        if item['risk'] and not (item.get('selector') or item.get('profileApply')):
+            raise ValueError('Place a disruptive or custom action last.')
+    return expanded
+
+
+class Skipped(Exception):
+    pass
+
+
+def check_state(row):
+    tree = row.get('conditions',dict(match='all',items=[]))
+    mode = row.get('modeFilter','any')
+    if mode!='any' and row.get('event') not in WAKE_TRIGGERS:
+        tree = dict(match='all',items=[dict(kind=mode),tree])
+    snapshot = state.Snapshot()
+    if row.get('_cycle') and row.get('_detection_failed'):
+        snapshot.cache['devices'] = None
+    status = state.evaluate(tree,snapshot)
+    if status is not True:
+        raise Skipped('Skipped — unavailable state' if status is None else 'Skipped — conditions not met')
 
 
 def perform(row,started,cancel,parent=None):
@@ -724,17 +832,19 @@ def perform(row,started,cancel,parent=None):
         if parent:
             verify(parent)
         verify(row)
+        if i==0:
+            check_state(row)
         records = store()
         item = choices(records,row['owner'],row['kind']).get(step['id'])
         if item and item['risk'] and not row['risk']:
             raise ValueError('Review the action confirmation.')
         if row.get('event')=='stream+' and not (item and item.get('safeAudio')):
             raise ValueError('Stream start only supports built-in audio actions.')
-        if not item or item['binding']!=step['binding']:
+        if not item or not item.get('automatable',True) or item['binding']!=step['binding']:
             raise ValueError('Action changed. Review the steps.')
         trace = row.setdefault('_trace',[])
-        trace.append(f"{i+1} {item['id']}")
-        if item.get('risk') and not (item.get('selector') or item.get('transition') or item.get('profileApply')) and i<len(row['steps'])-1:
+        trace.append(f"{i+1} {item.get('name') or step.get('name') or 'Action'}")
+        if item.get('risk') and item['id'] not in records and not (item.get('selector') or item.get('transition') or item.get('profileApply')) and i<len(row['steps'])-1:
             raise ValueError('Place a disruptive or custom action last.')
         if item['id'] in records:
             child = records[item['id']]
@@ -746,8 +856,9 @@ def perform(row,started,cancel,parent=None):
         else:
             if item.get('safeAudio'):
                 outcome = manager_catalog.run_test_action(item['id'],'',True,'',registered=start_registered)
-                pending |= isinstance(outcome,dict) and outcome.get('pending') is True
-                trace.append('requested' if pending else 'ok')
+                requested = isinstance(outcome,dict) and outcome.get('pending') is True
+                pending |= requested
+                trace.append('requested' if requested else 'ok')
                 continue
             if remote_layout.journal_path().exists() or remote_streaming.audio_recovery_path().exists():
                 raise ValueError('Streaming recovery pending.')
@@ -767,10 +878,8 @@ def perform(row,started,cancel,parent=None):
                 manager_displays.apply_selection(item['selector'], step.get('params'))
                 trace.append('saved for Game Mode' if item['selector']=='gameDisplay' else 'ok')
                 continue
-            outcome = manager_catalog.run_test_action(item['id'],'',True,'EXECUTE' if item['risk'] else '',registered=start_registered)
+            outcome = manager_catalog.run_test_action(item['id'],'',True,'EXECUTE' if item['risk'] else '',registered=start_registered,wait_for_command=True)
             asynchronous = isinstance(outcome,dict) and outcome.get('pending') is True
-            if asynchronous and i+1<len(row['steps']):
-                raise ValueError('Cannot confirm completion before the next action.')
             trace.append('requested' if asynchronous else 'ok')
             pending |= asynchronous
     return pending
@@ -822,24 +931,49 @@ def execute(row,lock):
                     if time.monotonic()>=deadline:
                         raise TimeoutError('Automation busy.')
                     time.sleep(.25)
-        row['_start'] = time.time()
-        row['_trace'] = [row.get('event',row['kind']),*row.get('_matched',[])]
-        if perform(row,time.monotonic(),bcm_paths.runtime_dir()/('bcm-stop-'+row['id'])):
-            result = 'Launch requested. Completion unconfirmed.'
+        cancel = bcm_paths.runtime_dir()/('bcm-stop-'+row['id'])
+        with core.controller_config_lock():
+            cancel.unlink(missing_ok=True)
+            cancel.touch(mode=0o600,exist_ok=False)
+            os.utime(cancel,(0,0))
+            row['_start'] = time.time()
+        row['_trace'] = [EVENTS.get(row.get('event'),row['kind'])]
+        if row.get('_cycle'):
+            row['_trace'].insert(0,'Startup' if row['_cycle']=='startup' else 'Wake')
+        validate_sequence(row,store())
+        if perform(row,time.monotonic(),cancel):
+            result = 'Action requested. Completion unconfirmed.'
+    except Skipped as error:
+        result = str(error)
+        row['_skipped'] = True
     except Exception as error:
         row.setdefault('_batch',{})['failed'] = True
-        row.setdefault('_trace',[]).append('failed · '+type(error).__name__)
+        reason = 'Permission revoked' if isinstance(error,PermissionError) else 'Action unavailable'
+        if isinstance(error,ValueError) and str(error) in (
+                'Place the session switch last.', 'Session conflict.', 'Session switch failed.',
+                'Session unavailable.', 'Command failed or timed out.', 'Session did not become ready.', 'Stopped.',
+                'Streaming recovery pending.', 'Entry changed or disabled.',
+                'Missing or changed action. Review the sequence.', 'Circular automation dependency.'):
+            reason = str(error)
+        row.setdefault('_trace',[]).append(reason)
         bcm_log.record('automation','run-failed',error)
-        result = 'Stopped or failed. Check permissions, actions and streaming.'
+        result = 'Action failed · '+reason
     finally:
+        if '_start' in row:
+            try:
+                cancel.unlink(missing_ok=True)
+            except OSError:
+                pass
         lock.close()
         with core.controller_config_lock():
             records = store()
             saved = records.get(row['id'])
             if saved and saved['revision']==row['revision']:
+                saved['history'] = ([{'at':time.strftime('%Y-%m-%d %H:%M %Z'),'result':result}] +
+                                    saved.get('history',[]))[:20]
                 saved.update(last=time.strftime('%Y-%m-%d %H:%M %Z'),result=result,trace=row.get('_trace',[]))
                 access.write(access.ROOT/FILE,records)
-    return result in ('Completed','Launch requested. Completion unconfirmed.')
+    return result in ('Completed','Action requested. Completion unconfirmed.')
 
 
 def submit(row,wait=False):
@@ -880,6 +1014,7 @@ class Triggers:
         self.due = float('inf')
         self.previous = {}
         self.unseen = {}
+        self.edges = state.Edges()
         self.device_mode = None
         self.last = 0
         self.started = time.time()
@@ -891,6 +1026,7 @@ class Triggers:
         try:
             stamp = (access.ROOT/FILE).stat().st_mtime_ns
         except FileNotFoundError:
+            self.edges = state.Edges()
             self.previous.clear()
             return
         now = time.time()
@@ -898,6 +1034,7 @@ class Triggers:
         if suspended-self.suspended>0.5:
             # Drop deadlines crossed in suspend, even during the dispatch grace period.
             self.started = now
+            self.edges = state.Edges()
             self.previous.clear()
             self.due = now
         self.suspended = suspended
@@ -907,6 +1044,7 @@ class Triggers:
         self.stamp,self.cursor,self.last = stamp,cursor,now
         records = [r for r in store().values() if r['enabled'] and r['kind'] in ('profile','schedule')]
         if not records:
+            self.edges = state.Edges()
             self.previous.clear()
             self.due = float('inf')
             return
@@ -933,10 +1071,15 @@ class Triggers:
         records = active
         events = {r['event'] for r in records if r['kind']=='profile'}
         samples = {}
+        snapshot = state.Snapshot()
+        if events.intersection(state.EVENTS):
+            self.edges.begin(records,snapshot.get('mode'),now)
+            if events.intersection(('remote+','remote-')) and getattr(app,'changes',None):
+                with app.changes.owner_lock:
+                    snapshot.cache['remote'] = set(app.changes.owners)
         if events.intersection(('desktop','game')):
-            mode = remote_streaming.session_kind()
-            if mode in ('game','wayland','x11'):
-                samples['mode'] = {'game' if mode=='game' else 'desktop'}
+            if mode:=snapshot.get('mode'):
+                samples['mode'] = {mode}
         if any(row.get('legacyAudio') for row in records):
             try:
                 samples['audio'] = set(event_targets('audio+'))
@@ -944,8 +1087,8 @@ class Triggers:
                 pass
         if any(row.get('event') in ('device+', 'device-') and not row.get('legacyAudio') for row in records):
             try:
-                mode = remote_streaming.session_kind()
-                if mode!=self.device_mode or mode=='transition':
+                mode = snapshot.get('mode')
+                if mode!=self.device_mode:
                     for rule in records:
                         if rule.get('event') in ('device+','device-'):
                             self.previous.pop(rule['revision'],None)
@@ -957,8 +1100,8 @@ class Triggers:
                 pass
         if events.intersection(('game+','game-')):
             game = pc_status.sample(False,True)['game']
-            if not game or 'id' in game:
-                samples['game'] = {game['id']} if game else set()
+            if not game or 'id' in game or game.get('runningIds'):
+                samples['game'] = set(game.get('runningIds') or [game['id']]) if game else set()
         if events.intersection(('stream+','stream-')):
             with app.streaming.lock:
                 lease = app.streaming.current
@@ -975,31 +1118,32 @@ class Triggers:
                 event = row['event']
                 if event in WAKE_TRIGGERS:
                     continue
-                live.add(key)
-                group = 'mode' if event in ('desktop','game') else event[:-1]
-                if row.get('legacyAudio'):
-                    group = 'audio'
-                if group not in samples:
-                    continue
-                new = samples[group]
-                old = self.previous.get(key,new)
-                if group == 'device':
-                    unseen = self.unseen.get(key,set()) if key in self.previous else failed
-                    self.unseen[key] = unseen & failed
-                    new = {**new, **{k:v for k,v in old.items() if v[1] in failed}}
-                    before, after = (new, old) if event.endswith('-') else (old, new)
-                    diff = {k for k in after.keys()-before.keys() if after[k][1] not in unseen
-                            and row['deviceType'] in ('any', after[k][0])}
+                if event in state.EVENTS:
+                    due = self.edges.observe(row,snapshot,now)
+                    if state.group(event) in ('layout','app','network','locked','idle','display') and now-row.get('lastTrigger',0)<60:
+                        due = False
                 else:
-                    diff = old-new if event.endswith('-') else new-old
-                self.previous[key] = new
-                target = event if group=='mode' else row['target']
-                selected = row.get('targets') or ([target] if target else [])
-                mode = row.get('modeFilter','any')
-                due = bool(diff) and (not selected or bool(diff.intersection(selected))) and now-row.get('lastTrigger',0)>=60
-                if due and mode!='any':
-                    session = remote_streaming.session_kind()
-                    due = mode==('desktop' if session in ('wayland','x11') else session)
+                    live.add(key)
+                    group = 'mode' if event in ('desktop','game') else event[:-1]
+                    if row.get('legacyAudio'):
+                        group = 'audio'
+                    if group not in samples:
+                        continue
+                    new = samples[group]
+                    old = self.previous.get(key,new)
+                    if group == 'device':
+                        unseen = self.unseen.get(key,set()) if key in self.previous else failed
+                        self.unseen[key] = unseen & failed
+                        new = {**new, **{k:v for k,v in old.items() if v[1] in failed}}
+                        before, after = (new, old) if event.endswith('-') else (old, new)
+                        diff = {k for k in after.keys()-before.keys() if after[k][1] not in unseen
+                                and row['deviceType'] in ('any', after[k][0])}
+                    else:
+                        diff = old-new if event.endswith('-') else new-old
+                    self.previous[key] = new
+                    target = event if group=='mode' else row['target']
+                    selected = row.get('targets') or ([target] if target else [])
+                    due = bool(diff) and (not selected or bool(diff.intersection(selected))) and now-row.get('lastTrigger',0)>=60
                 if not due:
                     continue
             elif row.get('next',0)>now:
@@ -1011,7 +1155,7 @@ class Triggers:
                 if current!=row:
                     continue
                 if row['kind']=='schedule':
-                    due = self.started<=row['next'] and 0<=now-row['next']<10 and time.strftime('%H:%M',time.localtime(row['next']))==row['time']
+                    due = self.started<=row['next'] and 0<=now-row['next']<(10 if row['risk'] else 60) and time.strftime('%H:%M',time.localtime(row['next']))==row['time']
                     current['next'] = next_time(row,now)
                     if not current['next']:
                         current['enabled'] = False
@@ -1038,19 +1182,64 @@ class Triggers:
 def has_enabled_wake_automations():
     """Return True when at least one enabled Wake from Sleep automation exists."""
     return any(
-        row.get('enabled') and row.get('kind') == 'profile' and row.get('event') in WAKE_TRIGGERS
+        row.get('enabled') and row.get('kind') == 'profile' and row.get('event') in WAKE_TRIGGERS and row.get('cycle')!='startup'
         for row in store().values()
     )
 
 
-def dispatch_wake_cycle(reconnected_ids, *, device_types=None, pre_mode=None, detection_failed=False, cancel_event=None):
+def dispatch_startup():
+    # The physical controller service owns the first user session of each boot.
+    boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+    marker = access.ROOT/'startup.json'
+    with core.controller_config_lock():
+        if access.read(marker,{}).get('boot')==boot:
+            return
+        access.write(marker,{'boot':boot})
+        rules = [r for r in store().values() if r.get('enabled') and r.get('cycle') in ('startup','both')]
+        if not rules:
+            return
+    deadline = time.monotonic()+90
+    while time.monotonic()<deadline:
+        mode = remote_streaming.session_kind(require_plasma=True)
+        if mode in ('wayland','x11') or mode=='game' and wake.steam_game_mode_ready():
+            break
+        time.sleep(1)
+    else:
+        return
+    # A single positive rule cannot preempt another preparation or absence check.
+    only = rules[0] if len(rules)==1 else None
+    observed = {}
+    failed = False
+    end = time.monotonic()+6
+    while True:
+        rows, errors = wake.device_sources(core.HOME)
+        failed |= bool(errors)
+        observed.update({k:v['deviceType'] for k,v in rows.items() if v['connected']})
+        if only and not only.get('conditions',{}).get('items') and only.get('event') in ('wake','wake-any','wake-selected'):
+            matching = {k for k,v in observed.items() if only.get('deviceType','Controller') in ('any',v)}
+            if evaluate_wake_trigger(only['event'],matching,only.get('targets',())):
+                break
+        if time.monotonic()>=end:
+            break
+        time.sleep(.5)
+    dispatch_wake_cycle(set(observed),cycle='startup',device_types=observed,
+                        revisions={r['id']:r['revision'] for r in rules},
+                        pre_mode='game' if mode=='game' else 'desktop',detection_failed=failed)
+
+
+def dispatch_wake_cycle(reconnected_ids, *, cycle='wake',revisions=None,device_types=None, pre_mode=None, detection_failed=False, cancel_event=None):
     """Deterministically evaluate and execute matching Wake from Sleep automations once per resume."""
     eligible = []
-    for row in sorted(store().values(), key=lambda r: (r.get('executionDelay', 0), r.get('name', '').casefold(), r.get('id', ''))):
+    records = store()
+    for row in sorted(records.values(), key=lambda r: (r.get('executionDelay', 0), r.get('name', '').casefold(), r.get('id', ''))):
         if not row.get('enabled') or row.get('kind') != 'profile' or row.get('event') not in WAKE_TRIGGERS:
             continue
+        if revisions is not None and revisions.get(row['id'])!=row['revision']:
+            continue
+        if row.get('cycle','wake') not in (cycle,'both'):
+            continue
         mode_filter = row.get('modeFilter', 'any')
-        if mode_filter != 'any' and mode_filter != pre_mode:
+        if mode_filter != 'any' and not state.evaluate_mode(mode_filter,pre_mode):
             continue
         kind = row.get('deviceType', 'Controller')
         matching = {k for k in reconnected_ids if kind in ('any', (device_types or {}).get(k, 'Controller'))}
@@ -1059,11 +1248,29 @@ def dispatch_wake_cycle(reconnected_ids, *, device_types=None, pre_mode=None, de
             continue
         if row.get('targets'):
             matching.intersection_update(row['targets'])
-        row['_matched'] = sorted(access.digest(ascii(k))[:8] for k in matching)[:32]
+        row['_cycle'] = cycle
+        row['_detection_failed'] = detection_failed
         eligible.append(row)
     # Finish preparation rules before any matching session transition.
     batch = {}
-    eligible.sort(key=lambda r:any(s.get('transition') for s in r['steps']))
+    destinations = set()
+    preparations = 0
+    for row in eligible:
+        row['_switch'] = False
+        try:
+            expanded = validate_sequence(row,records)
+        except (ValueError,PermissionError,OSError):
+            # The executor records the failing step. Block all session changes.
+            batch['failed'] = True
+            continue
+        if expanded and expanded[-1].get('transition'):
+            destinations.add(expanded[-1]['transition'])
+            row['_switch'] = True
+            preparations += int(len(expanded)>1)
+            row['_prepare'] = len(expanded)>1
+    if len(destinations)>1 or preparations>1:
+        batch['failed'] = True
+    eligible.sort(key=lambda r:(r['_switch'],not r.get('_prepare',False)))
     started = time.monotonic()
     for row in eligible:
         delay = int(row.get('executionDelay', 0) or 0)
@@ -1088,7 +1295,7 @@ def dispatch_wake_cycle(reconnected_ids, *, device_types=None, pre_mode=None, de
             row['_claim'] = now
             row['_resume_cancel'] = cancel_event
             row['_batch'] = batch
-            if submit(row, wait=True) is False:
+            if submit(row, wait=True) is False and not row.get('_skipped'):
                 batch['failed'] = True
         except (PermissionError, ValueError, OSError):
             batch['failed'] = True

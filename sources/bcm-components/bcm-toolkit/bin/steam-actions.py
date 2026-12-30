@@ -76,14 +76,6 @@ def gamescope_active():
     return False
 
 
-def ydotool(*args, input=None):
-    env = os.environ.copy()
-    env["YDOTOOL_SOCKET"] = "/run/ydotool/socket"
-    result = call([cmd("ydotool"), *args], check=False, env=env, input=input, timeout=8)
-    if result.returncode:
-        raise RuntimeError("ydotool: " + result.stderr.decode(errors="replace")[-500:])
-
-
 def shared_script(name, *args, timeout=18):
     script = Path.home() / '.local/share/bazzite-companion-manager/bin' / name
     if not script.is_file():

@@ -1,3 +1,4 @@
+'use strict';
 __DISPLAY_LAYOUT__
 __INTEGRATIONS__
 __COMPANION_TOOLS__
@@ -18,7 +19,7 @@ function bcmSvgGlyph(which,key,size=25){
  return `<svg width="${size}" height="${size}" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${escGlyph(key)}">${ops}</svg>`;
 }
 
-'use strict';
+
 
 // Category pickers are rendered inside the page so all options remain legible in KDE Chromium.
 function initCategoryPickers(){
@@ -39,6 +40,24 @@ function initCategoryPickers(){
  document.addEventListener('click',event=>{if(!event.target.closest('[data-category-picker]'))closeAll()});
 }
 initCategoryPickers();
+
+document.addEventListener('keydown',event=>{
+ const bar=event.target.closest('#referencePreviewSelector,#displayMonitorBar,.category-picker');
+ if(!bar||!['ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Home','End'].includes(event.key))return;
+ const picker=bar.matches('.category-picker');
+ const items=[...bar.querySelectorAll(picker?'[role=option]':'[role=tab]')].filter(b=>!b.hidden&&!b.disabled);
+ if(!items.length)return;
+ event.preventDefault();
+ if(picker&&bar.querySelector('.category-options').hidden){bar.querySelector('.category-current').click();return;}
+ const direction=['ArrowRight','ArrowDown'].includes(event.key)?1:-1;
+ const index=event.key==='Home'?0:event.key==='End'?items.length-1:
+   (items.indexOf(event.target)+direction+items.length)%items.length;
+ if(picker)items[index].focus();
+ else{
+  items[index].click();
+  bar.querySelector('[aria-selected=true]')?.focus();
+ }
+});
 
 const TOKEN='__SESSION_TOKEN__';
 const $=id=>document.getElementById(id);
@@ -115,8 +134,8 @@ function resetDetailsForRoute(oldPage,oldTab,pageChanged){
 // kind: false for success, true for a failure, 'notice' for a blocked or incomplete request.
 function notify(message,kind=false){
  const bad=kind===true;
- if(bad&&!$('guidedDialog').open)bcmCompanion.modalError(message);
- if(bad&&$('guidedDialog').open){$('guidedError').textContent=message;$('guidedError').hidden=false;}
+ if(bad&&!$('guidedDialog').open&&bcmCompanion.modalError(message))return;
+ if(bad&&$('guidedDialog').open){$('guidedError').textContent=message;$('guidedError').hidden=false;return;}
  const toast=$('toast');
  toast.textContent=message;
  toast.className='toast'+(bad?' bad':kind==='notice'?' notice':'');

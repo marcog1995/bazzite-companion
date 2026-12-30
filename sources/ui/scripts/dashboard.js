@@ -3,12 +3,9 @@ function batteryStatusText(row){
  return row&&typeof row.status==='string'&&row.status&&row.status!=='Unknown'?row.status:'';
 }
 function batteryLevelText(row){
- return row&&Number.isInteger(row.capacity)?row.capacity+'%':'Battery level unavailable';
+ return row&&Number.isInteger(row.capacity)&&row.capacity>=0&&row.capacity<=100?row.capacity+'%':'Battery level unavailable';
 }
-function isLowBattery(row){
- return Boolean(row&&Number.isInteger(row.capacity)&&row.capacity<=15&&
-  !['Charging','Full'].includes(row.status));
-}
+const isLowBattery=bcmCompanion.isLowBattery;
 function unassociatedBatteryRows(devices){
  const list=Array.isArray(devices)?devices:[];
  return lastBatteries.filter(row=>{
@@ -28,7 +25,7 @@ function renderUnassociatedBatteries(devices){
  list.replaceChildren(...unassociated.map(row=>{
   const chip=document.createElement('span');
   const low=isLowBattery(row);
-  chip.className='chip'+(row.status==='Charging'||row.status==='Full'?' success':low?' warn':'');
+  chip.className='chip'+(row.status==='Charging'||row.status==='Full'?' success':low?' warning':'');
   chip.dataset.unassociatedBattery='1';
   const name=row.deviceName||row.model||row.name||'Controller';
   const status=batteryStatusText(row);
@@ -315,7 +312,11 @@ function renderDashboardAlerts(){
  }
  box.hidden=false;
 }
-async function loadState(){
+let pendingState;
+function loadState(){
+ return pendingState??=readManagerState().finally(()=>{pendingState=null;});
+}
+async function readManagerState(){
  const s=await api('/api/state');
  const previousSession=lastState?.session;
  lastState=s;

@@ -10,8 +10,10 @@ from gi.repository import JavaScriptCore
 
 ROOT = Path(__file__).resolve().parents[1]
 context = JavaScriptCore.Context()
-app = (ROOT / 'public/app.js').read_text()
-ui = (ROOT / 'public/ui.js').read_text()
+sys.path.insert(0,str(ROOT))
+from build import source_text
+app = source_text('app.js')
+ui = source_text('ui.js')
 storage = (ROOT / 'public/storage.js').read_text()
 for script in (app, ui, storage, (ROOT / 'public/scanner.js').read_text(),
                (ROOT / 'public/app-update.js').read_text(),
@@ -51,7 +53,7 @@ const assert = {
 const structuredClone = value => JSON.parse(JSON.stringify(value));
 const setTimeout = () => 1;
 const clearTimeout = () => {};
-const AbortController = class { signal = {}; abort() {} };
+const AbortController = class { signal = {}; abort() {this.signal.aborted=true;} };
 const URL = class {
   constructor(input, base) {
     const raw = base ? new URL(base).origin + new URL(base).pathname + input : String(input);

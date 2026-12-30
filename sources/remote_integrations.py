@@ -30,6 +30,8 @@ def registry(scopes, *, automation=False):
             if (not item['runnable'] or item['component']=='clipboard' or not item.get('installed', True)
                     or item['custom'] and 'custom' not in scopes or not manager_components.component_enabled(item['component'],installed,disabled)):
                 continue
+            if automation and not item.get('automatable',True):
+                continue
             target = aliases.get(item['name']) if group['id']=='aliases' else None
             if group['id']=='aliases' and not target:
                 continue
@@ -109,6 +111,8 @@ def manage(data, owner=None, origin=None):
         state = access.read(path, {'enabled':False,'items':{}})
         items = state['items']
         key = data.get('id')
+        if operation=='global' and owner is not None:
+            raise PermissionError
         if operation=='global' and type(data.get('enabled')) is bool:
             if data['enabled'] and not endpoints:
                 raise ValueError('Enable HTTPS first.')
@@ -154,7 +158,7 @@ def manage(data, owner=None, origin=None):
                   if not owner or r['owner']==owner]
     if choices is None:
         choices = registry(scopes)
-    return dict(enabled=state['enabled'], items=public, endpoints=endpoints, key=key, secret=secret,
+    return dict(localManager=owner is None,enabled=state['enabled'], items=public, endpoints=endpoints, key=key, secret=secret,
                 choices=[{k:v for k,v in c.items() if k not in ('binding','safeAudio','wrapper')} for c in choices.values()])
 
 

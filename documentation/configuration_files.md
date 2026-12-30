@@ -30,6 +30,12 @@ The private `controller-steam-runtime.json` stores passive Steam Controller read
 
 The streaming directory keeps Bazzite Companion's private Sunshine profile and its managed Sunshine preferences under the `sunshine` object in its settings file. These preferences cover verified Linux Sunshine options for encoder, detected render-node adapter, capture method, codecs, quality and encoder tuning. Legacy `encoder` values migrate automatically. Restoring recommended defaults rewrites only this managed preference object; external Sunshine installations and their configuration files are never modified.
 
+## Automation and device settings
+
+In the Manager configuration directory, `automations.json` holds saved apps, routines, schedules and rules, including the editable Game Mode Switch preset. The startup marker in `startup.json` prevents duplicate runs during the same boot. The active timer uses `sleep-timer.json` for its deadline and action. Bluetooth controller headphone output uses `controller-bt-audio.json`. Use the corresponding controls to change these settings.
+
+**Displays → Game Mode Display** writes the preferred connector and automatic fallback to `~/.config/environment.d/90-bcm-gamemode-display.conf`. The selection takes effect when Game Mode next starts. Choose **Automatic** to remove a managed override.
+
 ## Private Remote access
 
 The private pairing file `remote-devices.json` holds notification subscriptions, category choices and deduplication state. `remote-push-key.json` stores the installation signing key. `remote-integrations.json` holds action grants and credential hashes. Keep these files private. Ordinary maintenance retains them. Complete Cleanup removes them. Use Manager to revoke individual devices and integrations.
@@ -40,7 +46,7 @@ The PC backup includes Quick Panel order, hidden sections and Quick Access, the 
 
 Complete Cleanup removes the BC Game Mode override only when the file contains the single connector setting written by Manager. Uninstall keeps it.
 
-## Migration checklist
+## Restore a backup
 
 Use **System Management → Settings → Configuration Backup** for Standard and Streaming display profiles including profile audio, known controller identities, controller and keyboard mappings, controller synchronization and preference, aliases, favorites, action metadata, feature activation, appearance, desktop notifications, tray preferences, PC metrics, managed encoder preferences and automation definitions. Restore validates the document first and rolls back configuration writes on failure. Restoring a profile does not apply it to a display.
 

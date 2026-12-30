@@ -29,6 +29,30 @@ class ProjectRuleTests(unittest.TestCase):
         for link in links:
             self.assertTrue((ROOT / link).read_text(encoding='utf-8').strip(), link)
 
+    def test_sudo_rules_require_exact_passwordless_command(self):
+        import sudo_policy
+        command = '/usr/bin/systemctl suspend'
+        for who in ('root','ALL : ALL'):
+            rule = f'    ({who}) NOPASSWD: /bin/true,\n        {command}, PASSWD: /bin/false'
+            self.assertTrue(sudo_policy.allows(rule,command))
+            self.assertFalse(sudo_policy.allows(rule,'/bin/false'))
+            self.assertFalse(sudo_policy.allows(rule,command+' now'))
+        for line in ('(ALL) ALL','(guest) NOPASSWD: ALL','(root) PASSWD: '+command):
+            self.assertFalse(sudo_policy.allows('    '+line,command))
+
+    def test_source_icon_cache_and_fresh_release_render(self):
+        from remote import build
+        from unittest.mock import patch
+        png = b'\x89PNG\r\n\x1a\nIEND\xaeB`\x82'
+        with tempfile.TemporaryDirectory() as work, patch.object(build.subprocess,'check_output',return_value=png) as render:
+            with patch.object(build,'source_icon_cache',Path(work)):
+                for _ in range(2):
+                    self.assertEqual(build.icon(48),png)
+                self.assertEqual(render.call_count,1)
+                build.icon(32)
+            build.icon(48)
+            self.assertEqual(render.call_count,3)
+
     def test_manager_page_stays_split(self):
         self.assertFalse((SOURCES/'ui.html').exists(), 'Edit sources/ui/ instead. ui_build.py joins the files.')
         for path in (SOURCES/'ui').rglob('*'):
@@ -69,7 +93,7 @@ class ProjectRuleTests(unittest.TestCase):
                 self.assertEqual(row['hold_ms'], 500, label)
 
         config_hotkeys = json.loads((SOURCES/'bcm-components/bcm-toolkit/config/hotkeys.json').read_text(encoding='utf-8'))
-        listener_defaults = runpy.run_path(str(SOURCES/'bcm-components/bcm-toolkit/root/keyboard_hotkeys.py'))['DEFAULT_BINDINGS']
+        listener_defaults = runpy.run_path(str(SOURCES/'bcm-components/bcm-toolkit/listeners/keyboard_hotkeys.py'))['DEFAULT_BINDINGS']
 
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)

@@ -156,6 +156,7 @@ function renderMonitorSelector(p){
   button.className='monitor-pill'+(p.outputs[id]&&!p.outputs[id].enabled?' disabled-monitor':'');
   button.id='monitor-pill-'+id;
   button.dataset.monitorSelect=id;
+  button.tabIndex=id===selectedOutputId?0:-1;
   button.setAttribute('role','tab');
   button.setAttribute('aria-selected',String(id===selectedOutputId));
   button.setAttribute('aria-controls','screenOutputs');
@@ -304,7 +305,7 @@ function displayPreviewDebug(event,info){
  }catch(_){}
 }
 function showStreamProfiles(){
- if(!screens||$('streamProfiles').hidden)return;
+ if(!screenBaseline||!screens||$('streamProfiles').hidden)return;
  const baseline=screenBaseline;
  CompanionDisplayLayout.streamingList($('streamProfiles'),{
   profiles:baseline.streamingProfiles||{},standard:screens.profiles,inventory:detectedDisplays,live:!!detectedDisplays.length,
@@ -452,7 +453,8 @@ async function loadScreens(live=false){
  if(epoch!==screensLoadEpoch)return;
  if(live&&!screenEditorIdle()){deferredEditors.add('screens-profiles');return;}
  screens=r.doc;
- screenBaseline=JSON.parse(JSON.stringify(r.doc));
+ screenBaseline=structuredClone(r.doc);
+ syncScreenDraftState();
  showStreamProfiles();
  curScreen=Object.hasOwn(screens.profiles,curScreen)?curScreen:Object.keys(screens.profiles)[0]||'';
  if(currentTab==='screens'||currentTab==='screens-profiles')displayScreen();
@@ -496,7 +498,8 @@ $('screenPreview').onclick=()=>run(async()=>{readScreen();let r=await api('/api/
 $('screenApply').onclick=()=>run(async()=>{readScreen();let preview=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',preview.command);if(!await bcmCompanion.ask(`Apply display profile "${curScreen}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;const saved=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=saved.doc;screens=structuredClone(saved.doc);changedSections.delete('screens');changedSections.delete('screens-profiles');let r=await api('/api/screens/apply',{name:curScreen,confirmed:true});output('screenLog',r.message||'Command executed');if(r.exit===0)completed('Display profile applied.',$('standardProfiles'));else notify('Display command returned an error.',true)});
 $('screenStatus').onclick=()=>run(async()=>{let r=await loadDetected();output('screenStatusLog',r.available?'Connected outputs and resolution lists refreshed.':r.message)});
 async function loadGameModeAndCec(rescan=false){
- try{
+ if(!installedModules.displays)return;
+ if(currentTab==='screens-gamemode')try{
   const gm=await api('/api/screens/gamemode');
   const sel=$('gameModeDisplaySelect'),st=$('gameModeDisplayStatus'),badge=$('gameModeSessionBadge');
   if(badge)badge.textContent=gm.sessionMode==='game'?'Game Mode':'Desktop Mode';
@@ -509,7 +512,8 @@ async function loadGameModeAndCec(rescan=false){
   }
   if($('gameModeDisplaySave'))$('gameModeDisplaySave').disabled=!gm.supported;
   if(st)st.textContent=gm.supported?(gm.liveSwitchNote||''):'gamescope-session-plus is not detected on this system.';
- }catch{}
+ }catch(error){notify(error.message,true);}
+ if(currentTab!=='screens-cec')return;
  try{
   const cec=await api(rescan===true?'/api/screens/cec?rescan=1':'/api/screens/cec').catch(()=>({
    status:'error',message:'Could not refresh HDMI-CEC status. Retry to check the adapter.'
@@ -575,4 +579,3 @@ document.querySelectorAll('[data-cec-action]').forEach(btn=>{
   notify('HDMI-CEC command sent.',false);
  }));
 });
-setTimeout(loadGameModeAndCec,0);

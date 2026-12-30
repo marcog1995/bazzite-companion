@@ -1,7 +1,7 @@
 let lanWakeBusy=false;
 async function refreshLanWake(){
  const payload=await api('/api/lan/wake');
- if(!onRemotePage())return;
+ if(!onRemotePage()&&!(currentTab==='manager-settings'&&!installedModules['bcm-remote']))return;
  $('lanWakeDiagnostics').innerHTML=(payload.diagnostics||[]).map(message=>'<p class="mini-note">'+esc(message)+'</p>').join('');
  $('lanWakeAdapters').innerHTML=(payload.adapters||[]).map(adapter=>{
   const copy='<button class="btn tiny" type="button" data-copy-mac="'+esc(adapter.mac)+'">Copy MAC</button>';
@@ -23,16 +23,7 @@ $('lanWakeAdapters').onclick=event=>{
  const {copyMac,lanWakeAction,profile}=button.dataset;
  if(copyMac){
   run(async()=>{
-   if(navigator.clipboard&&navigator.clipboard.writeText){
-    await navigator.clipboard.writeText(copyMac);
-   }else{
-    const area=document.createElement('textarea');
-    area.value=copyMac;area.style.position='fixed';area.style.opacity='0';
-    document.body.appendChild(area);area.select();
-    const copied=document.execCommand('copy');
-    area.remove();
-    if(!copied)throw Error('Clipboard is unavailable: select and copy the MAC address manually.');
-   }
+   await bcmCompanion.copyText(copyMac);
    notify('MAC address copied.');
   });
   return;

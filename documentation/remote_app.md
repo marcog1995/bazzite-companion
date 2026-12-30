@@ -10,7 +10,7 @@ Check the message at the top after saving. A local save can still be waiting for
 
 The badge beside the PC name shows **Desktop Mode** or **Game Mode** while online. **Connected** means the session is still unknown. **Connecting** and **Disconnected** replace the mode while Remote lacks a live connection. Expand **Sync details** for the last synchronization time. Pending changes and conflicts appear directly in the summary. Select **Sync now** to check immediately or send saved edits.
 
-- Under **Quick Access**, select **Edit Quick Access**. Application Menus use section names such as Actions and Display; Action Categories use names such as Audio Actions and Display Actions, and Quick Controls include Gamepad, System Volume, Guide, Select Audio, Select Display, App Launcher, File Transfer, Start Streaming and Sleep Timer. **Start Streaming** starts the current mode, expands the Mini Player or resumes your waiting session. **Streaming** opens settings. Its broadcast icon gains a Play triangle for **Start Streaming**. **Display Actions** keeps the monitor and stand. **File Transfer Menu** opens the full page with incoming files and history. **File Transfer** opens the quick sender. Choose any combination and use **Dashboard order** to arrange it. On landscape screens, **Edit Quick Access** switches to a two-column grid so choices and **Save** / **Cancel** stay easy to reach. Audio Actions and Display Actions also offer their respective selectors at the top. Select Audio and Select Display open compact selectors without leaving the Dashboard. In Game Mode, Select Display sets the default for the next start. In Desktop Mode it offers saved profiles and connected individual displays, including inactive displays when the desktop supports direct selection. Choosing an individual display activates it before switching the desktop exclusively to it. Active streaming or pending display recovery blocks conflicting changes. System Volume occupies a full row. Individual executable actions remain available through Favorites and Actions. Existing choices stay with this PC on this device. A hidden shortcut returns when access is restored.
+- Choose **Edit Quick Access** to pin pages, action categories and quick controls. Arrange them in **Dashboard order**. **Start Streaming** starts or resumes playback. **Streaming** opens settings. **File Transfer** opens the sender and **File Transfer Menu** opens the full page. Hidden choices return when access is restored.
 - A category shortcut opens its commands. Select **Run** to execute one. **Gamepad** opens the shared fullscreen touch controls (the same component as **Remote Input → Virtual Pad**) without video. Close it to return to the Dashboard.
 - Open **Edit layout**. Check the panels you want, use the arrows to reorder them and choose an arrangement. Review the preview and select **Save**. **Reset to default** restores the original arrangement when saved. Panels stack when space is tight. Rotating back restores the saved proportions. Each panel fits its shortcuts to its own width.
 - **Favorites** holds individual actions. Add or remove an action using the star in Actions or Search Actions. Favorites synchronize with the PC.
@@ -19,13 +19,17 @@ The badge beside the PC name shows **Desktop Mode** or **Game Mode** while onlin
 
 ### PC Status and Currently Playing
 
-Choose **Edit layout** and enable either optional panel. Use **PC Status metrics** to select CPU, GPU, memory, storage and uptime. Readings refresh about every two seconds on the visible Dashboard. Manager and Remote share samples. Unsupported readings are omitted. CPU utilization needs two samples. Currently Playing checks active Steam game processes, including supported non-Steam shortcuts, independently of the Manager window. In Game Mode, supported Gamescope app identifiers provide additional evidence of running games, including when Steam menus are open. It checks the game’s Steam library cache and custom grid images. A controller symbol appears when no matching image is available. It hides when identification is uncertain. App Launcher games require a matching desktop game entry. In Game Mode, Steam shortcuts without a desktop entry can also be identified by their exact executable, Steam process and Gamescope window. Shared launchers, emulators and apps that hand off to another executable may be omitted. See **Media Controls** for MPRIS playback and track information. Both require PC actions permission and an online PC.
+Choose **Edit Layout** to show either panel. Select readings under **PC Status metrics**. CPU usage needs two samples. Unsupported readings stay hidden.
+
+**Currently Playing** checks for games independently of Manager. Steam and Gamescope can identify a game even while the Steam menu is open. A shared launcher or a game that changes executable may leave the panel empty. Both panels require **PC actions** and an online PC.
+
+Choose **Quit Game** and confirm the title to request a normal close. Save first. With PC actions permission, Remote can make the same request. The game may ask for confirmation or continue running. The panel follows live detection. Only one visible X11 or XWayland window belonging to the verified game instance may receive a close request. For native Wayland windows, ambiguous matches or unsupported games, quit inside the game.
 
 ### System Volume
 
 Open **Actions → Audio** or add **System Volume** in **Quick Access → Edit Quick Access**. Use **Preview** to check the full row before saving. The slider follows the PC’s default output even when no player is open. Drag to set the level or tap **Mute** or **Unmute**. Changing outputs or adjusting volume on the PC updates the controls together. Use **Select Audio** to choose a playback device or microphone.
 
-Live volume requires an online PC, **System Audio** and **Control** permission. Your Quick Access choice stays saved while the control is unavailable.
+Live volume requires an online PC, **System Audio** and **PC actions** permission. Your Quick Access choice stays saved while the control is unavailable.
 
 ### Media Controls
 
@@ -35,35 +39,41 @@ Use the available playback buttons or drag the progress slider to seek. Controls
 
 Check the label before adjusting volume. **Application volume** affects only the selected player. Unmute restores its last known level or 50% if unknown. When the player has no writable volume, **System volume** controls the PC’s default audio output, including other applications. Muting the output preserves its level. In a two-column landscape Dashboard where **Quick Access** already displays **System Volume**, Media Controls hides the duplicate **System volume** slider while keeping **Application volume** available when supported.
 
-The panel needs an online connection, Control permission and System Audio on the PC. It disappears when playback ends. Track details are never saved for offline use.
+The panel needs an online connection, **PC actions** permission and System Audio on the PC. It disappears when playback ends. Track details are never saved for offline use.
 
 ## Actions
 
 Open a category to see its commands. Select **Run** to perform an action on the PC. Open **Details** for the description, **Preview** and **Copy** where available. **Display status**, **Check session**, layout and audio lists and supported dry runs open a result with **Copy result**.
 
 - Use **Search Actions** in the top bar to find a command by name, category, description or alias.
-- In **Audio actions**, open **Select Audio** to see the current output and input. Choose one or both and select **Apply**. Leave either section on **Keep unchanged** to preserve its default. Older Microphone shortcuts now open **Select Audio**. **Refresh Audio** updates the status. In **Display Actions**, **Refresh Displays** reads connected screens without changing the layout. Enabled USB controller outputs and supported Bluetooth DualSense and DualSense Edge headphone outputs appear as standard playback devices.
+- In **Audio actions**, open **Select Audio** to see the current output and input. Choose one or both and select **Apply**. Leave either section on **Keep unchanged** to preserve its default. **Refresh Audio** updates the status. In **Display Actions**, **Refresh Displays** reads connected screens without changing the layout. Enabled USB controller outputs and supported Bluetooth DualSense and DualSense Edge headphone outputs appear as standard playback devices.
 - **System**, **Power**, **Sessions** and **Steam** contain controls such as locking the PC, restarting Steam and switching sessions. Read the confirmation before running actions that can interrupt applications.
-- Open **Power Actions** to use **Sleep Timer** when Control permission is granted and the power component is installed and enabled. Search for **Sleep Timer** or use its star to add or remove it from Favorites. Opening it shows the controls. Choose **Suspend** or **Shut down**, then select 15, 30, 60, 90 or 120 minutes, or select **Cancel** to stop a pending timer. Tap the active timer at the top of Remote to review the PC deadline or cancel. **Last known** means the PC has not confirmed the current state. Starting a new timer replaces the current one.
+- Open **Power Actions** to use **Sleep Timer** when **PC actions** permission is granted and the power component is installed and enabled. Search for **Sleep Timer** or use its star to add or remove it from Favorites. Opening it shows the controls. Choose **Suspend** or **Shut down**, then select 15, 30, 60, 90 or 120 minutes, or select **Cancel** to stop a pending timer. Tap the active timer at the top of Remote to review the PC deadline or cancel. **Last known** means the PC has not confirmed the current state. Starting a new timer replaces the current one.
 - Use the **Clipboard** category to find text actions. **Open Clipboard** lets you review the text before sending it.
 
 ### Apps and automation
 
-Ask the PC owner to enable **Apps and automation** in Manager under Remote → Paired Devices. This requires Shared settings, PC actions and Custom actions. Open **Actions → Apps & Automation** and use the horizontal tabs to switch between **App Launcher**, **Routines**, **Scheduled Actions** and **Automations**. Choose **App Launcher** to search and open apps in Desktop Mode or request installed Steam games. Steam entries without a resolved title are filled from local metadata when available or hidden automatically. Pin App Launcher to open apps directly or Apps & Automation for the complete tools. In **All Applications**, use the star to register an app on the PC. In **Saved**, use the pencil to rename it or × to remove the saved entry for all devices. The app stays installed on the PC. Both lists support search and the **All**, **Games** and **Apps** filters. Changes require a connection. After a conflict refresh the list and review the current entry before retrying. Launching means the request is in progress. Running means the PC detected the application. An empty status means the PC has no running match. Shared launchers and background games can escape detection. Failed indicates a rejected or failed launch. Use Refresh to check again. During streaming, open the Mini Player to reach Quick Access. Desktop apps require Desktop Mode. Steam games can launch in either mode.
+Ask the owner to grant **Apps and automation**, **Shared settings**, **PC actions** and **Custom actions**. In **Actions → Apps & Automation → App Launcher**, search **All Applications** and select the star to save an app on the PC. Under **Saved**, rename it or remove the entry without uninstalling the app. Desktop apps need Desktop Mode. Steam games can launch in either mode. **Launching** means the request is pending. **Running** means the PC detected the app.
 
-- Use **Add step** in Routines, Automations, Scheduled Actions and Wake Automations. The delay runs before the step. Use the arrows to reorder. Select an existing routine to reuse its steps. Use **Disable** or **Enable** to pause or resume a saved entry without removing assignments.
-- **Scheduled Actions** run once, daily or on selected weekdays. Enter PC-local time as HH:MM. A one-time schedule needs a future date and time. Missed runs are skipped.
-- For **Device Connected** or **Device Disconnected**, choose **Any Device**, **Device Type** or **Selected Devices**. In Advanced Options, set the session condition and execution delay. Choose **Select Desktop Display** for KDE or **Select Game Mode Display** before switching to Game Mode.
+- Use **Add step** to build a routine, schedule or automation. Delays run before each step. Schedules and automations can reuse routines. Put **Switch to Game Mode** last, even inside a routine. Use **Check sequence** before enabling a rule and **Recent runs** to inspect results.
+- **Scheduled Actions** run once, daily or on selected weekdays. The editor starts with today’s date on the PC. Enter local time as 930 or 09:30. Choose a future time for a single run. Missed runs are skipped.
+- For **Device Connects** or **Device Disconnects**, choose **Any Device**, **Device Type** or **Selected Devices**. Use Add Condition for session checks and Advanced Options for the execution delay. Choose **Select Desktop Display** for KDE or **Select Game Mode Display** before switching to Game Mode.
 
-**Enable Wake** needs Configuration permission. Remote reads back the result. When a hardware change needs administrator access, use **Manager → Devices & Wake**. The permission is independent of After Wake rules and physical wake support. See [Devices & Wake](devices.md#wake-on-controller).
+Choose one **When** event. Use **Add Condition** to check PC state before **Then**. **Match All** requires every condition. **Match Any** requires at least one. Add one subgroup of up to two conditions to combine them. For example, require Desktop Mode and either a connected controller or an active audio output. Empty conditions always pass. Checks run once after the initial and first step delays. Time ranges use PC time and can cross midnight. An unknown result skips execution if the other conditions cannot decide the outcome.
 
-Schedules and events require a running Remote service. Check **Refresh** for results. Repeated events have a cooldown. Stream start accepts built-in audio actions. Other changes may be blocked during streaming or recovery. Saving a reviewed app or routine as an action makes it available in Actions and Favorites. Assign an alias in Manager for shortcut assignment. Aliases are used as action names. Deleting a saved item removes its generated actions and direct assignments, and pauses dependent automation.
+Select **Audio Device** under device events for connection changes. Display events track physical connections. Display Profile changed requires a confirmed matching Standard layout on KDE Wayland. Application events use unique desktop executables and exclude shared launchers. System Active follows the selected idle period. Network events follow NetworkManager connectivity. Power and low battery events depend on reported hardware. Low battery requires discharge below the threshold and rearms at or above it. Remote connections track sustained foreground update subscriptions and tolerate brief interruptions.
+
+Expand **Automation details** to inspect delays, conditions and targets. **Recent runs** separates unmet conditions from unavailable state. Quick Control App Launcher keeps the launch controls and search without history. Preview and read-only actions stay in manual Actions. Replace an unavailable step before enabling a sequence. Saved display references use the physical connector and available EDID identity. Reconnect unavailable devices and verify the saved name before changing a selection.
+
+**Enable Wake** needs **Shared settings**. For hardware changes requiring administrator access, use Manager. See [Devices & Wake](#device-inventory).
+
+Remote handles schedules and ordinary events. Controller Input handles startup and resume. The PC retains ownership of its rules. A rule created from Remote depends on the creating device retaining permission. Select **Disable** to pause it or **Refresh** to check results.
 
 ## Devices & Wake
 
 ### Device inventory
 
-Open **Devices** to check device types and names. Under **Wake Settings → After Wake**, add a rule for every resume or filter connections during the first six seconds. Negative rules wait for the full window. The **Switch to Game Mode after wake** preset opens an editable rule. Select individual controllers, including known offline controllers, or keep the Controller filter. Save after reviewing the actions.
+Open **Devices** to check device types and names. Under **Wake Settings → Startup & Wake**, choose startup after login, resume or both. Select a device condition or run every time. Negative rules wait for the full window. The **Game Mode Switch** preset opens an editable rule. Select individual controllers, including known offline controllers, or keep the Controller filter. Save after reviewing the actions.
 
 ### Controller batteries
 
@@ -134,7 +144,7 @@ In **Remote Input**, select **Open Virtual Pad** to play without video. Hold **C
 - Rotate to edit the other orientation. **Reset to Default** resets the current orientation. **Save** applies the layouts to the pad and streaming on this device for this PC. **Cancel** discards your edits.
 - Enable **Appearance → Haptics** in the editor for a short vibration on button presses where the browser and device allow it.
 
-Game Mode menu navigation uses the standalone pad’s Steam focus routing when available. See [Remote Input](remote_input.md#gamepad) for the supported controls and limitations. Gamepad and layout buttons update automatically after session changes and reconnection.
+Steam menu navigation depends on Gamescope reporting input focus. For video sessions, see [Gamepad during streaming](#gamepad).
 
 For a physical controller, connect it to your device and press a button while the app is visible. The browser must expose a standard gamepad layout. The bottom face button sends A and the right button sends B, regardless of the printed labels. The system may reserve Guide. Remote Input shares one pad between touch and the first supported controller.
 
@@ -177,7 +187,7 @@ The browser hides system bars in fullscreen when supported. Any space already re
 | **Turn Off** | Disables physical screens after video confirmation. |
 | **Custom Layout** | Uses a Streaming Profile for this session. |
 
-Use the plus or pencil with configuration permission and sync before starting. **Layout Preview** shows the proposed arrangement. Settings on this device supply the virtual size, orientation and scale. The browser remembers its own choice per paired PC. A renamed profile stays selected. Select again if it was deleted.
+Use the plus or pencil with **Shared settings** permission and sync before starting. **Layout Preview** shows the proposed arrangement. Settings on this device supply the virtual size, orientation and scale. The browser remembers its own choice per paired PC. A renamed profile stays selected. Select again if it was deleted.
 
 **Recovery** · The backend saves the original layout before changing it, verifies capture before disabling monitors, and restores physical displays before removing the virtual output.
 
@@ -197,7 +207,7 @@ Tap the circular floating button for the default control interface, Quick Menu o
 | --- | --- |
 | **Gamepad** | The same virtual pad used during playback. Menus release held inputs. |
 | **File Transfer** | Select files, follow upload progress and check the PC’s confirmation. Requires File Transfer permission. |
-| **App Launcher** | The shared picker. Desktop apps require Desktop Mode and the launcher needs automation access. |
+| **App Launcher** | The shared picker. Desktop apps require Desktop Mode and the launcher needs **Apps and automation**. |
 | **Actions** | Open favorites, search all available actions and tap the star to add or remove a favorite. |
 | **Select Audio** | The PC output and input picker. |
 
@@ -225,7 +235,7 @@ Choose a touchscreen mode and a separate physical mouse mode in **Mouse & Touch*
 
 ### Gamepad
 
-**Gamepad** uses the exact same shared touch pad component, per-PC layout and stick calibration as **Remote Input → Virtual Pad**, and prevents ordinary gameplay touches from moving the PC mouse. Touching anywhere inside a stick area anchors a relative `(0, 0)` origin under your thumb with visual feedback inside the ring. Sticks use rendered CSS-pixel radii, rigid circular clamping, a **4%** default Scaled Radial Deadzone (remapping `[deadzone, 1.0]` smoothly onto `[0.0, 1.0]`, and starting immediately with zero dead zone when set to `0%`), a smooth progressive response curve (transparently tuned slightly gentler in Desktop Mode and responsive in Game Mode, with no extra mode button) and immediate zero-inertia recentering on release or touch cancellation. Opening the gamepad collapses the floating controls. Tap its icon again to hide it and release its controls. Edit the pad layout before or during a session. Open Appearance to set opacity and supported haptics. Selected controls stay fully visible.
+The streaming gamepad shares the [Virtual Pad](#virtual-pad) layout and stick calibration. Open the pad to collapse floating controls. Tap its icon again to release controls and hide it. Adjust opacity and supported haptics under **Appearance**.
 
 ### Picture-in-Picture
 
@@ -245,7 +255,6 @@ On iPhone and iPad, use a Safari tab to try system Picture-in-Picture. Remote us
 
 **Limit** · iOS can suspend or discard Remote. When the PC receives the background notice, it allows up to two minutes for a brief interruption. Returning to the same page resumes the heartbeat and attempts video recovery on the existing session. If the notice cannot be delivered, the ordinary 55-second lease applies. A network change can require a new session. A longer interruption or closed app allows the host lease to expire. Select **Stop Streaming** and confirm to stop immediately. If KDE recovery is pending, choose Retry Display Recovery or Keep Current Display Layout.
 
-
 ## Settings
 
 Choose a paired PC at the top. **This device** groups appearance, navigation, start page and notification preferences. Choose the default start page under Appearance. Explicit links and launcher shortcuts still open their intended destinations. The default falls back to Dashboard when unavailable. The Guide opens the current section when a topic is available. **Selected PC** groups connection preferences, backups, aliases, host information and profiles, subject to your permissions. Expand a heading to edit its settings, then select it again to collapse the section. Open the PC name to change automatic synchronization. Save edits before leaving Settings.
@@ -255,7 +264,7 @@ Choose a paired PC at the top. **This device** groups appearance, navigation, st
 - **Paired PCs** selects the PC and sets its local name and sync preference. **Remove PC from this device** removes the saved pairing and local edits for that PC.
 - **Appearance** selects **System**, **Light** or **Dark**.
 - **Install Remote** appears when your browser offers installation. Use a trusted HTTPS address. On Android, choose **Install** in Chrome. A shortcut can open a browser tab. On iPhone and iPad, use Safari’s **Share → Add to Home Screen**.
-- **Check aliases** opens the command alias editor (arranged in a single compact column on narrow portrait screens for readable labels). Select **Save aliases** to write changes to the PC, or **Close** to exit. Search Actions can find commands by alias. Offline, select a saved alias to copy it. Remote refreshes the saved list when the PC reconnects.
+- **Check aliases** opens the command alias editor. Choose **Save aliases** to update the PC. Offline, select a saved alias to copy it.
 - **Backup & reference** exports configuration and creates keyboard or controller reference sheets. **Individual profiles** imports or exports one configuration section.
 - **Host status** offers an on-demand component, service, Local HTTPS certificate and connected controller battery check. **Wake-on-LAN (Ethernet)** shows the saved MAC address and a copyable `wakeonlan` command for waking the PC from another device.
 
@@ -274,7 +283,7 @@ Open **Remote → Connections** in the desktop Manager. Enable Local HTTPS with 
 | Tasker | No | Yes | Optional Android app with a route to the PC. Local requests work without internet. |
 | Generic HTTP clients | No | Yes | A client that supports verified HTTPS, JSON and custom headers. Local requests work without internet. |
 
-Ordinary HTTP on a LAN address is unencrypted. Browser exceptions for localhost do not extend to an ordinary LAN IP. Browsers restrict camera, clipboard, push and service workers to secure contexts. Bazzite Companion also requires HTTPS for automation credentials. Use the PC-hosted HTTPS app for management. Keep using the same address, browser profile and installed icon to retain pairing.
+Local HTTP leaves pairing and commands unencrypted. Use a trusted HTTPS address for features requiring a secure browser context. Changing protocol, hostname, port or browser profile can leave saved settings and pairings behind. Open the original address or pair again.
 
 ## Notifications
 
@@ -304,9 +313,9 @@ Use **Install app** in a compatible Android browser at the trusted HTTPS address
 
 ## External integrations
 
-Open **Remote → External Integrations** in Manager. To set up on a phone, use **Remote → Paired Devices → Permissions** in Manager and grant **Manage external integrations** to a trusted HTTPS device with **Shared settings** and **PC actions**. Then open **Settings → External Integrations** on the phone. This permission allows global enable and disable. Each phone manages the integrations it created. Manager can manage all of them. Removing this permission or revoking the pairing deletes the integrations created on that device.
+Open **Remote → External Integrations** in Manager. To set up on a phone, use **Remote → Paired Devices → Permissions** in Manager and grant **Manage external integrations** to a trusted HTTPS device with **Shared settings** and **PC actions**. Then open **Settings → External Integrations** on the phone. Only Manager can enable or disable integrations globally. Each phone manages the integrations it created. Manager can manage all of them. Removing this permission or revoking the pairing deletes the integrations created on that device.
 
-Enable integrations, choose **Add integration**, choose the platform, enter a name and check only the actions needed. Confirm any disruptive actions. An authorized task can run immediately without a confirmation on the PC. Generate the credential. Copy it now into a private task and use **Test connection**. Test from the automation app too. Choose the address reachable from the device and keep certificate verification on.
+Enable integrations in Manager, choose **Add integration**, choose the platform, enter a name and check only the actions needed. Confirm any disruptive actions. An authorized task can run immediately without a confirmation on the PC. Generate the credential. Copy it now into a private task and use **Test connection**. Test from the automation app too. Choose the address reachable from the device and keep certificate verification on.
 
 ### Apple Shortcuts
 

@@ -28,6 +28,7 @@ from contextlib import contextmanager
 
 import release_manager
 
+API_PREFIX = "/bcm/v1/"
 ROOT = bcm_paths.config_dir()
 SETTINGS = ROOT / 'remote-settings.json'
 DEVICES = ROOT / release_manager.REMOTE_DEVICES_FILE
@@ -570,6 +571,13 @@ def qr_matrix(value):
 SENSITIVE_SCOPES = ('clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input')
 
 
+def validate_scopes(scopes,realm):
+    if 'integrations' in scopes and (realm!='https' or not {'control','configuration'}.issubset(scopes)):
+        raise PermissionError('Managing external integrations requires HTTPS, PC actions and Shared settings.')
+    if 'automation' in scopes and not {'control','configuration','custom'}.issubset(scopes):
+        raise PermissionError('Apps and automation requires PC actions, Shared settings and Custom actions.')
+
+
 def invite(request, *, owner=None, config=None):
     code = secrets.token_urlsafe(32)
     scopes = (['configuration'] if request.get('configuration') is not False else []) + [
@@ -588,6 +596,7 @@ def invite(request, *, owner=None, config=None):
         if (mode(config) == 'http' and set(scopes).intersection(SENSITIVE_SCOPES)
                 and request.get('unencryptedConfirmed') is not True):
             raise ValueError('Confirm the permissions that this unencrypted connection would expose.')
+        validate_scopes(scopes,'http' if mode(config)=='http' else 'https')
         payload = {'endpoint': config['endpoint'], 'name': config['name']}
         def link(data):
             encoded = base64.urlsafe_b64encode(json.dumps(data, ensure_ascii=True, separators=(',', ':')).encode())
@@ -699,14 +708,10 @@ def set_device_permission(key, enabled, permission, *, unencrypted_confirmed=Fal
         if (enabled and permission in SENSITIVE_SCOPES and permission not in entry['scopes']
                 and entry.get('realm')=='http' and unencrypted_confirmed is not True):
             raise PermissionError('Confirm unencrypted Local HTTP access before granting this permission.')
-        if permission=='integrations' and enabled and (entry.get('realm','https')!='https' or
-                not {'control','configuration'}.issubset(entry['scopes'])):
-            raise PermissionError
-        if permission=='automation' and enabled and not {'control','configuration','custom'}.issubset(entry['scopes']):
-            raise PermissionError
         scopes = [scope for scope in entry['scopes'] if scope != permission]
         if enabled:
             scopes.append(permission)
+            validate_scopes(scopes,entry.get('realm','https'))
         if permission=='integrations' and not enabled:
             _forget_integrations(key)
         entry['scopes'] = scopes

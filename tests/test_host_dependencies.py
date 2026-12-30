@@ -606,6 +606,15 @@ class HostDependencyTests(unittest.TestCase):
                 self.assertEqual(by_id[identifier]['stateLabel'],
                                  'Pending installation — reboot required')
 
+    def test_layer_recorded_before_override_failure(self):
+        before = snapshot(next_removals=['bluez'],staged=True)
+        run = Mock(side_effect=[None,RuntimeError('reset failed')])
+        with (patch.object(dependencies,'rpm_ostree_state',return_value=before),
+              patch.object(dependencies,'rpm_present',side_effect=lambda name:name=='bluez'),
+              self.assertRaises(RuntimeError)):
+            dependencies.stage(self.home,['bluez','qrencode-libs'],run)
+        self.assertEqual(dependencies.read(self.home)['packages'],['qrencode-libs'])
+
     def test_batched_reconciliation_repairs_layers_and_base_removals_in_two_transactions(self):
         run = Mock()
         before = snapshot(

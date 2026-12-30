@@ -197,11 +197,10 @@ def removal_plan(selection):
             user_paths.append(runtime)
     if 'bcm-remote' in selection:
         import remote_access
-        if not remote_access.addon_installed():
-            raise ValueError('Unverified Remote installation directory')
+        # Leave unverifiable or incomplete asset trees intact.
         # Selective removal stops serving the app and keeps pairing, listener
         # configuration, certificates and transfer data for reinstallation.
-        remote_paths = (remote_access.app_directory(),)
+        remote_paths = (remote_access.app_directory(),) if remote_access.addon_installed() else ()
         for path in remote_paths:
             if path.is_symlink() or path.parent.is_symlink():
                 raise ValueError('Symbolic link not accepted: '+str(path))

@@ -5,6 +5,7 @@ This layer never imports remote_streaming or host_dependencies.
 from __future__ import annotations
 
 import hashlib
+import platform
 from pathlib import Path
 import shutil
 import subprocess
@@ -33,6 +34,39 @@ ARTIFACTS = bcm_paths.streaming_dir(bcm_paths.data_dir(HOME))
 ARTIFACT = ARTIFACTS / BRIDGE_VERSION
 EXTERNAL_UNITS = (f'app-{APP_ID}.service', 'sunshine.service', 'sunshine-kms.service',
                   'homebrew.sunshine.service', 'homebrew.sunshine-beta.service')
+
+
+# Official Sunshine Fedora RPMs ship the KMS worker and its file capabilities.
+# Keep the release aligned with the managed desktop runtime.
+SUNSHINE_VERSION = '2026.914.233613'
+PORTABLE = ARTIFACTS / ('sunshine-' + SUNSHINE_VERSION)
+SUNSHINE_RPMS = {
+    ('43','x86_64'): 'e44612e6e85458a183dc47a535c93c367ecf7f260b05daeac54bf0f4f5637080',
+    ('43','aarch64'): 'c57db800dc688b52fa2237ca1ceee55b76f5caa057c27d44b6888d3cfd783889',
+    ('44','x86_64'): '2abb16033ecde677f5c45322b39b6d6ae4cf297ac3e36707aa90bd3911d0e00f',
+    ('44','aarch64'): '1b2782828cc998c160eb5545082783e278df2f94d72b603a92143ffc7295f50c',
+    ('45','x86_64'): 'a46b83e8c8e6c8fc2e0601464b43e9c3fd2f67907a23b537ea64ff58ba4fadf3',
+    ('45','aarch64'): 'b46d98b0f675833814e61372c26faf35f128e137a4f4763d1b083dfbca87a7e2',
+    ('46','x86_64'): '451c6c1ccee6edaa8734f12cd3fb9b0ffe2ce3d21cfe2681c9e9fd8c17c859c1',
+    ('46','aarch64'): '92e1b0cadfb2055fe5c8a52e3b9082147d20d951f21aac7efa50e89a9873b4ac',
+}
+
+
+def sunshine_rpm():
+    if not Path('/run/ostree-booted').exists() or not shutil.which('gamescope'):
+        return None
+    if not any(Path('/usr/share/wayland-sessions').glob('gamescope*.desktop')):
+        return None
+    try:
+        host = platform.freedesktop_os_release()
+    except OSError:
+        return None
+    version = host.get('VERSION_ID','').split('.')[0]
+    arch = platform.machine()
+    digest = SUNSHINE_RPMS.get((version,arch))
+    if host.get('ID') == 'bazzite' and digest:
+        return f'Sunshine-{SUNSHINE_VERSION}-1.fc{version}.{arch}',digest
+    return None
 
 
 def command(*args, timeout=8):

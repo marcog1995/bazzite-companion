@@ -48,6 +48,13 @@ def hardware_fixture(*, recommended='vaapi', session='wayland', codecs=None,
 
 
 class RemoteStreamingTests(unittest.TestCase):
+    def test_close_releases_idle_lease_monitor(self):
+        monitor = threading.Thread(target=self.sessions.watch,daemon=True)
+        self.sessions.monitor = monitor
+        monitor.start()
+        self.sessions.close()
+        self.assertFalse(monitor.is_alive())
+
     def test_transition_checks_destination_and_idle_capture(self):
         with (patch.object(streaming,'unit_state',return_value='inactive') as unit,
               patch.object(streaming,'game_display',return_value=Path('gamescope-0')),
@@ -1083,23 +1090,24 @@ class RemoteStreamingTests(unittest.TestCase):
         return device_dir
 
     def test_gpu_detection_vendor_probes_and_recommendations(self):
+        import streaming_hardware as probes
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             sysfs = root/'drm'
             sysfs.mkdir()
             missing = root/'missing'
-            with (patch.object(streaming,'DRM_SYSFS',sysfs),
-                  patch.object(streaming,'DRI_DEVICE_DIR',root/'dev-dri'),
-                  patch.object(streaming,'NVIDIA_MODULE',missing),
-                  patch.object(streaming,'NATIVE',missing/'sunshine')):
+            with (patch.object(probes,'DRM_SYSFS',sysfs),
+                  patch.object(probes,'DRI_DEVICE_DIR',root/'dev-dri'),
+                  patch.object(probes,'NVIDIA_MODULE',missing),
+                  patch.object(probes,'NATIVE',missing/'sunshine')):
                 # AMD Radeon RX 580: H.264 + HEVC Main, no HEVC Main10 or AV1 encode.
                 self._gpu_node(sysfs,'renderD128','0x1002',boot=True,driver='amdgpu')
                 vainfo = {'encoding': True, 'name': 'AMD Radeon RX 580 Series',
                           'profiles': ['VAProfileH264Main','VAProfileHEVCMain'], 'driver': 'Mesa'}
                 with patch.object(streaming.shutil,'which',return_value='/usr/bin/tool'), \
-                     patch.object(streaming,'probe_vainfo',return_value=vainfo), \
-                     patch.object(streaming,'probe_nvidia',return_value={'available':False,'names':{}}), \
-                     patch.object(streaming,'probe_vulkan',return_value=None):
+                     patch.object(probes,'probe_vainfo',return_value=vainfo), \
+                     patch.object(probes,'probe_nvidia',return_value={'available':False,'names':{}}), \
+                     patch.object(probes,'probe_vulkan',return_value=None):
                     hardware = streaming.detect_hardware(session='wayland')
                 self.assertEqual([gpu['path'] for gpu in hardware['gpus']], ['/dev/dri/renderD128'])
                 self.assertEqual(hardware['gpus'][0]['vendor'],'AMD')
@@ -1122,9 +1130,9 @@ class RemoteStreamingTests(unittest.TestCase):
                 self._gpu_node(sysfs,'renderD129','0x10de',driver='nvidia')
                 nvidia = {'available': True, 'names': {'0000:01:00.0':'NVIDIA GeForce RTX 4080'}}
                 with patch.object(streaming.shutil,'which',return_value='/usr/bin/tool'), \
-                     patch.object(streaming,'probe_vainfo',return_value=None), \
-                     patch.object(streaming,'probe_nvidia',return_value=nvidia), \
-                     patch.object(streaming,'probe_vulkan',return_value=None):
+                     patch.object(probes,'probe_vainfo',return_value=None), \
+                     patch.object(probes,'probe_nvidia',return_value=nvidia), \
+                     patch.object(probes,'probe_vulkan',return_value=None):
                     hardware = streaming.detect_hardware(session='x11')
                 self.assertEqual(hardware['gpus'][0]['encoders'],['nvenc'])
                 self.assertIn('RTX 4080',hardware['gpus'][0]['name'])
@@ -1141,9 +1149,9 @@ class RemoteStreamingTests(unittest.TestCase):
                          'profiles': ['VAProfileH264Main','VAProfileHEVCMain','VAProfileHEVCMain10',
                                       'VAProfileAV1Profile0'], 'driver': 'Mesa'}
                 with patch.object(streaming.shutil,'which',return_value='/usr/bin/tool'), \
-                     patch.object(streaming,'probe_vainfo',return_value=intel), \
-                     patch.object(streaming,'probe_nvidia',return_value={'available':False,'names':{}}), \
-                     patch.object(streaming,'probe_vulkan',return_value=None):
+                     patch.object(probes,'probe_vainfo',return_value=intel), \
+                     patch.object(probes,'probe_nvidia',return_value={'available':False,'names':{}}), \
+                     patch.object(probes,'probe_vulkan',return_value=None):
                     hardware = streaming.detect_hardware(session='wayland')
                 self.assertEqual(hardware['gpus'][0]['encoders'],['vaapi'])
                 self.assertEqual(hardware['recommendedEncoder'],'vaapi')
@@ -1153,10 +1161,10 @@ class RemoteStreamingTests(unittest.TestCase):
                 # Multi-GPU: both render nodes are listed and the active boot GPU is recommended.
                 self._gpu_node(sysfs,'renderD129','0x10de',driver='nvidia')
                 with patch.object(streaming.shutil,'which',return_value='/usr/bin/tool'), \
-                     patch.object(streaming,'probe_vainfo',return_value=intel), \
-                     patch.object(streaming,'probe_nvidia',return_value={'available':True,
+                     patch.object(probes,'probe_vainfo',return_value=intel), \
+                     patch.object(probes,'probe_nvidia',return_value={'available':True,
                          'names':{'0000:01:00.0':'NVIDIA GeForce RTX 4080'}}), \
-                     patch.object(streaming,'probe_vulkan',return_value=None):
+                     patch.object(probes,'probe_vulkan',return_value=None):
                     hardware = streaming.detect_hardware(session='wayland')
                 self.assertEqual(sorted(gpu['path'] for gpu in hardware['gpus']),
                                  ['/dev/dri/renderD128','/dev/dri/renderD129'])
@@ -1167,7 +1175,7 @@ class RemoteStreamingTests(unittest.TestCase):
                 import shutil as _shutil
                 _shutil.rmtree(sysfs/'renderD129')
                 with patch.object(streaming.shutil,'which',return_value=None), \
-                     patch.object(streaming,'probe_vulkan',return_value=None):
+                     patch.object(probes,'probe_vulkan',return_value=None):
                     hardware = streaming.detect_hardware(session='wayland')
                 self.assertEqual(len(hardware['gpus']),1)
                 self.assertFalse(hardware['gpus'][0]['probed'])
@@ -1175,7 +1183,7 @@ class RemoteStreamingTests(unittest.TestCase):
                 import shutil as _shutil
                 _shutil.rmtree(sysfs/'renderD128')
                 with patch.object(streaming.shutil,'which',return_value=None), \
-                     patch.object(streaming,'probe_vulkan',return_value=None):
+                     patch.object(probes,'probe_vulkan',return_value=None):
                     hardware = streaming.detect_hardware(session='wayland')
                 self.assertEqual(hardware['gpus'],[])
                 self.assertEqual(hardware['recommendedEncoder'],'software')
@@ -1436,6 +1444,35 @@ class RemoteStreamingTests(unittest.TestCase):
         self.assertIn('primary display could not be captured',data['captureNotice'])
         self.assertEqual([call.args[-1] for call in streaming.start_host.call_args_list],['DP-2','DP-1'])
         stop_unit.assert_called_once_with(streaming.HOST_UNIT)
+
+    def test_replacement_failure_detaches_and_recovers(self):
+        peer = '192.168.10.3'
+        initial,_ = self.sessions.begin('device',peer,self.preset)
+        old = self.sessions.current
+        old['layoutChanged'] = True
+        with (patch.object(streaming,'start_bridge',side_effect=ValueError('bridge failed')),
+              patch.object(self.sessions,'recover_layout') as recover):
+            with self.assertRaisesRegex(ValueError,'bridge failed'):
+                self.sessions.begin('device',peer,dict(self.preset,replaceLease=initial['lease']))
+            self.assertIsNone(self.sessions.current)
+            self.assertFalse(old.get('restarting'))
+            recover.assert_called_once_with(force=True,capture_stopped=True)
+
+    def test_heartbeat_during_clipboard_operation(self):
+        peer = '192.168.10.3'
+        data,_ = self.sessions.begin('device',peer,self.preset)
+        self.sessions.current['resource'] = streaming.WEBRTC+'/9'
+        def insert():
+            finished = threading.Event()
+            def heartbeat():
+                self.sessions.refresh('device',data['lease'],client=peer,remote=self.remote)
+                finished.set()
+            worker = threading.Thread(target=heartbeat)
+            worker.start()
+            self.assertTrue(finished.wait(2))
+            worker.join()
+        self.sessions.authorized_input('device',peer,data['lease'],insert)
+        self.sessions.current['resource'] = None
 
     def test_text_insertion_requires_an_authorized_live_stream_and_matching_peer(self):
         address = '192.168.10.3'

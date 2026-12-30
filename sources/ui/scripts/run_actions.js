@@ -105,7 +105,7 @@ function quickControlDialog(button){
  return {dialog,body,close};
 }
 
-const quickSymbols={'app-launcher':'launcher','sleep-timer':'timer','select-audio':'audio'};
+const quickSymbols={devices:'controllers','app-launcher':'launcher','sleep-timer':'timer','select-audio':'audio'};
 for(const button of document.querySelectorAll('[data-mini-quick],[data-device-select]')){
  const key=button.dataset.miniQuick||('select-'+button.dataset.deviceSelect);
  button.prepend(bcmCompanion.symbol(quickSymbols[key]||key));

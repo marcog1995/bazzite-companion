@@ -1,0 +1,88 @@
+/* Keep the video surround dark independently of the controls. */
+html.streaming-active,html.streaming-active body,.streaming-active :is(#content,#view,#streaming-screen,#streaming-stage,#streaming-viewer,#streaming-viewer video) {
+  background:#090a0f;border:0;border-radius:0;box-shadow:none;
+}
+.streaming-active #content {padding:0;max-width:none}
+#streaming-controls-toggle {transition:opacity .18s ease-out}
+#streaming-gamepad[aria-pressed=true] {border-color:#dcccff;background:#553d91}
+.pad-buttons {gap:6px}
+.pad-buttons .btn {min-height:40px;padding:.35rem .65rem}
+@media (max-width:380px) {
+  .pad-buttons .btn {padding-inline:.4rem;font-size:.81rem}
+}
+button.quick-link {font:inherit;text-align:start;cursor:pointer}
+html:has(.pad-screen[open]) {overflow:hidden;overscroll-behavior:none}
+dialog.pad-screen {
+  position:fixed;inset:0;width:100%;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;
+  background:var(--bg);color:var(--ink);border:0;border-radius:0;margin:0;padding:0;overflow:hidden;
+  touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;
+}
+.pad-screen::backdrop {background:var(--bg)}
+.pad-head {
+  position:absolute;z-index:1;top:env(safe-area-inset-top);right:max(8px,env(safe-area-inset-right));
+  left:max(8px,env(safe-area-inset-left));height:48px;display:flex;align-items:center;justify-content:space-between;
+  gap:1rem;font-size:.85rem;
+}
+.pad-head span {max-height:46px;overflow:auto}
+.pad-head .btn {min-height:40px}
+.pad-surface {
+  position:absolute;inset:calc(48px + env(safe-area-inset-top)) max(5px,env(safe-area-inset-right))
+    max(5px,env(safe-area-inset-bottom)) max(5px,env(safe-area-inset-left));
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;container-type:size;
+}
+.pad-overlay {
+  inset:calc(var(--streaming-overlay-top,0px) + 5px) calc(var(--streaming-overlay-right,0px) + 5px)
+    calc(var(--streaming-overlay-bottom,0px) + 5px) calc(var(--streaming-overlay-left,0px) + 5px);z-index:1;pointer-events:none;opacity:var(--pad-opacity,.72);
+  --panel:#151821ac;--ink:#fff;--line:#ffffffa8;--accent:#674bdc;--accent-soft:#382f55bb;
+  transition:opacity .18s ease;
+}
+.pad-overlay.pad-asleep {opacity:0;pointer-events:none}
+.pad-overlay.pad-asleep .pad-key {pointer-events:none}
+.pad-surface .pad-key {
+  position:absolute;transform:translate(-50%,-50%);margin:0;padding:0;text-align:center;
+  display:grid;place-items:center;pointer-events:auto;font:650 clamp(14px,2.4cqw,18px)/1 system-ui;
+  background:var(--panel);color:var(--ink);border:1.5px solid var(--line);border-radius:50%;
+  box-shadow:0 2px 6px #0003;touch-action:none;-webkit-tap-highlight-color:transparent;
+}
+.pad-surface .pad-key.pressed {background:var(--accent);border-color:#ece4ff;color:white}
+.pad-screen[data-qam-available=false] .pad-k19 {display:none!important}
+.pad-surface .pad-key>* {pointer-events:none}
+.pad-surface .pad-key svg {width:52%;height:52%;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.pad-cross {position:absolute;transform:translate(-50%,-50%)}
+.pad-cross .pad-key {width:33%;height:33%;font-size:clamp(12px,2.4cqw,20px);border-radius:25%}
+.pad-k13 {left:50%;top:83%}
+.pad-k15 {left:83%;top:50%}
+.pad-k14 {left:17%;top:50%}
+.pad-k12 {left:50%;top:17%}
+.pad-surface :is(.pad-k4,.pad-k5,.pad-k6,.pad-k7) {border-radius:14px}
+.pad-surface :is(.pad-k8,.pad-k9,.pad-k16) {color:var(--muted);box-shadow:none}
+.pad-overlay :is(.pad-k8,.pad-k9,.pad-k16) {color:#eee}
+.pad-surface :is(.pad-k17,.pad-k18) {background:var(--accent-soft);border:2px solid var(--line)}
+.pad-surface :is(.pad-k17,.pad-k18) span {
+  width:44%;height:44%;border-radius:50%;background:var(--ink);opacity:.8;box-shadow:0 3px 10px #0003;
+}
+.pad-surface :is(.pad-k17,.pad-k18).pressed span {background:var(--accent);opacity:1}
+.pad-editor .pad-head{z-index:3;border:1px solid var(--line);border-radius:14px;box-shadow:0 3px 14px #0002;width:fit-content;max-width:94%;margin:auto}
+.pad-editor .pad-head.folded>:nth-child(n+4):not([role=status]){display:none}
+.pad-editor .pad-overlay{pointer-events:auto;opacity:1}
+.mini-hidden #streaming-mini-hide{touch-action:none;cursor:grab}
+.pad-editor .pad-key,.pad-editor .pad-cross {cursor:grab}
+.pad-editor .selected {outline:2px dashed var(--ink);outline-offset:1px;background:var(--accent);color:white}
+.pad-editor .pad-head {
+  height:auto;flex-wrap:wrap;justify-content:center;gap:3px 5px;padding:3px 5px;touch-action:pan-y;
+  max-height:34dvh;overflow-y:auto;background:color-mix(in srgb,var(--panel) 68%,transparent);
+  -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);
+}
+.pad-editor .pad-head :is(select,.btn) {width:auto;min-height:34px;font-size:.8rem;padding:3px 6px;background-color:color-mix(in srgb,var(--panel) 74%,transparent);color:var(--ink)}
+.pad-editor .pad-head .btn.primary{background:#6650d2;color:white}
+.pad-editor .pad-head select {max-width:145px}
+.pad-editor .pad-head input[type=range] {width:86px}
+.pad-editor .pad-head [role=status]:empty {display:none}
+.pad-editor .pad-head label {display:flex;align-items:center;gap:4px}
+.pad-editor .pad-head input[type=checkbox] {width:18px;height:18px}
+@media (prefers-reduced-motion:reduce) {
+  #streaming-controls-toggle,.pad-overlay {transition:none}
+}
+.streaming-options {align-items:start}
+.streaming-manual {display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(min(100%,6rem),1fr))}
+.streaming-manual input {min-width:0;width:100%}

@@ -124,6 +124,9 @@ def diagnose():
 
 _DNS_KEYS = '|'.join(re.escape(key) for _,key,_,_ in remote_acme.PROVIDERS.values())
 _DIAGNOSTIC_REDACTIONS = (
+    (re.compile(r'(?im)\b(?:authorization|cookie|set-cookie|proxy-authorization)\s*:\s*[^\r\n]+'), '[REDACTED]'),
+    (re.compile(r'(?i)(https?://)[^/\s@]+@'), r'\1[REDACTED]@'),
+    (re.compile(r'''(?i)\b[\w-]*(?:token|secret|password|credential|api[_-]?key|clipboard|typedText)["']?\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'[^']*'|\S+)'''), '[REDACTED]'),
     (re.compile(r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----'), '[REDACTED PRIVATE KEY]'),
     (re.compile(r'(?i)\b(Bearer|Token)\s+[A-Za-z0-9._~+/=-]{8,}'), r'\1 [REDACTED]'),
     (re.compile(r'(?i)(bcm-auth\.)[0-9a-f]{32}\.[A-Za-z0-9_-]{16,}'), r'\1[REDACTED]'),
@@ -281,7 +284,12 @@ def support_bundle():
                    '-u', 'bcm-controller-gamepads.service', '-u', 'bcm-controller-bt-audio.service',
                    '-u', bcm_paths.REMOTE_STREAMING_UNIT]
     journal = core.script_check(journal_cmd, 5)
-    journal_text = journal['output'] if journal['code'] == 0 else 'User service logs unavailable.'
+    # Existing journals can contain arbitrary output from user scripts.
+    journal_text = 'User service logs unavailable.'
+    if journal['code']==0:
+        lines = journal['output'].splitlines()
+        failures = sum(bool(re.search(r'(?i)\b(failed|error|timeout|exception)\b',line)) for line in lines)
+        journal_text = f'{len(lines)} entries, {failures} possible errors. Review details locally.'
 
     from datetime import datetime, timezone
     stamp = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')

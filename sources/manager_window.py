@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import select
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,19 @@ def _serve_desktop_window(http):
 
 
 MINI_WIDTH, MINI_HEIGHT = 380, 540
+
+
+def _load_mode(state, url, mode, page, load, execute):
+    """Use one initial URL or switch the running page without reloading it."""
+    if not state['loaded']:
+        target = url.partition('#')[0]+'#'+page if page else url
+        load(_mini_url(url) if mode=='mini' else target)
+        state['loaded'] = True
+        return
+    args = json.dumps(mode)+','+json.dumps(page)
+    execute('(()=>{const apply=()=>setManagerMode('+args+');'
+            'if(typeof setManagerMode==="function")apply();'
+            'else window.addEventListener("load",apply,{once:true});})();')
 
 
 def _mini_url(url):
@@ -89,6 +103,7 @@ class _AnchoredPopup:
             except (OSError, subprocess.SubprocessError):
                 try:
                     proc.kill()
+                    proc.wait()
                 except OSError:
                     pass
 
@@ -103,9 +118,10 @@ class _AnchoredPopup:
             proc = subprocess.Popen(
                 [sys.executable, str(script), '--popup'],
                 stdin=subprocess.PIPE,
-                stdout=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
             )
+            self._proc = proc
             payload = json.dumps({
                 'url': _mini_url(url),
                 'edge': _tray_panel_edge(),
@@ -113,12 +129,15 @@ class _AnchoredPopup:
                 'height': MINI_HEIGHT,
             }) + '\n'
             assert proc.stdin is not None
-            proc.stdin.write(payload.encode('utf-8'))
-            proc.stdin.close()
-            self._proc = proc
-            return True
+            with proc.stdout as ready:
+                with proc.stdin as request:
+                    request.write(payload.encode('utf-8'))
+                if select.select([ready], [], [], 2)[0] and ready.read(1) == b'1' and self.is_open():
+                    return True
         except OSError:
-            return False
+            pass
+        self.close()
+        return False
 
 
 def _run_qt_dedicated_window(http, url):
@@ -211,11 +230,7 @@ def _run_qt_dedicated_window(http, url):
             if avail is not None:
                 win.move(avail.x() + max(8, avail.width() - MINI_WIDTH - 12),
                          avail.y() + max(8, avail.height() - MINI_HEIGHT - 12))
-            if not state['loaded']:
-                state['loaded'] = True
-                view.load(QUrl(_mini_url(url)))
-            else:
-                view.page().runJavaScript('if(typeof setManagerMode==="function")setManagerMode("mini","");')
+            _load_mode(state,url,mode,page,lambda uri: view.load(QUrl(uri)),view.page().runJavaScript)
             win.show()
             win.raise_()
             win.activateWindow()
@@ -223,13 +238,7 @@ def _run_qt_dedicated_window(http, url):
             win.setWindowTitle(f'Manager {core.APP_VERSION_LABEL}')
             win.setMinimumSize(*minimum)
             win.resize(w, h)
-            if not state['loaded']:
-                state['loaded'] = True
-                view.load(QUrl(url))
-            else:
-                view.page().runJavaScript(
-                    f'if(typeof setManagerMode==="function")setManagerMode("full",{json.dumps(page)});'
-                )
+            _load_mode(state,url,mode,page,lambda uri: view.load(QUrl(uri)),view.page().runJavaScript)
             if manager_preferences.settings()['startMaximized']:
                 win.showMaximized()
             else:
@@ -322,7 +331,7 @@ def _run_qt_dedicated_window(http, url):
 
     start_update_check(http)
     with _serve_desktop_window(http):
-        if login_start and tray_available and desktop_tools.settings()['minimized']:
+        if login_start and not url.partition('#')[2] and tray_available and desktop_tools.settings()['minimized']:
             # Keep the WebView unloaded until the user clicks the tray icon.
             pass
         else:
@@ -528,28 +537,14 @@ def _run_webkit_desktop_window(http, url):
                 window.set_title('Bazzite Companion')
                 window.set_size_request(340, 440)
                 window.set_default_size(MINI_WIDTH, MINI_HEIGHT)
-                if not state['loaded']:
-                    state['loaded'] = True
-                    view.load_uri(_mini_url(url))
-                else:
-                    view.evaluate_javascript(
-                        'if(typeof setManagerMode==="function")setManagerMode("mini","");',
-                        -1, None, None, None, None,
-                    )
             else:
                 window.set_title(f'Manager {core.APP_VERSION_LABEL}')
                 window.set_size_request(*minimum)
                 window.set_default_size(*initial)
-                if not state['loaded']:
-                    state['loaded'] = True
-                    view.load_uri(url)
-                else:
-                    view.evaluate_javascript(
-                        f'if(typeof setManagerMode==="function")setManagerMode("full",{json.dumps(page)});',
-                        -1, None, None, None, None,
-                    )
                 if manager_preferences.settings()['startMaximized']:
                     window.maximize()
+            _load_mode(state,url,mode,page,view.load_uri,
+                       lambda code: view.evaluate_javascript(code,-1,None,None,None,None))
             window.present()
             view.queue_draw()
 
@@ -599,7 +594,7 @@ def _run_webkit_desktop_window(http, url):
             bcm_log.record('manager','tray-unavailable',error)
         window_hooks['show'] = show
         window_hooks['compact'] = compact
-        if login_start and desktop_tools.settings()['minimized']:
+        if login_start and not url.partition('#')[2] and desktop_tools.settings()['minimized']:
             # Plasma may register its StatusNotifier host after autostart.
             # Tray observes the host registration without loading WebViews.
             return
@@ -628,9 +623,10 @@ def _run_webkit_desktop_window(http, url):
         existing = bool(application.get_windows())
         if existing and args and args[0]=='login':
             return 0
-        application.activate()
         if existing and args and args[0] in desktop_tools.PAGES:
-            view.evaluate_javascript('tab('+json.dumps(args[0])+')',-1,None,None,None,None)
+            window_hooks['show'](args[0])
+        else:
+            application.activate()
         return 0
 
     app.connect('command-line',command_line)
@@ -638,7 +634,7 @@ def _run_webkit_desktop_window(http, url):
     timer = GLib.timeout_add(150, check_server_stopped)
     try:
         with _serve_desktop_window(http):
-            return app.run(['manager','login' if login_start else url.partition('#')[2]]) == 0
+            return app.run(['manager',url.partition('#')[2] or ('login' if login_start else '')]) == 0
     finally:
         GLib.source_remove(timer)
 
@@ -703,7 +699,7 @@ def _launch_dedicated_window(http, url):
     if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
         return False
     import desktop_tools
-    minimized = getattr(http,'login',False) and desktop_tools.settings()['minimized']
+    minimized = getattr(http,'login',False) and not url.partition('#')[2] and desktop_tools.settings()['minimized']
     launchers = (_run_webkit_desktop_window, _run_qt_dedicated_window) if minimized else (
         _run_webkit_desktop_window, _run_qt_dedicated_window, _run_app_mode_browser_window)
     for launch_window in launchers:
@@ -820,6 +816,7 @@ def _run_layer_shell_popup():
     win.show_all()
     view.grab_focus()
     shown_at['t'] = time.monotonic()
+    GLib.idle_add(lambda: (os.write(1, b'1'), GLib.SOURCE_REMOVE)[1])
     Gtk.main()
     return 0
 

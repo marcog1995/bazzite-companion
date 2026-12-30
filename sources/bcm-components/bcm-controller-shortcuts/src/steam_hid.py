@@ -202,33 +202,36 @@ def load_config(path: Path):
     bindings = []
     occupied = set()
     for i, bind in enumerate(cfg["bindings"], start=1):
-        if not isinstance(bind, dict):
-            raise ValueError(f"Invalid binding {i}")
-        if not bind.get("enabled", True):
-            continue
-        buttons = bind.get("buttons")
-        if not isinstance(buttons, list) or len(buttons) not in (2, 3):
-            raise ValueError(f"Binding {i}: requires 2 or 3 buttons")
-        names = frozenset(normal_button(n) for n in buttons)
-        if len(names) != len(buttons) or names - ALLOWED_SHORTCUT_BUTTONS:
-            raise ValueError(f"Binding {i}: use supported buttons only; duplicates forbidden {buttons!r}")
-        action = bind.get("action")
-        if action not in actions:
-            raise ValueError(f"Binding {i}: unknown action {action!r}")
-        if names in occupied:
-            raise ValueError(f"Binding {i}: duplicate combination")
-        occupied.add(names)
-        cooldown = bind.get("cooldown_ms", 900)
-        hold = bind.get("hold_ms", 0)
-        if not isinstance(cooldown, int) or not 0 <= cooldown <= 60000:
-            raise ValueError(f"Binding {i}: cooldown_ms must be between 0 and 60000")
-        if type(hold) is not int or not 100 <= hold <= 15000:
-            raise ValueError(f"Binding {i}: hold_ms must be between 100 and 15000")
-        if hold < minimum_hold_ms(action):
-            raise ValueError(f'Binding {i}: {action} requires hold_ms >= {minimum_hold_ms(action)}')
-        bindings.append({"name": bind.get("name", "+".join(sorted(names))),
-                         "buttons": names, "action": action,
-                         "cooldown": cooldown / 1000.0, "hold": hold / 1000.0})
+        try:
+            if not isinstance(bind, dict) or type(bind.get("enabled", True)) is not bool:
+                raise ValueError(f"Invalid binding {i}")
+            if not bind.get("enabled", True):
+                continue
+            buttons = bind.get("buttons")
+            if not isinstance(buttons, list) or len(buttons) not in (2, 3):
+                raise ValueError(f"Binding {i}: requires 2 or 3 buttons")
+            names = frozenset(normal_button(n) for n in buttons)
+            if len(names) != len(buttons) or names - ALLOWED_SHORTCUT_BUTTONS:
+                raise ValueError(f"Binding {i}: use supported buttons only; duplicates forbidden {buttons!r}")
+            action = bind.get("action")
+            if action not in actions:
+                raise ValueError(f"Binding {i}: unknown action {action!r}")
+            if names in occupied:
+                raise ValueError(f"Binding {i}: duplicate combination")
+            cooldown = bind.get("cooldown_ms", 900)
+            hold = bind.get("hold_ms", 0)
+            if type(cooldown) is not int or not 0 <= cooldown <= 60000:
+                raise ValueError(f"Binding {i}: cooldown_ms must be between 0 and 60000")
+            if type(hold) is not int or not 100 <= hold <= 15000:
+                raise ValueError(f"Binding {i}: hold_ms must be between 100 and 15000")
+            if hold < minimum_hold_ms(action):
+                raise ValueError(f'Binding {i}: {action} requires hold_ms >= {minimum_hold_ms(action)}')
+            occupied.add(names)
+            bindings.append({"name": bind.get("name", "+".join(sorted(names))),
+                             "buttons": names, "action": action,
+                             "cooldown": cooldown / 1000.0, "hold": hold / 1000.0})
+        except (ValueError, TypeError):
+            LOG.warning("Ignoring invalid Steam shortcut row %d", i)
     # Pair/triple overlaps are allowed. The runtime protects the pair with a
     # brief grace period so a third button can promote the chord. Exact
     # duplicate combinations remain forbidden.
@@ -538,14 +541,14 @@ async def execute_action(action, name, actions, lock):
         env.update(HOME=str(Path.home()), XDG_RUNTIME_DIR=runtime,
                    DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus",
                    PULSE_SERVER=f"unix:{runtime}/pulse/native")
-        LOG.info("Running %s (%s)", action, name)
+        LOG.info("Running %s", action)
         try:
             proc = await asyncio.create_subprocess_exec(
                 *command, env=env, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
                 start_new_session=True)
             try:
-                output = await asyncio.wait_for(action_output(proc), timeout=45)
+                await asyncio.wait_for(action_output(proc), timeout=45)
             except asyncio.TimeoutError:
                 try:
                     os.killpg(proc.pid,signal.SIGKILL)
@@ -555,14 +558,11 @@ async def execute_action(action, name, actions, lock):
                 LOG.error("Action timed out: %s", action)
                 return
             if proc.returncode:
-                LOG.error("Action %s failed (exit %s): %s", action, proc.returncode,
-                          output.decode(errors="replace")[-1000:].strip())
+                LOG.error("Action %s failed (exit %s)", action, proc.returncode)
             else:
-                output_text = output.decode(errors="replace")[-500:].strip()
-                LOG.info("Action %s completed%s", action,
-                         (": " + output_text) if output_text else "")
+                LOG.info("Action %s completed", action)
         except Exception as exc:
-            LOG.error("Error running action %s: %s", action, exc)
+            LOG.error("Error running action %s: %s", action, type(exc).__name__)
 
 
 async def run(args):

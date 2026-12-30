@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import runpy
 import secrets
 import sys
 import threading
@@ -28,7 +29,10 @@ import update_install
 
 def render_web_page(name):
     root=Path(__file__).parent
-    template=(root/name).read_text(encoding='utf-8')
+    if name=='ui.html' and not (root/name).exists():
+        template=runpy.run_path(str(root.parent/'ui_build.py'))['assemble']()
+    else:
+        template=(root/name).read_text(encoding='utf-8')
     if '__DISPLAY_LAYOUT__' in template:
         layout=next(path for path in (root/'display-layout.js',root/'BCM-Remote/display-layout.js',
                     root.parent/'remote/public/display-layout.js') if path.is_file())
@@ -61,7 +65,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def _host_allowed(self):
-        return self.headers.get('Host') == f'127.0.0.1:{self.server.server_port}'
+        return self.headers.get_all('Host') == [f'127.0.0.1:{self.server.server_port}']
 
     def _cookie_name(self):
         # Cookies ignore the port, so keep parallel Manager sessions apart.
@@ -71,7 +75,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_allowed():
             return False
         prefix = self._cookie_name()+'='
-        values = [part.strip().removeprefix(prefix) for part in self.headers.get('Cookie','').split(';')
+        values = [part.strip().removeprefix(prefix) for part in ';'.join(self.headers.get_all('Cookie',[])).split(';')
                   if part.strip().startswith(prefix)]
         return len(values)==1 and secrets.compare_digest(values[0].encode(),self.server.secret.encode())
 
@@ -110,7 +114,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             return self._json(403,{'error':'This link has expired. Open the Manager again.'})
-        if path.path=='/' and (path.query in ('token='+self.server.secret, 'token='+self.server.secret+'&mode=mini') or
+        if path.path=='/' and self._host_allowed() and (
+                secrets.compare_digest(path.query.removesuffix('&mode=mini').encode(),('token='+self.server.secret).encode()) or
                               path.query in ('', 'mode=mini') and self._cookie_valid()):
             html=render_web_page('ui.html')
             html=html.replace('__SESSION_TOKEN__',self.server.secret)
@@ -211,15 +216,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(409,{'error':'Other files are being added. Try again shortly.'})
         transfers = files.Transfers()
         directory = path = None
+        key = uuid.uuid4().hex
         try:
             if self.server.closing:
                 raise ValueError('The Manager is closing.')
             with files.maintenance_gate():
                 with self.server.transfer_lock:
-                    active = set(self.server.transfer_paths)
+                    self.server.uploading.add(key)
+                    active = set(self.server.transfer_paths) | self.server.uploading
                 root = manager_files.transfer_upload_storage(transfers)
                 manager_files.prune_transfer_uploads(root, active)
-                key = uuid.uuid4().hex
                 directory = root / key
                 os.mkdir(directory, 0o700)
                 path = directory / name
@@ -236,6 +242,8 @@ class Handler(BaseHTTPRequestHandler):
                     destination.flush()
                     os.fsync(destination.fileno())
             with self.server.transfer_lock:
+                if self.server.closing:
+                    raise ValueError('The Manager is closing.')
                 self.server.transfer_paths[key] = path
                 self.server.transfer_uploads[key] = directory
             self._json(200,{'files':[{'id':key,'name':name,'size':size}]})
@@ -244,6 +252,8 @@ class Handler(BaseHTTPRequestHandler):
                 manager_files.remove_transfer_upload(path, directory)
             self._json(400,{'error':str(exc) or 'Could not add the dropped file.'})
         finally:
+            with self.server.transfer_lock:
+                self.server.uploading.discard(key)
             self.server.transfer_upload.release()
 
     def do_POST(self):
@@ -302,6 +312,7 @@ class LocalServer(ThreadingHTTPServer):
         self.transfer_upload = threading.BoundedSemaphore(2)
         self.transfer_paths = {}
         self.transfer_uploads = {}
+        self.uploading = set()
         self.window_commands = queue.Queue()
         self._changes = None
         self._changes_lock = threading.Lock()
@@ -341,6 +352,9 @@ class LocalServer(ThreadingHTTPServer):
             if watcher is not None:
                 watcher.close()
         finally:
+            with self.transfer_lock:
+                for key in list(self.transfer_uploads):
+                    manager_files.discard_transfer(self,key)
             super().server_close()
 
     def handle_error(self, request, client_address):

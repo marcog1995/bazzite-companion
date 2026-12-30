@@ -33,7 +33,7 @@ const buttonNames = {
   dualsense: { MOD: 'Create', MENU: 'Options', L3: 'L3', R3: 'R3', A: 'Cross', B: 'Circle', X: 'Square', Y: 'Triangle' },
   dualshock4: { MOD: 'Share', MENU: 'Options', L3: 'L3', R3: 'R3', A: 'Cross', B: 'Circle', X: 'Square', Y: 'Triangle' },
   xbox: { MOD: 'View', MENU: 'Menu', L1: 'LB', R1: 'RB', L2: 'LT', R2: 'RT', L3: 'L3', R3: 'R3' },
-  steam: { VIEW: 'View', MENU: 'Menu', LT: 'LT', RT: 'RT', L3: 'L3', R3: 'R3' },
+  steam: { QAM: 'Quick Access', VIEW: 'View', MENU: 'Menu', LT: 'LT', RT: 'RT', L3: 'L3', R3: 'R3' },
 };
 const buttonLabel = (button, kind) => buttonNames[kind]?.[button] || String(button).replaceAll('_', ' ');
 const copy = data => ({ ...data, bindings: (data.bindings || []).map(b => ({ ...b, buttons: [...b.buttons] })) });
@@ -86,8 +86,7 @@ const drafts = new Map();
 function EditorPage(props) {
   // The picker is a real Steam navigation entry. B/Circle returns to the
   // previous editor route instead of closing the entire plugin.
-  const pickerRoute = Boolean(props?.location?.pathname?.includes(PICKER_ROUTE) ||
-    window.location?.pathname?.includes(PICKER_ROUTE));
+  const pickerRoute = props?.pickerRoute === true;
   const [which, setWhich] = useState(() => editorCache?.which ?? null);
   const [data, setData] = useState(() => editorCache?.data ? copy(editorCache.data) : null);
   const [selected, setSelected] = useState(() => editorCache?.selected ?? 0);
@@ -128,7 +127,8 @@ function EditorPage(props) {
     return () => {
       mounted.current = false; ++seq.current;
       // Keep the draft when navigating editor -> picker, but not after exit.
-      if (!pickerRoute && !activePicker) editorCache = null;
+      if (pickerRoute) activePicker = null;
+      else if (!activePicker) editorCache = null;
     };
   }, []);
   useEffect(() => {
@@ -149,21 +149,22 @@ function EditorPage(props) {
     load(kind);
   };
   const chooseMapping = index => {
-    setSelected(index); setPicker(null); setConfirmRemove(false); setError('');
+    setSelected(index); setConfirmRemove(false); setError('');
     if (data) editorCache = { data: copy(data), which, selected: index, dirty };
     if (dirty && data) drafts.set(which,{ data: copy(data), selected: index });
+    closePicker();
   };
   const openPicker = (type, slot) => {
     if (!data) return;
     editorCache = { data: copy(data), which, selected, dirty };
     activePicker = { type, slot };
-    setPicker(activePicker); setSearch(''); setPage(0); setError('');
+    setSearch(''); setPage(0); setError('');
     UI.Navigation.Navigate(PICKER_ROUTE);
   };
   const closePicker = () => {
     activePicker = null;
     setPicker(null); setSearch(''); setPage(0);
-    if (pickerRoute) UI.Navigation.NavigateBack?.();
+    if (pickerRoute) UI.Navigation.NavigateBack();
   };
   const add = () => {
     if (!data?.installed || !data.actions.length || busy || data.bindings.length >= 80) return;
@@ -218,6 +219,7 @@ function EditorPage(props) {
   };
   const binding = data?.bindings[selected] || null;
   const action = data?.actions.find(a => a.id === binding?.action);
+  const minHold = action?.minHoldMs ?? data?.dormantHoldMs?.[binding?.action] ?? 100;
   const slots = [binding?.buttons[0] || '', binding?.buttons[1] || '', binding?.buttons[2] || ''];
   const chooseButton = value => {
     const next = [...slots];
@@ -297,14 +299,14 @@ function EditorPage(props) {
         section('Shortcut name', h(TextField, { value: binding.name || '', disabled: busy,
           onChange: v => apply({ name: String(v?.target?.value ?? v ?? ''), autoName: false }) }),
           { maxWidth: 650 }),
-        section('Action', row(button(`${action?.label || 'Select action'} ▾`, () => openPicker('action'), busy, 'action-picker'))),
+        section('Action', row(button(`${action?.label || (binding.action ? 'Unavailable · ' + binding.action : 'Select action')} ▾`, () => openPicker('action'), busy, 'action-picker'))),
         section('Button combination · select two or three', row(...slots.map((key, index) =>
           button(`Button ${index + 1}: ${key ? buttonLabel(key, which) : 'None'} ▾`,
             () => openPicker('button', index), busy, `slot-${index}`)))),
         row(h('div', { style: { flex: '1 1 250px' } },
-          section('Hold time', h(SliderField, { label: `${binding.hold_ms} ms`, min: 100, max: 15000,
+          section('Hold time', h(SliderField, { label: `${binding.hold_ms} ms`, min: minHold, max: 15000,
             step: 50, value: binding.hold_ms, showValue: true, disabled: busy,
-            onChange: v => apply({ hold_ms: Math.max(100, Math.min(15000, Math.round(v))) }) }))),
+            onChange: v => apply({ hold_ms: Math.max(minHold, Math.min(15000, Math.round(v))) }) }))),
           h('div', { style: { flex: '1 1 250px' } },
           section('Cooldown', h(SliderField, { label: `${binding.cooldown_ms ?? 0} ms`, min: 0, max: 60000,
             step: 100, value: binding.cooldown_ms ?? 0, showValue: true, disabled: busy,
@@ -480,10 +482,10 @@ function QuickPanel() {
     h(PanelSectionRow, null, button('View Mappings', () => launch(REFERENCE_ROUTE))));
 }
 export default function defineCompanionPlugin() {
-  if (!api.routerHook?.addRoute || !UI.Navigation?.Navigate)
+  if (!api.routerHook?.addRoute || !UI.Navigation?.Navigate || !UI.Navigation.NavigateBack)
     throw new Error('Decky full-screen route API is unavailable');
   // Register the more-specific picker route before the editor route.
-  api.routerHook.addRoute(PICKER_ROUTE, EditorPage);
+  api.routerHook.addRoute(PICKER_ROUTE, () => h(EditorPage, { pickerRoute: true }));
   api.routerHook.addRoute(ROUTE, EditorPage);
   api.routerHook.addRoute(HOME_ROUTE, PluginHome);
   api.routerHook.addRoute(REFERENCE_ROUTE, MappingReferencePage);

@@ -72,6 +72,39 @@ def wait_for(predicate, seconds=17):
     raise AssertionError('Timed out waiting for browser state')
 
 
+def check_sequence_cards(page, run):
+    for width,theme in ((390,'light'),(820,'dark')):
+        page.set_default_size(width,760)
+        wait_for(lambda:run('return String(innerWidth)')==str(width))
+        assert run("""
+          const host=document.createElement('section'),root=document.documentElement;
+          const previous=root.dataset.theme;
+          document.body.append(host);
+          host.style.cssText='position:fixed;inset:0;padding:16px;overflow:auto;z-index:2000';
+          root.dataset.theme='"""+theme+"""';
+          try{
+            const row={kind:'profile',event:'desktop',id:'a',local:true,enabled:true,
+              name:'Prepare the living room TV and change the default audio device',
+              steps:[{id:'one',name:'Mute',delay:2}],history:[{at:'Today',result:'Completed'}]};
+            await bcmCompanion.actions(host,async()=>({items:[row],events:{desktop:'Desktop Mode entered'},
+              actions:[{id:'one',name:'Mute'}],conditions:{desktop:'Desktop Mode is active'}}),'profile');
+            const card=host.querySelector('.sequence-row'),copy=card.querySelector('.automation-entry-copy'),
+              buttons=card.querySelector('.automation-controls'),folds=card.querySelectorAll('details');
+            if(folds.length!==2||card.scrollWidth>card.clientWidth+1)return false;
+            if(innerWidth<500&&(copy.clientWidth<card.clientWidth*.9||
+                buttons.getBoundingClientRect().top<copy.getBoundingClientRect().bottom))return false;
+            for(const fold of folds){
+              if(fold.open)return false;
+              fold.firstChild.click();
+              if(!fold.open||fold.firstChild.getBoundingClientRect().height>54)return false;
+            }
+            return card.scrollWidth<=card.clientWidth+1;
+          }finally{host.remove();root.dataset.theme=previous;}
+        """)=='true'
+    page.set_default_size(390,760)
+    wait_for(lambda:run('return String(innerWidth)')=='390')
+
+
 def check_preference_transaction(run):
     assert run("""
       const version=document.querySelector('[name=bcm-remote-build]').content;
@@ -168,8 +201,18 @@ def check_display_scale(run):
 
 
 def main():
-    directory = Path(__file__).resolve().parents[1] / 'dist/site'
-    assert directory.is_dir(), 'Run python3 build.py'
+    sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+    from remote.build import site_files
+    with tempfile.TemporaryDirectory() as site:
+        directory = Path(site)
+        for name, data in site_files().items():
+            path = directory/name
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes(data)
+        exercise_site(directory)
+
+
+def exercise_site(directory):
     try:
         http = ThreadingHTTPServer(('127.0.0.1', 0), partial(StaticHandler, directory=directory))
     except PermissionError as error:
@@ -337,6 +380,7 @@ def main():
           picker.close();return true;
         """)=='true'
         assert run((Path(__file__).resolve().parents[2]/'tests/ui_interactions.js').read_text())=='true'
+        check_sequence_cards(page,run)
         check_game_art(run)
         check_preference_transaction(run)
         check_display_scale(run)
@@ -804,7 +848,7 @@ def main():
             },
             writeText:async text => { window.phoneClipboard = text; },
           }});
-          window.confirm=message=>message==='Discard this unsaved editor?';
+          bcmCompanion.ask=message=>message==='Discard this unsaved editor?';
           location.hash = '#clipboard';
           window.dispatchEvent(new Event('online'));
           return true;
@@ -864,6 +908,9 @@ def main():
           if (!inputBody.includes('Open Virtual Pad') || !inputBody.includes('Edit Pad Layout') ||
               !inputBody.includes('Reset to Default') || !inputBody.includes('zero inertia'))
             throw Error('Missing updated Virtual Pad guide in remote-input');
+          document.querySelector('#bcm-guide article a[data-anchor="gamepad"]').click();
+          if (picker.value !== 'remote-streaming' || !document.querySelector('#bcm-guide #guide-gamepad'))
+            throw Error('Remote guide did not open the linked section');
           picker.value='shortcuts';
           picker.dispatchEvent(new Event('change'));
           const shortcutsBody=document.querySelector('#bcm-guide article').textContent;
@@ -887,7 +934,25 @@ def main():
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Shortcuts')
         check_context_guide(run, 'shortcuts', 'Controller Mappings')
         assert run("""
-          const fetchBefore=window.fetch,confirmBefore=window.confirm;
+          const build=document.querySelector('meta[name="bcm-remote-build"]').content;
+          const {mappings}=await import('./ui.js?b='+build);
+          const base={name:'Audio',action:'volume',buttons:['QAM','A'],hold_ms:1500};
+          const draft={controllers:{steam:{a:base,b:{...base,name:'Other',buttons:['B','QAM','A']},
+            c:{...base,name:'Muted',enabled:false}}}};
+          const snapshot={controllers:{steam:{buttons:['A','B','QAM']}},glyphs:{},
+            catalog:{selectable:['volume'],targets:[]}};
+          const root=mappings({draft,base:draft,snapshot},{},{},'steam',true);
+          const filter=root.querySelector('.mapping-filter select');
+          filter.value='disabled';filter.dispatchEvent(new Event('change'));
+          const visible=()=>[...root.querySelectorAll('details:not([hidden])')];
+          if(visible().length!==1||!visible()[0].textContent.includes('Muted'))return false;
+          filter.value='enabled';
+          const query=root.querySelector('input[type=search]');
+          query.value='Quick Access';query.dispatchEvent(new Event('input'));
+          return visible().length===2 && root.textContent.includes('Overlapping shortcuts: Audio / Other');
+        """) == 'true'
+        assert run("""
+          const fetchBefore=window.fetch,confirmBefore=bcmCompanion.ask;
           const anchor=HTMLAnchorElement.prototype.click,input=HTMLInputElement.prototype.click;
           const wait=async fn=>{for(let n=0;n<150;n++){if(fn())return;await new Promise(r=>setTimeout(r,20));}
             throw Error('Profile exchange timeout '+String(fn));};
@@ -896,7 +961,7 @@ def main():
           let blob, imported, file;
           const assign=control=>{const dt=new DataTransfer();dt.items.add(file);control.files=dt.files;};
           try{
-            window.confirm=()=>true;
+            bcmCompanion.ask=()=>true;
             window.fetch=async (url,options)=>{
               if(!String(url).endsWith('/profile-exchange'))return fetchBefore(url,options);
               const {section,document}=JSON.parse(options.body);
@@ -934,7 +999,7 @@ def main():
               await new Promise(r=>setTimeout(r,150));
             }
           }finally{
-            URL.createObjectURL=create;window.fetch=fetchBefore;window.confirm=confirmBefore;
+            URL.createObjectURL=create;window.fetch=fetchBefore;bcmCompanion.ask=confirmBefore;
             HTMLAnchorElement.prototype.click=anchor;HTMLInputElement.prototype.click=input;
             location.hash='#controllers';
           }
@@ -997,7 +1062,7 @@ def main():
           const editor = document.querySelector('main details');
           editor.open = true;
           window.scrollTo(0,document.body.scrollHeight);
-          window.confirm = () => true;
+          bcmCompanion.ask = () => true;
           [...editor.querySelectorAll('button')].find(b => b.textContent === 'Delete').click();
           return true;
         """)
@@ -1261,11 +1326,15 @@ def main():
         assert run("return getComputedStyle(document.querySelector('.alias-fields')).gridTemplateColumns.split(' ').length") == '1'
         assert run("""const editor = document.querySelector('#alias-editor');
           const close = [...editor.querySelectorAll('button')].find(b => b.textContent === 'Close');
-          window.confirm = () => false;
-          close.click();
+          const answer=async label=>{
+            close.click();
+            const dialog=document.querySelector('dialog.bcm-question[open]');
+            [...dialog.querySelectorAll('button')].find(b=>b.textContent===label).click();
+            await new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+          };
+          await answer('Cancel');
           const preserved = !editor.hidden && editor.querySelector('input').value === 'Draft alias';
-          window.confirm = () => true;
-          close.click();
+          await answer('Continue');
           return preserved && editor.hidden && !editor.firstChild && !document.querySelector('#host-status-report');
         """) == 'true'
         run("""
@@ -1521,7 +1590,8 @@ def main():
           const closed=!panel.open;panel.open=true;return closed;""")=='true'
         wait_for(lambda: 'Fixture TV' in run('return document.querySelector("#connected-displays")?.innerText'))
         run("""
-          window.confirm = window.prompt = window.alert = () => { throw Error('Actions must not open a confirmation'); };
+          window.streamQuestion=bcmCompanion.ask;
+          bcmCompanion.ask = window.prompt = window.alert = () => { throw Error('Actions must not open a confirmation'); };
           [...document.querySelectorAll('#connected-displays button')].at(-1).click();
           return true;
         """)
@@ -1630,7 +1700,7 @@ def main():
         wait_for(lambda:run("return !!document.querySelector('#quick-picker optgroup[label=\"Individual Displays\"]')")=='true')
         assert run("""return !!document.querySelector('#quick-picker optgroup[label="Display Profiles"]') &&
           !!document.querySelector('#quick-picker option[value="display:card0-DP-1"]');""")=='true'
-        run("""window.confirm=()=>true;
+        run("""bcmCompanion.ask=()=>true;
           const choice=document.querySelector('#quick-picker select');choice.value='display:card0-DP-1';
           choice.dispatchEvent(new Event('change'));document.querySelector('#quick-picker .primary').click();return true;""")
         wait_for(lambda:run("return window.displaySelection==='card0-DP-1'&&!document.querySelector('#quick-picker')")=='true')
@@ -1689,6 +1759,10 @@ def main():
           search.value = 'clipboardsend';
           search.dispatchEvent(new Event('input'));
           [...document.querySelectorAll('dialog button')].find(button => button.textContent === 'Open Clipboard').click();
+          return true;
+        """)
+        wait_for(lambda:run("return !!document.querySelector('#clipboard-text')")=='true')
+        run("""
           const field = document.querySelector('#clipboard-text');
           field.value = 'Local draft';
           field.dispatchEvent(new Event('input'));
@@ -1896,7 +1970,7 @@ def main():
         run("location.hash='#displays'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Displays')
         run("""
-          window.confirm = () => true;
+          bcmCompanion.ask = () => true;
           const profile = document.querySelector('[data-apply-profile]').closest('details');
           profile.open = true;
           profile.querySelector('details').open = true;
@@ -2228,8 +2302,9 @@ def main():
           stage.querySelector('#streaming-active-quality').append(settings);
           const controller=new AbortController(),calls=[];
           let saved=streamingPreferences(),panControl;
+          bcmCompanion.ask=window.streamQuestion;
           const control=trackStreamingControls(stage,controller.signal,{preferences:saved,
-            save:value=>saved=value,command:id=>calls.push(id),available:()=>true,active:id=>id==='gamepad'&&calls.filter(key=>key==='gamepad').length%2===1||id==='reset-view'&&!!panControl?.modified,confirmDisconnect:()=>true,icon});
+            save:value=>saved=value,command:id=>calls.push(id),available:()=>true,active:id=>id==='gamepad'&&calls.filter(key=>key==='gamepad').length%2===1||id==='reset-view'&&!!panControl?.modified,icon});
           const visible=()=>Number(!trigger.hidden&&!menu.hidden)+Number(!trigger.hidden&&menu.hidden)+Number(!bar.hidden);
           const click=()=>trigger.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
           const emit=(type,x,y)=>trigger.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,
@@ -2256,6 +2331,14 @@ def main():
             control.update(saved);
             click();
             if(visible()!==1||trigger.hidden||menu.hidden||menu.querySelectorAll('[data-command]:not([hidden]) svg').length!==7)throw Error('Default circular Quick Menu');
+            menu.querySelector('[data-command=disconnect]').click();
+            const question=document.querySelector('dialog.bcm-question[open]');
+            if(!question)throw Error('Missing stream confirmation');
+            await new Promise(resolve=>setTimeout(resolve,30));
+            if(!question.open||calls.includes('disconnect'))throw Error('Premature disconnect');
+            question.close();
+            await new Promise(resolve=>setTimeout(resolve,30));
+            if(calls.includes('disconnect'))throw Error('Cancelled disconnect');
             menu.querySelector('[data-command=gamepad]').click();
             if(!menu.hidden||control.mode!=='collapsed')throw Error('Gamepad activation did not collapse controls');
             click();menu.querySelector('[data-command=gamepad]').click();

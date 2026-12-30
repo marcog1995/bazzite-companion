@@ -328,7 +328,7 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(reply['displayRecovery'],'clear')
             self.server.streaming.keep_current_layout.assert_called_once_with()
 
-    def run_input_websocket(self, auth, *, event=None, revoke=False, abrupt=False, idle=False):
+    def run_input_websocket(self, auth, *, event=None, revoke=False, abrupt=False, idle=False, deactivate=False):
         import base64
         import socket
         import remote_input
@@ -359,7 +359,7 @@ class RemoteTests(unittest.TestCase):
                 failure.append(error)
         from unittest.mock import patch
         with patch.object(remote_input,'socket_available',return_value=True), \
-             patch.object(remote_input,'AUTHORIZATION_INTERVAL',0), \
+             patch.object(remote_input,'AUTHORIZATION_INTERVAL',10 if deactivate else 0), \
              patch.object(remote_input,'IDLE_TIMEOUT',0.15 if idle else remote_input.IDLE_TIMEOUT), \
              patch.object(remote_input,'InputWorker',Worker):
             thread=threading.Thread(target=serve,daemon=True)
@@ -393,6 +393,11 @@ class RemoteTests(unittest.TestCase):
                 incoming.close()
                 if revoke:
                     self.access.revoke(device)
+                if deactivate:
+                    import component_state
+                    import time
+                    component_state.set_enabled('remote-input',False,self.manager.core.HOME)
+                    time.sleep(.3)
                 for value in (event if isinstance(event,list) else [event] if event is not None else []):
                     payload=json.dumps(value,separators=(',',':')).encode()
                     mask=b'abcd'
@@ -524,6 +529,13 @@ class RemoteTests(unittest.TestCase):
         self.assertTrue(workers[0].closed)
         self.assertEqual(qam.call_count,2)
 
+    def test_remote_input_rechecks_activation_between_token_checks(self):
+        port=self.start_https()
+        allowed,_=self.pair(port,**{'remote-input':True,'configuration':False})
+        _,workers=self.run_input_websocket(allowed,event={'type':'move','dx':1,'dy':1},deactivate=True)
+        self.assertEqual(workers[0].events,[])
+        self.assertTrue(workers[0].closed)
+
     def test_remote_input_websocket_scope_events_and_revocation(self):
         port=self.start_https()
         allowed,_=self.pair(port,**{'remote-input':True,'configuration':False})
@@ -651,7 +663,9 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(status,200,data)
         self.assertFalse(data['enabled'])
         action = next(c['id'] for c in data['choices'] if c['name']=='Volume +5%')
-        self.assertEqual(manage('global',enabled=True)[0],200)
+        import remote_integrations
+        self.assertEqual(manage('global',enabled=True)[0],403)
+        remote_integrations.manage(dict(op='global',enabled=True))
         fields = dict(name='My automation',platform='Apple Shortcuts',actions=[action])
         self.assertEqual(manage('create',**dict(fields,actions=[]))[0],422)
         status,grant,_ = manage('create',**fields)
@@ -676,6 +690,10 @@ class RemoteTests(unittest.TestCase):
             status,error,_ = post('execute',{'action':action})
             self.assertEqual((status,error.get('code')),(409,'action_busy'))
             execute.assert_not_called()
+        # Recheck delegation after the catalog lookup, before accepting a request.
+        with patch.object(remote_integrations,'authority',side_effect=[['control'],PermissionError]):
+            self.assertEqual(post('execute',{'action':action})[0],403)
+        execute.assert_not_called()
         payload = dict(action=action,requestId='sample_00001')
         self.assertEqual(post('execute',payload)[1],{'ok':True})
         self.assertEqual(post('execute',payload)[0],409)
@@ -691,9 +709,11 @@ class RemoteTests(unittest.TestCase):
         rotated = 'Bearer '+manage('rotate',id=key)[1]['secret']
         self.assertEqual(post('test',{})[0],403)
         self.assertEqual(post('test',{},rotated)[0],200)
-        manage('global',enabled=False)
+        self.assertEqual(manage('global',enabled=False)[0],403)
+        self.assertEqual(post('test',{},rotated)[0],200)
+        remote_integrations.manage(dict(op='global',enabled=False))
         self.assertEqual(post('test',{},rotated)[0],403)
-        manage('global',enabled=True)
+        remote_integrations.manage(dict(op='global',enabled=True))
         manage('revoke',id=key)
         self.assertEqual(post('test',{},rotated)[0],403)
         grant = manage('create',**fields)[1]
@@ -799,7 +819,7 @@ class RemoteTests(unittest.TestCase):
     def test_push_events_are_scoped_and_deduplicated(self):
         push = self.backend.remote_push
         settings = dict(state={'boot':'old'},since=1,threshold=15)
-        facts = dict(boot='new',session='Desktop Mode',deadline=160,warning=True,
+        facts = dict(boot='new',session='Desktop Mode',deadline=160,timerId='timer-1',warning=True,
                      batteries=[dict(deviceId='id',deviceName='Gamepad',capacity=12,status='Discharging')],
                      files=[dict(id='1',name='private',device='one',updated=99,state='ready',direction='sent'),
                             dict(id='2',device='other',updated=99,state='failed')])
@@ -812,9 +832,11 @@ class RemoteTests(unittest.TestCase):
         self.assertNotIn('private',str(notices))
         self.assertIn('Gamepad',notices[1][1])
         self.assertEqual(collect(),[])
+        facts.update(deadline=160.002)
+        self.assertEqual(collect(),[])
         facts.update(timerUnknown=True,deadline=None)
         self.assertEqual(collect(),[])
-        self.assertEqual(settings['state']['deadline'],160)
+        self.assertEqual(settings['state']['deadline'],160.002)
         facts.update(timerUnknown=False,session='Game Mode',deadline=None,batteries=[])
         self.assertEqual([e[0] for e in collect()],['session','timer'])
         self.assertEqual(list(push.events('one',settings,set(),100,facts)),[])
@@ -1104,6 +1126,7 @@ class RemoteTests(unittest.TestCase):
         with patch.object(manager.core.subprocess, 'run', side_effect=fake_run), \
              patch.object(manager.core.time, 'time', side_effect=lambda: clock[0]):
             status = manager.manager_wake.start_sleep_timer(15)
+            identity=status.pop('timerId')
             self.assertEqual(status, {'active':True, 'deadline':clock[0] + 900, 'minutes':15})
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             record=json.loads(path.read_text(encoding='utf-8'))
@@ -1122,6 +1145,7 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual(len([call for call in calls if call[0] == 'systemd-run']), before)
             clock[0] += 60
             replaced = manager.manager_wake.start_sleep_timer(30)
+            self.assertNotEqual(replaced.pop('timerId'),identity)
             self.assertEqual(replaced, {'active':True, 'deadline':clock[0] + 1800, 'minutes':30})
             launches = [index for index, call in enumerate(calls) if call[0] == 'systemd-run']
             self.assertTrue(any(call[:4] == ['systemctl','--user','stop',manager.manager_wake.SLEEP_TIMER_UNIT]
@@ -2627,13 +2651,16 @@ class RemoteTests(unittest.TestCase):
                    {'name':'unplugged','ports':[{'availability':'not available'}]}]
         with patch.object(bcm.core.DISPLAY_AUDIO,'_pactl_json',return_value=sources), \
              patch.object(bcm.core.DISPLAY_AUDIO,'_run_pactl',side_effect=[
-                 (0,'',''),(0,'mic',''),(0,'','')]) as run:
+                 (0,'',''),(0,'mic',''),(0,'1 mic\n2 sink.monitor',''),
+                 (0,'7 2\n8 1',''),(0,'','')]) as run:
             self.assertEqual(bcm.core.DISPLAY_AUDIO.microphone_inventory(),[{'id':'mic','label':'Headset'}])
             self.assertEqual(self.send(port,'select-microphone',{'id':'mic'},auth=edit_only)[0],403)
             self.assertEqual(self.send(port,'select-microphone',{'id':'sink.monitor'},auth=auth)[0],422)
             run.assert_not_called()
             self.assertEqual(self.send(port,'select-microphone',{'id':'mic'},auth=auth)[0],200)
             run.assert_any_call(['set-default-source','mic'])
+            self.assertEqual(run.call_args.args[0],['move-source-output','8','mic'])
+            self.assertEqual(run.call_count,5)
 
     def test_cec_refresh_and_commands_respect_device_scopes(self):
         from components import SCRIPTS

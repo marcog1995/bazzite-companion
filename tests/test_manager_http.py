@@ -33,12 +33,84 @@ class ManagerHttpTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
+    def test_first_activation_keeps_browser_code_before_destination(self):
+        window = self.manager.manager_window
+        url = 'http://localhost/?code=one#overview'
+        for mode, target in [('mini','?code=one&mode=mini#overview'),('full','?code=one#screens')]:
+            load = Mock()
+            window._load_mode({'loaded':False},url,mode,'screens',load,self.fail)
+            load.assert_called_once_with('http://localhost/'+target)
+
+    def test_toolkit_mode_switch_reuses_loaded_page(self):
+        switch = self.manager.manager_window._load_mode
+        load, execute = Mock(), Mock()
+        state = {'loaded':False}
+        switch(state,'http://localhost/?code=one','mini','',load,execute)
+        switch(state,'http://localhost/?code=one','full','manager-settings',load,execute)
+        load.assert_called_once_with('http://localhost/?code=one&mode=mini')
+        self.assertIn('setManagerMode("full","manager-settings")',execute.call_args.args[0])
+
+    def test_popup_requires_readiness_not_just_a_child_process(self):
+        window = self.manager.manager_window
+        from io import BytesIO
+        for signal,expected in [(b'',False),(b'1',True)]:
+            proc=Mock(stdin=BytesIO(),stdout=BytesIO(signal))
+            proc.poll.return_value=None
+            with patch.dict(window.os.environ,WAYLAND_DISPLAY='fixture'), \
+                    patch.object(window,'_tray_panel_edge',return_value='top'), \
+                    patch.object(window.subprocess,'Popen',return_value=proc), \
+                    patch.object(window.select,'select',return_value=([proc.stdout],[],[])):
+                popup=window._AnchoredPopup()
+                self.assertEqual(popup.open('http://127.0.0.1:8080/'),expected)
+                self.assertEqual(popup.is_open(),expected)
+                popup.close()
+                proc.wait.assert_called_once()
+
     def get(self, path, **headers):
         connection = HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
         self.addCleanup(connection.close)
         connection.request('GET', path, headers={key.replace('_', '-'):value for key, value in headers.items()})
         reply = connection.getresponse()
         return reply.status, dict(reply.getheaders()), reply.read()
+
+    def test_cancel_picker_and_discard_dropped_file(self):
+        files = self.manager.manager_http.manager_files
+        key = 'a'*32
+        directory = Path.home()/key
+        directory.mkdir(mode=0o700)
+        path = directory/'dropped'
+        path.write_text('fixture')
+        self.server.transfer_paths[key] = path
+        self.server.transfer_uploads[key] = directory
+        self.server.choose_transfer_files = lambda _: []
+        with (patch.object(files.manager_components,'component_enabled',return_value=True),
+              patch.object(files.manager_components,'file_transfer_ready',return_value=True)):
+            files.manage_file_transfer(self.server,dict(operation='choose'))
+            self.assertEqual(self.server.transfer_paths[key],path)
+            files.manage_file_transfer(self.server,dict(operation='discard',id=key))
+            self.assertFalse(directory.exists())
+            self.assertFalse(self.server.transfer_uploads)
+
+    def test_concurrent_reset_consumes_preview_once(self):
+        routes = self.manager.manager_routes
+        with (patch.object(routes.manager_install,'reset_preview',return_value={}),
+              patch.object(routes.manager_install,'reset_start') as start):
+            token = routes.post_reset_preview(self.server,dict(mode='reset'))['resetToken']
+            barrier = threading.Barrier(2)
+            rejected = []
+            def consume():
+                barrier.wait()
+                try:
+                    routes.post_reset_start(self.server,dict(resetToken=token,mode='reset',confirmation='RESET',confirmed=True))
+                except ValueError:
+                    rejected.append(True)
+            threads = [threading.Thread(target=consume) for _ in range(2)]
+            for worker in threads:
+                worker.start()
+            for worker in threads:
+                worker.join()
+            start.assert_called_once()
+            self.assertEqual(rejected,[True])
 
     def test_startup_fetch_once_per_server_even_with_a_warm_cache(self):
         routes = self.manager.manager_routes
@@ -105,6 +177,7 @@ class ManagerHttpTests(unittest.TestCase):
         self.assertEqual(self.get('/open?code=')[0], 403)
         self.assertEqual(self.get('/')[0], 403)
         name = f'bcm_manager_{self.server.server_port}'
+        self.assertEqual(self.get('/?token=session-secret',Host='attacker.example')[0],403)
         self.assertEqual(self.get('/', Cookie=name+'=wrong')[0], 403)
         self.assertEqual(self.get('/', Cookie=name+'=session-secret', Host='attacker.example')[0], 403)
 

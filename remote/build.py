@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import tempfile
 import subprocess
 
 ROOT = Path(__file__).resolve().parent
@@ -14,13 +15,62 @@ VERSION = json.loads((ROOT.parent / 'sources/release.json').read_text())['versio
 ICON = ROOT.parent / 'assets/bcm-icon.png'
 
 
+# Only the source launcher opts in. Release and test assembly always render cleanly.
+source_icon_cache = None
+
+
+def render_icon(args, svg=None):
+    def convert():
+        return subprocess.check_output(['magick', *args], input=svg)
+
+    folder = source_icon_cache
+    if folder is None:
+        return convert()
+    key = sha256(json.dumps(args).encode() + (svg if svg is not None else ICON.read_bytes())).hexdigest()
+    path = folder / (key + '.png')
+    try:
+        folder.mkdir(parents=True, mode=0o700, exist_ok=True)
+        if folder.is_symlink() or folder.stat().st_mode & 0o077:
+            return convert()
+        if path.is_file() and not path.is_symlink() and path.stat().st_size <= 2**22:
+            data = path.read_bytes()
+            if data.startswith(b'\x89PNG\r\n\x1a\n') and data.endswith(b'IEND\xaeB`\x82'):
+                return data
+    except OSError:
+        return convert()
+    data = convert()
+    try:
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as tmp:
+            tmp.write(data)
+        Path(tmp.name).replace(path)
+    except OSError:
+        # A read-only cache must not prevent startup.
+        pass
+    return data
+
+
 def icon(size, *, apple=False, maskable=False):
     background = ['-background','#191548','-alpha','remove','-alpha','off'] if apple or maskable else []
     # Fit the entire square mark inside the maskable icon's 80% safe circle.
     edge = int(size * 0.56) if maskable else size
     padding = ['-gravity','center','-extent',f'{size}x{size}'] if maskable else []
-    return subprocess.check_output(['magick', str(ICON), '-strip', '-resize', f'{edge}x{edge}',
+    return render_icon([str(ICON), '-strip', '-resize', f'{edge}x{edge}',
                                     *background, *padding, 'PNG:-'])
+
+
+def source_text(name, included=None):
+    # Source fragments share the original ES module scope and asset URL.
+    def include(match):
+        path = ROOT/'src'/match[1]
+        if path.is_symlink() or path.parent.is_symlink() or path.suffix != Path(name).suffix:
+            raise ValueError(f'Invalid Remote source fragment: {path.name}')
+        if included is not None:
+            if path in included:
+                raise ValueError(f'Duplicate Remote source fragment: {path.name}')
+            included.add(path)
+        return path.read_text(encoding='utf-8')
+    return re.sub(r'^/\* include ([a-z-]+/[a-z-]+\.(?:js|css)) \*/$',
+                  include, (PUBLIC/name).read_text(encoding='utf-8'), flags=re.M)
 
 
 def site_files(version=VERSION):
@@ -32,6 +82,11 @@ def site_files(version=VERSION):
             if path.is_symlink():
                 raise ValueError('The PWA bundle must contain regular files')
             files[path.relative_to(PUBLIC).as_posix()] = path.read_bytes()
+    included = set()
+    for name in ('app.js', 'ui.js', 'styles.css'):
+        files[name] = source_text(name, included).encode()
+    if included != {path for path in (ROOT/'src').rglob('*') if path.suffix in ('.js','.css')}:
+        raise ValueError('Remote source fragments must be included exactly once')
     # The published 1.6.2 experimental launcher still requires these integrity entries.
     for module in ('viewer','keyboard','audio'):
         files[f'desktop-{module}.js'] = f"export * from './streaming-{module}.js';\n".encode()
@@ -39,26 +94,37 @@ def site_files(version=VERSION):
     guide = (ROOT.parent / guide_path).read_text(encoding='utf-8')
     files['guide.txt'] = guide.encode()
     topics = []
-    sections = re.split(r'^## ',guide,flags=re.M)[1:]
-    for section in sections:
-        topic = render('## '+section,guide_path,{})
-        topics.append({'id':slug(topic['title']),'title':topic['title'],'html':topic['html']})
+    anchors = set()
+    for section in re.split(r'^## ', guide, flags=re.M)[1:]:
+        topic = render('## ' + section, guide_path, {guide_path:'remote-app'})
+        key = slug(topic['title'])
+        headings = [key, *(heading['anchor'] for heading in topic['headings'])]
+        if anchors.intersection(headings):
+            raise ValueError(f'Ambiguous Remote guide heading in {key}')
+        anchors.update(headings)
+        topics.append(dict(id=key, title=topic['title'], html=topic['html'], anchors=headings))
+    for topic in topics:
+        for anchor in re.findall(r'data-anchor="([^"]*)"', topic['html']):
+            if anchor not in anchors:
+                raise ValueError(f'Unknown Remote guide heading: {anchor}')
+    if files['ui.js'].count(b'/* guide topics */ []') != 1 or not topics:
+        raise ValueError('Remote guide must be embedded exactly once')
     files['ui.js'] = files['ui.js'].replace(b'/* guide topics */ []',json.dumps(topics,ensure_ascii=False).encode())
     for name, size in (('icon-192.png',192), ('icon-512.png',512),
                        ('apple-touch-icon.png',180), ('favicon.png',32)):
         files['icons/' + name] = icon(size, apple=name == 'apple-touch-icon.png')
     files['icons/maskable-512.png'] = icon(512,maskable=True)
     # Reuse the Remote toolbar artwork on launcher tiles.
-    symbols = files['ui.js'].decode()+'\n'+files['companion.js'].decode()
+    symbols, _ = json.JSONDecoder().raw_decode(files['companion.js'].decode().split('/* shared icons */ ',1)[1])
     for shortcut in json.loads(files['manifest.webmanifest'])['shortcuts']:
         key = shortcut['url'].split('/')[-1]
         symbol = 'controllers' if key=='virtual-pad' else key
-        path = re.search(r"^ +'?"+re.escape(symbol)+r"'?:'([^']+)'",symbols,re.M)[1]
+        path = symbols[symbol]
         svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 32 32">'
                '<rect width="32" height="32" rx="10" fill="#10121b"/><circle cx="16" cy="16" r="15" fill="#6545be"/>'
                '<path transform="translate(5 5) scale(.917)" stroke="white" fill="none" stroke-width="2.2" '
                'stroke-linecap="round" stroke-linejoin="round" d="'+path+'"/></svg>')
-        files['icons/'+key+'.png'] = subprocess.check_output(['magick','svg:-','-strip','PNG:-'],input=svg.encode())
+        files['icons/'+key+'.png'] = render_icon(['svg:-','-strip','PNG:-'],svg.encode())
     icon_version = sha256(b''.join(data for name,data in files.items() if name.startswith('icons/'))).hexdigest()[:16].encode('ascii')
     for name in ('index.html','manifest.webmanifest','sw.js'):
         files[name] = files[name].replace(b'__ICON_VERSION__',icon_version)

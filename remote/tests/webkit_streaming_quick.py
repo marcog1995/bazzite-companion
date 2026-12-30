@@ -34,7 +34,7 @@ def run():
                 await store.putSetting('streaming-ui:fixture',{quick:['move','file-transfer','favorite-actions','app-launcher'],
                   bar:['file-transfer','move','reset-view'],hold:'file-transfer'});return true""")
             web.reload()
-            web.js("""window.RTCPeerConnection??=class {};window.confirm=()=>true;
+            web.js("""window.RTCPeerConnection??=class {};bcmCompanion.ask=()=>true;
                 window.viewport=new EventTarget();
                 Object.assign(viewport,{width:390,height:760,scale:1,offsetTop:0,offsetLeft:0});
                 Object.defineProperty(window,'visualViewport',{value:viewport});

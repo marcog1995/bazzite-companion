@@ -149,6 +149,16 @@ def restore_default_aliases(confirmed=False):
 catalog_action_id = core.catalog_action_id
 
 
+def informational(component, args):
+    operation = (component,Path(args[0]).name,tuple(args[1:]))
+    return (operation in {('session','session-switch',('status',)),
+                      ('session','session-switch',('--dry-run',)),
+                      ('steam','steam-ssh',('restart-steam','--dry-run'))}
+            or (operation[:2]==('displays','display-profiles') and
+                (args[1:] in (['status'],['list'],['audio-list']) or
+                 (len(args)==3 and args[1] in ('preview','show')))))
+
+
 def ssh_command_catalog(known=None):
     """Single-source SSH command inventory; refreshes saved display profiles and custom actions.
 
@@ -185,20 +195,23 @@ def ssh_command_catalog(known=None):
         item('Audio outputs','~/.local/share/bazzite-companion-manager/bin/display-profiles audio-list','List active and available PipeWire/PulseAudio outputs with matched displays.','displays'),
         item('Edit layouts on PC','~/.local/share/bazzite-companion-manager/bin/display-profiles configure','Interactive editor in the local terminal (or use display-profiles capture NAME over SSH to capture layout + audio automatically).','displays'),
     ]
-    for name,desc in sorted(manager_displays.get_screens()['doc']['profiles'].items()):
+    has_displays = manager_components.visible_category('displays',state)
+    outputs = manager_displays.installed_display_names() if has_displays else []
+    profiles = manager_displays.get_screens()['doc']['profiles'] if has_displays else {}
+    for name,desc in sorted(profiles.items()):
         display.extend([
             item('Apply: '+name,'~/.local/share/bazzite-companion-manager/bin/display-profiles apply '+shlex.quote(name),'Activate saved display layout. '+str(desc.get('description','')).strip()+' Requires KDE Plasma and connected outputs.','displays','', 'Changes monitor configuration'),
             item('Preview: '+name,'~/.local/share/bazzite-companion-manager/bin/display-profiles preview '+shlex.quote(name),'Dry run: show the KScreen operation without changing outputs.','displays'),
             item('Show: '+name,'~/.local/share/bazzite-companion-manager/bin/display-profiles show '+shlex.quote(name),'Read this layout configuration.','displays'),
         ])
-    for output in manager_displays.installed_display_names():
+    for output in outputs:
         for operation in ('enable','disable'):
             display.append(item('HDR '+operation.title()+': '+output,
                 '~/.local/share/bazzite-companion-manager/bin/display-profiles hdr '+output+' '+operation,
                 'Set HDR on this detected display when supported by KDE.','displays','',
                 'Changes HDR configuration'))
     try:
-        cec = manager_displays.cec_quick_state()
+        cec = manager_displays.cec_quick_state() if has_displays else {}
     except (OSError, ValueError):
         cec = {}
     if cec.get('actionsAvailable'):
@@ -219,7 +232,7 @@ def ssh_command_catalog(known=None):
     add('displays','Display profiles and HDR',display)
     add('steam','Steam management',[
         item('Refresh Steam UI','~/.local/share/bazzite-companion-manager/bin/steam-ssh refresh-ui','Refresh the Steam interface.','steam'),
-        item('Quit active game','~/.local/share/bazzite-companion-manager/bin/steam-ssh force-quit-game','Terminate the detected active game.','steam','', 'May lose unsaved game data'),
+        item('Quit active game','~/.local/share/bazzite-companion-manager/bin/steam-ssh force-quit-game','Force termination may lose progress. Try Quit Game in Currently Playing first.','steam','', 'May lose unsaved game data'),
         item('Restart Steam','~/.local/share/bazzite-companion-manager/bin/steam-ssh restart-steam','Restart the Steam client.','steam','', 'May close running Steam games'),
         item('Restart Gamescope','~/.local/share/bazzite-companion-manager/bin/steam-ssh restart-gamescope','Restart the Gamescope session.','steam','', 'May terminate active session'),
         item('Dry-run Steam action','~/.local/share/bazzite-companion-manager/bin/steam-ssh restart-steam --dry-run','Example preview; replace restart-steam with a supported operation.','steam'),
@@ -262,7 +275,7 @@ def ssh_command_catalog(known=None):
         custom.append(item(action,cmd,'Your registered executable and fixed arguments. Run only trusted scripts.','custom'))
     add('custom','Custom Actions',custom)
     if known is None:
-        known=core.ALIASES.alias_listing(outputs=manager_displays.installed_display_names())
+        known=core.ALIASES.alias_listing(outputs=outputs)
     kinds = {}
     names=manager_actions.custom_action_names(known,app_kinds=kinds)
     for group in groups:
@@ -298,10 +311,14 @@ def ssh_command_catalog(known=None):
         descriptor=descriptors.get(target) or core.ALIASES._hdr_target(target)
         if descriptor:
             by_command[shlex.join(ssh_target_arguments(descriptor))]=entry['name']
+    aliases = {a["name"]: a["target"] for a in known["aliases"]}
     # Prefer exact argv matching over shell-string comparisons.
     for group in groups:
         for entry in group['entries']:
             words=shlex.split(entry['command'])
+            descriptor = descriptors.get(aliases.get(entry['name'])) if group['id']=='aliases' else None
+            argv = ssh_target_arguments(descriptor) if descriptor else words
+            entry['automatable'] = not informational(entry['component'],argv) and entry['component']!='clipboard'
             key=shlex.join(words)
             entry['shortCommand']=entry['name'] if group['id']=='aliases' else by_command.get(key,'')
             if group['id']=='custom':
@@ -477,7 +494,7 @@ def preview_test_action(action_id, text_value=''):
               ('\nExecutable is not installed. Open Install to add its module.' if not Path(args[0]).is_file() else '')}
 
 
-def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,registered=None):
+def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,registered=None,wait_for_command=False):
     # registered starts a reviewed automation in this process. Callers above this
     # layer pass automation.start_registered so the catalog never imports it.
     # Browser confirmation is a UI-only courtesy. Never require it here:
@@ -530,19 +547,18 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,regi
         if registered is not None and registered(automation_args):
             return {'pending':True,'message':'Started. See Apps & Automation for the result.'}
     # Only reviewed read-only commands return a user-facing report.
-    operation = (item['component'],Path(args[0]).name,tuple(args[1:]))
-    if (operation in {('session','session-switch',('status',)),
-                      ('session','session-switch',('--dry-run',)),
-                      ('steam','steam-ssh',('restart-steam','--dry-run'))}
-            or (operation[:2]==('displays','display-profiles') and
-                (args[1:] in (['status'],['list'],['audio-list']) or
-                 (len(args)==3 and args[1] in ('preview','show'))))):
+    if informational(item['component'],args):
         result=core.script_check(args,18)
         if result['code']:
             raise ValueError('The information request timed out.' if 'timed out' in result['output']
                              else 'The PC could not read this information.')
         output=result['output'][-10000:].strip().replace(str(core.HOME),'~')
         return {'message':'Action completed.', 'informational':True,'output':output or 'No information returned.'}
+    if wait_for_command and not high and item['component'] in ('steam','system','session'):
+        outcome = core.script_check(args,18)
+        if outcome['code']:
+            raise ValueError('Command failed or timed out.')
+        return {'pending':True,'message':'Command accepted. Result unconfirmed.'}
     if high or item['component'] in ('session','steam','system'):
         subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,start_new_session=True)

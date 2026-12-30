@@ -1,5 +1,27 @@
 # Release notes
 
+## 1.6.4-experimental.1
+
+### Experimental pre-release · 2026-12-30
+
+Full hardware acceptance is pending.
+
+- Include the post-1.6.3-experimental.5 Currently Playing fix for Desktop and Game Mode. Request a normal close from a verified game window with Quit Game.
+- Combine optional Match All and Match Any conditions in shared sequences. Check live state after delays and distinguish skipped runs from failures.
+- Watch display connections, verified layouts, identifiable applications, idle and lock state, network, power, batteries and Remote subscriptions. Keep Startup & Wake on the existing boot and resume detection path.
+- Retain device names and use stable display identity across sessions. Keep preview and information commands in manual Actions.
+- Compact Remote automation details and Quick Control launchers, and sort game and application choices naturally.
+
+## 1.6.3-experimental.5
+
+### Experimental release · 2026-12-30
+
+- Share Startup & Wake rules with Automations. Check sequences before running them, reuse routines and review scheduled runs from either interface.
+- Search actions and open Devices & Wake from Quick Panel. Keep keyboard and display drafts separate and restore saved profile references and activation states.
+- Improve remembered controller identity, HDMI-CEC discovery, shortcut validation and Decky picker navigation.
+- Protect Remote permissions, file cleanup and recovery during stream replacement. Release stuck input and handle concurrent clipboard changes.
+- Reduce repeated device and status checks. Separate hardware probes, transports, layout planning and dependency tracking, remove obsolete code and refresh the offline guides.
+
 ## 1.6.3-experimental.4
 
 ### Experimental release · 2026-12-29

@@ -4,6 +4,7 @@ This is the lowest Manager layer. It never imports another manager_* module."""
 from __future__ import annotations
 
 import fcntl
+import functools
 import hashlib
 import importlib.util
 import json
@@ -58,6 +59,10 @@ HOST_USER_UNITS = (
 SYSTEM_UNITS = frozenset((*HOST_SYSTEM_UNITS, *MANAGED_SYSTEM_UNITS))
 SYSTEM_UNIT_DIR = Path('/etc/systemd/system')
 BASE = Path(__file__).resolve().parent / 'BCM-Components'
+if not BASE.is_dir():
+    BASE = BASE.with_name('bcm-components')
+TOOLKIT = BASE/('bcm-toolkit' if BASE.name=='bcm-components' else 'BCM-Toolkit')
+CONTROLLER_ROOT = BASE/('bcm-controller-shortcuts' if BASE.name=='bcm-components' else 'BCM-Controller-Shortcuts')
 COMPONENT_LABELS = {
     **{key: info['label'] for key, info in PACKAGE_REGISTRY.items()},
     'controller-runtime': 'Controller Input',
@@ -101,6 +106,17 @@ def script_check(args, timeout=12):
 
 
 _SERVICE_CACHE = {}
+def serialized():
+    lock = threading.RLock()
+    def decorate(function):
+        @functools.wraps(function)
+        def guarded(*args, **kwargs):
+            with lock:
+                return function(*args, **kwargs)
+        return guarded
+    return decorate
+
+
 _SERVICE_CACHE_LOCK = threading.Lock()
 SERVICE_STATES = {
     'active', 'inactive', 'failed', 'activating', 'deactivating',
@@ -172,7 +188,7 @@ def installed_universal():
 
 AUDIO_ACTIONS = ('cycle-output','volume-up','volume-down','volume-mute','microphone-cycle','microphone-mute','media-play-pause','media-next','media-previous')
 OPTIONAL_ACTIONS = tuple('audio:'+a for a in AUDIO_ACTIONS)
-CORE_INSTALLER = BASE/'BCM-Toolkit/install-components.py'
+CORE_INSTALLER = TOOLKIT/'install-components.py'
 MANAGER = Path(__file__).resolve().with_name('manager.py')
 DECKY_INSTALLER = Path(__file__).resolve().parent/'decky_installer.py'
 SELECTIVE_UNINSTALLER = Path(__file__).resolve().parent/'selective_uninstall.py'
@@ -222,7 +238,7 @@ def _component_label(value):
 
 
 def load_py(name, location):
-    src=BASE/'BCM-Toolkit/bin'/location
+    src=TOOLKIT/'bin'/location
     spec=importlib.util.spec_from_file_location(name,str(src))
     mod=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -291,9 +307,9 @@ PREFERRED_CONTROLLER_FILE = CONF/'preferences.json'
 
 def controller_path(which):
     if which=='steam':
-        return (UNIVERSAL_CONF/'steam.json', BASE/'BCM-Controller-Shortcuts/src/steam.json',
+        return (UNIVERSAL_CONF/'steam.json', CONTROLLER_ROOT/'src/steam.json',
                 bcm_paths.STEAM_UNIT, BIN/'steam_hid.py')
     if which in ('dualsense','dualshock4','xbox'):
-        return (UNIVERSAL_CONF/'generic.json', BASE/'BCM-Controller-Shortcuts/src/generic.json',
+        return (UNIVERSAL_CONF/'generic.json', CONTROLLER_ROOT/'src/generic.json',
                 bcm_paths.GAMEPAD_UNIT, BIN/'bcm-controller-gamepads.py')
     raise ValueError('Unknown controller')

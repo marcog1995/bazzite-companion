@@ -32,6 +32,10 @@ def lan_wake_change(profile, action):
 _remote_denied = set()
 
 
+_serialized = core.serialized()
+
+
+@_serialized
 def remote_wake_inventory(*, rescan=False):
     inventory = wake_inventory(rescan=rescan)
     settings = wake_on_controller.wake_monitor_settings(core.HOME)
@@ -124,6 +128,8 @@ def _timer_status():
     if not active:
         return missing
     result = {'active':True, 'deadline':deadline, 'minutes':minutes}
+    if isinstance(target,(int,float)):
+        result['timerId'] = str(target)
     if action != 'suspend':
         result['action'] = action
     return result
@@ -278,6 +284,7 @@ def wake_change(key, action, confirmed=False, interval=None):
     return wake_terminal([sys.executable,str(core.WAKE_HELPER),'--desktop-usb',key,action])
 
 
+@_serialized
 def wake_device_setup(key, action, confirmed, *, desktop=True):
     if not desktop and (not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key)
                         or not key.startswith(('bt-', 'usb-'))):
@@ -323,3 +330,11 @@ def test_controller(which,sec):
     if not path.is_file():
         raise ValueError('Controller reader not installed yet')
     return manager_jobs.terminal_action(['bash',str(path),str(sec)],'Controller dry-run test')
+
+
+def update_sleep_timer(data):
+    if data.get('cancel') is True:
+        return cancel_sleep_timer()
+    if 'action' in data:
+        return start_sleep_timer(data.get('minutes'), data.get('action'))
+    return start_sleep_timer(data.get('minutes'))

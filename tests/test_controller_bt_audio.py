@@ -173,6 +173,19 @@ class ProtocolTests(unittest.TestCase):
 
 
 class HardwareDiscoveryTests(unittest.TestCase):
+    def test_hotplug_invalidates_cached_hid_descriptors(self):
+        with tempfile.TemporaryDirectory() as work, patch.object(audio,'SYSFS_ROOT',Path(work)), \
+                patch.object(audio,'_read_uevent',wraps=audio._read_uevent) as read:
+            entry = make_hidraw(Path(work),'hidraw0')
+            discover = audio.service_discovery()
+            for _ in range(5):
+                self.assertEqual(len(discover()),1)
+            self.assertEqual(read.call_count,1)
+            entry.rename(entry.parent/'removed')
+            self.assertEqual(discover(),[])
+            make_hidraw(Path(work),'hidraw0',mac='AA:BB:CC:DD:EE:02')
+            self.assertTrue(discover()[0]['mac'].endswith('02'))
+
     def setUp(self):
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.sysfs = self.base / 'sys'

@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from contextlib import contextmanager
 from collections import Counter
 from dataclasses import dataclass, field as dataclass_field
 import errno
-import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,23 +33,91 @@ except (NameError, OSError, ValueError):
 if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
     sys.path.insert(0, _SCRIPT_DIRECTORY)
 
+import wake_bt_scan_helper
+from wake_bt_scan_helper import (
+    ADDRESS,
+    KEY,
+    PermissionNeeded,
+    USB_STATE,
+    command,
+    device_key,
+    load_json,
+    locked_directory,
+    prepare_sleep as prepare_sleep,
+    scan_radio as scan_radio,
+    scan_records as scan_records,
+    scan_ticks as scan_ticks,
+    scan_values as scan_values,
+    set_scan as set_scan,
+)
+from wake_sysfs_host import (
+    ADAPTER,
+    BLUEZ,
+    CONTROLLER,
+    DEVICE,
+    GENERIC,
+    PORT,
+    RECEIVER,
+    SERIAL,
+    UNCLASSIFIED,
+    USB_ID,
+    bluetooth_class,
+    bluetooth_hid_profile,
+    physical_input,
+    read_text,
+    usb_class,
+    properties,
+    reliable_usb_serial,
+)
+from controller_battery import (
+    STEAM_POWER_SUPPLY_PREFIXES,
+    _battery_read,
+    _controller_battery_records,
+)
+from controller_audio import (
+    AUDIO_BLUETOOTH_AVAILABLE_NOTE as AUDIO_BLUETOOTH_AVAILABLE_NOTE,
+    AUDIO_BLUETOOTH_UNAVAILABLE_NOTE as AUDIO_BLUETOOTH_UNAVAILABLE_NOTE,
+    AUDIO_DS4_BLUETOOTH_NOTE,
+    AUDIO_USB_ONLY_NOTE,
+    _controller_audio_capable as _controller_audio_capable,
+    _controller_audio_state as _controller_audio_state,
+    _correlate_bluetooth_audio as _correlate_bluetooth_audio,
+    _correlate_controller_audio as _correlate_controller_audio,
+    _normalize_audio_card as _normalize_audio_card,
+    _pick_controller_audio_profile as _pick_controller_audio_profile,
+)
+from wake_monitor import (
+    TopologyMonitor,
+    steam_runtime_path as steam_runtime_path,
+    steam_runtime_state,
+    switch_diagnostic,
+    wake_monitor_path,
+    bluetooth_sleep_detail as bluetooth_sleep_detail,
+    INPUT_EVENT,
+    _wake_event_sockets,
+    advanced_local_counters,
+    advanced_usb_counters,
+    bluetooth_wake_candidates,
+    controller_battery_uevent as controller_battery_uevent,
+    controller_uevent as controller_uevent,
+    event_wake_device,
+    identified_bluetooth_wake,
+    identified_usb_wake,
+    management_event as management_event,
+    management_events,
+    meaningful_input as meaningful_input,
+    resume_decision as resume_decision,
+    transport_irqs,
+    wait_device_change as wait_device_change,
+    wake_count,
+    wake_event_changes as wake_event_changes,
+)
 import controller_bt_audio
 
-BLUEZ = 'org.bluez'
-DEVICE = BLUEZ + '.Device1'
-ADAPTER = BLUEZ + '.Adapter1'
-KEY = re.compile(r'(bt|usb|adapter|hub)-[a-f0-9]{32}')
-ADDRESS = re.compile(r'(?:[\da-f]{2}:){5}[\da-f]{2}', re.I)
 RULE_PREFIX = '90-bazzite-companion-manager-wake-'
-USB_STATE = Path('/var/lib/bazzite-companion-manager-wake')
 UDEV_RULES = Path('/etc/udev/rules.d')
-USB_ID = re.compile(r'[0-9a-f]{4}')
-PORT = re.compile(r'[A-Za-z0-9_.:+-]{1,240}')
-SERIAL = re.compile(r'[A-Za-z0-9_.:+-]{1,128}')
-RECEIVER = 'Wireless receiver'
 WAKE_VALUES = {'enabled': True, 'disabled': False}
 RESUME_WINDOW = 6
-CONTROLLER, GENERIC, UNCLASSIFIED = "Controller", "Generic Device", "Unclassified"
 DEVICE_CLASSES = (CONTROLLER, GENERIC, UNCLASSIFIED)
 DEVICE_CATEGORIES = (
     'Controllers',
@@ -109,278 +176,13 @@ def categorize_device(row):
     if row.get('deviceClass') == CONTROLLER or row.get('classification') == CONTROLLER:
         return 'Controllers'
     return 'Uncategorized'
-INPUT_EVENT = struct.Struct("@llHHi")
 OBSERVED = {}
 OBSERVED_LOCK = threading.Lock()
 SYSFS = Path('/sys')
 POWER_SUPPLY = SYSFS / 'class' / 'power_supply'
-BATTERY_KEYWORDS = re.compile(
-    r'dualsense|dualshock|playstation|sony|xbox|xpad|nintendo|joy-?con|switch|steam|hidpp|gamepad|controller',
-    re.I)
-MAC_TEXT = re.compile(r'(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|(?:[0-9a-f]{2}_){5}[0-9a-f]{2}', re.I)
-BATTERY_STATUS = {'charging':'Charging', 'discharging':'Discharging', 'full':'Full'}
-HID_NODE = re.compile(r'^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}:[0-9a-fA-F]{4}\.[0-9]+$')
-BATTERY_DESCRIPTOR_STOPWORDS = frozenset({
-    'wireless', 'controller', 'controllers', 'gamepad', 'gamepads', 'battery', 'batteries',
-    'device', 'devices', 'bluetooth', 'receiver', 'adapter', 'usb', 'sony', 'microsoft',
-    'nintendo', 'valve', 'gaming', 'game', 'pad', 'pads',
-})
-KNOWN_AUDIO_CONTROLLERS = frozenset({
-    ('054c', '0ce6'), ('054c', '0df2'),
-    ('054c', '05c4'), ('054c', '09cc'), ('054c', '0ba0'),
-})
-DUALSENSE_BLUETOOTH_PAIRS = frozenset({('054c', '0ce6'), ('054c', '0df2')})
-DUALSHOCK_USB_ONLY_PAIRS = frozenset({
-    ('054c', '05c4'), ('054c', '09cc'), ('054c', '0ba0'),
-})
-AUDIO_USB_ONLY_NOTE = 'Audio output is available over USB only (not supported over Bluetooth on Linux).'
-AUDIO_DS4_BLUETOOTH_NOTE = 'DualShock 4 audio output is available over USB only (not supported over Bluetooth on Linux).'
-AUDIO_BLUETOOTH_AVAILABLE_NOTE = (
-    'Routes audio output (3.5 mm headphone jack or built-in speaker) '
-    'over Bluetooth through a managed PipeWire output, without blocking gamepad input.')
-AUDIO_BLUETOOTH_UNAVAILABLE_NOTE = (
-    'The Bluetooth controller audio device was not detected. Reconnect the controller over Bluetooth.')
-AUDIO_BLUETOOTH_OFFLINE_NOTE = 'Connect the controller over USB or Bluetooth to use controller audio output.'
-AUDIO_OFFLINE_NOTE = 'Connect over USB to use controller audio output.'
-AUDIO_UNAVAILABLE_USB_NOTE = 'No Linux audio output was detected for this USB controller.'
 STEAM_VENDOR = '28de'
 STEAM_WIRED_PRODUCTS = frozenset({'1102', '1302', '1303', '1305'})
 STEAM_RECEIVER_PRODUCTS = frozenset({'1142', '1304'})
-STEAM_POWER_SUPPLY_PREFIXES = ('steam-controller', 'steam_controller')
-
-
-def _battery_read(path, limit=128):
-    """Read one bounded regular sysfs file without following symlinks."""
-    try:
-        info = path.lstat()
-        if not stat.S_ISREG(info.st_mode):
-            return ''
-        flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
-        fd = os.open(path, flags)
-        try:
-            data = os.read(fd, max(1, limit))
-        finally:
-            os.close(fd)
-        return data.decode('utf-8', 'replace').strip()
-    except (OSError, ValueError):
-        return ''
-
-
-def _battery_text(value, limit=96):
-    text = MAC_TEXT.sub(' ', value or '')
-    text = re.sub(r'(?:/[A-Za-z0-9_.+-]+){2,}', ' ', text)
-    text = ''.join(ch if ch.isprintable() and ch not in '\r\n\t' else ' ' for ch in text)
-    return re.sub(r'\s+', ' ', text).strip()[:limit].strip()
-
-
-def _battery_capacity(value):
-    return int(value) if re.fullmatch(r'[0-9]{1,3}', value or '') and int(value) <= 100 else None
-
-
-def _battery_status(value):
-    return BATTERY_STATUS.get((value or '').strip().casefold(), 'Unknown')
-
-
-def _within_guard(path, guard):
-    try:
-        return os.path.commonpath((str(guard), str(path))) == str(guard)
-    except (OSError, ValueError):
-        return False
-
-
-def _safe_dir(path, guard):
-    try:
-        resolved = path.resolve(strict=True)
-    except (OSError, ValueError):
-        return None
-    return resolved if resolved.is_dir() and _within_guard(resolved, guard) else None
-
-
-def _path_ancestors(path, guard, limit=64):
-    result = []
-    current = path
-    for _ in range(limit):
-        if not _within_guard(current, guard):
-            break
-        result.append(current)
-        if current == guard:
-            break
-        parent = current.parent
-        if parent == current:
-            break
-        current = parent
-    return result
-
-
-def _battery_macs(*values):
-    found = set()
-    for value in values:
-        if not value:
-            continue
-        for match in MAC_TEXT.findall(str(value)):
-            found.add(match.lower().replace('_', ':'))
-    return found
-
-
-def _descriptor_sets(values):
-    keys, tokens = set(), set()
-    for value in values:
-        if not isinstance(value, str) or not value.strip():
-            continue
-        key = re.sub(r'[^a-z0-9]+', '', value.casefold())[:96]
-        if len(key) >= 4:
-            keys.add(key)
-        tokens.update(word for word in re.findall(r'[a-z0-9]+', value.casefold())
-                      if len(word) >= 4 and word not in BATTERY_DESCRIPTOR_STOPWORDS)
-    return keys, tokens
-
-
-def _descriptor_match(left, right):
-    left_keys, left_tokens = left
-    right_keys, right_tokens = right
-    if left_keys & right_keys:
-        return True
-    return bool(left_tokens & right_tokens)
-
-
-def _device_match_evidence(host, devices, classes, monitor, objects, inputs, guard):
-    """Build internal matching evidence without exposing addresses or paths."""
-    input_info = []
-    for node in sorted(inputs, key=str):
-        resolved = _safe_dir(node, guard)
-        if resolved is None:
-            continue
-        uniq = _battery_read(resolved / 'uniq') or _battery_read(node / 'uniq')
-        name = _battery_read(resolved / 'name') or _battery_read(node / 'name')
-        hid = next((parent for parent in _path_ancestors(resolved, guard)
-                    if HID_NODE.fullmatch(parent.name)), None)
-        usb = None
-        try:
-            usb = host.usb_parent(resolved)
-        except (OSError, ValueError):
-            usb = None
-        if usb is not None:
-            try:
-                usb = usb.resolve(strict=True)
-            except (OSError, ValueError):
-                usb = None
-            if usb is not None and not _within_guard(usb, guard):
-                usb = None
-        input_info.append((resolved, (uniq or '').lower(), name or '', hid, usb))
-    result = {}
-    aliases = monitor.get('aliases', {})
-    for key, target in devices.items():
-        macs, anchors, usb_ids, descriptors = set(), set(), set(), [
-            target.name, monitor.get('aliases', {}).get(key) if isinstance(aliases, dict) else None,
-            *target.names]
-        target_path = None
-        if isinstance(target.path, Path):
-            try:
-                target_path = target.path.resolve(strict=True)
-            except (OSError, ValueError):
-                target_path = target.path
-        if target.connection == 'Bluetooth' or str(key).startswith('bt-'):
-            props = {}
-            if target.path is not None:
-                candidate = objects.get(str(target.path), {})
-                if isinstance(candidate, dict):
-                    props = candidate.get(DEVICE, {})
-            address = props.get('Address', '') if isinstance(props, dict) else ''
-            if isinstance(address, str) and ADDRESS.fullmatch(address):
-                macs.add(address.lower())
-            match = re.search(r'dev_((?:[0-9a-f]{2}_){5}[0-9a-f]{2})', str(target.path or ''), re.I)
-            if match:
-                macs.add(match.group(1).lower().replace('_', ':'))
-            if isinstance(props, dict):
-                descriptors.extend(value for field in ('Alias', 'Name', 'Modalias')
-                                   if isinstance((value := props.get(field)), str))
-            for resolved, uniq, name, hid, _usb in input_info:
-                if uniq and uniq in macs:
-                    descriptors.append(name)
-                    if hid is not None:
-                        anchors.add(hid)
-                    anchors.add(resolved)
-        else:
-            if target_path is not None and target_path.is_dir() and _within_guard(target_path, guard):
-                anchors.add(target_path)
-                for field in ('product', 'manufacturer'):
-                    value = _battery_read(target_path / field)
-                    if value:
-                        descriptors.append(value)
-            if target.usb:
-                vendor, product, serial = target.usb[2], target.usb[3], target.usb[4]
-                if (USB_ID.fullmatch(vendor or '') and USB_ID.fullmatch(product or '')
-                        and serial and reliable_usb_serial(serial)):
-                    usb_ids.add((vendor.lower(), product.lower(), serial.lower()))
-            for resolved, _uniq, name, hid, usb in input_info:
-                if target_path is not None and (
-                        usb == target_path or resolved == target_path or target_path in resolved.parents):
-                    descriptors.append(name)
-                    if hid is not None:
-                        anchors.add(hid)
-                    anchors.add(resolved)
-        result[key] = {
-            'controller': classes.get(key) == CONTROLLER,
-            'macs': macs,
-            'anchors': {path for path in anchors if path is not None and _within_guard(path, guard)},
-            'usb_ids': usb_ids,
-            'descriptors': _descriptor_sets(descriptors),
-        }
-    return result
-
-
-def _battery_entry_evidence(folder, device_path, guard, entry_name, raw_values, extra_paths):
-    macs = _battery_macs(entry_name, *raw_values)
-    for path in extra_paths:
-        if path is not None:
-            macs.update(_battery_macs(str(path.relative_to(guard)) if _within_guard(path, guard) else ''))
-    ancestry = set(_path_ancestors(folder, guard))
-    if device_path is not None:
-        ancestry.update(_path_ancestors(device_path, guard))
-    if _within_guard(folder, guard):
-        macs.update(_battery_macs(str(folder.relative_to(guard))))
-    if device_path is not None and _within_guard(device_path, guard):
-        macs.update(_battery_macs(str(device_path.relative_to(guard))))
-    for path in [device_path, *([folder] if folder != device_path else [])]:
-        if path is None:
-            continue
-        for relative, limit in (('uniq', 128), ('address', 128)):
-            value = _battery_read(path / relative, limit)
-            if value:
-                macs.update(_battery_macs(value))
-    for path in sorted(ancestry, key=lambda item: len(item.parts))[:24]:
-        for relative, limit in (('uniq', 128), ('address', 128)):
-            value = _battery_read(path / relative, limit)
-            if value:
-                macs.update(_battery_macs(value))
-    usb_ids = set()
-    for path in ancestry:
-        uevent_text = _battery_read(path / 'uevent', 512)
-        if uevent_text:
-            macs.update(_battery_macs(uevent_text))
-        values = properties(uevent_text) if '=' in uevent_text else {}
-        vendor = _battery_read(path / 'idVendor', 16)
-        product = _battery_read(path / 'idProduct', 16)
-        if values.get('DEVTYPE') == 'usb_device' or (vendor and product):
-            if USB_ID.fullmatch(vendor or '') and USB_ID.fullmatch(product or ''):
-                serial = _battery_read(path / 'serial', 128) or ''
-                if serial:
-                    usb_ids.add((vendor.lower(), product.lower(), serial.lower()))
-    device_name = _battery_read(device_path / 'name') if device_path is not None else ''
-    descriptors = _descriptor_sets([raw_values[0], raw_values[1], device_name, *raw_values[3:]])
-    return {'macs': macs, 'ancestry': ancestry, 'usb_ids': usb_ids, 'descriptors': descriptors}
-
-
-def _battery_matches(evidence, entry):
-    strong = {key for key, values in evidence.items()
-              if values['anchors'] & entry['ancestry'] or values['macs'] & entry['macs']
-              or values['usb_ids'] & entry['usb_ids']}
-    if strong:
-        return strong
-    return {key for key, values in evidence.items()
-            if _descriptor_match(values['descriptors'], entry['descriptors'])}
-
-
 def _battery_context(root=None, *, host=None, home=None):
     """Resolve the guarded power-supply tree and detected controller context."""
     base = Path((host.sysfs if host is not None else SYSFS) / 'class' / 'power_supply'
@@ -411,138 +213,6 @@ def _battery_context(root=None, *, host=None, home=None):
         'base': base, 'guard': guard, 'entries': entries, 'host': host,
         'home': home, 'context': context,
     }
-
-
-def _steam_runtime_battery_records(prepared, result):
-    host = prepared['host']
-    context = prepared['context']
-    devices = context['devices']
-    monitor = context['monitor']
-    aliases = monitor.get('aliases', {}) if isinstance(monitor, dict) else {}
-    readers = steam_runtime_state(prepared['home']).get('readers')
-    if not isinstance(readers, dict):
-        return
-    recorded = {row.get('deviceId') for row in result if row.get('deviceId')}
-    for node, entry in list(readers.items())[:32]:
-        if not isinstance(node, str) or not isinstance(entry, dict) or entry.get('connected') is not True:
-            continue
-        name = Path(node).name
-        if not re.fullmatch(r'hidraw[0-9]+', name):
-            continue
-        try:
-            device = (host.sysfs/'class'/'hidraw'/name/'device').resolve(strict=True)
-        except (OSError, ValueError):
-            continue
-        usb = host.usb_parent(device) or host.usb_parent(device.parent)
-        if usb is None:
-            continue
-        matches = [key for key, target in devices.items()
-                   if target.path == usb and target.runtime_node in (None, node)
-                   and context['classes'].get(key) == CONTROLLER
-                   and getattr(target, 'steam_role', None) != 'receiver'
-                   and getattr(target, 'present', True)
-                   and getattr(target, 'connected', None) is not False
-                   and key not in recorded]
-        if len(matches) != 1:
-            continue
-        key = matches[0]
-        capacity = entry.get('capacity')
-        capacity = capacity if isinstance(capacity, int) and not isinstance(capacity, bool) and 0 <= capacity <= 100 else None
-        status = _battery_status(entry.get('status') if isinstance(entry.get('status'), str) else '')
-        if capacity is None and status == 'Unknown':
-            continue
-        target = devices[key]
-        alias = aliases.get(key) if isinstance(aliases, dict) else None
-        result.append({
-            'name': _battery_text(entry.get('name') if isinstance(entry.get('name'), str) and entry.get('name') else target.name),
-            'capacity': capacity,
-            'status': status,
-            'model': '',
-            'deviceId': key,
-            'deviceName': alias or target.name,
-            'originalName': target.name,
-        })
-        recorded.add(key)
-
-
-def _controller_battery_records(prepared):
-    guard, host = prepared['guard'], prepared['host']
-    context = prepared['context']
-    devices = context['devices']
-    monitor = context['monitor']
-    aliases = monitor.get('aliases', {}) if isinstance(monitor, dict) else {}
-    evidence = _device_match_evidence(host, devices, context['classes'],
-                                      monitor, context['objects'], context['inputs'], guard)
-    result = []
-    for entry in prepared['entries']:
-        folder = _safe_dir(entry, guard)
-        if folder is None:
-            continue
-        device_path = _safe_dir(folder / 'device', guard)
-        name_raw = _battery_read(folder / 'name')
-        model_raw = _battery_read(folder / 'model_name')
-        if not name_raw and device_path is not None:
-            name_raw = _battery_read(device_path / 'name')
-        kind = _battery_read(folder / 'type').casefold()
-        if entry.name.casefold().startswith('bat') or (name_raw or '').casefold().startswith('bat'):
-            continue
-        if kind and kind != 'battery':
-            continue
-        if (_battery_read(folder / 'present').casefold() in ('0', 'false')
-                or _battery_read(folder / 'online') == '0'):
-            continue
-        capacity = _battery_capacity(_battery_read(folder / 'capacity'))
-        status = _battery_status(_battery_read(folder / 'status'))
-        if capacity is None and status == 'Unknown':
-            continue
-        driver = ''
-        try:
-            if (folder / 'driver').is_symlink():
-                driver = Path(os.readlink(folder / 'driver')).name[:96]
-        except OSError:
-            pass
-        uevent_raw = _battery_read(folder / 'uevent', 1024)
-        device_uevent = _battery_read(device_path / 'uevent', 1024) if device_path is not None else ''
-        raw_name = name_raw
-        if not raw_name:
-            raw_name = model_raw or ('Steam Controller' if entry.name.casefold().startswith(
-                STEAM_POWER_SUPPLY_PREFIXES) else 'Controller battery')
-        name = _battery_text(raw_name)
-        model = _battery_text(model_raw)
-        battery_evidence = _battery_entry_evidence(
-            folder, device_path, guard, entry.name,
-            [raw_name, model_raw or '', driver, uevent_raw, device_uevent],
-            [folder, device_path])
-        matches = _battery_matches(evidence, battery_evidence)
-        matches = {key for key in matches
-                   if getattr(devices.get(key), 'steam_role', None) != 'receiver'
-                   and getattr(devices.get(key), 'connection', None) != RECEIVER}
-        if not matches or any(not evidence[key]['controller'] for key in matches):
-            continue
-        present = [key for key in sorted(matches)
-                   if devices.get(key) is not None and getattr(devices[key], 'present', True)
-                   and getattr(devices[key], 'connected', None) is not False]
-        if not present:
-            continue
-        device_id = present[0] if len(present) == 1 else None
-        device_name = ''
-        original_name = ''
-        if device_id is not None:
-            target = devices[device_id]
-            alias = aliases.get(device_id) if isinstance(aliases, dict) else None
-            original_name = target.name
-            device_name = alias or target.name
-        result.append({
-            'name': name,
-            'capacity': capacity,
-            'status': status,
-            'model': model,
-            'deviceId': device_id,
-            'deviceName': device_name,
-            'originalName': original_name,
-        })
-    _steam_runtime_battery_records(prepared, result)
-    return sorted(result, key=lambda item: (item['name'].casefold(), item['model'].casefold()))
 
 
 def controller_batteries(root=None, *, host=None, home=None):
@@ -643,36 +313,6 @@ def controller_wake_irq(host, eligible=None):
     return {irq:paths[0] for irq, paths in irqs.items() if len(paths) == 1}
 
 
-def switch_diagnostic(home):
-    return home/'.config/bazzite-companion-manager'/'controller-wake-result'
-
-
-def wake_monitor_path(home):
-    return switch_diagnostic(home).with_name('controller-wake-devices.json')
-
-
-def steam_runtime_path(home):
-    return wake_monitor_path(home).with_name('controller-steam-runtime.json')
-
-
-def steam_runtime_state(home):
-    path = steam_runtime_path(home)
-    try:
-        if path.is_symlink() or not path.is_file() or path.lstat().st_size > 65536:
-            return {}
-        data = json.loads(path.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    if data.get('version') == 2:
-        pid = data.get('pid')
-        if isinstance(pid, int) and pid > 0 and Path(f'/proc/{pid}').is_dir():
-            return data
-        return {}
-    return data if data.get('version') == 1 else {}
-
-
 def triton_slots(host, home, receiver):
     runtime = steam_runtime_state(home)
     readers = runtime.get('readers')
@@ -724,12 +364,6 @@ def usb_receiver_key(identity):
         prop, port, vendor, _, serial = identity
         return device_key('receiver',prop,port,vendor,serial)
     return None
-
-
-def reliable_usb_serial(serial):
-    return bool(SERIAL.fullmatch(serial) and len(serial) >= 4
-                and len(set(serial.casefold())) > 2 and serial.casefold() not in
-                ('none','unknown','default','1234','123456','12345678','123456789','0123456789','0123456789abcdef'))
 
 
 def registered_usb_inventory(settings):
@@ -878,27 +512,8 @@ def set_receiver_wake_permission(home, row, enabled):
         remember_hub_receiver(state,row)
 
 
-def _audio_env():
-    uid = os.getuid()
-    runtime = os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{uid}'
-    env = os.environ.copy()
-    env['XDG_RUNTIME_DIR'] = runtime
-    env.setdefault('DBUS_SESSION_BUS_ADDRESS', f'unix:path={runtime}/bus')
-    env.setdefault('PULSE_SERVER', f'unix:{runtime}/pulse/native')
-    env['LC_ALL'] = 'C.UTF-8'
-    env['LANG'] = 'C.UTF-8'
-    return env
-
-
 def _run_pactl(args, timeout=4):
-    if not shutil.which('pactl'):
-        return 1, '', 'pactl is not installed'
-    try:
-        proc = subprocess.run(['pactl', *args], capture_output=True, text=True,
-                              encoding='utf-8', errors='replace', env=_audio_env(), timeout=timeout)
-        return proc.returncode, proc.stdout, proc.stderr
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return 1, '', str(exc)
+    return controller_bt_audio.run_pactl(args, timeout=timeout)
 
 
 def _audio_cards():
@@ -910,319 +525,6 @@ def _audio_cards():
     except (ValueError, TypeError):
         return []
     return [card for card in cards if isinstance(card, dict)] if isinstance(cards, list) else []
-
-
-def _normalize_usb_device_id(value):
-    text = str(value or '').strip().lower()
-    if text.startswith('0x'):
-        text = text[2:]
-    return text if USB_ID.fullmatch(text) else ''
-
-
-def _audio_profile_available(profile):
-    if not isinstance(profile, dict):
-        return True
-    available = profile.get('available', True)
-    if isinstance(available, bool):
-        return available
-    if isinstance(available, int):
-        return available != 0
-    return str(available).strip().lower() not in (
-        '0', 'false', 'no', 'not available', 'unavailable', 'non disponibile')
-
-
-def _pick_controller_audio_profile(profiles):
-    if not isinstance(profiles, dict):
-        return ''
-    candidates = []
-    for name, profile in profiles.items():
-        if not isinstance(name, str) or not name or name == 'off' or not isinstance(profile, dict):
-            continue
-        if not _audio_profile_available(profile):
-            continue
-        try:
-            sinks = int(profile.get('sinks', 0) or 0)
-            sources = int(profile.get('sources', 0) or 0)
-        except (TypeError, ValueError):
-            continue
-        if sinks <= 0:
-            continue
-        candidates.append((name, sources))
-    if not candidates:
-        return ''
-
-    def rank(item):
-        name, sources = item
-        low = name.casefold()
-        is_pro = 'pro-audio' in low
-        analog = 'analog-stereo' in low
-        stereo = 'stereo' in low
-        duplex = sources > 0 and '+input' in low
-        return (1 if is_pro else 0, 0 if analog else 1, 0 if stereo else 1,
-                0 if duplex else 1, len(name), name)
-
-    return min(candidates, key=rank)[0]
-
-
-def _normalize_audio_card(card):
-    if not isinstance(card, dict):
-        return None
-    name = str(card.get('name') or '').strip()
-    if not name:
-        return None
-    props = card.get('properties') if isinstance(card.get('properties'), dict) else {}
-    sysfs = str(props.get('sysfs.path') or '').strip()
-    if sysfs:
-        if sysfs.startswith('/sys/'):
-            sysfs = sysfs[4:]
-        elif sysfs.startswith('/sys'):
-            sysfs = sysfs[4:]
-        if not sysfs.startswith('/'):
-            sysfs = '/' + sysfs
-        sysfs = sysfs.rstrip('/')
-    profiles = card.get('profiles') if isinstance(card.get('profiles'), dict) else {}
-    return {
-        'name': name,
-        'sysfs': sysfs,
-        'vendor': _normalize_usb_device_id(props.get('device.vendor.id') or props.get('device.vendor')),
-        'product': _normalize_usb_device_id(props.get('device.product.id') or props.get('device.product')),
-        'bus': str(props.get('device.bus') or '').strip().lower(),
-        'serial': str(props.get('device.serial') or '').strip()[:128],
-        'profile': _pick_controller_audio_profile(profiles),
-        'active_profile': str(card.get('active_profile') or '').strip(),
-        'profiles': profiles,
-    }
-
-
-def _controller_audio_capable(key, target, summary=None, objects=None):
-    if target.usb:
-        pair = (target.usb[2].lower(), target.usb[3].lower())
-        if pair in KNOWN_AUDIO_CONTROLLERS:
-            return True
-    if isinstance(summary, dict):
-        model = summary.get('usbModel')
-        if isinstance(model, (list, tuple)) and len(model) >= 2:
-            pair = (str(model[0]).lower(), str(model[1]).lower())
-            if pair in KNOWN_AUDIO_CONTROLLERS:
-                return True
-    texts = [target.name, *(target.names or [])]
-    if isinstance(summary, dict):
-        texts.extend([summary.get('name'), *(summary.get('names') or [])])
-    props = {}
-    if isinstance(objects, dict) and target.path is not None:
-        candidate = objects.get(str(target.path))
-        if isinstance(candidate, dict):
-            props = candidate.get(DEVICE) if isinstance(candidate.get(DEVICE), dict) else {}
-    if props:
-        texts.extend(props.get(field) for field in ('Name', 'Alias', 'Modalias'))
-    joined = ' '.join(str(value) for value in texts if isinstance(value, str)).casefold()
-    if 'dualsense' in joined or 'dualshock' in joined:
-        return True
-    return bool(re.search(r'054c', joined) and
-                re.search(r'(?:05c4|09cc|0ba0|0ce6|0df2)', joined))
-
-
-def _volume_controller_props(target, objects=None):
-    props = {}
-    if isinstance(objects, dict) and target.path is not None:
-        candidate = objects.get(str(target.path))
-        if isinstance(candidate, dict) and isinstance(candidate.get(DEVICE), dict):
-            props = candidate.get(DEVICE)
-    return props
-
-
-def _volume_controller_texts(target, summary=None, objects=None):
-    texts = [target.name, *(target.names or [])]
-    if isinstance(summary, dict):
-        texts.extend([summary.get('name'), *(summary.get('names') or [])])
-    props = _volume_controller_props(target, objects)
-    if props:
-        texts.extend(props.get(field) for field in ('Name', 'Alias', 'Modalias'))
-    return [value for value in texts if isinstance(value, str)]
-
-
-def _controller_audio_pair(target, summary=None, objects=None):
-    if target.usb and len(target.usb) >= 4:
-        return (target.usb[2].lower(), target.usb[3].lower())
-    if isinstance(summary, dict):
-        model = summary.get('usbModel')
-        if isinstance(model, (list, tuple)) and len(model) >= 2:
-            return (str(model[0]).lower(), str(model[1]).lower())
-    joined = ' '.join(_volume_controller_texts(target, summary, objects)).casefold()
-    match = re.search(r'054c[^0-9a-f]{0,12}(0ce6|0df2|05c4|09cc|0ba0)', joined)
-    if match:
-        return ('054c', match.group(1))
-    if 'dualsense edge' in joined:
-        return ('054c', '0df2')
-    if 'dualsense' in joined:
-        return ('054c', '0ce6')
-    if 'dualshock' in joined:
-        return ('054c', '09cc')
-    return None
-
-
-def _bluetooth_audio_capable(target, summary=None, objects=None):
-    pair = _controller_audio_pair(target, summary, objects)
-    if pair in DUALSENSE_BLUETOOTH_PAIRS:
-        return True
-    if pair in DUALSHOCK_USB_ONLY_PAIRS:
-        return False
-    joined = ' '.join(_volume_controller_texts(target, summary, objects)).casefold()
-    return 'dualsense' in joined
-
-
-def _controller_audio_identities(target, objects=None):
-    values = [str(target.path)] if target.path is not None else []
-    props = _volume_controller_props(target, objects)
-    if props:
-        values.extend(props.get(field) for field in ('Address', 'Serial', 'Modalias'))
-    return [value for value in values if isinstance(value, str)]
-
-
-def _controller_audio_bluetooth_sink(target, bt_device=None, objects=None):
-    if isinstance(bt_device, dict) and bt_device.get('sink_name'):
-        return bt_device['sink_name']
-    macs = controller_bt_audio.mac_addresses(*_controller_audio_identities(target, objects))
-    for mac in sorted(macs):
-        name = controller_bt_audio.sink_name_for_mac(mac)
-        if name:
-            return name
-    return ''
-
-
-def _correlate_bluetooth_audio(devices, discovered, objects=None):
-    matches = {}
-    if not discovered:
-        return matches
-    for key, target in devices.items():
-        if not (target.connection == 'Bluetooth' or str(key).startswith('bt-')):
-            continue
-        identities = _controller_audio_identities(target, objects)
-        macs = controller_bt_audio.mac_addresses(*identities)
-        if not macs:
-            continue
-        pair = _controller_audio_pair(target, None, objects)
-        product = pair[1] if pair else None
-        match = controller_bt_audio.match_device(discovered, *sorted(macs), product=product)
-        if match is None and product:
-            match = controller_bt_audio.match_device(discovered, *sorted(macs))
-        if match is not None:
-            matches[key] = match
-    return matches
-
-
-def _correlate_controller_audio(host, devices, cards):
-    matches = {}
-    usb_devices = {}
-    for key, target in devices.items():
-        if target.connection == 'Bluetooth' or str(key).startswith('bt-'):
-            continue
-        if not isinstance(target.path, Path):
-            continue
-        try:
-            relative = '/' + str(target.path.relative_to(host.sysfs)).strip('/')
-        except (ValueError, AttributeError):
-            relative = ''
-        usb_devices[key] = (target, relative)
-    for key, (_target, relative) in usb_devices.items():
-        if not relative:
-            continue
-        candidates = [
-            card for card in cards
-            if card.get('sysfs') and (
-                card['sysfs'] == relative or card['sysfs'].startswith(relative + '/'))
-        ]
-        if candidates:
-            candidates.sort(key=lambda card: (0 if card.get('profile') else 1, card['name']))
-            matches[key] = candidates[0]
-    by_pair = {}
-    for key, (target, _relative) in usb_devices.items():
-        if target.usb:
-            pair = (target.usb[2].lower(), target.usb[3].lower())
-            by_pair.setdefault(pair, []).append(key)
-    cards_by_pair = {}
-    for card in cards:
-        if card.get('bus') == 'usb' and card.get('vendor') and card.get('product'):
-            cards_by_pair.setdefault((card['vendor'], card['product']), []).append(card)
-    for key, (target, _relative) in usb_devices.items():
-        if key in matches or not target.usb:
-            continue
-        pair = (target.usb[2].lower(), target.usb[3].lower())
-        candidates = cards_by_pair.get(pair, [])
-        if not candidates:
-            continue
-        serial = target.usb[4].lower()
-        if serial:
-            exact = [card for card in candidates
-                     if card.get('serial') and card['serial'].lower() == serial]
-            if len(exact) == 1:
-                matches[key] = exact[0]
-                continue
-            if any(card.get('serial') for card in candidates):
-                continue
-        if len(by_pair.get(pair, [])) == 1 and len(candidates) == 1:
-            matches[key] = candidates[0]
-    return matches
-
-
-def _controller_audio_state(key, target, selected, card, monitor, summary=None,
-                            objects=None, bt_device=None):
-    unsupported = {'supported': False, 'available': False, 'enabled': False, 'note': ''}
-    if selected != CONTROLLER:
-        return unsupported
-    prefs = monitor.get('audioOutput') if isinstance(monitor, dict) else {}
-    saved = (bool(prefs.get(key)) if isinstance(prefs, dict) and type(prefs.get(key)) is bool else False)
-    targets = monitor.get('audioOutputTarget') if isinstance(monitor, dict) else {}
-    raw_target = targets.get(key) if isinstance(targets, dict) else None
-    saved_target = controller_bt_audio.normalize_output_target(
-        raw_target, default=controller_bt_audio.DEFAULT_OUTPUT_TARGET)
-    if saved_target == 'off':
-        saved_target = controller_bt_audio.DEFAULT_OUTPUT_TARGET
-    capable = _controller_audio_capable(key, target, summary, objects)
-    pair = _controller_audio_pair(target, summary, objects)
-    bluetooth_capable = _bluetooth_audio_capable(target, summary, objects)
-    bluetooth = target.connection == 'Bluetooth' or str(key).startswith('bt-')
-    offline = (not target.present) or (target.connected is False)
-    if offline:
-        if capable:
-            note = (AUDIO_BLUETOOTH_OFFLINE_NOTE if bluetooth_capable and bluetooth
-                    else AUDIO_OFFLINE_NOTE)
-            payload = {'supported': True, 'available': False, 'enabled': saved,
-                       'transport': 'offline', 'note': note}
-            if bluetooth_capable and bluetooth:
-                payload['outputTarget'] = saved_target
-                payload['outputTargets'] = ['auto', 'jack', 'speaker']
-            return payload
-        return unsupported
-    if bluetooth:
-        if bluetooth_capable:
-            sink_name = _controller_audio_bluetooth_sink(target, bt_device, objects)
-            common = {
-                'supported': True, 'enabled': saved,
-                'transport': 'bluetooth', 'mode': 'bluetooth_hid',
-                'sink_name': sink_name,
-                'outputTarget': saved_target,
-                'outputTargets': ['auto', 'jack', 'speaker'],
-            }
-            if bt_device is None:
-                return {**common, 'available': False, 'note': AUDIO_BLUETOOTH_UNAVAILABLE_NOTE}
-            available, reason = controller_bt_audio.check_prerequisites(bt_device)
-            if not available:
-                return {**common, 'available': False, 'note': reason}
-            return {**common, 'available': True, 'note': AUDIO_BLUETOOTH_AVAILABLE_NOTE}
-        if capable:
-            note = (AUDIO_DS4_BLUETOOTH_NOTE if pair in DUALSHOCK_USB_ONLY_PAIRS
-                    else AUDIO_USB_ONLY_NOTE)
-            return {'supported': True, 'available': False, 'enabled': saved,
-                    'transport': 'bluetooth', 'note': note}
-        return unsupported
-    if card is not None and card.get('profile'):
-        return {'supported': True, 'available': True, 'enabled': saved,
-                'transport': 'usb', 'note': ''}
-    if capable:
-        return {'supported': True, 'available': False, 'enabled': saved,
-                'transport': 'usb', 'note': AUDIO_UNAVAILABLE_USB_NOTE}
-    return unsupported
 
 
 def _bluetooth_active_devices(result, context, prefs, targets=None):
@@ -1463,80 +765,6 @@ def reconcile_controller_audio(home, host=None):
     return {'changed': updated, 'keys': changed, 'message': message}
 
 
-def physical_input(node):
-    """BlueZ uses UHID for real Bluetooth devices; Steam Input uses virtual evdev."""
-    parts = node.parts
-    if not any(parts[i:i+2] == ('devices', 'virtual') for i in range(len(parts)-1)):
-        return True
-    return ('uhid' in parts and read_text(node/'id/bustype') == '0005'
-            and ADDRESS.fullmatch(read_text(node/'uniq') or '') is not None)
-
-
-def bluetooth_hid_profile(props):
-    # Report advertised HID services, not an inferred live radio connection.
-    uuids = {str(item).lower() for item in (props.get('UUIDs') or [])}
-    profiles = [label for code,label in (('1812','HID over LE'),('1124','Classic HID'))
-                if '0000'+code+'-0000-1000-8000-00805f9b34fb' in uuids]
-    return ' / '.join(profiles)
-
-
-def bluetooth_class(props, addresses):
-    if is_bluetooth_gamepad(props, addresses):
-        return CONTROLLER
-    cod = props.get('Class') or 0
-    appearance = props.get('Appearance') or 0
-    if cod & 0xC0 and (cod & 0x1F00) == 0x0500:
-        return GENERIC
-    if appearance in (0x03C1, 0x03C2) or (cod & 0x1F00) in (0x0300, 0x0400):
-        return GENERIC
-    return UNCLASSIFIED
-
-
-def usb_class(path):
-    interfaces = list(path.glob('*:*'))
-    classes = {read_text(node/'bInterfaceClass') for node in interfaces}
-    if classes & {'03','ff'}:
-        boot = [node for node in interfaces if read_text(node/'bInterfaceClass') == '03']
-        if 'ff' not in classes and boot and all(read_text(node/'bInterfaceSubClass') == '01'
-                and read_text(node/'bInterfaceProtocol') in ('01','02') for node in boot):
-            return GENERIC
-        return UNCLASSIFIED
-    return GENERIC if (classes - {None}) or read_text(path/'bDeviceClass') in ('09','e0') else UNCLASSIFIED
-
-
-def meaningful_input(data, earliest=0, latest=float("inf")):
-    # Only gamepad buttons count. Axis jitter, keyboard events and releases do not.
-    return any(kind == 1 and value == 1 and (0x120 <= code < 0x140 or
-               0x2c0 <= code <= 0x2e7)
-               for seconds, micros, kind, code, value in INPUT_EVENT.iter_unpack(data)
-               if earliest <= seconds + micros/1e6 <= latest)
-
-
-def resume_decision(candidates, conflicting):
-    return next(iter(candidates)) if not conflicting and len(candidates) == 1 else None
-
-
-def wake_count(device):
-    value = read_text(device/'power/wakeup_count')
-    return int(value) if value and value.isdecimal() else None
-
-
-def transport_irqs(host, device):
-    # USB peripherals normally share their parent PCI host's interrupt.
-    for path in (device, *device.parents):
-        if not path.is_relative_to(host.sysfs/'devices'):
-            break
-        if path != device and (path/'subsystem').resolve().name != 'pci':
-            continue
-        irq = read_text(path/'irq')
-        irqs = {entry.name for entry in (path/'msi_irqs').glob('[0-9]*') if entry.name.isdecimal()}
-        if irq and irq.isdecimal() and int(irq):
-            irqs.add(irq)
-        if irqs:
-            return irqs
-    return set()
-
-
 def eligible_usb_wake(host, inputs, settings=None):
     settings = settings or {}
     paths = {}
@@ -1589,37 +817,6 @@ def wake_event_counters(host, *, hubs=False):
     return result
 
 
-def wait_device_change():
-    import socket
-
-    with socket.socket(socket.AF_NETLINK,socket.SOCK_DGRAM | socket.SOCK_CLOEXEC,
-                       getattr(socket,'NETLINK_KOBJECT_UEVENT',15)) as events:
-        events.bind((0,1))
-        deadline = time.monotonic()+15
-        while (remaining := deadline-time.monotonic()) > 0:
-            events.settimeout(remaining)
-            try:
-                packet, sender = events.recvfrom(16384)
-            except TimeoutError:
-                break
-            if controller_uevent(packet,sender):
-                return True
-    return False
-
-
-def controller_uevent(packet, sender):
-    fields = packet.split(b'\0')
-    return (sender[0] == 0 and any(b'SUBSYSTEM='+group in fields for group in
-            (b'input',b'hid',b'usb',b'bluetooth')) and
-            any(b'ACTION='+action in fields for action in (b'add',b'remove',b'bind',b'unbind')))
-
-
-def controller_battery_uevent(packet, sender):
-    fields = packet.split(b'\0')
-    return (sender[0] == 0 and b'SUBSYSTEM=power_supply' in fields and
-            any(b'ACTION='+action in fields for action in (b'add',b'remove',b'change')))
-
-
 def non_controller_events(host):
     """Where exposed, a wake counter on networking or a local input vetoes inference."""
     counters = {}
@@ -1631,37 +828,6 @@ def non_controller_events(host):
                        'serio' in str(device) or (device/'net').is_dir() or 'net' in device.parts):
             counters[device] = read_text(entry/'event_count')
     return counters
-
-
-def wake_event_changes(before, after):
-    changed = set()
-    for path, (identity, count) in after.items():
-        if path not in before:
-            if count > 0:
-                return None
-            continue
-        previous_identity, previous_count = before[path]
-        if identity != previous_identity or count < previous_count:
-            return None
-        if count > previous_count:
-            changed.add(path)
-    return changed
-
-
-def event_wake_device(before, after):
-    changed = wake_event_changes(before, after)
-    return next(iter(changed)) if changed and len(changed) == 1 else None
-
-
-def advanced_usb_counters(before, after):
-    """Only samples of the same device can confirm an increase."""
-    return {path for path, (identity, count) in after.items()
-            if path in before and identity == before[path][0] and count > before[path][1]}
-
-
-def advanced_local_counters(before, after):
-    return {path for path,value in after.items() if (previous := before.get(path)) is not None
-            and value is not None and value.isdecimal() and previous.isdecimal() and int(value) > int(previous)}
 
 
 def usb_hub_ports(host, hubs):
@@ -1710,41 +876,6 @@ def bluetooth_connections(host, inputs, objects, settings=None):
     return result
 
 
-def bluetooth_wake_candidates(previous, transport):
-    peers = {path: values for path, values in previous.items() if values[0] == transport}
-    # A connected non-gamepad with wake permission can explain the adapter
-    # event. Another already-connected gamepad is not a new connection.
-    if any(connected and allowed and not gamepad for _, connected, allowed, gamepad in peers.values()):
-        return set()
-    # BlueZ class information can be unavailable until the gamepad reconnects
-    # and Linux creates its input device.
-    return {path for path, (_, connected, allowed, _) in peers.items() if not connected and allowed}
-
-
-def identified_usb_wake(before, after, irq):
-    candidates, counts = before
-    still_present, current = after
-    changed = {path for path, count in current.items() if path not in counts or count > counts[path]}
-    if len(changed) != 1:
-        return False
-    device = changed.pop()
-    return device in counts and irq in candidates.get(device,()) and irq in still_present.get(device,())
-
-
-def management_event(packet):
-    if len(packet) < 6:
-        return None
-    event, index, length = struct.unpack_from('<HHH',packet)
-    if len(packet) != 6+length:
-        return None
-    if event == 0x002d and length == 1 and packet[6] in (1,2):
-        return 'suspend',index,None
-    if event == 0x002e and length == 8 and packet[6] == 2 and packet[13] in (0,1,2):
-        address = ':'.join(f'{value:02x}' for value in packet[7:13][::-1])
-        return 'resume',index,address
-    return None
-
-
 def bluetooth_wake_peers(host, objects, inputs, settings=None):
     addresses = bluetooth_addresses(inputs)
     peers = {}
@@ -1762,54 +893,6 @@ def bluetooth_wake_peers(host, objects, inputs, settings=None):
         if transport is not None:
             peers[int(match[1]),address.lower()] = transport_irqs(host,transport)
     return peers
-
-
-def bluetooth_sleep_detail(packet):
-    # The controller state describes adapter preparation. Only a separate
-    # resume event with a matching identity can attribute physical wake.
-    if len(packet) < 7:
-        return None
-    event,index,length = struct.unpack_from('<HHH',packet)
-    if len(packet) != 6+length:
-        return None
-    detail = None
-    if event == 0x2d and length == 1:
-        detail = {1:'disconnected for sleep',2:'configured for wake'}.get(packet[6])
-    if event == 0x2e and length == 8:
-        detail = {0:'no Bluetooth wake reported',1:'unexpected wake event',2:'remote wake reported'}.get(packet[6])
-    return f'hci{index} {detail}' if detail else None
-
-
-def management_events(sock, details=None):
-    events = []
-    if sock is not None:
-        for _ in range(512):
-            try:
-                packet = sock.recv(4096)
-            except BlockingIOError:
-                break
-            if details is not None and (detail := bluetooth_sleep_detail(packet)):
-                details.add(detail)
-            if (event := management_event(packet)) is not None:
-                events.append(event)
-    return events
-
-
-def identified_bluetooth_wake(peers, events, irq):
-    suspended = set()
-    resumed = set()
-    for kind, index, address in events:
-        if kind == 'suspend':
-            suspended.add(index)
-        elif index in suspended:
-            resumed.add((index, address))
-            suspended.remove(index)
-        else:
-            return False
-    if len(resumed) != 1:
-        return False
-    peer = resumed.pop()
-    return peer in peers and (irq is None or irq in peers[peer])
 
 
 def wake_source(host, irq, direct, usb, peers, events, eligible=None):
@@ -1839,7 +922,9 @@ def active_desktop_session(switch=None):
     if not re.fullmatch(r'[A-Za-z0-9_-]+',session):
         return None
     info = properties(command('loginctl','show-session',session,'-p','Active','-p','Remote',
-                              '-p','LockedHint','-p','Type'))
+                              '-p','LockedHint','-p','Type','-p','State'))
+    if info.get('State') in ('opening','closing'):
+        return None
     if info.get('Active') != 'yes' or info.get('Remote') != 'no' or info.get('Type') not in ('wayland','x11'):
         return None
     locked = info.get('LockedHint')
@@ -1855,8 +940,8 @@ def suspend_mode(session):
         return None
     if desktop in ('kde','plasma','plasmawayland'):
         return 'desktop'
-    if 'gamescope' in desktop or desktop == 'steam':
-        return 'game'
+    if 'gamescope' in desktop or desktop == 'steam' or not desktop:
+        return 'game' if steam_game_mode_ready() else None
     return None
 
 
@@ -1885,33 +970,6 @@ def steam_game_mode_ready(proc=Path('/proc')):
     return False
 
 
-def _wake_event_sockets():
-    """Open optional passive wake monitors independently."""
-    import socket
-    bluetooth = None
-    try:
-        # Management events are passive. Hardened kernels may restrict the
-        # resume notification to privileged peers; do not grant capabilities.
-        bluetooth = socket.socket(socket.AF_BLUETOOTH,socket.SOCK_RAW,socket.BTPROTO_HCI)
-        bluetooth.bind((0xffff,3))
-        bluetooth.setblocking(False)
-    except (OSError,ValueError,TypeError):
-        if bluetooth is not None:
-            bluetooth.close()
-        bluetooth = None
-    topology_socket = None
-    try:
-        topology_socket = socket.socket(socket.AF_NETLINK,socket.SOCK_DGRAM | socket.SOCK_CLOEXEC,
-                                        getattr(socket,'NETLINK_KOBJECT_UEVENT',15))
-        topology_socket.bind((0,1))
-        topology_socket.setblocking(False)
-    except OSError:
-        if topology_socket is not None:
-            topology_socket.close()
-        topology_socket = None
-    return bluetooth, topology_socket
-
-
 def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=None):
     """Watch logind from the existing controller reader."""
     from gi.repository import Gio, GLib
@@ -1936,48 +994,18 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
 
     inhibitor = None
     wake_timer = 0
-    topology_watch = topology_timer = 0
-    reconciling = threading.Lock()
-    attempted = set()
     armed_test = None
     resume_inputs, resume_activity = {}, {}
     refused, conflicts = set(), set()
 
-    def run_reconciliation():
+    def run_reconciliation(attempted):
         try:
             reconcile_usb_wake(host,home,log,attempted)
         except (OSError,ValueError,subprocess.SubprocessError) as error:
-            log.info('Controller wake: Could not refresh the saved USB wake configuration: %s',error)
-        finally:
-            reconciling.release()
+            log.info('Controller wake: Could not refresh the saved USB wake configuration: %s',type(error).__name__)
 
-    def reconcile_when_idle():
-        nonlocal topology_timer
-        if wake_timer or before_sleep is not None:
-            return GLib.SOURCE_CONTINUE
-        topology_timer = 0
-        if reconciling.acquire(blocking=False):
-            threading.Thread(target=run_reconciliation,name='bcm-usb-wake-reconcile',daemon=True).start()
-        return GLib.SOURCE_REMOVE
-
-    def queue_reconciliation():
-        nonlocal topology_timer
-        if topology_socket is not None and not topology_timer:
-            topology_timer = GLib.timeout_add(850,reconcile_when_idle)
-
-    def topology_changed(_channel,_condition):
-        nonlocal topology_watch
-        for _ in range(64):
-            try:
-                packet, sender = topology_socket.recvfrom(16384)
-            except BlockingIOError:
-                break
-            except OSError:
-                topology_watch = 0
-                return GLib.SOURCE_REMOVE
-            if controller_uevent(packet,sender):
-                queue_reconciliation()
-        return GLib.SOURCE_CONTINUE
+    topology = TopologyMonitor(GLib, topology_socket,
+                               lambda: wake_timer or before_sleep is not None, run_reconciliation)
 
     def monitoring():
         return (pending_wake_test(wake_monitor_settings(home))
@@ -2047,7 +1075,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                     settings['test']['status'] = (
                         ('inferred' if reconnected else 'verified') if key == armed_test['id'] else 'unverified')
         except (OSError,ValueError) as error:
-            log.warning('Controller wake: Could not save the verification result: %s', error)
+            log.warning('Controller wake: Could not save the verification result: %s', type(error).__name__)
 
     def observe_source(session, source, key, *, receiver=None, reconnected=False):
         observed = int(time.time())
@@ -2241,14 +1269,12 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
         return finish_resume()
 
     def on_sleep(_bus, _sender, _path, _interface, _member, args, _data=None):
-        nonlocal sources, before_sleep, inhibitor, wake_timer, armed_test, topology_timer, collect_cycle, detection_failed
+        nonlocal sources, before_sleep, inhibitor, wake_timer, armed_test, collect_cycle, detection_failed
         nonlocal pre_mode
         sleeping, = args.unpack()
         try:
             if sleeping:
-                if topology_timer:
-                    GLib.source_remove(topology_timer)
-                    topology_timer = 0
+                topology.cancel()
                 cancel_pending()
                 before_sleep = None
                 preferences = wake_monitor_settings(home)
@@ -2297,7 +1323,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                 return
 
             previous, before_sleep = before_sleep,None
-            queue_reconciliation()
+            topology.queue()
             if previous is None or not monitoring():
                 close_resume_inputs()
                 if previous is None and monitoring():
@@ -2368,7 +1394,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
             observation(None,None,None)
             close_resume_inputs()
             record('Wake evidence could not be checked. Session left unchanged.')
-            log.warning('Controller wake monitor failed: %s', error)
+            log.warning('Controller wake monitor failed: %s', type(error).__name__)
         finally:
             if sleeping and inhibitor is not None:
                 os.close(inhibitor)
@@ -2376,75 +1402,24 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
             elif not sleeping and inhibitor is None:
                 inhibitor = hold_sleep()
 
-    bus.signal_subscribe('org.freedesktop.login1','org.freedesktop.login1.Manager',
+    subscription = bus.signal_subscribe('org.freedesktop.login1','org.freedesktop.login1.Manager',
         'PrepareForSleep','/org/freedesktop/login1',None,Gio.DBusSignalFlags.NONE,on_sleep)
     # A rule may be enabled immediately before the first PrepareForSleep.
     # Release the delay fd in on_sleep even when there is nothing to collect.
     inhibitor = hold_sleep()
-    if topology_socket is not None:
-        channel = GLib.IOChannel.unix_new(topology_socket.fileno())
-        topology_watch = GLib.io_add_watch(channel,GLib.PRIORITY_DEFAULT,GLib.IO_IN,topology_changed)
-        queue_reconciliation()
     record('Watching logind suspend and resume events. Bluetooth Management socket: ' +
            ('open.' if bluetooth is not None else 'unavailable.'))
     try:
+        topology.start()
         GLib.MainLoop().run()
     finally:
+        bus.signal_unsubscribe(subscription)
         cancel_pending()
-        if topology_timer:
-            GLib.source_remove(topology_timer)
-        if topology_watch:
-            GLib.source_remove(topology_watch)
-        if topology_socket is not None:
-            topology_socket.close()
+        topology.close()
         if inhibitor is not None:
             os.close(inhibitor)
         if bluetooth is not None:
             bluetooth.close()
-
-
-class PermissionNeeded(ValueError):
-    """Retry an authorized operation through the visible terminal."""
-
-
-def command(*args, interactive=False):
-    env = {**os.environ, 'LC_ALL': 'C'}
-    env.pop('DBUS_SYSTEM_BUS_ADDRESS', None)
-    if interactive:
-        # Keep sudo's terminal prompt and let the job wrapper capture errors.
-        result = subprocess.run(args, stdout=subprocess.PIPE, text=True, env=env)
-    else:
-        result = subprocess.run(args, capture_output=True, text=True, errors='replace',
-                                stdin=subprocess.DEVNULL, env=env, timeout=8)
-    if result.returncode:
-        reason = (result.stderr or result.stdout or '').strip()
-        if any(s in reason.lower() for s in (
-                'accessdenied', 'access denied', 'permission denied', 'not authorized',
-                'notauthorized', 'not permitted', 'rejected send message', 'authentication required',
-                'insufficient privileges')):
-            raise PermissionNeeded(reason)
-        raise ValueError(reason or f'{Path(args[0]).name} failed (exit {result.returncode}).')
-    return result.stdout
-
-
-def read_text(path):
-    try:
-        return path.read_text(encoding='utf-8', errors='replace').strip()
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-    except OSError as error:
-        if error.errno == errno.ENODATA:
-            return None
-        raise
-
-
-def properties(text):
-    return dict(line.split('=', 1) for line in text.splitlines() if '=' in line)
-
-
-def device_key(kind, *identity):
-    data = json.dumps(identity, separators=(',', ':')).encode()
-    return kind + '-' + hashlib.sha256(data).hexdigest()[:32]
 
 
 def native_dependencies():
@@ -2552,14 +1527,6 @@ def unavailable(key, summary):
     return Target(key, summary['name'], summary['connection'], None, 'Disconnected',
                   'Device is unavailable. Reconnect it and select Refresh Devices.',
                   present=False, names=summary.get('names', []), automatic=summary.get('automatic', CONTROLLER))
-
-
-def is_bluetooth_gamepad(props, controller_addresses):
-    # Bluetooth SIG HID Appearance and Classic Peripheral minor classes.
-    cod = props.get('Class') or 0
-    return (props.get('Appearance') in (0x03C3, 0x03C4)
-            or ((cod & 0x1F00) == 0x0500 and ((cod >> 2) & 0x0F) in (1, 2))
-            or props.get('Address', '').lower() in controller_addresses)
 
 
 class Host:
@@ -3202,15 +2169,6 @@ def state_file(home):
     return home/'.config/bazzite-companion-manager'/'wake-bluetooth.json'
 
 
-def load_json(path, fallback):
-    if path.is_symlink():
-        raise ValueError(f'Wake settings path is a symbolic link: {path}')
-    try:
-        return json.loads(path.read_text(encoding='utf-8'))
-    except FileNotFoundError:
-        return fallback
-
-
 def save_text(path, text, mode):
     fd, temp = tempfile.mkstemp(prefix='.' + path.name + '-', dir=path.parent)
     try:
@@ -3222,30 +2180,6 @@ def save_text(path, text, mode):
         os.replace(temp, path)
     finally:
         Path(temp).unlink(missing_ok=True)
-
-
-@contextmanager
-def locked_directory(path, *, system=False):
-    while True:
-        path.mkdir(mode=0o755 if system else 0o700, parents=True, exist_ok=True)
-        try:
-            fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
-        except FileNotFoundError:
-            continue
-        try:
-            actual = os.fstat(fd)
-            if actual.st_uid != os.geteuid() or (system and actual.st_mode & 0o022):
-                raise ValueError('Unsafe ownership or permissions on the wake settings directory.')
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            try:
-                current = path.stat(follow_symlinks=False)
-            except FileNotFoundError:
-                continue
-            if os.path.samestat(actual, current):
-                yield
-                return
-        finally:
-            os.close(fd)
 
 
 def valid_identity(identity):
@@ -3648,6 +2582,10 @@ def _detect(host, home, *, uid=None, rescan=False, audio=True, sources_only=Fals
         failed = {prefix for prefix, label in [('bt-', 'Bluetooth:'), ('usb-', 'USB:')]
                   if any(message.startswith(label) for message in diagnostics)}
         return rows, failed
+    # Keep a physical pad selectable after its live receiver association expires.
+    for key, name in monitor.get('knownControllers', {}).items():
+        if key not in devices and key not in removed and KEY.fullmatch(key):
+            devices[key] = unavailable(key, {'name': name, 'connection': 'Bluetooth' if key.startswith('bt-') else 'USB'})
     counters = wake_event_counters(host)
     classes = {key: classification(monitor, key, target.automatic) for key, target in devices.items()}
     audio_cards, audio_matches, audio_bt_devices, audio_bt_matches = (
@@ -3847,81 +2785,6 @@ ProtectHome=yes
 """
 
 
-def scan_ticks(ms):
-    if type(ms) is not int or not 5 <= ms <= 10240 or ms % 5:
-        raise ValueError('Enter a scan interval from 5 to 10240 ms in steps of 5.')
-    return ms * 8 // 5
-
-
-def scan_radio(index):
-    info = command('/usr/bin/btmgmt','-i',index,'info')
-    address = re.search(r'^\s*addr ([0-9a-fA-F:]{17})\s',info,re.M)
-    settings = re.search(r'current settings: (.*)',info)
-    if address and settings and 'le' in settings[1].split() and ADDRESS.fullmatch(address[1]):
-        return device_key('bt', address[1].lower())
-
-
-def scan_values(index):
-    text = command('/usr/bin/btmgmt','-i',index,'read-sysconfig')
-    fields = {int(k,16): int.from_bytes(bytes.fromhex(v),'little') for k,v in re.findall(
-        r'Type: 0x([\da-fA-F]+)\s+Length: 0?2\s+Value: ([\da-fA-F]{4})\b',text)}
-    interval, window = fields.get(15,0), fields.get(16,0)
-    if 4 <= window <= interval <= 0x4000:
-        return interval, window
-    raise ValueError('Suspend scanning is unavailable on this Bluetooth adapter.')
-
-
-def set_scan(index, radio, ticks, before):
-    if not before[1] <= ticks <= 0x4000:
-        raise ValueError('Choose an interval at least as long as the adapter scan window.')
-    if ticks == before[0]:
-        return
-    if scan_radio(index) != radio or scan_values(index) != before:
-        raise ValueError('Bluetooth settings changed. Refresh devices and try again.')
-    try:
-        command('/usr/bin/btmgmt','-i',index,'set-sysconfig','-v','000f:2:'+ticks.to_bytes(2,'little').hex())
-    except (OSError,ValueError,subprocess.TimeoutExpired):
-        raise ValueError('Could not set the Bluetooth suspend scan interval.') from None
-    if scan_radio(index) != radio or scan_values(index) != (ticks,before[1]):
-        raise ValueError('The adapter did not confirm the requested scan interval.')
-
-
-def scan_records(host):
-    records = {}
-    for path in host.usb_state.glob('scan-bt-*.json'):
-        radio = path.stem[5:]
-        row = load_json(path,None)
-        if row is None:
-            continue
-        if (not KEY.fullmatch(radio) or not isinstance(row,dict) or type(row.get('owner')) is not int
-                or not isinstance(row.get('members'),list) or not row['members']
-                or not all(isinstance(k,str) and k.startswith('bt-') and KEY.fullmatch(k) for k in row['members'])
-                or any(type(row.get(field)) is not int or not 4 <= row[field] <= 0x4000
-                       for field in ('ticks','original') if 'ticks' in row)):
-            raise ValueError('Invalid Bluetooth wake record. Check the saved adapter settings.')
-        records[radio] = row
-    return records
-
-
-def prepare_sleep(host):
-    # The kernel can reset an adapter on reboot or hotplug. Never rely on an old hci number.
-    with locked_directory(host.usb_state,system=True):
-        records = scan_records(host)
-        for path in (host.sysfs/'class/bluetooth').glob('hci*'):
-            index = path.name[3:]
-            if not index.isdecimal():
-                continue
-            try:
-                radio = scan_radio(index)
-                record = records.get(radio)
-                if record and record.get('ticks'):
-                    before = scan_values(index)
-                    if before[0] == record['original']:
-                        set_scan(index,radio,record['ticks'],before)
-            except (OSError,ValueError,subprocess.TimeoutExpired):
-                print('Could not verify Bluetooth suspend scanning on '+path.name,file=sys.stderr)
-
-
 def sync_scan_hook(host):
     # Run a root-owned snapshot only at suspend. Never execute a user's installed Manager as root.
     unit = SCAN_DIR/SCAN_UNIT
@@ -3939,13 +2802,11 @@ def sync_scan_hook(host):
     if helper.is_symlink() or (helper.exists() and not helper.is_file()):
         raise ValueError('The Bluetooth wake helper is managed outside Bazzite Companion.')
     if any(row.get('ticks') for row in scan_records(host).values()):
-        content = marker + Path(__file__).read_text(encoding='utf-8')
+        content = marker + Path(wake_bt_scan_helper.__file__).read_text(encoding='utf-8')
         if saved != content:
             save_text(script,content,0o644)
-        source = Path(controller_bt_audio.__file__).resolve()
-        helper_content = source.read_text(encoding='utf-8')
-        if load_rule(helper) != helper_content:
-            save_text(helper,helper_content,0o644)
+        if saved and 'import controller_bt_audio' in saved:
+            helper.unlink(missing_ok=True)
         if present and link.is_symlink():
             return
         if not present:
@@ -3955,7 +2816,8 @@ def sync_scan_hook(host):
             link.symlink_to(unit)
     else:
         script.unlink(missing_ok=True)
-        helper.unlink(missing_ok=True)
+        if saved and 'import controller_bt_audio' in saved:
+            helper.unlink(missing_ok=True)
         if not present and not link.is_symlink():
             return
         link.unlink(missing_ok=True)
@@ -4107,6 +2969,19 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
             raise ValueError('Wake is unavailable for this device. Refresh Devices & Wake.')
         if remote_requires_admin(row, action, settings, usb_records(host)):
             raise PermissionNeeded('Change this hardware setting in Manager.')
+    if action == 'remove':
+        # Never broaden a selected-device or negative trigger by dropping its last filter.
+        references = {key, hashlib.sha256(ascii(key).encode('ascii')).hexdigest()}
+        rules = load_json(wake_monitor_path(home).with_name('automations.json'), {})
+        if not isinstance(rules,dict) or any(not isinstance(rule,dict)
+                or not isinstance(rule.get('targets',[]),list) for rule in rules.values()):
+            raise ValueError('Could not verify automation device filters. Check the saved automations.')
+        if any(rule.get('target') in references or references.intersection(rule.get('targets', []))
+               or any(references.intersection(leaf.get('ids',[]))
+                      for clause in rule.get('conditions',{}).get('items',[])
+                      for leaf in clause.get('items',[clause]) if leaf.get('kind') in ('connected','absent'))
+               for rule in rules.values()):
+            raise ValueError('This device is used by an automation. Edit its device filter before forgetting it.')
     previous_hardware = set(settings.get('usbDevices',{}).get(key,{}).get('hardware',[]))
     previous_hardware.update((key,row.get('hardwareId')))
     if apply_usb is None:

@@ -19,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 SRC_DIR = HERE / "sources"
 MAP_FILE = HERE / "canonical_pyz_paths.json"
 SHEBANG = b"#!/usr/bin/env python3\n"
+RELEASE_IMAGES = ('controller-devices.png', 'mini.png', 'automation.png', 'remote.png')
 RELEASE_DOCS = (
     "GAMEMODE", "action_aliases", "android_ssh", "remote", "remote_app", "configuration_files",
     "devices", "shortcuts", "custom_actions", "decky_loader", "dependencies", "desktop",
@@ -114,7 +115,12 @@ def build_release_zip(version: str, pyz_path: Path, output_dir: Path = HERE.pare
             zf.writestr(fixed_entry(name, mode), source.read_bytes())
 
         add(pyz_path, f"Bazzite-Companion-{version}.pyz", 0o100755)
-        for name in ("readme.md", "changelog.md", "LICENSE"):
+        # Keep the README usable in an extracted ZIP without copying arbitrary images.
+        zf.writestr(fixed_entry("assets/bcm-icon.png"), icon(128))
+        for name in RELEASE_IMAGES:
+            entry = f"documentation/images/{name}"
+            add(HERE / entry, entry)
+        for name in ("readme.md", "changelog.md", "LICENSE", "SECURITY.md"):
             add(HERE / name, name)
         for name in RELEASE_DOCS:
             entry = f"documentation/{name}.md"

@@ -1,5 +1,5 @@
 <section class="view" id="controllers">
-<header class="page-heading"><div class="page-title"><h2>Devices &amp; Wake</h2><p class="lead">Identify connected peripherals, manage device types, configure hardware wake permissions and set up post-wake automations.</p></div><div class="page-actions"></div></header>
+<header class="page-heading"><div class="page-title"><h2>Devices &amp; Wake</h2><p class="lead">Identify connected peripherals, manage device types, configure hardware wake permissions and set up Startup &amp; Wake rules.</p></div><div class="page-actions"></div></header>
 <div class="subtabs" role="tablist" aria-label="Devices &amp; Wake sections" data-subtab-bar="controllers"></div>
 <div class="tab-panel" id="controller-devices" role="tabpanel" data-section="controller-devices" aria-labelledby="tab-controller-devices">
 <section class="panel" id="controllerDetected">
@@ -43,10 +43,10 @@
  <p class="mini-note" id="wakeMessage" role="status" hidden></p>
 
  <section class="panel wake-after-section" id="wakeAfterSection">
-  <h3>After Wake</h3>
+  <h3>Startup &amp; Wake</h3>
   <div class="wake-automations-block">
-   <div class="topline"><h4>Wake Automations</h4><button class="btn tiny" type="button" id="wakeOpenAutomations" data-goto="automation">Manage All Automations</button></div>
-   <p class="mini-note">Run registered actions or routines after a genuine resume from sleep (shared 6-second connection window).</p>
+   <div class="topline"><h4>Automations</h4><button class="btn tiny" type="button" id="wakeOpenAutomations" data-goto="automation">Manage All Automations</button></div>
+   <p class="mini-note">Run actions after the first ready user session of a boot or after resume. Device detection lasts six seconds.</p>
    <div id="wakeAutomationsHost"></div>
   </div>
  </section>

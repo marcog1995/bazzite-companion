@@ -1052,8 +1052,11 @@ class WakeTests(unittest.TestCase):
 
     def test_suspend_mode_requires_unambiguous_desktop(self):
         for name, mode in [('KDE','desktop'),('gamescope','game'),('steam','game'),('',None),('other',None)]:
-            with patch.object(wake,'command',return_value=name):
+            with (patch.object(wake,'command',return_value=name),
+                  patch.object(wake,'steam_game_mode_ready',return_value=mode=='game')):
                 self.assertEqual(wake.suspend_mode('5'),mode)
+        with patch.object(wake,'command',return_value='gamescope'), patch.object(wake,'steam_game_mode_ready',return_value=False):
+            self.assertIsNone(wake.suspend_mode('5'))
         with patch.object(wake,'command',side_effect=ValueError):
             self.assertIsNone(wake.suspend_mode('5'))
 
@@ -1125,6 +1128,7 @@ class WakeTests(unittest.TestCase):
             return subprocess.CompletedProcess(args,0)
 
         self.enterContext(patch.object(wake,'command',side_effect=management))
+        self.enterContext(patch.object(wake.wake_bt_scan_helper,'command',side_effect=management))
         self.enterContext(patch.object(wake.subprocess,'run',side_effect=privileged))
         self.enterContext(patch.object(self.host,'scan_available',True))
         return transport, [r['id'] for r in self.rows()]
@@ -1204,16 +1208,16 @@ class WakeTests(unittest.TestCase):
         self.assertFalse((wake.SCAN_DIR/wake.SCAN_UNIT).exists())
         self.assertFalse(list(self.host.usb_state.iterdir()))
 
-    def test_scan_hook_stages_controller_audio_helper_for_isolated_python(self):
+    def test_scan_hook_is_standalone_for_isolated_python(self):
         transport,(key,_) = self.scan_fixture()
         self.configure_pad(key,'enable')
         script = self.host.usb_state/'wake-scan.py'
         helper = self.host.usb_state/'controller_bt_audio.py'
         self.assertTrue(script.is_file())
-        self.assertTrue(helper.is_file())
-        self.assertEqual(helper.read_bytes(), (wake.Path(wake.controller_bt_audio.__file__)).read_bytes())
+        self.assertFalse(helper.exists())
+        self.assertTrue(script.read_bytes().endswith(Path(wake.wake_bt_scan_helper.__file__).read_bytes()))
         process = subprocess.Popen(
-            [sys.executable,'-I','-B',str(script),'--help'],
+            [sys.executable,'-ISB',str(script),'--help'],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         out, err = process.communicate(timeout=10)
         self.assertEqual(process.returncode,0,err)
@@ -1225,6 +1229,9 @@ class WakeTests(unittest.TestCase):
     def test_privileged_helper_runs_from_isolated_temporary_staging(self):
         with tempfile.TemporaryDirectory() as work:
             staged = Path(work)
+            from components import WAKE_MODULES
+            for name in WAKE_MODULES:
+                (staged/name).write_bytes(Path(wake.__file__).with_name(name).read_bytes())
             (staged/'wake_on_controller.py').write_bytes(
                 (Path(wake.__file__)).read_bytes())
             (staged/'controller_bt_audio.py').write_bytes(
@@ -2177,6 +2184,22 @@ class ControllerBatteryTests(unittest.TestCase):
         self.assertEqual(status, {'devices': [], 'batteries': []})
         self.assertEqual(self.records(), [])
 
+    def test_topology_coalesces_events_and_closes_sources(self):
+        from unittest.mock import Mock
+        glib, sock, reconcile = Mock(), Mock(), Mock()
+        glib.timeout_add.return_value = 7
+        glib.io_add_watch.return_value = 8
+        monitor = wake.TopologyMonitor(glib,sock,lambda:True,reconcile)
+        monitor.start()
+        monitor.queue()
+        glib.timeout_add.assert_called_once()
+        self.assertEqual(monitor.when_idle(),glib.SOURCE_CONTINUE)
+        monitor.close()
+        monitor.close()
+        self.assertEqual([call.args for call in glib.source_remove.call_args_list],[(7,),(8,)])
+        sock.close.assert_called_once()
+        reconcile.assert_not_called()
+
     def test_controller_uevent_classifies_hardware_and_battery_changes(self):
         self.assertTrue(wake.controller_uevent(b'ACTION=add\0SUBSYSTEM=input\0', (0, 1)))
         self.assertTrue(wake.controller_uevent(b'ACTION=remove\0SUBSYSTEM=usb\0', (0, 1)))
@@ -2235,6 +2258,14 @@ class ControllerBatteryTests(unittest.TestCase):
         sources,_ = wake.device_sources(self.home,host=self.host)
         self.assertFalse(sources[paired[0]['id']]['connected'])
         self.assertNotEqual(sources[parent['id']]['deviceType'],'Controller')
+        key = paired[0]['id']
+        rules = wake.wake_monitor_path(self.home).with_name('automations.json')
+        rules.write_text(json.dumps({'test': {'event':'wake-none-selected','targets':[key]}}))
+        with self.assertRaisesRegex(ValueError, 'automation'):
+            wake.change_device(self.home,key,'remove',host=self.host,confirmed=True)
+        rules.unlink()
+        wake.change_device(self.home,key,'remove',host=self.host,confirmed=True)
+        self.assertNotIn(key,wake.device_sources(self.home,host=self.host)[0])
 
     def test_identical_pucks_use_the_live_parent_for_each_slot(self):
         readers = {}

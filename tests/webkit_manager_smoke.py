@@ -1111,14 +1111,15 @@ def exercise_quick_layout(html, origin):
         run("fixtureModules.power=true;fixtureActionFavorites={desktop:'',game:''};fixtureActionCatalog.groups.push({id:'sessions',entries:[{id:'desktop',name:'Switch to KDE Plasma'},{id:'game',name:'Switch to Game Mode'}]});setManagerMode('mini');return true;")
         wait_for(lambda:run("return document.querySelectorAll('#miniStatusSummary strong').length")=='4')
         assert run("""const buttons=[...document.querySelectorAll('[data-mini-quick]:not([hidden])')];
-          return buttons.filter(b=>['select-audio','select-display','app-launcher'].includes(b.dataset.miniQuick)).every(b=>b.querySelector('span').offsetHeight<20) && buttons.length===9 && document.querySelectorAll('#miniFavorites svg').length===2 &&
+          return buttons.filter(b=>['select-audio','select-display','app-launcher'].includes(b.dataset.miniQuick)).every(b=>b.querySelector('span').offsetHeight<20) && buttons.length===11 && document.querySelectorAll('#miniFavorites svg').length===2 &&
             document.querySelector('#miniFavorites').textContent.includes('Switch to Desktop Mode') &&
             buttons.every(b=>b.offsetHeight===buttons[0].offsetHeight&&Math.abs(b.querySelector('svg').getBoundingClientRect().left-b.getBoundingClientRect().left-5)<2)&&
             buttons.every(b=>b.querySelectorAll('svg').length===1 && Math.abs(b.offsetWidth-buttons[0].offsetWidth)<=1&&b.scrollWidth<=b.clientWidth)
             && document.querySelector('#miniStatusSummary strong').textContent==='0%'
             && document.querySelector('#miniBody').scrollWidth<=innerWidth;""")=='true'
         run("window.panelHeight=document.querySelector('#miniBody').scrollHeight;return true;")
-        for key,title,ready in [('select-display','Select Display','select'),
+        for key,title,ready in [('search-actions','Search Actions','input[type=search]'),
+                                ('select-display','Select Display','select'),
                                 ('select-audio','Select Audio','select'),
                                 ('app-launcher','App Launcher','.app-results'),
                                 ('sleep-timer','Sleep Timer','[aria-label="Timer action"]')]:
@@ -1131,6 +1132,13 @@ def exercise_quick_layout(html, origin):
                 body.scrollWidth<=body.clientWidth && dialog.offsetWidth<=innerWidth &&
                 dialog.offsetHeight<=innerHeight && dialog.querySelector('.topline button:last-child').getBoundingClientRect().top>0 &&
                 document.querySelector('#miniBody').scrollHeight===panelHeight && dialog.querySelector('h3').textContent;""")==title,key
+            if key=='search-actions':
+                run('''const search=document.querySelector('.quick-control-body input[type=search]');
+                  search.value='Volume up';search.dispatchEvent(new Event('input'));
+                  document.querySelector('.quick-control-body .mini-chip-grid button').click();return true;''')
+                wait_for(lambda:run('''return fixtureActionRequests.some(r=>r.path==='/api/actions-test/run' &&
+                    r.action==='audio-111111111111') && $('toast').getBoundingClientRect().height>0;''')=='true')
+                continue
             if key=='sleep-timer':
                 run("document.querySelector('.quick-control-body .mini-quick-row button').click();return true;")
                 wait_for(lambda:run("return document.querySelector('.quick-control-body small')?.textContent.includes('15 min')")=='true')
@@ -1145,6 +1153,16 @@ def exercise_quick_layout(html, origin):
                 run("document.querySelector('.quick-control-dialog .topline button').click();return true;")
             wait_for(lambda:run("return !document.querySelector('.quick-control-dialog')")=='true')
             assert run("return document.documentElement.dataset.mode==='mini'&&!requests.includes('/api/window/compact')")=='true'
+        run("""fixtureModules={};fixtureControllers=false;fixtureTransfer=false;requests.length=0;
+          for(let i=0;i<3;i++)window.dispatchEvent(new Event('focus'));
+          document.dispatchEvent(new Event('visibilitychange'));return true;""")
+        wait_for(lambda:run("return document.querySelector('[data-mini-quick=file-transfer]').hidden")=='true')
+        assert run("""return requests.filter(p=>p==='/api/state').length===1 &&
+          !requests.some(p=>p==='/api/screens'||p==='/api/lan/remote') &&
+          document.querySelector('[data-mini-quick=devices]').hidden;""")=='true'
+        run("setManagerMode('full','manager-settings');return true;")
+        wait_for(lambda:run("""return requests.some(p=>p.startsWith('/api/manager/changes')) &&
+          $('lanWakeAdapters').textContent.includes('Ethernet fixture');""")=='true')
     finally:
         window.destroy()
 
@@ -2148,12 +2166,17 @@ def exercise(html, origin, width):
         Number(row.querySelector('[data-f=scale]').value)===1.5 &&
         document.querySelector('#displayMonitorBar [data-monitor-select=HDMI-A-1]').getAttribute('aria-selected')==='true' &&
         document.querySelectorAll('#displayMonitorBar [aria-selected=true]').length===1;''') == 'true'
-    run("document.getElementById('hdmiCecRefresh').click();return true;")
+    assert run('''const bar=document.getElementById('displayMonitorBar');
+      const first=bar.querySelector('[aria-selected=true]');
+      first.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+      return first!==document.activeElement && bar.querySelector('[aria-selected=true]')===document.activeElement;''')=='true'
+    run("tab('screens-cec');document.getElementById('hdmiCecRefresh').click();return true;")
     wait_for(lambda: run("return document.getElementById('hdmiCecBadge').textContent") == 'Enabled')
     assert run("""return [...document.querySelectorAll('[data-cec-action]')].filter(btn=>!btn.hidden)
       .map(btn=>btn.dataset.cecAction).join(',')""") == 'active-source'
     run("return loadGameModeAndCec().then(()=>true)")
     assert run("return document.getElementById('hdmiCecDirectWrap').hidden") == 'true'
+    run("tab('screens-profiles');return true;")
     assert run("""const profile=screens.profiles[curScreen], id=selectedOutputId;
       const saved=profile.outputs[id];
       try {
@@ -2177,6 +2200,12 @@ def exercise(html, origin, width):
         profile.outputs[id]=saved;
         renderSelectedOutput(profile);
       }""") == 'true'
+    assert run('''const original=screens;
+      await loadKeyboard();
+      if(screens!==original||!screenBaseline)return false;
+      switchProfileType(true);
+      switchProfileType(false);
+      return screens===original;''')=='true'
     assert run('''const before=structuredClone(screenBaseline),id=curScreen;
       const ask=bcmCompanion.ask;
       try{

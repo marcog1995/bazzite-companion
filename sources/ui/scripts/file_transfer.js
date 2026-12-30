@@ -37,10 +37,11 @@ function renderTransferSelection(){
  if(list.dataset.key!==key){
   list.dataset.key=key;
   list.replaceChildren(...transferSelection.map(file=>transferRow(
-   file.name,transferBytes(file.size),transferBusy?'':'Remove',()=>{
+   file.name,transferBytes(file.size),transferBusy?'':'Remove',()=>run(async()=>{
+    await api(transferEndpoint,{operation:'discard',id:file.id});
     transferSelection=transferSelection.filter(item=>item!==file);
     renderTransferSelection();
-   })));
+   }))));
  }
  $('transferChoose').disabled=transferBusy||!transferView?.available;
  $('transferRecipient').disabled=transferBusy||!transferView?.recipients?.length;
@@ -159,7 +160,7 @@ $('transferDirectory').onclick=()=>run(async()=>{
 $('transferOpen').onclick=()=>run(()=>api(transferEndpoint,{operation:'open'}));
 $('transferChoose').onclick=()=>run(async()=>{
  const result=await api(transferEndpoint,{operation:'choose'});
- transferSelection=result.files;
+ if(result.files.length)transferSelection=result.files;
  renderTransferSelection();
 });
 async function uploadDroppedFiles(fileList){

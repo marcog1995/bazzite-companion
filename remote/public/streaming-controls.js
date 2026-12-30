@@ -481,7 +481,7 @@ export function trackStreamingControls(stage,signal,options={}){
     const itemsBox=el('div',{class:'streaming-popover-items'},items.map(([id,label])=>{
       const triggerItem=async(hold=false)=>{
         if(['settings','mouse','touch','disconnect'].includes(id)){
-          secondaryLife?.abort();secondaryLife=null;secondaryAnchor=null;
+          close(true);
           run(id,hold);
           return;
         }
@@ -509,12 +509,15 @@ export function trackStreamingControls(stage,signal,options={}){
     secondary.replaceChildren(...parts);
     show(mode);
   }
-  function run(id,hold=false){
+  async function run(id,hold=false){
     if(id==='bar'){if(pending)return;modal='';show('bar');return;}
     if(id==='menu'){modal='';show('menu');return;}
     if(id==='settings'){openSettings();return;}
     if(id==='mouse'||id==='touch'){openSettings('mouse');return;}
-    if(id==='disconnect'&&!(options.confirmDisconnect?options.confirmDisconnect():window.confirm('Stop streaming?')))return;
+    if(id==='disconnect'){
+      const confirmed=await (options.confirmDisconnect?.()??bcmCompanion.ask('Stop streaming?'));
+      if(!confirmed||signal.aborted)return;
+    }
     if(id==='gamepad'){modal='';show('collapsed');}
     else if(mode==='menu')show('collapsed');
     options.command?.(id,hold);

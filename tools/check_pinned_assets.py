@@ -16,7 +16,6 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
-HOST_DEPENDENCIES = ROOT / 'sources' / 'host_dependencies.py'
 STREAMING_PROVIDER = ROOT / 'sources' / 'streaming_provider.py'
 API_BASE = 'https://api.github.com/repos'
 SUNSHINE_REPO = 'SunshineStream/Sunshine'
@@ -184,13 +183,12 @@ def _read_dict(name, text, path):
     return value
 
 
-def load_pinned(host_path=HOST_DEPENDENCIES, streaming_path=STREAMING_PROVIDER):
-    host_path, streaming_path = Path(host_path), Path(streaming_path)
-    host_text = host_path.read_text(encoding='utf-8')
+def load_pinned(streaming_path=STREAMING_PROVIDER):
+    streaming_path = Path(streaming_path)
     stream_text = streaming_path.read_text(encoding='utf-8')
     return {
-        'sunshine_version': _read_version('SUNSHINE_VERSION', host_text, host_path),
-        'sunshine_rpms': _read_dict('SUNSHINE_RPMS', host_text, host_path),
+        'sunshine_version': _read_version('SUNSHINE_VERSION', stream_text, streaming_path),
+        'sunshine_rpms': _read_dict('SUNSHINE_RPMS', stream_text, streaming_path),
         'bridge_version': _read_version('BRIDGE_VERSION', stream_text, streaming_path),
         'bridge_assets': _read_dict('BRIDGE_ASSETS', stream_text, streaming_path),
         'sunshine_assets': _read_dict('SUNSHINE_ASSETS', stream_text, streaming_path),
@@ -201,8 +199,8 @@ def _strip_v(tag):
     return tag[1:] if tag.startswith('v') else tag
 
 
-def check_pinned(host_path=HOST_DEPENDENCIES, streaming_path=STREAMING_PROVIDER, *, out=print):
-    pinned = load_pinned(host_path, streaming_path)
+def check_pinned(streaming_path=STREAMING_PROVIDER, *, out=print):
+    pinned = load_pinned(streaming_path)
     latest_sunshine = fetch_latest_tag(SUNSHINE_REPO)
     latest_bridge = fetch_latest_tag(BRIDGE_REPO)
     result = {}
@@ -244,20 +242,18 @@ def _replace_assignment(name, kind, replacement, text, path):
 
 
 def prepare_text_updates(*, sunshine=None, bridge=None,
-                         host_path=HOST_DEPENDENCIES, streaming_path=STREAMING_PROVIDER):
-    host_path, streaming_path = Path(host_path), Path(streaming_path)
-    host_text = host_path.read_text(encoding='utf-8')
+                         streaming_path=STREAMING_PROVIDER):
+    streaming_path = Path(streaming_path)
     stream_text = streaming_path.read_text(encoding='utf-8')
     updates = {}
     if sunshine is not None:
         version, rpms, assets = sunshine
-        new_host = _replace_assignment('SUNSHINE_VERSION', 'version',
-            format_version('SUNSHINE_VERSION', version), host_text, host_path)
-        new_host = _replace_assignment('SUNSHINE_RPMS', 'dict',
-            format_rpms(rpms), new_host, host_path)
+        new_stream = _replace_assignment('SUNSHINE_VERSION', 'version',
+            format_version('SUNSHINE_VERSION', version), stream_text, streaming_path)
+        new_stream = _replace_assignment('SUNSHINE_RPMS', 'dict',
+            format_rpms(rpms), new_stream, streaming_path)
         new_stream = _replace_assignment('SUNSHINE_ASSETS', 'dict',
-            format_assets('SUNSHINE_ASSETS', assets), stream_text, streaming_path)
-        updates[host_path] = new_host
+            format_assets('SUNSHINE_ASSETS', assets), new_stream, streaming_path)
         updates[streaming_path] = new_stream
     if bridge is not None:
         version, assets = bridge
@@ -368,10 +364,9 @@ def _bridge_update(version, pinned):
 def _print_preview(sunshine=None, bridge=None):
     if sunshine is not None:
         version, rpms, assets = sunshine
-        print('# sources/host_dependencies.py')
+        print('# sources/streaming_provider.py')
         print(format_version('SUNSHINE_VERSION', version))
         print(format_rpms(rpms))
-        print('# sources/streaming_provider.py')
         print(format_assets('SUNSHINE_ASSETS', assets))
     if bridge is not None:
         if sunshine is None:
@@ -397,7 +392,7 @@ def build_parser():
     return parser
 
 
-def main(argv=None, *, host_path=HOST_DEPENDENCIES, streaming_path=STREAMING_PROVIDER):
+def main(argv=None, *, streaming_path=STREAMING_PROVIDER):
     args = build_parser().parse_args(argv)
     try:
         if args.fedora is not None and not args.sunshine:
@@ -409,9 +404,9 @@ def main(argv=None, *, host_path=HOST_DEPENDENCIES, streaming_path=STREAMING_PRO
         if not args.check and not (args.sunshine or args.bridge):
             args.check = True
         if args.check:
-            check_pinned(host_path, streaming_path)
+            check_pinned(streaming_path)
             return 0
-        pinned = load_pinned(host_path, streaming_path)
+        pinned = load_pinned(streaming_path)
         sunshine = None
         bridge = None
         if args.sunshine:
@@ -420,7 +415,7 @@ def main(argv=None, *, host_path=HOST_DEPENDENCIES, streaming_path=STREAMING_PRO
         if args.bridge:
             bridge = _bridge_update(args.bridge, pinned)
         updates = prepare_text_updates(sunshine=sunshine, bridge=bridge,
-                                       host_path=host_path, streaming_path=streaming_path)
+                                       streaming_path=streaming_path)
         _print_preview(sunshine, bridge)
         if args.apply:
             apply_text_updates(updates)

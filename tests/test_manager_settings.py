@@ -41,6 +41,15 @@ class ManagerSettingsTests(TestCase):
         self.assertEqual(preferences.window_size(400,300),((400,300),(400,300)))
         self.assertEqual(preferences.window_size(1920,1080),((860,600),(1320,860)))
 
+    def test_ambiguous_connector_names_cannot_switch_the_desktop(self):
+        import display_discovery as displays
+        physical = {key:dict(id=key,name=key,enabled=True) for key in ('HDMI-A-1','HDMI-1')}
+        kde = dict(available=True,displays=[dict(name='HDMI-1',enabled=True)])
+        def inventory():
+            return displays.connected_displays(physical,kde)
+        with self.assertRaisesRegex(ValueError,'no longer available'):
+            displays.select_display('HDMI-A-1', inventory, self.fail)
+
     def test_remote_guided_setup_persists_only_valid_choices(self):
         defaults = preferences.remote_setup()
         selected = {**defaults, 'connection':'https', 'streaming':'requested',

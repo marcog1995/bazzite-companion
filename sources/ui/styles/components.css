@@ -29,7 +29,7 @@
 .chip.neutral {background:var(--panel2);color:var(--muted)}
 .badge-row {display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;min-width:0}
 .summary-grid {grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:var(--gap);align-items:stretch}
-.summary-card {display:flex;flex-direction:column;gap:.35rem;padding:.9rem 1rem;min-width:0;min-height:0}
+.summary-card {display:flex;flex-direction:column;gap:.35rem;padding:.9rem 1rem;min-width:0;min-height:120px}
 .summary-card.is-empty .summary-meta {margin-bottom:0}
 .dashboard-transfers-details {margin:.15rem 0}
 .summary-top {display:flex;justify-content:space-between;align-items:flex-start;gap:.5rem;flex-wrap:wrap}

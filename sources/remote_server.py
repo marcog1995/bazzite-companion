@@ -1,19 +1,21 @@
 """Shared Remote application and independent connection listeners."""
 from __future__ import annotations
+from remote_download import (
+    DOWNLOAD as DOWNLOAD,
+    FileHandler as FileHandler,
+)
+from remote_socket import (
+    InputSocketHandler as InputSocketHandler,
+)
 
 from collections import deque
 from contextlib import ExitStack
-import base64
-import binascii
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from http.cookies import CookieError, SimpleCookie
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import secrets
 import signal
 import sys
 import socket
@@ -22,7 +24,7 @@ import subprocess
 import threading
 import time
 import release_manager
-from urllib.parse import urlsplit, parse_qs, quote
+from urllib.parse import urlsplit, parse_qs
 
 import bcm_log
 import file_transfer as transfers
@@ -37,6 +39,7 @@ import manager_wake
 import wake_on_lan
 from components import FEATURE_FOR_COMPONENT, FEATURES, has_scripts
 import remote_access as access
+from remote_access import API_PREFIX as PREFIX
 import remote_acme
 import remote_media
 import remote_integrations as integrations
@@ -48,8 +51,6 @@ import remote_input
 import remote_sync as sync
 import wake_on_controller
 
-PREFIX = '/bcm/v1/'
-DOWNLOAD = PREFIX + 'file-download/'
 FAVORITES_ACCEPT = 'application/json; bcm-favorites=1'
 STATIC = access.STATIC
 VERSIONED_STATIC = re.compile(r'^(?:b|v)=[a-f0-9]{16}$')
@@ -458,7 +459,7 @@ def run_action(data, scopes):
     return {'message': result['message']} if entry['custom'] else result
 
 
-class RemoteHandler(BaseHTTPRequestHandler):
+class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
     server_version = 'BazziteCompanionRemote'
     timeout = 8
 
@@ -475,6 +476,11 @@ class RemoteHandler(BaseHTTPRequestHandler):
             self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'SAMEORIGIN' if embedded else 'DENY')
+        if not embedded and mime.startswith('text/html'):
+            self.send_header('Content-Security-Policy',
+                "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; "
+                "media-src 'self' blob:; connect-src 'self' https: ws: wss:; frame-src 'self' blob:; "
+                "worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         if embedded:
             self.send_header('Permissions-Policy', 'camera=(), microphone=()')
         self.send_header('Referrer-Policy', 'no-referrer')
@@ -616,209 +622,6 @@ class RemoteHandler(BaseHTTPRequestHandler):
         if self.path.startswith(capture.PREFIX):
             return self.streaming_proxy()
         self.dispatch()
-
-    def _websocket_read(self):
-        original_timeout = self.connection.gettimeout()
-
-        def exact(size):
-            data = bytearray()
-            while len(data) < size:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise ValueError('WebSocket frame took too long.')
-                self.connection.settimeout(remaining)
-                try:
-                    part = self.connection.recv(size-len(data))
-                except socket.timeout as error:
-                    raise ValueError('Incomplete WebSocket frame.') from error
-                if not part:
-                    raise EOFError
-                data.extend(part)
-            return bytes(data)
-        # A buffered HTTP reader cannot be reused after a socket timeout.
-        # Browser clients begin sending frames only after the upgrade reply.
-        first_byte = self.connection.recv(1)
-        if not first_byte:
-            raise EOFError
-        deadline = time.monotonic()+3
-        try:
-            first, second = first_byte[0], exact(1)[0]
-            final, opcode = bool(first & 0x80), first & 0x0f
-            if first & 0x70 or not final or not second & 0x80:
-                raise ValueError('Invalid WebSocket frame.')
-            length = second & 0x7f
-            if length == 126:
-                length = int.from_bytes(exact(2),'big')
-            elif length == 127:
-                length = int.from_bytes(exact(8),'big')
-            if length > remote_input.MAX_EVENT_BYTES or opcode >= 8 and length > 125:
-                raise ValueError('Oversized WebSocket frame.')
-            mask = exact(4)
-            payload = bytearray(exact(length))
-        finally:
-            self.connection.settimeout(original_timeout)
-        for index in range(length):
-            payload[index] ^= mask[index & 3]
-        return opcode, bytes(payload)
-
-    def _websocket_send(self, opcode, payload=b''):
-        if len(payload) > 125:
-            raise ValueError('WebSocket control frame is too large.')
-        self.connection.sendall(bytes((0x80|opcode,len(payload)))+payload)
-
-    def _websocket_close(self, code=1000):
-        self._websocket_send(8,code.to_bytes(2,'big'))
-
-    def remote_input_socket(self):
-        config = self.server.config
-        origins = self.headers.get_all('Origin') or []
-        keys = self.headers.get_all('Sec-WebSocket-Key') or []
-        protocols = self.headers.get_all('Sec-WebSocket-Protocol') or []
-        connection = {part.strip().lower() for value in self.headers.get_all('Connection') or []
-                      for part in value.split(',')}
-        upgrade = self.headers.get_all('Upgrade') or []
-        offered = [part.strip() for value in protocols for part in value.split(',')]
-        auth_values = [value for value in offered if value.startswith('bcm-auth.')]
-        match = re.fullmatch(r'bcm-auth\.([0-9a-f]{32})\.([A-Za-z0-9_-]{43})',auth_values[0]) if len(auth_values)==1 else None
-        device = token = None
-        try:
-            valid_key = len(keys)==1 and len(base64.b64decode(keys[0],validate=True))==16
-        except (ValueError,binascii.Error):
-            valid_key = False
-        try:
-            if match:
-                device,token = match.groups()
-                authenticated,scopes = access.authorize(f'Bearer {device}.{token}',mode=access.mode(config))
-            else:
-                authenticated,scopes = None,()
-        except (ValueError,PermissionError):
-            authenticated,scopes = None,()
-        if (self.path != PREFIX+'remote-input-socket' or not self.host_allowed() or
-                not access.active_config(config) or origins != [self.request_origin()] or
-                self.headers.get('Sec-WebSocket-Version') != '13' or upgrade != ['websocket'] or
-                'upgrade' not in connection or 'bcm-remote-input-v1' not in offered or not valid_key):
-            return self.send(403,{'error':'Remote Input access denied'})
-        if authenticated != device:
-            if not self.server.rate('auth', 40, 60, self.rate_peer()):
-                return self.send(429, {'error': 'Wait before retrying authentication'})
-            return self.send(403,{'error':'Remote Input access denied'})
-        if remote_input.SCOPE not in scopes:
-            return self.send(403,{'error':'Remote Input access denied'})
-        if not manager_components.component_enabled('remote-input'):
-            return self.send(409,{'error':'Remote Input is disabled in Manager Settings.'})
-        if not has_scripts(core.BIN,'remote-input'):
-            return self.send(409,{'error':'Install the Remote Input component in the Manager.'})
-        if not remote_input.socket_available():
-            return self.send(503,{'error':'Remote Input is unavailable. Check the ydotool input service.'})
-        app = self.server.application
-        if not app.input_slot.acquire(blocking=False):
-            return self.send(409,{'error':'Another device is controlling Remote Input.'})
-        worker = None
-        try:
-            worker = remote_input.InputWorker(core.BIN)
-            accept = base64.b64encode(hashlib.sha1(
-                (keys[0]+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode('ascii')).digest()).decode('ascii')
-            self.wfile.write(('HTTP/1.1 101 Switching Protocols\r\n'
-                'Upgrade: websocket\r\nConnection: Upgrade\r\n'
-                f'Sec-WebSocket-Accept: {accept}\r\n'
-                'Sec-WebSocket-Protocol: bcm-remote-input-v1\r\n'
-                'Cache-Control: no-store\r\n\r\n').encode('ascii'))
-            self.wfile.flush()
-            self.connection.settimeout(remote_input.IDLE_TIMEOUT)
-            self._websocket_send(1,b'{"type":"ready","buttonHold":true}')
-            ping_sent = False
-            last_auth_check = time.monotonic()
-            interval_start = time.monotonic()
-            interval_count = pad_count = 0
-            while not self.server.finished.is_set():
-                try:
-                    opcode,payload = self._websocket_read()
-                except socket.timeout:
-                    if ping_sent:
-                        break
-                    if not self._remote_input_still_authorized(device,token,config):
-                        self._websocket_close(1008)
-                        break
-                    self._websocket_send(9,secrets.token_bytes(8))
-                    ping_sent = True
-                    self.connection.settimeout(remote_input.PONG_TIMEOUT)
-                    continue
-                now = time.monotonic()
-                if now-last_auth_check >= remote_input.AUTHORIZATION_INTERVAL:
-                    if not self._remote_input_still_authorized(device,token,config):
-                        self._websocket_close(1008)
-                        break
-                    last_auth_check = now
-                if opcode == 8:
-                    self._websocket_send(8,payload[:125])
-                    break
-                if opcode == 9:
-                    self._websocket_send(10,payload)
-                    continue
-                if opcode == 10:
-                    ping_sent = False
-                    self.connection.settimeout(remote_input.IDLE_TIMEOUT)
-                    continue
-                if opcode != 1:
-                    self._websocket_close(1003)
-                    break
-                try:
-                    event = json.loads(payload.decode('utf-8'),parse_constant=lambda _value: (_ for _ in ()).throw(ValueError()))
-                    remote_input.event_arguments(event)
-                    import component_state
-                    if not component_state.enabled('remote-input', core.HOME):
-                        self._websocket_close(1008)
-                        break
-                    now = time.monotonic()
-                    if now-interval_start >= 1:
-                        interval_start,interval_count,pad_count = now,0,0
-                    if event['type'] == 'gamepad':
-                        pad_count += 1
-                    else:
-                        interval_count += 1
-                    # Keep pointer/keyboard limits intact. Pad axis samples are
-                    # coalesced by the client and may coincide with pointer input.
-                    if interval_count > 100 or pad_count > 240:
-                        self._websocket_close(1013)
-                        break
-                    if event.get('type') == 'keepalive':
-                        self._websocket_send(1,b'{"type":"heartbeat"}')
-                    elif event['type'] == 'qam':
-                        # Use the same host context as streaming QAM. The
-                        # transient uinput worker and its device stay alive.
-                        try:
-                            worker.send({'type':'gamepad-neutral'})
-                            remote_input.send_qam()
-                        except (ValueError,OSError,RuntimeError,ImportError,subprocess.SubprocessError):
-                            self._websocket_send(1,b'{"type":"qam-unavailable"}')
-                    else:
-                        worker.send(event)
-                except remote_input.TextUnavailable:
-                    self._websocket_send(1,b'{"type":"text-unavailable"}')
-                except RuntimeError:
-                    self._websocket_close(1011)
-                    break
-                except (UnicodeDecodeError,ValueError,TypeError,RecursionError):
-                    self._websocket_close(1008)
-                    break
-        except (EOFError,OSError,ValueError,RuntimeError,subprocess.SubprocessError):
-            # Before switching protocols, report a normal HTTP failure.
-            if worker is None:
-                return self.send(503,{'error':'The Remote Input worker could not start.'})
-        finally:
-            if worker is not None:
-                worker.close()
-            app.input_slot.release()
-
-    def _remote_input_still_authorized(self,device,token,config):
-        if (self.server.finished.is_set() or not access.active_config(config) or
-                not remote_input.available(core.BIN) or not manager_components.component_enabled('remote-input')):
-            return False
-        try:
-            key,scopes = access.authorize(f'Bearer {device}.{token}',mode=access.mode(config))
-            return key == device and remote_input.SCOPE in scopes
-        except (OSError,ValueError,PermissionError):
-            return False
 
     def do_PATCH(self):
         self.streaming_proxy()
@@ -998,6 +801,8 @@ class RemoteHandler(BaseHTTPRequestHandler):
             if 'control' not in scopes:
                 raise PermissionError
             import pc_status
+            if data.get('op')=='quitGame':
+                return self.send(200,pc_status.quit_game(data))
             return self.send(200,pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True))
         import automation
         if not automation.SCOPES.issubset(scopes):
@@ -1143,125 +948,6 @@ class RemoteHandler(BaseHTTPRequestHandler):
                     remote=config,input_id=data.get('inputId'))
             return self.send(200,{'active':False,'recoveryPending':self.server.streaming.layout_pending(),
                                   'displayRecovery':self.server.streaming.recovery_status()})
-
-    def verify_transfer(self, device):
-        if (self.server.finished.is_set() or not access.active_config(self.server.config)
-                or not transfers.authorized(device) or not manager_components.component_enabled('file-transfer')):
-            raise PermissionError
-
-    def file_request(self, route, device):
-        app = self.server.application
-        queue = app.transfers
-        if route == 'files':
-            return self.send(200, {'files': queue.rows(device)})
-        if route == 'file-upload':
-            query = parse_qs(urlsplit(self.path).query, max_num_fields=2, errors='strict')
-            lengths = self.headers.get_all('Content-Length') or []
-            if (self.headers.get('Transfer-Encoding') or len(lengths) != 1
-                    or not re.fullmatch(r'[0-9]{1,11}', lengths[0])
-                    or self.headers.get('Content-Type') != 'application/octet-stream'
-                    or set(query) != {'id','name'} or any(len(values) != 1 for values in query.values())):
-                raise transfers.TransferError('Send a single file with its name and size.')
-            if not app.transfer_slots.acquire(blocking=False):
-                return self.send(429, {'error':'Other files are being transferred. Try again shortly.'})
-            try:
-                with transfers.maintenance_gate():
-                    self.verify_transfer(device)
-                    result = queue.receive(query['id'][0], device, query['name'][0], int(lengths[0]),
-                                           self.rfile, lambda: self.verify_transfer(device))
-            finally:
-                app.transfer_slots.release()
-            return self.send(200, result)
-        payload = self.content()
-        key = transfers.identifier(payload.get('id'))
-        if route == 'file-decline':
-            saved = payload.get('saved') is True
-            queue.remove(key, device=device, saved=saved)
-            return self.send(200, {'state':'completed' if saved else 'declined'})
-        if self.headers.get('Origin') != self.request_origin() or not self.media_peer():
-            raise transfers.TransferError('Open Remote directly from the paired PC to download files.')
-        with queue.download(key, device):
-            pass
-        preview = payload.get('purpose') == 'preview'
-        now = time.monotonic()
-        ticket = secrets.token_urlsafe(32)
-        with app.session_lock:
-            app.download_tickets = {value: entry for value, entry in app.download_tickets.items()
-                                    if entry[0] > now}
-            if len(app.download_tickets) >= 96:
-                return self.send(429, {'error':'Too many pending downloads. Try again shortly.'})
-            app.download_tickets[ticket] = (now + 90, device, key, self.request_origin(), self.media_peer(), preview)
-        flags = '; Secure' if access.mode(self.server.config) != 'http' else ''
-        cookie = f'bcm_file={ticket}; Path={DOWNLOAD}{key}; Max-Age=90; HttpOnly; SameSite=Strict{flags}'
-        return self.send(200, {'path':DOWNLOAD + key}, extra={'Set-Cookie':cookie})
-
-    def file_download(self):
-        started = False
-        reporting = False
-        app = self.server.application
-        try:
-            if not self.host_allowed() or self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
-                raise PermissionError
-            key = transfers.identifier(self.path.removeprefix(DOWNLOAD))
-            cookies = SimpleCookie(self.headers.get('Cookie', ''))
-            ticket = cookies.get('bcm_file')
-            with app.session_lock:
-                entry = app.download_tickets.get(ticket.value) if ticket else None
-                if not entry or entry[0] <= time.monotonic() or entry[2:5] != (
-                        key, self.request_origin(), self.media_peer()):
-                    raise PermissionError
-            device = entry[1]
-            preview = entry[5]
-            self.verify_transfer(device)
-            if not app.transfer_slots.acquire(blocking=False):
-                return self.send(429, {'error':'Other files are being transferred. Try again shortly.'})
-            try:
-                with transfers.maintenance_gate(), app.transfers.download(key, device,exclusive=True) as (source, row):
-                    self.verify_transfer(device)
-                    try:
-                        if not preview:
-                            app.transfers.download_progress(key,device,0)
-                            reporting = True
-                        self.send_response(200)
-                        self.send_header('Content-Type', 'application/octet-stream')
-                        self.send_header('Content-Length', str(row['size']))
-                        encoded = quote(row['name'], safe='')
-                        fallback = re.sub(r'[^A-Za-z0-9._ -]','_',row['name']).strip('.') or 'download'
-                        self.send_header('Content-Disposition', f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
-                        self.send_header('Cache-Control', 'private, no-store')
-                        self.send_header('X-Content-Type-Options', 'nosniff')
-                        self.send_header('Referrer-Policy', 'no-referrer')
-                        self.end_headers()
-                        started = True
-                        last = time.monotonic()
-                        digest = hashlib.sha256()
-                        remaining = row['size']
-                        while content := source.read(transfers.CHUNK):
-                            digest.update(content)
-                            remaining -= len(content)
-                            if remaining == 0 and digest.hexdigest() != row['digest']:
-                                raise transfers.TransferError('The download failed its integrity check.')
-                            now = time.monotonic()
-                            if now - last >= 1:
-                                self.verify_transfer(device)
-                                app.transfers.check_download(key, device)
-                                if not preview:
-                                    app.transfers.download_progress(key,device,row['size']-remaining)
-                                last = now
-                            self.wfile.write(content)
-                        if remaining or digest.hexdigest() != row['digest']:
-                            raise transfers.TransferError('The download failed its integrity check.')
-                        if not preview:
-                            app.transfers.delivered(key, device)
-                            reporting = False
-                    finally:
-                        if reporting:
-                            app.transfers.download_progress(key,device,None)
-            finally:
-                app.transfer_slots.release()
-        except (CookieError, OSError, ValueError):
-            if not started:
-                self.send(403, {'error':'This download is unavailable. Open Incoming Files again.'})
 
     def host_state(self, scopes, device=None, components=None):
         files = transfers.SCOPE in scopes
@@ -1563,9 +1249,12 @@ def start(config, application=None):
                     else:
                         remote_acme.record_renewal_status(config, 'ok')
                     next_due = time.time() + RENEWAL_INTERVAL_SECONDS
-                except (OSError,ValueError) as error:
+                except Exception as error:
                     safe = str(error) if isinstance(error, remote_acme.SetupError) else 'Check the DNS provider in the Manager.'
-                    remote_acme.record_renewal_status(config, 'failed', safe)
+                    try:
+                        remote_acme.record_renewal_status(config, 'failed', safe)
+                    except Exception:
+                        pass
                     print('Remote could not renew its Local HTTPS certificate. Check the DNS provider in the Manager.',flush=True)
                     next_due = time.time() + RENEWAL_RETRY_SECONDS
         threading.Thread(target=renew_certificate,daemon=True).start()

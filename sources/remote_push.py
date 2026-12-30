@@ -262,8 +262,11 @@ def events(device, push, enabled, now, facts):
     if 'timer' in enabled and not facts.get('timerUnknown'):
         deadline = facts.get('deadline')
         old = state.get('deadline')
-        if deadline!=old:
-            state['deadline'] = deadline
+        identity = facts.get('timerId',deadline) if deadline else None
+        changed = identity!=state.get('timerId',old)
+        state['deadline'] = deadline
+        state['timerId'] = identity
+        if changed:
             state['warned'] = False
             if old and old>now and not deadline:
                 yield 'timer','Sleep Timer is no longer scheduled.','actions/power','timer'
@@ -379,6 +382,7 @@ class Notifications:
             timer = manager_wake.sleep_timer_status()
             facts['timerUnknown'] = timer.get('unknown',False)
             facts['deadline'] = timer['deadline']
+            facts['timerId'] = timer.get('timerId',timer['deadline'])
             if facts['deadline']:
                 self.next_check = min(self.next_check,time.monotonic()+max(5,facts['deadline']-now-60))
         if native:

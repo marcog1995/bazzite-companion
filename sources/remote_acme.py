@@ -134,6 +134,9 @@ def preview(data):
     return {'hostname': hostname, 'suffix': suffix}
 
 
+DNS_TOKEN = re.compile(r'[!-~]{12,1024}')
+
+
 def request(data):
     provider = data.get('provider')
     hostname = data.get('hostname')
@@ -146,7 +149,7 @@ def request(data):
     if not isinstance(token, str):
         raise SetupError('Enter the DNS API token.')
     token = token.strip()
-    if not re.fullmatch(r'[!-~]{12,1024}', token):
+    if not DNS_TOKEN.fullmatch(token):
         raise SetupError('Enter the DNS API token from your provider.')
     return provider, hostname, token
 
@@ -353,7 +356,7 @@ def cleanup_lan_dns(root):
                     raise SetupError('Unverified DNS profile')
                 ownership = access.read(path,{})
                 token = ownership.pop('token')
-                if not isinstance(token,str) or not re.fullmatch(r'[!-~]{8,512}',token):
+                if not isinstance(token,str) or not DNS_TOKEN.fullmatch(token):
                     raise SetupError('Invalid ownership credential')
                 remote_dns.restore(provider,hostname,token,ownership)
                 path.unlink()

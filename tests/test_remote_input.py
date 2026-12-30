@@ -176,6 +176,18 @@ class RemoteInputTests(unittest.TestCase):
                              ['0x40','0x41','0x80','0x81'])
             self.assertFalse(mouse.held)
 
+    def test_active_mouse_replaced_before_eof(self):
+        pad = remote_input.VirtualPad()
+        mouse = remote_input.VirtualPointer()
+        with patch.object(remote_input.subprocess,'run') as invoke:
+            reader = pad.messages(BytesIO(b'move\n'),lambda:mouse)
+            next(reader)
+            mouse = remote_input.MouseButtons('ydotool',{})
+            mouse.apply(['left'])
+            reader.close()
+            self.assertFalse(mouse.held)
+            self.assertEqual(invoke.call_args.args[0][-1],'0x80')
+
     def test_mouse_expiration_does_not_cancel_a_live_pad(self):
         mouse = remote_input.MouseButtons('ydotool',{})
         pad = remote_input.VirtualPad()

@@ -76,8 +76,9 @@ export function appUpdates(canReload, offlineReady) {
           const shell = new DOMParser().parseFromString(await response.text(), 'text/html');
           const offered = shell.querySelector('meta[name="bcm-remote-build"]')?.content;
           const next = shell.querySelector('meta[name="bcm-remote-version"]')?.content;
-          const switched = response.headers.get('X-BCM-Switch-To') === next &&
-            response.headers.get('X-BCM-Switch-From') === version;
+          const from=response.headers.get('X-BCM-Switch-From');
+          const switched = response.headers.get('X-BCM-Switch-To') === next && !!from &&
+            from.includes('-experimental.')===version.includes('-experimental.') && accepts(from);
           nextBuild = /^[a-f0-9]{16}$/.test(offered) && offered !== build && accepts(next,switched);
         });
     } else return;

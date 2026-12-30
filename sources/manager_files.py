@@ -39,6 +39,10 @@ def manage_file_transfer(server, data):
     if not manager_components.component_enabled('file-transfer'):
         raise ValueError('File Transfer is disabled in System Management → Settings.')
     operation = data.get('operation')
+    if operation == 'discard':
+        with server.transfer_lock:
+            discard_transfer(server, files.identifier(data.get('id')))
+        return {}
     if operation == 'retention':
         transfers.set_retention(data.get('seconds'))
         return {}
@@ -82,7 +86,10 @@ def manage_file_transfer(server, data):
                 picked[key] = path
                 rows.append({'id': key, 'name': path.name, 'size': info.st_size})
             with server.transfer_lock:
-                server.transfer_paths = picked
+                if picked:
+                    for key in list(server.transfer_paths):
+                        discard_transfer(server,key)
+                    server.transfer_paths = picked
             return {'files': rows}
         finally:
             server.transfer_picker.release()
@@ -141,7 +148,7 @@ def prune_transfer_uploads(root, active):
     except OSError:
         return
     for entry in entries:
-        if entry.name in active:
+        if entry.name in active or len(entry.name)!=32 or any(c not in '0123456789abcdef' for c in entry.name):
             continue
         try:
             info = entry.lstat()
@@ -157,7 +164,16 @@ def prune_transfer_uploads(root, active):
             continue
 
 
+def discard_transfer(server,key):
+    path = server.transfer_paths.pop(key,None)
+    directory = server.transfer_uploads.pop(key,None)
+    if directory is not None and path is not None and path.parent == directory and directory.name == key:
+        remove_transfer_upload(path,directory)
+
+
 def remove_transfer_upload(path, directory):
+    if directory.is_symlink() or path.parent != directory:
+        return
     try:
         path.unlink(missing_ok=True)
     except OSError:

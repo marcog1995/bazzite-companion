@@ -74,7 +74,7 @@ export function filePanels(pc, state, h, node, sendOnly=false) {
         const decline = action(file.delivered?'Remove from queue':'Decline', async () => {
           decline.disabled = true;
           try {
-            if (file.delivered && !confirm('Have you saved this file? Remove this download from the queue?')) {
+            if (file.delivered && !await bcmCompanion.ask('Have you saved this file? Remove this download from the queue?')) {
               decline.disabled=false;
               return;
             }

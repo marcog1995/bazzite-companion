@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import fcntl
-import importlib.util
+import importlib
 import json
 import logging
 import os
@@ -221,23 +221,28 @@ def load_config(path):
             raise ValueError('Missing profile: '+profile)
         used=set()
         lst=[]
-        for b in bs:
-            if not b.get('enabled',True):
-                continue
-            names=frozenset(b.get('buttons',[]))
-            if len(names) not in (2,3) or not names<=ALLOWED :
-                raise ValueError(f'{profile}: choose two or three supported buttons')
-            action=b.get('action')
-            ms=b.get('hold_ms')
-            cool=b.get('cooldown_ms',1000)
-            if action not in actions or not isinstance(ms,int) or not 100<=ms<=15000 or not isinstance(cool,int) or not 0<=cool<=60000:
-                raise ValueError(f'{profile}: invalid binding {action}')
-            if ms < minimum_hold_ms(action):
-                raise ValueError(f'{profile}: hold too short for {action}')
-            if names in used:
-                raise ValueError(f'{profile}: duplicate button combination')
-            used.add(names)
-            lst.append(dict(name=b.get('name',action),buttons=names,action=action,hold=ms/1000,cooldown=cool/1000))
+        for index,b in enumerate(bs,1):
+            try:
+                if type(b.get("enabled",True)) is not bool or not isinstance(b.get("buttons"),list):
+                    raise ValueError("Invalid shortcut fields")
+                if not b.get('enabled',True):
+                    continue
+                names=frozenset(b.get('buttons',[]))
+                if len(names)!=len(b["buttons"]) or len(names) not in (2,3) or not names<=ALLOWED :
+                    raise ValueError(f'{profile}: choose two or three supported buttons')
+                action=b.get('action')
+                ms=b.get('hold_ms')
+                cool=b.get('cooldown_ms',1000)
+                if action not in actions or type(ms) is not int or not 100<=ms<=15000 or type(cool) is not int or not 0<=cool<=60000:
+                    raise ValueError(f'{profile}: invalid binding {action}')
+                if ms < minimum_hold_ms(action):
+                    raise ValueError(f'{profile}: hold too short for {action}')
+                if names in used:
+                    raise ValueError(f'{profile}: duplicate button combination')
+                used.add(names)
+                lst.append(dict(name=b.get('name',action),buttons=names,action=action,hold=ms/1000,cooldown=cool/1000))
+            except (TypeError, AttributeError, ValueError):
+                LOG.warning("Ignoring invalid %s shortcut row %d",profile,index)
         result[profile]=lst
     return actions,result
 
@@ -322,7 +327,6 @@ class HoldEngine:
         self.update(self.held,reset=True)
 
 # Keep the old class identifier for integrations importing the reader.
-ReleaseEngine=HoldEngine
 
 
 class InputNode:
@@ -452,14 +456,7 @@ def reconcile_controller_audio(home=None, log=LOG):
         backend=str(path.parent)
         if backend not in sys.path:
             sys.path.insert(0,backend)
-        module=sys.modules.get('bcm_controller_audio_wake') or sys.modules.get('bcm_controller_wake')
-        if module is None or getattr(module,'__file__',None) != str(path):
-            spec=importlib.util.spec_from_file_location('bcm_controller_audio_wake',path)
-            if spec is None or spec.loader is None:
-                return False
-            module=importlib.util.module_from_spec(spec)
-            sys.modules[spec.name]=module
-            spec.loader.exec_module(module)
+        module = importlib.import_module('wake_on_controller')
         module.reconcile_controller_audio(home)
         return True
     except Exception as error:
@@ -473,27 +470,28 @@ async def run(args):
     opened={}
     tasks=set()
     lock=asyncio.Lock()
+    audio_lock=threading.Lock()
     audio_state={'thread':None,'pending':False}
     def queue_audio_reconcile(devices):
         if not args.run or not any(
                 _is_usb_controller(info) or _is_bluetooth_dualsense(info)
                 for info in devices):
             return
-        if audio_state['thread'] is not None and audio_state['thread'].is_alive():
-            audio_state['pending']=True
-            return
         def worker():
-            try:
-                while True:
-                    audio_state['pending']=False
-                    reconcile_controller_audio()
+            while True:
+                reconcile_controller_audio()
+                with audio_lock:
                     if not audio_state['pending']:
-                        break
-            finally:
-                audio_state['thread']=None
-        thread=threading.Thread(target=worker,name='controller-audio-reconcile',daemon=True)
-        audio_state['thread']=thread
-        thread.start()
+                        audio_state['thread']=None
+                        return
+                    audio_state['pending']=False
+        with audio_lock:
+            if audio_state['thread'] is not None:
+                audio_state['pending']=True
+                return
+            thread=threading.Thread(target=worker,name='controller-audio-reconcile',daemon=True)
+            audio_state['thread']=thread
+            thread.start()
     if args.run:
         start_wake_switch()
     # BCS_SHARED_ACTION_DEDUP_V1
@@ -590,15 +588,13 @@ def start_wake_switch():
             backend=str(path.parent)
             if backend not in sys.path:
                 sys.path.insert(0,backend)
-            spec = importlib.util.spec_from_file_location('bcm_controller_wake', path)
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[spec.name] = module
-            spec.loader.exec_module(module)
+            module = importlib.import_module('wake_on_controller')
             wake_check = wake_dispatch = None
             try:
                 import automation as _auto
                 wake_check = _auto.has_enabled_wake_automations
                 wake_dispatch = _auto.dispatch_wake_cycle
+                threading.Thread(target=_auto.dispatch_startup,name='controller-startup',daemon=True).start()
             except Exception:
                 pass
             module.run_wake_switch(home, LOG, wake_automation_check=wake_check, on_resume_cycle=wake_dispatch)
@@ -660,8 +656,8 @@ def main():
     opts=ap.add_mutually_exclusive_group(required=True)
     for arg in ('run','devices','check','self-test'):
         opts.add_argument('--'+arg,action='store_true')
-    opts.add_argument('--monitor',type=int,metavar='SECONDI')
-    opts.add_argument('--preview',type=int,metavar='SECONDI')
+    opts.add_argument('--monitor',type=int,metavar='SECONDS')
+    opts.add_argument('--preview',type=int,metavar='SECONDS')
     ap.add_argument('--summary',action='store_true',help='show only counts with --check')
     ap.add_argument('--config',type=Path,default=Path.home()/'.config/bazzite-companion-manager/controllers/generic.json')
     args=ap.parse_args()

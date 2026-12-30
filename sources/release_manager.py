@@ -246,7 +246,7 @@ def inspect_pyz(pyz):
             # Validate an installed launcher against the requirements of its
             # own release. New resources must not make the preceding valid
             # launcher look corrupt while a maintenance update is replacing it.
-            from components import MANAGER_MODULES
+            from components import BACKEND_HELPERS, MANAGER_MODULES
             required_content = {
                 *MINIMUM_CONTENT, *REMOTE_INPUT_CONTENT, *MANAGER_MODULES,
                 'BCM-Components/BCM-Toolkit/bin/gamescope_keyboard.py',
@@ -255,6 +255,12 @@ def inspect_pyz(pyz):
                 'pc_status.py', 'desktop_tools.py', 'automation.py', 'kwin_virtual.py',
                 'file_transfer.py', 'components.py', 'guides.json', 'manager_preferences.py',
             }
+            # The first modular payload must remain identifiable even if
+            # its component registry is incomplete.
+            if version_order(version) >= version_order('1.6.3-experimental.5'):
+                required_content.update(BACKEND_HELPERS)
+            if version_order(version) >= version_order("1.6.4-experimental.1"):
+                required_content.add("automation_state.py")
             if not required_content.issubset(names):
                 raise ValueError('The application payload is missing required Manager or Decky files')
             plugin=json.loads(z.read('Decky/BazziteCompanionManager/package.json'))
@@ -618,7 +624,7 @@ def _owned_executable(value, home):
         app = bcm_paths.app_dir(root)
         data = bcm_paths.data_dir(root)
         if path.parent == app and re.fullmatch(
-                r'Bazzite-Companion(?:-Manager)?(?:-\d+\.\d+\.\d+)?\.pyz',path.name,re.I):
+                r'Bazzite-Companion(?:-Manager)?(?:-\d+\.\d+\.\d+(?:-experimental\.[1-9][0-9]{0,8})?)?\.pyz',path.name,re.I):
             return True
         if path.is_relative_to(bcm_paths.streaming_dir(data)) and path.name == 'sunshine':
             return True
@@ -708,7 +714,7 @@ def _remove_obsolete_versioned_bundles():
     for old in APP_DIR.iterdir():
         if old==APP_FILE or old.is_symlink() or not old.is_file():
             continue
-        if not re.fullmatch(r'Bazzite-Companion-\d+\.\d+\.\d+\.pyz', old.name, re.I):
+        if not re.fullmatch(r'Bazzite-Companion-\d+\.\d+\.\d+(?:-experimental\.[1-9][0-9]{0,8})?\.pyz', old.name, re.I):
             continue
         try:
             if inspect_pyz(old)['app_id']!=APP_ID:

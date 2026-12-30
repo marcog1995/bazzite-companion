@@ -23,6 +23,19 @@ import selective_uninstall
 class CleanupTests(unittest.TestCase):
     manager = None
 
+    def test_partial_remote_removes_only_verified_service(self):
+        import remote_access
+        module = selective_uninstall
+        self.put(module.bcm_paths.REMOTE_UNIT)
+        with (patch.object(module,'USER_UNITS',self.home),
+              patch.object(module,'unit_identity',return_value=True),
+              patch.object(module,'installed',return_value={'bcm-remote'}),
+              patch.object(module,'manifest',return_value={}),
+              patch.object(remote_access,'addon_installed',return_value=False)):
+            plan = module.removal_plan({'bcm-remote'})
+            self.assertEqual(plan['user_paths'],[self.home/module.bcm_paths.REMOTE_UNIT])
+            self.assertTrue(plan['user_paths'][0].exists())
+
     def test_shell_removal_preserves_edited_stanza(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)

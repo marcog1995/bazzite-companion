@@ -59,6 +59,13 @@ class ModuleLayerTests(unittest.TestCase):
         for name in components.SHARED_BACKEND:
             self.assertEqual(packaged[name], name)
 
+    def test_extracted_helpers_are_self_contained_in_the_installed_backend(self):
+        graph = imports()
+        shared = {Path(path).stem for path in components.SHARED_BACKEND}
+        for path in components.BACKEND_HELPERS:
+            self.assertLessEqual(graph[Path(path).stem],shared,path)
+        self.assertFalse(graph['wake_bt_scan_helper'])
+
     def test_page_sources_are_all_included(self):
         page = ui_build.assemble()
         self.assertTrue(page.startswith('<!doctype html>') or page.lower().startswith('<!doctype html>'))

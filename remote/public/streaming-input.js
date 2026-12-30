@@ -64,7 +64,7 @@ export function directPointerGesture({move,button,scroll,resetScroll}){
       if(!point)continue;
       const beyondSlop=Math.hypot(touch.clientX-point.startX,touch.clientY-point.startY)>slop;
       if(type==='touchmove'&&mode==='single'){
-        if(beyondSlop&&!moved&&time-started>=tapTime){
+        if(beyondSlop&&time-started>=tapTime){
           held=button(true,0)!==false;
           mode='drag';
         }
@@ -201,7 +201,7 @@ export function viewerInput(frame,signal,changed=()=>{},blockTouch=()=>false,tou
     // mounted under its sibling #root, so the actual hit target can be video,
     // canvas, or their containing surface. Keep viewer UI and keyboard input.
     if(type==='touchstart'&&e.touches.length===e.changedTouches.length){
-      directOwned=directMode()&&!e.target.closest?.('#modal-overlay,#sidebar-root,#notification-list,button,input,textarea,select,[contenteditable=true]');
+      directOwned=directMode()&&!e.target.closest?.('dialog,pre,[role=log],#sidebar-root,#notification-list,button,input,textarea,select,[contenteditable=true]');
     }
     if(directOwned){
       e.preventDefault();e.stopImmediatePropagation();

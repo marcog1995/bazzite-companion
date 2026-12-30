@@ -1,18 +1,9 @@
 const STEAM_BTNS=['QAM','L4','L5','R4','R5','LB','RB','LT','RT','L3','R3','VIEW','MENU','A','B','X','Y','DPAD_UP','DPAD_DOWN','DPAD_LEFT','DPAD_RIGHT'];
 const GAMEPAD_BTNS=['MOD','MENU','L1','R1','L2','R2','L3','R3','A','B','X','Y','DPAD_UP','DPAD_DOWN','DPAD_LEFT','DPAD_RIGHT'];
 const buttonsFor=which=>which==='steam'?STEAM_BTNS:GAMEPAD_BTNS;
-const BUTTON_SYMBOLS={
- steam:{QAM:['⋯','Quick Access'],VIEW:['▱','View'],MENU:['≡','Menu'],L4:['L4','Rear'],L5:['L5','Rear'],R4:['R4','Rear'],R5:['R5','Rear'],LB:['LB','Bumper'],RB:['RB','Bumper'],LT:['LT','Trigger click'],RT:['RT','Trigger click'],L3:['L3','Left stick click'],R3:['R3','Right stick click']},
- dualsense:{MOD:['⫶','Create'],MENU:['≡','Options'],L1:['L1','Shoulder'],R1:['R1','Shoulder'],L2:['L2','Trigger'],R2:['R2','Trigger'],L3:['L3','Left stick click'],R3:['R3','Right stick click'],A:['✕','Cross'],B:['◯','Circle'],X:['□','Square'],Y:['△','Triangle']},
- dualshock4:{MOD:['↗','Share'],MENU:['≡','Options'],L1:['L1','Shoulder'],R1:['R1','Shoulder'],L2:['L2','Trigger'],R2:['R2','Trigger'],L3:['L3','Left stick click'],R3:['R3','Right stick click'],A:['✕','Cross'],B:['◯','Circle'],X:['□','Square'],Y:['△','Triangle']},
- xbox:{MOD:['▣','View'],MENU:['≡','Menu'],L1:['LB','Bumper'],R1:['RB','Bumper'],L2:['LT','Trigger'],R2:['RT','Trigger'],L3:['L3','Left stick click'],R3:['R3','Right stick click']}
-};
+const {buttonVisual,chordOverlapWarnings}=bcmCompanion;
 function buttonGlyph(button,which,symbol){
  return bcmSvgGlyph(which,button,25);
-}
-function buttonVisual(button,which){
- const arrow={DPAD_UP:['↑','D-pad'],DPAD_DOWN:['↓','D-pad'],DPAD_LEFT:['←','D-pad'],DPAD_RIGHT:['→','D-pad']};
- return (BUTTON_SYMBOLS[which]||{})[button]||arrow[button]||[button,'Button'];
 }
 const physicalName=(button,which)=>buttonVisual(button,which).join(' ');
 const displayButtons=items=>items.map(x=>physicalName(x,controllerKind)).join(' + ');
@@ -25,19 +16,6 @@ function controllerButtonOptions(buttons,chosen,optional=false){
    const [symbol,label]=buttonVisual(key,controllerKind);
    return `<option value="${esc(key)}" ${key===chosen?'selected':''}>${esc(label==='Button'?symbol:label+' · '+symbol)}</option>`;
  }).join('');
-}
-function chordOverlapWarnings(bindings){
- const enabled=bindings.filter(b=>b.enabled!==false);
- const list=[];
- for(const pair of enabled.filter(b=>b.buttons.length===2)){
-  const a=new Set(pair.buttons);
-  for(const triple of enabled.filter(b=>b.buttons.length===3)){
-   if(pair.buttons.every(k=>triple.buttons.includes(k))){
-    list.push(`${pair.name||pair.buttons.join(' + ')} / ${triple.name||triple.buttons.join(' + ')}`);
-   }
-  }
- }
- return [...new Set(list)];
 }
 function updateControllerOverlap(){
  const dest=$('controllerOverlapNote');if(!dest)return;
@@ -73,7 +51,7 @@ for(const kind of ['controller','keyboard']){
 function renderController(openIndex=-1){
  $('controllerInstallStatus').textContent=controller.installed?'Configuration installed':'Editing package defaults';
  const opts=controllerActions(),buttons=controller.buttons||buttonsFor(controllerKind);
- $('controllerRows').innerHTML=controller.bindings.map((b,i)=>`<details class="controller-card" data-crow="${i}" data-details-key="controller-row:${esc(controllerKind)}:${esc(b.sync_id||b.name||i)}" data-default-open="0" ${i===openIndex?'open':''}><summary><span class="controller-summary"><strong>${esc(b.name||b.action)}</strong><small><span class="mapping-symbols" aria-label="${esc(displayButtons(b.buttons))}" title="${esc(displayButtons(b.buttons))}">${b.buttons.map(key=>buttonGlyph(key,controllerKind)).join(' + ')}</span> · <span data-shortcut-action>${esc(actionLabel(b.action))}</span>${b.enabled===false?' · Disabled':''}</small></span></summary><div class="controller-card-body"><div class="controller-edit-grid"><div class="field"><label>Shortcut name</label><input data-f="name" aria-description="Up to 100 characters" value="${esc(b.name??b.action)}"></div><div class="field"><label>Action</label><select data-f="action">${unavailableActionOption(b.action,opts)}${opts.map(id=>`<option value="${esc(id)}" ${id===b.action?'selected':''}>${esc(actionLabel(id))}</option>`).join('')}</select></div></div><div class="field"><label>Button combination</label><div class="controller-button-slots">${[0,1,2].map(slot=>`<label><small>Button ${slot+1}${slot===2?' (optional)':''}</small><select data-button-slot="${slot}">${controllerButtonOptions(buttons,b.buttons[slot]||'',slot===2)}</select></label>`).join('')}</div></div><div class="controller-edit-grid"><div class="field"><label>Hold time (ms)</label><input data-f="hold_ms" type="number" min="100" max="15000" value="${b.hold_ms}"></div><div class="field"><label>Cooldown (ms)</label><input data-f="cooldown_ms" type="number" min="0" max="60000" value="${b.cooldown_ms??0}"></div></div><div class="controls"><label><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" data-cdel="${i}">Delete shortcut</button></div></div></details>`).join('');
+ $('controllerRows').innerHTML=controller.bindings.map((b,i)=>`<details class="controller-card" data-crow="${i}" data-details-key="controller-row:${esc(controllerKind)}:${esc(b.sync_id||b.name||i)}" data-default-open="0" ${i===openIndex?'open':''}><summary><span class="controller-summary"><strong>${esc(b.name||b.action)}</strong><small><span class="mapping-symbols" aria-label="${esc(displayButtons(b.buttons))}" title="${esc(displayButtons(b.buttons))}">${b.buttons.map(key=>buttonGlyph(key,controllerKind)).join(' + ')}</span> · <span data-shortcut-action>${esc(actionLabel(b.action))}</span>${b.enabled===false?' · Disabled':''}</small></span></summary><div class="controller-card-body"><div class="controller-edit-grid"><div class="field"><label for="controller-name-${i}">Shortcut name</label><input id="controller-name-${i}" data-f="name" aria-description="Up to 100 characters" value="${esc(b.name??b.action)}"></div><div class="field"><label for="controller-action-${i}">Action</label><select id="controller-action-${i}" data-f="action">${unavailableActionOption(b.action,opts)}${opts.map(id=>`<option value="${esc(id)}" ${id===b.action?'selected':''}>${esc(actionLabel(id))}</option>`).join('')}</select></div></div><div class="field"><span>Button combination</span><div class="controller-button-slots" role="group" aria-label="Button combination">${[0,1,2].map(slot=>`<label><small>Button ${slot+1}${slot===2?' (optional)':''}</small><select data-button-slot="${slot}">${controllerButtonOptions(buttons,b.buttons[slot]||'',slot===2)}</select></label>`).join('')}</div></div><div class="controller-edit-grid"><div class="field"><label for="controller-hold-${i}">Hold time (ms)</label><input id="controller-hold-${i}" data-f="hold_ms" type="number" min="100" max="15000" value="${Number(b.hold_ms)}"></div><div class="field"><label for="controller-cooldown-${i}">Cooldown (ms)</label><input id="controller-cooldown-${i}" data-f="cooldown_ms" type="number" min="0" max="60000" value="${Number(b.cooldown_ms??0)}"></div></div><div class="controls"><label><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" data-cdel="${i}">Delete shortcut</button></div></div></details>`).join('');
  document.querySelectorAll('[data-crow]').forEach((row,i)=>wireShortcutName(row,controller.bindings[i]));
  document.querySelectorAll('[data-cdel]').forEach(el=>el.onclick=()=>{
    readController();const idx=Number(el.dataset.cdel);controller.bindings.splice(idx,1);changedSections.add('controller-mappings');
@@ -385,7 +363,7 @@ function renderWakeDevices(payload){
  const renderDevice=device=>{
   const connected=deviceConnected(device);
   const names=Array.isArray(device.names)&&device.names.length?'<p class="mini-note">Detected inputs: '+device.names.map(esc).join(', ')+'</p>':'';
-  const gameModeLabel=state=>({'wake-disabled':'Wake disabled for this controller',disabled:'Game Mode disabled',skipped:'Game Mode skipped',failed:'Game Mode switch failed',returned:'Returned to Desktop Mode during startup',unconfirmed:'Game Mode startup unconfirmed',
+  const gameModeLabel=state=>({'wake-disabled':'Wake disabled for this controller',disabled:'Game Mode disabled',skipped:'Wake source observed',failed:'Game Mode switch failed',returned:'Returned to Desktop Mode during startup',unconfirmed:'Game Mode startup unconfirmed',
    requested:'Game Mode requested',confirmed:'Game Mode confirmed'}[state]||'');
   const gameModeResult=gameModeLabel(device.lastWake?.gameMode);
   const observed=device.wakeVerified?'<p class="mini-note">Last verified wake · '+
@@ -414,7 +392,7 @@ function renderWakeDevices(payload){
    '">Restore Previous Setting</button>':'';
   const retry=device.canRetry?'<button class="btn tiny" type="button" data-wake-retry="'+esc(device.id)+'"'+
    confirmHub+'>Retry Wake Setup</button>':'';
-  const remove='<button class="btn tiny warning" type="button" data-wake-remove="'+esc(device.id)+'">Remove Device</button>';
+  const remove='<button class="btn tiny warning" type="button" data-wake-remove="'+esc(device.id)+'">'+(connected?'Remove Device':'Forget Device')+'</button>';
   const saved=device.wakeDesired!==undefined&&device.wakeDesired!==null&&device.wakeDesired!==device.hardwareEnabled?
    '<p class="mini-note">Saved wake preference · '+(device.wakeDesired?'Enabled':'Disabled')+'</p>':'';
   const statusText=device.state||(connected?'Connected':'Disconnected');

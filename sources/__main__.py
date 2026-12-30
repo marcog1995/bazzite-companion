@@ -22,6 +22,8 @@ def main():
     if app.name == '__main__.py' and (app.parent/'manager.py').is_file():
         sys.path.insert(0,str(app.parent.parent))
         from build_release import build_pyz,current_version
+        from remote import build
+        build.source_icon_cache = bcm_paths.cache_dir() / 'source-icons'
         with tempfile.TemporaryDirectory(prefix='bcm-source-') as work:
             return launch(build_pyz(current_version(),Path(work)))
     return launch(app)

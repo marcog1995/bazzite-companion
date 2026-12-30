@@ -22,7 +22,7 @@ Review installation, removal and reset results in the global **Operation Log**. 
 | --- | --- |
 | A controller shortcut is visible but does nothing | Check that its feature and alias are installed, the row is enabled, and the buttons and hold time match. Run **Open dry-run reader** before changing the mapping. |
 | A controller does not wake the PC | Open **Devices & Wake → Wake Settings**, refresh the device list and read the diagnostic. Check the connection and selected sleep mode, then follow the [hardware verification steps](devices.md#verify-on-real-hardware). |
-| The PC wakes and stays in Desktop Mode | Check the enabled rule under **After Wake**, its device filter and the last step result. Turn on a selected controller within six seconds of resume. |
+| The PC wakes and stays in Desktop Mode | Check the enabled rule under **Devices & Wake → Wake Settings → Startup & Wake**, its device filter and the last step result. Turn on a selected controller within six seconds of resume. |
 | A remote shell cannot find an alias | Copy the full executable path from **Actions → Aliases & SSH**. Connect as the account that owns the mappings. |
 | Remote cannot be reached | Check the active mode and its address in the Manager. For Local HTTP, make sure the device is on the same local network. |
 | A display profile restores the wrong output | Inspect `display-profiles audio-list`, preview the profile and capture its audio again with the desired device active. |
@@ -39,6 +39,8 @@ Review installation, removal and reset results in the global **Operation Log**. 
 | Cache and state | `~/.cache/bazzite-companion-manager` and `~/.local/state/bazzite-companion-manager` | Cleanup removes the app cache and keeps any recovery record needed for an outstanding restore. Runtime locks belong to the desktop login session. |
 | Launcher and icon | `bazzite-companion-manager.desktop` and the matching icon in the user's data directory | Both full modes refresh the KDE application index. Existing unrelated desktop entries are preserved. |
 | User services | `bcm-remote.service`, `bcm-controller-steam.service`, `bcm-controller-gamepads.service` | Bazzite Companion stops and removes its installed units. Wake on Controller runs inside the existing gamepad reader. |
+| Temporary user services | `bcm-sleep-timer.service`, `bcm-controller-bt-audio.service`, `bcm-remote-input-<id>.service` | Run during a countdown, managed Bluetooth headphone playback or an authenticated input session. The Sleep Timer can suspend or shut down the PC. |
+| Automations | Remote service and Controller Input | Remote handles schedules and ordinary events. The gamepad reader handles startup and resume. Neither requires an open Manager window or an installed systemd timer. |
 | File Transfer | Private queue, staging and configuration under the Bazzite Companion user configuration directory | Updates and ordinary uninstall keep the queue. Complete Cleanup stops Remote, removes owned staging and leaves originals and completed received files in place. |
 | Streaming services | Transient `bcm-remote-streaming.service` and `bcm-remote-sunshine.service` | Stop capture and restore temporary display and audio state before removing streaming files. External Sunshine installations are preserved. |
 | Bluetooth wake | `bcm-controller-wake-scan.service` and `/var/lib/bazzite-companion-manager-wake/` | The service runs once before sleep to restore the requested scan interval after adapter resets. Removing the last managed scan setting removes the service and its helper. |

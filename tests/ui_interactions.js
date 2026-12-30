@@ -12,6 +12,12 @@ try{
   const pad={classification:'Controller',connection:'Wireless',receiverId:'puck'};
   if(!bcmCompanion.physicalController(pad)||bcmCompanion.physicalController({...pad,steamReceiver:true})||
       bcmCompanion.physicalController({...pad,connection:'Wireless receiver'}))throw Error('Receiver selection');
+  const low=bcmCompanion.isLowBattery;
+  if(!low({capacity:15})||!low({capacity:0})||low({capacity:16})||low({capacity:null})||
+     low({capacity:-1})||low({capacity:1,status:'Charging'}))throw Error('Battery warning threshold');
+  const pair={buttons:['A','B']}, triple={buttons:['B','X','A']};
+  if(bcmCompanion.chordOverlapWarnings([pair,triple]).length!==1||
+     bcmCompanion.chordOverlapWarnings([pair,{...triple,enabled:false}]).length)throw Error('Controller overlaps');
   const quickSymbols=['actions','file-transfer','start-streaming'].map(name=>bcmCompanion.symbol(name).querySelector('path').getAttribute('d'));
   if(quickSymbols.some(path=>!path)||new Set(quickSymbols).size!==quickSymbols.length)throw Error('Shared Actions and File Transfer symbols');
   const types=['Controller','Mouse','Keyboard','Wireless Receiver','Audio Device','Uncategorized'];
@@ -23,7 +29,7 @@ try{
     deviceTypes:{any:'Any device type',Mouse:'Mouse',Keyboard:'Keyboard'},actions:[],items:[]};
   await bcmCompanion.wakeAutomations(catalog,async data=>data.op==='targets'?
     {targets:data.deviceType==='Mouse'?{mouse:'Pointer'}:{keyboard:'Keys'}}:deviceCatalog);
-  catalog.querySelector('button').click();
+  [...catalog.querySelectorAll('button')].find(b=>b.textContent==='Add automation').click();
   const [when,filterMode,deviceType]=catalog.querySelectorAll('select');
   filterMode.value='selected';await filterMode.onchange();
   deviceType.value='Mouse';await deviceType.onchange();
@@ -42,7 +48,7 @@ try{
                {id:'volume',name:'Volume',group:'Audio'}]};
   };
   await bcmCompanion.wakeAutomations(catalog,requestTool);
-  await clickTool('Switch to Game Mode after wake');
+  await clickTool('Game Mode Switch');
   const [,filter,category]=catalog.querySelectorAll('select');
   if(category.value!=='Controller')throw Error('Missing preset filter');
   filter.value='selected';await filter.onchange();
@@ -55,16 +61,40 @@ try{
   if(saves[0]?.steps.map(s=>s.id).join()!=='volume,switch'||saves[0].targets.join()!=='a,b'||
       saves[0].event!=='wake-selected'||saves[0].modeFilter!=='desktop')throw Error('Preset sequence lost');
   await bcmCompanion.actions(catalog,requestTool,'schedule');
-  for(const clock of ['12:30','11:30','11:00','11:22']){
+  for(const clock of ['12:30','930','9:30','09:30']){
     await clickTool('Add schedule');
     catalog.querySelector('input').value='Timer';
     const repeat=catalog.querySelector('select');repeat.value='daily';repeat.onchange();
     const time=catalog.querySelector('input[placeholder="HH:MM"]');
-    time.value=clock.replace(':','');time.oninput();
+    if(!catalog.querySelector('input[type=date]').value)throw Error('Missing date');
+    time.value=clock;
     chooseVolume();
     await clickTool('Save');
-    if(saves.at(-1)?.time!==clock)throw Error('Schedule time lost');
+    if(saves.at(-1)?.time!==(clock==='12:30'?clock:'09:30'))throw Error('Schedule time lost');
   }
+  const rule={id:'wake-1',kind:'profile',event:'game+',target:'2',enabled:true,local:true,name:'Play',
+    history:[{at:'Today',result:'Completed'}],steps:[{id:'one',name:'Mute',delay:2}]};
+  let revision=0;
+  const getRule=async data=>['targets','sources'].includes(data.op)?{targets:{1:'Game 10',2:'game 2'}}:
+    {items:[rule],catalogVersion:String(revision),events:{'game+':'Steam game started'},
+      conditions:{running:'Steam game is running',time:'Time is within range'},actions:[{id:'one',name:'Mute',group:'Audio'}]};
+  await bcmCompanion.actions(catalog,getRule,'profile');
+  const folded=catalog.querySelectorAll('details[data-key]');
+  if(folded.length!==2||[...folded].some(d=>d.open))throw Error('Compact automation details');
+  folded[0].open=true;
+  revision++;
+  await catalog.refreshCatalog();
+  if(!catalog.querySelector('details[data-key]').open)throw Error('Lost open automation');
+  await clickTool('Edit');
+  await clickTool('Add Condition');
+  await clickTool('Add subgroup');
+  const gameSource=[...catalog.querySelectorAll('select')].find(s=>s.options[0]?.text==='Any Game');
+  if(gameSource?.value!=='2'||gameSource.options[1].text!=='game 2')throw Error('Natural title order or selection lost');
+  const conditions=[...catalog.querySelectorAll('select')].filter(s=>s.options[0]?.text==='Choose condition');
+  if(conditions.length!==2)throw Error('Condition group');
+  conditions[0].value='time';conditions[0].onchange();
+  if(catalog.querySelectorAll('input[type=time]').length!==2)throw Error('Time range fields');
+  await clickTool('Cancel');
   const routine={id:'routine-a',name:'Morning',kind:'routine',enabled:true,local:true,registered:true,steps:[]};
   const transitions=[];
   await bcmCompanion.actions(catalog,async data=>{
@@ -83,8 +113,9 @@ try{
   }
   if(transitions.join()!=='disable,enable'||!routine.enabled)throw Error('Activation cycle');
   const app={id:'a',kind:'Game',name:'Portal 2'};
-  let items=[{...app,kind:'launch',id:'pin',app:'a',steps:[],enabled:true}];
+  let items=[{...app,kind:'launch',id:'pin',app:'a',steps:[],enabled:true,trace:['launch'],history:[{result:'Completed',at:'Today'}]}];
   await bcmCompanion.actions(catalog,async()=>({apps:[app],items}),'launch',false,true);
+  if(catalog.querySelector('details')||catalog.textContent.includes('launch'))throw Error('Quick launcher history or duplicate label');
   if(!catalog.querySelector('.app-symbol svg')||new Set(['launcher','timer','select-display','displays','display-actions'].map(k=>bcmCompanion.paths[k])).size!==5)throw Error('Shared tool symbols');
   const groups=bcmCompanion.actionGroups([{id:'audio',entries:[{id:'one'}]},{id:'displays',entries:[{id:'legacy',command:'/display-profiles audio-list'}]}]);
   if(groups.length!==1||groups[0].entries[1]?.id!=='legacy')throw Error('Lost audio command identity');

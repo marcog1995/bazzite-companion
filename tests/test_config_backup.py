@@ -40,6 +40,33 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         cls.component_state = importlib.import_module('component_state')
         cls.access = importlib.import_module('remote_access')
 
+    def test_manager_prunes_only_inactive_private_uploads(self):
+        import file_transfer
+        manager_files = self.manager.manager_files
+        root = manager_files.transfer_upload_storage(file_transfer.Transfers(self.home/"transfer"))
+        outside = self.home/'original'
+        outside.write_text('keep')
+        active, stale, other = 'a'*32, 'b'*32, 'unrelated'
+        for key in (active, stale, other):
+            folder = root/key
+            folder.mkdir(mode=0o700)
+            (folder/'drop').symlink_to(outside)
+            os.utime(folder,(0,0))
+        (root/('c'*32)).symlink_to(self.home)
+        manager_files.prune_transfer_uploads(root,{active})
+        self.assertEqual({path.name for path in root.iterdir()}, {active,other,'c'*32})
+        self.assertEqual(outside.read_text(),'keep')
+
+    def test_reference_selection_preserves_order_and_rejects_stale_sections(self):
+        manager_reference = self.manager.manager_reference
+        doc = {'sections':[{'id':key} for key in ('steam','generic','keyboard')]}
+        selected = manager_reference.select_reference_sections(doc,['keyboard','steam'])
+        self.assertEqual([row['id'] for row in selected['sections']],['steam','keyboard'])
+        for keys in (['steam','steam'],['keyboard','missing'],[],[{}]):
+            with self.assertRaises(ValueError):
+                manager_reference.select_reference_sections(doc,keys)
+        self.assertEqual(len(doc['sections']),3)
+
     def test_keyboard_pause_rolls_back_if_terminal_cannot_open(self):
         components = self.manager.manager_components
         feature = 'keyboard-shortcuts'
@@ -83,6 +110,26 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                     state = displays.cec_state(force=True)
                     self.assertEqual(state['probeStatus'],'failed')
                     self.assertEqual(len(state['supportedOperations']),6)
+
+    def test_cec_quick_usb_detection_cache_and_removal(self):
+        displays = self.manager.manager_displays
+        screens = displays.core.SCREENS
+        displays.invalidate_cec_cache()
+        self.addCleanup(displays.invalidate_cec_cache)
+        with (patch.object(Path,'glob',return_value=[]),
+              patch.object(Path,'exists',return_value=True) as attached,
+              patch.object(screens,'read_bazzite_cec_mode',return_value='dgpu'),
+              patch.object(screens,'cec_service_state',return_value=('masked','inactive')),
+              patch.object(screens,'cec_usb_adapters',side_effect=[['/dev/ttyACM0'],[]]) as scan,
+              patch('shutil.which',side_effect=lambda name:name if name=='cec-client' else None)):
+            for _ in range(3):
+                state=displays.cec_quick_state()
+                self.assertEqual(state['usbAdapters'],['/dev/ttyACM0'])
+                self.assertFalse(state['actionsAvailable'])
+            scan.assert_called_once()
+            attached.return_value=False
+            self.assertEqual(displays.cec_quick_state()['status'],'hardware_unavailable')
+            self.assertEqual(scan.call_count,2)
 
     def test_cec_refresh_and_toolkit_follow_service_and_adapter_changes(self):
         from subprocess import CompletedProcess
@@ -485,6 +532,187 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         self.enterContext(patch.object(a.bcm_paths,'runtime_dir',return_value=self.home))
         return a,entry
 
+    def test_bounded_conditions_and_unknown_negatives(self):
+        a,_ = self.automation_fixture()
+        st = a.state
+        sample = st.Snapshot()
+        sample.cache.update(mode='desktop',games=None,stream=False,devices=({}, {'usb-'}))
+        def group(match,*items):
+            return dict(match=match,items=list(items))
+        def test(tree):
+            return st.evaluate(st.checked(tree,a.DEVICE_TYPES),sample)
+        desktop,game,offline,stopped,absent = [dict(kind=k) for k in ('desktop','game','offline','stopped','absent')]
+        self.assertTrue(test(group('all')))
+        self.assertTrue(test(group('any')))
+        self.assertTrue(test(group('all',desktop,group('any',stopped,offline))))
+        self.assertFalse(test(group('all',game,stopped)))
+        self.assertIsNone(test(group('any',game,stopped,absent)))
+        sample.cache.update(games=set(),devices=({},set()))
+        self.assertTrue(test(group('all',stopped,absent)))
+        for invalid in [group('all',desktop,game),group('any',group('any',group('all',game))),
+                        group('all',group('any',desktop,game,offline)),group('any',group('all',game),group('any',desktop)),
+                        group('all',dict(kind='battery',threshold=0)),group('unknown'),group('any',dict(kind='fake'))]:
+            with self.assertRaises(ValueError):
+                test(invalid)
+        with patch.object(st.datetime,'datetime') as clock:
+            clock.now.return_value.strftime.return_value='00:15'
+            self.assertTrue(test(group('all',dict(kind='time',start='23:00',end='06:00'))))
+
+    def test_condition_delay_validation_history_sync_and_restore(self):
+        a,action = self.automation_fixture()
+        tree = dict(match='all',items=[dict(kind='desktop')])
+        rule = dict(kind='profile',event='game+',name='Play',steps=[dict(id=action['id']),dict(id=action['id'])],
+                    executionDelay=2,conditions=tree)
+        order = []
+        with (patch.object(a.manager_catalog,'run_test_action',side_effect=lambda *args,**kwargs:order.append('action')),
+              patch.object(a.state.Snapshot,'read',side_effect=lambda k:order.append('check') or 'desktop'),
+              patch.object(a.time,'monotonic',side_effect=lambda:len(order)*.5),
+              patch.object(a.time,'sleep',side_effect=lambda _:order.append('delay'))):
+            a.manage(dict(rule,op='validate'))
+            self.assertEqual(order,[])
+            a.manage(dict(rule,op='save'))
+            saved, = a.store().values()
+            restored, = a.imported(json.loads(json.dumps(a.portable()))).values()
+            self.assertEqual(restored['conditions'],tree)
+            with patch.object(a,'authority',return_value=['control','custom']):
+                self.assertEqual(a.manage({},'phone')['items'][0]['conditions'],tree)
+            self.assertTrue(a.submit(saved,True))
+            self.assertEqual(order,['delay']*4+['check','action','action'])
+        for mode,reason in [('game','conditions not met'),(None,'unavailable state')]:
+            with (patch.object(a.state.Snapshot,'read',return_value=mode),
+                  patch.object(a.manager_catalog,'run_test_action') as run):
+                row, = a.store().values()
+                row['executionDelay']=0
+                a.submit(row,True)
+                run.assert_not_called()
+                self.assertEqual(a.store()[row['id']]['history'][0]['result'],'Skipped — '+reason)
+
+    def test_system_event_edges(self):
+        a,_ = self.automation_fixture()
+        st = a.state
+        snapshot = st.Snapshot()
+        for event in st.EVENTS:
+            edges = st.Edges()
+            kind = st.group(event)
+            rule = dict(event=event,revision='r',minutes=5,threshold=20)
+            edges.begin([rule],'desktop',0)
+            def observe(value,now):
+                snapshot.cache[kind]=value
+                return edges.observe(rule,snapshot,now)
+            if kind in ('controller','battery'):
+                self.assertFalse(observe({'pad':(45,'Discharging')},40))
+                self.assertFalse(observe({'pad':(12,'Charging')},50))
+                self.assertTrue(observe({'pad':(12,'Discharging')},60))
+                self.assertFalse(observe({},70))
+                self.assertFalse(observe({'pad':(10,'Discharging')},80))
+                self.assertFalse(observe({'pad':(20,'Charging')},90))
+                self.assertTrue(observe({'pad':(19,'Discharging')},100))
+                continue
+            before,after = (0,5) if kind=='idle' else (False,True) if kind in ('locked','ac','network') else (set(),{'x'})
+            if event.endswith('-'):
+                before,after = after,before
+            self.assertFalse(observe(before,40))
+            self.assertFalse(observe(None,42))
+            if kind in ('app','remote','network','layout','display','ac'):
+                self.assertFalse(observe(after,45))
+                self.assertFalse(observe(before,46))
+                self.assertFalse(observe(after,48))
+            self.assertTrue(observe(after,80),event)
+            self.assertFalse(observe(after,120))
+            edges.begin([rule],'game',121)
+            self.assertFalse(observe(before,122))
+
+    def test_quit_game_requires_live_instance_and_control(self):
+        import pc_status as pc
+        import remote_server
+        from unittest.mock import Mock
+        handler = Mock()
+        data = dict(op='quitGame',id='42',instance='a'*64,confirm=True)
+        handler.content.return_value=data
+        with patch.object(pc,'quit_game') as close:
+            with self.assertRaises(PermissionError):
+                remote_server.RemoteHandler._companion(handler,'pc-status','phone',[])
+            close.assert_not_called()
+            remote_server.RemoteHandler._companion(handler,'pc-status','phone',['control'])
+            close.assert_called_once_with(data)
+        with patch.object(pc.subprocess,'run') as helper:
+            for invalid in [dict(data,pid=1),dict(data,id='steam'),dict(data,confirm=False)]:
+                with self.assertRaises(ValueError):
+                    pc.quit_game(invalid)
+            helper.assert_not_called()
+            helper.return_value.returncode=1
+            with self.assertRaises(ValueError):
+                pc.quit_game(data)
+            helper.return_value.returncode=0
+            self.assertIn('requested',pc.quit_game(data)['message'])
+        proofs=[('42','5',10,'game'),('7','6',10,'other')]
+        token=pc.instance('42',proofs)
+        with patch.object(pc,'playing') as playing,patch.object(pc,'close_window',return_value=True) as close:
+            playing.return_value=None
+            self.assertFalse(pc.request_close('42',token))
+            def current(*args,_instances):
+                _instances.extend(proofs)
+                return dict(id='42',instance=token)
+            playing.side_effect=current
+            self.assertFalse(pc.request_close('42','b'*64))
+            close.assert_not_called()
+            self.assertTrue(pc.request_close('42',token))
+            close.assert_called_once_with({proofs[0]})
+
+    def test_persistent_display_identity_and_labels(self):
+        a,_ = self.automation_fixture()
+        displays = a.manager_displays
+        screen = dict(name='HDMI-A-1',output='HDMI-1',label='TV',id='card0-HDMI-A-1',
+                      enabled=True,panelHash='panel',edidHash='old')
+        live = dict(connected=[screen],sessionMode='desktop',message='',gameModeDisplay='',canSelect=True)
+        with (patch.object(displays,'connected_displays',return_value=live),
+              patch.object(a.manager_components,'component_enabled',return_value=True)):
+            key=next(k for k,v in a.SELECTORS.items() if v[0]=='gameDisplay')
+            params=dict(display=displays.selection_inventory('gameDisplay')['display'][0]['id'])
+            a.manage(dict(op='save',kind='profile',event='wake',name='TV',confirm=True,steps=[dict(id=key,params=params)]))
+            live['connected']=[]
+            restored, = a.imported(a.portable()).values()
+            self.assertIn('TV',restored['steps'][0]['labels']['display'])
+            with self.assertRaises(ValueError):
+                displays.resolve_selection('gameDisplay',params)
+            screen.update(edidHash='new',id='card3-HDMI-A-1',output=None)
+            live.update(connected=[screen],sessionMode='game')
+            self.assertEqual(displays.resolve_selection('gameDisplay',params)['display']['connector'],'HDMI-A-1')
+            screen.update(panelHash='other')
+            with self.assertRaises(ValueError):
+                displays.resolve_selection('gameDisplay',params)
+
+    def test_quit_observation_deduplicates_concurrent_game_edges(self):
+        a,item = self.automation_fixture()
+        with patch.object(a,'event_targets',return_value={'42':'Game'}):
+            a.manage(dict(op='save',kind='profile',event='game-',target='42',name='End',steps=[dict(id=item['id'])]))
+        trigger = a.Triggers()
+        both = dict(id='42',runningIds=['42','84'])
+        samples = [both,dict(ambiguous=True,runningIds=['42','84']),dict(id='84'),dict(id='84'),None]
+        with patch.object(a.pc_status,'sample',side_effect=[dict(game=g) for g in samples]),patch.object(a,'submit') as submit:
+            for i in range(len(samples)):
+                trigger.check(None,list(a.store().values()),100+i*70)
+            submit.assert_called_once()
+
+    def test_manual_catalog_and_automatic_sequences(self):
+        import automation as a
+        catalog = a.manager_catalog
+        for operation in ('preview','show','list','audio-list','status'):
+            args = ['display-profiles',operation]+(['TV'] if operation in ('preview','show') else [])
+            self.assertTrue(catalog.informational('displays',args))
+        self.assertFalse(catalog.informational('displays',['display-profiles','apply','TV']))
+        self.assertFalse(catalog.informational('custom',['show-notification']))
+        item = dict(id='displays-0123456789ab',group='Display',name='Preview',binding='fixed',risk=False,automatable=False)
+        with patch.object(a.remote_integrations,'registry',return_value={item['id']:item}):
+            for kind in ('routine','schedule','profile'):
+                self.assertNotIn(item['id'],a.choices({},None,kind))
+                for op in ('validate','save'):
+                    with self.assertRaisesRegex(ValueError,'available action'):
+                        a.manage(dict(op=op,kind=kind,name='Preview',event='wake',repeat='daily',time='12:30',
+                                      steps=[dict(id=item['id'])]))
+            with self.assertRaisesRegex(ValueError,'Missing or changed'):
+                a.validate_sequence(dict(kind='routine',id='old',owner=None,steps=[item]),{})
+
     def test_device_steps_resolve_live_targets_and_preserve_unselected_audio(self):
         a,_ = self.automation_fixture()
         displays = a.manager_displays
@@ -568,6 +796,56 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             idle.assert_called_once_with()
             self.assertEqual(run.call_args.args[0],item['id'])
 
+    def test_nested_switch_runs_after_other_wake_rules(self):
+        a,item = self.automation_fixture()
+        key = 'sessions-123456789abc'
+        switch = dict(id=key,name='Switch to Game Mode',transition='game',risk=True,binding='session')
+        with patch.object(a.remote_integrations,'registry',side_effect=lambda *args,**kwargs:{key:switch,item['id']:item}):
+            a.manage(dict(op='save',kind='routine',name='Switch',steps=[dict(id=key)],confirm=True))
+            routine, = a.store()
+            for name,action in [('A',routine),('Z',item['id'])]:
+                a.manage(dict(op='save',kind='profile',event='wake',name=name,steps=[dict(id=action)],confirm=True))
+            with patch.object(a,'submit') as submit:
+                a.dispatch_wake_cycle(set())
+                self.assertEqual([call.args[0]['name'] for call in submit.call_args_list],['Z','A'])
+
+    def test_pc_rule_keeps_authority_and_pending_steps_continue(self):
+        a,item = self.automation_fixture()
+        data = dict(op='save',kind='profile',event='wake',name='PC',
+                    steps=[dict(id=item['id']),dict(id=item['id'])])
+        a.manage(data)
+        key, = a.store()
+        with (patch.object(a.access,'devices',return_value={'phone':{'scopes':list(a.SCOPES)}}),
+              patch.object(a.access,'addon_installed',return_value=True),
+              patch.object(a.manager_components,'component_enabled',return_value=True)):
+            a.manage(dict(data,id=key,name='Edited'),owner='phone')
+        self.assertIsNone(a.store()[key]['owner'])
+        with patch.object(a.manager_catalog,'run_test_action',side_effect=[{'pending':True},{}]) as run:
+            a.dispatch_wake_cycle(set())
+        self.assertEqual(run.call_count,2)
+        row = a.store()[key]
+        self.assertIn('unconfirmed',row['result'])
+        self.assertIn('1 Mute',row['trace'])
+        self.assertEqual(len(row['history']),1)
+
+    def test_startup_once_per_boot_and_connected_at_login(self):
+        a,item = self.automation_fixture()
+        a.manage(dict(op='save',kind='profile',event='wake-any',cycle='startup',name='Boot',
+                      steps=[dict(id=item['id'])]))
+        with (patch.object(a.remote_streaming,'session_kind',return_value='wayland'),
+              patch.object(a.wake,'device_sources',return_value=({'pad':dict(deviceType='Controller',connected=True)},set())),
+              patch.object(a.time,'monotonic',side_effect=range(0,200,7)),
+              patch.object(a,'submit') as submit):
+            a.dispatch_startup()
+            a.dispatch_startup()
+            a.dispatch_wake_cycle({'pad'})
+            submit.assert_called_once()
+
+    def test_schedule_clock_normalization(self):
+        a,_ = self.automation_fixture()
+        for value in ('930','9:30','09:30'):
+            self.assertEqual(a.schedule_fields(dict(time=value,repeat='daily'))['time'],'09:30')
+
     def test_ordered_wake_preparation_and_session_barrier(self):
         a,item = self.automation_fixture()
         order = []
@@ -587,9 +865,11 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             data = dict(op='save',kind='profile',event='wake',name='Resume',steps=steps)
             with self.assertRaisesRegex(ValueError,'Confirm'):
                 a.manage(data)
-            a.manage(dict(data,confirm=True))
+            with self.assertRaisesRegex(ValueError,'switch last'):
+                a.manage(dict(data,confirm=True))
+            a.manage(dict(data,steps=steps[:-1],confirm=True))
             a.dispatch_wake_cycle(set())
-            self.assertEqual(order,['audio','output','switch','ready','audio'])
+            self.assertEqual(order,['audio','output','switch','ready'])
             order.clear()
             apply.side_effect = ValueError('Unavailable')
             a.dispatch_wake_cycle(set())
@@ -912,9 +1192,11 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 kde.launch.assert_not_called()
 
             with patch.object(remote_streaming,'session_kind',return_value='game'), \
-                    patch.object(Gio.AppInfo,'launch_default_for_uri',return_value=True) as launch:
+                    patch.object(pc.subprocess,'run',return_value=Mock(returncode=0)) as launch:
                 self.assertTrue(pc.launch(game['legacyIds'][0]))
-                launch.assert_called_once_with('steam://rungameid/220',None)
+                command = launch.call_args.args[0]
+                self.assertEqual(command[:2],['systemd-run','--user'])
+                self.assertEqual(command[-2:],['open','steam://rungameid/220'])
                 with self.assertRaisesRegex(ValueError,'desktop session'):
                     pc.launch(app['id'])
 
@@ -1320,6 +1602,9 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                     icon.assert_called_once_with(item,False)
                 with patch.object(pc,'applications',return_value=[]):
                     self.assertEqual(pc.playing(False)['name'],'Puzzle')
+                with patch.object(pc,'game_mode_apps',return_value=(set(),None)), \
+                        patch.object(pc,'applications',return_value=[]):
+                    self.assertIsNone(pc.playing(False))
                 item.get_categories.return_value='WebBrowser;'
                 self.assertIsNone(pc.playing(False))
                 item.get_categories.return_value='Game;'
@@ -1328,6 +1613,84 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 self.assertIsNone(pc.sample(False,True)['game'])
             (pid/'stat').unlink()
             self.assertIsNone(pc.launched_app())
+
+    def test_native_steam_remapped_image_requires_matching_inode_and_app_id(self):
+        import pc_status as pc
+        game = self.home/'library'
+        game.mkdir()
+        (game/'puzzle').touch()
+        mounted = self.home/'puzzle'
+        mounted.hardlink_to(game/'puzzle')
+        proc = self.home/'51'
+        proc.mkdir()
+        (proc/'exe').symlink_to(mounted)
+        (proc/'stat').write_text('51 (puzzle) S '+'0 '*20)
+        (proc/'environ').write_bytes(b'SteamAppId=42\0')
+        with (patch.object(pc,'PROC',self.home),patch.object(pc,'tracked',return_value={}),
+              patch.object(pc,'games',side_effect=lambda ids:[('42','Puzzle',game)] if '42' in ids else []),
+              patch.object(pc,'steam_roots',return_value=[self.home]),
+              patch.object(pc,'game_mode_apps',return_value=(set(),None))):
+            self.assertEqual(pc.playing(False)['id'],'42')
+            (proc/'environ').write_bytes(b'')
+            self.assertIsNone(pc.playing(False))
+            (proc/'environ').write_bytes(b'SteamAppId=42\0')
+            mounted.unlink()
+            mounted.touch()
+            self.assertIsNone(pc.playing(False))
+
+    def test_isolated_steam_process_verification(self):
+        import pc_status as pc
+        import remote_streaming as capture
+        folder = self.home/'library'
+        folder.mkdir()
+        tracked = {'1055540': {'11', '12'}, '1237970': {'13'}}
+        for pid, binary in [('11', 'Native.x86_64'), ('12', 'Launcher.exe'), ('13', 'Game.exe')]:
+            proc = self.home/pid
+            proc.mkdir()
+            image = folder/binary if pid == '11' else self.home/'wine64-preloader'
+            image.touch()
+            (proc/'exe').symlink_to(image)
+            (proc/'stat').write_text(f'{pid} ({binary}) S '+'0 '*18+'100')
+            (proc/'cmdline').write_bytes(binary.encode()+b'\0')
+            (proc/'maps').write_text(f'123-234 r-xp 0 00:00 0 {folder}/{binary}\n')
+        catalog = [('1055540', 'Native Game', folder), ('1237970', 'Windows Game', folder)]
+        with patch.object(pc, 'PROC', self.home), patch.object(pc, 'tracked', return_value=tracked), \
+                patch.object(pc, 'games', return_value=catalog), patch.object(pc, 'steam_roots', return_value=[]), \
+                patch.object(pc, '_probe_cache', None), patch.object(capture, 'game_display', return_value=None), \
+                patch.object(pc.bcm_paths, 'runtime_dir', return_value=self.home), \
+                patch.object(pc, 'artwork', return_value='data:image/jpeg;base64,QQ=='):
+            proofs = []
+            pc.playing(False, _proofs=proofs)
+            self.assertEqual({row[1] for row in proofs}, {'11', '13'})
+            resolve = Path.resolve
+            def isolated(path, *args, **kwargs):
+                if path.name == 'exe':
+                    raise PermissionError
+                return resolve(path, *args, **kwargs)
+            with patch.object(Path, 'resolve', isolated), patch.object(Path, 'readlink', side_effect=PermissionError), \
+                    patch.object(pc.subprocess, 'run') as run:
+                run.return_value.stdout = json.dumps(proofs)
+                self.assertEqual(pc.playing(False), {'ambiguous': True})
+                tracked.pop('1237970')
+                game = pc.sample(False, True)['game']
+                self.assertEqual(game['name'], 'Native Game')
+                self.assertTrue(game['artKey'])
+                self.assertEqual(pc.playing(False)['id'], '1055540')
+                self.assertEqual(run.call_count, 2)
+                self.assertEqual(run.call_args.args[0][-1], '--verify-games')
+                (self.home/'11/stat').write_text('11 (Native.x86_64) S '+'0 '*18+'200')
+                self.assertIsNone(pc.playing(False))
+                tracked['1055540'].remove('11')
+                self.assertIsNone(pc.playing(False))
+                tracked['1237970'] = {'13'}
+                run.side_effect = PermissionError
+                self.assertIsNone(pc.playing(False))
+                run.side_effect = None
+                self.assertEqual(pc.playing(False)['id'], '1237970')
+                tracked.clear()
+                run.reset_mock()
+                self.assertIsNone(pc.playing(False))
+                run.assert_not_called()
 
     def test_game_identity_and_sample_reuse(self):
         import pc_status as pc

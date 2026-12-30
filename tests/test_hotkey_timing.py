@@ -6,9 +6,10 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 import tempfile
 import select
+import sys
 
 ROOT=Path(__file__).resolve().parents[1]
-listener=runpy.run_path(str(ROOT/'sources/bcm-components/bcm-toolkit/root/keyboard_hotkeys.py'))
+listener=runpy.run_path(str(ROOT/'sources/bcm-components/bcm-toolkit/listeners/keyboard_hotkeys.py'))
 
 
 class HotkeyTiming(unittest.TestCase):
@@ -69,6 +70,29 @@ class HotkeyTiming(unittest.TestCase):
             self.assertIs(read('root',previous),previous)
         with patch.dict(read.__globals__,user_config=lambda *args:dict(bindings=[previous[0]]*2)):
             self.assertIs(read('root',previous),previous)
+
+    def test_mixed_shortcut_rows(self):
+        read = listener['read_hotkeys']
+        valid = listener['DEFAULT_BINDINGS'][0]
+        with patch.dict(read.__globals__,user_config=lambda *args:dict(bindings=[dict(valid,hold_ms=-1),valid])):
+            self.assertEqual([row['action'] for row in read('root')],[valid['action']])
+        folder = ROOT/'sources/bcm-components/bcm-controller-shortcuts/src'
+        sys.path.insert(0,str(folder))
+        self.addCleanup(sys.path.remove,str(folder))
+        with tempfile.TemporaryDirectory() as work:
+            for name,config in [('steam_hid.py','steam.json'),('bcm-controller-gamepads.py','generic.json')]:
+                reader=runpy.run_path(str(folder/name))['load_config']
+                original=json.loads((folder/config).read_text())
+                rows=original['bindings'] if config=='steam.json' else original['profiles']['xbox']
+                path=Path(work)/config
+                path.write_text(json.dumps(original))
+                expected=reader(path)
+                rows[:0]=[None,dict(rows[0],hold_ms=-1)]
+                path.write_text(json.dumps(original))
+                self.assertEqual(reader(path),expected)
+                path.write_text('{')
+                with self.assertRaises(ValueError):
+                    reader(path)
 
     def test_standalone_readers(self):
         for path, expected in runpy.run_path(str(ROOT/'tools/sync_hold_policy.py'))['generated']():

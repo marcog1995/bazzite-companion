@@ -83,6 +83,11 @@ def get_manager_changes(server, query):
 
 def get_manager_guides(server, query):
     manual = Path(__file__).with_name('guides.json')
+    if not manual.exists():
+        import runpy
+        root=manual.parent.parent
+        docs=('readme.md',*(p.relative_to(root).as_posix() for p in sorted((root/'documentation').glob('*.md'))),'changelog.md')
+        return runpy.run_path(str(root/'guide_build.py'))['build_guides'](root,docs,core.APP_VERSION)
     return json.loads(manual.read_text(encoding='utf-8'))
 
 
@@ -284,6 +289,8 @@ def post_manager_remote_setup(server, data):
 
 def post_pc_status(server, data):
     import pc_status
+    if data.get('op')=='quitGame':
+        return pc_status.quit_game(data)
     return pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True)
 
 
@@ -349,7 +356,8 @@ def remote_manage_integrations(server, data, operation):
 
 
 def remote_automation_permission(server, data, operation):
-    remote_access.set_device_permission(data.get('id'),data.get('enabled'),'automation')
+    remote_access.set_device_permission(data.get('id'),data.get('enabled'),'automation',
+                                        unencrypted_confirmed=data.get('unencryptedConfirmed') is True)
     return {}
 
 
@@ -529,21 +537,11 @@ def post_screens_status(server, data):
 
 
 def post_controller_save(server, data):
-    sync = data.get('sync',manager_controllers.controller_sync_preference()) is True
-    with core.controller_config_lock():
-        out=(manager_controllers.save_controller_synchronized(data['which'],data['bindings'])
-             if sync and not data.get('newAction')
-             else manager_controllers.save_controller(data['which'],data['bindings'],data.get('newAction')))
-        manager_controllers.save_controller_sync_preference(sync)
-    return out
+    return manager_controllers.save_mapping(data)
 
 
 def post_sleep_timer(server, data):
-    if data.get('cancel') is True:
-        return manager_wake.cancel_sleep_timer()
-    if 'action' in data:
-        return manager_wake.start_sleep_timer(data.get('minutes'), data.get('action'))
-    return manager_wake.start_sleep_timer(data.get('minutes'))
+    return manager_wake.update_sleep_timer(data)
 
 
 def post_controller_preference(server, data):
@@ -615,6 +613,10 @@ def post_services_restart(server, data):
     return manager_install.restart_all_managed_services()
 
 
+_serialized = core.serialized()
+
+
+@_serialized
 def post_install_uninstall_preview(server, data):
     out=manager_install.selective_remove_preview(data.get('components'),data.get('choice'))
     server.selected_removal_token=secrets.token_urlsafe(24)
@@ -625,6 +627,7 @@ def post_install_uninstall_preview(server, data):
     return out
 
 
+@_serialized
 def post_install_uninstall_start(server, data):
     # A preview is optional. Never trust an earlier preview: the
     # actual operation independently rebuilds the removal plan.
@@ -636,9 +639,8 @@ def post_install_uninstall_start(server, data):
         data.get('choice')!=server.selected_removal_choice or
         time.monotonic()-server.selected_removal_created>600):
         raise ValueError('Selection changed since the removal preview. Preview again or remove without a preview.')
-    out=manager_install.selective_remove_start(data.get('components'),data.get('choice'),data.get('confirmed'))
     server.selected_removal_token=None
-    return out
+    return manager_install.selective_remove_start(data.get('components'),data.get('choice'),data.get('confirmed'))
 
 
 def post_install_preview(server, data):
@@ -715,6 +717,7 @@ def post_actions_test_command_run(server, data):
     return manager_catalog.run_typed_action(data.get('command',''),data.get('confirmed'),data.get('confirmation'),registered=start_registered)
 
 
+@_serialized
 def post_reset_preview(server, data):
     mode=data.get('mode','reset')
     remove_dependencies=data.get('removeDependencies') is True
@@ -727,6 +730,7 @@ def post_reset_preview(server, data):
     return out
 
 
+@_serialized
 def post_reset_start(server, data):
     mode=data.get('mode')
     remove_dependencies=data.get('removeDependencies') is True

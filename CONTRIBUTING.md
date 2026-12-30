@@ -5,8 +5,8 @@ library at run time.
 
 ## Before you start
 
-- Read `AGENTS.md` (architecture and rules) and `PLAN.md` (current work) on the `experimental` branch.
-  AI coding agents must follow the same files.
+- Read `AGENTS.md` and the linked instructions for your change on the `experimental` branch.
+  AI coding agents must follow these instructions.
 - Keep code, comments, interface texts, guides and commits in English.
 - Open an issue before a large change.
 
@@ -20,7 +20,10 @@ library at run time.
    and paths. `config_transaction.py` owns saved-settings transactions and `bcm_log.py` records
    private diagnostics. The installer shares component definitions with Manager, Remote and Decky.
 4. Add a new shipped file to `canonical_pyz_paths.json`. A new Manager module also belongs in
-   `MANAGER_MODULES` in `sources/components.py`.
+   `MANAGER_MODULES` in `sources/components.py`. Register shared helpers in `BACKEND_HELPERS` or
+   `WAKE_MODULES` and verify imports from an installed backend.
+5. Edit the Remote fragments in `remote/src/{app,ui,styles}`. Each fragment must appear once in
+   its public entry. Rebuild before testing so the service worker checks the assembled bytes.
 
 ## Check your change
 
@@ -39,7 +42,7 @@ your pull request what you tested on real hardware and what you did not.
 
 ### Remote and package checks
 
-Run tests with temporary HOME and private XDG directories. Use the system Python with PyGObject, JavaScriptCore 6 and PyCA. The Node suite also runs through `npm --prefix remote test`. For the complete WebKit matrix, display size and verified legacy fixture, follow [.github/workflows/ci.yml](.github/workflows/ci.yml). The PWA build generates `remote/dist/site` from `remote/public` and `documentation/remote_app.md`. Compare both package formats from two builds in separate temporary directories.
+Run tests with temporary HOME and private XDG directories. Use the system Python with PyGObject, JavaScriptCore 6 and PyCA. The Node suite also runs through `npm --prefix remote test`. For the complete WebKit matrix, display size and verified legacy fixture, follow [.github/workflows/ci.yml](.github/workflows/ci.yml). The PWA build generates `remote/dist/site` from `remote/public`, `remote/src` and `documentation/remote_app.md`. Compare both package formats from two builds in separate temporary directories.
 
 `tools/check_pinned_assets.py` is a maintainer-only helper excluded from packages and release archives.
 Run `python3 tools/check_pinned_assets.py --check` from the repository root to compare pinned Sunshine and Moonlight Web Stream versions with the latest GitHub releases.
@@ -70,12 +73,11 @@ pre-release keeps its original tag and files.
    A branch push runs CI. A tag push reuses the full CI workflow against that exact commit.
 4. Follow the Release workflow to completion. It checks branch ancestry, verifies both archives
    and their reproducibility, runs browser migration against the packaged 1.5.0 release and uploads
-   the tested artifacts. The publish job compares GitHub’s recorded digest and size of each asset
+   the tested artifacts. The publish job generates a SHA-256 file and compares GitHub’s recorded digest and size of each asset
    before making the release public. Experimental never changes GitHub’s Latest Stable selection.
 5. Check the public release flags, both download links, the embedded manifest and the Manager’s feed.
-   Record the run and any pending hardware checks in the Experimental plan.
 
 If a check fails, the release stays unpublished. Rerun a transient failure. For a source correction,
 commit the fix and push a new version/tag. The workflow can resume its own draft when its existing
-assets match the verified bytes. Preserve published tags and assets. Keep `AGENTS.md`, `PLAN.md`,
-`.agents/` and archived plans in the collaboration tree when preparing a Stable release.
+assets match the verified bytes. Preserve published tags and assets. Keep `AGENTS.md` and
+`.agents/` in the collaboration tree when preparing a Stable release.

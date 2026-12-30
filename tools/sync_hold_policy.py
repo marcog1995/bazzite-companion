@@ -11,7 +11,7 @@ def generated():
     controllers = ROOT/'bcm-controller-shortcuts/src'
     source = (toolkit/'bin/controller_configurator.py').read_text()
     policy = source[source.index(START):source.index(END)]
-    for path in (toolkit/'root/keyboard_hotkeys.py',controllers/'steam_hid.py',controllers/'bcm-controller-gamepads.py'):
+    for path in (toolkit/'listeners/keyboard_hotkeys.py',controllers/'steam_hid.py',controllers/'bcm-controller-gamepads.py'):
         text = path.read_text()
         yield path, text[:text.index(START)] + policy + text[text.index(END):]
 

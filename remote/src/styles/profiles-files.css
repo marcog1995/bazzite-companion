@@ -1,0 +1,76 @@
+/* Profile state is a single accessible radio group, including on narrow screens. */
+.display-state{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:3px;border:1px solid var(--line);border-radius:10px}
+.display-state label{position:relative;min-width:0;cursor:pointer;text-align:center}
+.display-state input{position:absolute;opacity:0;width:1px;height:1px}
+.display-state span{display:grid;place-items:center;min-height:40px;padding:7px 2px;border-radius:7px;font-size:.8rem;overflow-wrap:anywhere}
+.display-state input:checked+span{background:#6650d2;color:white}
+.display-state input:focus-visible+span{outline:2px solid var(--accent);outline-offset:-2px}
+.display-profile-output h3,.display-profile-output p{margin:0}
+.display-state-settings input:not([type=checkbox]),.display-state-settings select{min-width:0;width:100%}
+.display-workspace{display:grid;gap:15px;align-items:start}
+@media(min-width:1000px){
+  :root{--sidebar:220px}
+  #mobile-menu summary{display:none}
+  #navigation{position:fixed;inset:calc(var(--header) + env(safe-area-inset-top)) auto 0 0;
+    width:var(--sidebar);max-height:none;align-content:start;border:0;border-right:1px solid var(--line);
+    border-radius:0;box-shadow:none;padding:17px 12px}
+  .shell{padding-inline-start:var(--sidebar)}
+  #content{max-width:1600px;padding-inline:clamp(24px,3vw,54px)}
+  .display-workspace{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
+  .display-workspace .layout-stage{max-height:56dvh}
+}
+@media(min-width:1400px){
+  .alias-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:680px), (orientation:portrait) and (max-width:760px) {
+  .alias-fields {grid-template-columns:minmax(0,1fr);gap:8px}
+  .alias-fields label.field {gap:4px}
+  .alias-fields input {min-height:40px;padding:6px 10px}
+}
+
+.quick {display:flex;flex-wrap:wrap;gap:.4rem}
+.quick>.quick-link{flex:1 1 8.5rem;height:auto}
+.quick-link {display:flex;align-items:center;gap:.4rem;padding:.45rem .55rem;min-height:44px;
+  color:var(--ink);border:1px solid var(--line);border-radius:.7rem;text-decoration:none}
+.quick-link:is(:hover,:focus-visible) {background:var(--panel)}
+.quick-link .icon {flex:none;width:1.35rem;height:1.35rem;color:var(--accent)}
+
+#streaming-pan {position:absolute;inset:0;z-index:1;cursor:grab;touch-action:none}
+#streaming-pan:active {cursor:grabbing}
+#streaming-move[data-active=true] {border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+#streaming-diagnostic-values{white-space:pre-line}
+#streaming-statistics {
+  position:absolute;z-index:1;right:calc(var(--streaming-overlay-right,0px) + 52px);
+  top:calc(var(--streaming-overlay-top,0px) + 8px);
+  max-width:min(23rem,calc(var(--streaming-overlay-width,100%) - 112px));
+  max-height:calc(var(--streaming-overlay-height,100%) - 16px);
+  overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;overscroll-behavior:contain;
+  margin:0;padding:.6rem .75rem;border-radius:.65rem;background:#111b2ce8;color:#fff;
+  font:clamp(.65rem,2.4vw,.8rem)/1.35 ui-monospace,monospace;
+}
+#streaming-stage:has(#streaming-controls-area[data-view=bar][data-edge=top]:not([data-asleep])) #streaming-statistics {
+  top:calc(var(--streaming-overlay-top,0px) + var(--statistics-bar-offset,68px));
+  max-height:calc(var(--streaming-overlay-height,100%) - var(--statistics-bar-offset,68px) - 8px);
+}
+#streaming-stage:has(#streaming-controls-area[data-view=bar][data-edge=right]:not([data-asleep])) #streaming-statistics {
+  right:calc(var(--streaming-overlay-right,0px) + var(--statistics-bar-offset,68px));
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .35rem .7rem;
+  padding-block: .4rem;
+  border-bottom: 1px solid var(--line);
+}
+.file-row > div { min-width: 0; overflow-wrap: anywhere; }
+#transfer-files { max-width: 100%; }
+#incoming-files { scroll-margin-block: 5rem; }
+
+.file-preview {width:min(48rem,calc(100vw - 1.5rem));max-height:calc(100dvh - 2rem);padding:1rem}
+.file-preview header {position:sticky;top:0;background:var(--panel);padding-block:.3rem;z-index:1}
+.file-preview h2 {min-width:0;overflow-wrap:anywhere}
+.file-preview-body img {display:block;max-width:100%;max-height:60dvh;object-fit:contain;margin:.4rem auto}
+.file-preview-body iframe {width:100%;height:min(58dvh,38rem);border:1px solid var(--line);border-radius:8px}

@@ -24,18 +24,18 @@ jobs:
       contents: write
     steps:
       - name: Checkout the verified commit
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           fetch-depth: 0
 
       - name: Download packages from this run
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: verified-release
           path: ${{ runner.temp }}/verified-release
 
-      - name: Publish both verified assets
+      - name: Publish verified packages and SHA-256 checksums
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

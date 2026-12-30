@@ -105,7 +105,7 @@ def run(previous=None, current=None):
                 set('virtual','virtual');set('virtual-size','auto');set('orientation','auto');set('area-mode','safe');set('size','display');
                 const isolate=document.getElementById('streaming-isolate');isolate.value='keep';isolate.dispatchEvent(new Event('change'));
                 const stage=document.getElementById('streaming-stage');stage.requestFullscreen=stage.webkitRequestFullscreen=stage.webkitRequestFullScreen=undefined;
-                window.confirm=()=>true;
+                bcmCompanion.ask=()=>true;
                 window.testViewport=new EventTarget();
                 Object.defineProperty(window,'visualViewport',{configurable:true,value:testViewport});
                 return true;
@@ -719,7 +719,7 @@ def run(previous=None, current=None):
                 set('virtual','virtual');set('isolate','custom');set('custom-profile','"""+saved_id+"""');
                 document.getElementById('streaming-display-settings').open=true;
                 const stage=document.getElementById('streaming-stage');stage.requestFullscreen=stage.webkitRequestFullscreen=stage.webkitRequestFullScreen=undefined;
-                window.confirm=()=>true;
+                bcmCompanion.ask=()=>true;
                 window.testViewport=new EventTarget();
                 Object.defineProperty(window,'visualViewport',{configurable:true,value:testViewport});
                 return true;""")

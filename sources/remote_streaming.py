@@ -1,9 +1,31 @@
 """Manage the optional local Sunshine and Moonlight Web Stream integration."""
 from __future__ import annotations
+from streaming_signaling import (
+    PREFIX, WEBRTC as WEBRTC, forward_viewer, stream_csp as stream_csp,
+    PRESETS,
+    check_offer as check_offer,
+    cookie_name as cookie_name,
+    cookie_token as cookie_token,
+    display_dimensions,
+    local_ice as local_ice,
+    video_size,
+)
+import streaming_hardware
+from streaming_hardware import (
+    DRM_SYSFS,
+    HDR_NOTE,
+    _empty_encoder_codecs,
+    _merge_codecs,
+    capture_methods as capture_methods,
+    detect_gpus as detect_gpus,
+    empty_hardware as empty_hardware,
+    kms_permission,
+    probe_nvidia as probe_nvidia,
+    probe_vainfo as probe_vainfo,
+)
 
 import base64
 from contextlib import contextmanager
-import hashlib
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import ipaddress
 import json
@@ -26,9 +48,9 @@ import tarfile
 import tempfile
 import threading
 import time
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit
 
-from host_dependencies import PORTABLE, SUNSHINE_VERSION
+from streaming_provider import PORTABLE, SUNSHINE_VERSION
 import release_manager as release
 import remote_access as access
 import remote_layout
@@ -39,22 +61,17 @@ from streaming_provider import (APP_ID, ARTIFACT, ARTIFACTS, BRIDGE_ASSETS, BRID
 
 HOST_UNIT = 'bcm-remote-sunshine.service'
 BRIDGE_UNIT = bcm_paths.REMOTE_STREAMING_UNIT
-PREFIX = '/bcm-streaming/'
-WEBRTC = 'api/host/stream/webrtc'
 BRIDGE_PORT = 48765
 MEDIA_PORTS = (48950, 48955)
 SUNSHINE_PORT = 47989
 LEASE_SECONDS = 55
 BACKGROUND_LEASE_SECONDS = 120
-GPU_VENDORS = {'0x1002': 'AMD', '0x10de': 'NVIDIA', '0x8086': 'Intel'}
 GPU_PRIORITY = {'NVIDIA': 3, 'AMD': 2, 'Intel': 1}
 REQUIRED_COMMANDS = host_dependencies.STREAMING_REQUIRED_COMMANDS
 ENCODERS = ('auto', 'nvenc', 'vaapi', 'vulkan', 'software')
 ENCODER_LABELS = {'auto': 'Automatic', 'nvenc': 'NVIDIA NVENC', 'vaapi': 'VAAPI',
                   'vulkan': 'Vulkan', 'software': 'Software (CPU)'}
 CAPTURE_METHODS = ('auto', 'kms', 'kwin', 'x11', 'wlr', 'portal', 'nvfbc')
-CAPTURE_LABELS = {'auto': 'Automatic', 'kms': 'KMS (DRM)', 'kwin': 'KWin ScreenCast',
-                  'x11': 'X11', 'wlr': 'wlroots', 'portal': 'XDG Portal', 'nvfbc': 'NvFBC'}
 SOFTWARE_PRESETS = ('ultrafast', 'superfast', 'veryfast', 'faster', 'fast',
                     'medium', 'slow', 'slower', 'veryslow')
 SOFTWARE_TUNES = ('film', 'animation', 'grain', 'stillimage', 'fastdecode', 'zerolatency')
@@ -103,16 +120,6 @@ PREFERENCE_LABELS = {
     'vaapi_strict_rc_buffer': 'VAAPI strict bitrate buffer',
     'vk_tune': 'Vulkan tuning', 'vk_rc_mode': 'Vulkan rate control',
 }
-DRM_SYSFS = Path('/sys/class/drm')
-DRI_DEVICE_DIR = Path('/dev/dri')
-NVIDIA_MODULE = Path('/sys/module/nvidia')
-HDR_NOTE = ('Linux Sunshine advertises 10-bit HDR through HEVC or AV1 Main10 modes. '
-            'HDR also depends on the client, codec and active session; Bazzite Companion Remote requests SDR.')
-STATIC = re.compile(r'(?:stream\.html|config\.js|stream\.js|common\.js|[0-9]+\.js|moonlight\.svg|[a-f0-9]{20}\.(?:js|png|svg|wasm))')
-STREAM = re.compile(WEBRTC + r'/[0-9]{1,10}')
-COOKIE_TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
-
-
 def successful(*args, timeout=20):
     try:
         result = command(*args, timeout=timeout)
@@ -549,16 +556,6 @@ def managed_executable(config):
     if config.get('nativeCapture') and NATIVE.is_file():
         return NATIVE
     return PORTABLE/'usr/bin/sunshine'
-
-
-def kms_permission(binary):
-    # The upstream RPM carries permitted capabilities. Sunshine enables the
-    # DRM capability only in its capture worker.
-    try:
-        caps = os.getxattr(binary,'security.capability')
-        return bool(int.from_bytes(caps[4:8],'little') & (1 << 21))
-    except OSError:
-        return False
 
 
 def private_native_profile(current, kind, scope, units):
@@ -1089,298 +1086,11 @@ def encoder_failure_hint(config):
     return ''
 
 
-def _read_sysfs(path, limit=8192):
-    try:
-        with path.open(encoding='utf-8', errors='replace') as source:
-            return source.read(limit).strip()
-    except OSError:
-        return ''
-
-
-def _parse_uevent(text):
-    values = {}
-    for line in text.splitlines():
-        if '=' in line:
-            key, value = line.split('=', 1)
-            values[key.strip()] = value.strip()
-    return values
-
-
-def probe_vainfo(device):
-    if not shutil.which('vainfo'):
-        return None
-    try:
-        result = command('vainfo', '--display', 'drm', '--device', str(device), timeout=3)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    stdout = getattr(result, 'stdout', '') or ''
-    stderr = getattr(result, 'stderr', '') or ''
-    text = stdout + '\n' + stderr
-    if getattr(result, 'returncode', 1) not in (0, None) and 'Supported profile' not in text:
-        return None
-    profiles = set()
-    for line in text.splitlines():
-        match = re.match(r'^\s*(VAProfile[A-Za-z0-9_]+)\s*:\s*(VAEntrypoint[A-Za-z0-9_]+)\s*$', line)
-        if match and match[2] in ('VAEntrypointEncSlice', 'VAEntrypointEncSliceLP', 'VAEntrypointEncPicture'):
-            profiles.add(match[1])
-    driver = ''
-    name = ''
-    match = re.search(r'Driver version:\s*(.+)', text)
-    if match:
-        driver = match[1].strip()
-        name_match = re.search(r'\bfor\s+(.+?)\s*\(', driver)
-        if name_match:
-            name = name_match.group(1).strip()
-    return {'encoding': bool(profiles), 'profiles': sorted(profiles),
-            'driver': driver, 'name': name}
-
-
-def probe_nvidia():
-    if not shutil.which('nvidia-smi'):
-        return {'available': False, 'names': {}}
-    try:
-        result = command('nvidia-smi', '--query-gpu=name,pci.bus_id', '--format=csv,noheader', timeout=3)
-    except (OSError, subprocess.TimeoutExpired):
-        return {'available': False, 'names': {}}
-    if getattr(result, 'returncode', 1):
-        return {'available': False, 'names': {}}
-    names = {}
-    for line in (getattr(result, 'stdout', '') or '').splitlines():
-        parts = [part.strip() for part in line.split(',')]
-        if len(parts) >= 2 and parts[0] and parts[1]:
-            names[parts[1].lower()] = parts[0]
-    return {'available': bool(names), 'names': names}
-
-
-def probe_vulkan():
-    if not shutil.which('vulkaninfo'):
-        return None
-    try:
-        result = command('vulkaninfo', timeout=4)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if getattr(result, 'returncode', 1):
-        return None
-    text = getattr(result, 'stdout', '') or ''
-    codecs = {
-        'h264': 'VK_KHR_video_encode_h264' in text,
-        'hevc': 'VK_KHR_video_encode_h265' in text,
-        'hevc10': 'VK_KHR_video_encode_h265' in text,
-        'av1': 'VK_KHR_video_encode_av1' in text,
-        'av1_10': 'VK_KHR_video_encode_av1' in text,
-    }
-    if not any(codecs.values()):
-        return None
-    return {'available': True, 'codecs': codecs}
-
-
-def _gpu_av1_capable(name):
-    return bool(re.search(r'(?:RTX\s*(?:40|50)[0-9]{2}|Ada|Blackwell|\bL4\b|\bL40\b|RTX\s+PRO)',
-                          name or '', re.I))
-
-
-def _nvidia_gpu_name(probe, slot, pci_id):
-    names = probe.get('names', {}) if isinstance(probe, dict) else {}
-    slot = (slot or '').lower()
-    for key, value in names.items():
-        if key == slot or (slot and (slot.endswith(key) or key.endswith(slot))):
-            return value
-    return ''
-
-
-def _codec_result(value=True):
-    return {'h264': bool(value), 'hevc': None, 'hevc10': None, 'av1': None, 'av1_10': None}
-
-
-def detect_gpus():
-    candidates = []
-    seen = set()
-    if DRM_SYSFS.is_dir():
-        for node in DRM_SYSFS.glob('renderD*'):
-            if re.fullmatch(r'renderD[0-9]{1,4}', node.name) and ('/dev/dri/' + node.name) not in seen:
-                seen.add('/dev/dri/' + node.name)
-                candidates.append(('/dev/dri/' + node.name, node))
-    if DRI_DEVICE_DIR.is_dir():
-        for node in DRI_DEVICE_DIR.glob('renderD*'):
-            if not re.fullmatch(r'renderD[0-9]{1,4}', node.name):
-                continue
-            path = '/dev/dri/' + node.name
-            if path in seen:
-                continue
-            seen.add(path)
-            candidates.append((path, DRM_SYSFS / node.name))
-    candidates.sort(key=lambda row: int(row[0].rsplit('renderD', 1)[1]))
-    nvidia = probe_nvidia()
-    vainfo_tool = shutil.which('vainfo') is not None
-    gpus = []
-    for path, node in candidates:
-        device = node / 'device'
-        vendor_raw = _read_sysfs(device / 'vendor').lower()
-        if vendor_raw and not vendor_raw.startswith('0x'):
-            vendor_raw = '0x' + vendor_raw
-        vendor = GPU_VENDORS.get(vendor_raw, vendor_raw or 'Unknown')
-        device_id = _read_sysfs(device / 'device')
-        uevent = _parse_uevent(_read_sysfs(device / 'uevent'))
-        driver = uevent.get('DRIVER', '')
-        if not driver and (device / 'driver').exists():
-            driver = Path(os.path.realpath(device / 'driver')).name
-        pci_id = uevent.get('PCI_ID', '')
-        slot = uevent.get('PCI_SLOT_NAME', '')
-        boot_vga = _read_sysfs(device / 'boot_vga') == '1'
-        real_node = os.path.realpath(node)
-        active = False
-        for card in DRM_SYSFS.glob('card[0-9]*'):
-            if not re.fullmatch(r'card[0-9]+', card.name):
-                continue
-            if os.path.realpath(card).rsplit('/', 1)[0] != real_node.rsplit('/', 1)[0]:
-                continue
-            if any(_read_sysfs(status) == 'connected' for status in DRM_SYSFS.glob(card.name + '-*/status')):
-                active = True
-                break
-        name = ''
-        encoders = []
-        codecs = _codec_result(False)
-        probed = False
-        if vendor == 'NVIDIA':
-            nvidia_ready = bool(nvidia.get('available') or nvidia.get('names')
-                                or driver == 'nvidia' or NVIDIA_MODULE.exists()
-                                or Path('/dev/nvidia0').exists())
-            name = _nvidia_gpu_name(nvidia, slot, pci_id) or 'NVIDIA GPU'
-            if nvidia_ready:
-                encoders.append('nvenc')
-                codecs = {'h264': True, 'hevc': True, 'hevc10': True, 'av1': None, 'av1_10': None}
-                if nvidia.get('names'):
-                    av1 = _gpu_av1_capable(name)
-                    codecs['av1'] = av1
-                    codecs['av1_10'] = av1
-                probed = bool(nvidia.get('available') or nvidia.get('names') or driver == 'nvidia')
-        elif vendor in ('AMD', 'Intel'):
-            codecs = _codec_result(True)
-            if not vainfo_tool:
-                encoders.append('vaapi')
-                codecs['hevc'] = None
-                codecs['hevc10'] = None
-                codecs['av1'] = None
-                codecs['av1_10'] = None
-            else:
-                info = probe_vainfo(path)
-                if info is None:
-                    encoders.append('vaapi')
-                    codecs['hevc'] = None
-                    codecs['hevc10'] = None
-                    codecs['av1'] = None
-                    codecs['av1_10'] = None
-                else:
-                    probed = True
-                    if info.get('name'):
-                        name = info['name']
-                    profiles = set(info.get('profiles', []))
-                    if info.get('encoding'):
-                        encoders.append('vaapi')
-                    codecs = {
-                        'h264': any(profile in profiles for profile in
-                                    ('VAProfileH264Main', 'VAProfileH264High', 'VAProfileH264ConstrainedBaseline')),
-                        'hevc': 'VAProfileHEVCMain' in profiles,
-                        'hevc10': 'VAProfileHEVCMain10' in profiles,
-                        'av1': any(profile in profiles for profile in
-                                   ('VAProfileAV1Profile0', 'VAProfileAV1Profile1')),
-                        'av1_10': any(profile in profiles for profile in
-                                      ('VAProfileAV1Profile0', 'VAProfileAV1Profile1')),
-                    }
-            if not name:
-                name = vendor + ' GPU'
-            if driver:
-                name = f'{name} ({driver})' if driver not in name else name
-        else:
-            name = f'{vendor} GPU'
-            if driver:
-                name = f'{name} ({driver})'
-        gpus.append({
-            'path': path, 'vendor': vendor, 'name': name, 'driver': driver,
-            'pciId': pci_id or (f'{vendor_raw}:{device_id}' if vendor_raw or device_id else ''),
-            'bootVga': boot_vga, 'active': active,
-            'encoders': encoders, 'codecs': codecs, 'probed': probed,
-        })
-    return gpus
-
-
-def _merge_codecs(items):
-    result = {}
-    for key in ('h264', 'hevc', 'hevc10', 'av1', 'av1_10'):
-        values = [item[key] for item in items if key in item]
-        if any(value is True for value in values):
-            result[key] = True
-        elif values and all(value is False for value in values):
-            result[key] = False
-        else:
-            result[key] = None
-    result['h264'] = True
-    return result
-
-
-def capture_methods(session, gpus=None):
-    gpus = gpus or []
-    desktop = ' '.join(value or '' for value in
-                       (os.environ.get('XDG_CURRENT_DESKTOP'), os.environ.get('XDG_SESSION_DESKTOP'))).lower()
-    kde = 'kde' in desktop or 'plasma' in desktop
-    kms_access = any(os.access(card, os.R_OK | os.W_OK)
-                     for card in DRI_DEVICE_DIR.glob('card[0-9]*'))
-    kms_native = NATIVE.is_file() and kms_permission(NATIVE)
-    kms_ok = kms_access or kms_native
-    kwin_ok = session == 'wayland' and kde
-    x11_ok = session == 'x11' or (session == 'unavailable' and bool(os.environ.get('DISPLAY')))
-    wlr_ok = session == 'wayland' and not kde
-    portal_ok = session in ('wayland', 'x11')
-    nvfbc_ok = any(gpu.get('vendor') == 'NVIDIA' for gpu in gpus)
-    return [
-        {'id': 'auto', 'label': CAPTURE_LABELS['auto'], 'available': True,
-         'note': 'Uses KWin ScreenCast in KDE Wayland, X11 in X11 and KMS in Game Mode.'},
-        {'id': 'kms', 'label': CAPTURE_LABELS['kms'], 'available': kms_ok,
-         'note': '' if kms_ok else 'KMS capture requires the native Sunshine package with DRM (CAP_SYS_ADMIN) capabilities or access to /dev/dri/card*.'},
-        {'id': 'kwin', 'label': CAPTURE_LABELS['kwin'], 'available': kwin_ok,
-         'note': '' if kwin_ok else 'KWin ScreenCast requires a KDE Plasma Wayland session.'},
-        {'id': 'x11', 'label': CAPTURE_LABELS['x11'], 'available': x11_ok,
-         'note': '' if x11_ok else 'X11 capture requires an X11 desktop session.'},
-        {'id': 'wlr', 'label': CAPTURE_LABELS['wlr'], 'available': wlr_ok,
-         'note': '' if wlr_ok else 'wlroots capture requires a wlroots Wayland compositor.'},
-        {'id': 'portal', 'label': CAPTURE_LABELS['portal'], 'available': portal_ok,
-         'note': '' if portal_ok else 'XDG Portal capture requires an active desktop session and portal approval.'},
-        {'id': 'nvfbc', 'label': CAPTURE_LABELS['nvfbc'], 'available': nvfbc_ok,
-         'note': '' if nvfbc_ok else 'NvFBC capture requires an NVIDIA GPU with NvFBC support.'},
-    ]
-
-
-def _empty_encoder_codecs():
-    unavailable = {'h264': False, 'hevc': False, 'hevc10': False, 'av1': False, 'av1_10': False}
-    software = {'h264': True, 'hevc': False, 'hevc10': False, 'av1': False, 'av1_10': False}
-    return {
-        'auto': _merge_codecs([]),
-        'nvenc': dict(unavailable),
-        'vaapi': dict(unavailable),
-        'vulkan': dict(unavailable),
-        'software': dict(software),
-    }
-
-
-def empty_hardware(session='unavailable'):
-    codecs = {'h264': True, 'hevc': None, 'hevc10': None, 'av1': None, 'av1_10': None}
-    return {
-        'gpus': [],
-        'encoders': {'auto': True, 'software': True, 'nvenc': False, 'vaapi': False, 'vulkan': False},
-        'encoderCodecs': _empty_encoder_codecs(),
-        'codecs': codecs,
-        'recommendedEncoder': 'software',
-        'hdr': {'available': False, 'note': HDR_NOTE},
-        'captureMethods': capture_methods(session, []),
-        'session': session,
-    }
-
-
 def detect_hardware(config=None, *, session=None, log_codecs=None):
     if session is None:
         session = session_kind()
     gpus = detect_gpus()
-    vulkan = probe_vulkan()
+    vulkan = streaming_hardware.probe_vulkan()
     vulkan_codecs = vulkan.get('codecs', {}) if vulkan and vulkan.get('available') else {}
     encoder_codecs = _empty_encoder_codecs()
     for encoder in ('nvenc', 'vaapi'):
@@ -1925,22 +1635,6 @@ def allowed_peer(remote, client):
     except (ValueError, KeyError):
         return False
 
-
-PRESETS = {'720p':(1280,720),'1080p':(1920,1080),'1440p':(2560,1440),'4k':(3840,2160)}
-
-
-def video_size(size):
-    if isinstance(size,str):
-        if size in PRESETS:
-            return PRESETS[size]
-        match = re.fullmatch(r'([1-9][0-9]{2,4})x([1-9][0-9]{2,4})',size)
-        if match:
-            width,height = map(int,match.groups())
-            if min(width,height)>=128 and not (width%2 or height%2):
-                return width,height
-    raise ValueError('Enter an even width and height of at least 128 pixels.')
-
-
 def quality(data):
     size, fps, bitrate = data.get('resolution'), data.get('fps'), data.get('bitrate')
     width,height = video_size(size)
@@ -1980,26 +1674,6 @@ def native_display_dimensions(display):
     if display.get('orientation') in ('left','right'):
         width,height = height,width
     return width,height
-
-
-def display_dimensions(size, display=None):
-    width, height = video_size(size)
-    # Explicit encoder dimensions are independent of the output. Sunshine
-    # supplies aspect padding. Only the presets follow the capture orientation.
-    if size not in PRESETS:
-        return width,height
-    if not display or not (mode := re.match(r'^([0-9]{3,5})x([0-9]{3,5})(?:@|$)',display.get('mode',''))):
-        return width,height
-    physical_width, physical_height = map(int,mode.groups())
-    if display.get('orientation') in ('left','right'):
-        physical_width,physical_height = physical_height,physical_width
-    if min(physical_width,physical_height) < 128:
-        return width,height
-    if physical_height > physical_width:
-        width,height = height,width
-    scale = min(width/physical_width,height/physical_height)
-    dimensions = tuple(round(side*scale/2)*2 for side in (physical_width,physical_height))
-    return dimensions if min(dimensions) >= 128 else (width,height)
 
 
 def virtual_supported(config, mode):
@@ -2075,54 +1749,6 @@ def start_capture(config, mode, display, alternatives):
     return display, ''
 
 
-def cookie_name(kind):
-    return 'bcmStreamingHttp' if kind == 'http' else 'bcmStreaming'
-
-
-def cookie_token(header, kind='https'):
-    name = cookie_name(kind)
-    values = [value.strip().partition('=')[2] for value in header.split(';')
-              if value.strip().partition('=')[0] == name]
-    return values[0] if len(values) == 1 and COOKIE_TOKEN.fullmatch(values[0]) else None
-
-
-def check_offer(body, config, stream_quality, dimensions=None):
-    size, fps, bitrate = stream_quality
-    width, height = dimensions or display_dimensions(size)
-    expected = {'host-id': str(config['hostId']), 'app-id': str(config['appId']),
-                'mode': f'{width}x{height}x{fps}', 'bitrate': str(bitrate), 'hdr': '0'}
-    fields = {}
-    for key, value in re.findall(r'^a=x-moonlight-([a-z-]+):([^\r\n]+)', body.decode(), re.M):
-        if key in fields:
-            raise PermissionError('Duplicate stream option.')
-        fields[key] = value
-    if any(fields.get(key) != value for key, value in expected.items()):
-        raise PermissionError('Stream does not match the authorized streaming session.')
-
-
-def local_ice(body, peer, *, replace_mdns=False):
-    # The LAN signaling socket already identifies the approved client. Chrome
-    # can advertise its host candidate as a .local name even when multicast
-    # between client and bridge fails. Use that socket's peer IP and keep the
-    # browser's UDP port. The answer and the tailnet path require exact IPs.
-    output = []
-    for line in body.decode().splitlines(keepends=True):
-        if line.startswith('a=candidate:'):
-            candidate = line.rstrip('\r\n')
-            parts = candidate.split()
-            if len(parts) < 8 or parts[2].lower() != 'udp':
-                continue
-            if parts[4] != peer:
-                if not (replace_mdns and parts[6:8] == ['typ', 'host']
-                        and re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.local', parts[4], re.I)
-                        and re.fullmatch(r'[1-9][0-9]{0,4}', parts[5]) and int(parts[5]) <= 65535):
-                    continue
-                parts[4] = peer
-                line = ' '.join(parts) + line[len(candidate):]
-        output.append(line)
-    return ''.join(output).encode()
-
-
 def stream_dimensions(options, preset, match_display, display, virtual_choice):
     """Choose the transmitted size and return it with any limit notice."""
     notice = ''
@@ -2159,6 +1785,7 @@ class Sessions:
         self.recovery_budget_blocked = False
         self.recovery_phase = 'pending'
         self.lock = threading.RLock()
+        self.input_lock = threading.Lock()
         self.lease_changed = threading.Condition(self.lock)
         self.changed = lambda: None
         self.restoring = False
@@ -2482,15 +2109,17 @@ class Sessions:
                     desktop_entry(config)
                     start_bridge(config,remote['bind'])
                     self.verify_pairing(config,{'device':device,'digest':approved['digest'],'remote':remote})
-                except (*remote_layout.LIFECYCLE_ERRORS,HTTPException,KeyError,ValueError,PermissionError) as error:
+                except Exception as error:
                     bcm_log.record('streaming', f'{mode}-capture-failed', error)
-                    try:
-                        stop()
-                    finally:
-                        if replacement is not None:
-                            current['deadline'] = time.monotonic()+LEASE_SECONDS
-                        elif selection != 'current' or virtual:
-                            self.recover_layout(force=True)
+                    if replacement is not None:
+                        current.pop('restarting',None)
+                        self._finish_session(current)
+                    else:
+                        try:
+                            stop()
+                        finally:
+                            if selection != 'current' or virtual:
+                                self.recover_layout(force=True)
                     raise
             token = secrets.token_urlsafe(32)
             input_id = secrets.token_urlsafe(18)
@@ -2525,7 +2154,7 @@ class Sessions:
                 'inputId':input_id},token
 
     def authorized_input(self, device, client, lease_id, insert, *, input_id=None, remote=None):
-        with self.lock:
+        def validate():
             current = self.current
             if (not current or current['device'] != device or current['client'] != client
                     or (remote is not None and current['remote'] != remote)
@@ -2536,7 +2165,16 @@ class Sessions:
                 raise PermissionError
             if current['mode'] not in ('wayland','game'):
                 raise ValueError('Input requires KDE Wayland or a supported Game Mode session.')
-            return insert()
+            return current
+
+        with self.input_lock:
+            with self.lock:
+                lease = validate()
+            result = insert()
+            with self.lock:
+                if validate() is not lease:
+                    raise PermissionError
+            return result
 
     insert_text = authorized_input
 
@@ -2732,6 +2370,8 @@ class Sessions:
         with self.lease_changed:
             self.done.set()
             self.lease_changed.notify()
+        if self.monitor is not None and self.monitor is not threading.current_thread():
+            self.monitor.join(timeout=1)
         try:
             self.end()
         finally:
@@ -2772,88 +2412,5 @@ class Sessions:
                     or not self.authorized(lease)
                     or time.monotonic() >= lease['deadline']):
                 raise PermissionError
-            config = lease['config']
-            tailnet = access.mode(lease['remote']) == 'tailscale'
-            url = urlsplit(path)
-            route = url.path.removeprefix(PREFIX)
-            query = parse_qs(url.query, max_num_fields=24)
-            static = method == 'GET' and STATIC.fullmatch(route)
-            mime = headers.get('Content-Type','').split(';',1)[0]
-            if static:
-                upstream = route
-            elif method == 'GET' and route in ('api/authenticate','api/user','api/role',
-                                               'api/settings/default','api/settings/permissions'):
-                if query:
-                    raise PermissionError
-                upstream = route
-            elif method == 'OPTIONS' and route == WEBRTC:
-                upstream = WEBRTC
-            elif method == 'POST' and route == WEBRTC and mime == 'application/sdp':
-                if lease['resource']:
-                    raise PermissionError
-                check_offer(body,config,lease['quality'],lease['dimensions'])
-                body = local_ice(body, client, replace_mdns=not tailnet)
-                upstream = WEBRTC
-            elif method in ('PATCH','DELETE') and route == lease['resource'] and STREAM.fullmatch(route):
-                if method == 'PATCH':
-                    if mime != 'application/trickle-ice-sdpfrag':
-                        raise PermissionError
-                    body = local_ice(body, client, replace_mdns=not tailnet)
-                upstream = route
-            else:
-                raise PermissionError
-            etag = headers.get('If-Match') if method == 'PATCH' else None
-            if etag and (len(etag) > 160 or '\r' in etag or '\n' in etag):
-                raise PermissionError
-            with bridge(config, method, upstream, body=body or None, mime=mime or None, etag=etag) as response:
-                if response.status >= 400:
-                    return response.status,b'Local streaming request failed.','text/plain',{}
-                result = response.read(6_000_001)
-                if len(result) > 6_000_000:
-                    raise ValueError('Streaming response is too large.')
-                code = response.status
-                extra = {}
-                if method == 'POST' and code == 201:
-                    location = response.getheader('Location','')
-                    if not location.startswith(PREFIX) or not STREAM.fullmatch(location[len(PREFIX):]):
-                        stop_unit(BRIDGE_UNIT)
-                        raise ValueError('Moonlight Web Stream returned an invalid session path.')
-                    lease['resource'] = location[len(PREFIX):]
-                    extra['Location'] = location
-                    result = local_ice(result, lease['remote']['bind'])
-                if method == 'DELETE' and code < 400:
-                    lease['resource'] = None
-                for header in ('Accept-Post','ETag'):
-                    if value := response.getheader(header):
-                        extra[header] = value
-                for value in response.headers.get_all('Link', []):
-                    if 'ice-server' in value:
-                        raise ValueError('External ICE services are disabled.')
-                if route == 'stream.html':
-                    # The upstream viewer logs keyboard events and clipboard payloads via console.debug.
-                    result = result.replace(b'<script src=stream.js>', (
-                        # Keep the iframe dark before first paint,
-                        # and let the parent sample standard pads once over the authenticated control stream.
-                        b'<style>html,body,#root,video,canvas,.video-stream{background:var(--bg,#090a0f)!important}</style>'
-                        b'<script>try{const p=window.parent&&window.parent!==window?window.parent.document.documentElement:null;'
-                        b'const s=p&&getComputedStyle(p);const bg="#090a0f";'
-                        b'if(bg){document.documentElement.style.setProperty("--bg",bg);'
-                        b'document.documentElement.style.background=bg;}'
-                        b'if(s&&s.colorScheme)document.documentElement.style.colorScheme=s.colorScheme;}catch{}'
-                        b'console.debug=()=>{};'
-                        b'Object.defineProperty(navigator,"getGamepads",{value:()=>[]});'
-                        b'for(const t of ["gamepadconnected","gamepaddisconnected"])'
-                        b'window.addEventListener(t,e=>e.stopImmediatePropagation(),true);'
-                        b'if(window.RTCPeerConnection){'
-                        b'window.RTCPeerConnection=new Proxy(window.RTCPeerConnection,{construct(target,args){'
-                        b'return window.bcmStreamingPeer=new target(...args);}});}</script><script src=stream.js>'),1)
-                    extra['Content-Security-Policy'] = stream_csp(result)
-                return code,result,response.getheader('Content-Type','application/octet-stream'),extra
-
-
-def stream_csp(html):
-    scripts = re.findall(rb'<script>(.*?)</script>', html, re.S)
-    hashes = ' '.join("'sha256-"+base64.b64encode(hashlib.sha256(script).digest()).decode()+"'" for script in scripts)
-    return ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval' " + hashes + "; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; "
-            "frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+            return forward_viewer(lease, client, method, path, headers, body,
+                                  bridge=bridge, stop_bridge=lambda: stop_unit(BRIDGE_UNIT))

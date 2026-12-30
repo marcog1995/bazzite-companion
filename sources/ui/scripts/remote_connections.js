@@ -161,7 +161,7 @@ $('remoteCancelHttps').onclick=()=>run(async()=>{
  $('remoteDnsToken').value='';
  $('remoteAgreement').checked=false;
  $('remoteProvisionStatus').textContent='';
- changedSections.delete('bcm-remote');
+ changedSections.delete('remote-connections');
  await refreshRemote();
 });
 $('remoteTailnetDns').addEventListener('click',event=>{
@@ -203,7 +203,7 @@ $('remoteConnections').onclick=event=>{
  });
 };
 let remoteProvisionDeadline=0;
-let remoteProvisionRunning=false;
+let lastRemoteEndpoint='',remoteProvisionRunning=false;
 let remoteCertificateSupport;
 let remoteCertificateInstalling=false;
 let remoteCertificateError='';

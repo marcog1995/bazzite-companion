@@ -101,7 +101,7 @@ $('remoteProvision').onclick=()=>run(async()=>{
   const result=await api('/api/lan/remote',setup);
   token.value='';
   $('remoteAgreement').checked=false;
-  changedSections.delete('bcm-remote');
+  changedSections.delete('remote-connections');
   remoteProvisionRunning=true;
   remoteProvisionDeadline=Date.now()+result.timeout*1000;
   $('remoteProvisionStatus').textContent=result.message;
@@ -135,15 +135,14 @@ $('remoteEnable').onclick=()=>run(async()=>{
   $('remoteAgreement').checked=false;
  }
  remoteEdited.clear();
- changedSections.delete('bcm-remote');
+ changedSections.delete('remote-connections');
  await refreshRemote();
 });
 for(const [button,field,label] of [['remoteCopyLink','remoteLink','Pairing link'],['remoteCopyCode','remoteCode','Pairing code']]){
  $(button).onclick=()=>run(async()=>{
   const input=$(field);
   if(!input.value)return;
-  try{await navigator.clipboard.writeText(input.value);}
-  catch{input.focus();input.select();if(!document.execCommand('copy'))throw Error('Use Copy on the selected value.');}
+  await bcmCompanion.copyText(input.value,input);
   notify(label+' copied.');
  });
 }

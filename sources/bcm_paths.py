@@ -107,13 +107,21 @@ def runtime_dir():
     return Path(os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}')
 
 
+def validate_username(username):
+    if not isinstance(username,str) or not re.fullmatch(r'[a-zA-Z_][a-zA-Z0-9_-]{0,31}',username):
+        raise ValueError('Invalid account name for sudoers')
+    return username
+
+
 def sudoers_path(username, feature):
+    validate_username(username)
     if feature not in ('power','display-manager'):
         raise ValueError('Unknown sudoers feature')
     return Path('/etc/sudoers.d') / f'bcm-{feature}-{username}'
 
 
 def sudoers_rule(username, feature):
+    validate_username(username)
     commands = {
         'power': '/usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/bin/systemctl suspend',
         'display-manager': '/usr/bin/systemctl restart display-manager.service',

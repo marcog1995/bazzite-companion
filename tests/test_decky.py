@@ -8,6 +8,30 @@ from build_release import SRC_DIR
 
 
 class DeckyMappingsTests(unittest.TestCase):
+    def test_picker_returns_after_saving_selection(self):
+        try:
+            import gi
+            gi.require_version('JavaScriptCore','6.0')
+            from gi.repository import JavaScriptCore
+        except (ImportError, ValueError):
+            self.skipTest('JavaScriptCore is unavailable')
+        js = (SRC_DIR/'decky/bazzitecompanionmanager/dist/index.js').read_text()
+        picker = js[js.index('const chooseMapping ='):js.index('const add =')]
+        context = JavaScriptCore.Context()
+        result = context.evaluate("""
+            let editorCache, activePicker, picker, selected=0, back=0, pickerRoute=false;
+            const data={}, which='steam', dirty=true, drafts=new Map(), copy=x=>({...x}),
+              setPicker=x=>picker=x, setSelected=x=>selected=x, setConfirmRemove=()=>{},
+              setSearch=()=>{}, setPage=()=>{}, setError=()=>{}, PICKER_ROUTE='/picker',
+              UI={Navigation:{Navigate:path=>pickerRoute=path===PICKER_ROUTE,
+                NavigateBack:()=>{if(editorCache.selected===2&&!activePicker&&!picker)back++;}}};
+        """ + picker + """
+            openPicker('mapping'); picker=activePicker; chooseMapping(2);
+            selected===2 && drafts.get(which).selected===2 && back===1
+        """,-1)
+        self.assertIsNone(context.get_exception())
+        self.assertTrue(result.to_boolean())
+
     def test_initial_preference_and_manual_navigation_leave_mappings_untouched(self):
         bridge = runpy.run_path(str(SRC_DIR/'decky/bazzitecompanionmanager/bridge.py'))
         kinds = bridge['KINDS']

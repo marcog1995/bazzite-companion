@@ -71,9 +71,29 @@ MANAGER_MODULES = (
     'manager_remote.py', 'manager_routes.py', 'manager_state.py', 'manager_updates.py', 'manager_wake.py', 'manager_window.py',
     'config_transaction.py', 'streaming_provider.py', 'bcm_log.py', 'release_feed.py',
 )
+WAKE_MODULES = (
+    'wake_monitor.py',
+    'controller_audio.py',
+    'controller_battery.py',
+    'wake_sysfs_host.py',
+    'wake_bt_scan_helper.py',
+)
+BACKEND_HELPERS = (
+    'sudo_policy.py',
+    *WAKE_MODULES,
+    'pc_metrics.py',
+    'host_inventory.py',
+    'host_ledger.py',
+    'streaming_signaling.py',
+    'streaming_hardware.py',
+    'display_plan.py',
+    'remote_download.py',
+    'remote_socket.py',
+)
 SHARED_BACKEND = (
+    *BACKEND_HELPERS,
     *MANAGER_MODULES,
-    'kwin_virtual.py', 'automation.py', 'pc_status.py', 'desktop_tools.py', 'manager_preferences.py', 'bcm_paths.py', 'components.py', 'component_state.py',
+    'kwin_virtual.py', 'automation.py', 'automation_state.py', 'pc_status.py', 'desktop_tools.py', 'manager_preferences.py', 'bcm_paths.py', 'components.py', 'component_state.py',
     'config_backup.py', 'display_discovery.py', 'release_manager.py', 'release.json', 'update_install.py',
     'install_selected.py', 'file_transfer.py', 'remote_access.py', 'remote_acme.py', 'remote_media.py', 'remote_push.py', 'remote_integrations.py', 'remote_sync.py',
     'remote_server.py', 'remote_input.py', 'remote_streaming.py', 'remote_layout.py', 'remote_tailscale.py',

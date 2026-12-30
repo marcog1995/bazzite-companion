@@ -99,6 +99,9 @@ def publish(tag, sha, repo, folder):
         raise ValueError('The verification job must provide exactly the PYZ and ZIP.')
     verify_build(pyz, archive, version)
     expected = {path.name: (path.stat().st_size, file_digest(path)) for path in (pyz, archive)}
+    checksum = pyz.with_suffix('.sha256')
+    checksum.write_text(''.join(f'{digest[7:]}  {name}\n' for name,(_,digest) in expected.items()), encoding='ascii')
+    expected[checksum.name] = (checksum.stat().st_size, file_digest(checksum))
     endpoint = f'repos/{repo}/releases'
     releases = [row for page in gh_api(endpoint + '?per_page=100', paginate=True) for row in page]
     rows = [row for row in releases if row['tag_name'] == tag]
@@ -129,7 +132,7 @@ def publish(tag, sha, repo, folder):
     draft = gh_api(address)
     if (not draft['draft'] or draft['prerelease'] is not prerelease
             or marker not in (draft['body'] or '') or missing_assets(draft, expected)):
-        raise ValueError('GitHub did not verify both release assets.')
+        raise ValueError('GitHub did not verify both release assets and their checksum.')
     verify_remote_tag(tag, sha)
     newer_stable = any(
         re.fullmatch('v' + release.RELEASE_VERSION, existing['tag_name'])

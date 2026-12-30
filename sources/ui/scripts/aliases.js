@@ -128,7 +128,7 @@ function sshCommandHTML(command){
 async function loadAliases(live=false){const result=await api('/api/aliases?commands=1');if(live&&!editorIdle('aliases')){deferredEditors.add('aliases');return;}aliasRegistry=result;renderAliases()}
 $('aliasSearch').oninput=filterAliasRows;
 document.addEventListener('input',event=>{if(event.target.matches?.('[data-alias-primary]'))updateAliasPending(event.target)});
-$('aliasRefresh').onclick=()=>run(async()=>{await loadAliases();notify('Available actions refreshed')});
+$('aliasRefresh').onclick=()=>run(async()=>{if(changedSections.has('aliases')&&!await bcmCompanion.ask('Discard unsaved aliases?'))return;await loadAliases();changedSections.delete('aliases');notify('Available actions refreshed')});
 $('aliasAddDefaults').onclick=()=>run(async()=>{
  captureAliasEdits();
  const prefs=aliasRegistry.preferences;
@@ -141,6 +141,7 @@ $('aliasAddDefaults').onclick=()=>run(async()=>{
    prefs.overrides[target.target]=recommended;used.add(recommended.toLowerCase());added++;
  }
  renderAliases();
+ if(added)changedSections.add('aliases');
  notify(`${added} suggested aliases added${conflicts?`, ${conflicts} name conflicts skipped`:''}. Click Save aliases to apply.`);
 });
 
@@ -175,4 +176,4 @@ $('aliasSave').onclick=()=>run(async()=>{
   completed(r.message,$('aliasActionRows'));
  }finally{$('aliasSave').disabled=false;}
 });
-$('aliasRestoreDefaults').onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Restore default action aliases? Customized alias names and unassigned optional aliases will be removed. If a mapping needs a custom alias, you will be asked to reassign it first. Controller and keyboard mappings will not be changed.'))return;const r=await api('/api/aliases/defaults',{confirmed:true});await loadAliases();notify(r.message)});
+$('aliasRestoreDefaults').onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Restore default action aliases? Customized alias names and unassigned optional aliases will be removed. If a mapping needs a custom alias, you will be asked to reassign it first. Controller and keyboard mappings will not be changed.'))return;const r=await api('/api/aliases/defaults',{confirmed:true});await loadAliases();changedSections.delete('aliases');notify(r.message)});

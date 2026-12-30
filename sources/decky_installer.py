@@ -23,7 +23,7 @@ if _SCRIPT_DIRECTORY and _SCRIPT_DIRECTORY not in sys.path:
     sys.path.insert(0, _SCRIPT_DIRECTORY)
 
 import bcm_paths
-from components import MANAGER_MODULES
+from components import MANAGER_MODULES, WAKE_MODULES
 
 HOME = Path.home()
 APP = bcm_paths.data_dir(HOME)
@@ -115,7 +115,7 @@ def ready_backend():
     if actual!=VERSION:
         return False, 'Installed Manager core must be updated with this release'
     bundled={
-        **{APP/'backend'/name:SOURCE_ROOT/name for name in MANAGER_MODULES},
+        **{APP/'backend'/name:SOURCE_ROOT/name for name in (*MANAGER_MODULES, *WAKE_MODULES)},
         APP/'backend/wake_on_controller.py':SOURCE_ROOT/'wake_on_controller.py',
         APP/'backend/controller_bt_audio.py':SOURCE_ROOT/'controller_bt_audio.py',
         APP/'backend/wake_on_lan.py':SOURCE_ROOT/'wake_on_lan.py',
@@ -127,7 +127,7 @@ def ready_backend():
             return False, 'Update the shared Manager and controller readers under Install before installing Decky'
     for name in ('steam.json','generic.json'):
         if not (CONF/'controllers'/name).is_file():
-            return False, 'Controller settings are not installed. Select Controllers in Install'
+            return False, 'Controller settings are not installed. Select Controller Input in Manage Components'
     return True, 'Shared Manager and controller readers match the bundled release'
 
 
@@ -261,8 +261,7 @@ def uninstall():
         data=json.loads(manifest.read_text(encoding='utf-8')) if manifest.is_file() else {}
         if isinstance(data,dict):
             data['components']=sorted(set(data.get('components',[]))-{'decky'})
-            manifest.write_text(json.dumps(data,indent=2)+'\n',encoding='utf-8')
-            manifest.chmod(0o600)
+            release_manager._atomic_bytes(manifest,(json.dumps(data,indent=2)+'\n').encode('utf-8'),0o600)
     except (OSError,ValueError,TypeError) as exc:
         print('WARNING: Decky removed, component manifest could not be updated:',exc)
     print('Decky Loader, controller mappings and the Manager were preserved.')

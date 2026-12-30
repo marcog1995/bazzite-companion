@@ -1,4 +1,10 @@
 """On-demand desktop information. Share short-lived samples across local consumers."""
+from pc_metrics import (
+    METRICS as METRICS,
+    text,
+)
+import pc_metrics
+import ctypes
 import base64
 import json
 import fcntl
@@ -11,103 +17,18 @@ import secrets
 import shutil
 import shlex
 import subprocess
+import sys
 import struct
 import time
 
 import bcm_paths
 
-METRICS = ('cpu','gpu','memory','storage','uptime')
 PROC = Path('/proc')
 SYS = Path('/sys')
 
 
-def text(path, limit=256):
-    try:
-        with path.open('rb') as source:
-            return source.read(limit).decode(errors='replace').strip()
-    except OSError:
-        return ''
-
-
-def number(path):
-    value = text(path)
-    return int(value) if value.isdecimal() and len(value)<20 else None
-
-
-def temperature(path):
-    value = number(path)
-    return round(value/1000,1) if value is not None and 0<value<150000 else None
-
-
 def hardware(previous):
-    rows = []
-    def add(group,name,value,unit='',percent=None):
-        if value is not None:
-            rows.append(dict(group=group,name=name,value=str(value)+unit,percent=percent))
-    def size(group,name,used,total):
-        if total and 0<=used<=total:
-            add(group,name,f'{used/2**30:.1f} / {total/2**30:.1f}',' GiB',round(100*used/total))
-    line = text(PROC/'stat').splitlines()
-    ticks = []
-    if line and line[0].startswith('cpu '):
-        fields = list(map(int,line[0].split()[1:9]))
-        ticks = [sum(fields),sum(fields[3:5])]
-        if previous and ticks[0]>previous[0]:
-            pct = round(100*(1-(ticks[1]-previous[1])/(ticks[0]-previous[0])))
-            if 0<=pct<=100:
-                add('cpu','CPU',pct,'%',pct)
-    mem = dict(re.findall(r'(MemTotal|MemAvailable):\s+(\d+)',text(PROC/'meminfo',2048)))
-    if len(mem)==2:
-        size('memory','RAM',(int(mem['MemTotal'])-int(mem['MemAvailable']))*1024,int(mem['MemTotal'])*1024)
-    for chip in sorted((SYS/'class/hwmon').glob('hwmon*')):
-        if text(chip/'name') in ('coretemp','k10temp','zenpower','cpu_thermal'):
-            add('cpu','CPU temperature',temperature(chip/'temp1_input'),' °C')
-    for card in sorted((SYS/'class/drm').glob('card*')):
-        if not re.fullmatch('card[0-9]+',card.name):
-            continue
-        dev = card/'device'
-        if text(dev/'power/runtime_status') not in ('active','unsupported'):
-            continue
-        prefix = 'GPU '+card.name[4:]
-        busy = number(dev/'gpu_busy_percent')
-        if busy is not None and busy<=100:
-            add('gpu',prefix,busy,'%',busy)
-        used = number(dev/'mem_info_vram_used')
-        if used is not None:
-            size('gpu',prefix+' VRAM',used,number(dev/'mem_info_vram_total'))
-        for chip in (dev/'hwmon').glob('hwmon*'):
-            for temp in sorted(chip.glob('temp*_input')):
-                label = text(temp.with_name(temp.name.replace('input','label')))
-                if label.lower() in ('edge','junction','hotspot','gpu core','gpu',''):
-                    add('gpu',prefix+(' hotspot' if label.lower() in ('junction','hotspot') else ' temperature'),
-                        temperature(temp),' °C')
-            power = number(chip/'power1_average')
-            if power is not None and power<5000000000:
-                add('gpu',prefix+' power',round(power/1e6,1),' W')
-    disks = set()
-    sources = {}
-    for entry in text(PROC/'self/mountinfo',262144).splitlines():
-        fields = entry.split()
-        if len(fields)>9 and 'btrfs' in fields:
-            sources[fields[4]] = fields[-2]
-    for path,label in ((Path.home(),'Home'),(Path('/var'),'System data'),(Path('/'),'System')):
-        try:
-            if os.statvfs(path).f_flag & os.ST_RDONLY:
-                continue
-            space = shutil.disk_usage(path)
-            source = next((sources[str(p)] for p in (path,*path.parents) if str(p) in sources),None)
-            key = (source or os.stat(path).st_dev,space.total)
-            if key not in disks:
-                size('storage',label,space.used,space.total)
-                add('storage',label+' free',round(space.free/2**30,1),' GiB')
-                disks.add(key)
-        except OSError:
-            pass
-    uptime = text(PROC/'uptime').split()
-    if uptime:
-        hours,minutes = divmod(int(float(uptime[0]))//60,60)
-        add('uptime','Uptime',f'{hours} h {minutes} min')
-    return rows,ticks
+    return pc_metrics.hardware(previous, PROC, SYS)
 
 
 def steam_roots():
@@ -368,6 +289,19 @@ def artwork(app):
     return _launcher_icon(app,True)
 
 
+def _native_image(process, folder):
+    """A bind mount may change the executable path but preserves device and inode."""
+    try:
+        image = process/'exe'
+        name = image.readlink().name
+        candidate = folder/name
+        if name and not candidate.is_symlink() and candidate.is_file() and image.samefile(candidate):
+            return candidate
+    except OSError:
+        pass
+    return None
+
+
 def _game_binary(process,exe,folder):
     if exe.is_relative_to(folder):
         return exe.name
@@ -446,11 +380,12 @@ def desktop_game(item):
         return Path(target).resolve()
 
 
-def launched_app():
+def launched_app(proofs=None):
     # A launcher service lives exactly as long as its cgroup. Never infer a
     # foreground application from an arbitrary desktop process or interpreter.
     base = SYS/'fs/cgroup/user.slice'/f'user-{os.getuid()}.slice'
     launches = {}
+    identities = {}
     for unit in base.glob('user@*.service/app.slice/bcm-launch-app-*.service'):
         found = re.fullmatch(r'bcm-launch-(app-[0-9a-f]{24})-[0-9a-f]{16}\.service',unit.name)
         if not found:
@@ -465,6 +400,8 @@ def launched_app():
                     continue
                 start = int(fields[19])/os.sysconf('SC_CLK_TCK')
                 exe = (process/'exe').resolve(strict=True)
+                if proof:=_identity(found[1],process):
+                    identities.setdefault((found[1],exe),[]).append(proof)
                 launches[(found[1],exe)] = min(start,launches.get((found[1],exe),start))
             except (OSError,ValueError,IndexError):
                 continue
@@ -479,16 +416,70 @@ def launched_app():
                 if start is None:
                     continue
                 minutes=max(0,int((time.clock_gettime(time.CLOCK_BOOTTIME)-start)/60))
-                return dict(id=key,name=row['name'],minutes=minutes,source='App Launcher',art=_launcher_icon(item,False))
+                verified = identities.get((key,desktop_game(item)),[])
+                if proofs is not None:
+                    proofs.extend(verified)
+                return dict(id=key,name=row['name'],instance=instance(key,verified),minutes=minutes,source='App Launcher',art=_launcher_icon(item,False))
 
 
-def playing(include_art=True):
+def _identity(app, process):
+    if process.stat().st_uid != os.getuid():
+        return None
+    label, fields = text(process/'stat', 2048).rsplit(')', 1)
+    fields = fields.split()
+    if fields[0] in ('Z', 'X'):
+        return None
+    return app, process.name, int(fields[19]), label
+
+
+# PrivateTmp in a user service can put Remote in a sibling user namespace
+# to Steam's runtime. Only the user manager can then inspect both images.
+_probe_cache = None
+
+
+def _verified_games(candidates):
+    global _probe_cache
+    now = time.monotonic()
+    if _probe_cache:
+        previous, expires, verified = _probe_cache
+        if candidates == previous and now < expires:
+            return verified
+    try:
+        result = subprocess.run(
+            ['systemd-run', '--user', '--pipe', '--wait', '--collect', '--quiet',
+             '-p', 'NoNewPrivileges=true', '-p', 'RuntimeMaxSec=3s', '--',
+             '/usr/bin/python3', '-EsB', str(Path(__file__).resolve()), '--verify-games'],
+            stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=4)
+        rows = json.loads(result.stdout)
+        if not isinstance(rows, list):
+            return set()
+        verified = candidates.intersection(tuple(row) for row in rows)
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return set()
+    # Recheck on PID turnover, exec/name changes or expiry. Never retain a
+    # failed invocation, and retry empty results sooner during startup.
+    _probe_cache = candidates, now + (30 if verified else 5), verified
+    return verified
+
+
+def playing(include_art=True, *, _proofs=None, _instances=None, _running=None):
+    identities=[]
     matches={}
+    denied={}
+    def record(identity, name):
+        identities.append(identity)
+        app, _, ticks, _ = identity
+        if _proofs is not None:
+            _proofs.append(identity)
+        start=ticks/os.sysconf('SC_CLK_TCK')
+        minutes=max(0,int((time.clock_gettime(time.CLOCK_BOOTTIME)-start)/60))
+        matches[app]=dict(id=app,name=name,minutes=max(matches.get(app,{}).get('minutes',0),minutes))
+
     live={app:{pid for pid in pids if str(pid).isdecimal() and (PROC/pid).exists()} for app,pids in tracked().items()}
     live={app:pids for app,pids in live.items() if pids}
     shortcut_catalog=None
     desktop_games=None
-    window_apps, graphics_focus=game_mode_apps()
+    window_apps, graphics_focus=game_mode_apps() if _proofs is None else (set(), None)
     focused=None
     def match(candidates):
         nonlocal shortcut_catalog,desktop_games
@@ -513,17 +504,31 @@ def playing(include_art=True):
                     # that case, while still excluding named helper processes.
                     try:
                         exe=(process/'exe').resolve(strict=True)
-                    except OSError:
-                        if app not in library or not tracked_pid or app not in window_apps:
+                    except OSError as error:
+                        if (isinstance(error, PermissionError) and tracked_pid and not window_apps
+                                and _proofs is None and not _NON_GAME.search(name)):
+                            identity = _identity(app, process)
+                            if identity:
+                                denied[identity] = name
+                        if app not in library:
                             continue
-                        comm=text(process/'comm')
-                        if not comm:
-                            continue
-                        exe=Path(comm)
+                        if tracked_pid and app in window_apps:
+                            comm=text(process/'comm')
+                            if not comm:
+                                continue
+                            exe=Path(comm)
+                        else:
+                            exe=_native_image(process,library[app][1])
+                            if not exe:
+                                continue
                     if _NON_GAME.search(name):
                         continue
                     if app in library:
                         binary=_game_binary(process,exe,library[app][1])
+                        if not binary and app not in window_apps:
+                            image=_native_image(process,library[app][1])
+                            if image:
+                                binary=image.name
                         # Runtime containers remap native paths and Proton images.
                         # Require both a live Steam PID and a verified Gamescope window.
                         if not binary and tracked_pid and app in window_apps:
@@ -550,15 +555,24 @@ def playing(include_art=True):
                         binary=exe.name
                     if not binary or _NON_GAME.search(binary):
                         continue
-                    fields=text(process/'stat',2048).rsplit(')',1)[1].split()
-                    if fields[0] in ('Z','X'):
-                        continue
-                    start=int(fields[19])/os.sysconf('SC_CLK_TCK')
-                    minutes=max(0,int((time.clock_gettime(time.CLOCK_BOOTTIME)-start)/60))
-                    matches[app]=dict(id=app,name=name,minutes=max(matches.get(app,{}).get('minutes',0),minutes))
+                    identity = _identity(app, process)
+                    if identity:
+                        record(identity, name)
                 except (OSError,ValueError,IndexError):
                     continue
     match(live)
+    if _proofs is not None:
+        return None
+    if denied:
+        import remote_streaming
+        if not remote_streaming.game_display():
+            for identity in _verified_games(frozenset(denied)):
+                app, pid, _, _ = identity
+                try:
+                    if _identity(app, PROC/pid) == identity:
+                        record(identity, denied[identity])
+                except (OSError, ValueError, IndexError):
+                    continue
     if not matches and steam_roots():
         # Logs can rotate while a game is already running. A bounded fallback
         # on demand uses inherited Steam identity plus the same executable checks.
@@ -570,6 +584,10 @@ def playing(include_art=True):
                 candidates.setdefault(app,set()).add(process.name)
         if candidates:
             match(candidates)
+    if _running is not None:
+        _running.extend(matches)
+    if _instances is not None:
+        _instances.extend(identities)
     if len(matches)>1:
         if graphics_focus in matches:
             matches={graphics_focus:matches[graphics_focus]}
@@ -582,6 +600,8 @@ def playing(include_art=True):
             else:
                 return {'ambiguous':True}
     game=next(iter(matches.values()),None)
+    if game:
+        game['instance']=instance(game['id'],identities)
     if game and include_art:
         game['art']=artwork(game['id'])
     return game
@@ -604,7 +624,10 @@ def sample(metrics=True,game=False,art_key=None,*,include_apps=False):
             data['sampled'] = now
             changed = True
         if game and now-data.get('checked',-15)>=1.9:
-            current=playing(False)
+            running=[]
+            current=playing(False,_running=running)
+            if current and len(running)>1:
+                current['runningIds']=running
             if current and current.get('id'):
                 previous=data.get('game') or {}
                 art_age=now-data.get('artChecked',-600)
@@ -774,18 +797,25 @@ def _launcher_icon(item, game):
     return ''
 
 
+def live_executables():
+    executables,unreadable = set(),set()
+    for process in list(PROC.glob('[0-9]*'))[:4096]:
+        try:
+            if process.stat().st_uid == os.getuid():
+                executables.add((process/'exe').readlink())
+        except PermissionError:
+            unreadable.add(text(process/'comm').strip())
+        except FileNotFoundError:
+            continue
+    return executables,unreadable
+
+
 def launcher_inventory():
     """Return catalog identities and bounded thumbnails without exposing local paths."""
     import remote_streaming
     desktop = remote_streaming.session_kind() in ('wayland','x11')
     game = sample(False,True).get('game') or {}
-    executables = set()
-    for process in list(PROC.glob('[0-9]*'))[:4096]:
-        try:
-            if process.stat().st_uid == os.getuid():
-                executables.add((process/'exe').readlink())
-        except OSError:
-            continue
+    executables,_ = live_executables()
     remaining = 1024*1024
     for row,item in applications():
         if remaining>0:
@@ -809,13 +839,17 @@ def launcher_inventory():
 
 def launch(target):
     import remote_streaming
-    from gi.repository import Gio
     mode = remote_streaming.session_kind()
     for row,item in applications():
         if target!=row['id'] and target not in row.get('legacyIds',[]):
             continue
         if row['kind']=='Game' and mode in ('game','wayland','x11'):
-            return Gio.AppInfo.launch_default_for_uri('steam://rungameid/'+item,None)
+            result = subprocess.run(['systemd-run','--user','--quiet','--collect',
+                '--slice=app.slice','--property=Type=exec','--property=ExitType=cgroup',
+                '/usr/bin/gio','open','steam://rungameid/'+item],capture_output=True,timeout=8)
+            if result.returncode:
+                raise ValueError('Steam launch request failed.')
+            return True
         if row['kind']=='App' and mode in ('wayland','x11'):
             # Launch through the desktop user's service manager. Remote's
             # PrivateTmp, NoNewPrivileges and resource limits must not be inherited.
@@ -831,3 +865,121 @@ def launch(target):
             return True
         raise ValueError('This app requires an active desktop session.')
     raise ValueError('The selected application is no longer available.')
+
+
+def close_window(proofs):
+    """Run only in the short-lived user helper. Ask one verified X client to close."""
+    import remote_streaming
+    display = os.environ.get('DISPLAY','')
+    gamescope = remote_streaming.game_display()
+    if gamescope:
+        target = remote_streaming.composition_target(gamescope)
+        display = target[0]['display'] if target else ''
+    if not re.fullmatch(r':\d{1,5}(?:\.\d+)?',display):
+        return False
+
+    x = ctypes.CDLL('libX11.so.6')
+    res = ctypes.CDLL('libXRes.so.1')
+    word,ptr,ref = ctypes.c_ulong,ctypes.c_void_p,ctypes.byref
+    x.XOpenDisplay.restype = ptr
+    d = ptr(x.XOpenDisplay(display.encode()))
+    if not d:
+        return False
+    root = x.XDefaultRootWindow(d)
+    delete = x.XInternAtom(d,b'WM_DELETE_WINDOW',1)
+    protocols = x.XInternAtom(d,b'WM_PROTOCOLS',1)
+    if not delete or not protocols:
+        return False
+    class Attributes(ctypes.Structure):
+        _fields_ = [('geometry',ctypes.c_int*6),('visual',ptr),('root',word),
+                    ('properties',ctypes.c_int*4),('planes',word),('pixel',word),
+                    ('save',ctypes.c_int),('colormap',word),('installed',ctypes.c_int),
+                    ('map_state',ctypes.c_int),('remaining',word*8)]
+
+    pending = [(root,0)]
+    windows = []
+    for _ in range(2048):
+        if not pending:
+            break
+        window,depth = pending.pop()
+        count = ctypes.c_uint()
+        parent,base = word(),word()
+        values = ctypes.POINTER(word)()
+        if depth<3 and x.XQueryTree(d,word(window),ref(base),ref(parent),ref(values),ref(count)):
+            pending.extend((child,depth+1) for child in values[:count.value] if child)
+            if values:
+                x.XFree(values)
+        if not depth:
+            continue
+        if not x.XGetWMProtocols(d,word(window),ref(values),ref(count)):
+            continue
+        accepts = delete in values[:count.value]
+        x.XFree(values)
+        if not accepts:
+            continue
+        attributes = Attributes()
+        if not x.XGetWindowAttributes(d,word(window),ref(attributes)) or attributes.map_state!=2:
+            continue
+        # XRes reports the kernel peer PID, unlike the client-supplied _NET_WM_PID.
+        spec = (word*2)(window,2)
+        clients,n = ptr(),ctypes.c_long()
+        if res.XResQueryClientIds(d,1,spec,ref(n),ref(clients))!=0:
+            continue
+        pid = res.XResGetClientPid(clients) if n.value==1 else -1
+        res.XResClientIdsDestroy(n,clients)
+        windows.extend((window,p) for p in proofs if p[1]==str(pid))
+    if pending or len(windows)!=1:
+        return False
+    window,proof = windows[0]
+    if _identity(proof[0],PROC/proof[1])!=proof:
+        return False
+
+    class Message(ctypes.Structure):
+        _fields_ = [('type',ctypes.c_int),('serial',word),('synthetic',ctypes.c_int),
+                    ('display',ptr),('window',word),('protocol',word),('format',ctypes.c_int),
+                    ('data',word*5),('padding',word*24)]
+
+    event = Message(33,0,1,d,window,protocols,32,(word*5)(delete,0,0,0,0))
+    sent = x.XSendEvent(d,word(window),0,0,ref(event))
+    x.XSync(d,0)
+    return bool(sent)
+
+
+def quit_game(data):
+    key,token = data.get('id'),data.get('instance')
+    if (set(data)!={'op','id','instance','confirm'} or data.get('confirm') is not True
+            or not isinstance(key,str) or not re.fullmatch(r'(?:[0-9]{1,10}|app-[0-9a-f]{24})',key)
+            or not isinstance(token,str) or not re.fullmatch('[a-f0-9]{64}',token)):
+        raise ValueError('Confirm a running game.')
+    try:
+        result = subprocess.run(
+            ['systemd-run','--user','--quiet','--wait','--collect','-p','NoNewPrivileges=true',
+             '-p','RuntimeMaxSec=8s','--','/usr/bin/python3','-EsB',str(Path(__file__).resolve()),
+             '--close-game',key,token],capture_output=True,timeout=10)
+        if result.returncode==0:
+            return {'message':'Close requested. Check the game for a save prompt.'}
+    except (OSError,subprocess.SubprocessError):
+        pass
+    raise ValueError('No unique, closable game window. Check Currently Playing or quit in the game.')
+
+
+def request_close(key,token):
+    proofs = []
+    current = launched_app(proofs) if key.startswith('app-') else playing(False,_instances=proofs)
+    if not current or current.get('id')!=key or current.get('instance')!=token:
+        return False
+    return close_window({proof for proof in proofs if proof[0]==key})
+
+
+def instance(key,proofs):
+    return hashlib.sha256(repr(sorted(set(p for p in proofs if p[0]==key))).encode()).hexdigest()
+
+
+if __name__=='__main__' and len(sys.argv)==4 and sys.argv[1]=='--close-game':
+    sys.exit(0 if request_close(*sys.argv[2:]) else 1)
+
+
+if __name__ == '__main__' and sys.argv[1:] == ['--verify-games']:
+    proofs = []
+    playing(False, _proofs=proofs)
+    print(json.dumps(proofs))

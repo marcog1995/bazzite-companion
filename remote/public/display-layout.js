@@ -571,7 +571,13 @@
         val=>{fn(val);refresh();}),host);
       const number=(title,obj,k,step=1,fallback=0)=>{
         const input=part('input');input.type='number';input.step=step;input.value=obj[k]??fallback;
-        input.onchange=()=>{obj[k]=input.valueAsNumber;draw();};
+        input.min=k==='scale'?.5:-99999;
+        input.max=k==='scale'?4:99999;
+        input.onchange=()=>{
+          if(!Number.isFinite(input.valueAsNumber)||!input.validity.valid){input.value=obj[k]??fallback;return;}
+          obj[k]=input.valueAsNumber;
+          draw();
+        };
         label(title,input);
       };
       const check=(title,value,fn)=>{
@@ -614,7 +620,7 @@
       const pos={x,y};
       for(const k of ['x','y']){
         const input=part('input');input.type='number';input.value=pos[k];
-        input.onchange=()=>{pos[k]=clamp(input.valueAsNumber);o.position=pos.x+','+pos.y;draw();};
+        input.onchange=()=>{if(!Number.isFinite(input.valueAsNumber)){input.value=pos[k];return;}pos[k]=clamp(input.valueAsNumber);o.position=pos.x+','+pos.y;draw();};
         label(k.toUpperCase(),input);
       }
       select('Mirror',['',...refs().filter(k=>k!==chosen)],o.mirror||'',k=>o.mirror=k);
@@ -698,7 +704,7 @@
       });
       saveApply.classList.add('primary');
       saveApply.disabled = !canSave;
-      if (!canSave) saveApply.title = 'Configuration permission is required to save profiles permanently.';
+      if (!canSave) saveApply.title = 'Shared settings permission is required to save profiles permanently.';
       footer.append(cancel, applyTemp, saveApply);
     } else {
       const cancel = action('Cancel', () => dialog.close());

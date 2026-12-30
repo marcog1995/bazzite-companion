@@ -1,5 +1,4 @@
 html[data-mode="mini"] .layout {display:none!important}
-html[data-mode="mini"] #toast {display:none!important}
 html[data-mode="mini"] body {background:var(--bg);color:var(--fg);overflow:hidden}
 html[data-mode="mini"] #miniPanel {
   display:flex!important;
@@ -117,8 +116,7 @@ html[data-mode="mini"] #miniPanel {
   font-size:.74rem;
   flex:none;
 }
-.mini-toast {color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mini-toast.bad {color:var(--bad)}
+
 
 dialog.quick-control-dialog {
   width:min(28rem,92vw);

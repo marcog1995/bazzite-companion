@@ -23,7 +23,7 @@ if ((CHECK || DRY));then echo 'PREVIEW ONLY: controller reader installation (sha
 CORE="$HOME/.config/bazzite-companion-manager/version"
 if [[ ! -f "$CORE" || ! -x "$HOME/.local/share/bazzite-companion-manager/bin/bcm-action" || ! -f "$HOME/.local/share/bazzite-companion-manager/bin/bcm_action_registry.py" ]];then
   echo 'ERROR: Install the shared Manager action dispatcher before enabling controller support.' >&2
-  echo 'Open Install & updates in the Manager to install Controller Support.' >&2
+  echo 'Open Manage Components in Manager to install Controller Input.' >&2
   exit 1
 fi
 

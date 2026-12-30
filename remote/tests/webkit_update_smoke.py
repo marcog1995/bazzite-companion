@@ -1070,7 +1070,7 @@ def run(legacy=None):
                 assert web.version() == editor.version() == PREVIOUS
                 assert editor.js('return document.getElementById("clipboard-text").value') == 'draft survives the update'
                 assert fixture.counts['bcm/v1/streaming-stop'] == 0
-                web.js('window.confirm=()=>true;document.getElementById("streaming-controls-toggle").click();document.querySelector("[data-command=disconnect]").click(); return true')
+                web.js('bcmCompanion.ask=()=>true;document.getElementById("streaming-controls-toggle").click();document.querySelector("[data-command=disconnect]").click(); return true')
                 assert not fixture.stopping.is_set()
                 assert web.js('return document.getElementById("streaming-start").disabled') == 'true'
                 fixture.replaced.set()
@@ -1130,7 +1130,7 @@ def run(legacy=None):
             fixture.recovery = 'pending'
             web.js("window.dispatchEvent(new Event('pageshow')); return true;")
             wait_for(lambda: web.js('return !document.getElementById("streaming-recovery").hidden') == 'true')
-            web.js('window.confirm=()=>true; document.getElementById("streaming-keep-layout").click(); return true;')
+            web.js('bcmCompanion.ask=()=>true; document.getElementById("streaming-keep-layout").click(); return true;')
             wait_for(lambda: web.js('return document.getElementById("streaming-recovery").hidden') == 'true')
             fixture.session = 'game'
             fixture.capture_issue = 'Game Mode needs an active native Sunshine service.'
@@ -1171,7 +1171,7 @@ def run(legacy=None):
                 return true;
             """)
             wait_for(lambda:fixture.counts['bcm/v1/streaming-start']>=starts+2)
-            web.js("""window.confirm=()=>true;document.getElementById('streaming-controls-toggle').click();
+            web.js("""bcmCompanion.ask=()=>true;document.getElementById('streaming-controls-toggle').click();
                 document.querySelector('[data-command=disconnect]').click();return true""")
             wait_for(lambda:fixture.counts['bcm/v1/streaming-stop']==stops+1)
             assert web.js("""return !document.querySelector('iframe.streaming-stream') &&
@@ -1378,7 +1378,7 @@ def run(legacy=None):
             assert web.js("""const a=document.getElementById('streaming-stage').getBoundingClientRect(),b=document.getElementById('streaming-viewer').getBoundingClientRect();
                 const storage=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
                 return Math.abs(b.left-a.left-64)<1 && (await storage.getSetting('streaming-layout:fixture')).area.landscape.left===64;""")=='true'
-            web.js("window.confirm=()=>true;document.getElementById('streaming-settings-close').click();document.getElementById('streaming-controls-toggle').click();document.querySelector('[data-command=disconnect]').click();return true")
+            web.js("bcmCompanion.ask=()=>true;document.getElementById('streaming-settings-close').click();document.getElementById('streaming-controls-toggle').click();document.querySelector('[data-command=disconnect]').click();return true")
             wait_for(lambda:web.js("return !document.querySelector('iframe.streaming-stream')")=='true')
             fixture.virtual_requests.clear()
             fixture.virtual_sizes.clear()

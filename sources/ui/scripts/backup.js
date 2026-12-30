@@ -83,6 +83,10 @@ $('restoreConfigBackup').onclick=()=>run(async()=>{
     'Konsole may request administrator access or sign-in. Credentials and paired devices stay local.'].filter(Boolean).join('\n\n')))return;
   await prepareApplication(request,plan,fresh);
   const result=await api('/api/backup/restore',{document:doc,confirmed:true});
+  changedSections.clear();
+  ++screensLoadEpoch;
+  screens=screenBaseline=aliasRegistry=keyboard=controller=refDoc=null;
+  curScreen='';
   const messages=await resumeBackupServices(result,requirements);
   output('configBackupPreview',messages.join('\n'));
   await Promise.all([loadManagerPreferences(),loadState()]);

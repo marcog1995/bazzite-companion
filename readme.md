@@ -10,9 +10,11 @@ Bazzite Companion (BC) is an independent community tool for managing, automating
 - **Devices & Wake and Wake-on-LAN** help compatible hardware wake from suspend. Configure per-controller wake and Game Mode preferences in the desktop app. [Wake on Controller](documentation/devices.md#wake-on-controller) · [Wake on LAN](documentation/remote.md#wake-on-lan)
 - **Desktop Mode and Game Mode** support different sets of actions and display options. [Game Mode compatibility](documentation/GAMEMODE.md)
 
-![Manager Dashboard with sample data](documentation/images/manager_dashboard.png)
+- Use **Search Actions** in Quick Panel for a command or alias. Build [routines and schedules](documentation/desktop.md#apps-and-automation) and edit **Startup & Wake** rules in the same automation catalog.
 
-The pictures use sample data. More: [Remote connections](documentation/images/manager_remote.png) · [Display profiles](documentation/images/manager_displays.png) · [Controller mappings](documentation/images/manager_shortcuts.png)
+![Manager showing Devices and Wake with simulated controllers](documentation/images/controller-devices.png)
+
+These screenshots use sample data. [Quick Panel](documentation/images/mini.png) · [Automations](documentation/images/automation.png) · [Remote Dashboard](documentation/images/remote.png)
 
 ## Requirements and feature status
 
@@ -27,9 +29,9 @@ Bazzite Companion runs on Bazzite with KDE Plasma 6 and Python 3.11 or later. It
 
 ## Start in Desktop Mode
 
-1. Download the `.pyz` or the release ZIP from the [releases page](https://github.com/marcog1995/bazzite-companion/releases). Open it as your desktop user, or run it with `python3` in Konsole.
-2. Open **System Management → Install & Updates**. Select any optional interfaces and input methods, then choose **Install Application**. Follow the prompts in Konsole. Manager includes System Features and the KDE menu entry.
-3. You can add optional components later with **Install or repair selection**. Open **Actions → Aliases & SSH** to name an action, then assign it in the keyboard or controller editor.
+1. Download the `.pyz` or the release ZIP from the [releases page](https://github.com/marcog1995/bazzite-companion/releases). If you chose the ZIP, extract it first. Open the `.pyz` as your desktop user. If KDE opens an archive viewer, see the [Konsole instructions](documentation/quick_start.md).
+2. Open **System Management → Install & Updates**. Choose **Install Application**, then select optional interfaces and input methods. Follow the prompts in Konsole. Manager includes System Features and the KDE menu entry.
+3. You can add optional components later with **Manage Components**. Open **Actions → Aliases & SSH** to name an action, then assign it in the keyboard or controller editor.
 
 For an existing installation, use **System Management → Install & Updates** to check, download and install updates from your channel. [Installation, updates and removal](documentation/installation_and_updates.md)
 
@@ -43,7 +45,7 @@ The installer checks [component requirements](documentation/dependencies.md) and
 
 ## Build from source
 
-With Python 3 and ImageMagick installed, run `python3 build_release.py --experimental` from the experimental checkout. The build verifies both files, writes the executable to the checkout and writes the ZIP to the parent directory. Use `--pyz-dir` and `--zip-dir` to select existing output directories. The manifest selects the default channel. Use `--stable` to build a local Stable package. Use `python3 sources/__main__.py` to launch the current sources. Equal sources and build tools produce byte-identical packages. [Development checks](CONTRIBUTING.md#check-your-change) · [Contributing](CONTRIBUTING.md)
+With Python 3 and ImageMagick installed, run `python3 build_release.py --experimental` from the experimental checkout. The build verifies both files, writes the executable to the checkout and writes the ZIP to the parent directory. Use `--pyz-dir` and `--zip-dir` to select existing output directories. The manifest selects the default channel. Use `--stable` to build a local Stable package. Use `python3 sources/__main__.py` to launch the current sources. Equal sources and build tools produce byte-identical packages. [Development checks](https://github.com/marcog1995/bazzite-companion/blob/HEAD/CONTRIBUTING.md#check-your-change) · [Contributing](https://github.com/marcog1995/bazzite-companion/blob/HEAD/CONTRIBUTING.md)
 
 ## Credits
 

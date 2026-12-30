@@ -111,7 +111,7 @@ def get_screens():
     f=core.CONF/'displays.json'
     from_default=not f.exists()
     if from_default:
-        f=core.BASE/'BCM-Toolkit/config/displays.json'
+        f=core.TOOLKIT/'config/displays.json'
     data=json.loads(f.read_text(encoding='utf-8'))
     core.SCREENS.validate(data,allow_long_description=True)
     changes=[]
@@ -171,6 +171,9 @@ def check_profile_references(data, *, mappings=None, automations=None, preferenc
         path=core.CONF/'automations.json'
         automations=json.loads(path.read_text()) if path.exists() else {}
     for entry in automations.values():
+        for clause in entry.get('conditions',{}).get('items',[]):
+            if any(rule.get('kind')=='layout' and removed.intersection(rule['ids']) for rule in clause.get('items',[clause])):
+                raise ValueError('Reassign the display profile condition before removing its profile.')
         if any(step['id'] in lost for step in entry.get('steps',[])):
             raise ValueError('Reassign the automation step before removing its display profile or alias.')
 
@@ -235,6 +238,17 @@ def audio_choices(inventory, microphones, microphone):
     return dict(output=outputs, input=inputs)
 
 
+def panel_id(row):
+    if row.get('panelHash'):
+        return _selection_key('panel',row['name'],row['panelHash'])
+    return _selection_key('display',row['name'],row.get('edidHash'))
+
+
+def connected_panel_ids():
+    panels = display_backend().physical_displays(parse_edid=core.DISPLAY_AUDIO._parse_edid,strict=True)
+    return {panel_id(row) for row in panels.values()}
+
+
 def selection_inventory(kind):
     if kind in ('audio','microphone'):
         _, source, _ = core.DISPLAY_AUDIO._run_pactl(['get-default-source'])
@@ -248,9 +262,15 @@ def selection_inventory(kind):
     for row in data['connected']:
         connector = row['name']
         unique = sum(other['name']==connector for other in data['connected'])==1
-        rows.append(dict(id=_selection_key('display', connector, row.get('edidHash')),
-                         live=row['id'], connector=row.get('output'), label=' · '.join(filter(None, (row.get('label'), connector, row.get('mode')))),
-                         available=bool(unique and (kind=='gameDisplay' or data['canSelect'] and (not game or kind=='directDisplay')) and row.get('output')),
+        previous = _selection_key('display', connector, row.get('edidHash'))
+        key = panel_id(row)
+        label = (row.get('label') or '').strip()
+        if label.isdecimal():
+            label = ''
+        rows.append(dict(id=key, aliases=[previous] if previous!=key else [],
+                         live=row['id'], connector=connector if kind=='gameDisplay' else row.get('output'),
+                         label=' · '.join(filter(None,(label,connector))),
+                         available=bool(unique and (kind=='gameDisplay' or data['canSelect'] and (not game or kind=='directDisplay') and row.get('output'))),
                          current=connector==data['gameModeDisplay'] if kind=='gameDisplay' or game else row['enabled']))
     return dict(display=rows, sessionMode=data['sessionMode'], message=data['message'])
 
@@ -269,7 +289,7 @@ def resolve_selection(kind, params):
     inventory = selection_inventory(kind)
     result = {}
     for field,key in params.items():
-        matches = [row for row in inventory[field] if row['id']==key and row['available']]
+        matches = [row for row in inventory[field] if (row['id']==key or key in row.get('aliases',())) and row['available']]
         if len(matches)!=1:
             raise ValueError(f'The selected {field} is unavailable or ambiguous. Scan again.')
         result[field] = matches[0]
@@ -402,40 +422,30 @@ _CEC_CACHE_TTL = 30.0
 _cec_cache = {'at': 0.0, 'value': None}
 
 
+_serialized = core.serialized()
+
+
+@_serialized
 def invalidate_cec_cache():
     """Clear the cached HDMI-CEC state after mutations or explicit refresh."""
     _cec_cache['at'] = 0.0
     _cec_cache['value'] = None
 
 
+@_serialized
 def cached_cec_operations():
     """Publish the last observed capabilities without probing hardware on every status request."""
     state = _cec_cache['value']
     return tuple(state['supportedOperations']) if state and state['actionsAvailable'] else ()
 
 
+@_serialized
 def cec_quick_state():
-    """Fast cached HDMI-CEC capability check for hot catalog/shortcut paths."""
-    import time
-    now = time.monotonic()
-    cached = _cec_cache['value']
-    if cached is not None and (now - _cec_cache['at']) < _CEC_CACHE_TTL:
-        return cached
-    devices = sorted(str(p) for p in Path('/dev').glob('cec*'))
-    if not devices:
-        # Avoid blocking hot paths (Shortcuts, Automations, Quick Panel) with
-        # slow cec-client serial probing when no /dev/cec* kernel device exists.
-        fast = {
-            'status': 'hardware_unavailable',
-            'supportedOperations': [],
-            'actionsAvailable': False,
-        }
-        _cec_cache['at'] = now
-        _cec_cache['value'] = fast
-        return fast
-    return cec_state(force=True)
+    """Share discovery of kernel and USB adapters with the display settings."""
+    return cec_state()
 
 
+@_serialized
 def cec_state(force=False):
     """Inspect native Bazzite HDMI-CEC tools, mode, service, settings and hardware."""
     import shutil
@@ -443,13 +453,15 @@ def cec_state(force=False):
     import time
     now = time.monotonic()
     cached = _cec_cache['value']
-    if not force and cached is not None and 'toolsAvailable' in cached and (now - _cec_cache['at']) < _CEC_CACHE_TTL:
+    devices = sorted(str(p) for p in Path('/dev').glob('cec*'))
+    if (not force and cached is not None and 'toolsAvailable' in cached
+            and cached.get('devices') == devices and now - _cec_cache['at'] < _CEC_CACHE_TTL
+            and all(Path(port).exists() for port in cached.get('usbAdapters',[]) if port.startswith('/dev/'))):
         return cached
     cec_ctl = shutil.which('cec-ctl')
     cec_client = shutil.which('cec-client')
     steamosctl = shutil.which('steamosctl')
     cec_mode = core.SCREENS.read_bazzite_cec_mode()
-    devices = sorted(str(p) for p in Path('/dev').glob('cec*'))
     usb_adapters = core.SCREENS.cec_usb_adapters(cec_client) if not devices and cec_client else []
     usb_failed = usb_adapters is None
     usb_adapters = usb_adapters or []
@@ -551,7 +563,9 @@ def cec_command(action, setting=None, value=None):
     """Run a bounded native HDMI-CEC action or toggle a supported Bazzite CEC setting."""
     import shutil
     import subprocess
-    state = cec_state(force=True)
+    state = cec_state()
+    if state['status'] == 'disabled' and action not in ('enable','disable'):
+        state = cec_state(force=True)
     if state['status'] == 'hardware_unavailable':
         raise ValueError('No HDMI-CEC adapter is available on this PC.')
     if state['status'] == 'error':
@@ -582,6 +596,10 @@ def cec_command(action, setting=None, value=None):
         raise ValueError('Enable HDMI-CEC before sending CEC commands.')
     if action not in state['supportedOperations']:
         raise ValueError('This HDMI-CEC operation is unavailable with the current adapter and tools.')
-    core.SCREENS.send_cec(action, state['devices'], state['serviceActive'] == 'active',
-                          state['physicalAddress'])
-    return {'ok': True, 'action': action, 'state': cec_state(force=True)}
+    try:
+        core.SCREENS.send_cec(action, state['devices'], state['serviceActive'] == 'active',
+                              state['physicalAddress'])
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        invalidate_cec_cache()
+        raise
+    return {'ok': True, 'action': action, 'state': state}

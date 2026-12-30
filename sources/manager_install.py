@@ -26,36 +26,8 @@ from components import (
 
 
 def selected_installer(which):
-    return {'core':core.BASE/'BCM-Toolkit/install.sh',
-            'universal':core.BASE/'BCM-Controller-Shortcuts/install.sh'}[which]
-
-
-def module_for_action(action):
-    # Resolve installed module requirements through the shared action registry.
-    if not isinstance(action,str):
-        return None
-    if action.startswith('target:'):
-        desc=core.ALIASES.target_descriptor(action[7:])
-        if desc[0]=='builtin':
-            return core.ALIASES.MODULE.get(desc[1])
-        if desc[0] in ('profile','profile-preview','profile-show','hdr'):
-            return 'displays'
-        return None  # Imported user scripts define their own external requirements.
-    if action in core.OPTIONAL_ACTIONS:
-        return 'audio'
-    if action.startswith('screen:'):
-        return 'displays'
-    if action.startswith('steam:'):
-        return 'steam'
-    if action.startswith('session-') or action=='desktop-mode':
-        return 'session'
-    if action in ('copy','paste'):
-        return 'clipboard'
-    if action in ('poweroff','reboot','suspend'):
-        return 'power'
-    if action in ('force-quit-game','refresh-steam-ui','restart-steam','restart-gamescope'):
-        return 'steam'
-    return None
+    return {'core':core.TOOLKIT/'install.sh',
+            'universal':core.CONTROLLER_ROOT/'install.sh'}[which]
 
 
 def installation_inventory():

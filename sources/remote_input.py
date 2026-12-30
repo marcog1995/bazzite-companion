@@ -159,11 +159,13 @@ class VirtualPad:
         # can extend the other's hold while the socket waits for a heartbeat.
         devices = [self]
         if mouse:
-            devices.append(mouse)
+            devices.append(mouse() if callable(mouse) else mouse)
         if routing:
             devices.append(routing.keys)
         try:
             while True:
+                if callable(mouse):
+                    devices[1] = mouse()
                 deadlines = [device.deadline for device in devices if device.deadline]
                 focus = routing.focus_stream if routing else None
                 if deadlines or focus:
@@ -189,7 +191,8 @@ class VirtualPad:
                         routing.close()
                 finally:
                     if mouse:
-                        mouse.apply(mouse.neutral)
+                        target = mouse() if callable(mouse) else mouse
+                        target.apply(target.neutral)
             finally:
                 self.close()
 
@@ -849,7 +852,7 @@ def _run_session():
     routing = GamepadRouting(pad,MenuKeys(executable,env))
     cursor = KdeCursorVisibility()
     try:
-        for raw in pad.messages(sys.stdin.buffer,mouse,routing):
+        for raw in pad.messages(sys.stdin.buffer,lambda: mouse,routing):
             try:
                 if not raw.endswith(b'\n') or len(raw) > MAX_EVENT_BYTES:
                     raise ValueError
@@ -870,7 +873,10 @@ def _run_session():
                         else:
                             uinput_pointer.click(event['button'])
                     except OSError:
-                        uinput_pointer.close()
+                        try:
+                            uinput_pointer.close()
+                        except OSError:
+                            pass
                         uinput_pointer = None
                         mouse = MouseButtons(executable, env)
                         result = subprocess.run([executable, *argv], input=b'', stdout=subprocess.DEVNULL,

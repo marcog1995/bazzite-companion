@@ -11,6 +11,7 @@
 /* include styles/mini.css */
 </style>
 <script>
+'use strict';
 document.documentElement.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
 if(new URLSearchParams(location.search).get('mode')==='mini')document.documentElement.dataset.mode='mini';
 </script></head>

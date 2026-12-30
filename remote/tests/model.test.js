@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, writeFileSync} from 'node:fs';
-import {physicalMode, KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
+import {physicalMode, KINDS, merge, mergeDisplayEdit, equal, backup, importBackup, validateConfig, request, cancelPCRequests, httpsAddress, connectionAddress, destinations, quickChoices, quickAccess, searchActions, backupPreferences, favoriteEntries, favoriteMap} from '../public/model.js';
 import {standardPad,mergePads,streamingSink,stickDefaults,stickAxes,stickGeometry,stickOutput,padDefaults,orderedPadStates} from '../public/gamepad.js';
 import {clampView, videoDiagnostics, presentationMeter, playbackState, connectionQuality, videoEnded, configuredArea, streamingDisplayArea, displayAreaPreference, customMargins, virtualDisplayDimensions, viewportRectangle, captureViewportRectangle} from '../public/streaming-viewer.js';
 import {streamingPreferences,defaultQuick,defaultBar,barGroups,nearestBarEdge} from '../public/streaming-controls.js';
@@ -372,6 +372,20 @@ test('busy commands surface one error without replaying toggles or power request
   }
 });
 
+test('removing a PC aborts only its pending requests and preserves stream teardown',async()=>{
+  const pc={id:'one',endpoint:'https://pc.example.org'};
+  const signals=[];
+  const fetcher=async(url,{signal})=>{
+    signals.push(signal);
+    return {ok:true,status:200,json:async()=>({protocol:1})};
+  };
+  const jobs=[request(pc,'status',undefined,fetcher),request({...pc,id:'two'},'status',undefined,fetcher),
+    request(pc,'streaming-stop',{},fetcher)];
+  cancelPCRequests(pc.id);
+  assert.ok(signals[0].aborted&&!signals[1].aborted&&!signals[2].aborted);
+  await Promise.all(jobs);
+});
+
 test('enforces HTTPS origins and handles authentication or version rejection', async () => {
   assert.throws(() => httpsAddress('http://pc.example.org'));
   assert.throws(() => httpsAddress('https://user:pw@pc.example.org'));
@@ -483,6 +497,17 @@ test('validates each shell before activation and only promotes when all app clie
   assert.equal(opened,scope+'#launch/file-transfer');
   await wait('notificationclick',{notification:{data:'https://other.example/',close(){}}});
   assert.equal(opened,scope+'#launch/file-transfer');
+  const post=first.postMessage;
+  let focused=false, route;
+  first.focus=async()=>{focused=true;};
+  first.postMessage=data=>{route=data.hash;};
+  opened=null;
+  await wait('notificationclick',{notification:{...shown,close(){}}});
+  assert.equal(focused,true);
+  assert.equal(route,'#launch/file-transfer');
+  assert.equal(opened,null);
+  first.postMessage=post;
+  delete first.focus;
   fail = true;
   await assert.rejects(() => wait('install'), {message:'Asset integrity mismatch'});
   assert.equal(removed.pop(),name);
@@ -877,7 +902,7 @@ test('Direct Pointer gestures click, drag, scroll and cancel without stuck butto
   events.length=0;
   event('touchstart',1900,[a]);event('touchmove',1950,[point(1,110)]);
   event('touchmove',2400,[point(1,150)]);event('touchend',2450,[point(1,150)],[]);
-  assert.deepEqual(buttons(),[]);
+  assert.deepEqual(buttons(),[['down',0],['up',0]]);
   events.length=0;
   event('touchstart',2500,[a]);event('touchend',2900,[a],[]);
   assert.deepEqual(buttons(),[]);

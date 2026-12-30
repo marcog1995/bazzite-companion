@@ -25,6 +25,7 @@ function queueLiveTransfers(){
  },180);
 }
 function queueLive(keys){
+ if(document.documentElement.dataset.mode==='mini')return;
  // File activity must stay responsive while unrelated host checks are pending.
  if(keys.some(key=>transferKeys.includes(key)))queueLiveTransfers();
  keys.forEach(key=>livePending.add(key));
@@ -67,7 +68,7 @@ function loadLiveEditor(section,loader){
  return loader(true);
 }
 async function flushLive(){
- if(liveRunning||document.hidden||!livePending.size)return;
+ if(liveRunning||document.hidden||!livePending.size||document.documentElement.dataset.mode==='mini')return;
  liveRunning=true;
  const events=new Set(livePending);
  livePending.clear();
@@ -121,7 +122,7 @@ async function flushLive(){
  if(livePending.size)queueLive([]);
 }
 function watchLocalChanges(){
- if(document.hidden||liveWatch)return;
+ if(document.hidden||liveWatch||document.documentElement.dataset.mode==='mini')return;
  const watch=new AbortController();
  liveWatch=watch;
  void (async()=>{
@@ -184,7 +185,7 @@ $('sleepTimerCancel').onclick=()=>run(async()=>{
  notify('Sleep timer cancelled.');
 });
 setInterval(()=>{
- if(currentTab!=='steam'||document.hidden||!sleepTimerAvailable)return;
+ if(document.documentElement.dataset.mode==='mini'||currentTab!=='steam'||document.hidden||!sleepTimerAvailable)return;
  run(refreshSleepTimer);
 },30000);
 $('guideToggle').onclick=()=>{
@@ -197,7 +198,6 @@ applyNavigationState('overview','overview');
 updateContextGuide('overview','overview');
 run(async()=>{
  if(new URLSearchParams(location.search).get('mode')==='mini'){
-  await loadManagerPreferences().catch(()=>{});
   return;
  }
  await Promise.all([loadManagerPreferences(),loadState()]).catch(()=>{});

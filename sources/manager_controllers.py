@@ -70,11 +70,18 @@ def validate_name(value):
         raise ValueError('Controller name must be at most 100 printable characters.')
 
 
+def validate_timing(binding):
+    for field, low, high in (('hold_ms',100,15000),('cooldown_ms',0,60000)):
+        if field in binding and (type(binding[field]) is not int or not low <= binding[field] <= high):
+            raise ValueError('Invalid controller timing')
+
+
 def controller_bindings(which):
     path,fallback,_,_=core.controller_path(which)
     doc=json.loads((path if path.exists() else fallback).read_text(encoding='utf-8'))
     bindings=doc['bindings'] if which=='steam' else doc['profiles'][which]
     for binding in bindings:
+        validate_timing(binding)
         binding['action']=manager_actions.normalize_alias_action(binding.get('action'))
     return bindings
 
@@ -110,6 +117,7 @@ def save_controller(which,bindings,new_action=None,sync=False,restart_reader=Tru
     for b in bindings:
         if isinstance(b,dict):
             validate_name(b.get('name',''))
+            validate_timing(b)
         if not isinstance(b,dict) or b.get('action') not in eligible:
             raise ValueError('Assign an action with an alias in Aliases & SSH before saving controller mappings')
     if new_action:
@@ -466,3 +474,13 @@ def save_controller_synchronized(which,bindings):
         return {'message':f'Bindings saved; synchronized {count} other controller profiles.',
                 'added':plan['added'],'removed':plan['removed'],
                 'updated':list(plan['changes'])}
+
+
+def save_mapping(data):
+    sync = data.get('sync',controller_sync_preference()) is True
+    with core.controller_config_lock():
+        out=(save_controller_synchronized(data['which'],data['bindings'])
+             if sync and not data.get('newAction')
+             else save_controller(data['which'],data['bindings'],data.get('newAction')))
+        save_controller_sync_preference(sync)
+    return out

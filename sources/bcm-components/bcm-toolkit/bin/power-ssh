@@ -24,54 +24,9 @@ sudo_nopasswd_for_verb() {
   local target="/usr/bin/systemctl $1"
   command -v sudo >/dev/null 2>&1 || return 1
   in_no_new_privs && return 1
-  local listing
-  listing="$(LC_ALL=C sudo -n -l </dev/null 2>/dev/null)" || return 1
-  python3 - "$target" "$listing" <<'PY'
-import re, sys
-
-target = sys.argv[1]
-text = sys.argv[2]
-lines = text.splitlines()
-start = 0
-for i, line in enumerate(lines):
-    if 'may run the following commands' in line.lower():
-        start = i + 1
-        break
-
-rules = []
-for line in lines[start:]:
-    if not line.strip():
-        continue
-    if re.match(r'^\s+\(', line):
-        rules.append(line.strip())
-    elif rules and re.match(r'^\s+', line):
-        rules[-1] += ' ' + line.strip()
-
-for rule in rules:
-    m = re.match(r'^\(([^)]*)\)\s*(.*)$', rule)
-    if not m:
-        continue
-    runas = m.group(1).strip()
-    runas_user = runas.split(':', 1)[0].strip()
-    if runas_user not in ('root', 'ALL'):
-        continue
-    rest = m.group(2)
-    nopasswd = False
-    for raw_part in rest.split(','):
-        part = raw_part.strip()
-        while True:
-            tag = re.match(r'^(NOPASSWD|PASSWD|SETENV|NOSETENV|EXEC|NOEXEC|FOLLOW|NOFOLLOW|LOG_INPUT|NOLOG_INPUT|LOG_OUTPUT|NOLOG_OUTPUT|INTERCEPT|NOINTERCEPT):\s*(.*)$', part)
-            if not tag:
-                break
-            if tag.group(1) == 'NOPASSWD':
-                nopasswd = True
-            elif tag.group(1) == 'PASSWD':
-                nopasswd = False
-            part = tag.group(2).strip()
-        if nopasswd and part in ('ALL', target):
-            sys.exit(0)
-sys.exit(1)
-PY
+  local parser="${SELF%/*}/../backend/sudo_policy.py"
+  [[ -f "$parser" ]] || return 1
+  LC_ALL=C sudo -n -l </dev/null 2>/dev/null | python3 "$parser" "$target"
 }
 
 logind_can_power() {

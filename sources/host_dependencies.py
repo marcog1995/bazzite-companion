@@ -1,19 +1,34 @@
 """Ownership of optional RPM layers and SSH changes made by the Manager."""
 from __future__ import annotations
+import host_inventory
+from host_inventory import (
+    _empty_deployment_info as _empty_deployment_info,
+    _deployment_info as _deployment_info,
+    _local_rpm_name as _local_rpm_name,
+    _deployment_presence,
+    rpm_present,
+    rpm_ostree_state as rpm_ostree_state,
+)
+from host_ledger import (
+    EXTERNAL_SERVICES,
+    SHARED_LEGACY_SERVICES as SHARED_LEGACY_SERVICES,
+    ledger_path as ledger_path,
+    read as read,
+    write as write,
+)
 
 from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
-import platform
 import re
 import shutil
 import subprocess
 import tempfile
 import time
 
-from release_manager import _atomic_bytes
 import streaming_provider
+from streaming_provider import PORTABLE, SUNSHINE_VERSION, sunshine_rpm
 
 STATE_LABELS = {
     'installed': 'Installed',
@@ -25,39 +40,6 @@ STATE_LABELS = {
     'failed': 'Failed',
     'not-required': 'Not required',
 }
-
-# Official Sunshine Fedora RPMs ship the KMS worker and its file capabilities.
-# Keep the release aligned with the managed desktop runtime.
-SUNSHINE_VERSION = '2026.914.233613'
-PORTABLE = streaming_provider.ARTIFACTS / ('sunshine-' + SUNSHINE_VERSION)
-SUNSHINE_RPMS = {
-    ('43','x86_64'): 'e44612e6e85458a183dc47a535c93c367ecf7f260b05daeac54bf0f4f5637080',
-    ('43','aarch64'): 'c57db800dc688b52fa2237ca1ceee55b76f5caa057c27d44b6888d3cfd783889',
-    ('44','x86_64'): '2abb16033ecde677f5c45322b39b6d6ae4cf297ac3e36707aa90bd3911d0e00f',
-    ('44','aarch64'): '1b2782828cc998c160eb5545082783e278df2f94d72b603a92143ffc7295f50c',
-    ('45','x86_64'): 'a46b83e8c8e6c8fc2e0601464b43e9c3fd2f67907a23b537ea64ff58ba4fadf3',
-    ('45','aarch64'): 'b46d98b0f675833814e61372c26faf35f128e137a4f4763d1b083dfbca87a7e2',
-    ('46','x86_64'): '451c6c1ccee6edaa8734f12cd3fb9b0ffe2ce3d21cfe2681c9e9fd8c17c859c1',
-    ('46','aarch64'): '92e1b0cadfb2055fe5c8a52e3b9082147d20d951f21aac7efa50e89a9873b4ac',
-}
-
-
-def sunshine_rpm():
-    if not Path('/run/ostree-booted').exists() or not shutil.which('gamescope'):
-        return None
-    if not any(Path('/usr/share/wayland-sessions').glob('gamescope*.desktop')):
-        return None
-    try:
-        host = platform.freedesktop_os_release()
-    except OSError:
-        return None
-    version = host.get('VERSION_ID','').split('.')[0]
-    arch = platform.machine()
-    digest = SUNSHINE_RPMS.get((version,arch))
-    if host.get('ID') == 'bazzite' and digest:
-        return f'Sunshine-{SUNSHINE_VERSION}-1.fc{version}.{arch}',digest
-    return None
-
 
 @contextmanager
 def verified_sunshine():
@@ -392,9 +374,7 @@ STREAMING_REQUIRED_COMMANDS = tuple(
 
 PACKAGES = frozenset({'Sunshine'} |
                      {spec['package'] for spec in DEPENDENCIES if spec['package']})
-EXTERNAL_SERVICES = {'tailscaled.service':'tailscale'}
 SHARED_HOST_PACKAGES = frozenset({'bluez','NetworkManager','ydotool'})
-SHARED_LEGACY_SERVICES = {'plugin_loader.service','ydotool.service'}
 ZONE = re.compile(r'[A-Za-z0-9_-]{1,63}')
 
 
@@ -480,138 +460,6 @@ def _feature_active(feature, installed, enabled):
     return True
 
 
-def _package_item_name(value):
-    if not isinstance(value, str):
-        return ''
-    item = value.strip()
-    if not item:
-        return ''
-    if ':' in item:
-        prefix, rest = item.split(':', 1)
-        if prefix.lower() in ('digest', 'sha256', 'sha512') or '/' in rest:
-            item = rest
-    item = item.rsplit('/', 1)[-1]
-    if item.lower().endswith('.rpm'):
-        item = item[:-4]
-    return item
-
-
-def _local_rpm_name(value):
-    item = _package_item_name(value)
-    if not item:
-        return ''
-    if '.' in item:
-        stem, _arch = item.rsplit('.', 1)
-        if '-' in stem:
-            rest, _release = stem.rsplit('-', 1)
-            if '-' in rest:
-                name, _version = rest.rsplit('-', 1)
-                if name:
-                    return name
-    return item
-
-
-def _package_names(values):
-    names = set()
-    if isinstance(values, (list, tuple, set)):
-        for value in values:
-            if isinstance(value, str):
-                name = _local_rpm_name(value)
-                if name:
-                    names.add(name)
-    return names
-
-
-def _replacement_data(values):
-    removed, present = set(), set()
-    if not isinstance(values, (list, tuple)):
-        return {'removed': removed, 'present': present}
-    for item in values:
-        if isinstance(item, str):
-            name = _local_rpm_name(item)
-            if name:
-                present.add(name)
-            continue
-        if not isinstance(item, dict):
-            continue
-        from_name = next((item[key] for key in ('from', 'replaced', 'original', 'base')
-                          if isinstance(item.get(key), str)), '')
-        to_name = next((item[key] for key in ('to', 'replacement', 'local', 'new')
-                        if isinstance(item.get(key), str)), '')
-        if from_name and to_name and _local_rpm_name(from_name) != _local_rpm_name(to_name):
-            removed.add(_local_rpm_name(from_name))
-            present.add(_local_rpm_name(to_name))
-        elif from_name or to_name:
-            name = _local_rpm_name(from_name or to_name)
-            if name:
-                present.add(name)
-        else:
-            for key in ('name', 'package'):
-                if isinstance(item.get(key), str):
-                    name = _local_rpm_name(item[key])
-                    if name:
-                        present.add(name)
-    return {'removed': removed, 'present': present}
-
-
-def _deployment_info(deployment):
-    if not isinstance(deployment, dict):
-        deployment = {}
-    requested = _package_names(deployment.get('requested-packages', []))
-    packages = _package_names(deployment.get('packages', []))
-    local = {_local_rpm_name(value) for value in deployment.get('requested-local-packages', [])
-             if isinstance(value, str)}
-    local.discard('')
-    replacements = _replacement_data(deployment.get('base-local-replacements', []))
-    requested_replacements = _replacement_data(deployment.get('requested-base-local-replacements', []))
-    replacements['removed'].update(requested_replacements['removed'])
-    replacements['present'].update(requested_replacements['present'])
-    removals = _package_names(deployment.get('requested-base-removals', []))
-    removals.update(_package_names(deployment.get('base-removals', [])))
-    return {
-        'requested': requested,
-        'packages': packages,
-        'local': local,
-        'layers': requested | packages | local,
-        'repoLayers': requested | packages,
-        'removals': removals,
-        'replacements': replacements,
-    }
-
-
-def _empty_deployment_info():
-    return {'requested': set(), 'packages': set(), 'local': set(), 'layers': set(),
-            'repoLayers': set(), 'removals': set(),
-            'replacements': {'removed': set(), 'present': set()}}
-
-
-def rpm_ostree_state():
-    """Return booted and next deployment package inventories from rpm-ostree status."""
-    try:
-        result = subprocess.run(['rpm-ostree', 'status', '--json'],
-                                capture_output=True, check=True, timeout=5)
-        data = json.loads(result.stdout)
-        deployments = data.get('deployments') if isinstance(data, dict) else None
-        if not isinstance(deployments, list) or not deployments:
-            raise ValueError('No rpm-ostree deployments')
-        booted = next((entry for entry in deployments
-                       if isinstance(entry, dict) and entry.get('booted') is True), None)
-        if booted is None:
-            raise ValueError('No booted deployment')
-        first = deployments[0] if isinstance(deployments[0], dict) else {}
-        staged = first if first.get('booted') is not True else None
-        next_deployment = staged if staged is not None else booted
-        return {
-            'available': True,
-            'staged': staged is not None,
-            'booted': _deployment_info(booted),
-            'next': _deployment_info(next_deployment),
-        }
-    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
-        return {'available': False, 'staged': False,
-                'booted': _empty_deployment_info(), 'next': _empty_deployment_info()}
-
-
 def deployment_snapshot(*, cache=None):
     if isinstance(cache, dict) and '__rpm_ostree_state__' in cache:
         return cache['__rpm_ostree_state__']
@@ -619,28 +467,6 @@ def deployment_snapshot(*, cache=None):
     if isinstance(cache, dict):
         cache['__rpm_ostree_state__'] = state
     return state
-
-
-def _deployment_presence(package, snapshot, available):
-    booted, following = snapshot['booted'], snapshot['next']
-    booted_present = (package in booted['layers']
-                      or package in booted['replacements']['present'])
-    next_staged = (package in following['layers']
-                   or package in following['replacements']['present'])
-    next_removed = (package in following['removals']
-                    or package in following['replacements']['removed'])
-    if next_staged and not next_removed:
-        if available:
-            return 'installed'
-        if not booted_present:
-            return 'pending-install'
-        return 'missing'
-    removed_at_boot = package in booted['removals'] or package in booted['replacements']['removed']
-    if removed_at_boot:
-        return 'missing' if next_removed else 'pending-install'
-    if next_removed or (booted_present and not next_staged):
-        return 'pending-removal'
-    return 'installed' if available else 'missing'
 
 
 def package_deployment_origin(package, *, available=False, snapshot=None):
@@ -767,23 +593,7 @@ def clear_reboot_state(home):
 
 
 def pending_package_changes(snapshot):
-    """Return package changes between the booted and next deployments."""
-    if not isinstance(snapshot, dict) or not snapshot.get('available'):
-        return {'pendingInstall': [], 'pendingRemoval': []}
-    booted, following = snapshot['booted'], snapshot['next']
-    install = set(following['layers']) - set(booted['layers'])
-    install |= (set(following['replacements']['present'])
-                - set(booted['replacements']['present']) - set(booted['layers']))
-    install |= ((set(booted['removals']) | set(booted['replacements']['removed']))
-                - set(following['removals']) - set(following['replacements']['removed']))
-    removal = (set(booted['layers']) - set(following['layers']))
-    removal |= ((set(following['removals']) | set(following['replacements']['removed']))
-                - set(booted['removals']) - set(booted['replacements']['removed']))
-    install -= removal
-    return {
-        'pendingInstall': sorted(name for name in install if name in PACKAGES),
-        'pendingRemoval': sorted(name for name in removal if name in PACKAGES),
-    }
+    return host_inventory.pending_package_changes(snapshot, PACKAGES)
 
 
 def record_reboot_state(home, *, pending_install=(), pending_removal=(), components=(),
@@ -1251,70 +1061,8 @@ def dependency_available(identifier, *, probes=None, cache=None):
     raise KeyError(identifier)
 
 
-def ledger_path(home):
-    return home/'.local/state/bazzite-companion-manager/host-dependencies.json'
-
-
-def read(home):
-    path = ledger_path(home)
-    if path.is_symlink() or path.parent.is_symlink() or (path.exists() and not path.is_file()):
-        raise ValueError('Unsafe Manager dependency ledger.')
-    if not path.exists():
-        return {}
-    if path.stat().st_mode & 0o077:
-        raise ValueError('The Manager dependency ledger must be private.')
-    data = json.loads(path.read_text(encoding='utf-8'))
-    if not isinstance(data, dict):
-        raise ValueError('Invalid Manager dependency ledger.')
-    for key in ('packages','preexisting'):
-        values = data.get(key,[])
-        if not isinstance(values,list) or any(not isinstance(package,str) for package in values):
-            raise ValueError('Invalid Manager dependency ledger.')
-    if not isinstance(data.get('ssh',{}),dict) or not isinstance(data.get('firewall',[]),list):
-        raise ValueError('Invalid Manager dependency ledger.')
-    services = data.get('services',{})
-    if not isinstance(services,dict) or any(
-            unit not in (EXTERNAL_SERVICES.keys() | SHARED_LEGACY_SERVICES) or not isinstance(state,dict)
-            for unit,state in services.items()):
-        raise ValueError('Invalid Manager service ownership record.')
-    # Legacy records of starting a shared service cannot make it BCM-owned.
-    for unit in SHARED_LEGACY_SERVICES:
-        services.pop(unit,None)
-    return data
-
-
-def write(home, data):
-    _atomic_bytes(ledger_path(home),json.dumps(data,sort_keys=True).encode()+b'\n',0o600)
-
-
 def requested_layers():
-    """Only explicit RPM requests in the next deployment can be unlayered."""
-    try:
-        result = subprocess.run(['rpm-ostree', 'status', '--json'], capture_output=True, check=True, timeout=5)
-        deployments = json.loads(result.stdout)['deployments']
-        default = deployments[0]
-        booted = next(deployment for deployment in deployments if deployment.get('booted'))
-        if default.get('booted') is False and default.get('osname') != booted.get('osname'):
-            return None
-        layers = _package_names(default.get('requested-packages', []))
-        result = layers & (PACKAGES - {'Sunshine'})
-        local = default.get('requested-local-packages', [])
-        package = sunshine_rpm()
-        if package and isinstance(local, list):
-            expected = package[0].removesuffix('.rpm')
-            if any(isinstance(item, str) and _package_item_name(item) == expected for item in local):
-                result.add('Sunshine')
-        return result
-    except (OSError, ValueError, TypeError, KeyError, IndexError, StopIteration, subprocess.SubprocessError):
-        return None
-
-
-def rpm_present(package):
-    try:
-        result = subprocess.run(['rpm', '-q', '--quiet', package], capture_output=True, timeout=4)
-        return {0: True, 1: False}.get(result.returncode) if not result.stderr else None
-    except (OSError, subprocess.SubprocessError):
-        return None
+    return host_inventory.requested_layers(PACKAGES, sunshine_rpm())
 
 
 def _layers_from_deployment(info):
@@ -1435,6 +1183,10 @@ def stage(home, packages, runner, *, idempotent=False, components=()):
         finally:
             if sunshine_context is not None:
                 sunshine_context.__exit__(None, None, None)
+    if new_owned and repair_override:
+        data['packages'] = sorted(set(data.get('packages', [])) | new_owned)
+        data['preexisting'] = sorted((set(data.get('preexisting', [])) | preexisting) - set(data['packages']))
+        write(home, data)
     if repair_override:
         runner(['sudo', 'rpm-ostree', 'override', 'reset', *sorted(repair_override)])
 

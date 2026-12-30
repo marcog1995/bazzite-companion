@@ -55,10 +55,11 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
     body.replaceChildren(element('p','Allow selected actions without opening Remote. Use a separate credential for each automation.'),
       element('p',endpoints.length?'HTTPS configured · '+endpoints.join(' · '):'Enable Local HTTPS or Tailscale HTTPS first.'));
     if (!endpoints.length) body.append(button('HTTPS setup',setup));
-    const toggle=button(enabled?'Disable all integrations':'Enable External Integrations',()=>{
-      if (!enabled && items.length && !confirm('Reactivate previously enabled integrations?')) return;
+    const toggle=button(enabled?'Disable all integrations':'Enable External Integrations',async()=>{
+      if (!enabled && items.length && !await bcmCompanion.ask('Reactivate previously enabled integrations?')) return;
       return load({op:'global',enabled:!enabled});
     });
+    toggle.hidden=current.localManager===false;
     toggle.disabled=!enabled && !endpoints.length;
     body.append(line(toggle,button('Refresh',()=>load())));
     const ready=enabled && endpoints.length;
@@ -70,9 +71,9 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
       const date=t=>new Date(t*1000).toLocaleDateString();
       const controls=line(button('Edit',()=>edit(item)),
         button(active?'Disable':'Enable',()=>load({op:'toggle',id,enabled:!active})),
-        button('Revoke',()=>confirm('Permanently revoke '+item.name+'?') && load({op:'revoke',id})));
-      if (ready && active) controls.append(button('Rotate credential',()=>
-        confirm('Replace this credential immediately? Update every task that uses it.') && load({op:'rotate',id})));
+        button('Revoke',async()=>await bcmCompanion.ask('Permanently revoke '+item.name+'?') && load({op:'revoke',id})));
+      if (ready && active) controls.append(button('Rotate credential',async()=>
+        await bcmCompanion.ask('Replace this credential immediately? Update every task that uses it.') && load({op:'rotate',id})));
       body.append(element('strong',item.name+' · '+(active && enabled?'Enabled':'Disabled')),
         element('small',item.platform+' · Created '+date(item.created)+' · Last used '+(item.used?date(item.used):'Never')),controls);
     }
@@ -104,11 +105,11 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
       groups.get(action.group).append(label);
     }
     if (item?.actions.some(id=>!checks.has(id))) body.append(element('p','Saving removes unavailable actions.'));
-    body.append(line(button(item?'Save permissions':'Generate credential',()=>{
+    body.append(line(button(item?'Save permissions':'Generate credential',async()=>{
       const actions=[...checks.keys()].filter(id=>checks.get(id).checked);
       if (!name.value.trim() || !actions.length) throw Error('Enter a name and choose at least one action.');
       const risks=current.choices.filter(a=>actions.includes(a.id) && a.risk);
-      if (risks.length && !confirm('Allow execution without another prompt? '+risks.map(a=>a.name).join(', '))) return;
+      if (risks.length && !await bcmCompanion.ask('Allow execution without another prompt? '+risks.map(a=>a.name).join(', '))) return;
       return load({op:item?'edit':'create',id:item?.id,actions,platform:platform.value,name:name.value.trim(),confirm:!!risks.length});
     },true),button('Cancel',overview)));
   }
@@ -119,17 +120,7 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
     const values=element('div','','integration-stack');
     function copy(label,text) {
       return button('Copy '+label,async()=>{
-        try {await navigator.clipboard.writeText(text);}
-        catch {
-          const field=element('textarea');
-          field.value=text;
-          field.readOnly=true;
-          values.append(field);
-          field.select();
-          field.onblur=()=>field.remove();
-          if (!document.execCommand('copy')) throw Error('Copy the selected value manually.');
-          field.remove();
-        }
+        await bcmCompanion.copyText(text);
         status.textContent='Copied '+label+'.';
       });
     }

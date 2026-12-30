@@ -201,7 +201,7 @@ function renderNavigationShell(){
   button.onclick=()=>{const topic=button.dataset.guideTopic;if(topic)tab('guides',topic,button.dataset.guideAnchor||'');};
   actions.append(button);
  }
- document.querySelectorAll('[data-goto]').forEach(button=>{button.onclick=()=>tab(button.dataset.goto);});
+ document.querySelectorAll('[data-goto]').forEach(button=>{button.onclick=()=>tab(button.dataset.goto,button.id==='wakeOpenAutomations'?'profile':'');});
 }
 function navigatePage(pageId){
  const page=NAV_REGISTRY[pageId];if(!page)return false;
@@ -360,7 +360,11 @@ function resetSection(which){
  if(which==='bcm-remote'||pageOfTab(which)==='bcm-remote'){
   $('remoteConnectionError').hidden=true;
   clearRemoteInvite();
+  streamingSettingsDirty=false;
   remoteEdited.clear();
+  $('remoteNetwork').value='';
+  $('remoteHttpsNetwork').value='';
+  $('remoteStreamingSaveStatus').textContent='';
   $('remoteDnsToken').value='';
   $('remoteAgreement').checked=false;
   remoteDnsEdited=false;
@@ -385,7 +389,8 @@ function resetSection(which){
   customSuggestedName='';
   selectCustomMethod('import');
  }
- if(which==='keyboard')stopShortcutRecording('');
+ if(which==='keyboard'){stopShortcutRecording('');keyboard=null;}
+ if(which==='aliases')aliasRegistry=null;
 
  if(which==='reference'){
   $('referencePreview').innerHTML='<p class="mini-note">Loading saved mappings…</p>';
@@ -412,10 +417,12 @@ function tab(which,guide,anchor,discard=false){
   return true;
  }
  const oldTab=currentTab;
- if(oldTab==='automation'&&$('automationTools').dataset.editing&&!discard){
+ const editor=oldTab==='automation'?$('automationTools'):oldTab==='controller-wake'?$('wakeAutomationsHost'):null;
+ if(editor?.dataset.editing&&!discard){
    bcmCompanion.ask('Discard this unsaved editor?').then(ok=>{if(ok&&currentTab===oldTab)tab(which,guide,anchor,true);});
    return false;
   }
+ if(editor&&discard)editor.dataset.editing='';
  const pageChanged=Boolean(oldPage&&oldPage!==pageId);
  if(pageChanged){
   const dirty=[...changedSections].filter(id=>pageOfTab(id)===oldPage);
@@ -431,7 +438,7 @@ function tab(which,guide,anchor,discard=false){
  stopShortcutRecording('');
  currentTab=tabId;
  if(tabId==='overview'&&desktopPreferences){$('pcPanels').replaceChildren();monitorDashboard();}
- if(tabId==='automation')bcmCompanion.actions($('automationTools'),data=>api('/api/automation',data),'launch',true);
+ if(tabId==='automation')bcmCompanion.actions($('automationTools'),data=>api('/api/automation',data),guide==='profile'?'profile':'launch',true);
  if(tabId==='manager-settings')bcmCompanion.desktop($('desktopTools'),data=>api('/api/desktop',data),data=>{
    desktopPreferences=data;
    $('pcPanels').replaceChildren();
@@ -469,7 +476,7 @@ function tab(which,guide,anchor,discard=false){
  if(tabId==='keyboard'&&!keyboard)run(loadKeyboard);
  if(tabId==='reference'&&!refDoc)run(loadReference);
  if(tabId==='screens-profiles'){
-  if(!screens)run(loadScreens);
+  if(!screenBaseline)run(loadScreens);
   else displayScreen();
  }else if(pageId==='screens'&&!screens){
   run(loadScreens);

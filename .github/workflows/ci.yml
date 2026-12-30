@@ -18,7 +18,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     container:
-      image: fedora:43
+      image: fedora:43@sha256:3a515a26e06ffe17847b46f2f71a45140180ba2e39206d9c83fde648f0767cad
     steps:
       - name: Install runtime and headless browser test dependencies
         run: |
@@ -34,7 +34,7 @@ jobs:
           echo "XDG_RUNTIME_DIR=/run/user/$(id -u bcmtest)" >> "$GITHUB_ENV"
 
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
           fetch-depth: ${{ inputs.publish && '0' || '1' }}
@@ -83,7 +83,7 @@ jobs:
         run: |
           # Run isolated loopback fixtures as a regular user inside the disposable container.
           for suite in remote/tests/webkit_smoke.py remote/tests/webkit_update_smoke.py \
-            remote/tests/webkit_input_layout.py remote/tests/webkit_streaming_rotation.py \
+            remote/tests/webkit_input_layout.py remote/tests/webkit_streaming_quick.py remote/tests/webkit_streaming_rotation.py \
             tests/webkit_manager_smoke.py tests/webkit_components_management.py tests/webkit_remote_guided_setup.py; do
             set --
             case "$suite" in
@@ -97,7 +97,7 @@ jobs:
 
       - name: Retain the tested packages for publication
         if: inputs.publish
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: verified-release
           path: /tmp/bc-verified/*

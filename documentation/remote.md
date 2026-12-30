@@ -59,6 +59,12 @@ Use [Notifications](remote_app.md#notifications) in the app on each paired devic
 
 Under **Remote → External Integrations**, enable access explicitly and grant individual actions to a named integration. Use the [phone setup guide](remote_app.md#external-integrations) for [Apple Shortcuts](https://support.apple.com/guide/shortcuts/request-your-first-api-apd58d46713f/ios), [Tasker](https://tasker.joaoapps.com/userguide/en/help/ah_http_request.html), permissions and credential rotation. A device with integration management can create credentials that work while the device is offline. Revoking its pairing or removing integration management permanently deletes the integrations it created. Ordinary uninstall keeps private settings. Complete Cleanup removes credentials, pairings and push keys.
 
+### Action links and device permissions
+
+The guided setup copies an action-specific HTTPS URL. Use POST with an Authorization header containing the dedicated Bearer credential. In Apple Shortcuts, type Authorization in the Key field and paste the copied authorization value, including Bearer, into Value. Keep credentials in the header to protect them from URL history, previews and logs. The endpoint rejects GET requests. Apple Shortcuts accepts an empty JSON object. Tasker can leave the body empty. The generic API also supports `POST /bcm/v1/integrations/execute/ACTION_ID` with an empty body or JSON object. Existing requests to the shared execute endpoint remain supported.
+
+Automation management is separate from external credential management. Grant **Apps and automation** only to trusted paired devices with Shared settings, PC actions and Custom actions. See [Apps and automation](desktop.md#apps-and-automation) and [Desktop Notifications](desktop.md#desktop-notifications).
+
 ### Generic HTTPS API v1
 
 Use the exact HTTPS address from setup. Supply the dedicated credential from private client storage as a Bearer value. Do not reuse pairing tokens. Send JSON objects by POST. The test and discovery requests never run actions.
@@ -91,9 +97,9 @@ Check the JSON **error** message. HTTP 403 indicates an invalid credential, orig
 
 ## Media Controls
 
-Enable **System Audio** in Manager Settings and give the paired device **Control** permission. Start a compatible media player in the same Linux user session. Remote uses the MPRIS interface shared with the existing media shortcuts. Check that the player exposes media controls if it does not appear. Game Mode works only when the player is reachable on the session bus.
+Enable **System Audio** in Manager Settings and give the paired device **PC actions** permission. Start a compatible media player in the same Linux user session. Remote uses the MPRIS interface shared with the existing media shortcuts. Check that the player exposes media controls if it does not appear. Game Mode works only when the player is reachable on the session bus.
 
-[Dashboard controls](remote_app.md#media-controls) show **Application volume** for players with writable volume or **System volume** for the default output. System volume affects all applications on that output. The same [System Volume control](remote_app.md#system-volume) is available in **Actions → Audio** and as an optional full row in **Quick Access**, even without a media player. Quick Access groups main section menus, action categories and dedicated controls in its editor. Select Audio, Microphone and Select Display open selectors on the Dashboard. Individual executable actions are available in Favorites and Actions. Remote accepts embedded PNG or JPEG artwork and selected public thumbnail paths on i.scdn.co and i.ytimg.com. The browser requests those thumbnails directly without credentials. Local files, redirects and other URLs are excluded. Browser privacy settings may hide thumbnails.
+[Dashboard controls](remote_app.md#media-controls) show **Application volume** for players with writable volume or **System volume** for the default output. System volume affects all applications on that output. The same [System Volume control](remote_app.md#system-volume) is available in **Actions → Audio** and as an optional full row in **Quick Access**, even without a media player. Quick Access groups main section menus, action categories and dedicated controls in its editor. **Select Audio** opens playback and microphone choices. **Select Display** opens the display picker. Individual executable actions are available in Favorites and Actions. Remote accepts embedded PNG or JPEG artwork and selected public thumbnail paths on i.scdn.co and i.ytimg.com. The browser requests those thumbnails directly without credentials. Local files, redirects and other URLs are excluded. Browser privacy settings may hide thumbnails.
 
 ## Pair and install the app on your device
 
@@ -102,9 +108,15 @@ Enable **System Audio** in Manager Settings and give the paired device **Control
 3. To pair without scanning, select **Copy link** in the Manager. Open **Settings → Pair a PC** on the device, paste the **Pairing link**, select **Continue**, then use **Copy code** in Manager and paste the one-time pairing code. On HTTPS, expand **Use a pairing link and code** to reach the link field. Choose a device name and select **Pair and synchronize**. A QR invitation already contains the one-time code.
 4. To install, open the active address on the device. On iPhone or iPad, use Safari's **Share → Add to Home Screen** and enable **Open as Web App** when it appears. On Android, open the trusted HTTPS address directly in Chrome. Choose **Settings → Install Remote** in the app when offered, or **Add to Home screen → Install** in Chrome. If a QR opens a different browser or storage context, use the link and code inside the installed app. Switching between connections can also require a new pairing.
 
-Choose a PC in **Settings → Paired PCs → Selected PC**. In the Manager, open **Paired Devices** to revoke access or change File Transfer and Remote Streaming for an existing device. Pairing again is unnecessary to enable File Transfer. In the web app, **Remove PC from this device** removes the local pairing and drafts. Use **Export configuration** before switching origins if you want to move local preferences and drafts. Backups exclude device tokens.
+Choose a PC in **Settings → Paired PCs → Selected PC**. In the Manager, open **Paired Devices** to revoke access or change the available permissions for an existing device. Pairing again is unnecessary to enable File Transfer. In the web app, **Remove PC from this device** removes the local pairing and drafts. Use **Export configuration** before switching origins if you want to move local preferences and drafts. Backups exclude device tokens.
 
 If Chrome offers only **Create shortcut**, check that you opened the HTTPS address in a regular Chrome tab and that the certificate is trusted. Local HTTP supports browser access. A shortcut may open a tab. An installed Android app opens in its own window and appears under Android **Settings → Apps**. Android app packaging also depends on the device's browser and installation services. Keep your site data to retain pairing.
+
+### Pairing permissions
+
+**Shared settings** lets a device edit profiles, mappings, aliases and favorites. **PC actions** runs commands. **Custom actions** also needs PC actions. Grant **Apps and automation** only to devices trusted to run unattended sequences with all three permissions. **Manage external integrations** allows a trusted HTTPS client to manage separate credentials.
+
+Review **Clipboard**, **Remote Input**, **Remote Streaming** and **File Transfer** individually. New Local HTTP pairings leave these and **Custom actions** off. Enabling sensitive permissions requires explicit confirmation on HTTP. Revoke access on the PC under **Paired Devices**. Hiding a menu item only changes navigation.
 
 ## Browser compatibility
 
@@ -151,7 +163,7 @@ Bring Remote to the foreground after updating the PC. Over HTTPS, the app instal
 
 ## Offline access
 
-Open Remote over HTTPS while the PC is available to prepare the offline app. With configuration permission, you can consult the last synchronized controller and keyboard mappings, display profiles and action aliases. The Remote guide and local preferences also remain accessible. Dashboard shows when the PC could not be reached. Host status checks, commands, streams, Clipboard and File Transfer need a connection. Local configuration drafts use the existing save-and-sync flow. The app never queues live actions to run later.
+Open Remote over HTTPS while the PC is available to prepare the offline app. With **Shared settings** permission, you can consult the last synchronized controller and keyboard mappings, display profiles and action aliases. The Remote guide and local preferences also remain accessible. Dashboard shows when the PC could not be reached. Host status checks, commands, streams, Clipboard and File Transfer need a connection. Local configuration drafts use the existing save-and-sync flow. The app never queues live actions to run later.
 
 Streaming Profiles share the display configuration and its edit conflicts. Remote keeps the Physical Displays mode and selected profile ID in this browser for each pairing. Sync offline edits before using Custom Layout. Use [Remote Streaming](remote_streaming.md) for Desktop Mode requirements.
 
@@ -191,9 +203,3 @@ The KDE Manager shows one **Operation log** above the current page. Select **×*
 ## Uninstall
 
 Use **System Management → Install & Updates → Cleanup & Restore → Uninstall Manager** to remove installed components and keep settings, certificates, pairings and copied custom actions. Use **Complete Cleanup** to also remove saved user data and certificates, restore confirmed Manager DNS changes when possible, and optionally remove tracked external dependencies. Review the preview before confirming. Tailscale accounts and unrelated Serve routes, reused Sunshine installations and original external action scripts are kept. Untracked DNS records and DuckDNS subdomains are kept. [Installation and updates](installation_and_updates.md)
-
-### Action links and device permissions
-
-The guided setup copies an action-specific HTTPS URL. Use POST with an Authorization header containing the dedicated Bearer credential. In Apple Shortcuts, type Authorization in the Key field and paste the copied authorization value, including Bearer, into Value. Keep credentials in the header to protect them from URL history, previews and logs. The endpoint rejects GET requests. Apple Shortcuts accepts an empty JSON object. Tasker can leave the body empty. The generic API also supports `POST /bcm/v1/integrations/execute/ACTION_ID` with an empty body or JSON object. Existing requests to the shared execute endpoint remain supported.
-
-Automation management is separate from external credential management. Grant **Apps and automation** only to trusted paired devices with control, configuration and custom action permissions. See [Apps and automation](desktop.md#apps-and-automation) and [Desktop Notifications](desktop.md#desktop-notifications).
