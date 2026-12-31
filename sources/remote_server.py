@@ -1216,6 +1216,7 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
                 if 'control' not in scopes:
                     raise PermissionError
                 with core.controller_config_lock():
+                    manager_displays.claim_selection('display')
                     return manager_displays.select_display(data.get('id'))
             if route == 'gamemode-display':
                 if 'configuration' not in scopes:
@@ -1246,13 +1247,17 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
             if route == 'select-microphone':
                 if 'control' not in scopes:
                     raise PermissionError
-                return core.DISPLAY_AUDIO.select_microphone(data.get('id'))
+                with core.controller_config_lock():
+                    manager_displays.claim_selection('input')
+                    return core.DISPLAY_AUDIO.select_microphone(data.get('id'))
             if route == 'select-audio-output':
                 if 'control' not in scopes:
                     raise PermissionError
                 if 'params' in data:
                     return manager_displays.apply_selection('audio', data['params'])
-                return core.DISPLAY_AUDIO.select_output(data.get('id'))
+                with core.controller_config_lock():
+                    manager_displays.claim_selection('output')
+                    return core.DISPLAY_AUDIO.select_output(data.get('id'))
             with core.controller_config_lock():
                 config_transaction.recover()
                 if route == 'custom-details':

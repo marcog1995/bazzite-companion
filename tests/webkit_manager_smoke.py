@@ -2316,9 +2316,9 @@ def exercise(html, origin, width):
       root.querySelector('input[type=text]').value='Monitor';
       const action=root.querySelector('.tool-entry select');
       action.value='selector';action.dispatchEvent(new Event('change'));return true;""")
-    wait_for(lambda:run("return document.querySelectorAll('#automationTools .tool-entry select').length")=='2')
+    wait_for(lambda:run("return document.querySelectorAll('#automationTools .tool-entry select[data-parameter=display]').length")=='1')
     run("""const root=document.querySelector('#automationTools');
-      const screen=root.querySelectorAll('.tool-entry select')[1];
+      const screen=root.querySelector('.tool-entry select[data-parameter=display]');
       screen.value='monitor';screen.dispatchEvent(new Event('change'));
       root.querySelector('.primary').click();return true;""")
     wait_for(lambda:run("return window.savedSelector?.steps[0].params.display")=='monitor')

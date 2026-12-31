@@ -259,6 +259,8 @@ def inspect_pyz(pyz):
             # its component registry is incomplete.
             if version_order(version) >= version_order('1.6.3-experimental.5'):
                 required_content.update(BACKEND_HELPERS)
+                if version_order(version) < version_order('1.6.5-experimental.3'):
+                    required_content.discard('action_retry.py')
             if version_order(version) >= version_order("1.6.4-experimental.1"):
                 required_content.add("automation_state.py")
             if not required_content.issubset(names):

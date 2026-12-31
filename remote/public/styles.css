@@ -154,7 +154,21 @@ input[type=checkbox]:not([role=switch]):disabled{opacity:.65;cursor:default}
  .rule-subgroup .rule-match{grid-row:2;grid-column:1/-1}
  .rule-subgroup .rule-match[hidden]{display:none}
 }
+.step-options{display:flex;flex-wrap:wrap;align-items:end;gap:.45rem;min-width:0}
+.step-options>.tool-field{flex:1 1 5rem;max-width:7rem}
+.step-options>.tool-field:first-child{flex-basis:12rem;max-width:15rem}
+.retry-options,.retry-custom{display:contents}
+.retry-options>.tool-field{flex:1 1 8rem;max-width:11rem}
+.retry-custom>.tool-field{flex:1 1 6rem;max-width:8rem}
+.step-options [hidden],.rule-section[hidden]{display:none!important}
+.step-options .tool-field{font-size:.875rem}
+.step-options .tool-field :is(select,input){box-sizing:border-box}
 .tool-line.routine-order{gap:.4rem}
+@container(max-width:32rem){
+ .step-options>.tool-field:first-child{flex-basis:100%;max-width:none}
+ .step-options .tool-field{max-width:none}
+ .step-options .routine-order{margin-inline-start:auto}
+}
 .routine-order .tool-field{flex:1 1 4.5rem}
 .routine-order .btn{min-width:42px;padding-inline:.6rem;min-height:44px}
 .guide-body,.guide-picker,.guide-content,.guide-body>*{min-width:0}

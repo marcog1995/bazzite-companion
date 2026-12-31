@@ -65,12 +65,15 @@ try{
   filter.value='selected';await filter.onchange();
   for(const key of ['a','b'])catalog.querySelector('input[value='+key+']').click();
   await clickTool('Add step');
-  const chooseVolume=()=>{const menu=[...catalog.querySelectorAll('.tool-entry select')].at(-1);menu.value='volume';menu.onchange();};
+  const chooseVolume=()=>{const menu=[...catalog.querySelectorAll('.tool-entry select')].filter(s=>s.querySelector('option[value=volume]')).at(-1);menu.value='volume';menu.onchange();};
   chooseVolume();
+  const policy=[...catalog.querySelectorAll('.tool-entry select')].filter(s=>s.querySelector('option[value=continue]')).at(-1);
+  if(policy.value!=='required')throw Error('Missing default policy');
+  policy.value='continue';policy.onchange();
   await clickTool('↓');
   await clickTool('Save');
   if(saves[0]?.steps.map(s=>s.id).join()!=='volume,switch'||saves[0].targets.join()!=='a,b'||
-      saves[0].event!=='wake-selected'||saves[0].modeFilter!=='desktop')throw Error('Preset sequence lost');
+      saves[0].steps[0].onFailure!=='continue'||saves[0].steps[1].onFailure||saves[0].event!=='wake-selected'||saves[0].modeFilter!=='desktop')throw Error('Preset sequence lost');
   await bcmCompanion.actions(catalog,requestTool,'schedule');
   for(const clock of ['12:30','930','9:30','09:30']){
     await clickTool('Add schedule');
@@ -87,11 +90,11 @@ try{
     history:[{at:'Today',result:'Completed'}],steps:[{id:'one',name:'Mute',delay:2}]};
   let revision=0;
   let checkedRule;
-  const getRule=async data=>data.op==='validate'?(checkedRule=data,{message:'Checked'}):
+  const getRule=async data=>data.op==='devices'?{output:[{id:'audio',label:'Living room TV',available:true}]}:data.op==='validate'?(checkedRule=data,{message:'Checked'}):
     data.op==='save'?(Object.assign(rule,data),{message:'Saved'}):['targets','sources'].includes(data.op)?{targets:{1:'Game 10',2:'game 2'}}:
     {items:[rule],catalogVersion:String(revision),events:{'game+':'Steam game started','app+':'Application Started',desktop:'Desktop Mode Entered',
         wake:'Always','device+':'Device Connected','remote+':'Remote Device Connected','network+':'Network Connected'},
-      conditions:{running:'Steam game is running',time:'Time is within range'},actions:[{id:'one',name:'Mute',group:'Audio'}]};
+      conditions:{running:'Steam game is running',time:'Time is within range'},actions:[{id:'one',name:'Mute',group:'Audio'},{id:'sink',name:'Select Audio Output',group:'Audio',selector:'audio',retryable:true}]};
   await bcmCompanion.actions(catalog,getRule,'profile');
   const folded=catalog.querySelectorAll('details[data-key]');
   if(folded.length!==2||[...folded].some(d=>d.open))throw Error('Compact automation details');
@@ -106,6 +109,8 @@ try{
   const choices=[...grouped.options].filter(o=>!o.disabled);
   if(new Set(choices.map(o=>o.value)).size!==choices.length||
      choices.some(o=>!o.value)||grouped.querySelectorAll('option:disabled:checked').length)throw Error('Invalid event menu');
+  if([...catalog.querySelectorAll('button')].some(b=>b.textContent==='Add Else'&&!b.hidden)||catalog.querySelector('.retry-options select'))
+    throw Error('Unexpected Else or retry on a toggle');
   await clickTool('Add condition');
   await clickTool('Add subgroup');
   const gameSource=[...catalog.querySelectorAll('select')].find(s=>s.options[0]?.text==='Any Game');
@@ -130,10 +135,38 @@ try{
   await clickTool('Check sequence');
   if(checkedRule?.conditions.match!=='any'||checkedRule.conditions.items[1].match!=='all'||
      checkedRule.conditions.items[1].items.length!==2)throw Error('Independent group logic');
+  await clickTool('Add Else');
+  const alternate=[...catalog.querySelectorAll('.rule-section')].find(x=>x.querySelector('strong').textContent==='Else');
+  const operation=alternate.querySelector('.tool-entry select');
+  operation.value='sink';operation.onchange();
+  await new Promise(resolve=>setTimeout(resolve,0));
+  const route=alternate.querySelector('select[data-parameter=output]');
+  route.value='audio';route.onchange();
+  const retry=alternate.querySelector('.retry-options select');
+  if(retry.value!=='automatic'||!alternate.querySelector('.retry-custom').hidden)throw Error('Retry default');
+  retry.value='custom';retry.onchange();
+  const interval=alternate.querySelector('.retry-custom input:last-of-type');
+  interval.value='4';interval.oninput();
+  const opts=alternate.querySelector('.step-options');
+  const oldTheme=document.documentElement.dataset.theme;
+  for(const [w,theme] of [[320,'dark'],[390,'light'],[740,'dark'],[1024,'light']]){
+    document.documentElement.dataset.theme=theme;
+    catalog.style.width=w+'px';
+    const bounds=opts.getBoundingClientRect();
+    const rects=[...opts.querySelectorAll('select,input,button')].map(e=>e.getBoundingClientRect());
+    if(!bounds.width||opts.scrollWidth>opts.clientWidth+1||rects.some((r,i)=>r.width<35||r.height<32||r.left<bounds.left-1||r.right>bounds.right+1||
+        rects.slice(i+1).some(t=>Math.min(t.right,r.right)>Math.max(t.left,r.left)+1&&Math.min(t.bottom,r.bottom)>Math.max(t.top,r.top)+1)))
+      throw Error('Retry control geometry '+w+' '+JSON.stringify(rects));
+  }
+  if(oldTheme===undefined)delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=oldTheme;
+  catalog.style.removeProperty('width');
+  await clickTool('Check sequence');
+  if(checkedRule.elseSteps?.[0]?.retry.count!==4||checkedRule.elseSteps[0].params.output!=='audio')throw Error('Else retry lost');
   nested.querySelector('[aria-label="Remove condition"]').click();
   if(nestedAdd.hidden||nested.querySelectorAll('.rule-row').length!==1)throw Error('Wrong condition removed');
   await clickTool('Save');
   await clickTool('Edit');
+  if(!catalog.querySelector('.retry-options select')||catalog.querySelector('.retry-options select').value!=='custom')throw Error('Retry not restored');
   if(!catalog.querySelector('[aria-label="Main group logic"] [value="any"][aria-pressed=true]')||
      catalog.querySelectorAll('.rule-subgroup .rule-row').length!==1)throw Error('Saved subgroup lost');
   catalog.querySelector('.rule-subgroup [aria-label="Remove condition"]').click();
@@ -167,6 +200,15 @@ try{
   await bcmCompanion.actions(catalog,async()=>({apps:[app],items}),'launch',!!document.getElementById('miniPanel'),true);
   for(let i=0;i<50&&!catalog.querySelector('.app-symbol img');i++)await new Promise(resolve=>setTimeout(resolve,20));
   if(!catalog.querySelector('.app-symbol img')?.naturalWidth)throw Error('Local launcher image missing');
+  const audioForm=bcmCompanion.deviceForm({output:[
+    {id:'monitor',label:'Monitor · GPU Digital Stereo',available:true,current:true},
+    {id:'gpu',label:'System output · GPU Digital Stereo',available:true,current:true,systemAlias:true},
+    {id:'tv',label:'TV',available:false},
+    {id:'usb',label:'System output · USB',available:true}
+  ]},()=>{},async()=>({}));
+  const audioMenu=audioForm.querySelector('select[data-parameter=output]');
+  if([...audioMenu.options].map(o=>o.value).join()!==',monitor,usb'||!audioMenu.options[1].text.includes('GPU Digital Stereo'))
+    throw Error('Missing or duplicated system audio output');
   const inventory={display:[{id:'one',label:'Monitor',available:true}]};
   const form=bcmCompanion.deviceForm(inventory,()=>{},async()=>inventory);
   const display=form.querySelector('select');

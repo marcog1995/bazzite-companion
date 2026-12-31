@@ -3,6 +3,7 @@
   "assets/bcm-icon.png": "assets/bcm-icon.png",
   "automation.py": "automation.py",
   "automation_state.py": "automation_state.py",
+  "action_retry.py": "action_retry.py",
   "bcm-components/bcm-controller-shortcuts/controller-dry-run.sh": "BCM-Components/BCM-Controller-Shortcuts/controller-dry-run.sh",
   "bcm-components/bcm-controller-shortcuts/install.sh": "BCM-Components/BCM-Controller-Shortcuts/install.sh",
   "bcm-components/bcm-controller-shortcuts/readme.txt": "BCM-Components/BCM-Controller-Shortcuts/README.txt",

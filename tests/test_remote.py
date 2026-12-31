@@ -2663,7 +2663,7 @@ class RemoteTests(unittest.TestCase):
     def test_output_profile_cannot_remove_the_input(self):
         audio = self.manager.core.DISPLAY_AUDIO
         candidate = dict(target=dict(card_name='card',port_name='speakers'),profiles=['output:stereo'])
-        card = dict(name='card',active_profile='input:mic',profiles={'output:stereo':dict(sinks=1)})
+        card = dict(name='card',active_profile='input:mic',ports={'speakers':dict(profiles=['output:stereo'])},profiles={'output:stereo':dict(sinks=1)})
         with (patch.object(audio,'_pactl_json',return_value=[card]),
               patch.object(audio,'_run_pactl') as command):
             with self.assertRaisesRegex(ValueError,'preserves the current input'):

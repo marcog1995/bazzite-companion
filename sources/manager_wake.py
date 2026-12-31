@@ -56,7 +56,7 @@ def wake_inventory(*, rescan=False):
     rules = wake_on_controller.load_json(core.CONF/'automations.json',{})
     filters = [wake_on_controller.referenced_devices(rule) for rule in rules.values()]
     has_audio = any(field in step.get('params',{}) for rule in rules.values()
-                    for step in rule.get('steps',[]) for field in ('input','output'))
+                    for step in rule.get('steps',[])+rule.get('elseSteps',[]) for field in ('input','output'))
     has_audio |= any(leaf.get('kind') in ('input','output') for rule in rules.values()
                      for clause in rule.get('conditions',{}).get('items',[]) for leaf in clause.get('items',[clause]))
     linked = manager_displays.audio_references() if has_audio and any(

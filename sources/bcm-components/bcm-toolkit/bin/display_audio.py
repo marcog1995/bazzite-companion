@@ -319,8 +319,19 @@ def _selectable_node(node,hidden):
                    for key in ('node.hidden','node.disabled','stream.monitor'))
 
 
+def _sink_card(sink):
+    props = sink.get('properties') or {}
+    name = _clean_str(props.get('device.name', ''))
+    # A newly published BlueZ node can precede its device.name property.
+    if not name and (sink.get('name') or '').startswith(('bluez_output.', 'bluez_sink.')):
+        address = _extract_bluez_mac(sink['name'], props)
+        if address:
+            return 'bluez_card.' + address.replace(':', '_')
+    return name
+
+
 def inventory() -> dict:
-    """Return all live audio outputs (active sinks + switchable card ports)."""
+    """Return sink and card routes, including unavailable ports for saved selections."""
     if not _pactl_available():
         return {'available': False, 'default_sink': '', 'outputs': [], 'current': None,
                 'message': 'pactl is not installed on this system.'}
@@ -338,16 +349,8 @@ def inventory() -> dict:
     edids = drm_display_edids()
     elds = alsa_eld_entries()
     cards_by_name = {c.get('name'): c for c in cards if isinstance(c, dict) and c.get('name')}
-    sinks_by_card = {}
-    for sink in sinks:
-        if not isinstance(sink, dict):
-            continue
-        props = sink.get('properties') or {}
-        cname = props.get('device.name', '')
-        if cname:
-            sinks_by_card.setdefault(cname, []).append(sink)
-
     outputs = []
+    system_outputs = []
     seen_keys = set()
 
     def add_output(item):
@@ -363,7 +366,9 @@ def inventory() -> dict:
             continue
         sname = sink['name']
         sprops = sink.get('properties') or {}
-        cname = _clean_str(sprops.get('device.name', ''))
+        cname = _sink_card(sink)
+        if cname and hashlib.sha256(cname.encode()).hexdigest() in hidden:
+            continue
         card = cards_by_name.get(cname, {})
         cprops = card.get('properties') or {}
         cports = card.get('ports') or {}
@@ -371,7 +376,7 @@ def inventory() -> dict:
         sink_active_port = _clean_str(sink.get('active_port', ''))
         s_ports = sink.get('ports') or []
         if isinstance(s_ports, dict):
-            s_ports = list(s_ports.values())
+            s_ports = [dict(port,name=name) for name,port in s_ports.items() if isinstance(port,dict)]
         alsa_card_num = _clean_str(cprops.get('alsa.card') or sprops.get('alsa.card') or '')
         card_sysfs = _clean_str(cprops.get('sysfs.path') or '')
         if card_sysfs and not card_sysfs.startswith('/sys'):
@@ -409,7 +414,10 @@ def inventory() -> dict:
                 pname = _clean_str(port['name'])
                 cport = cports.get(pname, {}) if isinstance(cports, dict) else {}
                 pprops = cport.get('properties') or {}
-                avail = _is_available(port.get('availability')) and _is_available(cport.get('availability'))
+                # A live sink's explicit route state supersedes stale card metadata.
+                status = port.get('availability')
+                avail = (_is_available(status) and (_is_available(cport.get('availability'))
+                         or str(status).strip().lower() in ('true','yes','available')))
                 port_prod = _clean_str(pprops.get('device.product.name') or '')
                 port_type = _clean_str(pprops.get('port.type') or ('hdmi' if 'hdmi' in pname.lower() else port.get('type', '')))
                 card_port_idx = _clean_str(pprops.get('card.profile.port') or '')
@@ -426,13 +434,14 @@ def inventory() -> dict:
                     'display_output': disp_out,
                 })
                 target['label'] = _build_label(target)
-                is_active = (sname == default_sink) and (not sink_active_port or pname == sink_active_port)
+                is_active = (sname == default_sink) and (pname == sink_active_port)
                 add_output({
                     'id': f'{sname}::{pname}',
                     'label': target['label'],
                     'available': avail,
                     'active': is_active,
                     'sink_exists': True,
+                    'selected_port': pname == sink_active_port,
                     'sink_index': sink.get('index'),
                     'node_id': _clean_str(sprops.get('object.id', '')),
                     'alsa_card_num': alsa_card_num,
@@ -441,6 +450,11 @@ def inventory() -> dict:
                     'card_active_profile': active_profile,
                     'target': target,
                 })
+            # A server sink can be selected as the default even when it reports
+            # no usable port. Never feed this choice to physical profile matching.
+            system_outputs.append(dict(id=sname, label=base_meta['description'] or sname,
+                                       target=base_meta, available=True, active=sname==default_sink,
+                                       sink_exists=True, system_only=True))
         else:
             disp_out = _match_display_output(
                 base_meta['product_name'], base_meta['node_nick'], alsa_card_num, '', card_sysfs, edids, elds
@@ -495,14 +509,16 @@ def inventory() -> dict:
             if ptype.lower() == 'mic' or 'input' in pname.lower():
                 continue
             avail = _is_available(cport.get('availability'))
-            if not avail:
-                continue
             prof_list = [
                 pr for pr in (cport.get('profiles') or [])
-                if pr in cprofiles and (cprofiles[pr].get('sinks', 0) > 0) and _is_profile_available(cprofiles[pr])
+                if pr in cprofiles and cprofiles[pr].get('sinks', 0) > 0
             ]
-            if not prof_list:
+            # BlueZ may publish the port before its playback profiles.
+            if not prof_list and not (cname.startswith('bluez_card.') and pname.endswith('-output')):
                 continue
+            # Keep dormant routes addressable even when the driver withdraws their ELD.
+            usable = _output_profiles(prof_list,cprofiles,active_profile)
+            avail = avail and bool(usable)
             # Skip if already added under an active sink on this card with the same port.
             if any(o['target'].get('card_name') == cname and o['target'].get('port_name') == pname for o in outputs):
                 continue
@@ -511,7 +527,7 @@ def inventory() -> dict:
             disp_out = _match_display_output(
                 prod_name, '', alsa_card_num, card_port_idx, card_sysfs, edids, elds
             ) if ('hdmi' in ptype.lower() or 'hdmi' in pname.lower()) else ''
-            preferred_prof = _pick_card_profile(cport.get('profiles') or [], cprofiles, active_profile)
+            preferred_prof = _pick_card_profile(usable, cprofiles, active_profile)
             serial = _clean_str(cprops.get('device.serial') or '') or _extract_bluez_mac(cname, cprops)
             target = _normalize_target({
                 'sink_name': '',
@@ -538,6 +554,7 @@ def inventory() -> dict:
                 'available': avail,
                 'active': False,
                 'sink_exists': False,
+                'empty_port': not avail and not pprops.get('device.product.name'),
                 'sink_index': None,
                 'node_id': '',
                 'alsa_card_num': alsa_card_num,
@@ -552,9 +569,16 @@ def inventory() -> dict:
         'available': True,
         'default_sink': default_sink,
         'outputs': outputs,
+        'system_outputs': system_outputs,
         'current': current,
         'message': f'Detected {len(outputs)} audio output option(s).',
     }
+
+
+def _output_profiles(names, profiles, active):
+    inputs = {part for part in active.split('+') if part.startswith('input:')}
+    return [name for name in names if name in profiles and profiles[name].get('sinks',0)>0
+            and _is_profile_available(profiles[name]) and inputs.issubset(name.split('+'))]
 
 
 def _pick_card_profile(port_profiles, card_profiles, current_profile=''):
@@ -891,10 +915,14 @@ def _activate_candidate(cand: dict, move_streams: bool = True, *, exact=False) -
     port_name = target.get('port_name', '')
     sink_name = target.get('sink_name', '')
 
-    # 1. Switch ALSA card profile when the target port belongs to an inactive profile.
+    bluetooth = exact and card_name.startswith('bluez_card.')
+
+    # 1. Switch card profile when the target port belongs to an inactive profile.
     if card_name and (not cand.get('sink_exists') or not sink_name):
         cards = _pactl_json(['list', 'cards'])
         card = next((c for c in cards if c.get('name') == card_name), None)
+        if exact and (not card or not _selectable_node(card,_hidden_audio())):
+            raise RouteUnavailable('The audio card is no longer available.')
         if card:
             cprofiles = card.get('profiles') or {}
             cports = card.get('ports') or {}
@@ -902,55 +930,90 @@ def _activate_candidate(cand: dict, move_streams: bool = True, *, exact=False) -
             active = card.get('active_profile') or ''
             if exact:
                 # A playback-only profile can remove the card's current capture device.
-                inputs = {part for part in active.split('+') if part.startswith('input:')}
-                port_profiles = [name for name in port_profiles if name in cprofiles
-                                 and _is_profile_available(cprofiles[name])
-                                 and inputs.issubset(name.split('+'))]
+                route = cports.get(port_name)
+                if not route or not _is_available(route.get('availability')):
+                    raise RouteUnavailable('The audio port is no longer available.')
+                port_profiles = _output_profiles(route.get('profiles',[]),cprofiles,active)
                 if not port_profiles:
-                    raise ValueError('No available output profile preserves the current input.')
+                    raise RouteUnavailable('No available output profile preserves the current input.')
             chosen = _pick_card_profile(port_profiles, cprofiles, active)
+            if bluetooth and port_profiles:
+                # Keep the negotiated codec while its node is being created.
+                # Otherwise restore only a profile advertised for this exact port.
+                chosen = active if active in port_profiles else max(
+                    port_profiles, key=lambda profile: cprofiles[profile].get('priority', 0))
             if chosen and chosen != card.get('active_profile'):
                 rc, _, err = _run_pactl(['set-card-profile', card_name, chosen])
                 if rc != 0:
+                    if bluetooth:
+                        raise RouteUnavailable('Bluetooth playback profile not ready.')
                     raise RuntimeError(f'Failed to switch audio card profile ({card_name} -> {chosen}): {err.strip()}')
+                # The automation retry releases the configuration lock between
+                # probes. Do not spend two seconds polling a changing BT node here.
                 deadline = time.monotonic() + 2.0
                 while time.monotonic() < deadline:
                     time.sleep(0.12)
                     sinks = _pactl_json(['list', 'sinks'])
-                    matched = next((
-                        s for s in sinks
-                        if (s.get('properties') or {}).get('device.name') == card_name
-                        and (not port_name or _has_port(s, port_name))
-                    ), None)
-                    if matched and matched.get('name'):
-                        sink_name = matched['name']
+                    matched = [s for s in sinks if _sink_card(s)==card_name
+                               and (not port_name or _has_port(s,port_name))]
+                    if matched and (not exact or len(matched)==1):
+                        sink_name = matched[0]['name']
                         break
+                    if bluetooth:
+                        raise RouteUnavailable('Waiting for the Bluetooth playback sink.')
                 if not sink_name and not exact:
                     sinks = _pactl_json(['list', 'sinks'])
                     matched = next((s for s in sinks if (s.get('properties') or {}).get('device.name') == card_name), None)
                     if matched and matched.get('name'):
                         sink_name = matched['name']
 
+    if exact and not sink_name:
+        raise RouteUnavailable('Waiting for the selected audio sink.')
     if not sink_name:
         raise RuntimeError(f'No active PipeWire/PulseAudio sink appeared for {cand.get("label", port_name or card_name)}.')
 
     # 2. Select exact port on multi-port sinks (e.g. Headphones vs Line Out).
     sinks = _pactl_json(['list', 'sinks'])
     live_sink = next((s for s in sinks if s.get('name') == sink_name), None)
+    if exact and (not live_sink or not _selectable_node(live_sink,_hidden_audio())
+                  or card_name and _sink_card(live_sink)!=card_name):
+        raise RouteUnavailable('The selected audio sink changed.')
     if not live_sink:
         raise RuntimeError(f'Audio sink is not currently available: {sink_name}')
     if port_name and live_sink.get('active_port') != port_name:
         if _has_port(live_sink, port_name):
             rc, _, err = _run_pactl(['set-sink-port', sink_name, port_name])
             if rc != 0:
+                if bluetooth:
+                    raise RouteUnavailable('Bluetooth playback port not ready.')
                 raise RuntimeError(f'Failed to select audio port {port_name}: {err.strip()}')
+        elif bluetooth:
+            raise RouteUnavailable('Bluetooth playback port disappeared.')
         elif exact:
             raise ValueError('The selected audio port is no longer available.')
 
     # 3. Set default sink and align WirePlumber configured default.
     effective = _set_default_sink(sink_name, live_sink)
     if exact and effective != sink_name:
+        if bluetooth:
+            raise RouteUnavailable('Bluetooth default output changed during selection.')
         raise ValueError('The audio service kept a different default output.')
+
+    if exact:
+        # A successful set-sink-port request does not guarantee that policy kept it.
+        for attempt in range(5):
+            confirmed = inventory()
+            matches = [row for row in selector_outputs(confirmed) if output_key(row)==output_key(cand)]
+            if (len(matches)==1 and matches[0]['available'] and matches[0]['active']
+                    and confirmed['default_sink']==sink_name
+                    and matches[0]['target']['sink_name']==sink_name):
+                break
+            if attempt<4:
+                time.sleep(.12)
+        else:
+            if bluetooth:
+                raise RouteUnavailable('Bluetooth route changed during verification.')
+            raise ValueError('Could not verify the selected audio route.')
 
     # 4. Move already-playing audio streams (excluding pinned keep-alive streams).
     moved = 0
@@ -1006,7 +1069,7 @@ def select_microphone(source_id):
     """Select a current input and verify the effective default."""
     if not isinstance(source_id, str) or not any(
             row['id'] == source_id for row in microphone_inventory()):
-        raise ValueError('This microphone is no longer available. Scan again.')
+        raise RouteUnavailable('This microphone is no longer available. Scan again.')
     rc, _, _ = _run_pactl(['set-default-source', source_id])
     if rc:
         raise ValueError('Could not select the microphone.')
@@ -1030,16 +1093,37 @@ def select_microphone(source_id):
     return {'message': 'Microphone selected.'}
 
 
-def select_output(output_id, move_streams=True):
+class RouteUnavailable(ValueError):
+    pass
+
+
+def selector_outputs(inventory):
+    return [*inventory['outputs'], *inventory.get('system_outputs',())]
+
+
+def output_key(row):
+    target = row.get('target', {})
+    card, port = target.get('card_name'), target.get('port_name')
+    parts = ('port',card,port) if card and port else ('sink',row['id'])
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def select_output(output_id, move_streams=True, *, expected_key=None):
     """Select an exact candidate from a fresh inventory."""
     if not isinstance(output_id, str) or not 1 <= len(output_id) <= 512:
         raise ValueError('Choose a detected audio output.')
     current = inventory()
-    candidate = next((item for item in current['outputs']
-                      if item['id'] == output_id and item['available']), None)
-    if candidate is None:
-        raise ValueError('This audio output is no longer available. Scan again.')
-    return _activate_candidate(candidate, move_streams, exact=True)
+    matches = [item for item in selector_outputs(current)
+               if (output_key(item)==expected_key if expected_key else item['id']==output_id)]
+    if len(matches)!=1 or not matches[0]['available']:
+        raise RouteUnavailable('This audio output is no longer available. Scan again.')
+    candidate = matches[0]
+    try:
+        return _activate_candidate(candidate, move_streams, exact=True)
+    except RuntimeError as error:
+        if candidate['target'].get('card_name','').startswith('bluez_card.'):
+            raise RouteUnavailable('Bluetooth audio service not ready.') from error
+        raise
 
 
 def _settle_audio_after_switch(mode: str, target: dict | None, enabled_displays: list[str],

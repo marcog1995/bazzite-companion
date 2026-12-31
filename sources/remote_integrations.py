@@ -13,6 +13,10 @@ PATH = '/bcm/v1/integrations/'
 ADMIN = {'configuration', 'control', 'integrations'}
 
 
+def action_binding(target,component,command,confirmation):
+    return access.digest(ascii((target,component,command,confirmation)))
+
+
 def registry(scopes, *, automation=False, reviewed_cec=False):
     import remote_sync
     import manager_actions
@@ -36,7 +40,7 @@ def registry(scopes, *, automation=False, reviewed_cec=False):
             if group['id']=='aliases' and not target:
                 continue
             # An alias may be reassigned without changing its public ID.
-            binding = access.digest(ascii((target, item['component'], item['command'], item['confirm'])))
+            binding = action_binding(target,item['component'],item['command'],item['confirm'])
             wrapper = False
             if item['custom']:
                 name = target.removeprefix('custom:') if target else item.get('customAction','')

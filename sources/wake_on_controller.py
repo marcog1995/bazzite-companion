@@ -1042,7 +1042,7 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
         # The input monitor continues through the full attribution window.
         ids = reconnected_cycle | sources.reconnected
         window = progress
-        if then is None and (not window or not ids-reported):
+        if then is None and (not window or reported is not None and not ids-reported):
             return
         reported = ids
         options = dict(pre_mode=pre_mode, device_types=dict(sources.types),
@@ -1369,7 +1369,9 @@ def run_wake_switch(home, log, *, wake_automation_check=None, on_resume_cycle=No
                 record(prior + 'No completed suspend cycle was observed.')
                 return
             progress = window_factory() if collect_cycle and window_factory else None
-            reported = set()
+            reported = None
+            if progress is not None:
+                progress.started = resume_time
             irq = evidence(read_text,None,host.sysfs/'power/pm_wakeup_irq')
             irq = irq if irq and irq.isdecimal() and int(irq) else None
             details = set()
@@ -2996,7 +2998,7 @@ def referenced_devices(rule):
     for clause in rule.get('conditions',{}).get('items',[]):
         for leaf in clause.get('items',[clause]):
             keys.update(leaf.get('ids',[]))
-    for step in rule.get('steps',[]):
+    for step in rule.get('steps',[])+rule.get('elseSteps',[]):
         keys.update(step.get('params',{}).values())
     return keys
 

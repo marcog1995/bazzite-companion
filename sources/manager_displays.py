@@ -5,8 +5,13 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 import re
+import select
 import shlex
+import subprocess
+import time
+import uuid
 from pathlib import Path
 
 import bcm_paths
@@ -49,7 +54,7 @@ def connected_displays(*, physical_only=False):
 
 
 @release_manager.installation_lock()
-def select_display(device_id):
+def select_display(device_id, *, desktop_only=False):
     import remote_streaming as capture
     import remote_layout
     live = connected_displays()
@@ -57,6 +62,8 @@ def select_display(device_id):
     if not target:
         raise ValueError(live['message'] or 'This display is no longer available for selection.')
     if live.get('sessionMode') == 'game':
+        if desktop_only:
+            raise SelectionUnavailable('The desktop session is no longer active.')
         saved = save_gamemode_display(target['output'])
         updated = connected_displays()
         updated['message'] = (
@@ -179,7 +186,7 @@ def check_profile_references(data, *, mappings=None, automations=None, preferenc
         for clause in entry.get('conditions',{}).get('items',[]):
             if any(rule.get('kind')=='layout' and removed.intersection(rule['ids']) for rule in clause.get('items',[clause])):
                 raise ValueError('Reassign the display profile condition before removing its profile.')
-        if any(step['id'] in lost for step in entry.get('steps',[])):
+        if any(step['id'] in lost for step in entry.get('steps',[])+entry.get('elseSteps',[])):
             raise ValueError('Reassign the automation step before removing its display profile or alias.')
 
 
@@ -230,9 +237,7 @@ def _selection_key(*parts):
 
 
 def output_key(row):
-    target = row.get('target', {})
-    card, port = target.get('card_name'), target.get('port_name')
-    return _selection_key('port', card, port) if card and port else _selection_key('sink', row['id'])
+    return core.DISPLAY_AUDIO.output_key(row)
 
 
 def audio_references():
@@ -240,7 +245,7 @@ def audio_references():
     for row in core.DISPLAY_AUDIO.microphone_inventory():
         if row.get('audioIdentity'):
             refs.setdefault(row['audioIdentity'],[]).append(_selection_key('source',row['id']))
-    for row in screen_audio_outputs()['outputs']:
+    for row in core.DISPLAY_AUDIO.selector_outputs(screen_audio_outputs()):
         target = row.get('target',{})
         for name in (target.get('card_name'),target.get('sink_name')):
             if name:
@@ -251,10 +256,30 @@ def audio_references():
 def audio_choices(inventory, microphones, microphone):
     """A card port keeps its identity when its profile becomes active."""
     outputs = []
-    for row in inventory['outputs']:
-        key = output_key(row)
-        outputs.append(dict(id=key, live=row['id'], label=row['label'], available=row['available'],
-                            current=row.get('active', False)))
+    # Combine the system description and physical endpoint when the active
+    # port is usable. A sink-only selection must never stand in for a saved port.
+    routed = {r['target']['sink_name'] for r in inventory['outputs']
+              if r.get('selected_port') and r['available']}
+    usable = {r['target'].get('sink_name') for r in inventory['outputs']
+              if r.get('sink_exists') and r['available']}
+    for row in core.DISPLAY_AUDIO.selector_outputs(inventory):
+        target = row.get('target',{})
+        name = target.get('sink_name')
+        label = row['label']
+        system = row.get('system_only',False)
+        description = target.get('description')
+        if system:
+            label = label+' · Default device only'
+        elif name and description and (row.get('selected_port') or not target.get('port_name')):
+            if description.casefold() not in label.casefold():
+                label = label+' · '+description
+        choice = dict(id=output_key(row),live=row['id'],label=label[:256],available=row['available'],
+                      current=row.get('active',False) and row['available'])
+        if system and name in usable and (name in routed or not row.get('active')):
+            choice['systemAlias'] = True
+        if row.get('empty_port'):
+            choice['emptyPort'] = True
+        outputs.append(choice)
     inputs = [dict(id=_selection_key('source', row['id']), live=row['id'], label=row['label'],
                    available=True, current=row['id']==microphone) for row in microphones]
     return dict(output=outputs, input=inputs)
@@ -274,7 +299,10 @@ def connected_panel_ids():
 def selection_inventory(kind):
     if kind in ('audio','microphone'):
         _, source, _ = core.DISPLAY_AUDIO._run_pactl(['get-default-source'])
-        choices = audio_choices(screen_audio_outputs(), core.DISPLAY_AUDIO.microphone_inventory(), source.strip())
+        outputs = screen_audio_outputs()
+        choices = audio_choices(outputs, core.DISPLAY_AUDIO.microphone_inventory(), source.strip())
+        if outputs.get('available') is False:
+            choices['outputServiceUnavailable'] = True
         return {'input':choices['input']} if kind=='microphone' else choices
     if kind not in ('display','directDisplay','gameDisplay'):
         raise ValueError('Unknown selector.')
@@ -303,6 +331,7 @@ def configuration_inventory(kind):
     hidden = wake.hidden_references(core.HOME)
     # Backups made before selector history already carry reviewed step labels.
     saved = wake.load_json(core.CONF/'automations.json',{})
+    referenced = {key for entry in saved.values() for key in wake.referenced_devices(entry)}
     with wake.edit_wake_monitor(core.HOME) as settings:
         known = settings.setdefault('knownSelections',{})
         for field in ('display','output','input'):
@@ -311,21 +340,33 @@ def configuration_inventory(kind):
             rows = list(inventory[field])
             memory = known.setdefault(field,{})
             for entry in saved.values():
-                for step in entry.get('steps',[]):
+                for step in entry.get('steps',[])+entry.get('elseSteps',[]):
                     key = step.get('params',{}).get(field)
                     label = step.get('labels',{}).get(field)
                     if key and label:
                         memory.setdefault(key,label[:256])
             live = set()
+            visible = []
             for row in rows:
                 live.update([row['id'],*row.get('aliases',[])])
+                key = row['id']
+                if key not in referenced:
+                    if row.get('systemAlias'):
+                        continue
+                    # .1 remembered generic labels for never-connected ports.
+                    # Suppress those placeholders without deleting saved identities.
+                    if row.get('emptyPort') and memory.get(key,row['label'])==row['label']:
+                        continue
+                visible.append(row)
+                if not row['available'] and key in memory:
+                    row['label'] = memory[key]
                 if not row.get('ambiguous') and row.get('label'):
                     memory[row['id']] = row['label'][:256]
                 for alias in row.get('aliases',[]):
                     memory.pop(alias,None)
             while len(memory)>128:
                 del memory[next(iter(memory))]
-            inventory[field] = [dict(r,known=not r.get('ambiguous')) for r in rows if r['id'] not in hidden] + [
+            inventory[field] = [dict(r,known=not r.get('ambiguous')) for r in visible if r['id'] not in hidden] + [
                 dict(id=k,label=v,available=False,known=True,current=False) for k,v in memory.items() if k not in live and k not in hidden]
     return inventory
 
@@ -343,6 +384,14 @@ class SelectionUnavailable(ValueError):
     """The reviewed device may still be connecting."""
 
 
+class AudioPending(SelectionUnavailable):
+    """Only fixed, non-identifying audio diagnostics may be passed here."""
+
+
+class InactiveRoute(SelectionUnavailable):
+    pass
+
+
 class AmbiguousSelection(ValueError):
     pass
 
@@ -355,15 +404,75 @@ def resolve_selection(kind, params, *, require_available=True):
         matches = [row for row in inventory[field] if (row['id']==key or key in row.get('aliases',()))]
         if len(matches)>1 or matches and matches[0].get('ambiguous'):
             raise AmbiguousSelection(f'The selected {field} is ambiguous. Review the selection.')
+        if require_available and field=='output' and matches and not matches[0]['available']:
+            raise InactiveRoute('The audio port or profile is currently unavailable.')
+        if require_available and field=='output' and not matches:
+            if inventory.get('outputServiceUnavailable'):
+                raise AudioPending('Audio service unavailable')
+            raise AudioPending('Selected route absent from the audio inventory')
         if not matches or require_available and not matches[0]['available']:
             raise SelectionUnavailable(f'The selected {field} is currently unavailable.')
         result[field] = matches[0]
     return result
 
 
-def apply_selection(kind, params):
+def wait_for_change(kind,seconds):
+    """Wake a bounded wait on a route event. Always re-probe before applying."""
+    if kind not in ('audio','microphone') or not (bcm_paths.runtime_dir()/'pulse/native').is_socket():
+        return False
+    deadline = time.monotonic()+seconds
+    try:
+        with subprocess.Popen(['pactl','subscribe'],env=core.DISPLAY_AUDIO.audio_env(),
+                              stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0) as listener:
+            try:
+                while (remaining:=deadline-time.monotonic())>0:
+                    if not select.select([listener.stdout],[],[],remaining)[0]:
+                        return True
+                    events = listener.stdout.read(4096)
+                    if not events:
+                        return False
+                    if any(key in events for key in (b'on sink #',b'on source #',b'on card #')):
+                        return True
+                return True
+            finally:
+                listener.kill()
+    except OSError:
+        return False
+
+
+def claim_selection(resource):
+    # The controller lock serializes generations across Manager and services.
+    directory = bcm_paths.runtime_dir()
+    info = directory.stat()
+    if directory.is_symlink() or info.st_uid!=os.getuid() or info.st_mode & 0o022:
+        raise PermissionError('Invalid runtime directory.')
+    path = directory/('bcm-selection-'+resource)
+    ticket = uuid.uuid4().hex.encode()
+    release_manager._replace_bytes(path,ticket,0o600)
+    return path,ticket
+
+
+def selection_current(ticket):
+    path,token = ticket
+    return path.is_file() and not path.is_symlink() and path.read_bytes()==token
+
+
+class Superseded(ValueError):
+    pass
+
+
+def apply_selection(kind, params, ticket=None):
     with core.controller_config_lock():
+        selection_params(kind,params)
+        if ticket:
+            if not selection_current(ticket):
+                raise Superseded('Superseded by a newer selection.')
+        else:
+            for field in params:
+                claim_selection('gameDisplay' if kind=='gameDisplay' else field)
         selected = resolve_selection(kind, params)
+        if ticket and kind!='display' and all(r.get('current') for r in selected.values()):
+            return {'alreadyApplied':True,'message':'Selection already applied.'}
         if kind=='gameDisplay':
             connector = selected['display']['connector']
             result = save_gamemode_display(connector)
@@ -371,12 +480,17 @@ def apply_selection(kind, params):
                 raise ValueError('Game Mode output could not be verified.')
             return result
         if kind in ('display','directDisplay'):
-            result = select_display(selected['display']['live'])
+            result = select_display(selected['display']['live'],desktop_only=kind=='display')
             return {'message':result.get('message') or 'Display selection verified.'}
-        if 'output' in selected:
-            core.DISPLAY_AUDIO.select_output(selected['output']['live'])
-        if 'input' in selected:
-            core.DISPLAY_AUDIO.select_microphone(selected['input']['live'])
+        try:
+            if 'output' in selected:
+                core.DISPLAY_AUDIO.select_output(selected['output']['live'],expected_key=params['output'])
+            if 'input' in selected:
+                core.DISPLAY_AUDIO.select_microphone(selected['input']['live'])
+        except core.DISPLAY_AUDIO.RouteUnavailable as error:
+            if 'output' in selected:
+                raise AudioPending(str(error)) from error
+            raise SelectionUnavailable(str(error)) from error
         return {'message':'Audio selection applied.'}
 
 
@@ -430,9 +544,11 @@ def gamemode_display_state():
     }
 
 
+@core.controller_config_lock()
 def save_gamemode_display(output_name):
     """Persist or clear the default Game Mode display via environment.d."""
     import re
+    claim_selection('gameDisplay')
     env_file = bcm_paths.game_output_path(core.HOME)
     if (env_file.parent.is_symlink() or env_file.is_symlink() or
             env_file.exists() and bcm_paths.managed_game_output(core.HOME) is None):

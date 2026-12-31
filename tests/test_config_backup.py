@@ -549,6 +549,387 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         self.enterContext(patch.object(a.bcm_paths,'runtime_dir',return_value=self.home))
         return a,entry
 
+    def test_static_execution_matches_reviewed_catalog(self):
+        import automation as a
+        from components import SCRIPTS
+        for component in ('audio','session','displays'):
+            for name in SCRIPTS[component]:
+                (self.bin_dir/name).touch(mode=0o755)
+        full = a.choices({},None,'profile')
+        keys = set(a.SELECTORS)|set(a.SWITCHES)
+        fast = a.execution_choices(dict(owner=None,kind='profile'),{},[dict(id=k) for k in keys])
+        for key in keys:
+            for field in ('binding','risk','transition','selector'):
+                self.assertEqual(full[key].get(field),fast[key].get(field),(key,field))
+
+    def test_else_requires_known_false_and_roundtrips(self):
+        a,item = self.automation_fixture()
+        other = dict(item,id='audio-111111111111',name='Other')
+        condition = dict(match='all',items=[dict(kind='desktop')])
+        data = dict(op='save',kind='profile',name='Branch',event='desktop',conditions=condition,
+                    steps=[dict(id=item['id'])],elseSteps=[dict(id=other['id'],onFailure='continue')])
+        with patch.object(a.remote_integrations,'registry',return_value={i['id']:i for i in [item,other]}):
+            for bad in [dict(data,conditions={}),dict(data,elseSteps=[dict(id=other['id'],retry=dict(mode='automatic'))])]:
+                with self.assertRaises(ValueError):
+                    a.manage(bad)
+            a.manage(data)
+            key, = a.store()
+            self.backup.restore_backup(self.backup.export_backup(),confirmed=True)
+            self.assertEqual(a.public(a.store()[key])['elseSteps'][0]['onFailure'],'continue')
+            for mode,expected in [('game',other),('desktop',item),(None,None)]:
+                with (patch.object(a.state.Snapshot,'read',return_value=mode),
+                      patch.object(a.manager_catalog,'run_test_action',side_effect=ValueError()) as run):
+                    a.submit(a.store()[key],True)
+                    saved = a.store()[key]
+                    if not expected:
+                        run.assert_not_called()
+                        self.assertIn('unavailable',saved['result'])
+                    else:
+                        run.assert_called_once()
+                        self.assertIn(expected['id'],str(run.call_args))
+                        self.assertEqual(saved['result'].split(' · ')[0],'Action failed' if mode=='desktop' else 'Completed with errors')
+                        self.assertIn('THEN' if mode=='desktop' else 'ELSE',' '.join(saved['trace']))
+
+    def test_history_migrates_once_and_keeps_five_complete_runs_per_entry(self):
+        a,_ = self.automation_fixture()
+        path = a.access.ROOT/a.FILE
+        results = ['Completed','Skipped','Failed','Completed after retry','Completed with errors']
+        rows = {key:dict(id=key,history=[dict(at=str(i),result=results[i%5],trace=[key],
+                                             timings=['step'],durationMs=i) for i in range(count)])
+                for key,count in [('first',20),('second',7),('third',2)]}
+        a.access.write(path,rows)
+        with patch.object(a.access,'write',wraps=a.access.write) as write:
+            saved = a.store()
+            self.assertEqual(a.store(),saved)
+            write.assert_called_once()
+        self.assertEqual(a.access.read(path,{}),saved)
+        for key,row in saved.items():
+            self.assertEqual(a.public(row)['history'],rows[key]['history'][:5])
+        entry = dict(at='now',result='Skipped · busy or unavailable')
+        a.record_run(saved['first'],entry)
+        self.assertEqual(saved['first']['history'],[entry,*rows['first']['history'][:4]])
+
+    def test_bluez_port_recovers_after_profile_and_sink_reappear(self):
+        a,_ = self.automation_fixture()
+        audio = a.core.DISPLAY_AUDIO
+        name = 'bluez_card.00_11_22_33_44_55'
+        port = 'headphone-output'
+        route = dict(availability='available',profiles=['a2dp-sink-sbc','a2dp-sink'])
+        card = dict(name=name,ports={port:route},profiles={},active_profile='headset-head-unit')
+        sinks = [dict(name='handsfree',properties={'device.name':name},
+                      ports=[dict(name='headphone-hf-output')],active_port='headphone-hf-output')]
+        key = a.manager_displays._selection_key('port',name,port)
+        def command(args,**kwargs):
+            if args[0]=='set-card-profile':
+                card['active_profile'] = args[-1]
+            return 0,sinks[-1]['name'],''
+        with (patch.object(audio,'_pactl_available',return_value=True),
+              patch.object(audio,'_pactl_json',side_effect=lambda args:[card] if args[-1]=='cards' else sinks),
+              patch.object(audio,'_run_pactl',side_effect=command) as pactl,
+              patch.object(audio.time,'sleep'),
+              patch.object(audio,'drm_display_edids',return_value={}),
+              patch.object(audio,'alsa_eld_entries',return_value=[]),
+              patch.object(audio,'_move_playback_streams',return_value=(0,0)) as move):
+            target = next(r for r in audio.inventory()['outputs'] if audio.output_key(r)==key)
+            self.assertFalse(target['available'])
+            for priority,profile in enumerate(route['profiles']):
+                card['profiles'][profile] = dict(sinks=1,available=True,priority=priority)
+            with self.assertRaisesRegex(audio.RouteUnavailable,'sink'):
+                audio.select_output(target['id'],expected_key=key)
+            self.assertEqual(card['active_profile'],'a2dp-sink')
+            card['active_profile'] = 'a2dp-sink-sbc'
+            with self.assertRaisesRegex(audio.RouteUnavailable,'sink'):
+                audio.select_output(target['id'],expected_key=key)
+            move.assert_not_called()
+            node = 'bluez_output.00_11_22_33_44_55.9'
+            sinks.append(dict(name=node,ports=[dict(name=port)],active_port=port))
+            with patch.object(audio,'_hidden_audio',return_value={a.access.digest(name)}):
+                self.assertEqual(audio.inventory()['outputs'],[])
+            with patch.object(audio,'_set_default_sink',return_value='handsfree'):
+                with self.assertRaisesRegex(audio.RouteUnavailable,'default'):
+                    audio.select_output(target['id'],expected_key=key)
+            move.assert_not_called()
+            self.assertEqual(audio.select_output(target['id'],expected_key=key)['sink'],node)
+            move.assert_called_once_with(node,'')
+            self.assertEqual([c.args[0] for c in pactl.call_args_list if c.args[0][0].startswith('set-')],
+                             [['set-card-profile',name,'a2dp-sink'],['set-default-sink',node]])
+
+    def test_desktop_output_appears_after_three_seconds(self):
+        a,_ = self.automation_fixture()
+        selector = next(k for k,v in a.SELECTORS.items() if v[0]=='audio')
+        target = 'f'*64
+        live = [dict(id=target,live='sink',label='Test',available=True)]
+        step = dict(id=selector,params=dict(output=target))
+        clock = [0]
+        def wait(kind,seconds):
+            clock[0] += seconds
+            if clock[0]>4:
+                live.append(dict(id=target,live='replacement',label='Test',available=True))
+            return True
+        with (patch.object(a.manager_components,'component_enabled',return_value=True),
+              patch.object(a.manager_displays,'selection_inventory',side_effect=lambda kind:dict(output=live)),
+              patch.object(a.remote_streaming,'require_capture_idle'),
+              patch.object(a.manager_displays,'wait_for_change',side_effect=wait),
+              patch.object(a.time,'monotonic',side_effect=lambda:clock[0]),
+              patch.object(a.core.DISPLAY_AUDIO,'select_output') as select):
+            a.manage(dict(op='save',kind='profile',event='desktop',name='Test',steps=[step],confirm=True))
+            row, = a.store().values()
+            live.clear()
+            self.assertTrue(a.submit(row,True))
+            select.assert_called_once_with('replacement',expected_key=target)
+            self.assertEqual(a.store()[row['id']]['result'],'Completed after retry')
+
+    def test_retry_custom_off_supersession_and_backup(self):
+        a,_ = self.automation_fixture()
+        selector = next(k for k,v in a.SELECTORS.items() if v[0]=='audio')
+        target = 'f'*64
+        settings = dict(mode='custom',count=2,interval=.1)
+        step = dict(id=selector,params=dict(output=target),retry=settings)
+        data = dict(op='save',kind='routine',name='Test',steps=[step])
+        live = dict(id=target,live='sink',label='Test',available=True)
+        with (patch.object(a.manager_components,'component_enabled',return_value=True),
+              patch.object(a.manager_displays,'selection_inventory',side_effect=lambda kind:dict(output=[live])),
+              patch.object(a.remote_streaming,'require_capture_idle'),
+              patch.object(a.core.DISPLAY_AUDIO,'select_output') as select):
+            a.manage(data)
+            key, = a.store()
+            self.backup.restore_backup(self.backup.export_backup(),confirmed=True)
+            self.assertEqual(a.public(a.store()[key])['steps'][0]['retry'],settings)
+            for bad in [dict(settings,count=True),dict(settings,interval=0),dict(settings,interval=9,count=10)]:
+                with self.assertRaises(ValueError):
+                    a.retry.policy(bad)
+            for mode,count in [('off',1),('custom',3),('superseded',2)]:
+                row = a.store()[key]
+                if mode=='off':
+                    row['steps'][0]['retry'] = dict(mode='off')
+                live['available'] = False
+                def newer(seconds):
+                    if mode=='superseded':
+                        a.manager_displays.claim_selection('output')
+                        live['available'] = True
+                with patch.object(a.time,'sleep',side_effect=newer):
+                    a.submit(row,True)
+                saved = a.store()[key]
+                self.assertEqual(' '.join(saved['trace']).count('attempt '),count,saved)
+                self.assertIn('Action failed',saved['result'])
+                select.assert_not_called()
+
+    def test_retry_barriers_and_failed_device_probe(self):
+        a,_ = self.automation_fixture()
+        capability = a.CAPABILITIES['audio']
+        provider = ({'session'},{'playback'})
+        for barrier in [({'output'},set()),(set(),set())]:
+            self.assertIsNone(a.retry.dependency(capability,[(1,barrier),(2,provider)]))
+        tree = dict(match='all',items=[dict(kind='desktop'),dict(kind='absent',deviceType='any')])
+        snap = a.state.Snapshot()
+        snap.cache.update(mode='game',devices=({},True))
+        with self.assertRaises(a.Skipped):
+            a.check_state(dict(conditions=tree,elseSteps=[{}],_snapshot=snap))
+
+    def test_session_reconnect_before_else_and_early_wake_conditions(self):
+        a,item = self.automation_fixture()
+        tree = dict(match='all',items=[dict(kind='absent',deviceType='Controller')])
+        step = dict(id=item['id'])
+        rule = dict(op='save',kind='profile',name='Reconnect',event='desktop',
+                    conditions=tree,steps=[dict(step,delay=5)],elseSteps=[step])
+        a.manage(rule)
+        saved, = a.store().values()
+        def devices(connected):
+            return {'id':dict(deviceType='Controller',connected=connected)},set()
+        with (patch.object(a.state.Snapshot,'read',side_effect=[devices(False),devices(False),devices(True)]),
+              patch.object(a.manager_catalog,'run_test_action',return_value={}) as run,
+              patch.object(a.time,'sleep') as sleep):
+            a.submit(saved,True)
+            run.assert_called_once()
+            self.assertEqual([x.args[0] for x in sleep.call_args_list],[.2,.4])
+            self.assertIn('ELSE',' '.join(a.store()[saved['id']]['trace']))
+        a.manage(dict(rule,name='Early',event='wake-any'))
+        with (patch.object(a.state.Snapshot,'read',return_value=devices(True)),
+              patch.object(a,'submit') as submit):
+            window = a.WakeWindow()
+            window.observe(set())
+            submit.assert_not_called()
+            window.observe({'pad'})
+            submit.assert_called_once()
+            window.observe({'pad','receiver'})
+            window.observe({'pad','receiver'},final=True)
+            submit.assert_called_once()
+
+    def test_retry_budget_and_decisive_condition(self):
+        a,_ = self.automation_fixture()
+        snap = a.state.Snapshot()
+        snap.cache.update(mode='desktop',devices=({},set()))
+        tree = dict(match='any',items=[dict(kind='desktop'),dict(kind='connected',deviceType='any')])
+        self.assertFalse(a.needs_reconnect(dict(conditions=tree),snap))
+        tree['match'] = 'all'
+        self.assertTrue(a.needs_reconnect(dict(conditions=tree),snap))
+        clock = [0.]
+        events = []
+        def wait(seconds,automatic):
+            self.assertTrue(automatic)
+            clock[0] += seconds
+        retry = a.retry
+        with patch.object(a.time,'monotonic',side_effect=lambda:clock[0]):
+            for status,expected in [(retry.Status.NOT_READY,3),(retry.Status.INVALID,1),
+                                    (retry.Status.PERMANENT,1),(retry.Status.APPLIED,1)]:
+                plan = retry.Attempts(dict(mode='automatic'),timeout=.5)
+                plan.run(lambda:retry.Result(status),guard=lambda:None,wait=wait,
+                         report=lambda *args:events.append(args))
+                self.assertEqual(plan.count,expected)
+        self.assertEqual(clock[0],.5)
+
+    def test_action_policy_order_backup_and_authorization(self):
+        a,item = self.automation_fixture()
+        step = dict(id=item['id'])
+        optional = dict(step,onFailure='continue')
+        data = dict(op='save',kind='routine',name='Ordered',steps=[step,optional,step])
+        a.manage(data)
+        key, = a.store()
+        backup = self.backup.export_backup()
+        self.backup.restore_backup(backup,confirmed=True)
+        self.assertEqual(a.public(a.store()[key])['steps'][1]['onFailure'],'continue')
+        with self.assertRaises(ValueError):
+            a.manage(dict(data,steps=[dict(step,onFailure=True)]))
+        broken = a.portable()
+        broken[0]['steps'][0]['onFailure'] = 'ignore'
+        with self.assertRaises(ValueError):
+            a.imported(broken)
+        for outcomes,count,status in [
+                ([{},ValueError('private output'),{}],3,'Completed with errors'),
+                ([ValueError()],1,'Action failed'),
+                ([{},PermissionError()],2,'Action failed · Permission revoked'),
+                ([{},{},{}],3,'Completed')]:
+            with patch.object(a.manager_catalog,'run_test_action',side_effect=outcomes) as run:
+                a.submit(a.store()[key],True)
+                self.assertEqual(run.call_count,count)
+                saved = a.store()[key]
+                self.assertTrue(saved['result'].startswith(status),saved['result'])
+                self.assertNotIn('private output',str(saved['history']))
+                if status=='Completed with errors':
+                    self.assertIn('continued',saved['trace'][4])
+                    self.assertEqual(saved['trace'][-1],'ok')
+
+    def test_optional_wake_audio_rechecks_exact_target_after_switch(self):
+        a,_ = self.automation_fixture()
+        game = 'sessions-'+'1'*12
+        selector = next(k for k,v in a.SELECTORS.items() if v[0]=='audio')
+        target = 'f'*64
+        audio = dict(id=selector,params=dict(output=target),onFailure='continue')
+        switch = dict(id=game,transition='game',name='Game',binding='fixed',risk=True)
+        live = [dict(id=target,live='sink',label='TV',available=True)]
+        order = []
+        def change(*args):
+            order.append('switch')
+            live[0]['available'] = True
+        with (patch.object(a.remote_integrations,'registry',return_value={game:switch}),
+              patch.object(a.manager_components,'component_enabled',return_value=True),
+              patch.object(a.manager_displays,'selection_inventory',side_effect=lambda kind:dict(output=live)),
+              patch.object(a.remote_streaming,'require_capture_idle'),
+              patch.object(a.time,'sleep') as sleep,
+              patch.object(a,'switch_session',side_effect=change),
+              patch.object(a.core.DISPLAY_AUDIO,'select_output',side_effect=lambda *args,**kw:order.append(kw['expected_key']))):
+            a.manage(dict(op='save',kind='profile',event='wake',name='TV',confirm=True,steps=[audio,dict(id=game)]))
+            live[0]['available'] = False
+            a.dispatch_wake_cycle(set())
+            saved, = a.store().values()
+            self.assertEqual(order,['switch',target])
+            sleep.assert_not_called()
+            self.assertEqual(saved['result'],'Completed after retry')
+            self.assertEqual(saved['trace'][-1],'ok')
+            self.assertIn('Currently unavailable',' '.join(saved['trace']))
+
+    def test_system_sink_and_physical_port_have_separate_verified_identities(self):
+        a,_ = self.automation_fixture()
+        audio = a.core.DISPLAY_AUDIO
+        displays = a.manager_displays
+        port = dict(name='hdmi-output-0',description='HDMI',availability='not available')
+        sink = dict(name='gpu.hdmi',description='GPU Digital Stereo',active_port=port['name'],
+                    properties={'device.name':'card'},ports=[port])
+        card = dict(name='card',ports={port['name']:dict(properties={'device.product.name':'Monitor'})})
+        def query(args):
+            return {'sinks':[sink],'cards':[card],'sources':[]}[args[-1]]
+        with (patch.object(audio,'_pactl_available',return_value=True),
+              patch.object(audio,'_pactl_json',side_effect=query),
+              patch.object(audio,'_run_pactl',return_value=(0,sink['name'],'')) as command,
+              patch.object(audio,'drm_display_edids',return_value={}),
+              patch.object(audio,'alsa_eld_entries',return_value=[]),
+              patch.object(audio,'_move_playback_streams',return_value=(0,0))):
+            route,system = displays.selection_inventory('audio')['output']
+            self.assertFalse(route['available'])
+            self.assertTrue(system['available'] and system['current'])
+            self.assertNotEqual(route['id'],system['id'])
+            with self.assertRaises(displays.SelectionUnavailable):
+                displays.apply_selection('audio',dict(output=route['id']))
+            displays.apply_selection('audio',dict(output=system['id']))
+            changes = [c.args[0] for c in command.call_args_list if c.args[0][0].startswith('set-')]
+            self.assertEqual(changes,[['set-default-sink',sink['name']]])
+            port['availability'] = 'available'
+            snap = a.state.Snapshot()
+            snap.cache['audio'] = displays.selection_inventory('audio')
+            live,alias = snap.cache['audio']['output']
+            self.assertTrue(alias['systemAlias'])
+            self.assertIn('Monitor',live['label'])
+            self.assertIn('GPU Digital Stereo',live['label'])
+            for row in (route,system):
+                self.assertTrue(snap.predicate(dict(kind='output',ids=[row['id']])))
+            self.assertEqual(len(displays.configuration_inventory('audio')['output']),1)
+            sink['properties']['node.hidden'] = True
+            self.assertEqual(displays.selection_inventory('audio')['output'],[])
+
+    def test_unused_port_from_previous_release_is_not_a_remembered_tv(self):
+        a,_ = self.automation_fixture()
+        tv,empty = 'a'*64,'b'*64
+        rows = [dict(id=key,label='GPU HDMI '+str(i),available=False,emptyPort=True)
+                for i,key in enumerate((tv,empty),3)]
+        with a.wake.edit_wake_monitor(self.home) as state:
+            state['knownSelections'] = dict(output={tv:'TV HDMI 3',empty:'GPU HDMI 4'})
+        with patch.object(a.manager_displays,'selection_inventory',side_effect=lambda kind:dict(output=[dict(r) for r in rows])):
+            visible, = a.manager_displays.configuration_inventory('audio')['output']
+            self.assertEqual((visible['id'],visible['label']),(tv,'TV HDMI 3'))
+            rows[1].update(available=True,emptyPort=False,label='Projector HDMI 4')
+            self.assertEqual(len(a.manager_displays.configuration_inventory('audio')['output']),2)
+            rows[1].update(available=False,emptyPort=True,label='GPU HDMI 4')
+            self.assertEqual(a.manager_displays.configuration_inventory('audio')['output'][1]['label'],'Projector HDMI 4')
+
+    def test_dormant_port_identity_and_verified_selection(self):
+        a,_ = self.automation_fixture()
+        audio = a.core.DISPLAY_AUDIO
+        port = dict(description='HDMI 3',availability='not available',profiles=['output:hdmi-stereo'])
+        profile = dict(sinks=1,available=False)
+        card = dict(name='gpu',active_profile='off',ports={'hdmi-output-2':port},
+                    profiles={'output:hdmi-stereo':profile})
+        sinks = []
+        sink = dict(name='live',properties={'device.name':'gpu'},active_port='hdmi-output-2',
+                    ports=[dict(name='hdmi-output-2',availability='available')])
+        def query(args):
+            return [card] if args[-1]=='cards' else sinks
+        def command(args,**kwargs):
+            if args[0]=='set-card-profile':
+                sinks.append(sink)
+                card['active_profile'] = args[-1]
+            return 0,'live',''
+        with (patch.object(audio,'_pactl_available',return_value=True),
+              patch.object(audio,'_pactl_json',side_effect=query),
+              patch.object(audio,'_run_pactl',side_effect=command),
+              patch.object(audio,'drm_display_edids',return_value={}),
+              patch.object(audio,'alsa_eld_entries',return_value=[]),
+              patch.object(audio.time,'sleep'),
+              patch.object(audio,'_move_playback_streams',return_value=(0,0)) as move):
+            route, = audio.inventory()['outputs']
+            key = audio.output_key(route)
+            self.assertFalse(route['available'])
+            port['availability'] = 'available'
+            self.assertFalse(audio.inventory()['outputs'][0]['available'])
+            profile['available'] = True
+            self.assertTrue(audio.inventory()['outputs'][0]['available'])
+            result = audio.select_output(route['id'],expected_key=key)
+            self.assertEqual(result['sink'],'live')
+            self.assertEqual(audio.output_key(audio.inventory()['outputs'][0]),key)
+            sink['active_port'] = 'another'
+            with self.assertRaisesRegex(ValueError,'verify'):
+                audio.select_output(route['id'],expected_key=key)
+            move.assert_called_once()
+
     def test_device_steps_wait_only_for_the_reviewed_target(self):
         a,action = self.automation_fixture()
         action.update(name='Bluetooth On',safeAudio=False)
@@ -590,7 +971,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 run.side_effect = None
                 sleep.side_effect = lambda _:live.append(device)
                 self.assertTrue(a.submit(a.store()[data['id']],True))
-                sleep.assert_called_once_with(.5)
+                sleep.assert_called_once_with(.125)
                 sleep.side_effect = None
             self.assertEqual((sink.call_count,tv.call_count),(2,2))
 
@@ -986,9 +1367,9 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             monitor['id']='card2-DP-1'
             output['id']='active-sink::headphones'
             self.assertTrue(a.submit(saved,True))
-            sink.assert_called_once_with(output['id'])
-            mic.assert_called_once_with('source')
-            screen.assert_called_once_with(monitor['id'])
+            sink.assert_called_once_with(output['id'],expected_key=params['output'])
+            mic.assert_not_called()  # The verified current source needs no write.
+            screen.assert_called_once_with(monitor['id'],desktop_only=True)
             monitor['edidHash']='replacement'
             with self.assertRaisesRegex(ValueError,'unavailable'):
                 displays.apply_selection('display',dict(display=display))

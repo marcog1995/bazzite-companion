@@ -39,3 +39,9 @@ Probe the timer unit under the lock even without a record. Report active with un
 Keep wake filters bound to the local pre-suspend mode. Run matching sequences off the event loop and keep any session switch last. Bind cursor unload retries to the compositor that loaded the effect. After three failures only explicit recovery or close can renew the retry budget. Pointer frames cannot renew it.
 
 Keep Hidden independent of classification. Preserve references, block negative as well as positive matches and never regrant wake on Show. Track Triton slot connection changes through the passive reader. Keep hardware attribution separate from per-slot proof.
+
+Keep card and port identity across inactive audio profiles. Preserve reviewed offline labels. Verify the live default and port before moving streams. Hide redundant sink aliases while keeping saved sink IDs resolvable. Recheck authorization, target generation, cancellation, capture and bindings before retries. Defer only optional selections across independent effects to verified providers. Start eligible rules on positive evidence once per cycle and retain the full window for absence. Test HDMI with Desktop disabled and again after Gamescope starts.
+
+Match the system sink description to its selected port in Select Audio. Keep sink-only targets separate from card and port identities, including during verification and in conditions. Suppress unreferenced empty card ports from .1 without deleting reviewed labels. Never route a saved port to a sibling sink.
+
+For Desktop Mode entry, recheck Bluetooth card, playback profile, port and sink as separate resources. Preserve the active codec when compatible and never substitute hands-free for stereo. Bound Automatic output recovery to ten seconds without changing controller detection or Startup and Wake budgets. Keep raw device identifiers out of retry diagnostics.

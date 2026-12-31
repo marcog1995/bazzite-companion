@@ -79,6 +79,7 @@ WAKE_MODULES = (
     'wake_bt_scan_helper.py',
 )
 BACKEND_HELPERS = (
+    'action_retry.py',
     'sudo_policy.py',
     *WAKE_MODULES,
     'pc_metrics.py',

@@ -21,7 +21,7 @@ export function chrome(route, streaming, pc, state) {
   navigation.dataset.key=key;
   navigation.replaceChildren(...sections.map(id =>
     node('a', {href:'#' + id, 'aria-current':route === id ? 'page' : null,
-      onclick:() => { if (!matchMedia('(min-width: 1000px)').matches) document.getElementById('mobile-menu').open = false; }}, icon(id), destinations[id].name)));
+      onclick:() => { if (!matchMedia('(min-width: 1000px)').matches) document.getElementById('mobile-menu').open = false; }}, icon(destinations[id].icon || id), destinations[id].name)));
 
 }
 

@@ -1,5 +1,38 @@
 # Release notes
 
+## 1.6.5-experimental.4
+
+### Experimental pre-release · 2026-12-31
+
+- Resolve Bluetooth playback by card and port as PipeWire rebuilds its outputs. Keep the negotiated codec or activate an available profile for the requested port. Recheck the default and route before moving playback.
+- Give Automatic output selection on Desktop Mode entry up to ten seconds for audio recovery. Recent runs reports missing routes, profiles and pending sinks. A device that never returns to PipeWire may still need reconnection.
+- Keep the latest five runs per automation across Manager and Remote, including failures and skips. The first read trims older local history permanently and preserves the retained diagnostics.
+- Also includes the local experimental revisions since the previous public build, with Else branches, per-action failure and retry controls, earlier positive Wake responses and deferred HDMI selection.
+
+## 1.6.5-experimental.3
+
+### Experimental pre-release · 2026-12-31
+
+- Add optional Else actions for confirmed false conditions in Manager and Remote. Preserve both branches and per-action settings in backups.
+- Add Automatic, Off and Custom retries to verified device selectors. Report recovered attempts, deferred work, branch and timings in Recent runs.
+- Start eligible Wake rules on confirmed evidence and defer compatible retries until a dependency completes. Keep six seconds for slow reconnects and absence checks.
+- Hide redundant system output aliases and clarify selections that only set the default device.
+
+## 1.6.5-experimental.2
+
+### Experimental pre-release · 2026-12-31
+
+- Show system output names alongside the active audio port in Select Audio. Allow selecting a live system output even when its driver reports no usable port.
+- Hide unused card ports in automation choices while preserving saved targets. A system output cannot replace a requested physical port.
+
+## 1.6.5-experimental.1
+
+### Experimental pre-release · 2026-12-31
+
+- Keep inactive audio ports identifiable across profile changes. Verify the selected default and port before reporting success.
+- Choose Required or Continue on failure per action in Manager and Remote. Backups preserve the policy and Recent runs reports partial completion. Retry unavailable optional audio immediately after a successful adjacent session switch.
+- Use the Apps & Automation Quick Access icon in the Remote menu.
+
 ## 1.6.5-experimental
 
 ### Experimental pre-release · 2026-12-31

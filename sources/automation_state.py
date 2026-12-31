@@ -437,10 +437,10 @@ class Snapshot:
             if not value and failed:
                 return None
         elif source in ('input','output'):
-            active = [r['id'] for r in value[source] if r['current']]
+            active = [r['id'] for r in value[source] if r['current'] and not r.get('systemAlias')]
             if len(active)!=1 or sum(r['id'] in ids for r in value[source])!=1 or not ids.issubset({r['id'] for r in value[source] if r['available']}):
                 return None
-            return active[0] in ids
+            return any(r['current'] and r['id'] in ids for r in value[source])
         elif source in ('games','display','layout'):
             if source in ('games','layout') and ids and not ids.issubset(self.get(source+'Catalog') or {}):
                 return None
@@ -458,18 +458,20 @@ def evaluate_mode(mode,observed):
     return mode==observed if observed in ('desktop','game') else None
 
 
-def evaluate(tree, snapshot):
+def evaluate(tree, snapshot, *, strict=False):
     values = []
     every = tree['match']=='all'
     for item in tree['items']:
         try:
-            value = evaluate(item,snapshot) if 'items' in item else snapshot.predicate(item)
+            value = evaluate(item,snapshot,strict=strict) if 'items' in item else snapshot.predicate(item)
         except ERRORS:
             value = None
-        if value is not None and value!=every:
+        if not strict and value is not None and value!=every:
             return value
         values.append(value)
-    return None if None in values else every or not values
+    if None in values:
+        return None
+    return all(values) if every else not values or any(values)
 
 
 class Edges:

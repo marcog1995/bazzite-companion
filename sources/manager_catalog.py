@@ -159,6 +159,12 @@ def informational(component, args):
                  (len(args)==3 and args[1] in ('preview','show')))))
 
 
+SESSION_SWITCHES = (
+    ('Switch to KDE Plasma','~/.local/share/bazzite-companion-manager/bin/session-switch plasma','Go from Game Mode to KDE Plasma without restarting Display Manager.','session','', 'Ends the Game Mode session'),
+    ('Switch to Game Mode','~/.local/share/bazzite-companion-manager/bin/session-switch game','Go from KDE Plasma to Game Mode without restarting Display Manager.','session','', 'Ends the desktop session'),
+)
+
+
 def ssh_command_catalog(known=None, *, reviewed_cec=False):
     """Single-source SSH command inventory; refreshes saved display profiles and custom actions.
 
@@ -256,8 +262,7 @@ def ssh_command_catalog(known=None, *, reviewed_cec=False):
     ])
     add('sessions','Sessions',[
         item('Check session','~/.local/share/bazzite-companion-manager/bin/session-switch status','Report whether Plasma and/or Game Mode is active.','session'),
-        item('Switch to KDE Plasma','~/.local/share/bazzite-companion-manager/bin/session-switch plasma','Go from Game Mode to KDE Plasma without restarting Display Manager.','session','', 'Ends the Game Mode session'),
-        item('Switch to Game Mode','~/.local/share/bazzite-companion-manager/bin/session-switch game','Go from KDE Plasma to Game Mode without restarting Display Manager.','session','', 'Ends the desktop session'),
+        *SESSION_SWITCHES,
         item('Session dry-run','~/.local/share/bazzite-companion-manager/bin/session-switch --dry-run','Explain supported transitions; no session change.','session'),
     ])
     add('clipboard','Clipboard / mobile text',[
