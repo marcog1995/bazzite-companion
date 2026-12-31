@@ -504,16 +504,21 @@ def screen_test_audio(name, doc=None):
     return core.DISPLAY_AUDIO.apply_profile_audio(obj, wait_seconds=1.5, settle_seconds=0.0)
 
 
-def apply_screen(name, confirmed):
+def apply_screen(name, confirmed, *, profile=None):
     if not confirmed:
         raise UserError('Confirmation required to apply display settings')
     if not (core.BIN/'display-profiles').is_file():
         raise UserError('Toolkit not installed: install the core component first')
     if not isinstance(name,str) or not core.SCREENS.PROFILE.fullmatch(name):
         raise UserError('Invalid profile name')
-    if name not in get_screens()['doc']['profiles']:
-        raise UserError('Screen profile does not exist')
-    out=core.script_check([str(core.BIN/'display-profiles'),'apply',name],20)
+    command=[str(core.BIN/'display-profiles'),'apply',name]
+    if profile is not None:
+        core.SCREENS.validate({'profiles':{name:profile}})
+        out=core.script_check([*command,'--stdin'],20,input_text=json.dumps(profile))
+    else:
+        if name not in get_screens()['doc']['profiles']:
+            raise UserError('Screen profile does not exist')
+        out=core.script_check(command,20)
     return {'message':out['output'], 'exit':out['code']}
 
 

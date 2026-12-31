@@ -559,15 +559,15 @@ $('screenArrangeV').onclick=()=>run(async()=>arrangeScreens(true));
 $('screenSave').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=r.doc;screens=structuredClone(r.doc);changedSections.delete('screens');changedSections.delete('screens-profiles');await loadScreens();completed(r.message,$('standardProfiles'))});
 $('screenPreview').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',r.command);notify('Preview generated. No profile saved or applied.')});
 $('screenApply').onclick=()=>run(async()=>{
- const name=curScreen;
- if(!name||canonicalScreenData(screens.profiles[name])!==canonicalScreenData(screenBaseline.profiles[name]))
-  throw Error('Save Profiles or discard your changes before applying this layout.');
- const preview=await api('/api/screens/preview',{name});
+ const name=curScreen,profile=structuredClone(screens.profiles[name]);
+ const draft=canonicalScreenData(profile)!==canonicalScreenData(screenBaseline.profiles[name]);
+ const preview=await api('/api/screens/preview',{name,doc:{profiles:{[name]:profile}}});
  output('screenLog',preview.command);
- if(!await bcmCompanion.ask(`Apply saved display profile "${name}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;
- const r=await api('/api/screens/apply',{name,confirmed:true});
+ const note=draft?' This will not save your edits.':'';
+ if(!await bcmCompanion.ask(`Apply "${name}" now? This can disable or rearrange screens.${note}\n\n${preview.command}`))return;
+ const r=await api('/api/screens/apply',{name,profile,confirmed:true});
  output('screenLog',r.message||'Command executed');
- if(r.exit===0)completed('Display profile applied.',$('standardProfiles'));
+ if(r.exit===0)completed(draft?'Layout applied. Changes remain unsaved.':'Display profile applied.',$('standardProfiles'));
  else notify('Display command returned an error.',true);
 });
 $('screenStatus').onclick=()=>run(async()=>{let r=await loadDetected();output('screenStatusLog',r.available?'Connected outputs and resolution lists refreshed.':r.message)});

@@ -4,7 +4,7 @@ from base64 import urlsafe_b64decode
 from contextlib import ExitStack, closing
 from copy import deepcopy
 from http.client import HTTPConnection, HTTPResponse, HTTPSConnection
-from io import BytesIO
+from io import BytesIO, StringIO
 import errno
 import importlib
 import json
@@ -2865,6 +2865,27 @@ class RemoteTests(unittest.TestCase):
             b'ACTION=change\0SUBSYSTEM=hid\0',(0,1)))
         self.assertFalse(self.sync.ConfigurationChanges.controller_change(
             b'ACTION=add\0SUBSYSTEM=net\0',(0,1)))
+
+    def test_apply_display_draft_uses_only_confirmed_snapshot(self):
+        manager=self.manager
+        screens=manager.core.SCREENS
+        profile={'outputs':{'DP-1':{'enabled':True,'position':'40,0','scale':1.25}}}
+        with patch.object(manager.core,'script_check') as run, \
+             patch.object(manager.manager_displays,'get_screens',side_effect=AssertionError), \
+             patch.object(screens,'load',side_effect=AssertionError), patch.object(screens,'apply_verified_profile',return_value=True) as apply:
+            (manager.core.BIN/'display-profiles').touch()
+            run.return_value={'code':0,'output':'ok'}
+            with self.assertRaises(ValueError):
+                manager.manager_displays.apply_screen('Draft',False,profile=profile)
+            with self.assertRaises(ValueError):
+                manager.manager_displays.apply_screen('Draft',True,profile={'outputs':{}})
+            run.assert_not_called()
+            self.assertEqual(manager.manager_displays.apply_screen('Draft',True,profile=profile)['exit'],0)
+            args=run.call_args.args[0][1:]
+            self.assertEqual(args,['apply','Draft','--stdin'])
+            with patch.object(sys,'stdin',StringIO(run.call_args.kwargs['input_text'])):
+                self.assertEqual(screens.main(args),0)
+            apply.assert_called_once_with(profile)
 
     def test_apply_named_preview_uses_translated_logical_positions(self):
         screens = self.manager.core.SCREENS

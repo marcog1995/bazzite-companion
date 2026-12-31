@@ -24,7 +24,7 @@ To update an existing profile, select it and choose **Capture Current Layout**. 
 
 Drag monitors in the preview to arrange them. Select one to edit its resolution, refresh rate, scale, rotation, position, primary status or HDR. The selector also lists disabled and newly detected monitors. **Preview commands** shows the generated commands.
 
-**Save Profiles** stores all Standard drafts for synchronization with Remote. **Discard Changes** restores the last saved profiles. Neither changes the desktop. To switch displays, select a saved profile with no pending edits, choose **Apply This Layout** and confirm. Other drafts stay unsaved.
+**Save Profiles** stores all Standard drafts for synchronization with Remote. **Discard Changes** restores the last saved profiles. Neither changes the desktop. Choose **Apply This Layout** and confirm to try the selected layout and its audio settings, even before saving. The draft stays unsaved. Discarding edits does not undo a live switch. To switch back, apply the previous saved layout.
 
 In Remote, each display in a profile has three states. **Enabled** shows the configuration fields, including a detected or custom mode. **Disabled** turns that display off when applied. **Unchanged** preserves its current PC state and leaves it out of the saved profile. Keep at least one display enabled in each profile.
 

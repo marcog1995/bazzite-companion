@@ -985,7 +985,12 @@ Configuration file: ~/.config/bazzite-companion-manager/displays.json
         if len(args)!=2 or args[1] not in ('power-on','standby','active-source','volume-up','volume-down','mute'):
             raise ValueError('Usage: display-profiles cec <power-on|standby|active-source|volume-up|volume-down|mute>')
         return run_cec(args[1])
-    doc=load()
+    # Manager previews a single draft. Never read or replace the saved collection here.
+    if len(args)==3 and args[0]=='apply' and args[2]=='--stdin':
+        doc=validate({'profiles':{args[1]:json.loads(sys.stdin.read(1024*1024))}})
+        args=args[:2]
+    else:
+        doc=load()
     op=args[0]
     if op=='list':
         if not doc['profiles']:

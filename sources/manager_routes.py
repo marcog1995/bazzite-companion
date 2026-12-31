@@ -516,7 +516,7 @@ def post_screens_audio_test(server, data):
 
 def post_screens_apply(server, data):
     manager_components.require_component_enabled('display-hdr')
-    return manager_displays.apply_screen(data['name'],data.get('confirmed'))
+    return manager_displays.apply_screen(data['name'],data.get('confirmed') is True,profile=data.get('profile'))
 
 
 def post_controller_save(server, data):

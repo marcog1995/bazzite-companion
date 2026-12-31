@@ -23,7 +23,7 @@ A page whose component is not installed stays in the sidebar in a lighter color.
 
 The Manager starts maximized by default and follows the desktop light or dark preference. The sidebar highlights the current page. The native window normally keeps a minimum of 860 × 600 logical pixels, with a lower limit when the screen work area is smaller. Independent cards share a row when there is room. At smaller window widths the page uses fewer columns and keeps editors, display previews and logs readable. The **Operation Log** appears above the current page and can be dismissed.
 
-On [Displays](displays_and_audio.md), open **Standard** and select a monitor in the layout preview to edit its settings beside or below the preview. **New Profile** starts from KDE or a manual layout. **Capture Current Layout** replaces the selected layout after confirmation. **Save Profiles** stores edits and **Discard Changes** restores saved profiles. **Apply This Layout** activates the selected saved profile. Expand **Profile tools** to import, export, preview commands or delete the selected profile.
+On [Displays](displays_and_audio.md), open **Standard** and select a monitor in the layout preview to edit its settings beside or below the preview. **New Profile** starts from KDE or a manual layout. **Capture Current Layout** replaces the selected layout after confirmation. **Save Profiles** stores edits and **Discard Changes** restores saved profiles. **Apply This Layout** lets you try the selected layout without saving it. Discarding edits leaves the active displays unchanged. Expand **Profile tools** to import, export, preview commands or delete the selected profile.
 
 ## Audio, Steam and system actions
 

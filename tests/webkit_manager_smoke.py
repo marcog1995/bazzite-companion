@@ -2145,8 +2145,12 @@ def exercise(html, origin, width):
       if(dialog.open||profile!==screens.profiles.desktop||!profile.outputs['DP-3']||profile.outputs['DP-2']||
          profile.description!=='Fixture desktop'||profile.audio.target.sink_name!=='alsa_output.fixture'||
          !changedSections.has('screens')||$('screenDiscard').disabled)return false;
-      await $('screenApply').onclick();
-      if(writes()!==before)return false;
+      const cancel=bcmCompanion.ask;
+      try{
+        bcmCompanion.ask=async()=>false;
+        await $('screenApply').onclick();
+      }finally{bcmCompanion.ask=cancel;}
+      if(writes()!==before||!changedSections.has('screens'))return false;
       discardScreenDraft();displayScreen();
       if(JSON.stringify(screens)!==original||changedSections.has('screens'))return false;
       $('screenNew').click();
@@ -2159,14 +2163,20 @@ def exercise(html, origin, width):
       $('screenProfileName').value='Manual';
       await form.onsubmit(new Event('submit'));
       if(curScreen!=='Manual'||Object.keys(screens.profiles.Manual.outputs).length)return false;
-      curScreen='desktop';displayScreen();
-      const ask=bcmCompanion.ask,request=api,calls=[];
+      curScreen='TV';displayScreen();
+      const ask=bcmCompanion.ask,request=api,calls=[],drafts=JSON.stringify(screens);
       try{
         bcmCompanion.ask=async()=>true;
-        api=async(path,data)=>{calls.push(path);return {exit:0,command:'preview'};};
+        api=async path=>path.endsWith('/apply')?{exit:1}:{command:'preview'};
+        await $('screenApply').onclick();
+        if(JSON.stringify(screens)!==drafts||JSON.stringify(screenBaseline)!==original||!changedSections.has('screens'))return false;
+        api=async(path,data)=>{calls.push({path,data});return {exit:0,command:'preview'};};
         await $('screenApply').onclick();
       }finally{bcmCompanion.ask=ask;api=request;}
-      if(calls.join()!=='/api/screens/preview,/api/screens/apply'||!screens.profiles.TV||!changedSections.has('screens'))return false;
+      if(calls.map(c=>c.path).join()!=='/api/screens/preview,/api/screens/apply'||
+         Object.keys(calls[0].data.doc.profiles).join()!=='TV'||calls[1].data.name!=='TV'||
+         JSON.stringify(calls[1].data.profile)!==JSON.stringify(screens.profiles.TV)||
+         JSON.stringify(screens)!==drafts||JSON.stringify(screenBaseline)!==original||!changedSections.has('screens'))return false;
       for(let i=0;i<7;i++)screens.profiles['Test'+i]=structuredClone(profile);
       displayScreen();
       if(!$('screenNew').disabled||$('screenCapture').disabled)return false;

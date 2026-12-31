@@ -6,7 +6,7 @@
 
 - Create a Standard display profile in Manager from the current KDE layout or start with an empty layout.
 - Confirm the selected profile name before replacing its layout. Keep its description, audio settings, shortcuts, saved actions and automation references. Cancelling or failing to detect a layout leaves the profile intact.
-- Review changes before saving or discarding them. Apply This Layout now uses the saved profile without saving other drafts.
+- Review changes before saving or discarding them. Use Apply This Layout to try a new or edited layout without saving any profiles. Only Save Profiles makes the edits permanent.
 - Preview saved and unsaved sequences in Manager and Remote. Inspect conditions, alternate branches, timing, failure policies, retries and nested routines without executing them.
 - Bind Quit Game to verified Steam process instances or a unique App Launcher game service and wait for exit.
 - Let a confirmed different audio default select Else after reconnection checks. Keep idle rules editable while the provider is offline.

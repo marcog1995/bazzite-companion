@@ -96,10 +96,11 @@ def catalog_action_id(group,name,command):
     return group+'-'+hashlib.sha256((name+'\0'+command).encode('utf-8')).hexdigest()[:12]
 
 
-def script_check(args, timeout=12):
+def script_check(args, timeout=12, *, input_text=None):
     try:
         p = subprocess.run(args, text=True, errors='replace', stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout,
-                           stdin=subprocess.DEVNULL, env={**os.environ, 'LC_ALL':'C.UTF-8'})
+                           input=input_text, stdin=subprocess.DEVNULL if input_text is None else None,
+                           env={**os.environ, 'LC_ALL':'C.UTF-8'})
         return {'code':p.returncode,'output':p.stdout[-24000:]}
     except (OSError, subprocess.TimeoutExpired) as e:
         return {'code':1,'output':str(e)}
