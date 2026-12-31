@@ -1075,3 +1075,16 @@ test('120 FPS presentation has no software cap and missing timestamps stay unkno
   assert.ok(!Number.isFinite(unknown.p95)&&!Number.isFinite(unknown.mediaP95));
   meter.stop();
 });
+
+test('paired requests share actionable errors and hide private diagnostics',async()=>{
+  for(const route of ['automation','pc-status','action','select-microphone']){
+    for(const [payload,message] of [
+      [{error:'Stop Remote Streaming first.'},'Stop Remote Streaming first.'],
+      [{message:'Choose an available action.'},'Choose an available action.'],
+      [{error:'Bearer abc /home/private'},'Check the action, session and configuration in Manager.']]){
+      await assert.rejects(()=>request({endpoint:'https://pc.example.org'},route,{},async()=>({
+        ok:false,status:422,json:async()=>payload
+      })),{status:422,message});
+    }
+  }
+});

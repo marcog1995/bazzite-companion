@@ -4,6 +4,8 @@ Session changes use transient user services to survive HID listener exit.
 """
 from __future__ import annotations
 import argparse
+import json
+import select
 import os
 from pathlib import Path
 import re
@@ -189,6 +191,48 @@ def focused_pid():
     return None
 
 
+def close_selected(expected, proofs):
+    """Pin each reviewed process before sending any signals, including escalation."""
+    if not expected or not expected.isdecimal() or not proofs:
+        raise RuntimeError("Missing selected game")
+    poll = select.poll()
+    handles = {}
+    try:
+        for app, pid, ticks, label in proofs:
+            if app != expected or not pid.isdecimal() or int(pid) in (os.getpid(),os.getppid()):
+                raise RuntimeError("Invalid game identity")
+            fd = os.pidfd_open(int(pid))
+            handles[fd] = (pid,ticks,label)
+            poll.register(fd,select.POLLIN)
+        for sig, timeout in ((signal.SIGTERM,1800),(signal.SIGKILL,1500)):
+            live = []
+            exited = dict(poll.poll(0))
+            for fd,(pid,ticks,label) in handles.items():
+                if fd in exited:
+                    continue
+                path = Path('/proc')/pid
+                name, fields = (path/'stat').read_text().rsplit(')',1)
+                proc = (int(pid),(path/'comm').read_text().strip().lower(),ticks,path)
+                if (path.stat().st_uid!=os.getuid() or name!=label or int(fields.split()[19])!=ticks
+                        or game_app_id(proc)!=expected):
+                    raise RuntimeError("Game identity changed")
+                live.append(fd)
+            for fd in live:
+                try:
+                    signal.pidfd_send_signal(fd,sig)
+                except ProcessLookupError:
+                    pass
+            deadline = time.monotonic()+timeout/1000
+            while time.monotonic()<deadline:
+                if len(poll.poll(0))==len(handles):
+                    return
+                time.sleep(.05)
+        raise RuntimeError("Game did not exit")
+    finally:
+        for fd in handles:
+            os.close(fd)
+
+
 def force_quit_game():
     procs = list(owned_processes())
     tagged = {}
@@ -209,9 +253,6 @@ def force_quit_game():
         target = next(iter(tagged))
     if target is None:
         raise RuntimeError("Multiple games recognized and focused window unclear; no process terminated")
-    expected = os.environ.get('BCM_EXPECTED_GAME')
-    if expected and expected != target:
-        raise RuntimeError("The active game changed. Refresh Currently Playing.")
     victims = [(pid, comm, start) for pid, comm, start, _ in tagged[target]]
     print(f"Force-closing Steam game appid={target}; recognized processes: {len(victims)}")
     safe_signal(victims, signal.SIGTERM)
@@ -334,12 +375,16 @@ def main():
     ap.add_argument("action", choices=sorted(ALL))
     ap.add_argument("--dry-run", action="store_true", help="check without running the action")
     ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--selected", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.dry_run:
         print(f"ACTION TEST: {args.action} -> SIMULATED; no action was executed")
         return
     if os.geteuid() == 0:
         ap.error("Do not run as root")
+    if args.action=="force-quit-game" and (args.selected or "BCM_EXPECTED_GAME" in os.environ):
+        close_selected(os.environ.get("BCM_EXPECTED_GAME"),json.loads(os.environ.get("BCM_GAME_PROOFS","[]")))
+        return
     if args.action in HIGH_RISK and not args.worker:
         # Run high-risk actions in a dedicated user unit that survives session changes.
         unit = f"scs-{args.action}-{os.getpid()}-{int(time.monotonic()*1000) % 1000000}"

@@ -1,5 +1,6 @@
 """Shared Remote application and independent connection listeners."""
 from __future__ import annotations
+from user_errors import UserError, remote_message
 from remote_download import (
     DOWNLOAD as DOWNLOAD,
     FileHandler as FileHandler,
@@ -200,7 +201,7 @@ class RemoteServer(ThreadingHTTPServer):
         kind = access.mode(config)
         if kind not in ('http','https','tailscale') or urlsplit(config['endpoint']).scheme != (
                 'http' if kind == 'http' else 'https'):
-            raise ValueError('The Remote connection mode and address do not match.')
+            raise UserError('The Remote connection mode and address do not match.')
         self.tls = access.tls_context(config) if kind == 'https' else None
         self.finished = threading.Event()
         self.application = None
@@ -347,10 +348,10 @@ def media_audio(action=None, value=None):
         elif action == 'SystemMute':
             args = ['volume-mute']
         else:
-            raise ValueError('Invalid audio control')
+            raise UserError('Invalid audio control')
         result = core.script_check([str(core.BIN/'audio-control'), *args], 5)
         if result['code']:
-            raise ValueError('System audio control failed')
+            raise UserError('System audio control failed')
         return
     output = output_levels()
     levels = re.findall(r'(\d+)%', output['volume'] or '')
@@ -456,7 +457,7 @@ def run_action(data, scopes):
     action = data.get('action')
     entry = action_entry(action,scopes)
     if entry['confirm'] and data.get('confirmation') != entry['confirm']:
-        raise ValueError('Explicit confirmation required')
+        raise UserError('Explicit confirmation required')
     result = manager_catalog.run_test_action(action, '', True, data.get('confirmation'),
                                              registered=start_registered)
     return {'message': result['message']} if entry['custom'] else result
@@ -609,12 +610,12 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
         if (self.headers.get('Transfer-Encoding') or len(sizes) != 1 or not re.fullmatch(r'[0-9]{1,6}', sizes[0]) or
                 not 2 <= int(sizes[0]) <= 512_000 or
                 self.headers.get('Content-Type', '').split(';')[0] != 'application/json'):
-            raise ValueError('Bounded JSON body required')
+            raise UserError('Bounded JSON body required')
         def reject_nonfinite(value):
-            raise ValueError('Non-finite JSON values are not accepted')
+            raise UserError('Non-finite JSON values are not accepted')
         data = json.loads(self.rfile.read(int(sizes[0])).decode('utf-8'), parse_constant=reject_nonfinite)
         if not isinstance(data, dict):
-            raise ValueError('JSON object required')
+            raise UserError('JSON object required')
         return data
 
     def do_GET(self):
@@ -828,10 +829,7 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
         except sync.RevisionConflict:
             return self.send(409, {'error':'Configuration changed. Read the latest revision.', 'code':'revision_conflict'})
         except (ValueError, KeyError, TypeError, RecursionError, RuntimeError) as error:
-            message = str(error)[:350] if route in {'sync', 'select-audio-output', 'select-microphone', 'apply-display', 'select-display',
-                'streaming-start','streaming-stop','streaming-layout','streaming-recover','streaming-keep-layout','streaming-text','streaming-qam','aliases-update','profile-exchange','action-preview','display-preview',
-                'display-audio-test','device-action'} and isinstance(error, ValueError) else 'Manager rejected the request. Check the action, session and configuration.'
-            return self.send(422, {'error': message})
+            return self.send(422, {'error': remote_message(route,error)})
         except (OSError, HTTPException) as error:
             bcm_log.record('remote-api',route,error)
             return self.send(503, {'error': 'The Manager could not access a required resource'})
@@ -942,7 +940,7 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
             try:
                 if route == 'streaming-keep-layout':
                     if data.get('confirmed') is not True:
-                        raise ValueError('Confirm that the current display layout should be kept.')
+                        raise UserError('Confirm that the current display layout should be kept.')
                     self.server.streaming.keep_current_layout()
                 else:
                     self.server.streaming.retry_layout_recovery()
@@ -1045,7 +1043,7 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
             since = query.get('since', [''])[0]
             revision = query.get('media', [''])[0]
             if not changes or not re.fullmatch(r'[0-9]{1,24}', since):
-                raise ValueError('Change notifications are unavailable.')
+                raise UserError('Change notifications are unavailable.')
             media = None
             if (revision and re.fullmatch(r'[0-9]{1,24}', revision) and 'control' in scopes
                     and media_enabled()):
@@ -1055,7 +1053,7 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
                 media.start(**options)
             cursor = changes.wait(since, media, revision, self.request, owner=device)
             if cursor is None:
-                raise ValueError('Change notifications are busy.')
+                raise UserError('Change notifications are busy.')
             snapshot = media.snapshot(**options) if media else None
             config = self.server.config
             _, current_scopes = access.authorize(self.headers['Authorization'],mode=access.mode(config))
@@ -1189,20 +1187,20 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
                 with core.controller_config_lock():
                     aliases = self.aliases(scopes)
                     if aliases['revision'] != data.get('revision'):
-                        raise ValueError('Aliases changed on the PC. Load the latest aliases before saving.')
+                        raise UserError('Aliases changed on the PC. Load the latest aliases before saving.')
                     current = core.ALIASES.load_preferences()
                     changes = data.get('changes')
                     known = {row['id']:row for row in aliases['targets']}
                     if not isinstance(changes,dict) or not changes.keys() <= known.keys():
-                        raise ValueError('Choose an editable alias target.')
+                        raise UserError('Choose an editable alias target.')
                     for target, name in changes.items():
                         if not isinstance(name,str):
-                            raise ValueError('Enter an alias name.')
+                            raise UserError('Enter an alias name.')
                         if target.startswith('hdr:'):
                             current['extra'] = {key:value for key,value in current['extra'].items() if value != target}
                             if name:
                                 if name in current['extra']:
-                                    raise ValueError('This alias name is already assigned.')
+                                    raise UserError('This alias name is already assigned.')
                                 current['extra'][name] = target
                         else:
                             current['overrides'][target] = name
@@ -1243,7 +1241,7 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
                 if action in ('enable', 'disable'):
                     return manager_wake.wake_device_setup(
                         data.get('id'), action, data.get('confirmed') is True, desktop=False)
-                raise ValueError('Unsupported device operation.')
+                raise UserError('Unsupported device operation.')
             if route == 'select-microphone':
                 if 'control' not in scopes:
                     raise PermissionError
@@ -1277,10 +1275,10 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
                     if 'profile' in data:
                         profiles = sync.display_profiles(manager_displays.get_screens()['doc'])
                         if not isinstance(name, str) or profiles.get(name) != data['profile']:
-                            raise ValueError('This display profile changed on the PC. Sync and review it before applying.')
+                            raise UserError('This display profile changed on the PC. Sync and review it before applying.')
                     result = manager_displays.apply_screen(name, data.get('confirmed') is True)
                     if result['exit']:
-                        raise ValueError('The display mode could not be applied')
+                        raise UserError('The display mode could not be applied')
                     return result
                 return run_action(data, scopes)
         finally:

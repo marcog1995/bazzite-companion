@@ -44,7 +44,7 @@ Choose **After Startup**, **After Wake** or both. Startup requires the controlle
 
 Remote shows the current permission. Change USB hardware settings, dedicated hub settings and Bluetooth adapter setup in Manager when indicated. Remote can change permitted BlueZ settings and the per-device preference on an already enabled shared hub. The hub itself may remain enabled. Enabling a permission does not prove that the device can physically wake the PC.
 
-Execution delays start together after the observation window. Actions run one at a time. Suspending again cancels pending steps. If the previous Remote authorization is missing, review the rule in **Apps & Automation**, choose **Recover**, then **Enable**. PC rules keep their ownership when edited remotely.
+Execution delays start together for rules ready in the same observation. A positive match can start its delay immediately. Missing devices, uncertain conditions and dependent session changes can require further observation. Actions run one at a time. Suspending again cancels pending steps. If the previous Remote authorization is missing, review the rule in **Apps & Automation**, choose **Recover**, then **Enable**. PC rules keep their ownership when edited remotely.
 
 1. Pair the Bluetooth controller or connect its USB cable or receiver.
 2. In **Devices & Wake → Devices**, confirm the device is classified as **Controller**. Open **Wake Settings** and check the wake count and the **Startup & Wake** section. Turn on **Enable wake** in the controller row. Approve any request in Konsole. If Bluetooth wake permission is already on, open **Advanced Wake Settings** and select **Set up Bluetooth wake** under **Bluetooth adapters** once for all enabled controllers.

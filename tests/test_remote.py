@@ -1009,6 +1009,12 @@ class RemoteTests(unittest.TestCase):
                 self.access.set_device_permission(device,False,scope)
         with patch.object(self.manager.manager_components,'component_enabled',return_value=True):
             self.assertEqual(self.send(port,'automation',{'op':'list'},auth=privileged)[0],200)
+            status,reply,*_ = self.send(port,'automation',{'op':'save','kind':'routine','name':''},auth=privileged)
+            self.assertEqual(status,422)
+            self.assertIn('Enter a name',reply['error'])
+            self.assertIn('Confirm a running game',self.send(port,'pc-status',{'op':'quitGame'},auth=control)[1]['error'])
+            with patch('automation.manage',side_effect=ValueError('private output')):
+                self.assertNotIn('private output',self.send(port,'automation',{'op':'list'},auth=privileged)[1]['error'])
             self.access.set_device_permission(device,False,'automation')
             self.assertEqual(self.send(port,'automation',{'op':'list'},auth=privileged)[0],403)
 
@@ -3183,13 +3189,15 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(access.connection('https'),saved)
 
     def test_desktop_setup_guide_is_in_the_packaged_docs(self):
-        guide = self.manager.manager_diagnostics.open_document('remote')['text']
+        guide = (self.payload/'BCM-Components/BCM-Toolkit/docs/REMOTE_GUIDE.txt').read_text(encoding='utf-8')
         self.assertIn('Install Remote and enable access', guide)
         self.assertIn('Tailscale HTTPS', guide)
         self.assertIn('Let’s Encrypt limits and renewals', guide)
         bundle = self.payload/'BCM-Remote'
         remote_guide = (bundle/'guide.txt').read_text(encoding='utf-8')
         self.assertIn('# Remote app guide',remote_guide)
+        self.assertIn('**Preview**',remote_guide)
+        self.assertIn('**Continue on failure**',remote_guide)
         self.assertIn('Search Actions',remote_guide)
         self.assertNotIn('Let’s Encrypt',remote_guide)
         self.assertNotIn('Install Remote and enable access',remote_guide)

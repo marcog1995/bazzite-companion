@@ -80,6 +80,10 @@ WAKE_MODULES = (
 )
 BACKEND_HELPERS = (
     'action_retry.py',
+    'automation_config.py',
+    'automation_execution.py',
+    'automation_wake.py',
+    'user_errors.py',
     'sudo_policy.py',
     *WAKE_MODULES,
     'pc_metrics.py',

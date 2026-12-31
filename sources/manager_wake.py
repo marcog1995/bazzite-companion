@@ -1,6 +1,7 @@
 """Wake on Controller, Wake on LAN and the sleep timer."""
 from __future__ import annotations
 
+from user_errors import UserError
 import json
 import os
 import sys
@@ -19,12 +20,12 @@ import wake_on_lan
 
 def lan_wake_change(profile, action):
     if not isinstance(profile, str) or not wake_on_lan.UUID.fullmatch(profile):
-        raise ValueError('Choose an active Ethernet profile.')
+        raise UserError('Choose an active Ethernet profile.')
     if action not in ('enable', 'restore'):
-        raise ValueError('Choose a valid Wake-on-LAN operation.')
+        raise UserError('Choose a valid Wake-on-LAN operation.')
     adapter = next((row for row in wake_on_lan.inventory(core.HOME)['adapters'] if row['id'] == profile), None)
     if not adapter or not adapter['canEnable' if action == 'enable' else 'canRestore']:
-        raise ValueError('This Wake-on-LAN setting is unavailable. Refresh the Ethernet connections and try again.')
+        raise UserError('This Wake-on-LAN setting is unavailable. Refresh the Ethernet connections and try again.')
     result = manager_jobs.terminal_action([sys.executable, str(core.LAN_WAKE_HELPER), action, profile],
                              'Wake-on-LAN', track_completion=True)
     return {**result, 'message': 'Complete any authorization prompts in Konsole.'}
@@ -155,19 +156,19 @@ def start_sleep_timer(minutes, action='suspend'):
 
 def _start_timer(minutes,action):
     if isinstance(minutes,bool) or not isinstance(minutes,int) or minutes not in SLEEP_TIMER_DELAYS:
-        raise ValueError('Choose 15, 30, 60, 90 or 120 minutes.')
+        raise UserError('Choose 15, 30, 60, 90 or 120 minutes.')
     if action is None:
         action = 'suspend'
     if action not in SLEEP_TIMER_ACTIONS:
-        raise ValueError('Choose suspend or shutdown for the sleep timer.')
+        raise UserError('Choose suspend or shutdown for the sleep timer.')
     manager_components.require_component_enabled('power')
     kind, command = _power_timer_command(action)
     if not Path(command[0]).is_file() or not os.access(command[0], os.X_OK):
-        raise ValueError('Install the power module first.')
+        raise UserError('Install the power module first.')
     path = _sleep_timer_path()
     running = release_manager.timer_state(core.script_check)
     if running is None:
-        raise ValueError('Cannot confirm sleep timer status. Retry cancellation before starting a timer.')
+        raise UserError('Cannot confirm sleep timer status. Retry cancellation before starting a timer.')
     if running:
         release_manager.stop_timer(path,core.script_check)
     delay = minutes * 60
@@ -192,7 +193,7 @@ def _start_timer(minutes,action):
         raise
     status = _timer_status()
     if not status['active'] or status.get('unknown'):
-        raise ValueError('Cannot confirm the sleep timer started. Check its status.')
+        raise UserError('Cannot confirm the sleep timer started. Check its status.')
     return status
 
 
@@ -211,14 +212,14 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
     devices = wake_inventory()['devices']
     row = next((row for row in devices if row['id'] == key), None)
     if row is None:
-        raise ValueError('Choose a detected controller or receiver.')
+        raise UserError('Choose a detected controller or receiver.')
     if action in ('hide','show'):
         if action=='hide' and confirmed is not True:
-            raise ValueError('Confirm hiding this device.')
+            raise UserError('Confirm hiding this device.')
         if action=='hide' and row.get('audio',{}).get('enabled') and row['audio'].get('available'):
-            raise ValueError('Disable the managed audio output before hiding this device.')
+            raise UserError('Disable the managed audio output before hiding this device.')
         if action=='hide' and (row.get('usesAdapter') or row.get('enabled') and row.get('canToggle')):
-            raise ValueError('Disable wake for this device before hiding it. Shared hardware may still wake the PC.')
+            raise UserError('Disable wake for this device before hiding it. Shared hardware may still wake the PC.')
         audio_refs = []
         if action=='hide' and row.get('audioIdentity'):
             audio_refs = manager_displays.audio_references().get(row['audioIdentity'],[])[:128]
@@ -240,15 +241,15 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
                 hidden.pop(key,None)
         return {'message':'Device hidden. Shared hardware may still wake the PC.' if action=='hide' else 'Device shown. Wake was not enabled.'}
     if row.get('hidden'):
-        raise ValueError('Show this device first.')
+        raise UserError('Show this device first.')
     if action in ('retry','remove'):
         return wake_device_setup(key,action,confirmed)
     if action == 'rename':
         if not isinstance(name,str):
-            raise ValueError('Enter a controller name.')
+            raise UserError('Enter a controller name.')
         name = name.strip()
         if len(name) > 64 or (name and not name.isprintable()):
-            raise ValueError('Use up to 64 printable characters for the controller name.')
+            raise UserError('Use up to 64 printable characters for the controller name.')
         with wake_on_controller.edit_wake_monitor(core.HOME) as state:
             state.setdefault('rememberedDevices',{})[key] = {
                 'name':row['originalName'],'connection':row['connection'],
@@ -262,7 +263,7 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
     if action == 'classify':
         allowed_names = (*wake_on_controller.DEVICE_TYPE_OPTIONS, *wake_on_controller.DEVICE_CLASSES)
         if not row['canClassify'] or name not in allowed_names:
-            raise ValueError('Choose a device type for this device.')
+            raise UserError('Choose a device type for this device.')
         with wake_on_controller.edit_wake_monitor(core.HOME) as state:
             saved = state.setdefault('classifications', {})
             if name == 'Automatic':
@@ -277,10 +278,10 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
                     'usbReceiver':row.get('usbReceiver')}}
         return {'message':'Device type saved.'}
     if action != 'test' or not row['canTest'] or not wake_reader_available():
-        raise ValueError('Enable a supported wake path and install controller support to test this device.')
+        raise UserError('Enable a supported wake path and install controller support to test this device.')
     unit = bcm_paths.GAMEPAD_UNIT
     if core._fresh_status(unit,user=True) != 'active':
-        raise ValueError('Start the controller reader before verifying wake.')
+        raise UserError('Start the controller reader before verifying wake.')
     test = {'id':key, 'status':'pending', 'started':time.time_ns(),
             'device':{'name':row.get('originalName',row['name']), 'connection':row['connection'],
                       'names':row['names']}}
@@ -292,42 +293,42 @@ def wake_device_action(key, action, enabled=None, name=None, confirmed=False):
             with wake_on_controller.edit_wake_monitor(core.HOME) as settings:
                 if settings.get('test') == test:
                     settings['test'] = previous
-            raise ValueError('Could not reload the controller reader for the wake test.')
+            raise UserError('Could not reload the controller reader for the wake test.')
     return {'message':'Wake test ready. Save your work, suspend the PC, and turn on this controller. Refresh Devices after resuming.'}
 
 
 def controller_audio_action(key, enabled, output_target=None):
     if not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key) or not key.startswith(('bt-', 'usb-')):
-        raise ValueError('Choose a detected controller.')
+        raise UserError('Choose a detected controller.')
     if key in wake_on_controller.wake_monitor_settings(core.HOME).get('hidden',{}):
-        raise ValueError('Show this device first.')
+        raise UserError('Show this device first.')
     if type(enabled) is not bool:
-        raise ValueError('Choose whether to enable controller audio output.')
+        raise UserError('Choose whether to enable controller audio output.')
     return wake_on_controller.set_controller_audio(
         core.HOME, key, enabled, output_target=output_target)
 
 
 def wake_change(key, action, confirmed=False, interval=None):
     if not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key):
-        raise ValueError('Choose a detected controller or receiver.')
+        raise UserError('Choose a detected controller or receiver.')
     if key.startswith('adapter-') and action in ('interval','default','setup'):
         if action == 'interval':
             wake_on_controller.scan_ticks(interval)
         field = 'setupControllers' if action == 'setup' else 'interval'
         if not any(row['id'] == key and row.get(field) for row in wake_inventory()['adapters']):
-            raise ValueError('Enable wake for a Bluetooth controller first.')
+            raise UserError('Enable wake for a Bluetooth controller first.')
         return wake_terminal([sys.executable,str(core.WAKE_HELPER),'--desktop-scan',key,
                               str(interval) if action == 'interval' else action])
     if action not in ('enable', 'disable', 'restore'):
-        raise ValueError('Choose a valid wake operation.')
+        raise UserError('Choose a valid wake operation.')
     adapter = key.startswith('adapter-')
     if not adapter:
         return wake_device_setup(key,action,confirmed)
     if adapter and (action == 'disable' or (action == 'enable' and confirmed is not True)):
-        raise ValueError('Confirm enabling wake on the selected shared device, or restore its previous setting.')
+        raise UserError('Confirm enabling wake on the selected shared device, or restore its previous setting.')
     row = next((device for device in wake_inventory()['adapters'] if device['id'] == key),None)
     if not row or not row['canRestore' if action == 'restore' else 'canEnable']:
-        raise ValueError('This Bluetooth adapter wake setting is unavailable.')
+        raise UserError('This Bluetooth adapter wake setting is unavailable.')
     return wake_terminal([sys.executable,str(core.WAKE_HELPER),'--desktop-usb',key,action])
 
 
@@ -335,7 +336,7 @@ def wake_change(key, action, confirmed=False, interval=None):
 def wake_device_setup(key, action, confirmed, *, desktop=True):
     if not desktop and (not isinstance(key, str) or not wake_on_controller.KEY.fullmatch(key)
                         or not key.startswith(('bt-', 'usb-'))):
-        raise ValueError('Choose a detected device and refresh its wake settings.')
+        raise UserError('Choose a detected device and refresh its wake settings.')
     try:
         with release_manager.installation_lock():
             message = wake_on_controller.change_device(core.HOME,key,action,confirmed=confirmed is True,remote=not desktop)
@@ -344,14 +345,14 @@ def wake_device_setup(key, action, confirmed, *, desktop=True):
                 desired = action == 'enable'
                 if (not actual or actual.get('enabled') is not desired or
                         (not actual.get('hubWake') and actual.get('hardwareEnabled') is not desired)):
-                    raise ValueError('The device did not confirm the requested wake permission. Refresh Devices & Wake.')
+                    raise UserError('The device did not confirm the requested wake permission. Refresh Devices & Wake.')
                 if not desktop:
                     return {'message':message, 'enabled':actual['enabled']}
             return {'message':message}
     except wake_on_controller.PermissionNeeded as exc:
         if not desktop:
             _remote_denied.add((key, action))
-            raise ValueError('Authorize this hardware change in Manager → Devices & Wake.') from exc
+            raise UserError('Authorize this hardware change in Manager → Devices & Wake.') from exc
         return wake_terminal([sys.executable,str(core.WAKE_HELPER),'--desktop-device',key,action,
                               *(['--confirm-shared'] if confirmed is True else [])])
 
@@ -369,13 +370,13 @@ def wake_install_dependencies():
 
 def test_controller(which,sec):
     if which not in ('steam','universal'):
-        raise ValueError('Unknown controller test')
+        raise UserError('Unknown controller test')
     sec=int(sec)
     if not 10<=sec<=120:
-        raise ValueError('Test duration must be 10–120 seconds')
+        raise UserError('Test duration must be 10–120 seconds')
     path=bcm_paths.data_dir(core.HOME)/'controllers/controller-dry-run.sh'
     if not path.is_file():
-        raise ValueError('Controller reader not installed yet')
+        raise UserError('Controller reader not installed yet')
     return manager_jobs.terminal_action(['bash',str(path),str(sec)],'Controller dry-run test')
 
 

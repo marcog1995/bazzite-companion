@@ -1,6 +1,7 @@
 // Shared Manager and Remote components. Transport and authority stay with the host.
 globalThis.bcmCompanion = (()=>{
   const paths=Object.freeze(/* shared icons */ {
+  "preview": "M2 12Q12 -3 22 12Q12 27 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   "search-actions": "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
   "streaming": "M3 8V4h18v15h-7 M3 12a8 8 0 0 1 8 8 M3 16a4 4 0 0 1 4 4 M3 20h.1",
   "launcher": "M7 14C9 8 15 3 21 3c0 6-5 12-11 14z M10 9H6l-3 4 4 1 M15 14v4l-4 3-1-4 M6 17l-3 4 4-2 M16 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3",
@@ -625,9 +626,9 @@ globalThis.bcmCompanion = (()=>{
           const filter=conditionFields({value:'device+'},{...initial,event:'device+',targets:initial.ids,targetNames:initial.labels},
             state,request,out);
           params.append(...filter.nodes);
-          read=()=>{
-            const {deviceType,targets}=filter.values();
-            return {kind:k,deviceType,ids:targets};
+          read=preview=>{
+            const {deviceType,targets,targetName}=filter.values(preview);
+            return {kind:k,deviceType,ids:targets,...(preview&&targetName?{labels:{selection:targetName}}:{})};
           };
           return;
         }
@@ -635,7 +636,8 @@ globalThis.bcmCompanion = (()=>{
         const menu=select([['',any||'Select source']]);
         menu.disabled=true;
         params.append(field('Source',menu));
-        read=()=>{
+        read=preview=>{
+          if(preview)return {kind:k,labels:{source:menu.selectedOptions[0]?.text||'Unavailable'}};
           if(menu.disabled||!any&&!menu.value)throw Error('Choose an available condition source.');
           return {kind:k,ids:menu.value?[menu.value]:[]};
         };
@@ -648,9 +650,9 @@ globalThis.bcmCompanion = (()=>{
       }
       kind.onchange=draw;
       draw();
-      return {node:box('rule-row',kind,params,removeButton('Remove condition',remove)),read:()=>{
-        if(!kind.value)throw Error('Choose a condition or remove the empty row.');
-        return read();
+      return {node:box('rule-row',kind,params,removeButton('Remove condition',remove)),read:preview=>{
+        if(!preview&&!kind.value)throw Error('Choose a condition or remove the empty row.');
+        return read(preview);
       }};
     }
     function group(saved,nested=false,remove=null){
@@ -704,16 +706,16 @@ globalThis.bcmCompanion = (()=>{
       update();
       const node=stack(header,list,controls);
       if(nested)node.classList.add('rule-subgroup');
-      return {node,group:true,read:()=>{
-        if(nested&&!rows.length)throw Error('Add a condition or remove the empty subgroup.');
-        return {match,items:rows.map(r=>r.read())};
+      return {node,group:true,read:preview=>{
+        if(!preview&&nested&&!rows.length)throw Error('Add a condition or remove the empty subgroup.');
+        return {match,items:rows.map(r=>r.read(preview))};
       }};
     }
     return group(item.conditions||{});
   }
   function describeConditions(tree,state){
     const values=tree.items.map(c=>c.items?'('+describeConditions(c,state)+')':
-      [state.conditions?.[c.kind]||'Unavailable condition',c.deviceType&&state.deviceTypes[c.deviceType],
+      [state.conditions?.[c.kind]||(c.kind==='idle'?'System is idle — unavailable':'Unavailable condition'),c.deviceType&&state.deviceTypes?.[c.deviceType],
        ...Object.values(c.labels||{}),c.threshold&&c.threshold+'%',c.minutes&&c.minutes+' min',c.start&&c.start+'–'+c.end].filter(Boolean).join(' · '));
     return values.join(tree.match==='any'?' OR ':' AND ');
   }
@@ -778,13 +780,15 @@ globalThis.bcmCompanion = (()=>{
     filter.onchange=type.onchange=refresh;
     event.onchange=()=>{changed?.();return refresh();};
     event.onchange();
-    return {nodes:[filterField,typeField,single,sources],values(){
-      if(!ready)throw Error('Wait for event sources or select the event again.');
+    return {nodes:[filterField,typeField,single,sources],values(preview=false){
+      if(!preview&&!ready)throw Error('Wait for event sources or select the event again.');
       const targets=boxes.filter(b=>b.checked).map(b=>b.value);
-      if(selected()&&!targets.length)throw Error('Select at least one device for this trigger.');
-      if(!filterField.hidden&&filter.value==='type'&&type.value==='any')throw Error('Select a device type.');
+      if(!preview&&selected()&&!targets.length)throw Error('Select at least one device for this trigger.');
+      if(!preview&&!filterField.hidden&&filter.value==='type'&&type.value==='any')throw Error('Select a device type.');
       const trigger=selected()?({'wake-any':'wake-selected','wake-none':'wake-none-selected'})[event.value]:null;
-      return {event:trigger||event.value,...filters(),targets,target:single.hidden?'':target.value};
+      const targetName=selected()?boxes.filter(b=>b.checked).map(b=>b.parentElement.textContent).join(', ')||'Choose devices':
+        single.hidden?'':target.selectedOptions[0]?.text;
+      return {event:trigger||event.value,...filters(),targets,target:single.hidden?'':target.value,...(preview?{targetName}:{})};
     }};
   }
 
@@ -816,6 +820,112 @@ globalThis.bcmCompanion = (()=>{
       mount.append(field('Auto Retry',menu),custom);
     };
     picker.updateRetry();
+  }
+
+  // Project only the mounted catalog and a draft snapshot. No requests or validation.
+  function sequenceModel(row,state,path=[],root=row){
+    const wake=WAKE_EVENTS.has(row.event);
+    const cycle={wake:'After Wake',startup:'After Startup',both:'After Startup or Wake'};
+    const weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+    const join=parts=>parts.filter(Boolean).join(' · ');
+    const when=row.kind==='routine'?(path.length?'Called by parent':'On demand'):
+      row.kind==='schedule'?join([row.repeat,row.repeat==='once'?row.date:row.repeat==='weekly'?row.days?.map(d=>weekdays[d]).join(', '):'',
+        row.time||'Choose a time',state.zone||'PC time']):
+      join([wake&&cycle[row.cycle||'wake'],state.events[row.event]||row.eventLabel||({'idle+':'System idle','idle-':'System active'}[row.event]||'Event')+' — unavailable',
+        row.deviceType&&state.deviceTypes?.[row.deviceType],row.targetName||Object.values(row.targetNames||{}).join(', '),row.minutes&&row.minutes+' min',row.threshold&&'Below '+row.threshold+'%',
+        row.modeFilter&&row.modeFilter!=='any'&&MODE_FILTERS.find(([id])=>id===row.modeFilter)?.[1]+(wake?' at startup or before sleep':' after delays')]);
+    const condition=row.conditions?.items.length?describeConditions(row.conditions,state):'';
+    const fork=!!row.elseSteps?.length;
+    const chain=[...path,row.id];
+    function branch(title,steps){
+      const actions=steps.map(s=>state.actions.find(a=>a.id===s.id));
+      return {title,nodes:steps.map((step,i)=>{
+        const action=actions[i];
+        const child=state.items.find(r=>r.kind==='routine'&&r.id===step.id);
+        const optional=step.onFailure==='continue';
+        const policy=step.retry?.mode||'automatic';
+        const retryable=action?.retryable||step.retry;
+        const seconds=WAKE_EVENTS.has(root.event)?6:root.event==='desktop'&&action?.selector==='audio'?10:3;
+        const more=[];
+        if(retryable&&policy!=='off'){
+          more.push(policy==='custom'?retryText(step)+' at most for temporary failures.':
+            'Temporary failures may be retried for up to '+seconds+'s as resources become ready.');
+          if(optional&&action?.needs?.length){
+            for(let j=i+1;j<actions.length;j++){
+              const next=actions[j];
+              if(!next?.writes?.length||next.writes.some(w=>action.writes.includes(w)))break;
+              if(next.provides.some(p=>action.needs.includes(p))){
+                more.push('Retries may be deferred until step '+(j+1)+' succeeds, within the same budget.');
+                break;
+              }
+            }
+          }
+        }
+        if(action?.transition&&WAKE_EVENTS.has(root.event))more.push('Matching switches are shared after preparation. Conflicting requests block the switch.');
+        const target=Object.keys(step.params||{}).map(k=>step.labels?.[k]||'Saved '+k+' · availability unknown');
+        if(action?.selector&&!target.length)target.push('Choose a device');
+        const node={title:(i+1)+'. '+(action?.name||child?.name||step.name||'Choose action'),
+          subtitle:join([...target,!action&&'Unavailable',step.delay&&step.delay+'s delay'+(!i&&!fork&&condition?' before IF':''),
+            optional?'Continue on failure':'Required',retryable&&'Auto Retry · '+({automatic:'Automatic',custom:'Custom',off:'Off'})[policy]]),
+          more};
+        if(child){
+          if(chain.includes(child.id)||chain.length>1)more.push('Circular or unsupported routine reference. Execution blocked.');
+          else node.child=sequenceModel(child,state,chain,root);
+        }else if(action?.group==='Routines'||step.id?.startsWith('routine-')||/^[a-f0-9]{32}$/.test(step.id))more.push('Routine or saved app unavailable. Check the reference.');
+        return node;
+      })};
+    }
+    return {name:row.name||'Unsaved sequence',when,condition,delay:row.executionDelay,
+      info:join([row.enabled===false&&'Disabled',row.blocked,wake&&'Positive matches can start early. Absence needs the full observation window.',
+        condition&&!fork&&row.steps[0]?.delay&&'First step delay precedes IF']),
+      branches:[branch('THEN',row.steps),...(fork?[branch('ELSE',row.elseSteps)]:[])],nested:!!path.length};
+  }
+
+  function flowDiagram(model){
+    const node=(title,text)=>box('flow-node',el('strong',title),el('span',text));
+    const flow=box('sequence-flow',node('WHEN',model.when));
+    if(model.info)flow.firstChild.append(el('small',model.info));
+    if(model.delay)flow.append(node('Execution Delay',model.delay+'s'));
+    if(model.condition){
+      const gate=node('IF',model.condition);
+      gate.append(el('small',model.branches.length>1?'True → THEN · False → ELSE · Any unknown → skip':
+        'True → THEN · False → '+(model.nested?'return to parent':'skip')+' · Indeterminate → stop'));
+      flow.append(gate);
+    }
+    const branches=box('flow-branches');
+    for(const branch of model.branches){
+      const lane=box('flow-lane',el('strong',branch.title));
+      for(const step of branch.nodes){
+        const card=node(step.title,step.subtitle);
+        if(step.more.length)card.append(details('Execution details',...step.more.map(t=>el('p',t))));
+        if(step.child)card.append(details('Routine · '+step.child.name,flowDiagram(step.child)));
+        lane.append(card);
+      }
+      if(!branch.nodes.length)lane.append(node('No steps','Choose an action in the editor.'));
+      branches.append(lane);
+    }
+    if(model.branches.length>1)branches.classList.add('flow-fork');
+    flow.append(branches,node(model.nested?'RETURN':'END','Required failure stops the sequence. Optional execution errors are recorded and the sequence continues. Safety checks always apply.'));
+    return flow;
+  }
+
+  function previewButton(read,state){
+    const control=button('',()=>{
+      const model=sequenceModel(read(),state);
+      const dialog=el('dialog','','sequence-preview');
+      dialog.setAttribute('aria-label','Sequence Preview');
+      const body=box('flow-scroll',el('h4',model.name),flowDiagram(model));
+      body.tabIndex=0;
+      dialog.append(box('flow-header',el('h3','Sequence Preview'),button('Close',()=>dialog.close())),body);
+      dialog.onclose=()=>dialog.remove();
+      document.body.append(dialog);
+      showDialog(dialog);
+    });
+    control.title='Preview';
+    control.setAttribute('aria-label','Preview');
+    control.classList.add('flow-preview-button');
+    control.append(symbol('preview'));
+    return control;
   }
 
   function sequenceEditor({root,page,kind,state,request,send,load,out,item,afterWake=false}){
@@ -970,6 +1080,30 @@ globalThis.bcmCompanion = (()=>{
           section('Then','actions',sequence,addStep),elseSection,advanced);
       }else page.append(el('strong','Conditions (optional)'),predicates.node,el('strong','Then'),sequence,addStep,enabled);
       draw();
+      function draft(preview=false){
+        function snapshot(branch,host){
+          return branch.map((step,i)=>{
+            if(!preview)return savedStep(step);
+            const labels={...step.labels};
+            for(const menu of host.children[i].querySelectorAll('select[data-parameter]')){
+              if(menu.value)labels[menu.dataset.parameter]=menu.selectedOptions[0].text;
+            }
+            return {...step,labels};
+          });
+        }
+        const data={op:'save',id:item.id,kind,name:name.value,steps:snapshot(steps,sequence),enabled:enabled.firstChild.checked,register:kind==='routine'&&enabled.firstChild.checked,stamp:item.stamp,confirm:true};
+        if(hasIf&&otherwise.length)data.elseSteps=snapshot(otherwise,alternative);
+        if(kind==='schedule')Object.assign(data,{repeat:repeat.value,date:date.value,time:clock.value,days:days.values().map(Number)});
+        if(kind==='profile'){
+          Object.assign(data,conditions.values(preview),parameters.read());
+          if(cycles[when.value])data.cycle=when.value;
+          else if(preview)data.eventLabel=when.selectedOptions[0]?.text;
+          Object.assign(data,{modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0});
+        }
+        const tree=predicates.read(preview);
+        if(tree.items.length)data.conditions=tree;
+        return data;
+      }
       const submit=async(checkOnly=false)=>{
         const all=[...steps,...(hasIf?otherwise:[])];
         if(!name.value.trim()||!steps.length||all.some(s=>!available.some(a=>a.id===s.id)))throw Error('Enter a name and select each action.');
@@ -978,21 +1112,12 @@ globalThis.bcmCompanion = (()=>{
           if(!await bcmCompanion.ask('Save without conditions and remove all Else actions?'))return;
         }
         if(!checkOnly&&all.some(s=>available.find(a=>a.id===s.id).risk)&&!await bcmCompanion.ask('Allow disruptive or custom actions to run without another prompt?'))return;
-        const data={op:'save',id:item.id,kind,name:name.value,steps:steps.map(savedStep),enabled:enabled.firstChild.checked,register:kind==='routine'&&enabled.firstChild.checked,stamp:item.stamp,confirm:true};
-        if(hasIf&&otherwise.length)data.elseSteps=otherwise.map(savedStep);
         if(kind==='schedule'){
           normalizeTime();
           if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(clock.value))throw Error('Enter PC time as HH:MM.');
           if(repeat.value==='once'&&!date.value)throw Error('Choose a date for a one-time action.');
-          Object.assign(data,{repeat:repeat.value,date:date.value,time:clock.value,days:days.values().map(Number)});
         }
-        if(kind==='profile'){
-          Object.assign(data,conditions.values(),parameters.read());
-          if(cycles[when.value])data.cycle=when.value;
-          Object.assign(data,{modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0});
-        }
-        const tree=predicates.read();
-        if(tree.items.length)data.conditions=tree;
+        const data=draft();
         if(checkOnly){
           const checked=await request({...data,op:'validate'});
           result(out,checked.message);
@@ -1001,7 +1126,7 @@ globalThis.bcmCompanion = (()=>{
         return send(data);
       };
       page.append(line(button(kind==='routine'?'Save as action':'Save',()=>submit(),true),
-        button('Check sequence',()=>submit(true)),button('Cancel',()=>load())));
+        previewButton(()=>draft(true),state),button('Check sequence',()=>submit(true)),button('Cancel',()=>load())));
     }
   async function actions(root,request,initial='launch',manager=false,quick=false,wakeOptions=null){
     let filterMode=wakeOptions?'wake':'all';
@@ -1080,6 +1205,7 @@ globalThis.bcmCompanion = (()=>{
       const fresh=await request({op:'list'}).catch(()=>null);
       if(fresh&&current===serial&&root.dataset.editing){
         state.actions=fresh.actions;
+        state.items=fresh.items;
         page.refreshChoices?.();
       }
     };
@@ -1139,6 +1265,7 @@ globalThis.bcmCompanion = (()=>{
             else controls.append(button('Run',async()=>{if(!item.risk||await bcmCompanion.ask('Run this disruptive action now?'))return op('run',{confirm:true});},true));
             if(kind==='routine')controls.append(button('Stop',()=>op('cancel')));
           }
+          if(!quick&&kind!=='launch')controls.append(previewButton(()=>item,state));
           if(item.local&&kind!=='launch'){
             controls.append(button('Edit',()=>edit(item)));
             if(kind==='routine')controls.append(button('Duplicate',()=>edit({...item,id:undefined,name:item.name+' copy'})));

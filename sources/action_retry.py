@@ -1,4 +1,5 @@
 """Bounded retries for verified operations. Callers own authorization and I/O."""
+from user_errors import UserError
 from dataclasses import dataclass
 from enum import StrEnum
 import math
@@ -26,7 +27,7 @@ class Result:
 
 def policy(value):
     if not isinstance(value,dict):
-        raise ValueError('Invalid Auto Retry settings.')
+        raise UserError('Invalid Auto Retry settings.')
     mode = value.get('mode')
     if mode in ('off','automatic') and set(value)=={'mode'}:
         return dict(mode=mode)
@@ -35,7 +36,7 @@ def policy(value):
         if (type(count) is int and 1<=count<=10 and type(interval) in (float,int)
                 and .1<=interval<=10 and math.isfinite(interval) and count*interval<=60):
             return dict(mode=mode,count=count,interval=interval)
-    raise ValueError('Choose 1–10 retries, 0.1–10 seconds apart, within 60 seconds.')
+    raise UserError('Choose 1–10 retries, 0.1–10 seconds apart, within 60 seconds.')
 
 
 @dataclass(frozen=True)

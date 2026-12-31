@@ -92,6 +92,10 @@ def site_files(version=VERSION):
         files[f'desktop-{module}.js'] = f"export * from './streaming-{module}.js';\n".encode()
     guide_path = 'documentation/remote_app.md'
     guide = (ROOT.parent / guide_path).read_text(encoding='utf-8')
+    # Keep a working Markdown link on GitHub and inline the same section offline.
+    desktop = (ROOT.parent/'documentation/desktop.md').read_text(encoding='utf-8')
+    shared = desktop.split('### Sequence settings and Preview\n',1)[1].split('\n### ',1)[0].strip()
+    guide = guide.replace('[Sequence settings and Preview](desktop.md#sequence-settings-and-preview)',shared)
     files['guide.txt'] = guide.encode()
     topics = []
     anchors = set()

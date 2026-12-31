@@ -96,6 +96,30 @@ try{
         wake:'Always','device+':'Device Connected','remote+':'Remote Device Connected','network+':'Network Connected'},
       conditions:{running:'Steam game is running',time:'Time is within range'},actions:[{id:'one',name:'Mute',group:'Audio'},{id:'sink',name:'Select Audio Output',group:'Audio',selector:'audio',retryable:true}]};
   await bcmCompanion.actions(catalog,getRule,'profile');
+  async function preview(...texts){
+    const before=JSON.stringify(rule);
+    const eye=catalog.querySelector('button[aria-label="Preview"]');
+    await eye.onclick();
+    const modal=document.querySelector('dialog.sequence-preview[open]');
+    if(!modal||texts.some(t=>!modal.textContent.includes(t))||modal.querySelector('input,select,textarea'))
+      throw Error('Preview content '+modal?.textContent);
+    for(const disclosure of modal.querySelectorAll('details'))disclosure.open=true;
+    for(const theme of ['light','dark']){
+      const original=document.documentElement.dataset.theme;
+      document.documentElement.dataset.theme=theme;
+      for(const [w,h] of [[320,640],[640,320],[768,1024],[1024,768],[1200,820]]){
+        Object.assign(modal.style,{width:w+'px',height:h+'px'});
+        const body=modal.querySelector('.flow-scroll');
+        if(!body.clientWidth||body.scrollWidth>body.clientWidth+1||modal.scrollWidth>modal.clientWidth+1||
+           modal.querySelector('button').getBoundingClientRect().bottom>modal.getBoundingClientRect().bottom)
+          throw Error('Preview overflow '+w+' '+h+' '+body.scrollWidth+'/'+body.clientWidth);
+      }
+      if(original===undefined)delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=original;
+    }
+    await modal.querySelector('button').onclick();
+    if(modal.open||JSON.stringify(rule)!==before)throw Error('Preview changed rule');
+  }
+  await preview('WHEN','Steam game started','2s delay','Required','END');
   const folded=catalog.querySelectorAll('details[data-key]');
   if(folded.length!==2||[...folded].some(d=>d.open))throw Error('Compact automation details');
   folded[0].open=true;
@@ -147,6 +171,11 @@ try{
   retry.value='custom';retry.onchange();
   const interval=alternate.querySelector('.retry-custom input:last-of-type');
   interval.value='4';interval.oninput();
+  const elsePolicy=alternate.querySelector('.step-options select');
+  elsePolicy.value='continue';elsePolicy.onchange();
+  const priorCheck=checkedRule;
+  await preview('ELSE',' OR ',' AND ','Living room TV','Continue on failure','Custom','4 retries');
+  if(checkedRule!==priorCheck||rule.elseSteps)throw Error('Preview submitted changes');
   const opts=alternate.querySelector('.step-options');
   const oldTheme=document.documentElement.dataset.theme;
   for(const [w,theme] of [[320,'dark'],[390,'light'],[740,'dark'],[1024,'light']]){
@@ -189,6 +218,21 @@ try{
     await new Promise(resolve=>setTimeout(resolve,0));
   }
   if(transitions.join()!=='disable,enable'||!routine.enabled)throw Error('Activation cycle');
+  const child={...routine,steps:[{id:routine.id,name:'Recursive',delay:0}]};
+  const scheduled={id:'weekly',kind:'schedule',name:'Evening',enabled:false,local:true,repeat:'weekly',days:[1,5],time:'20:15',
+    steps:[{id:child.id,delay:1},{id:'routine-missing',delay:0},
+      {id:'sink',delay:3,params:{output:'tv'},labels:{output:'Offline TV'},onFailure:'continue'},
+      {id:'switch',delay:0},...Array.from({length:12},()=>({id:'sink',delay:2,retry:{mode:'off'}}))]};
+  const reads=[];
+  await bcmCompanion.actions(catalog,async data=>{
+    reads.push(data.op);
+    return {items:[scheduled,child],actions:[{id:child.id,name:child.name,group:'Routines'},
+      {id:'sink',name:'Audio '+('A'.repeat(120)),selector:'audio',retryable:true,writes:['output'],needs:['playback']},
+      {id:'switch',name:'Game Mode',transition:'game',writes:['session'],provides:['playback']}],events:{}};
+  },'schedule');
+  const beforePreview=reads.length;
+  await preview('Disabled','Tue, Sat','20:15','Routine · Morning','Circular','unavailable','Offline TV','deferred','Automatic','Off');
+  if(reads.length!==beforePreview)throw Error('Preview made a request');
   const app={id:'a',kind:'Game',name:'Portal 2'};
   let items=[{...app,kind:'launch',id:'pin',app:'a',steps:[],enabled:true,trace:['launch'],history:[{result:'Completed',at:'Today'}]}];
   await bcmCompanion.actions(catalog,async()=>({apps:[app],items}),'launch',false,true);

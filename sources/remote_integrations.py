@@ -1,4 +1,5 @@
 """Scoped HTTPS automation grants. Execution stays in the Remote action gate."""
+from user_errors import UserError
 import hmac
 import re
 import secrets
@@ -92,7 +93,7 @@ def manage(data, owner=None, origin=None):
         from urllib.parse import urlsplit
         if data.get('endpoint') not in endpoints or not isinstance(data.get('credential'),str) or not re.fullmatch(
                 r'bcm_[a-f0-9]{32}\.[A-Za-z0-9_-]{43}',data['credential']):
-            raise ValueError('Select a configured HTTPS connection.')
+            raise UserError('Select a configured HTTPS connection.')
         url = urlsplit(data['endpoint'])
         connection = HTTPSConnection(url.hostname,url.port or 443,timeout=6)
         try:
@@ -100,9 +101,9 @@ def manage(data, owner=None, origin=None):
                                'Authorization':'Bearer '+data['credential']})
             response = connection.getresponse()
             if response.status!=200 or response.read(64)!=b'{"ok": true}':
-                raise ValueError('Check whether this integration is enabled.')
+                raise UserError('Check whether this integration is enabled.')
         except (OSError,HTTPException):
-            raise ValueError('Check HTTPS reachability and certificate trust.') from None
+            raise UserError('Check HTTPS reachability and certificate trust.') from None
         finally:
             connection.close()
         return {'ok':True}
@@ -119,12 +120,12 @@ def manage(data, owner=None, origin=None):
             raise PermissionError
         if operation=='global' and type(data.get('enabled')) is bool:
             if data['enabled'] and not endpoints:
-                raise ValueError('Enable HTTPS first.')
+                raise UserError('Enable HTTPS first.')
             state['enabled'] = data['enabled']
         elif operation not in ('list','global'):
             if operation=='create':
                 if len(items)>=32:
-                    raise ValueError('Revoke an integration first.')
+                    raise UserError('Revoke an integration first.')
                 key = uuid.uuid4().hex
                 items[key] = dict(owner=owner,created=int(time.time()),enabled=True)
             if not isinstance(key,str) or key not in items or owner and items[key]['owner']!=owner:
@@ -138,13 +139,13 @@ def manage(data, owner=None, origin=None):
                         or platform not in ('Apple Shortcuts','Tasker','Generic HTTP')
                         or not isinstance(actions,list) or not 1<=len(actions)<=256
                         or any(not isinstance(a,str) or a not in choices for a in actions)):
-                    raise ValueError('Choose a name and available actions.')
+                    raise UserError('Choose a name and available actions.')
                 if any(choices[a]['risk'] for a in actions) and data.get('confirm') is not True:
-                    raise ValueError('Confirm disruptive actions.')
+                    raise UserError('Confirm disruptive actions.')
                 row.update(name=name.strip(),platform=platform,actions={a:choices[a]['binding'] for a in actions})
             if operation in ('create','rotate'):
                 if not state['enabled'] or not endpoints:
-                    raise ValueError('Enable HTTPS and integrations first.')
+                    raise UserError('Enable HTTPS and integrations first.')
                 secret = 'bcm_'+key+'.'+secrets.token_urlsafe(32)
                 row['digest'] = access.digest(secret)
             elif operation=='revoke':
@@ -152,9 +153,9 @@ def manage(data, owner=None, origin=None):
             elif operation=='toggle' and type(data.get('enabled')) is bool:
                 row['enabled'] = data['enabled']
             elif operation!='edit':
-                raise ValueError('Invalid integration operation.')
+                raise UserError('Invalid integration operation.')
         elif operation!='list':
-            raise ValueError('Invalid integration operation.')
+            raise UserError('Invalid integration operation.')
         if operation!='list':
             access.write(path,state)
         public = [dict(id=k,actions=list(r['actions']), **{f:r.get(f) for f in

@@ -1,4 +1,5 @@
 """On-demand desktop information. Share short-lived samples across local consumers."""
+from user_errors import UserError
 from pc_metrics import (
     METRICS as METRICS,
     text,
@@ -385,7 +386,7 @@ def launched_app(proofs=None):
     base = SYS/'fs/cgroup/user.slice'/f'user-{os.getuid()}.slice'
     launches = {}
     identities = {}
-    for unit in base.glob('user@*.service/app.slice/bcm-launch-app-*.service'):
+    for unit in base.glob(f'user@{os.getuid()}.service/app.slice/bcm-launch-app-*.service'):
         found = re.fullmatch(r'bcm-launch-(app-[0-9a-f]{24})-[0-9a-f]{16}\.service',unit.name)
         if not found:
             continue
@@ -400,7 +401,7 @@ def launched_app(proofs=None):
                 start = int(fields[19])/os.sysconf('SC_CLK_TCK')
                 exe = (process/'exe').resolve(strict=True)
                 if proof:=_identity(found[1],process):
-                    identities.setdefault((found[1],exe),[]).append(proof)
+                    identities.setdefault((found[1],exe),[]).append((*proof,unit.name,unit.stat().st_ino))
                 launches[(found[1],exe)] = min(start,launches.get((found[1],exe),start))
             except (OSError,ValueError,IndexError):
                 continue
@@ -418,7 +419,10 @@ def launched_app(proofs=None):
                 verified = identities.get((key,desktop_game(item)),[])
                 if proofs is not None:
                     proofs.extend(verified)
-                return dict(id=key,name=row['name'],instance=instance(key,verified),minutes=minutes,source='App Launcher',art=_launcher_icon(item,False))
+                game = dict(id=key,name=row['name'],minutes=minutes,source='App Launcher',art=_launcher_icon(item,False))
+                if len({proof[4:] for proof in verified})==1:
+                    game['instance'] = instance(key,verified)
+                return game
 
 
 def _identity(app, process):
@@ -847,29 +851,30 @@ def launch(target):
                 '--slice=app.slice','--property=Type=exec','--property=ExitType=cgroup',
                 '/usr/bin/gio','open','steam://rungameid/'+item],capture_output=True,timeout=8)
             if result.returncode:
-                raise ValueError('Steam launch request failed.')
+                raise UserError('Steam launch request failed.')
             return True
         if row['kind']=='App' and mode in ('wayland','x11'):
             # Launch through the desktop user's service manager. Remote's
             # PrivateTmp, NoNewPrivileges and resource limits must not be inherited.
             filename = item.get_filename()
             if not filename or not Path(filename).is_file():
-                raise ValueError('The desktop entry is no longer available.')
+                raise UserError('The desktop entry is no longer available.')
             result = subprocess.run(['systemd-run','--user','--quiet','--collect',
                 '--slice=app.slice',f"--unit=bcm-launch-{row['id']}-{secrets.token_hex(8)}.service",
                 '--property=Type=exec','--property=ExitType=cgroup',
                 '/usr/bin/gio','launch',filename],capture_output=True,timeout=8)
             if result.returncode:
-                raise ValueError('The desktop could not start the application.')
+                raise UserError('The desktop could not start the application.')
             return True
-        raise ValueError('This app requires an active desktop session.')
-    raise ValueError('The selected application is no longer available.')
+        raise UserError('This app requires an active desktop session.')
+    raise UserError('The selected application is no longer available.')
 
 
-def quit_active_game(key):
+def quit_active_game(key,proofs):
     command = bcm_paths.data_dir()/'bin/steam-ssh'
-    return subprocess.run([str(command),'force-quit-game'],timeout=7,
-                          env={**os.environ,'BCM_EXPECTED_GAME':key}).returncode == 0
+    return subprocess.run([str(command),'force-quit-game','--selected'],timeout=7,
+                          stderr=subprocess.DEVNULL,env={**os.environ,'BCM_EXPECTED_GAME':key,
+                               'BCM_GAME_PROOFS':json.dumps(proofs)}).returncode == 0
 
 
 def quit_game(data):
@@ -877,17 +882,17 @@ def quit_game(data):
     if (set(data)!={'op','id','instance','confirm'} or data.get('confirm') is not True
             or not isinstance(key,str) or not re.fullmatch(r'(?:[0-9]{1,10}|app-[0-9a-f]{24})',key)
             or not isinstance(token,str) or not re.fullmatch('[a-f0-9]{64}',token)):
-        raise ValueError('Confirm a running game.')
+        raise UserError('Confirm a running game.')
     try:
         result = subprocess.run(
             ['systemd-run','--user','--quiet','--wait','--collect','-p','NoNewPrivileges=true',
              '-p','RuntimeMaxSec=8s','--','/usr/bin/python3','-EsB',str(Path(__file__).resolve()),
              '--close-game',key,token],capture_output=True,timeout=10)
         if result.returncode==0:
-            return {'message':'Game termination requested.'}
+            return {'message':'Game closed.'}
     except (OSError,subprocess.SubprocessError):
         pass
-    raise ValueError('Could not verify or quit the active game. Refresh Currently Playing.')
+    raise UserError('Could not verify or quit the active game. Refresh Currently Playing.')
 
 
 def request_close(key,token):
@@ -895,7 +900,41 @@ def request_close(key,token):
     current = launched_app(proofs) if key.startswith('app-') else playing(False,_instances=proofs)
     if not current or current.get('id')!=key or current.get('instance')!=token:
         return False
-    return quit_active_game(key)
+    selected = [p for p in proofs if p[0]==key]
+    if not selected or instance(key,selected)!=token:
+        return False
+    if key.startswith('app-'):
+        units = {p[4:] for p in selected}
+        if len(units)!=1:
+            return False
+        (unit,inode), = units
+        if not re.fullmatch(r'bcm-launch-'+key+r'-[0-9a-f]{16}\.service',unit):
+            return False
+        uid = os.getuid()
+        group = f'/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{unit}'
+        path = SYS/'fs/cgroup'/group.lstrip('/')
+        info = subprocess.run(['systemctl','--user','show','-p','Transient,ActiveState,ControlGroup',unit],
+                              capture_output=True,text=True,timeout=2)
+        if info.returncode or not {'Transient=yes','ActiveState=active','ControlGroup='+group}.issubset(info.stdout.splitlines()):
+            return False
+        members = set(text(path/'cgroup.procs',8192).split())
+        if path.stat().st_ino!=inode or not all(p[1] in members and _identity(key,PROC/p[1])==p[:4] for p in selected):
+            return False
+        if subprocess.run(['systemctl','--user','stop',unit],timeout=5).returncode:
+            return False
+        if path.exists() and 'populated 0' not in text(path/'cgroup.events').splitlines():
+            return False
+        return all(not same_process(p) for p in selected)
+    return quit_active_game(key,selected)
+
+
+def same_process(proof):
+    process = PROC/proof[1]
+    try:
+        fields = (process/'stat').read_bytes().rsplit(b')',1)[1].split()
+        return int(fields[19])==proof[2] and fields[0] not in (b'Z',b'X')
+    except FileNotFoundError:
+        return False
 
 
 def instance(key,proofs):

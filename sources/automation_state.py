@@ -1,4 +1,5 @@
 """Bounded automation predicates and demand-driven, per-observation state."""
+from user_errors import UserError
 import datetime
 import json
 import os
@@ -58,11 +59,11 @@ def supplies():
 
 def idle_socket():
     if streaming.session_kind(require_plasma=True)!='wayland':
-        raise ValueError('Idle detection requires Plasma Wayland.')
+        raise UserError('Idle detection requires Plasma Wayland.')
     env = next((e for e in display_discovery.discovery_environments()
                 if e.get('QT_QPA_PLATFORM')=='wayland'),None)
     if not env:
-        raise ValueError('No local Wayland seat.')
+        raise UserError('No local Wayland seat.')
     return wayland.bind_globals(env,[(b'ext_idle_notifier_v1',1),(b'wl_seat',1)])
 
 
@@ -175,7 +176,7 @@ def parameters(kind, data):
         values = {key:data.get(key) for key in ('start','end')}
         if values['start']==values['end'] or any(not isinstance(v,str) or not re.fullmatch(
                 r'(?:[01]\d|2[0-3]):[0-5]\d',v) for v in values.values()):
-            raise ValueError('Enter two different PC times.')
+            raise UserError('Enter two different PC times.')
         return values
     return {}
 
@@ -220,7 +221,7 @@ def targets(kind, device_type='any', *, selected=(),offline=None):
             raise displays.AmbiguousSelection('Ambiguous condition device. Review the selection.')
         return {v['id']:v['label'] for v in rows if (v['available'] or v.get('known')) and not v.get('ambiguous')
                 and sum(other['id']==v['id'] for other in rows)==1}
-    raise ValueError('Invalid source.')
+    raise UserError('Invalid source.')
 
 
 def leaves(tree):
@@ -230,37 +231,39 @@ def leaves(tree):
 
 def checked(tree, types, *, restoring=False, nested=False, supported=None, previous=None, warnings=None):
     if not isinstance(tree,dict) or set(tree)!={'match','items'} or tree['match'] not in ('all','any'):
-        raise ValueError('Choose Match All or Match Any.')
+        raise UserError('Choose Match All or Match Any.')
     items = tree['items']
     if not isinstance(items,list) or not int(nested)<=len(items)<=(2 if nested else 12):
-        raise ValueError('Use up to twelve conditions and one or two per subgroup.')
+        raise UserError('Use up to twelve conditions and one or two per subgroup.')
     result = []
     grouped = False
     for item in items:
         if not isinstance(item,dict):
-            raise ValueError('Invalid condition.')
+            raise UserError('Invalid condition.')
         if 'items' in item:
             if grouped or nested:
-                raise ValueError('Only one subgroup is supported.')
+                raise UserError('Only one subgroup is supported.')
             grouped = True
             result.append(checked(item,types,restoring=restoring,nested=True,supported=supported,previous=previous,warnings=warnings))
             continue
         kind = item.get('kind')
-        if not isinstance(kind,str) or kind not in CONDITIONS or supported is not None and kind not in supported:
-            raise ValueError('Unavailable condition.')
+        if not isinstance(kind,str) or kind not in CONDITIONS or (
+                supported is not None and kind not in supported
+                and not any(old['kind']==kind for old in leaves(previous or {}))):
+            raise UserError('Unavailable condition.')
         row = dict(kind=kind,**parameters(kind,item))
         if source:=REFERENCES.get(kind):
             ids = item.get('ids',[])
             if source=='devices':
                 row['deviceType'] = item.get('deviceType','any')
                 if not isinstance(row['deviceType'],str) or row['deviceType'] not in types:
-                    raise ValueError('Invalid device type.')
+                    raise UserError('Invalid device type.')
             if (not isinstance(ids,list) or len(ids)>(32 if source=='devices' else 1)
                     or not ids and source in ('input','output','layout')
                     or any(not isinstance(k,str) or not k.isprintable() or not 1<=len(k)<=128 for k in ids)):
-                raise ValueError('Choose a valid source.')
+                raise UserError('Choose a valid source.')
             if source in ('display','input','output','devices') and any(not re.fullmatch('[a-f0-9]{64}',k) for k in ids):
-                raise ValueError('Invalid device reference.')
+                raise UserError('Invalid device reference.')
             labels = item.get('labels',{}) if restoring else {}
             if ids and not restoring:
                 # Trust only the PC's previous binding, never a submitted label.
@@ -279,10 +282,10 @@ def checked(tree, types, *, restoring=False, nested=False, supported=None, previ
                     warnings.extend(labels[k]+' — Currently unavailable' for k in ids if k in labels and (k not in live or k in offline))
             if not isinstance(labels,dict) or any(not isinstance(labels.get(k),str) or
                     not 1<=len(labels[k])<=256 or not labels[k].isprintable() for k in ids):
-                raise ValueError('Condition source unavailable. Review the selection.')
+                raise UserError('Condition source unavailable. Review the selection.')
             row.update(ids=ids,labels={k:labels[k] for k in ids})
         if set(item)-row.keys():
-            raise ValueError('Unexpected condition parameters.')
+            raise UserError('Unexpected condition parameters.')
         result.append(row)
     if tree['match']=='all':
         required = [leaf for item in result for leaf in
@@ -291,9 +294,9 @@ def checked(tree, types, *, restoring=False, nested=False, supported=None, previ
             for b in required:
                 if OPPOSITES.get(a['kind'])==b['kind'] and (
                         a.get('deviceType')==b.get('deviceType') and (not b.get('ids') or a.get('ids')==b.get('ids'))):
-                    raise ValueError('Incompatible conditions.')
+                    raise UserError('Incompatible conditions.')
                 if a.get('kind') in ('input','output') and a['kind']==b.get('kind') and a['ids']!=b['ids']:
-                    raise ValueError('Incompatible audio selections.')
+                    raise UserError('Incompatible audio selections.')
     return dict(match=tree['match'],items=result)
 
 
@@ -437,10 +440,15 @@ class Snapshot:
             if not value and failed:
                 return None
         elif source in ('input','output'):
-            active = [r['id'] for r in value[source] if r['current'] and not r.get('systemAlias')]
-            if len(active)!=1 or sum(r['id'] in ids for r in value[source])!=1 or not ids.issubset({r['id'] for r in value[source] if r['available']}):
+            if value.get(source+'ServiceUnavailable') or not value.get(source):
                 return None
-            return any(r['current'] and r['id'] in ids for r in value[source])
+            active = [r for r in value[source] if r['current'] and not r.get('systemAlias')]
+            selected = [r for r in value[source] if r['id'] in ids or ids.intersection(r.get('aliases',()))]
+            if len(active)!=1 or not active[0]['available'] or len(selected)>1 or len(ids)!=1:
+                return None
+            if selected and selected[0]['current'] and not selected[0]['available']:
+                return None
+            return bool(selected and selected[0]['current'])
         elif source in ('games','display','layout'):
             if source in ('games','layout') and ids and not ids.issubset(self.get(source+'Catalog') or {}):
                 return None

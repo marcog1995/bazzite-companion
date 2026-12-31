@@ -375,6 +375,14 @@ export class ApiError extends Error {
   constructor(message, status, code) { super(message); this.status = status; this.code = code; }
 }
 
+function responseError(payload,status){
+  const reason=[payload?.error,payload?.message].find(value=>typeof value==='string'&&value.trim());
+  const safe=reason&&reason.length<=350&&!/[\x00-\x1f]|https?:\/\/|\/home\/|\/tmp\/|traceback|password|bearer |token[=: ]|secret|[\w-]{40,}/i.test(reason);
+  const fallback={401:'Pair this device again in Manager.',403:'Check this device’s permissions in Manager.',
+    409:'Refresh the PC state and try again.',429:'Wait before trying again.',503:'A required PC service is unavailable.'};
+  return new ApiError(safe?reason.trim():fallback[status]||'Check the action, session and configuration in Manager.',status,payload?.code);
+}
+
 const requestsByPC=new Map();
 
 export function cancelPCRequests(id){
@@ -410,10 +418,10 @@ export async function request(pc, route, body, fetcher = fetch, signal) {
     });
     let payload;
     try { payload = await response.json(); } catch { throw new ApiError('The endpoint did not return Remote API v1 JSON.', response.status); }
-    if (response.status === 404 || (payload.protocol !== undefined && payload.protocol !== 1)) {
+    if (response.status === 404 || (payload?.protocol !== undefined && payload.protocol !== 1)) {
       throw new ApiError('This endpoint needs a Manager with Remote API v1.', 426);
     }
-    if (!response.ok) throw new ApiError(payload.error || 'The Manager rejected the request.', response.status, payload.code);
+    if (!response.ok) throw responseError(payload,response.status);
     if (['pair','status','snapshot','sync'].includes(route) && payload.protocol !== 1) {
       throw new ApiError('Unsupported Remote protocol.', 426);
     }

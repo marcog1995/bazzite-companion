@@ -166,14 +166,6 @@ def sink_name_for_mac(mac):
     return SINK_PREFIX + normalized.replace(':', '')
 
 
-def model_for_product(product):
-    product = str(product or '').strip().lower()
-    for (vendor, known), meta in SUPPORTED.items():
-        if vendor == '054c' and known == product:
-            return meta['model']
-    return ''
-
-
 def supported_pair(vendor, product):
     pair = (str(vendor or '').strip().lower(), str(product or '').strip().lower())
     return pair if pair in SUPPORTED else None

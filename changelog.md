@@ -1,5 +1,16 @@
 # Release notes
 
+## 1.6.5-experimental.5
+
+### Experimental pre-release · 2026-12-31
+
+- Preview saved and unsaved sequences in Manager and Remote. Inspect conditions, alternate branches, timing, failure policies, retries and nested routines without executing them.
+- Bind Quit Game to verified Steam process instances or a unique App Launcher game service and wait for exit.
+- Let a confirmed different audio default select Else after reconnection checks. Keep idle rules editable while the provider is offline.
+- Report streaming blocks in Recent runs and return specific validation messages to paired devices. Preserve optional failures in saved actions.
+- Allow matching preparation-free Wake switches to proceed on early evidence. Keep the full device observation window and coordinate potentially conflicting requests.
+- Separate automation configuration, execution and wake coordination. Share sequence guidance across clients and compress the source icon losslessly.
+
 ## 1.6.5-experimental.4
 
 ### Experimental pre-release · 2026-12-31

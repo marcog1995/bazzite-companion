@@ -1,4 +1,5 @@
 """On-demand MPRIS sessions shared by the authenticated Remote listeners."""
+from user_errors import UserError
 import base64
 import hashlib
 import logging
@@ -350,7 +351,7 @@ class Media:
 
     def set_output(self, action, value):
         if not self.audio:
-            raise ValueError('System audio unavailable')
+            raise UserError('System audio unavailable')
         self.audio(action, value)
         self.output_checked = 0
 
@@ -362,27 +363,27 @@ class Media:
                 self.notify()
                 return {'ok': True, 'revision': str(self.revision)}
             if not self.bus or not any(r['id'] == owner for r in self.rows):
-                raise ValueError('Player unavailable')
+                raise UserError('Player unavailable')
             row = None
             try:
                 row, track = self.read(owner)
                 if not row or data.get('token') != row['token']:
-                    raise ValueError('Media changed')
+                    raise UserError('Media changed')
                 value = data.get('value')
                 variant = self.glib.Variant
                 if action in ('SystemVolume', 'SystemMute'):
                     if 'Volume' in row['actions'] or not self.output:
-                        raise ValueError('System audio unavailable')
+                        raise UserError('System audio unavailable')
                     self.set_output(action, value)
                 elif action not in row['actions']:
-                    raise ValueError('Media changed')
+                    raise UserError('Media changed')
                 elif action == 'Volume':
                     if not number(value) or value > max(1, row['volume'], self.peaks.get(owner, 0)):
-                        raise ValueError('Invalid volume')
+                        raise UserError('Invalid volume')
                     self.call(owner, PROPS, 'Set', variant('(ssv)', (PLAYER, 'Volume', variant('d', float(value)))))
                 elif action == 'Seek':
                     if not number(value) or value > row['duration']:
-                        raise ValueError('Invalid position')
+                        raise UserError('Invalid position')
                     try:
                         self.call(owner, PLAYER, 'SetPosition', variant('(ox)', (track, round(value*1e6))))
                     except self.glib.Error as error:
@@ -391,7 +392,7 @@ class Media:
                             raise
                         current, _ = self.read(owner)
                         if not current or row['token'] != current['token'] or 'Seek' not in current['actions']:
-                            raise ValueError('Media changed') from error
+                            raise UserError('Media changed') from error
                         offset = round((value-current['position'])*1e6)
                         self.call(owner, PLAYER, 'Seek', variant('(x)', (offset,)))
                 else:
@@ -401,7 +402,7 @@ class Media:
                     if len(self.rejected) >= 32:
                         self.rejected.pop(next(iter(self.rejected)))
                     self.rejected.setdefault(row['token'], set()).add(action)
-                raise ValueError('Player rejected control') from error
+                raise UserError('Player rejected control') from error
             finally:
                 self.notify()
             return {'ok': True, 'revision':str(self.revision)}

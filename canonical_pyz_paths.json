@@ -1,6 +1,10 @@
 {
   "__main__.py": "__main__.py",
   "assets/bcm-icon.png": "assets/bcm-icon.png",
+  "automation_config.py": "automation_config.py",
+  "automation_execution.py": "automation_execution.py",
+  "automation_wake.py": "automation_wake.py",
+  "user_errors.py": "user_errors.py",
   "automation.py": "automation.py",
   "automation_state.py": "automation_state.py",
   "action_retry.py": "action_retry.py",

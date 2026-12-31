@@ -64,7 +64,7 @@ class BugReportTests(unittest.TestCase):
     def test_build_url_allowlist_sanitizes_and_encodes(self):
         title = 'Crash ' + 'x' * 200 + ' token=super-secret-title'
         body = f'Path {self.home}/file\nBearer 0123456789abcdef0123456789abcdef.SecretBody\n#pair=private-invite'
-        url = self.bcm.manager_diagnostics.build_bug_report_url(title, body)
+        url, _ = self.bcm.manager_diagnostics._build_bug_report_url(title, body)
         self.assertTrue(url.startswith(self.bcm.core.GITHUB_ISSUES_NEW_URL + '?'))
         parsed = urlsplit(url)
         self.assertEqual(parsed.scheme, 'https')
@@ -78,8 +78,9 @@ class BugReportTests(unittest.TestCase):
         self.assertNotIn(str(self.home), query['body'][0])
 
     def test_build_url_caps_length_and_adds_note(self):
-        url = self.bcm.manager_diagnostics.build_bug_report_url('Very long report', 'line of detail\n' * 2000)
+        url, truncated = self.bcm.manager_diagnostics._build_bug_report_url('Very long report', 'line of detail\n' * 2000)
         self.assertTrue(url.startswith(self.bcm.core.GITHUB_ISSUES_NEW_URL + '?'))
+        self.assertTrue(truncated)
         self.assertLessEqual(len(url), self.bcm.manager_diagnostics.BUG_REPORT_URL_LIMIT)
         body = parse_qs(urlsplit(url).query)['body'][0]
         self.assertIn('Report truncated to fit the GitHub URL', body)

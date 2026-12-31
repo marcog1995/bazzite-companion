@@ -33,3 +33,5 @@ For existing devices recheck the stored realm before granting a new sensitive sc
 Bound HTTP reuse to successful bodyless GETs with spare idle slots. Reauthorize each request and close on errors, uploads, downloads and signaling. Mask IPv4, IPv6 and hardware addresses across each Support Bundle and keep arbitrary service output out of exports.
 
 Keep launcher as the general Apps & Automation page and app-launcher as its only Quick Control. Validate the stored realm and dependencies on permission changes. Verify migration from both numbered and unnumbered experimental versions.
+
+Use UserError for reviewed public validation text. Never include command output, identifiers, credentials or private paths. Keep unreviewed exceptions behind remote_message fallbacks.

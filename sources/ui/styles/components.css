@@ -525,3 +525,4 @@ select option,select optgroup{background:var(--panel);color:var(--fg)}
 
 #guidedPairControls #remotePairToggle {display:none}
 .sp-create .sp-base-field select {padding-block:0;line-height:normal}
+dialog.sequence-preview{resize:both;min-width:min(20rem,90vw);min-height:min(14rem,80dvh)}

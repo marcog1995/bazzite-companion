@@ -399,7 +399,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             state['knownControllers'] = {pad:'Steam Controller'}
         a.manage(dict(op='save',kind='routine',name='Quiet',steps=[step]))
         key, = a.store()
-        with patch.object(a,'authority',return_value=['control','custom']):
+        with patch('automation_config.authority',return_value=['control','custom']):
             self.assertEqual(a.manage({},'phone')['items'][0]['id'],key)
             a.manage(dict(op='save',kind='profile',event='wake',name='Wake',steps=[step,dict(id=key)]),'phone')
             a.manage(dict(op='disable',id=key),'phone')
@@ -745,7 +745,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.assertIn('ELSE',' '.join(a.store()[saved['id']]['trace']))
         a.manage(dict(rule,name='Early',event='wake-any'))
         with (patch.object(a.state.Snapshot,'read',return_value=devices(True)),
-              patch.object(a,'submit') as submit):
+              patch('automation_wake.submit') as submit):
             window = a.WakeWindow()
             window.observe(set())
             submit.assert_not_called()
@@ -800,7 +800,10 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 ([{},PermissionError()],2,'Action failed · Permission revoked'),
                 ([{},{},{}],3,'Completed')]:
             with patch.object(a.manager_catalog,'run_test_action',side_effect=outcomes) as run:
-                a.submit(a.store()[key],True)
+                if status=='Completed with errors':
+                    a.execute_registered([key,a.signature(a.store()[key])])
+                else:
+                    a.submit(a.store()[key],True)
                 self.assertEqual(run.call_count,count)
                 saved = a.store()[key]
                 self.assertTrue(saved['result'].startswith(status),saved['result'])
@@ -826,7 +829,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
               patch.object(a.manager_displays,'selection_inventory',side_effect=lambda kind:dict(output=live)),
               patch.object(a.remote_streaming,'require_capture_idle'),
               patch.object(a.time,'sleep') as sleep,
-              patch.object(a,'switch_session',side_effect=change),
+              patch('automation_execution.switch_session',side_effect=change),
               patch.object(a.core.DISPLAY_AUDIO,'select_output',side_effect=lambda *args,**kw:order.append(kw['expected_key']))):
             a.manage(dict(op='save',kind='profile',event='wake',name='TV',confirm=True,steps=[audio,dict(id=game)]))
             live[0]['available'] = False
@@ -1035,9 +1038,9 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         def save(name,*actions):
             a.manage(dict(op='save',kind='profile',name=name,event='wake',confirm=True,steps=[dict(id=k) for k in actions]))
         order = []
-        with (patch.object(a,'choices',return_value=options),
+        with (patch('automation_config.choices',return_value=options),
               patch.object(a.remote_streaming,'require_capture_idle'),
-              patch.object(a,'switch_session',side_effect=lambda *args:order.append('switch')),
+              patch('automation_execution.switch_session',side_effect=lambda *args:order.append('switch')),
               patch.object(a.manager_catalog,'run_test_action',side_effect=[ValueError(),{},{}])):
             save('A',action['id'])
             save('B',action['id'],game)
@@ -1062,7 +1065,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         for event,device in [('wake-any','Controller'),('wake-none','Mouse')]:
             a.manage(dict(op='save',kind='profile',name=device,event=event,deviceType=device,steps=[dict(id=item['id'])]))
         window = a.WakeWindow()
-        with patch.object(a,'submit') as submit:
+        with patch('automation_wake.submit') as submit:
             window.observe({'pad'})
             window.observe({'pad','second'})
             submit.assert_called_once()
@@ -1174,7 +1177,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             saved, = a.store().values()
             restored, = a.imported(json.loads(json.dumps(a.portable()))).values()
             self.assertEqual(restored['conditions'],tree)
-            with patch.object(a,'authority',return_value=['control','custom']):
+            with patch('automation_config.authority',return_value=['control','custom']):
                 self.assertEqual(a.manage({},'phone')['items'][0]['conditions'],tree)
             self.assertTrue(a.submit(saved,True))
             self.assertEqual(order,['delay']*4+['check','action','action'])
@@ -1227,6 +1230,115 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             edges.begin([rule],'game',121)
             self.assertFalse(observe(before,122))
 
+    def test_selected_steam_worker_uses_only_reviewed_processes(self):
+        import pc_status as pc
+        import shutil
+        import subprocess
+        for name in ('steam-ssh','steam-actions.py'):
+            shutil.copyfile(SRC_DIR/'bcm-components/bcm-toolkit/bin'/name,self.bin_dir/name)
+            (self.bin_dir/name).chmod(0o700)
+        steam = self.home/'.steam/steam/steamapps'
+        folder = steam/'common/Puzzle'
+        folder.mkdir(parents=True)
+        shutil.copy('/usr/bin/sleep',folder/'puzzle')
+        (steam/'appmanifest_42.acf').write_text('"appid" "42" "name" "Puzzle" "installdir" "Puzzle" "StateFlags" "4"')
+        # Substitute only the outer user-manager boundary. A second --no-block
+        # handoff would fail, even if a different game has focus.
+        runner = self.bin_dir/'systemd-run'
+        runner.write_text('''#!/bin/bash
+set -eu
+while [[ "$1" != -- ]]; do shift; done
+shift
+exec "$@"
+''')
+        runner.chmod(0o700)
+        with (patch.dict(os.environ,HOME=str(self.home),PATH=str(self.bin_dir)+':/usr/bin:/bin'),
+              patch.object(pc.bcm_paths,'data_dir',return_value=self.bin_dir.parent),
+              subprocess.Popen([folder/'puzzle','30'],env={'SteamAppId':'42'}) as game,
+              subprocess.Popen(['/usr/bin/sleep','30'],env={'SteamAppId':'43'}) as other):
+            try:
+                first = pc._identity('42',Path('/proc')/str(game.pid))
+                wrong = pc._identity('42',Path('/proc')/str(other.pid))
+                self.assertFalse(pc.quit_active_game('42',[wrong]))
+                self.assertFalse(pc.quit_active_game('42',[(*first[:2],first[2]+1,first[3])]))
+                self.assertIsNone(game.poll())
+                data = dict(op='quitGame',confirm=True,id='42',instance=pc.instance('42',[first]))
+                self.assertEqual(pc.quit_game(data)['message'],'Game closed.')
+                self.assertIsNotNone(game.poll())
+                self.assertIsNone(other.poll())
+            finally:
+                game.kill()
+                other.kill()
+
+    def test_stream_guard_is_fatal_and_preserves_reason(self):
+        a,item = self.automation_fixture()
+        item['safeAudio'] = False
+        a.manage(dict(op='save',kind='routine',name='Blocked',steps=[dict(id=item['id'],onFailure='continue')]))
+        row, = a.store().values()
+        with (patch.object(a.remote_streaming,'unit_state',return_value='active'),
+              patch.object(a.manager_catalog,'run_test_action') as run):
+            self.assertFalse(a.submit(row,True))
+            run.assert_not_called()
+            saved = a.store()[row['id']]['history'][0]
+            self.assertIn('Stop Remote Streaming',saved['result'])
+            self.assertIn(a.remote_streaming.CAPTURE_BLOCKED,saved['trace'])
+
+    def test_audio_predicates_wait_for_default_and_reconnect(self):
+        a,_ = self.automation_fixture()
+        for kind in ('output','input'):
+            leaf = dict(kind=kind,ids=['a'])
+            row = dict(conditions=dict(match='all',items=[leaf]),elseSteps=[{}])
+            active = dict(id='b',current=True,available=True)
+            for targets,result in [([],None),([active],False),([active,dict(id='a',available=False,current=False)],False),
+                                   ([active,dict(active,id='a')],None),([dict(active,id='a')],True)]:
+                snap = a.state.Snapshot()
+                snap.cache['audio'] = {kind:targets}
+                self.assertIs(snap.predicate(leaf),result)
+                self.assertEqual(a.needs_reconnect(row,snap),result is not True)
+                if result is None:
+                    with self.assertRaises(a.Skipped):
+                        a.check_state(dict(row,_snapshot=snap))
+                else:
+                    self.assertEqual(a.check_state(dict(row,_snapshot=snap)),'steps' if result else 'elseSteps')
+
+    def test_idle_rules_remain_editable_without_provider(self):
+        a,item = self.automation_fixture()
+        rule = dict(op='save',kind='profile',name='Idle',event='idle+',minutes=3,
+                    conditions=dict(match='all',items=[dict(kind='idle',minutes=2)]),steps=[dict(id=item['id'])])
+        with patch.object(a.state,'catalog',return_value=(a.state.CONDITIONS,a.state.EVENTS)):
+            a.manage(rule)
+        key, = a.store()
+        with patch.object(a.state,'catalog',return_value=({},{})):
+            a.manage(dict(rule,id=key,enabled=False,name='Renamed',minutes=5))
+            a.manage(dict(op='enable',id=key))
+            self.assertTrue(a.store()[key]['enabled'])
+            self.assertEqual(a.store()[key]['name'],'Renamed')
+
+    def test_compatible_pending_wake_switch_does_not_delay_or_repeat(self):
+        a,_ = self.automation_fixture()
+        action = dict(id='sessions-'+'3'*12,name='Game',transition='game',binding='fixed',risk=True)
+        with (patch.object(a.remote_integrations,'registry',return_value={action['id']:action}),
+              patch.object(a.remote_streaming,'require_capture_idle'),
+              patch('automation_execution.switch_session') as switch):
+            for event in ('wake','wake-any'):
+                a.manage(dict(op='save',kind='profile',name=event,event=event,confirm=True,steps=[dict(id=action['id'])]))
+            window = a.WakeWindow()
+            window.observe(set())
+            switch.assert_called_once()
+            window.observe({'pad'},final=True)
+            switch.assert_called_once()
+            self.assertTrue(all(r['result']=='Completed' for r in a.store().values()))
+            switch.reset_mock()
+            opposite = dict(action,id='sessions-'+'4'*12,transition='desktop',binding='other')
+            with patch.object(a.remote_integrations,'registry',return_value={x['id']:x for x in (action,opposite)}):
+                a.manage(dict(op='save',kind='profile',name='Other',event='wake-none',confirm=True,steps=[dict(id=opposite['id'])]))
+                window = a.WakeWindow()
+                window.observe(set())
+                switch.assert_not_called()
+                window.observe(set(),final=True)
+                switch.assert_not_called()
+                self.assertIn('Session conflict',next(r['result'] for r in a.store().values() if r['event']=='wake-none'))
+
     def test_quit_game_requires_live_instance_and_control(self):
         import pc_status as pc
         import remote_server
@@ -1249,7 +1361,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pc.quit_game(data)
             helper.return_value.returncode=0
-            self.assertIn('requested',pc.quit_game(data)['message'])
+            self.assertIn('closed',pc.quit_game(data)['message'])
         proofs=[('42','5',10,'game'),('7','6',10,'other')]
         token=pc.instance('42',proofs)
         with patch.object(pc,'playing') as playing,patch.object(pc,'quit_active_game',return_value=True) as close:
@@ -1262,7 +1374,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             self.assertFalse(pc.request_close('42','b'*64))
             close.assert_not_called()
             self.assertTrue(pc.request_close('42',token))
-            close.assert_called_once_with('42')
+            close.assert_called_once_with('42',proofs[:1])
 
     def test_persistent_display_identity_and_labels(self):
         a,_ = self.automation_fixture()
@@ -1295,7 +1407,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
 
     def test_quit_observation_deduplicates_concurrent_game_edges(self):
         a,item = self.automation_fixture()
-        with patch.object(a,'event_targets',return_value={'42':'Game'}):
+        with patch('automation_config.event_targets',return_value={'42':'Game'}):
             a.manage(dict(op='save',kind='profile',event='game-',target='42',name='End',steps=[dict(id=item['id'])]))
         trigger = a.Triggers()
         both = dict(id='42',runningIds=['42','84'])
@@ -1417,7 +1529,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             routine, = a.store()
             for name,action in [('A',routine),('Z',item['id'])]:
                 a.manage(dict(op='save',kind='profile',event='wake',name=name,steps=[dict(id=action)],confirm=True))
-            with patch.object(a,'submit') as submit:
+            with patch('automation_wake.submit') as submit:
                 a.dispatch_wake_cycle(set())
                 self.assertEqual([call.args[0]['name'] for call in submit.call_args_list],['Z','A'])
 
@@ -1447,7 +1559,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         with (patch.object(a.remote_streaming,'session_kind',return_value='wayland'),
               patch.object(a.wake,'device_sources',return_value=({'pad':dict(deviceType='Controller',connected=True)},set())),
               patch.object(a.time,'monotonic',side_effect=range(0,200,7)),
-              patch.object(a,'submit') as submit):
+              patch('automation_wake.submit') as submit):
             a.dispatch_startup()
             a.dispatch_startup()
             a.dispatch_wake_cycle({'pad'})
@@ -1466,7 +1578,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         choices = {v['id']:v for v in (item,output,switch)}
         steps = [dict(id=item['id']),dict(id=output['id'],params={'display':'a'*64}),
                  dict(id=switch['id']),dict(id=item['id'])]
-        with (patch.object(a,'choices',return_value=choices),
+        with (patch('automation_config.choices',return_value=choices),
               patch.object(a.manager_displays,'resolve_selection'),
               patch.object(a.remote_streaming,'require_capture_idle'),
               patch.object(a.manager_catalog,'run_test_action',side_effect=lambda *args,**kwargs:order.append('audio')),
@@ -1557,7 +1669,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             a.manage(dict(op='save',kind='profile',event='wake',name=mode,
                           modeFilter=mode,steps=[dict(id=item['id'])]))
         for mode in ('desktop','game',None):
-            with patch.object(a,'submit') as submit:
+            with patch('automation_wake.submit') as submit:
                 a.dispatch_wake_cycle(set(),**({'pre_mode':mode} if mode else {}))
                 self.assertCountEqual([c.args[0]['name'] for c in submit.call_args_list],
                                       ['any',mode] if mode else ['any'])
@@ -1574,7 +1686,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         def run(row,wait):
             clock[0] += 3
         with (patch.object(a.time,'monotonic',side_effect=lambda:clock[0]),
-              patch.object(a,'submit',side_effect=run) as submit):
+              patch('automation_wake.submit',side_effect=run) as submit):
             a.dispatch_wake_cycle({'pad'},cancel_event=cancel)
         self.assertEqual(submit.call_count,2)
         cancel.wait.assert_called_once_with(2)
@@ -1722,7 +1834,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             a.manage(dict(base,id=rule['id'],event='wake-none-selected',deviceType='Mouse',targets=[pointer]))
             a.manage(dict(base,name='Radio',event='wake-any',deviceType='Wireless Receiver'))
             a.manage(dict(base,name='Legacy negative',event='wake-none'))
-        with patch.object(a,'submit') as submit:
+        with patch('automation_wake.submit') as submit:
             a.dispatch_wake_cycle({radio},device_types={radio:'Wireless Receiver'})
             self.assertEqual({call.args[0]['name'] for call in submit.call_args_list},{'Pointer','Radio','Legacy negative'})
             submit.reset_mock()
@@ -1869,7 +1981,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         (self.custom_bin.parent/'backend/automation.py').touch()
         save = dict(op='save',kind='launch',app='legacy',name='Portal 2',register=True)
         with patch.object(a.pc_status,'applications',return_value=[(target,'620')]), \
-                patch.object(a,'authority',return_value=['control','custom']):
+                patch('automation_config.authority',return_value=['control','custom']):
             for writer,reader in [(None,'phone'),('phone',None)]:
                 a.manage(save,writer)
                 catalog = a.manage({},reader)
@@ -1989,7 +2101,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
 
     def test_streaming_launch_journal_and_recovery(self):
         import automation
-        with patch.object(automation,'authority'), patch.object(automation,'verify'), \
+        with patch('automation_config.authority'), patch('automation_execution.verify'), \
                 patch.object(automation.remote_layout,'journal_path',return_value=self.home), \
                 patch.object(automation.remote_streaming,'active',return_value=True) as active, \
                 patch.object(automation.pc_status,'launch',return_value=True) as launch:
@@ -2233,7 +2345,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
     def test_launcher_service_requires_live_process_and_catalog(self):
         import pc_status as pc
         key='app-'+'a'*24
-        unit=self.home/'fs/cgroup/user.slice'/f'user-{os.getuid()}.slice/user@1.service/app.slice'/f'bcm-launch-{key}-1234567890abcdef.service'
+        unit=self.home/'fs/cgroup/user.slice'/f'user-{os.getuid()}.slice/user@{os.getuid()}.service/app.slice'/f'bcm-launch-{key}-1234567890abcdef.service'
         unit.mkdir(parents=True)
         (unit/'cgroup.procs').write_text('123')
         pid=self.home/'123'
@@ -2253,7 +2365,26 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 patch.object(pc,'_launcher_icon',return_value='icon'):
             self.assertIsNone(pc.launched_app())
             item.get_categories.return_value='Game;LogicGame;'
-            self.assertEqual(pc.launched_app()['name'],'Puzzle')
+            game = pc.launched_app()
+            self.assertEqual(game['name'],'Puzzle')
+            with patch.object(pc.subprocess,'run') as command:
+                command.return_value.returncode = 0
+                self.assertFalse(pc.request_close(key,'0'*64))
+                command.assert_not_called()
+                command.return_value.stdout='Transient=no'
+                self.assertFalse(pc.request_close(key,game['instance']))
+                self.assertEqual(command.call_args.args[0][2],'show')
+                command.return_value.stdout='Transient=yes\nActiveState=active\nControlGroup=/'+str(unit.relative_to(self.home/'fs/cgroup'))
+                self.assertFalse(pc.request_close(key,game['instance']))
+                self.assertEqual(command.call_args.args[0],['systemctl','--user','stop',unit.name])
+                def stop(args,**kwargs):
+                    if args[2]=='stop':
+                        (pid/'stat').unlink()
+                        (unit/'cgroup.events').write_text('populated 0')
+                    return command.return_value
+                command.side_effect = stop
+                self.assertTrue(pc.request_close(key,game['instance']))
+                (pid/'stat').write_text('123 (App) S '+'0 '*20)
             with patch.object(pc,'games',return_value=[]),patch.object(pc,'tracked',return_value={'42':{'123'}}), \
                     patch.object(pc,'shortcuts',return_value={'42':('Puzzle',str(target))}), \
                     patch.object(pc,'steam_roots',return_value=[]),patch.object(pc,'game_mode_apps',return_value=({'42'},'42')):

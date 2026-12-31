@@ -1,6 +1,7 @@
 """Display detection, saved layout profiles and their audio output."""
 from __future__ import annotations
 
+from user_errors import UserError
 import copy
 import hashlib
 import importlib.util
@@ -74,10 +75,10 @@ def select_display(device_id, *, desktop_only=False):
         return updated
     display = core.BIN/'display-ssh'
     if not display.is_file():
-        raise ValueError('Install Display Profiles in the Manager.')
+        raise UserError('Install Display Profiles in the Manager.')
     capture.require_capture_idle()
     if remote_layout.journal_path().exists():
-        raise ValueError('Resolve display recovery before switching displays.')
+        raise UserError('Resolve display recovery before switching displays.')
     if not live['canSelect']:
         raise ValueError(live['message'] or 'This display is no longer available for selection.')
     if capture.session_kind()=='wayland':
@@ -87,10 +88,10 @@ def select_display(device_id, *, desktop_only=False):
     def apply(args):
         capture.require_capture_idle()
         if remote_layout.journal_path().exists():
-            raise ValueError('Display recovery is pending.')
+            raise UserError('Display recovery is pending.')
         result = core.script_check([str(display),*args], 8)
         if result['code']:
-            raise ValueError('KDE rejected the layout change.')
+            raise UserError('KDE rejected the layout change.')
     return display_backend().select_display(device_id, connected_displays, apply)
 
 
@@ -185,15 +186,15 @@ def check_profile_references(data, *, mappings=None, automations=None, preferenc
     for entry in automations.values():
         for clause in entry.get('conditions',{}).get('items',[]):
             if any(rule.get('kind')=='layout' and removed.intersection(rule['ids']) for rule in clause.get('items',[clause])):
-                raise ValueError('Reassign the display profile condition before removing its profile.')
+                raise UserError('Reassign the display profile condition before removing its profile.')
         if any(step['id'] in lost for step in entry.get('steps',[])+entry.get('elseSteps',[])):
-            raise ValueError('Reassign the automation step before removing its display profile or alias.')
+            raise UserError('Reassign the automation step before removing its display profile or alias.')
 
 
 @core.controller_config_lock()
 def save_screens(data, baseline=None, *, mappings=None, automations=None):
     if baseline is not None and baseline != get_screens()['doc']:
-        raise ValueError('The saved display profiles changed. Keep this editor open to review your edits before reloading.')
+        raise UserError('The saved display profiles changed. Keep this editor open to review your edits before reloading.')
     if isinstance(data,dict) and 'streamingProfiles' not in data and baseline is None:
         previous=get_screens()['doc']
         if 'streamingProfiles' in previous:
@@ -222,7 +223,7 @@ def installed_display_names():
 def screen_preview(name, doc=None):
     obj=(core.SCREENS.validate(doc) if doc is not None else get_screens()['doc'])['profiles'].get(name)
     if not obj:
-        raise ValueError('Screen profile not found')
+        raise UserError('Screen profile not found')
     cmd=shlex.join(core.SCREENS.command(obj))
     audio_note=core.DISPLAY_AUDIO.preview_profile_audio(obj)
     return {'command':cmd+'\n'+audio_note,'audioPreview':audio_note,'profile':obj}
@@ -298,14 +299,16 @@ def connected_panel_ids():
 
 def selection_inventory(kind):
     if kind in ('audio','microphone'):
-        _, source, _ = core.DISPLAY_AUDIO._run_pactl(['get-default-source'])
+        status, source, _ = core.DISPLAY_AUDIO._run_pactl(['get-default-source'])
         outputs = screen_audio_outputs()
         choices = audio_choices(outputs, core.DISPLAY_AUDIO.microphone_inventory(), source.strip())
+        if status:
+            choices['inputServiceUnavailable'] = True
         if outputs.get('available') is False:
             choices['outputServiceUnavailable'] = True
         return {'input':choices['input']} if kind=='microphone' else choices
     if kind not in ('display','directDisplay','gameDisplay'):
-        raise ValueError('Unknown selector.')
+        raise UserError('Unknown selector.')
     data = connected_displays(physical_only=True) if kind=='gameDisplay' else connected_displays()
     game = data['sessionMode']=='game'
     rows = []
@@ -376,11 +379,11 @@ def selection_params(kind, params):
     if (not isinstance(params,dict) or not params or set(params)-fields
             or any(not isinstance(value,str) or not re.fullmatch('[a-f0-9]{64}',value)
                    for value in params.values())):
-        raise ValueError('Choose an available device.')
+        raise UserError('Choose an available device.')
     return params
 
 
-class SelectionUnavailable(ValueError):
+class SelectionUnavailable(UserError):
     """The reviewed device may still be connecting."""
 
 
@@ -392,7 +395,7 @@ class InactiveRoute(SelectionUnavailable):
     pass
 
 
-class AmbiguousSelection(ValueError):
+class AmbiguousSelection(UserError):
     pass
 
 
@@ -457,7 +460,7 @@ def selection_current(ticket):
     return path.is_file() and not path.is_symlink() and path.read_bytes()==token
 
 
-class Superseded(ValueError):
+class Superseded(UserError):
     pass
 
 
@@ -477,7 +480,7 @@ def apply_selection(kind, params, ticket=None):
             connector = selected['display']['connector']
             result = save_gamemode_display(connector)
             if result.get('selected') != connector:
-                raise ValueError('Game Mode output could not be verified.')
+                raise UserError('Game Mode output could not be verified.')
             return result
         if kind in ('display','directDisplay'):
             result = select_display(selected['display']['live'],desktop_only=kind=='display')
@@ -497,19 +500,19 @@ def apply_selection(kind, params, ticket=None):
 def screen_test_audio(name, doc=None):
     obj=(core.SCREENS.validate(doc) if doc is not None else get_screens()['doc'])['profiles'].get(name)
     if not obj:
-        raise ValueError('Screen profile not found')
+        raise UserError('Screen profile not found')
     return core.DISPLAY_AUDIO.apply_profile_audio(obj, wait_seconds=1.5, settle_seconds=0.0)
 
 
 def apply_screen(name, confirmed):
     if not confirmed:
-        raise ValueError('Confirmation required to apply display settings')
+        raise UserError('Confirmation required to apply display settings')
     if not (core.BIN/'display-profiles').is_file():
-        raise ValueError('Toolkit not installed: install the core component first')
+        raise UserError('Toolkit not installed: install the core component first')
     if not isinstance(name,str) or not core.SCREENS.PROFILE.fullmatch(name):
-        raise ValueError('Invalid profile name')
+        raise UserError('Invalid profile name')
     if name not in get_screens()['doc']['profiles']:
-        raise ValueError('Screen profile does not exist')
+        raise UserError('Screen profile does not exist')
     out=core.script_check([str(core.BIN/'display-profiles'),'apply',name],20)
     return {'message':out['output'], 'exit':out['code']}
 
@@ -552,10 +555,10 @@ def save_gamemode_display(output_name):
     env_file = bcm_paths.game_output_path(core.HOME)
     if (env_file.parent.is_symlink() or env_file.is_symlink() or
             env_file.exists() and bcm_paths.managed_game_output(core.HOME) is None):
-        raise ValueError('Game Mode display settings contain unmanaged data.')
+        raise UserError('Game Mode display settings contain unmanaged data.')
     value = str(output_name or '').strip()
     if value and not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,60}', value):
-        raise ValueError('Invalid display connector name.')
+        raise UserError('Invalid display connector name.')
     if not value:
         env_file.unlink(missing_ok=True)
         return {**gamemode_display_state(), 'message': 'Game Mode display reset to Automatic (Bazzite default).'}
@@ -748,25 +751,25 @@ def cec_command(action, setting=None, value=None):
     if state['status'] == 'disabled' and action not in ('enable','disable'):
         state = cec_state(force=True)
     if state['status'] == 'hardware_unavailable':
-        raise ValueError('No HDMI-CEC adapter is available on this PC.')
+        raise UserError('No HDMI-CEC adapter is available on this PC.')
     if state['status'] == 'error':
         raise ValueError(state['message'])
     if action == 'enable':
         if state['serviceEnabled'] == 'masked':
-            raise ValueError('cecd.service is masked on this system. Use Bazzite ujust cec-mode native to enable native CEC.')
+            raise UserError('cecd.service is masked on this system. Use Bazzite ujust cec-mode native to enable native CEC.')
         subprocess.run(['systemctl', '--user', 'enable', '--now', 'cecd.service'], check=True, timeout=10)
         return cec_state(force=True)
     if action == 'disable':
         if state['serviceEnabled'] == 'masked':
-            raise ValueError('cecd.service is managed by Bazzite dgpu mode (masked).')
+            raise UserError('cecd.service is managed by Bazzite dgpu mode (masked).')
         subprocess.run(['systemctl', '--user', 'disable', '--now', 'cecd.service'], check=True, timeout=10)
         return cec_state(force=True)
     if action == 'setting':
         if setting not in CEC_STEAMOS_SETTINGS or not isinstance(value, bool):
-            raise ValueError('Choose a supported HDMI-CEC setting and boolean state.')
+            raise UserError('Choose a supported HDMI-CEC setting and boolean state.')
         steamosctl = shutil.which('steamosctl')
         if not steamosctl or state['serviceActive'] != 'active':
-            raise ValueError('Native SteamOS/Bazzite CEC settings require steamosctl with cecd.service active.')
+            raise UserError('Native SteamOS/Bazzite CEC settings require steamosctl with cecd.service active.')
         setter = CEC_STEAMOS_SETTINGS[setting][1]
         res = subprocess.run([steamosctl, setter, 'enable' if value else 'disable'],
                              capture_output=True, text=True, timeout=8)
@@ -774,9 +777,9 @@ def cec_command(action, setting=None, value=None):
             raise ValueError((res.stderr or res.stdout or 'Could not update HDMI-CEC setting.').strip()[:240])
         return {'ok': True, 'action': 'setting', 'setting': setting, 'value': value, 'state': cec_state(force=True)}
     if state['status'] != 'enabled':
-        raise ValueError('Enable HDMI-CEC before sending CEC commands.')
+        raise UserError('Enable HDMI-CEC before sending CEC commands.')
     if action not in state['supportedOperations']:
-        raise ValueError('This HDMI-CEC operation is unavailable with the current adapter and tools.')
+        raise UserError('This HDMI-CEC operation is unavailable with the current adapter and tools.')
     try:
         core.SCREENS.send_cec(action, state['devices'], state['serviceActive'] == 'active',
                               state['physicalAddress'])

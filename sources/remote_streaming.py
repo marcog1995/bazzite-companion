@@ -34,6 +34,7 @@ import os
 from pathlib import Path
 
 import bcm_log
+from user_errors import UserError
 import bcm_paths
 import host_dependencies
 import platform
@@ -1484,10 +1485,10 @@ def unit_state(unit):
     if values.get('LoadState') == 'not-found':
         return 'inactive'
     if result.returncode or 'ActiveState' not in values:
-        raise ValueError('Could not inspect the Manager streaming service.')
+        raise UserError('Could not inspect the Manager streaming service.')
     if values['ActiveState'] in ('inactive','failed'):
         if any(values.get(key,'0') != '0' for key in ('MainPID','ControlPID')):
-            raise ValueError('Streaming processes have not exited.')
+            raise UserError('Streaming processes have not exited.')
         group = values.get('ControlGroup')
         if group:
             try:
@@ -1496,13 +1497,16 @@ def unit_state(unit):
                 pass  # The transient cgroup was already collected.
             else:
                 if 'populated 0' not in events.splitlines():
-                    raise ValueError('Streaming processes still own the capture group.')
+                    raise UserError('Streaming processes still own the capture group.')
     return values['ActiveState']
+
+
+CAPTURE_BLOCKED = 'Stop Remote Streaming before changing or accepting the display layout.'
 
 
 def require_capture_idle():
     if any(unit_state(unit) not in ('inactive','failed') for unit in (BRIDGE_UNIT,HOST_UNIT,bcm_paths.LEGACY_STREAM_UNIT)):
-        raise ValueError('Stop Remote Streaming before changing or accepting the display layout.')
+        raise UserError(CAPTURE_BLOCKED)
 
 
 def stop_unit(unit):

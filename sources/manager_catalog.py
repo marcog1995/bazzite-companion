@@ -1,6 +1,7 @@
 """Aliases, SSH command catalog, favorites and running actions."""
 from __future__ import annotations
 
+from user_errors import UserError
 import os
 import re
 import shlex
@@ -65,11 +66,11 @@ def ssh_target_command(descriptor):
 @core.controller_config_lock()
 def save_alias_settings(doc):
     if not isinstance(doc,dict) or set(doc)-{'version','overrides','extra'} or doc.get('version')!=1:
-        raise ValueError('Invalid alias configuration')
+        raise UserError('Invalid alias configuration')
     if not isinstance(doc.get('overrides'),dict) or not isinstance(doc.get('extra'),dict):
-        raise ValueError('Invalid alias settings')
+        raise UserError('Invalid alias settings')
     if len(doc['overrides'])>256 or len(doc['extra'])>256:
-        raise ValueError('Too many aliases')
+        raise UserError('Too many aliases')
     # Changing an alias name is safe (bindings use stable IDs). Removing the last
     # alias from an assigned action is not: never leave active mappings orphaned.
     future={ 'target:'+t for t in core.ALIASES._registry(preferences=doc)[1].values() }
@@ -96,13 +97,13 @@ def save_alias_settings(doc):
 def delete_custom_action(action):
     doc=manager_actions.load_custom_actions()
     if action not in doc['actions']:
-        raise ValueError('Unknown custom action')
+        raise UserError('Unknown custom action')
     # Do not silently break existing bindings.
     for which in ('steam','dualsense','dualshock4','xbox'):
         if any(b['action'] in (action, 'target:custom:'+action) for b in manager_controllers.controller_bindings(which)):
-            raise ValueError('Remove this action from controller bindings before unregistering')
+            raise UserError('Remove this action from controller bindings before unregistering')
     if any(b['action'] in (action, 'target:custom:'+action) for b in manager_keyboard.get_hotkeys()['bindings']):
-        raise ValueError('Remove this action from keyboard bindings before unregistering')
+        raise UserError('Remove this action from keyboard bindings before unregistering')
     script,_=manager_actions.custom_action_entry(doc['actions'][action])
     # Only remove an executable once the last registered variant referencing
     # its filename is deleted. Never traverse or unlink arbitrary paths.
@@ -110,10 +111,10 @@ def delete_custom_action(action):
     in_use=any(manager_actions.custom_action_entry(value)[0]==script for value in doc['actions'].values())
     candidate=core.CUSTOM_BIN/script
     if not in_use and candidate.is_symlink():
-        raise ValueError('Managed action path is a symlink; remove it manually')
+        raise UserError('Managed action path is a symlink; remove it manually')
     if not in_use and candidate.exists():
         if not candidate.is_file() or candidate.resolve().parent!=core.CUSTOM_BIN.resolve():
-            raise ValueError('Script is outside the managed actions directory')
+            raise UserError('Script is outside the managed actions directory')
     core.ALIASES.validate_aliases(actions=doc)
     backup=core.backup_atomic(manager_actions.custom_actions_path(),doc)
     aliases=core.ALIASES.sync_aliases(actions=doc)
@@ -135,7 +136,7 @@ def delete_custom_action(action):
 def restore_default_aliases(confirmed=False):
     """Restore registry defaults, with the same orphan-protection as alias editing."""
     if confirmed is not True:
-        raise ValueError('Confirm restoration of default action aliases')
+        raise UserError('Confirm restoration of default action aliases')
     try:
         result=save_alias_settings({'version':1,'overrides':{},'extra':{}})
     except ValueError as exc:
@@ -388,18 +389,18 @@ def save_action_favorites(favorites):
             not isinstance(key, str) or not ACTIONS_FAVORITE_ID.fullmatch(key) or not isinstance(label, str) or
             len(label) > 64 or any(ord(char) < 32 or ord(char) == 127 for char in label)
             for key, label in favorites.items())):
-        raise ValueError('Invalid action favorites.')
+        raise UserError('Invalid action favorites.')
     remote_access.write(core.CONF/'action-favorites.json', favorites)
 
 
 @core.controller_config_lock()
 def toggle_action_favorite(action, enabled):
     if not isinstance(action, str) or not ACTIONS_FAVORITE_ID.fullmatch(action) or type(enabled) is not bool:
-        raise ValueError('Choose an action and a favorite setting.')
+        raise UserError('Choose an action and a favorite setting.')
     favorites = action_favorites()
     if enabled and action not in favorites:
         if not any(item['id'] == action for group in actions_test_catalog()['groups'] for item in group['entries']):
-            raise ValueError('Choose an action from the menu.')
+            raise UserError('Choose an action from the menu.')
         favorites[action] = ''
         save_action_favorites(favorites)
     elif not enabled and action in favorites:
@@ -430,37 +431,37 @@ def actions_test_catalog(source=None):
 
 def resolve_test_action(action_id, text_value=''):
     if not isinstance(action_id,str) or not re.fullmatch(r'[a-z]+-[a-f0-9]{12}',action_id):
-        raise ValueError('Choose an action from the menu')
+        raise UserError('Choose an action from the menu')
     # Authorize by the Run Actions allowlist, not the broader SSH catalog.
     # This also prevents a caller guessing the ID of a clipboard-read command.
     catalog=ssh_command_catalog()['groups']
     allowed={e['id'] for g in actions_test_catalog(catalog)['groups'] for e in g['entries']}
     if action_id not in allowed:
-        raise ValueError('This action cannot be run from the Run Actions page.')
+        raise UserError('This action cannot be run from the Run Actions page.')
     matches=[(g,e) for g in catalog for e in g['entries'] if e['id']==action_id]
     if len(matches)!=1:
-        raise ValueError('Action no longer exists. Refresh the menu.')
+        raise UserError('Action no longer exists. Refresh the menu.')
     group,item=matches[0]
     action_name=item['name']
     is_text=(group['id'],action_name) in TEXT_TEST_ENTRIES or (
         group['id']=='aliases' and core.ALIASES.accepts_clipboard_arguments(action_name))
     if not isinstance(text_value,str) or len(text_value.encode('utf-8'))>32768:
-        raise ValueError('Text must be at most 32 KiB')
+        raise UserError('Text must be at most 32 KiB')
     if is_text and not text_value:
-        raise ValueError('Enter test text for this clipboard action')
+        raise UserError('Enter test text for this clipboard action')
     if not is_text and text_value:
-        raise ValueError('This action does not accept text input')
+        raise UserError('This action does not accept text input')
     if group['id']=='custom':
         # A registry entry must still exist, be executable and not be a symlink.
         args=manager_actions.custom_script_command(item['customAction'])
         if not args:
-            raise ValueError('Custom action no longer exists')
+            raise UserError('Custom action no longer exists')
     else:
         raw=shlex.split(item['command'])
         prefix='~/.local/share/bazzite-companion-manager/bin/'
         if (not raw or not raw[0].startswith(prefix) or
                 not re.fullmatch(r'[A-Za-z][A-Za-z0-9._-]{0,100}',raw[0][len(prefix):])):
-            raise ValueError('Unsafe action catalog command')
+            raise UserError('Unsafe action catalog command')
         args=[str(core.BIN/raw[0][len(prefix):]),*raw[1:]]
         if 'TEXT' in args:
             args=[t for t in args if t!='TEXT']
@@ -475,9 +476,9 @@ def resolve_test_action(action_id, text_value=''):
                 'power-ssh','session-switch','system-control'}
     if group['id']=='aliases':
         if action_name not in core.ALIASES.validate_aliases(check_files=False) or (str(core.BIN/action_name)!=args[0] and not is_text):
-            raise ValueError('Unknown action alias')
+            raise UserError('Unknown action alias')
     elif group['id']!='custom' and Path(args[0]).name not in safe_names:
-        raise ValueError('Unrecognized executable')
+        raise UserError('Unrecognized executable')
     high=test_action_requires_confirmation(group,item)
     return item,args,high,is_text
 
@@ -555,14 +556,14 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,regi
     if informational(item['component'],args):
         result=core.script_check(args,18)
         if result['code']:
-            raise ValueError('The information request timed out.' if 'timed out' in result['output']
+            raise UserError('The information request timed out.' if 'timed out' in result['output']
                              else 'The PC could not read this information.')
         output=result['output'][-10000:].strip().replace(str(core.HOME),'~')
         return {'message':'Action completed.', 'informational':True,'output':output or 'No information returned.'}
     if wait_for_command and not high and item['component'] in ('steam','system','session'):
         outcome = core.script_check(args,18)
         if outcome['code']:
-            raise ValueError('Command failed or timed out.')
+            raise UserError('Command failed or timed out.')
         return {'pending':True,'message':'Command accepted. Result unconfirmed.'}
     if high or item['component'] in ('session','steam','system'):
         subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
@@ -581,15 +582,15 @@ def _catalog_command_tokens(command):
     arbitrary executables nor arbitrary arguments are accepted here.
     """
     if not isinstance(command,str) or len(command)>1024 or not command.strip():
-        raise ValueError('Enter a complete registered command or alias')
+        raise UserError('Enter a complete registered command or alias')
     if any(ord(c)<32 or ord(c)==127 for c in command):
-        raise ValueError('Commands must be a single line')
+        raise UserError('Commands must be a single line')
     try:
         parts=shlex.split(command, posix=True)
     except ValueError as exc:
         raise ValueError('Invalid command quoting: '+str(exc)) from exc
     if not parts or len(parts)>20:
-        raise ValueError('Invalid command')
+        raise UserError('Invalid command')
     first=parts[0]
     if first.startswith('~/.local/share/bazzite-companion-manager/bin/'):
         parts[0]=str(core.BIN/first[len('~/.local/share/bazzite-companion-manager/bin/'):])
@@ -599,14 +600,14 @@ def _catalog_command_tokens(command):
         parts[0]=str(core.BIN/Path(first).name)
     elif re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,70}',first) and len(parts)==1:
         if first not in core.ALIASES.validate_aliases(check_files=False):
-            raise ValueError('Unknown alias. Choose an available action alias.')
+            raise UserError('Unknown alias. Choose an available action alias.')
         parts[0]=str(core.BIN/first)
     else:
-        raise ValueError('Use ~/.local/share/bazzite-companion-manager/bin/<registered-command> or a valid action alias')
+        raise UserError('Use ~/.local/share/bazzite-companion-manager/bin/<registered-command> or a valid action alias')
     # Redirections and pipelines cannot match any registered command. Explicitly
     # reject them for clearer feedback (including cases embedded in an argument).
     if any(x in ('|','||','&&',';','>','>>','<','2>','&') for x in parts):
-        raise ValueError('Shell operators are not allowed')
+        raise UserError('Shell operators are not allowed')
     return parts
 
 
@@ -623,12 +624,12 @@ def resolve_typed_action(command):
             if tokens==candidate:
                 matches.append(entry)
     if not matches:
-        raise ValueError('Command is not registered. Use the catalog or create a Custom Action variant.')
+        raise UserError('Command is not registered. Use the catalog or create a Custom Action variant.')
     if any(item['name']=='Read PC clipboard over SSH' or
            (item['name'] in core.ALIASES.validate_aliases(check_files=False) and
             any(a['name']==item['name'] and a['target']=='builtin:ClipboardRead'
                 for a in core.ALIASES.alias_listing()['aliases'])) for item in matches):
-        raise ValueError('Read the PC clipboard in an SSH terminal, not the Run Actions page.')
+        raise UserError('Read the PC clipboard in an SSH terminal, not the Run Actions page.')
     # Two phone input formats use the same clipboard transfer command.
     # Preview uses the first deterministic matching action.
     action=matches[0]
@@ -636,7 +637,7 @@ def resolve_typed_action(command):
         (action['name'].startswith('Send ') or action['name']=='Send phone clipboard text'
          or (action['name'] in core.ALIASES.validate_aliases(check_files=False)
              and core.ALIASES.accepts_clipboard_arguments(action['name'])))):
-        raise ValueError('Clipboard receive requires input. Use the action menu with test text or a phone SSH client.')
+        raise UserError('Clipboard receive requires input. Use the action menu with test text or a phone SSH client.')
     return action['id']
 
 

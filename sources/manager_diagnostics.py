@@ -249,11 +249,6 @@ def _build_bug_report_url(title, body, labels=('bug',)):
     return best, True
 
 
-def build_bug_report_url(title, body, labels=('bug',)):
-    """Build an allowlisted GitHub new-issue URL with sanitized, length-bounded fields."""
-    return _build_bug_report_url(title, body, labels)[0]
-
-
 def open_bug_report(data):
     """Open the GitHub issue form for sanitized local bug report fields."""
     if not isinstance(data, dict):
@@ -351,17 +346,3 @@ def support_bundle():
     body = sanitize_diagnostic_text('\n'.join(sections))
     filename = 'bazzite-companion-diagnostics-' + datetime.now(timezone.utc).strftime('%Y%m%d') + '.txt'
     return {'filename': filename, 'content': body}
-
-
-def open_document(key):
-    input_docs=core.BASE/'BCM-Controller-Shortcuts/docs'
-    allowed={'iphone':core.BASE/'BCM-Toolkit/docs/IOS_SSH_GUIDE.txt',
-             'android':core.BASE/'BCM-Toolkit/docs/ANDROID_SSH_GUIDE.txt',
-             'controllers':input_docs/'DEVICES_GUIDE.txt',
-             'devices':input_docs/'DEVICES_GUIDE.txt',
-             'shortcuts':input_docs/'SHORTCUTS_GUIDE.txt',
-             'remote':core.BASE/'BCM-Toolkit/docs/REMOTE_GUIDE.txt',
-             'start':core.BASE/'QUICK_START.txt'}
-    if key not in allowed:
-        raise ValueError('Unknown guide')
-    return {'text':allowed[key].read_text(encoding='utf-8')}
