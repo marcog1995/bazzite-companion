@@ -1,5 +1,5 @@
 
-function screenChoices(){let keys=Object.keys(screens.profiles);$('screenNew').disabled=keys.length>=10;$('screenCapture').disabled=keys.length>=10;$('screenSelect').innerHTML=keys.length?keys.map(k=>`<option value="${esc(k)}">${esc(k)}</option>`).join(''):'<option value="">No profiles yet</option>';if(!Object.hasOwn(screens.profiles,curScreen))curScreen=keys[0]||'';$('screenSelect').value=curScreen||''}
+function screenChoices(){let keys=Object.keys(screens.profiles);$('screenNew').disabled=keys.length>=10;$('screenSelect').innerHTML=keys.length?keys.map(k=>`<option value="${esc(k)}">${esc(k)}</option>`).join(''):'<option value="">No profiles yet</option>';if(!Object.hasOwn(screens.profiles,curScreen))curScreen=keys[0]||'';$('screenSelect').value=curScreen||''}
 function currentDisplay(id){return detectedDisplays.find(d=>d.name===id)}
 function canonicalScreenMode(id,setting){
  const raw=String(setting||''); if(!raw)return '';
@@ -237,7 +237,7 @@ function addOutputToProfile(name){
 function renderSelectedOutput(p){
  const container=$('screenOutputs');
  if(!p){
-  container.innerHTML='<div class="empty">No profiles created. Click <strong>Capture current layout</strong> to start from KDE settings, or use <strong>New profile</strong>.</div>';
+  container.innerHTML='<div class="empty">No profiles created. Choose <strong>New Profile</strong> to capture or configure a layout.</div>';
   return;
  }
  if(!selectedOutputId){
@@ -288,11 +288,14 @@ $('screenDiscard').onclick=()=>run(async()=>{
   displayScreen();
  }
 });
+function canonicalScreenData(doc){
+ return JSON.stringify(doc,(_,value)=>value&&typeof value==='object'&&!Array.isArray(value)
+  ?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value);
+}
 function syncScreenDraftState(){
  if(!screens||!screenBaseline)return;
- const canonical=doc=>JSON.stringify(doc,(_,value)=>value&&typeof value==='object'&&!Array.isArray(value)
-  ?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value);
- const dirty=canonical(screens)!==canonical(screenBaseline);
+ const dirty=canonicalScreenData(screens)!==canonicalScreenData(screenBaseline);
+ $('screenDiscard').disabled=!dirty;
  if(dirty){changedSections.add('screens');changedSections.add('screens-profiles');}
  else{changedSections.delete('screens');changedSections.delete('screens-profiles');}
 }
@@ -337,7 +340,7 @@ function switchProfileType(stream){
 $('streamType').onclick=()=>switchProfileType(true);
 $('standardType').onclick=()=>switchProfileType(false);
 function screenEditorIdle(){
- if(document.querySelector(".sp-dialog[open]"))return false;
+ if($('screenProfileDialog').open||document.querySelector(".sp-dialog[open]"))return false;
  return (currentTab==='screens'||currentTab==='screens-profiles')&&
   !changedSections.has('screens')&&!changedSections.has('screens-profiles')&&
   !document.activeElement?.closest('#screens-profiles input,#screens-profiles select,#screens-profiles textarea');
@@ -369,7 +372,7 @@ function layoutPreview(allowRetry=true){
  if(!p){
   svg.replaceChildren();
   details.textContent='';
-  setLayoutPreviewFallback('No display profile selected. Capture the current layout or create a new profile.');
+  setLayoutPreviewFallback('No display profile selected. Choose New Profile to get started.');
   return;
  }
  let result;
@@ -413,7 +416,7 @@ function layoutPreview(allowRetry=true){
  }
 }
 function displayScreen(){screenChoices();const p=screens.profiles[curScreen];$('screenAlias').textContent=p?`SSH command: ${curScreen.split(/[-_ ]+/).filter(Boolean).map(x=>x[0].toUpperCase()+x.slice(1)).join('')} · Uniqueness is checked when you save the profile.`:'Profile aliases can be reviewed and edited under Aliases & SSH.';
- for(const id of ['screenDescription','screenRemove','screenAddOutput','screenPreview','screenApply','screenArrangeH','screenArrangeV'])$(id).disabled=!p;
+ for(const id of ['screenCapture','screenDescription','screenRemove','screenAddOutput','screenPreview','screenApply','screenArrangeH','screenArrangeV'])$(id).disabled=!p;
  $('screenOutputChoice').innerHTML=detectedDisplays.length?detectedDisplays.map(d=>`<option value="${esc(d.name)}">${esc(d.name)} (${esc(d.currentMode||'connected')})</option>`).join(''):'<option value="">No detected displays</option>';
  renderAudioControls(p);
  if(!p){$('screenDescription').value='';selectedOutputId='';renderMonitorSelector(null);renderSelectedOutput(null);layoutPreview();return;}
@@ -473,8 +476,68 @@ if($('screenAudioMoveStreams'))$('screenAudioMoveStreams').onchange=()=>{readScr
 if($('screenAudioRefresh'))$('screenAudioRefresh').onclick=()=>run(async()=>{readScreen();const inv=await loadDetectedAudio();notify(inv.available?inv.message:'Audio daemon unavailable.',!inv.available)});
 if($('screenAudioCapture'))$('screenAudioCapture').onclick=()=>run(async()=>{readScreen();if(!screens?.profiles?.[curScreen])throw Error('Select a display profile first.');const inv=await loadDetectedAudio();if(!inv.available||!inv.current?.target)throw Error('No active audio output detected on this PC.');const curMode=$('screenAudioMode').value;screens.profiles[curScreen].audio={mode:curMode==='device'?'device':'auto',move_streams:$('screenAudioMoveStreams').checked,target:JSON.parse(JSON.stringify(inv.current.target))};syncScreenDraftState();displayScreen();notify('Captured active audio output: '+inv.current.label+'. Click Save profiles to keep it.')});
 if($('screenAudioTest'))$('screenAudioTest').onclick=()=>run(async()=>{readScreen();if(!screens?.profiles?.[curScreen])throw Error('Select a display profile first.');const r=await api('/api/screens/audio/test',{name:curScreen,doc:screens});output('screenLog',r.message);notify(r.message,r.status==='warning'||r.status==='unavailable')});
-$('screenNew').onclick=()=>run(async()=>{readScreen();if(Object.keys(screens.profiles).length>=10)throw Error('Maximum 10 display profiles.');let name=await bcmCompanion.ask('Choose a short profile name:',uniqueProfile('my-layout'));if(!name)return;if(!validNewProfile(name))throw Error('Invalid or duplicate profile name');screens.profiles[name]={description:'',outputs:{},audio:{mode:'auto',move_streams:true}};curScreen=name;syncScreenDraftState();displayScreen();revealContext($('screenDescription'),{focus:true})});
-$('screenCapture').onclick=()=>run(async()=>{readScreen();if(Object.keys(screens.profiles).length>=10)throw Error('Maximum 10 display profiles.');if(!detectedDisplays.length)await loadDetected();if(!detectedDisplays.length)throw Error('No connected KDE displays. Open this manager in Plasma and refresh.');const inv=await loadDetectedAudio();let name=await bcmCompanion.ask('Name for the captured KDE layout:',uniqueProfile('current-layout'));if(!name)return;if(!validNewProfile(name))throw Error('Invalid or duplicate profile name');const audioCfg={mode:'auto',move_streams:true};if(inv.available&&inv.current?.target)audioCfg.target=JSON.parse(JSON.stringify(inv.current.target));screens.profiles[name]={description:'Captured from KDE Plasma',outputs:Object.fromEntries(detectedDisplays.map(d=>[d.name,fromLive(d)])),audio:audioCfg};curScreen=name;syncScreenDraftState();displayScreen();revealContext($('screenDescription'),{focus:true});notify(audioCfg.target?`Current KDE layout and audio (${audioCfg.target.label||audioCfg.target.sink_name}) captured. Click Save profiles to keep them.`:'Current KDE layout captured (Automatic display audio). Click Save profiles to keep it.')});
+function openScreenProfile(create){
+ const doc=screens,selected=curScreen,profile=doc?.profiles[selected];
+ if(!doc||(!create&&!profile))return;
+ const dialog=$('screenProfileDialog'),form=$('screenProfileForm'),input=$('screenProfileName');
+ const confirm=$('screenProfileConfirm');
+ form.reset();
+ $('screenProfileTitle').textContent=create?'New Profile':'Capture Current Layout';
+ const fields=$('screenCreateFields');
+ fields.hidden=!create;
+ fields.inert=false;
+ input.disabled=!create;
+ input.value=create?uniqueProfile('my-layout'):'';
+ $('screenReplaceMessage').hidden=create;
+ $('screenReplaceMessage').textContent=create?'':`Replace the layout of “${selected}” with the current KDE display layout? Its description and audio settings will stay unchanged. Choose Save Profiles to keep the change.`;
+ confirm.textContent=create?'Create':'Replace Layout';
+ confirm.disabled=false;
+ $('screenProfileCancel').onclick=()=>dialog.close();
+ form.onsubmit=async function submit(event){
+  event.preventDefault();
+  if(confirm.disabled)return;
+  const name=create?input.value.trim():selected;
+  if(create&&!validNewProfile(name))return bcmCompanion.modalError('Choose a unique name starting with a letter. Use letters, numbers, spaces, underscores or hyphens.');
+  const capture=!create||form.elements.layout.value==='capture';
+  confirm.disabled=true;
+  fields.inert=true;
+  const active=()=>dialog.open&&form.onsubmit===submit;
+  try{
+   let outputs={};
+   const audio={mode:'auto',move_streams:true};
+   if(capture){
+    const live=await loadDetected(false);
+    if(!active())return;
+    if(!live.available||!live.displays?.some(d=>d.enabled)||live.displays.some(d=>d.enabled&&!d.currentMode))
+     throw Error('Could not capture an active KDE layout. Check connected displays in Plasma and try again.');
+    outputs=Object.fromEntries(live.displays.map(d=>[d.name,fromLive(d)]));
+    if(create){
+     const inv=await loadDetectedAudio();
+     if(!active())return;
+     if(inv.available&&inv.current?.target)audio.target=structuredClone(inv.current.target);
+    }
+   }
+   if(screens!==doc||curScreen!==selected||doc.profiles[selected]!==profile)
+    throw Error('Profiles changed. Close this dialog and select the profile again.');
+   if(create){
+    if(Object.keys(doc.profiles).length>=10)throw Error('Maximum 10 display profiles.');
+    doc.profiles[name]={description:capture?'Captured from KDE Plasma':'',outputs,audio};
+    curScreen=name;
+   }else profile.outputs=outputs;
+  }catch(error){
+   if(active()){fields.inert=false;confirm.disabled=false;bcmCompanion.modalError(error.message);}
+   return;
+  }
+  dialog.close();
+  selectedOutputId='';
+  syncScreenDraftState();
+  displayScreen();
+  completed(create?'Profile created. Save Profiles to keep it.':'Layout captured. Review it before saving.',$('standardProfiles'));
+ };
+ bcmCompanion.showDialog(dialog);
+}
+$('screenNew').onclick=()=>openScreenProfile(true);
+$('screenCapture').onclick=()=>openScreenProfile(false);
 $('screenRemove').onclick=()=>run(async()=>{readScreen();if(!await bcmCompanion.ask(`Remove profile "${curScreen}" from this editor? Save to persist.`))return;delete screens.profiles[curScreen];syncScreenDraftState();curScreen=Object.keys(screens.profiles)[0]||'';displayScreen()});
 $('screenAddOutput').onclick=()=>run(async()=>addOutputToProfile($('screenOutputChoice').value));
 function arrangeScreens(vertical){
@@ -495,7 +558,18 @@ $('screenArrangeH').onclick=()=>run(async()=>arrangeScreens(false));
 $('screenArrangeV').onclick=()=>run(async()=>arrangeScreens(true));
 $('screenSave').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=r.doc;screens=structuredClone(r.doc);changedSections.delete('screens');changedSections.delete('screens-profiles');await loadScreens();completed(r.message,$('standardProfiles'))});
 $('screenPreview').onclick=()=>run(async()=>{readScreen();let r=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',r.command);notify('Preview generated. No profile saved or applied.')});
-$('screenApply').onclick=()=>run(async()=>{readScreen();let preview=await api('/api/screens/preview',{name:curScreen,doc:screens});output('screenLog',preview.command);if(!await bcmCompanion.ask(`Apply display profile "${curScreen}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;const saved=await api('/api/screens/save',{doc:screens,baseline:screenBaseline});screenBaseline=saved.doc;screens=structuredClone(saved.doc);changedSections.delete('screens');changedSections.delete('screens-profiles');let r=await api('/api/screens/apply',{name:curScreen,confirmed:true});output('screenLog',r.message||'Command executed');if(r.exit===0)completed('Display profile applied.',$('standardProfiles'));else notify('Display command returned an error.',true)});
+$('screenApply').onclick=()=>run(async()=>{
+ const name=curScreen;
+ if(!name||canonicalScreenData(screens.profiles[name])!==canonicalScreenData(screenBaseline.profiles[name]))
+  throw Error('Save Profiles or discard your changes before applying this layout.');
+ const preview=await api('/api/screens/preview',{name});
+ output('screenLog',preview.command);
+ if(!await bcmCompanion.ask(`Apply saved display profile "${name}" now? This can disable or rearrange screens.\n\n${preview.command}`))return;
+ const r=await api('/api/screens/apply',{name,confirmed:true});
+ output('screenLog',r.message||'Command executed');
+ if(r.exit===0)completed('Display profile applied.',$('standardProfiles'));
+ else notify('Display command returned an error.',true);
+});
 $('screenStatus').onclick=()=>run(async()=>{let r=await loadDetected();output('screenStatusLog',r.available?'Connected outputs and resolution lists refreshed.':r.message)});
 async function loadGameModeAndCec(rescan=false){
  if(!installedModules.displays)return;

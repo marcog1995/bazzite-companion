@@ -9,3 +9,5 @@ Keep Game Mode Display and HDMI-CEC distinct. Use bcm_paths.managed_game_output 
 Share display-layout.js for Standard and Streaming profiles. Keep unrounded positions, scale, rotation, mirror and VRR across validation, sync and application. Use one snapshot for the preview and editor. Preserve physical and virtual primary choices. Only Standard layouts feed direct application, automation and Quick Panel.
 
 Keep the streaming iframe mounted outside #view, release page locks on minimize and block virtual resize in Mini Player or PiP. Hide and expand retain the lease. Use the top-level mirror only while needed. Test native denial, replacement, expansion, teardown and Apple standalone fallback.
+
+In Manager Standard profiles, New Profile defaults to a fresh KDE capture and also offers manual setup. Capture Current Layout requires a named confirmation and replaces only the selected outputs, even at the profile limit. Preserve the profile key, metadata, audio and references. Keep drafts local until Save Profiles. Discard Changes restores the baseline. Apply This Layout requires a saved, unchanged selection and must never save other drafts.

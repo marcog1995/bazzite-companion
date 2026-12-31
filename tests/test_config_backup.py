@@ -375,6 +375,8 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
     def test_display_roundtrip_in_both_archives(self):
         manager = self.manager
         screens = manager.manager_displays.get_screens()['doc']
+        screens['profiles']['Desk'] = dict(description='Captured layout',outputs={
+            'DP-1':dict(enabled=True,mode='1920x1080@60',primary=True),'DP-2':dict(enabled=False)})
         screens['streamingProfiles'] = {'d'*32:dict(name='Tablet',outputs={'DP-1':{'enabled':True}},
             identities={'DP-1':'a'*64},virtualPrimary=True,
             anchor=dict(reference='DP-1',side='right',align='center',offset=7))}
@@ -478,6 +480,15 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             path.unlink()
         identity=bcm.manager_catalog.catalog_action_id('displays','Apply: Test','~/.local/share/bazzite-companion-manager/bin/display-profiles apply Test')
         (self.cfg/'automations.json').write_text(json.dumps({'routine':{'steps':[{'id':identity}]}}))
+        bcm.manager_catalog.save_action_favorites({identity:'Desk'})
+        baseline=displays.get_screens()['doc']
+        before=state()
+        doc['profiles']['Test']['outputs']={'HDMI-A-1':dict(enabled=True,mode='1920x1080@60')}
+        displays.save_screens(doc,baseline=baseline)
+        self.assertEqual(displays.get_screens()['doc']['profiles']['Test']['outputs'],doc['profiles']['Test']['outputs'])
+        self.assertEqual(bcm.manager_catalog.action_favorites(),{identity:'Desk'})
+        self.assertEqual((self.cfg/'automations.json').read_bytes(),before[0]['automations.json'])
+        self.assertEqual(state()[1],before[1])
         with self.assertRaisesRegex(ValueError,'automation'):
             displays.save_screens({'profiles':{}})
 

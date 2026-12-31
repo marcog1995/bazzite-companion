@@ -3013,6 +3013,13 @@ class RemoteTests(unittest.TestCase):
             displays.save_screens(doc)
         row=dict(manager.core.HOTKEY_DEFAULT['bindings'][0],action='target:profile:Test',hold_ms=2000)
         manager.manager_keyboard.save_hotkeys(dict(bindings=[row]))
+        previous=self.sync.snapshot()
+        baseline=displays.get_screens()['doc']
+        updated=deepcopy(baseline)
+        updated['profiles']['Test']['outputs']={'DP-2':dict(enabled=True,mode='1920x1080@60')}
+        displays.save_screens(updated,baseline=baseline)
+        self.assertEqual(self.sync.model()['displays']['Test']['outputs'],updated['profiles']['Test']['outputs'])
+        self.assertEqual(self.sync.model()['keyboard'],previous['configuration']['keyboard'])
         first=self.sync.snapshot()
         config=first['configuration']
         config['displays']={}

@@ -2128,6 +2128,52 @@ def exercise(html, origin, width):
       document.querySelector('#streamProfiles').textContent.includes('Tablet')&&
       !document.querySelector('#streamProfiles details').open;""")=='true')
     run("document.querySelector('#standardType').click();return true;")
+    assert run("""const dialog=$('screenProfileDialog'),form=$('screenProfileForm');
+      const original=JSON.stringify(screens),profile=screens.profiles.desktop;
+      const writes=()=>requests.filter(path=>['/api/screens/save','/api/screens/apply'].includes(path)).length;
+      const before=writes();
+      $('screenCapture').click();
+      if(!dialog.open||!$('screenReplaceMessage').textContent.includes('desktop'))return false;
+      $('screenProfileCancel').click();
+      if(JSON.stringify(screens)!==original)return false;
+      $('screenCapture').click();
+      const detect=loadDetected;
+      loadDetected=async()=>({available:false,displays:[]});
+      try{await form.onsubmit(new Event('submit'));}finally{loadDetected=detect;}
+      if(!dialog.open||!dialog.querySelector('[role=alert]')||JSON.stringify(screens)!==original)return false;
+      await form.onsubmit(new Event('submit'));
+      if(dialog.open||profile!==screens.profiles.desktop||!profile.outputs['DP-3']||profile.outputs['DP-2']||
+         profile.description!=='Fixture desktop'||profile.audio.target.sink_name!=='alsa_output.fixture'||
+         !changedSections.has('screens')||$('screenDiscard').disabled)return false;
+      await $('screenApply').onclick();
+      if(writes()!==before)return false;
+      discardScreenDraft();displayScreen();
+      if(JSON.stringify(screens)!==original||changedSections.has('screens'))return false;
+      $('screenNew').click();
+      if(form.elements.layout.value!=='capture'||document.activeElement!==$('screenProfileTitle'))return false;
+      $('screenProfileName').value='TV';
+      await form.onsubmit(new Event('submit'));
+      if(curScreen!=='TV'||!screens.profiles.TV?.outputs['DP-1']||!changedSections.has('screens'))return false;
+      $('screenNew').click();
+      form.elements.layout.value='manual';
+      $('screenProfileName').value='Manual';
+      await form.onsubmit(new Event('submit'));
+      if(curScreen!=='Manual'||Object.keys(screens.profiles.Manual.outputs).length)return false;
+      curScreen='desktop';displayScreen();
+      const ask=bcmCompanion.ask,request=api,calls=[];
+      try{
+        bcmCompanion.ask=async()=>true;
+        api=async(path,data)=>{calls.push(path);return {exit:0,command:'preview'};};
+        await $('screenApply').onclick();
+      }finally{bcmCompanion.ask=ask;api=request;}
+      if(calls.join()!=='/api/screens/preview,/api/screens/apply'||!screens.profiles.TV||!changedSections.has('screens'))return false;
+      for(let i=0;i<7;i++)screens.profiles['Test'+i]=structuredClone(profile);
+      displayScreen();
+      if(!$('screenNew').disabled||$('screenCapture').disabled)return false;
+      screens.profiles={};displayScreen();
+      if(!$('screenCapture').disabled)return false;
+      discardScreenDraft();displayScreen();
+      return writes()===before&&JSON.stringify(screens)===original;""")=='true'
     assert run('''const editor=document.querySelector('#screens .display-editor');
       const toolbar=editor.querySelector('.profile-toolbar');
       const preview=editor.querySelector('.layout-preview.display-preview-hero');

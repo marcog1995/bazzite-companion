@@ -18,7 +18,13 @@ Game Mode does not support applying these temporary layouts. For capture require
 
 ## Standard profiles
 
-In **Displays**, select **New Profile** or **Capture current layout**. Profile names can include capital letters and internal spaces. The layout preview is the main view: drag displays to arrange them, or select a display in the preview or monitor list to edit it. Disabled displays and detected displays not yet in the profile remain available in the selector and are marked there. Only the selected monitor's form is shown, with Enabled, Primary, HDR, rotation, resolution and refresh rate, scale and position. Select **Save profiles** to keep changes or **Apply this layout** to activate it; the preview alone never changes physical displays. **Preview commands** shows the generated commands.
+In Manager, choose **New Profile** and enter a unique name. Capital letters and internal spaces are allowed. **Capture current display layout** is selected by default and includes the current audio target when available. Choose **Configure layout manually** to start with an empty layout, then add and enable at least one display.
+
+To update an existing profile, select it and choose **Capture Current Layout**. Check the name before confirming. This replaces its monitor settings, including unsaved monitor edits. It keeps the name, description, audio rules and links from shortcuts, routines, automations and saved actions. Cancelling or a failed capture leaves the profile unchanged.
+
+Drag monitors in the preview to arrange them. Select one to edit its resolution, refresh rate, scale, rotation, position, primary status or HDR. The selector also lists disabled and newly detected monitors. **Preview commands** shows the generated commands.
+
+**Save Profiles** stores all Standard drafts for synchronization with Remote. **Discard Changes** restores the last saved profiles. Neither changes the desktop. To switch displays, select a saved profile with no pending edits, choose **Apply This Layout** and confirm. Other drafts stay unsaved.
 
 In Remote, each display in a profile has three states. **Enabled** shows the configuration fields, including a detected or custom mode. **Disabled** turns that display off when applied. **Unchanged** preserves its current PC state and leaves it out of the saved profile. Keep at least one display enabled in each profile.
 

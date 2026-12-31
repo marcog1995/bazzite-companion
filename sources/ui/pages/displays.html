@@ -9,7 +9,7 @@
 <div class="panel display-editor" id="standardProfiles">
 <div class="toolbar profile-toolbar">
  <label for="screenSelect">Display profile <select id="screenSelect"></select></label>
- <div class="controls profile-primary-actions"><button class="btn" id="screenNew">New Profile</button><button class="btn" id="screenCapture">Capture current layout</button><button class="btn primary" id="screenSave">Save profiles</button><button class="btn" id="screenDiscard">Discard Changes</button><button class="btn warning" id="screenApply">Apply this layout</button><span class="chip draft-note" id="screenDraftBadge" role="status">Unsaved changes</span></div>
+ <div class="controls profile-primary-actions"><button class="btn" id="screenNew">New Profile</button><button class="btn" id="screenCapture" disabled>Capture Current Layout</button><button class="btn primary" id="screenSave">Save Profiles</button><button class="btn" id="screenDiscard">Discard Changes</button><button class="btn warning" id="screenApply">Apply This Layout</button><span class="chip draft-note" id="screenDraftBadge" role="status">Unsaved changes</span></div>
 </div>
 <div class="field compact"><label for="screenDescription">Profile description</label><input id="screenDescription" placeholder="Describe this layout"><small id="screenAlias" class="mini-note">Profile aliases can be reviewed and edited under Aliases &amp; SSH.</small></div>
 <div class="layout-preview display-preview-hero">
@@ -76,3 +76,18 @@
 </div></details>
 </div></section>
 
+<dialog id="screenProfileDialog" class="card bcm-question" aria-labelledby="screenProfileTitle">
+ <form id="screenProfileForm">
+  <h3 id="screenProfileTitle"></h3>
+  <div id="screenCreateFields" class="stack">
+   <label>Profile name <input id="screenProfileName" maxlength="41" required></label>
+   <label class="check"><input type="radio" name="layout" value="capture" checked> Capture current display layout</label>
+   <label class="check"><input type="radio" name="layout" value="manual"> Configure layout manually</label>
+  </div>
+  <p id="screenReplaceMessage"></p>
+  <div class="tool-line">
+   <button class="btn" type="button" id="screenProfileCancel">Cancel</button>
+   <button class="btn primary" id="screenProfileConfirm" type="submit"></button>
+  </div>
+ </form>
+</dialog>
