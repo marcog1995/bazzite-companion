@@ -74,3 +74,7 @@
 .file-preview h2 {min-width:0;overflow-wrap:anywhere}
 .file-preview-body img {display:block;max-width:100%;max-height:60dvh;object-fit:contain;margin:.4rem auto}
 .file-preview-body iframe {width:100%;height:min(58dvh,38rem);border:1px solid var(--line);border-radius:8px}
+.display-question input[type=radio]{width:auto;flex:none}
+.display-unsaved{display:block;color:var(--muted);font-weight:normal}
+details:not([data-dirty])>.profile-summary .display-unsaved,
+details:not([data-dirty])>div>.toolbar>.display-discard{display:none}

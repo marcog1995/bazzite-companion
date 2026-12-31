@@ -782,7 +782,16 @@ def exercise_site(directory):
         wait_for(lambda:run("return document.querySelectorAll('main .sp-row strong').length===1")=='true')
         wait_for(lambda:run("return scrollY===0&&document.querySelector('#banner')?.textContent.includes('saved')")=='true')
         run("spClick('Standard');return true;")
-        run("[...document.querySelectorAll('button')].find(b=>b.textContent==='New profile').click();return true;")
+        assert run("""spClick('New Profile');
+          const dialog=document.querySelector('.display-question[open]');
+          if(!dialog.querySelectorAll('input[type=radio]')[1].checked||dialog.scrollWidth>dialog.clientWidth+1||
+             document.activeElement.matches('input'))return false;
+          dialog.querySelector('input').value='Manual';
+          dialog.querySelector('.primary').click();
+          const editor=document.querySelector('[data-new-editor]');
+          if(!editor.dataset.dirty||editor.querySelector('.layout-output')||!editor.querySelector('[data-apply-profile]').disabled)return false;
+          for(const row of [...editor.querySelectorAll('.display-profile-output')].slice(0,2))row.querySelector('input[value=enabled]').click();
+          return true;""")=='true'
         assert run("return document.querySelectorAll('.layout-output').length") == '2'
         assert run("""const outputs=[...document.querySelectorAll('.display-profile-output')],display=outputs.find(row=>row.querySelector('h3').textContent==='DP-2');
           const settings=display.querySelector('.display-state-settings'),mode=settings.querySelector('input[placeholder="1920x1080@60"]');
@@ -1150,6 +1159,8 @@ def exercise_site(directory):
                 controllerWake:{devices:[{name:'Fixture controller',state:'Unsupported',classification:'Controller'}]}}));
             }
             window.syncRequests.push(route);
+            if (route === 'displays') return Promise.resolve(Response.json({available:!window.noLayout,
+              displays:window.noLayout?[]:pc.displayInventory.map(d=>({...d,scale:window.captureScale||d.scale}))}));
             if (route === 'connected-displays') return Promise.resolve(Response.json({canSelect:true,connected:outputs}));
             if (route === 'select-display') {
               window.displaySelection = JSON.parse(opts.body).id;
@@ -1600,9 +1611,18 @@ def exercise_site(directory):
         assert run("""const panel=document.querySelector('#connected-displays').closest('details');
           return !panel.open;""")=='true'
         run("""
-          [...document.querySelectorAll('button')].find(b => b.textContent === 'New profile').click();
-          const editor = document.querySelector('main details');
-          editor.querySelector('input').value = 'Living Room';
+          [...document.querySelectorAll('button')].find(b => b.textContent === 'New Profile').click();
+          const dialog=document.querySelector('.display-question[open]');
+          if(!dialog.querySelector('input[type=radio]').checked||dialog.scrollWidth>dialog.clientWidth+1)throw Error('Capture default');
+          dialog.querySelector('input').value='Living Room';
+          dialog.querySelector('.primary').click();
+          return true;
+        """)
+        wait_for(lambda:run("return !!document.querySelector('[data-new-editor][data-dirty]')")=='true')
+        run("""
+          const editor = document.querySelector('[data-new-editor]');
+          if(window.profileSaves||window.appliedDisplay)throw Error('Created a saved or active profile');
+          editor.querySelector('input').value='Living room description';
           const output=[...editor.querySelectorAll('.display-profile-output')].find(row=>row.querySelector('h3').textContent==='DP-2');
           output.querySelector('input[value=unchanged]').click();
           const sound = [...editor.querySelectorAll('details')].find(d => d.querySelector('summary').textContent === 'Audio output');
@@ -1625,6 +1645,34 @@ def exercise_site(directory):
         run("window.finishProfileSync();return true;")
         wait_for(lambda: run("return document.querySelector('[data-apply-profile]').disabled") == 'false')
         wait_for(lambda: run("return document.querySelector('#banner').textContent") == 'Display profile saved and synchronized with PC.')
+        run("""
+          window.profileEditor=()=>document.querySelector('[data-apply-profile]').closest('details');
+          const editor=profileEditor();
+          editor.open=true;
+          editor.querySelector('[data-capture-layout]').click();
+          const dlg=document.querySelector('.display-question[open]');
+          if(!dlg.textContent.includes('Living Room'))throw Error('Missing capture target');
+          dlg.querySelector('button').click();
+          if(editor.dataset.dirty)throw Error('Cancel modified layout');
+          window.noLayout=true;
+          editor.querySelector('[data-capture-layout]').click();
+          document.querySelector('.display-question[open] .primary').click();
+          return true;
+        """)
+        wait_for(lambda:run("return !!document.querySelector('.display-question[open] [role=alert]')")=='true')
+        assert run("""if(profileEditor().dataset.dirty)return false;
+          window.captureScale=1.25;window.noLayout=false;
+          document.querySelector('.display-question[open] .primary').click();return true;""")=='true'
+        wait_for(lambda:run("return profileEditor().dataset.dirty==='1'")=='true')
+        run("""bcmCompanion.ask=()=>true;
+          profileEditor().querySelector('[data-apply-profile]').click();return true;""")
+        wait_for(lambda:run("return window.appliedDisplay?.draft?.name")=='Living Room')
+        assert run("""const {profile}=window.appliedDisplay.draft;
+          return profile.outputs['DP-1'].scale===1.25&&profile.outputs['DP-2'].enabled&&
+            profile.description==='Living room description'&&profile.audio.target.sink_name==='fixture_sink'&&
+            profileEditor().dataset.dirty==='1'&&profileEditor().open&&window.profileSaves===1&&!window.syncedOutputs['DP-2'];""")=='true'
+        run("""profileEditor().querySelector('.display-discard').click();return true;""")
+        wait_for(lambda:run("return !profileEditor().dataset.dirty&&!profileEditor().querySelector('[data-layout-output=DP-2]')")=='true')
         run("""
           window.rejectDisplayApply = true;
           const apply = document.querySelector('[data-apply-profile]');

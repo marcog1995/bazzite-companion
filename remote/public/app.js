@@ -446,7 +446,10 @@ function updateDisplayControls() {
   const pc = current();
   const status = state();
   for (const button of view.querySelectorAll('[data-apply-profile]')) {
-    button.disabled = !canApplyDisplay(pc,status,button.dataset.applyProfile);
+    button.disabled = !canApplyDisplay(pc,status,button.dataset.applyProfile,true);
+  }
+  for(const button of view.querySelectorAll('[data-capture-layout]')){
+    button.disabled = status.connection!=='Online';
   }
 }
 
@@ -584,7 +587,7 @@ async function edit(mutator, close = false, keepSetup = false) {
   if(page!==pageRevision)return;
   if(editor)delete editor.dataset.dirty;
   if(close)newMapping=false;
-  if(displayEdit)newDisplay=false;
+  if(displayEdit&&editor?.hasAttribute('data-new-editor'))newDisplay=false;
   draw(true);
   done(sending?'Display profile saved and synchronized with PC.':'Changes saved on this device.');
 }

@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.6.5-experimental.7
+
+### Experimental pre-release · 2026-12-31
+
+- Create Standard display profiles in Remote from a fresh KDE capture or start manually, including offline.
+- Confirm the profile name before replacing its layout. Keep the description, audio settings and references in shortcuts, routines and saved actions.
+- Try a new or edited layout on the PC without saving or syncing the draft. Save or discard changes separately. Update the PC and Remote together to try unsaved layouts.
+
 ## 1.6.5-experimental.6
 
 ### Experimental pre-release · 2026-12-31

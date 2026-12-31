@@ -1271,12 +1271,22 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
                 if route == 'apply-display':
                     if 'control' not in scopes:
                         raise PermissionError
-                    name = data.get('name')
-                    if 'profile' in data:
-                        profiles = sync.display_profiles(manager_displays.get_screens()['doc'])
-                        if not isinstance(name, str) or profiles.get(name) != data['profile']:
-                            raise UserError('This display profile changed on the PC. Sync and review it before applying.')
-                    result = manager_displays.apply_screen(name, data.get('confirmed') is True)
+                    if 'draft' in data:
+                        if 'configuration' not in scopes:
+                            raise PermissionError
+                        draft = data['draft']
+                        if (not isinstance(draft,dict) or set(draft)!={'name','profile'}
+                                or not isinstance(draft['profile'],dict) or 'name' in data or 'profile' in data):
+                            raise UserError('Invalid display draft.')
+                        result = manager_displays.apply_screen(draft['name'], data.get('confirmed') is True,
+                                                               profile=draft['profile'])
+                    else:
+                        name = data.get('name')
+                        if 'profile' in data:
+                            profiles = sync.display_profiles(manager_displays.get_screens()['doc'])
+                            if not isinstance(name, str) or profiles.get(name) != data['profile']:
+                                raise UserError('This display profile changed on the PC. Sync and review it before applying.')
+                        result = manager_displays.apply_screen(name, data.get('confirmed') is True)
                     if result['exit']:
                         raise UserError('The display mode could not be applied')
                     return result

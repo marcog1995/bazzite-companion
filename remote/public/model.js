@@ -12,7 +12,7 @@ const FAVORITE_ID = /^[a-z]+-[a-f0-9]{12}$/;
 const AUDIO_TARGET = ['sink_name','port_name','port_description','port_type','card_name','card_profile',
   'card_description','alsa_card_name','product_name','node_nick','description','device_serial','vendor_id',
   'product_id','bus','display_output','label'];
-const PROFILE = /^[A-Za-z](?:[A-Za-z0-9 _-]{0,39}[A-Za-z0-9_-])?$/;
+export const PROFILE = /^[A-Za-z](?:[A-Za-z0-9 _-]{0,39}[A-Za-z0-9_-])?$/;
 
 export function equal(a, b) {
   if (a === b) return true;

@@ -95,7 +95,15 @@ For on-screen gamepad controls, layout editing and analog stick calibration, ope
 
 Open **Display Profiles → Streaming** to prepare a temporary layout without starting a stream. Use **Detect displays** to update saved hardware information. Choose a starting layout, then **New Profile**. Copying a Standard layout leaves the original intact. Include a physical screen to manage it, then use **Active** to control its power. Drag the dashed Virtual Display to a physical edge, adjust alignment or offset and choose a primary screen. **Edit** also renames a profile. **Duplicate** and **Delete** affect the shared collection. Offline edits use the saved inventory and need synchronization before use. Expand Connected Displays, Game Mode Display or HDMI-CEC for details.
 
-Under **Display Profiles → Standard**, select **Apply** beside a synchronized profile. Open its name to edit the arrangement and save it. **Connected Displays** shows the PC's current outputs and can switch the active display where supported.
+Under **Display Profiles → Standard**, choose **New Profile** and enter a unique name. **Capture Current Layout** starts with a fresh reading from the PC and includes its current audio target when available. Choose **Create Layout Manually** to start with no configured outputs. This option also works offline.
+
+To replace a layout, open the profile, choose **Capture Current Layout** and check the name before confirming. This replaces only the monitor settings in the editor. The name, description, audio settings and links from actions, shortcuts and automations stay intact. Cancelling or a failed capture leaves the editor unchanged.
+
+- **Apply** beside the name lets you try the layout and audio settings on the PC without saving or synchronizing edits. Confirm the selected profile. Trying an unsaved layout requires both configuration and control permissions.
+- **Save profile** stores the edits on this device. Remote sends them to the PC according to your sync settings.
+- **Discard Changes** drops the unsaved edits or removes a new draft. It leaves the active displays unchanged. Apply the previous saved layout to switch back.
+
+**Connected Displays** shows the PC's current outputs and can switch the active display where supported.
 
 Each display has an **Enabled**, **Disabled** or **Unchanged** selector. Enabled shows the layout fields and lets you choose a detected mode or enter a custom resolution and refresh rate. Disabled turns that display off when applied. Unchanged leaves its current PC state outside the profile. Keep at least one display enabled in the profile. Switching states retains the unsaved layout fields in the editor.
 

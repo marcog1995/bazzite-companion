@@ -743,5 +743,5 @@
     window.addEventListener('resize',resize);
   }
 
-  globalThis.CompanionDisplayLayout = {geometry,snap,render,formatScale,project,prepareStreamingDraft,reconcileStreamingPrimary,streamingList,editStreaming};
+  globalThis.CompanionDisplayLayout = {geometry,snap,render,formatScale,capture,project,prepareStreamingDraft,reconcileStreamingPrimary,streamingList,editStreaming};
 })();

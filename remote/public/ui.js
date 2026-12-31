@@ -1,4 +1,4 @@
-import {KINDS, LABELS, KEYS, MODIFIERS, equal, mergeDisplayEdit, localId, destinations, quickChoices, quickAccess, searchActions, favoriteEntries} from './model.js';
+import {PROFILE, KINDS, LABELS, KEYS, MODIFIERS, equal, mergeDisplayEdit, localId, destinations, quickChoices, quickAccess, searchActions, favoriteEntries} from './model.js';
 import './display-layout.js';
 import {secureSettings} from './notifications.js';
 import './companion.js';

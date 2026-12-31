@@ -138,8 +138,33 @@ const handlers = {
   }),
   addMapping: () => { newMapping = true; draw(true); bcmCompanion.reveal(view.querySelector('[data-new-editor]')); },
   cancelMapping: () => { newMapping = false; draw(true); },
-  addDisplay: () => { newDisplay = true; draw(true); bcmCompanion.reveal(view.querySelector('[data-new-editor]')); },
-  cancelDisplay: () => { newDisplay = false; draw(true); },
+  addDisplay: draft => {
+    newDisplay=draft;
+    draw(true);
+    editorChanged();
+    bcmCompanion.reveal(view.querySelector('[data-new-editor]'));
+  },
+  cancelDisplay: editor => {
+    if(editor.hasAttribute('data-new-editor'))newDisplay=false;
+    delete editor.dataset.dirty;
+    draw(true);
+  },
+  displayOnline: id=>selected===id&&state(id).connection==='Online',
+  captureLayout: async (id,create) => {
+    if(selected!==id)throw Error('The selected PC changed.');
+    const live=await online('displays');
+    const inventory=live.displays;
+    if(!live.available||!inventory?.some(d=>d.enabled)||inventory.some(d=>d.enabled&&!d.currentMode))
+      throw Error('Could not capture an active layout. Check KDE displays and try again.');
+    const outputs=Object.fromEntries(inventory.map(d=>[d.name,d.enabled?CompanionDisplayLayout.capture(d):{enabled:false}]));
+    const audio={mode:'auto',move_streams:true};
+    if(create&&selected===id){
+      const sound=await online('audio-outputs').catch(()=>null);
+      if(sound?.available&&sound.current?.target)audio.target=sound.current.target;
+    }
+    if(selected!==id)throw Error('The selected PC changed.');
+    return {outputs,inventory,audio};
+  },
   audio: safe(async () => {
     const id = selected;
     state(id).audio = await online('audio');
@@ -223,17 +248,20 @@ const handlers = {
       : 'HDMI-CEC command sent.');
     return res;
   }),
-  apply: safe(async (name,pcId) => {
+  apply: safe(async (name,pcId,collect) => {
     const pc = current();
     if(!pc||pcId&&pc.id!==pcId)throw Error('The selected PC changed.');
     const local = state(pc.id);
-    if (!canApplyDisplay(pc,local,name)) throw Error('Sync the saved profile before applying it.');
-    const done = completionNotice({returnToTop:true});
+    if (!canApplyDisplay(pc,local,name,!!collect)) throw Error('Sync the saved profile before applying it.');
+    const {profile,draft}=collect?.()??{profile:pc.draft.displays[name],draft:false};
+    const done=completionNotice({returnToTop:!draft});
     local.applyingProfile = name;
     updateDisplayControls();
     try {
-      const response = await online('apply-display',{name,profile:pc.draft.displays[name],confirmed:true});
-      done(response.message || 'Profile applied.');
+      if(collect&&!await confirmCurrentPC(`Apply “${name}” now? This can rearrange or disable displays. No edits will be saved.`))return;
+      const payload=draft?{draft:{name,profile}}:{name,profile};
+      const response=await online('apply-display',{...payload,confirmed:true});
+      done(draft?'Layout applied without saving the profile.':response.message||'Profile applied.');
       local.recoveryGeneration = (local.recoveryGeneration || 0)+1;
       scheduleRefresh(pc.id);
       return true;

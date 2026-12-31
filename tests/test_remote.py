@@ -2753,6 +2753,28 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(self.send(port,'apply-display',{'name':label,'confirmed':True,'profile':profile},auth=auth)[0],200)
             run.assert_called_once_with([str(bcm.core.BIN/'display-profiles'),'apply',label],20)
 
+    def test_remote_display_draft_requires_both_scopes_and_never_saves(self):
+        from components import SCRIPTS
+        bcm=self.manager
+        port=self.start_https()
+        for name in SCRIPTS['displays']:
+            (bcm.core.BIN/name).touch()
+        profile={'description':'Test','outputs':{'DP-1':{'enabled':True,'scale':1.25}}}
+        payload={'draft':{'name':'Unsaved','profile':profile},'confirmed':True}
+        before=self.sync.snapshot()['configuration']['displays']
+        with patch.object(bcm.core,'script_check',return_value={'code':0,'output':'fixture'}) as run:
+            for control in (True,False):
+                limited,_=self.pair(port,control=control,configuration=not control)
+                self.assertEqual(self.send(port,'apply-display',payload,auth=limited)[0],403)
+            auth,_=self.pair(port,control=True,configuration=True)
+            for change in ({'confirmed':False},{'draft':{'name':'Test','profile':{}}},{'name':'Test'}):
+                self.assertEqual(self.send(port,'apply-display',{**payload,**change},auth=auth)[0],422)
+            run.assert_not_called()
+            self.assertEqual(self.send(port,'apply-display',payload,auth=auth)[0],200)
+            run.assert_called_once_with([str(bcm.core.BIN/'display-profiles'),'apply','Unsaved','--stdin'],20,
+                                        input_text=json.dumps(profile))
+        self.assertEqual(self.sync.snapshot()['configuration']['displays'],before)
+
     def test_select_microphone_checks_live_sources_and_control_scope(self):
         bcm = self.manager
         port = self.start_https()

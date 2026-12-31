@@ -21,9 +21,10 @@ export function connectedDisplays(pc, state, h) {
   return panel;
 }
 
-export function canApplyDisplay(pc, state, name) {
+export function canApplyDisplay(pc, state, name, editor=false) {
   return state.connection === 'Online' && !state.applyingProfile && pc?.scopes.includes('control') &&
-    Object.hasOwn(pc.draft?.displays ?? {}, name) && equal(pc.draft.displays[name], pc.base?.displays[name]);
+    (editor ? pc.scopes.includes('configuration') :
+      Object.hasOwn(pc.draft?.displays ?? {}, name) && equal(pc.draft.displays[name], pc.base?.displays[name]));
 }
 
 export function gameModeDisplayPanel(pc, state, h) {
@@ -116,14 +117,51 @@ export function displaysPage(pc, state, h) {
   const live = state.displays;
   const profiles = pc.draft.displays;
   const inventory = live ?? pc.displayInventory ?? [];
-  const names = new Set([...inventory.map(display => display.name), ...Object.values(profiles).flatMap(p => Object.keys(p.outputs))]);
-  const saved = Object.entries(profiles).map(([name, profile]) => displayEditor(name, profile));
+  const pending=state.newDisplay;
+  const saved=Object.entries(profiles).filter(([name])=>name!==pending?.name)
+    .map(([name,profile])=>displayEditor(name,profile));
   const standard=card(node('div', {class:'toolbar spread'}, node('h2', {}, 'Display Profiles'),
-      button('New profile', h.addDisplay, {kind:'primary', disabled:state.newDisplay})),
-      state.newDisplay && displayEditor('', {description:'', outputs:Object.fromEntries(inventory.map(d => [d.name, {
-        enabled:d.enabled, primary:d.primary, scale:d.scale, orientation:d.orientation, position:d.position, mode:d.currentMode, hdr:d.hdr,
-        ...(d.mirror ? {mirror:d.mirror} : {}), ...(d.vrr ? {vrr:d.vrr} : {}),
-      }]))}), saved.length ? saved : notice('No profiles saved.'));
+      button('New Profile',()=>layoutDialog(),{kind:'primary',disabled:!!pending||saved.length>=10})),
+      pending && displayEditor(pending.name,pending.profile,true),
+      saved.length ? saved : !pending && notice('No profiles saved.'));
+
+  function layoutDialog(name,replace,owner=standard){
+    const create=!replace,online=h.displayOnline(pc.id);
+    const title=create?'New Profile':'Capture Current Layout';
+    const entry=input('',{maxlength:41,required:true,placeholder:'Living Room'});
+    const capture=node('input',{type:'radio',name:'layout',checked:online,disabled:!online});
+    const manual=node('input',{type:'radio',name:'layout',checked:!online});
+    const fields=node('div',{class:'stack'},field('Profile name',entry),
+      node('label',{class:'check'},capture,'Capture Current Layout'),
+      node('label',{class:'check'},manual,'Create Layout Manually'),
+      !online&&notice('Connect to the PC to capture a live layout.'));
+    const confirm=button(create?'Create':'Replace Layout',submit,{kind:'primary'});
+    const dialog=node('dialog',{class:'card bcm-question display-question','aria-label':title},
+      node('h3',{},title),create?fields:node('p',{},`Replace the layout of “${name}” with the current KDE layout? Your description and audio settings will stay unchanged. Save the profile to keep the change.`),
+      node('div',{class:'tool-line'},button('Cancel',()=>dialog.close()),confirm));
+    entry.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)confirm.click();};
+    showDialog(dialog);
+    async function submit(){
+      const id=create?entry.value.trim():name;
+      if(create&&!PROFILE.test(id))return bcmCompanion.modalError('Start with a letter and use only letters, numbers, spaces, hyphens or underscores.');
+      if(create&&Object.keys(profiles).some(key=>key.toLowerCase()===id.toLowerCase()))
+        return bcmCompanion.modalError('A profile already uses this name.');
+      confirm.disabled=fields.inert=true;
+      try{
+        const result=!create||capture.checked?await h.captureLayout(pc.id,create):null;
+        if(!dialog.open)return;
+        if(!owner.isConnected)throw Error('The editor changed. Close this dialog and try again.');
+        if(create)h.addDisplay({name:id,inventory:result?.inventory,profile:{
+          description:result?'Captured from KDE Plasma':'',outputs:result?.outputs??{},
+          audio:result?.audio??{mode:'auto',move_streams:true}}});
+        else replace(result);
+        dialog.close();
+      }catch(error){
+        confirm.disabled=fields.inert=false;
+        if(dialog.open)bcmCompanion.modalError(error.message);
+      }
+    }
+  }
   const streaming=card(),first=button('Standard',()=>switchType(false)),second=button('Streaming',()=>switchType(true));
   function switchType(value){
     if(!value)for(const preview of streaming.querySelectorAll('details[open]'))preview.open=false;
@@ -148,9 +186,13 @@ export function displaysPage(pc, state, h) {
           d.scale ? globalThis.CompanionDisplayLayout.formatScale(d.scale) : ''].filter(Boolean).join(' · ')))))
         : notice('No display inventory has been saved.')));
 
-  function displayEditor(name, profile) {
-    const editingNew = !name;
-    const profileName = editingNew ? input('', {maxlength:41, placeholder:'living-room'}) : null;
+  function displayEditor(name, profile, editingNew=false) {
+    let devices=editingNew ? pending.inventory??inventory : inventory;
+    const names=new Set([...devices.map(d=>d.name),...Object.values(profiles).flatMap(p=>Object.keys(p.outputs))]);
+    function changed(){
+      editor.dataset.dirty='1';
+      h.editorChanged?.();
+    }
     const description = input(profile.description || '');
     const extraOutput = input('', {maxlength:60, placeholder:'HDMI-A-1'});
     const audio = profile.audio;
@@ -209,9 +251,9 @@ export function displaysPage(pc, state, h) {
     const [snapLabel, snap] = check('Snap to edges', true);
     const redrawLayout = () => {
       const current = Object.fromEntries([...outputs].map(([key,output]) => [key,output.collect()]).filter(([,value]) => value));
-      globalThis.CompanionDisplayLayout.render(canvas,hint,current,inventory,(id,x,y) => {
+      globalThis.CompanionDisplayLayout.render(canvas,hint,current,devices,(id,x,y) => {
         outputs.get(id).setPosition(x,y);
-        h.editorChanged?.();
+        changed();
         redrawLayout();
       },() => snap.checked);
     };
@@ -230,7 +272,7 @@ export function displaysPage(pc, state, h) {
       const primary = booleanSetting('primary','Primary');
       const hdr = booleanSetting('hdr','HDR');
       const heading = node('h3', {}, connector);
-      const liveInfo = inventory.find(display => display.name === connector);
+      const liveInfo = devices.find(display => display.name === connector);
       const mirrorSources = [...names].filter(other => other !== connector);
       const mirror = select([['','Unchanged'],[':','None (Independent)'], ...mirrorSources.map(other => [other, other])],
         opt.mirror === '' ? ':' : opt.mirror ?? '',
@@ -309,23 +351,35 @@ export function displaysPage(pc, state, h) {
         }
       }
     }
-    for (const connector of names) addOutput(connector, Object.hasOwn(profile.outputs, connector) ? profile.outputs[connector] : {}, Object.hasOwn(profile.outputs, connector));
-    refreshMirrorSources();
-    redrawLayout();
+    function renderOutputs(layout){
+      outputs.clear();
+      list.replaceChildren();
+      for(const connector of names)addOutput(connector,layout[connector]??{},Object.hasOwn(layout,connector));
+      refreshMirrorSources();
+      redrawLayout();
+    }
+    renderOutputs(profile.outputs);
+    function collect(){
+      const edited={outputs:Object.create(null)};
+      if(description.value||Object.hasOwn(profile,'description'))edited.description=description.value;
+      for(const [key,output] of outputs){
+        const opt=output.collect();
+        if(opt)edited.outputs[key]=opt;
+      }
+      const currentAudio=editedAudio();
+      if(currentAudio!==undefined)edited.audio=currentAudio;
+      return edited;
+    }
     let stagedProfile;
     const store = async () => {
       if (saveButton.disabled) return;
-      const id = name || profileName.value;
+      const id = name;
       saveButton.disabled = true;
       saveButton.textContent = 'Saving…';
       try {
         await h.edit(doc => {
           if (editingNew && Object.hasOwn(doc.displays, id)&&!equal(stagedProfile,doc.displays[id])) throw Error('A profile with this name already exists.');
-          const edited = Object.create(null);
-          for (const [key, output] of outputs) { const opt = output.collect(); if (opt) edited[key] = opt; }
-          const editedProfile = {description:description.value, outputs:edited};
-          const currentAudio = editedAudio();
-          if (currentAudio !== undefined) editedProfile.audio = currentAudio;
+          const editedProfile=collect();
           stagedProfile=doc.displays[id] = editingNew ? editedProfile : mergeDisplayEdit(stagedProfile||profile, editedProfile,
             Object.hasOwn(doc.displays, id) ? doc.displays[id] : undefined);
         });
@@ -335,32 +389,49 @@ export function displaysPage(pc, state, h) {
       }
     };
     const saveButton = button('Save profile', store, {kind:'primary'});
-    const applyButton = !editingNew && button('Apply', event => {
+    const applyButton = button('Apply', event => {
       event.preventDefault();
       event.stopPropagation();
-      h.apply(name);
-    }, {disabled:!canApplyDisplay(pc,state,name)});
-    if (applyButton) {
-      applyButton.dataset.applyProfile = name;
-      applyButton.setAttribute('aria-label','Apply ' + name);
-    }
-    return node('details', {open:editingNew,'data-editor-key':'display-'+name,...(editingNew?{'data-new-editor':''}:{})}, node('summary', {class:applyButton && 'profile-summary'},
-      applyButton ? node('span',{},name) : 'New profile', applyButton),
-      node('div', {class:'stack'}, profileName && field('Profile name', profileName), field('Description', description),
+      h.apply(name,pc.id,()=>({
+        profile:editor.dataset.dirty?collect():profile,
+        draft:!!editor.dataset.dirty||!equal(profile,pc.base?.displays[name])
+      }));
+    }, {disabled:!canApplyDisplay(pc,state,name,true),'aria-label':'Apply '+name});
+    applyButton.dataset.applyProfile=name;
+    const captureButton=button('Capture Current Layout',()=>layoutDialog(name,result=>{
+      devices=result.inventory;
+      for(const d of devices)names.add(d.name);
+      renderOutputs(result.outputs);
+      changed();
+      bcmCompanion.reveal(canvas);
+    },editor),{disabled:state.connection!=='Online'});
+    captureButton.dataset.captureLayout='';
+    const discard=button('Discard Changes',async()=>{
+      if(await bcmCompanion.ask(`Discard unsaved changes to “${name}”? The active layout will stay unchanged.`)&&editor.isConnected)
+        h.cancelDisplay(editor);
+    });
+    discard.classList.add('display-discard');
+    const editor=node('details', {open:editingNew,'data-editor-key':'display-'+name,
+      ...(editingNew?{'data-new-editor':'','data-dirty':'1'}:{})},
+      node('summary',{class:'profile-summary'},node('span',{},name,node('small',{class:'display-unsaved'},'Unsaved changes')),applyButton),
+      node('div', {class:'stack'},field('Description',description),
+        row(!editingNew&&captureButton,discard),
         node('div', {class:'display-workspace'}, node('div',{class:'stack'},canvas,hint,snapLabel),list),
         node('details', {}, node('summary', {}, 'Audio output'),
           grid(field('Audio behavior', audioMode), field('Playback output', audioOutput)),
           row(moveLabel, scanAudio), audioStatus),
         row(field('Add connector', extraOutput), button('Add output', () => {
           addOutput(extraOutput.value.trim(), {enabled:true}, true);
+          changed();
           redrawLayout();
         })),
         row(saveButton, !editingNew && pc.scopes.includes('control') && button('Preview saved layout',() => h.displayCheck(name,false)),
           !editingNew && pc.scopes.includes('control') && button('Test saved audio',() => h.displayCheck(name,true)),
-          editingNew ? button('Cancel',h.cancelDisplay) :
+          !editingNew &&
           button('Delete', async () => { if (await bcmCompanion.ask('Delete this display profile?')) h.edit(doc => {
             if (!equal(profile, doc.displays[name])) throw Error('The saved profile changed. Review it before deleting.');
             delete doc.displays[name];
           }); }, {kind:'danger'}))));
+    return editor;
   }
 }

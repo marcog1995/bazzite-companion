@@ -17,7 +17,7 @@ async function readRoute() {
     history.replaceState(null,'','#'+route+(actionCategory?'/'+encodeURIComponent(actionCategory):''));
     return false;
   }
-  document.querySelector('.sp-dialog[open]')?.close();
+  document.querySelector('.sp-dialog[open],.display-question[open]')?.close();
   const previous=route;
   pageRevision++;
   show('');
