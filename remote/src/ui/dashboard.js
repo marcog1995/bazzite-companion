@@ -274,6 +274,7 @@ export async function quickPicker(pc,state,h,key,name){
       },{kind:'primary',disabled:true});
       choice.onchange=()=>apply.disabled=!choice.value;
       content.replaceChildren(choice,apply);
+      bcmCompanion.enhanceSelects?.(content);
       if(data.message)content.append(notice(data.message));
       return;
     }

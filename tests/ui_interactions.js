@@ -290,7 +290,7 @@ try{
   display.value='one';display.onchange();
   await [...form.querySelectorAll('button:not(.bcm-combo-trigger)')].at(-1).onclick();
   if(display===form.querySelector('select')||form.querySelector('select').value!=='one')throw Error('Refresh lost selection');
-  const type=catalog.querySelector('[aria-label=Type]'),search=catalog.querySelector('input');
+  const type=catalog.querySelector('select[aria-label=Type]'),search=catalog.querySelector('input');
   type.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
   type.focus({preventScroll:true});
   if(getComputedStyle(type).outlineStyle!=='none')throw Error('Pointer left a launcher focus outline');
@@ -299,7 +299,7 @@ try{
     throw Error('Launcher keyboard outline extends outside the filter');
   type.blur();
   for(const scope of ['saved','all']){
-    const section=catalog.querySelector('[aria-label=Applications]');
+    const section=catalog.querySelector('select[aria-label=Applications]');
     section.value=scope;section.onchange();
     for(const [kind,text,expected] of [['Game','portal',1],['App','portal',0],['','absent',0],['','2',1]]){
       type.value=kind;search.value=text;search.oninput();
@@ -307,7 +307,7 @@ try{
         throw Error('Application filtering failed');
     }
   }
-  const section=catalog.querySelector('[aria-label=Applications]');
+  const section=catalog.querySelector('select[aria-label=Applications]');
   section.value='saved';section.onchange();
   const original=items[0];
   for(const name of ['Portal 2 renamed',null,'Portal 2 restored']){

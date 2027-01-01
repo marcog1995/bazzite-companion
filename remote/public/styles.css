@@ -861,6 +861,7 @@ dialog.sequence-preview[open]{display:flex;flex-direction:column}
 .bcm-combo-value.is-placeholder{color:var(--muted)}
 .bcm-combo-arrow{flex:none;display:inline-flex;align-items:center;color:var(--muted);transition:transform .14s ease}
 .bcm-combo-trigger[aria-expanded=true] .bcm-combo-arrow{transform:rotate(180deg);color:var(--accent)}
+.bcm-combo-backdrop{position:fixed;inset:0;z-index:1199;background:transparent;touch-action:none}
 .bcm-combo-panel{position:fixed;z-index:1200;display:flex;flex-direction:column;overflow:hidden;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--border,var(--line)));border-radius:12px;background:var(--panel);color:var(--fg,var(--ink));box-shadow:0 12px 32px rgba(0,0,0,.32),0 2px 8px rgba(0,0,0,.16);box-sizing:border-box}
 .bcm-combo-panel.no-search .bcm-combo-list{padding:.3rem}
 .bcm-combo-search-wrap{flex:none;padding:.45rem .45rem .35rem;border-bottom:1px solid var(--border,var(--line));background:var(--panel)}

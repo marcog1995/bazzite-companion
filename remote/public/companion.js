@@ -387,18 +387,29 @@ globalThis.bcmCompanion = (()=>{
   }
 
   let activeComboClose=null;
+  let suppressGhostClickUntil=0;
   function createCombobox(menu,opts={}){
-    if(menu.parentElement?.classList.contains('bcm-combo'))return menu.parentElement;
+    if(menu.parentElement?.classList.contains('bcm-combo')){
+      if(menu._bcmComboConfig&&opts.searchable===true){
+        menu._bcmComboConfig.searchable=true;
+        if(opts.placeholder)menu._bcmComboConfig.placeholder=opts.placeholder;
+        if(opts.emptyText)menu._bcmComboConfig.emptyText=opts.emptyText;
+      }
+      menu._syncCombobox?.();
+      return menu.parentElement;
+    }
     if(menu.multiple||menu.hasAttribute('data-native-select')||menu.classList.contains('media-player-select'))return menu;
-    const isSearchable=opts.searchable!==false;
-    const placeholder=opts.placeholder||'Search…';
-    const emptyText=opts.emptyText||'No matching options';
+    const cfg={searchable:opts.searchable!==false,placeholder:opts.placeholder||'Search…',emptyText:opts.emptyText||'No matching options'};
+    menu._bcmComboConfig=cfg;
     const wrap=el('div','','bcm-combo');
     if(menu.parentElement)menu.before(wrap);
-    wrap.append(menu);
+    const isRemote=Boolean(document.querySelector('meta[name="bcm-remote-build"]'));
     menu.classList.add('bcm-combo-native');
     menu.tabIndex=-1;
     menu.setAttribute('aria-hidden','true');
+    if(isRemote)menu.inert=true;
+    const blockNative=ev=>{ev.preventDefault();ev.stopPropagation();if(isRemote&&ev.type==='focus')menu.blur();};
+    for(const type of ['pointerdown','touchstart','mousedown','click',...(isRemote?['focus']:[])])menu.addEventListener(type,blockNative,{capture:true});
 
     const trigger=el('button','','bcm-combo-trigger');
     trigger.type='button';
@@ -412,7 +423,8 @@ globalThis.bcmCompanion = (()=>{
     arrow.setAttribute('aria-hidden','true');
     arrow.innerHTML='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>';
     trigger.append(valueSpan,arrow);
-    wrap.append(trigger);
+    // Keep trigger BEFORE hidden select so wrapping <label> never forwards clicks to native <select>.
+    wrap.append(trigger,menu);
 
     const syncTrigger=()=>{
       const selected=menu.selectedOptions?.[0];
@@ -437,7 +449,7 @@ globalThis.bcmCompanion = (()=>{
     }
     syncTrigger();
 
-    let panel=null,search=null,listEl=null,activeIdx=-1,visibleBtns=[],life=null,typeBuf='',typeTimer=null;
+    let panel=null,backdrop=null,search=null,listEl=null,activeIdx=-1,visibleBtns=[],life=null,typeBuf='',typeTimer=null;
 
     const readOptions=()=>{
       const groups=[];
@@ -526,7 +538,7 @@ globalThis.bcmCompanion = (()=>{
         }
       }
       if(!matchCount){
-        const empty=el('div',emptyText,'bcm-combo-empty');
+        const empty=el('div',cfg.emptyText,'bcm-combo-empty');
         empty.setAttribute('role','status');
         frag.append(empty);
       }
@@ -545,7 +557,7 @@ globalThis.bcmCompanion = (()=>{
       const vpBottom=vpTop+vpHeight;
       const rect=trigger.getBoundingClientRect();
       const pad=8;
-      const desiredW=Math.min(Math.max(rect.width,isSearchable?240:160),vpWidth-pad*2);
+      const desiredW=Math.min(Math.max(rect.width,cfg.searchable?240:160),vpWidth-pad*2);
       const left=Math.max(vpLeft+pad,Math.min(rect.left,vpLeft+vpWidth-desiredW-pad));
       panel.style.width=desiredW+'px';
       panel.style.left=left+'px';
@@ -571,6 +583,8 @@ globalThis.bcmCompanion = (()=>{
       life=null;
       clearTimeout(typeTimer);
       typeBuf='';
+      backdrop?.remove();
+      backdrop=null;
       panel.remove();
       panel=null;
       search=null;
@@ -601,7 +615,7 @@ globalThis.bcmCompanion = (()=>{
         ev.preventDefault();setActive(0);
       }else if(ev.key==='End'&&visibleBtns.length){
         ev.preventDefault();setActive(visibleBtns.length-1);
-      }else if(ev.key==='Enter'||(!isSearchable&&ev.key===' ')){
+      }else if(ev.key==='Enter'||(!cfg.searchable&&ev.key===' ')){
         ev.preventDefault();
         if(activeIdx>=0&&visibleBtns[activeIdx])choose(visibleBtns[activeIdx].dataset.value);
       }else if(ev.key==='Escape'){
@@ -610,7 +624,7 @@ globalThis.bcmCompanion = (()=>{
         close(true);
       }else if(ev.key==='Tab'){
         close(false);
-      }else if(!isSearchable&&ev.key.length===1&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){
+      }else if(!cfg.searchable&&ev.key.length===1&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){
         typeBuf+=ev.key.toLowerCase();
         clearTimeout(typeTimer);
         typeTimer=setTimeout(()=>{typeBuf='';},600);
@@ -625,17 +639,34 @@ globalThis.bcmCompanion = (()=>{
       if(activeComboClose)activeComboClose(false);
       life=new AbortController();
       const sig=life.signal;
-      panel=el('div','','bcm-combo-panel'+(isSearchable?'':' no-search'));
+      backdrop=el('div','','bcm-combo-backdrop');
+      backdrop.setAttribute('aria-hidden','true');
+      const dismissOutside=ev=>{
+        ev.preventDefault();
+        ev.stopPropagation();
+        // Suppress trailing iOS Safari ghost click after outside tap.
+        suppressGhostClickUntil=Date.now()+400;
+        const swallow=e=>{
+          if(Date.now()<=suppressGhostClickUntil){e.preventDefault();e.stopPropagation();}
+          document.removeEventListener('click',swallow,true);
+        };
+        document.addEventListener('click',swallow,true);
+        setTimeout(()=>document.removeEventListener('click',swallow,true),450);
+        close(false);
+      };
+      for(const type of ['pointerdown','touchstart','mousedown','click'])backdrop.addEventListener(type,dismissOutside);
+
+      panel=el('div','','bcm-combo-panel'+(cfg.searchable?'':' no-search'));
       panel.setAttribute('role','dialog');
-      panel.setAttribute('aria-label',ariaLabel||placeholder);
+      panel.setAttribute('aria-label',ariaLabel||cfg.placeholder);
       listEl=el('div','','bcm-combo-list');
       listEl.setAttribute('role','listbox');
-      if(isSearchable){
+      if(cfg.searchable){
         const searchWrap=el('div','','bcm-combo-search-wrap');
         search=input('search','');
         search.className='bcm-combo-search';
-        search.placeholder=placeholder;
-        search.setAttribute('aria-label',placeholder);
+        search.placeholder=cfg.placeholder;
+        search.setAttribute('aria-label',cfg.placeholder);
         search.setAttribute('aria-autocomplete','list');
         search.autocomplete='off';
         search.spellcheck=false;
@@ -648,7 +679,7 @@ globalThis.bcmCompanion = (()=>{
       }
 
       const host=trigger.closest('dialog')||document.body;
-      host.append(panel);
+      host.append(backdrop,panel);
       renderList('');
       position();
       trigger.setAttribute('aria-expanded','true');
@@ -667,7 +698,7 @@ globalThis.bcmCompanion = (()=>{
       }
 
       const onOutside=ev=>{
-        if(panel&&!panel.contains(ev.target)&&!trigger.contains(ev.target))close(false);
+        if(panel&&!panel.contains(ev.target)&&!trigger.contains(ev.target))dismissOutside(ev);
       };
       document.addEventListener('pointerdown',onOutside,{capture:true,signal:sig});
       window.addEventListener('resize',position,{signal:sig});

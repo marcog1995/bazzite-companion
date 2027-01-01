@@ -174,15 +174,15 @@ def check_display_scale(run):
       ];
       const page=displaysPage({draft,scopes:['configuration']},
         {connection:'Offline',displays:inventory},{edit:async edit=>edit(draft)});
-      const scale=page.querySelector('[aria-label="Scale for DP-1"]');
-      const omitted=page.querySelector('[aria-label="Scale for DP-2"]');
+      const scale=page.querySelector('select[aria-label="Scale for DP-1"]');
+      const omitted=page.querySelector('select[aria-label="Scale for DP-2"]');
       if(scale.selectedOptions[0].textContent!=='133.3333%'||
         omitted.selectedOptions[0].textContent!=='Unchanged')throw Error('Incorrect scale option');
       const live=[...page.querySelectorAll('h2')].find(heading=>heading.textContent==='Live layout inventory');
       if(!live.closest('.card').textContent.includes('133.3333%'))throw Error('Missing live scale');
       if(!page.querySelector('[data-layout-output="DP-1"]').getAttribute('aria-label').includes('133.3333%'))
         throw Error('Missing layout preview scale');
-      const setting=label=>page.querySelector('[aria-label="'+label+' for DP-1"]');
+      const setting=label=>page.querySelector('select[aria-label="'+label+' for DP-1"],input[aria-label="'+label+' for DP-1"]');
       setting('HDR').value='false';
       setting('Replica of').value=':';
       setting('Replica of').dispatchEvent(new Event('input'));
@@ -416,12 +416,12 @@ def exercise_site(directory):
             if(!host.querySelector('.saved-app-results .automation-entry').hidden)return 'saved search failed';
             if(host.querySelector('.app-results button')||savedSearch.spellcheck)return 'unified search failed';
             savedSearch.value='';savedSearch.dispatchEvent(new Event('input'));
-            const type=host.querySelector('[aria-label=Type]');
+            const type=host.querySelector('select[aria-label=Type]');
             pick(type,'App');
             if(!host.querySelector('.saved-app-results .automation-entry').hidden)return 'saved type';
             pick(type,'Game');
             if(host.querySelector('.saved-app-results .automation-entry').hidden)return 'saved game';
-            pick(host.querySelector('[aria-label=Applications]'),'all');
+            pick(host.querySelector('select[aria-label=Applications]'),'all');
             pick(type,'');
             if(host.querySelectorAll('.app-results button').length!==3)return 'duplicate save offered';
             host.querySelector('[title="Save as action"]').click();
@@ -439,7 +439,7 @@ def exercise_site(directory):
                 return request(data);
               };
               await bcmCompanion.actions(host,rejected,'launch',false,true);
-              pick(host.querySelector('[aria-label=Applications]'),'all');
+              pick(host.querySelector('select[aria-label=Applications]'),'all');
               const row=host.querySelectorAll('.app-results .automation-entry')[1];
               row.querySelector('[data-launch]').click();
               await Promise.resolve();

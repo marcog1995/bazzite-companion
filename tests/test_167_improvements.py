@@ -181,7 +181,7 @@ class Parallel167Tests(unittest.TestCase):
         self.assertIn('enhanceSelects,', companion)
         self.assertIn('function confirmDelete(', companion)
         self.assertIn('confirmDelete,', companion)
-        self.assertIn('const isSearchable=opts.searchable!==false;', companion)
+        self.assertIn('searchable:opts.searchable!==false', companion)
         self.assertIn("dialog.style.setProperty('--preview-vh',vh+'px')", companion)
         self.assertIn('body.scrollTop=0;', companion)
         self.assertIn('dialog.sequence-preview[open]{display:flex;flex-direction:column}', styles)
@@ -191,6 +191,12 @@ class Parallel167Tests(unittest.TestCase):
         remote_dash = (ROOT / 'remote' / 'src' / 'ui' / 'dashboard.js').read_text(encoding='utf-8')
         self.assertIn('bcmCompanion.enhanceSelects?.(view);', remote_app)
         self.assertIn("'data-native-select':'1'", remote_dash)
+        self.assertIn('if(isRemote)menu.inert=true;', companion)
+        self.assertIn('wrap.append(trigger,menu);', companion)
+        self.assertIn('bcm-combo-backdrop', companion)
+        self.assertIn('bcm-combo-backdrop', styles)
+        self.assertIn('bcmCompanion.enhanceSelects?.(content);', remote_dash)
+        self.assertIn('new MutationObserver(mutations =>', remote_app)
 
 
 if __name__ == '__main__':

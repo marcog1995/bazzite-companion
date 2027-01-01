@@ -989,6 +989,31 @@ function installAvailability(event) {
 window.addEventListener('beforeinstallprompt', installAvailability);
 window.addEventListener('appinstalled', installAvailability);
 
+// Automatically upgrade dynamically inserted Remote <select> controls (modals, pad, keyboard, streaming)
+// while preserving native OS pickers (file/photo/camera) and explicit data-native-select elements.
+if (typeof MutationObserver !== 'undefined' && document.body) {
+  let pendingEnhance = false;
+  const queueEnhance = () => {
+    if (pendingEnhance) return;
+    pendingEnhance = true;
+    queueMicrotask(() => {
+      pendingEnhance = false;
+      globalThis.bcmCompanion?.enhanceSelects?.(document.body);
+    });
+  };
+  new MutationObserver(mutations => {
+    for (const m of mutations) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        if (n.tagName === 'SELECT' || n.querySelector?.('select')) {
+          queueEnhance();
+          return;
+        }
+      }
+    }
+  }).observe(document.body, {childList: true, subtree: true});
+}
+
 load().catch(error => {
   view.replaceChildren(node('h1',{},'Remote'),
     node('p',{role:'status'},'Could not open the saved information. '+message(error)),
