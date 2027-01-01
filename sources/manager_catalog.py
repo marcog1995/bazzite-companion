@@ -189,6 +189,10 @@ def ssh_command_catalog(known=None, *, reviewed_cec=False):
         item('Cycle audio output','~/.local/share/bazzite-companion-manager/bin/audio-control cycle-output','Select the next audio sink.','audio'),
         item('Volume +5%','~/.local/share/bazzite-companion-manager/bin/audio-control volume-up','Raise default output volume by 5%.','audio'),
         item('Volume -5%','~/.local/share/bazzite-companion-manager/bin/audio-control volume-down','Lower default output volume by 5%.','audio'),
+        item('Mute Audio','~/.local/share/bazzite-companion-manager/bin/audio-control audio-mute','Mute Audio.','audio'),
+        item('Unmute Audio','~/.local/share/bazzite-companion-manager/bin/audio-control audio-unmute','Unmute Audio.','audio'),
+        item('Mute Microphone','~/.local/share/bazzite-companion-manager/bin/audio-control mic-mute','Mute Microphone.','audio'),
+        item('Unmute Microphone','~/.local/share/bazzite-companion-manager/bin/audio-control mic-unmute','Unmute Microphone.','audio'),
         item('Mute/unmute speakers','~/.local/share/bazzite-companion-manager/bin/audio-control volume-mute','Toggle mute for the default output.','audio'),
         item('Cycle microphone','~/.local/share/bazzite-companion-manager/bin/audio-control microphone-cycle','Cycle only available microphone inputs; skip unplugged analog ports and verify the actual change.','audio'),
         item('Mute/unmute microphone','~/.local/share/bazzite-companion-manager/bin/audio-control microphone-mute','Toggle mute for the default microphone.','audio'),
@@ -257,6 +261,7 @@ def ssh_command_catalog(known=None, *, reviewed_cec=False):
              'display-manager','', 'Immediately ends the graphical session'),
     ])
     add('power','Power management',[
+        item('Cancel Power Timer','~/.local/share/bazzite-companion-manager/bin/power-ssh cancel-timer','Cancel Power Timer.','power'),
         item('Power off PC','~/.local/share/bazzite-companion-manager/bin/power-ssh off','Turn off the computer.','power','', 'Powers off immediately'),
         item('Reboot PC','~/.local/share/bazzite-companion-manager/bin/power-ssh reboot','Restart the computer.','power','', 'Reboots immediately'),
         item('Suspend PC','~/.local/share/bazzite-companion-manager/bin/power-ssh suspend','Suspend the computer.','power','', 'Suspends immediately'),
@@ -523,7 +528,7 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,regi
         subprocess.Popen(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL,start_new_session=True)
         return {'pending':True,'message':'Display Manager restart explicitly requested.'}
-    if item['component']=='power':
+    if item['component']=='power' and args[-1]!='cancel-timer':
         # Sandboxed LAN clients (NoNewPrivileges=1) use a transient systemd
         # user unit via power-ssh. Check relay-start errors immediately; do not
         # block waiting for suspension or shutdown to complete. For desktop
@@ -560,6 +565,27 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,regi
                              else 'The PC could not read this information.')
         output=result['output'][-10000:].strip().replace(str(core.HOME),'~')
         return {'message':'Action completed.', 'informational':True,'output':output or 'No information returned.'}
+    if wait_for_command and args[-1]=='screen-lock' and item['component']=='steam':
+        def locked():
+            session = core.script_check(['loginctl','show-user',str(os.getuid()),'-p','Display','--value'],2)
+            key = session['output'].strip()
+            if session['code'] or not re.fullmatch('[a-zA-Z0-9]+',key):
+                return False
+            status = core.script_check(['loginctl','show-session',key,'-p','Active','-p','Remote','-p','LockedHint'],2)
+            return not status['code'] and {'Active=yes','Remote=no','LockedHint=yes'}<=set(status['output'].splitlines())
+        if locked():
+            return {'message':'Already locked.'}
+        outcome = core.script_check(args,18)
+        deadline = time.monotonic()+6
+        for _ in range(12):
+            if locked():
+                return {'message':'Screen locked.'}
+            if time.monotonic()>=deadline:
+                break
+            time.sleep(.5)
+        if outcome['code']:
+            raise UserError('Screen lock failed.')
+        return {'pending':True,'message':'Screen lock requested.'}
     if wait_for_command and not high and item['component'] in ('steam','system','session'):
         outcome = core.script_check(args,18)
         if outcome['code']:

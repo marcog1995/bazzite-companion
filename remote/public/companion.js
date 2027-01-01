@@ -1,6 +1,8 @@
 // Shared Manager and Remote components. Transport and authority stay with the host.
 globalThis.bcmCompanion = (()=>{
   const paths=Object.freeze(/* shared icons */ {
+  "steam-library": "M3 16l5 2a4 4 0 1 0 5-6l3-3a4 4 0 1 0-3-3l-5 7-5-2 M8 18l3 1a2 2 0 1 0 0-4l-3-2",
+  "puzzle": "M3 3h6a3 3 0 1 1 6 0h5v6a3 3 0 1 1 0 6v6h-6a3 3 0 1 0-5 0H3v-6a3 3 0 1 0 0-6Z",
   "preview": "M2 12Q12 -3 22 12Q12 27 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   "search-actions": "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
   "streaming": "M3 8V4h18v15h-7 M3 12a8 8 0 0 1 8 8 M3 16a4 4 0 0 1 4 4 M3 20h.1",
@@ -75,6 +77,13 @@ globalThis.bcmCompanion = (()=>{
       return false;
     });
     return rows.filter(group=>group.entries.length);
+  }
+  function customTimer(start){
+    const minutes=input('number','');
+    Object.assign(minutes,{min:1,max:1440,step:1,required:true,placeholder:'Minutes'});
+    minutes.setAttribute('aria-label','Minutes (1–1440)');
+    minutes.style.width='7em';
+    return line(minutes,button('Start',()=>{if(minutes.reportValidity())return start(minutes.valueAsNumber);}));
   }
   const timerMinutes=[15,30,60,90,120];
   // Native selects can keep matching :focus-visible after a pointer click.
@@ -297,11 +306,50 @@ globalThis.bcmCompanion = (()=>{
     return stack(fields,reload?line(apply,refresh):apply,status);
   }
 
+  function parameterLabels(step){
+    const p=step.params||{};
+    if('percent' in p)return [p.percent+'%'];
+    if('minutes' in p)return [p.action==='shutdown'?'Power off':'Suspend',duration(p.minutes)];
+    if('path' in p||'url' in p||'title' in p)return [p.path||p.url||p.title||''].map(s=>s.slice(0,80));
+    return null;
+  }
+  function duration(m){return [m>=60&&Math.floor(m/60)+' h',m%60&&m%60+' min'].filter(Boolean).join(' ');}
   function stepPicker(actions,step,request,title){
     const options=stack();
     async function render(id){
       options.replaceChildren();
-      if(!actions.find(a=>a.id===id)?.selector)return;
+      const action=actions.find(a=>a.id===id);
+      if(action?.parameter){
+        const values=step.params??={};
+        const add=(key,title,type='text',initial='',min=0,max=100)=>{
+          const control=type==='choice'?select([['suspend','Suspend'],['shutdown','Power off']],values[key]??initial):
+            input(type,values[key]??initial);
+          if(type==='number')Object.assign(control,{min,max,step:1,required:true});
+          const update=()=>{
+            values[key]=type==='number'?control.valueAsNumber:control.value;
+            picker.refreshSummary?.();
+          };
+          control.oninput=control.onchange=update;
+          options.append(field(title,control));
+          update();
+          return control;
+        };
+        switch(action.parameter){
+          case 'timer': add('minutes','Minutes','number',5,1,1440);add('action','Action','choice','suspend');break;
+          case 'volume':case 'micVolume':add('percent','Volume (%)','number',50);break;
+          case 'notify':add('title','Title');add('message','Message');break;
+          case 'url':add('url','URL','url');break;
+          default:{
+            const path=add('path','PC path');
+            if(action.browse)options.append(button('Browse',async()=>{
+              const result=await request({op:'pickPath',folder:action.parameter==='folder'});
+              if(result.path){path.value=result.path;path.oninput();}
+            }));
+          }
+        }
+        return;
+      }
+      if(!action?.selector)return;
       const params=step.params??={};
       const host=stack(el('small','Loading devices…'));
       options.append(host);
@@ -375,7 +423,7 @@ globalThis.bcmCompanion = (()=>{
     search.oninput=fill;
     menu.onchange=()=>{selected=menu.value;onSelect?.(selected);fill();};
     fill();
-    const wrap=stack(field('Search Action / Routine',search),field(labelText,menu),hint);
+    const wrap=stack(details('Search',search),field(labelText,menu),hint);
     return {wrap,search,menu,fill,value:()=>menu.value};
   }
   function button(label,fn,primary=false){
@@ -422,14 +470,112 @@ globalThis.bcmCompanion = (()=>{
     });
     return stack(quit,note);
   }
+  function transfer(row){
+    const info=stack(el('strong',row.name),el('small',row.phase));
+    if(row.reported)info.append(el('small','Reported '+new Date(row.reported*1000).toLocaleString()));
+    if(row.total){
+      const meter=el('progress');
+      meter.max=row.total;meter.value=row.done;
+      meter.setAttribute('aria-label','Transferred bytes');
+      const mb=n=>(n/1048576).toLocaleString(undefined,{maximumFractionDigits:1});
+      info.append(meter,el('small',mb(row.done)+' / '+mb(row.total)+' MiB'));
+    }
+    return info;
+  }
+  function steamPage(root,request,launch,control,desktop=false,initial='Library'){
+    let section=initial,offset=0,data,serial=0;
+    const search=input('search');
+    search.placeholder='Search installed games';
+    search.setAttribute('aria-label',search.placeholder);
+    const filter=select([['all','Installed'],['updates','Updates']]);
+    filter.setAttribute('aria-label','Library filter');
+    const tools=line(search,filter),list=stack(),status=el('small'),note=el('output');
+    const tabs=box('subtabs automation-subtabs');
+    const covers=new Map();
+    function draw(){
+      const generation=++serial;
+      for(const b of tabs.children)b.setAttribute('aria-selected',String(b.textContent===section));
+      tools.hidden=section!=='Library';
+      list.replaceChildren();
+      if(!data)return;
+      const game=data.game;
+      const running=new Set(game?.runningIds||[game?.id]);
+      status.textContent=[data.live?'Steam running':'Steam not detected',data.partial?'Some libraries unavailable':'',
+        section==='Library'&&data.free.length?'Free space · '+data.free.map(n=>(n/1073741824).toFixed(1)+' GiB').join(' / '):'',
+        section==='Downloads'?'Last reported by Steam · transfer only':''].filter(Boolean).join(' · ');
+      const query=search.value.toLowerCase().trim();
+      const rows=section==='Downloads'?data.downloads:section==='Running'?data.items.filter(r=>running.has(r.id)):
+        data.items.filter(r=>r.installed&&(filter.value==='all'||r.update)&&r.name.toLowerCase().includes(query));
+      if(section==='Running'&&game?.id&&!rows.some(r=>r.id===game.id))rows.unshift(game);
+      if(!rows.length){
+        list.append(el('small',section==='Library'?'No matching installed games.':!data.live?'Live status unavailable.':
+          section==='Downloads'?'No operations reported by local manifests.':game?'Game identity unavailable.':'No running game detected.'));
+        return;
+      }
+      if(offset>=rows.length)offset=0;
+      const missing=[];
+      for(const r of rows.slice(offset,offset+8)){
+        const icon=el('span'),active=running.has(r.id);
+        const info=section==='Downloads'?transfer(r):stack(el('strong',r.name),el('small',active?'Running':r.update?'Update required':'Installed'));
+        if(active&&r.id===game?.id&&Number.isFinite(game.minutes))info.append(el('small',game.minutes+' min'));
+        const row=box('automation-entry',line(icon,info));
+        const paint=art=>icon.replaceChildren(art?gameImage(art,60,desktop):symbol('controllers'));
+        paint(covers.get(r.id));
+        if(!covers.has(r.id))missing.push([r.id,paint]);
+        if(section==='Library'&&launch&&!active&&!r.phase)row.append(button('Launch',async()=>{
+          if(await bcmCompanion.ask('Launch '+r.name+' through Steam?')){
+            try{note.textContent=(await launch({op:'launch',app:'steam-'+r.id})).message;}
+            catch(error){note.textContent=error.message;}
+          }
+        }));
+        if(section==='Running'&&control&&game?.instance&&game.id===r.id)row.append(quitControl(game,request));
+        list.append(row);
+      }
+      if(rows.length>8){
+        const prev=button('Previous',()=>{offset-=8;draw();}),next=button('Next',()=>{offset+=8;draw();});
+        prev.disabled=!offset;next.disabled=offset+8>=rows.length;
+        list.append(line(prev,el('small',(offset+1)+'–'+Math.min(offset+8,rows.length)+' / '+rows.length),next));
+      }
+      if(missing.length)setTimeout(async()=>{
+        if(generation!==serial||!root.isConnected)return;
+        try{
+          const art=await request({op:'steamArt',ids:missing.map(([id])=>id)});
+          if(generation!==serial)return;
+          for(const [id,paint] of missing){
+            if(covers.size>=32)covers.delete(covers.keys().next().value);
+            covers.set(id,art[id]||'');paint(art[id]);
+          }
+        }catch{/* Covers are optional. */}
+      },300);
+    }
+    const reset=()=>{offset=0;draw();};
+    search.oninput=filter.onchange=reset;
+    tabs.setAttribute('role','tablist');
+    for(const key of ['Library','Downloads','Running']){
+      const b=button(key,()=>{section=key;reset();});
+      b.setAttribute('role','tab');tabs.append(b);
+    }
+    const body=stack(tabs,tools,status,list,note);
+    root.replaceChildren(body);
+    status.textContent='Loading Steam…';
+    draw();
+    async function refresh(){
+      try{
+        const fresh=await request({op:'steam'});
+        if(JSON.stringify(data)!==JSON.stringify(fresh)){data=fresh;draw();}
+      }catch{data=null;draw();status.textContent='Steam information unavailable.';}
+      if(body.isConnected)setTimeout(()=>{if(body.isConnected&&body.getClientRects().length)refresh();},10000);
+    }
+    refresh();
+  }
   let timer,generation=0,resume;
-  function monitor(root,request,preferences,arrange,desktop=false){
+  function monitor(root,request,preferences,arrange,desktop=false,downloads=null){
     clearTimeout(timer);
     document.removeEventListener("visibilitychange",resume);
     const version=++generation;
-    const panels=Object.fromEntries([...root.querySelectorAll(':scope > [data-panel=game],:scope > [data-panel=status]')]
+    const panels=Object.fromEntries([...root.querySelectorAll(':scope > [data-panel=downloads],:scope > [data-panel=game],:scope > [data-panel=status]')]
       .map(panel=>[panel.dataset.panel,panel]));
-    let lastGame;
+    let lastGame,lastDownloads;
     function paint(key,title,node){
       if(!node){panels[key]?.remove();return;}
       const panel=panels[key] ||= el('section','',desktop?'panel':'card');
@@ -491,8 +637,15 @@ globalThis.bcmCompanion = (()=>{
           if(info&&game.instance)info.append(quitControl(game,request));
           paint('game','Currently Playing',info);
         }
+        const pending=downloads&&visible('game')?data.downloads:null;
+        const key=JSON.stringify(pending);
+        if(key!==lastDownloads){
+          lastDownloads=key;
+          paint('downloads','Active Downloads',pending?.length?stack(transfer(pending[0]),
+            ...pending.slice(1).map(r=>el('small',r.name+' · '+r.phase)),button('Downloads',downloads)):null);
+        }
         arrange?.();
-      }catch{paint('status','',null);paint('game','',null);}
+      }catch{lastDownloads=undefined;paint('downloads','',null);paint('status','',null);paint('game','',null);}
       if(version===generation&&!document.hidden)timer=setTimeout(run,enabled?2000:4000);
     };
     let busy=false;
@@ -512,7 +665,7 @@ globalThis.bcmCompanion = (()=>{
       const data=await request({op:'get'});
       const flags={};
       const flag=(key,text)=>flags[key]=check(text,data[key]);
-      const categories=checks({files:'File transfers',connect:'Device connections',pair:'New pairings',battery:'Low battery',timer:'Sleep Timer',warnings:'Connection failures'},data.categories);
+      const categories=checks({files:'File transfers',connect:'Device connections',pair:'New pairings',battery:'Low battery',timer:'Power Timer',warnings:'Connection failures'},data.categories);
       const selected=checks(metricNames,data.metrics);
       root.prepend(stack(details('System tray and startup',stack(
         ...(startup?[startup]:[]),flag('autostart','Start the Manager window at KDE login'),flag('minimized','Start in the tray at login'),
@@ -579,12 +732,56 @@ globalThis.bcmCompanion = (()=>{
   const ruleGroups=[
     ['System & Session',['desktop','game','locked+','locked-','idle+','idle-'],['desktop','game','locked','unlocked','idle','time']],
     ['Startup & Wake',['startup','wake','both'],[]],
-    ['Devices',['device+','device-','controllerBattery+'],['connected','absent','controller','output','input']],
+    ['Audio',['output+','input+'],['output','notOutput','input','notInput','outputAvailable','outputUnavailable','inputAvailable','inputUnavailable']],
+    ['Power Timer',[],['timer','noTimer']],
+    ['Devices',['device+','device-','controllerBattery+'],['connected','absent','controller']],
     ['Applications & Games',['app+','app-','game+','game-'],['running','stopped']],
     ['Streaming & Remote',['stream+','stream-','remote+','remote-'],['stream','offline']],
     ['Display, Network & Power',['display+','display-','layout+','network+','network-','ac+','battery+'],
       ['display','missing','layout','network','ac','battery']]
   ];
+  function shortcutMenu(menu,targets){
+    const groups=new Map(),initial=menu.value;
+    for(const option of [...menu.options]){
+      const target=targets.find(t=>(t.id||'target:'+t.target)===option.value);
+      if(!target)continue;
+      const name=target.category||'Actions';
+      if(!groups.has(name)){
+        const heading=el('optgroup');
+        heading.label=name[0].toUpperCase()+name.slice(1);
+        groups.set(name,heading);
+      }
+      const alias=target.alias||target.aliases?.[0];
+      option.text=target.label+(alias&&alias!==target.label?' · '+alias:'');
+      groups.get(name).append(option);
+    }
+    menu.append(...groups.values());
+    menu.value=initial;
+    const search=input('search');
+    search.placeholder='Name or alias';
+    search.setAttribute('aria-label','Search shortcut actions');
+    search.oninput=()=>{
+      const q=search.value.toLowerCase().trim();
+      for(const group of groups.values()){
+        for(const o of group.children)o.hidden=!o.selected&&!o.text.toLowerCase().includes(q);
+        group.hidden=[...group.children].every(o=>o.hidden);
+      }
+    };
+    return details('Search',search);
+  }
+  function searchable(menu,label){
+    const search=input('search');
+    search.placeholder=label;
+    search.setAttribute('aria-label',label);
+    const all=[...menu.options];
+    search.oninput=()=>{
+      const q=search.value.toLowerCase(),selected=menu.value;
+      const matches=all.filter(o=>!o.disabled&&(!q||o.value===selected||o.text.toLowerCase().includes(q)));
+      menu.replaceChildren(...(q?matches:all));
+      menu.value=selected;
+    };
+    return stack(menu,details('Search',search));
+  }
   function ruleMenu(catalog,current,condition=false){
     const menu=select(condition?[['','Choose condition']]:[]);
     for(const [title,events,states] of ruleGroups){
@@ -610,7 +807,7 @@ globalThis.bcmCompanion = (()=>{
   }
   function conditionEditor(state,item,request,out,changed){
     const sources={running:'games',stopped:'games',connected:'devices',absent:'devices',display:'display',
-      missing:'display',layout:'layout',input:'input',output:'output'};
+      missing:'display',layout:'layout',notInput:'input',notOutput:'output',inputAvailable:'input',inputUnavailable:'input',outputAvailable:'output',outputUnavailable:'output',input:'input',output:'output'};
     function leaf(saved,remove){
       const kind=ruleMenu(state.conditions||{},saved.kind,true);
       kind.setAttribute('aria-label','Condition');
@@ -650,7 +847,7 @@ globalThis.bcmCompanion = (()=>{
       }
       kind.onchange=draw;
       draw();
-      return {node:box('rule-row',kind,params,removeButton('Remove condition',remove)),read:preview=>{
+      return {node:box('rule-row',searchable(kind,'Search conditions'),params,removeButton('Remove condition',remove)),read:preview=>{
         if(!preview&&!kind.value)throw Error('Choose a condition or remove the empty row.');
         return read(preview);
       }};
@@ -742,7 +939,7 @@ globalThis.bcmCompanion = (()=>{
       filterField.hidden=!(ev.startsWith('device')||ev.startsWith('wake-'));
       const specific=selected();
       typeField.hidden=filterField.hidden||filter.value==='any';
-      single.hidden=!/^(game|app|display|layout)[+-]$/.test(ev);
+      single.hidden=!/^(game|app|display|layout|input|output)[+-]$/.test(ev);
       sources.hidden=multiple.hidden=!specific;
       boxes=[];
       describeDevices();
@@ -862,10 +1059,10 @@ globalThis.bcmCompanion = (()=>{
           }
         }
         if(action?.transition&&WAKE_EVENTS.has(root.event))more.push('Matching switches are shared after preparation. Conflicting requests block the switch.');
-        const target=Object.keys(step.params||{}).map(k=>step.labels?.[k]||'Saved '+k+' · availability unknown');
+        const target=parameterLabels(step)||Object.keys(step.params||{}).map(k=>step.labels?.[k]||'Saved '+k+' · availability unknown');
         if(action?.selector&&!target.length)target.push('Choose a device');
         const node={title:(i+1)+'. '+(action?.name||child?.name||step.name||'Choose action'),
-          subtitle:join([...target,!action&&'Unavailable',step.delay&&step.delay+'s delay'+(!i&&!fork&&condition?' before IF':''),
+          subtitle:join([...target,!action&&'Unavailable',step.delay&&'Pre-run delay '+step.delay+'s'+(!i&&!fork&&condition?' before IF':''),
             optional?'Continue on failure':'Required',retryable&&'Auto Retry · '+({automatic:'Automatic',custom:'Custom',off:'Off'})[policy]]),
           more};
         if(child){
@@ -965,7 +1162,7 @@ globalThis.bcmCompanion = (()=>{
             policy.onchange=()=>{step.onFailure=policy.value;picker.refreshSummary();};
             const options=box('step-options',field('Failure policy',policy));
             retryFields(picker,step,available,options);
-            options.append(field('Delay (s)',delay));
+            options.append(field('Pre-run delay (s)',delay));
             const move=delta=>{
               const b=button(delta===1?'↓':'↑',()=>{[steps[i],steps[i+delta]]=[steps[i+delta],step];draw();});
               b.disabled=!steps[i+delta];b.setAttribute('aria-label','Move step '+(i+1)+(delta===1?' down':' up'));return b;
@@ -976,8 +1173,8 @@ globalThis.bcmCompanion = (()=>{
             part.append(options);
           }
           const summary=()=>[(i+1)+'. '+(available.find(a=>a.id===step.id)?.name||step.name||'Select action'),
-            ...Object.keys(step.params||{}).map(key=>picker.parameters.querySelector('select[data-parameter="'+CSS.escape(key)+'"]')?.selectedOptions[0]?.textContent||step.labels?.[key]||'Saved device'),
-            step.delay?step.delay+'s delay':'',step.onFailure==='continue'?'Continue on failure':'',retryText(step)].filter(Boolean).join(' · ');
+            ...parameterLabels(step)||Object.keys(step.params||{}).map(key=>picker.parameters.querySelector('select[data-parameter="'+CSS.escape(key)+'"]')?.selectedOptions[0]?.textContent||step.labels?.[key]||'Saved device'),
+            step.delay?'Pre-run delay '+step.delay+'s':'',step.onFailure==='continue'?'Continue on failure':'',retryText(step)].filter(Boolean).join(' · ');
           const row=details(summary(),part);
           row.open=!step.id||open.includes(step);
           picker.refreshSummary=()=>{row.firstChild.textContent=summary();};
@@ -1026,15 +1223,16 @@ globalThis.bcmCompanion = (()=>{
       const predicates=conditionEditor(state,item,request,out,present=>{hasIf=present;syncElse();});
       const modeFilter=select(MODE_FILTERS,item.modeFilter||'any');
       const execDelay=select(DELAY_CHOICES.map(([v,l])=>[String(v),l]),String(item.executionDelay||0));
-      const sessionField=field('Only run in',modeFilter);
-      const timing=el('small');
-      const advanced=details('Advanced Options',box('rule-fields',sessionField,field('Execution Delay',execDelay)),timing);
-      const describeOptions=()=>{
-        const active=modeFilter.value!=='any'?modeFilter.selectedOptions[0].text+' only':'';
-        advanced.firstChild.textContent=['Advanced Options',active,Number(execDelay.value)?execDelay.value+'s delay':''].filter(Boolean).join(' · ');
-      };
-      modeFilter.onchange=execDelay.onchange=describeOptions;
-      describeOptions();
+      const advanced=details('Advanced Options',box('rule-fields',field('Execution Delay',execDelay)));
+      if(modeFilter.value!=='any'){
+        const legacy=line(el('small','Legacy mode restriction · '+modeFilter.selectedOptions[0].text+
+          (wake?' at startup or before sleep':' after delays')),button('Remove restriction',()=>{
+            modeFilter.value='any';legacy.remove();
+          }));
+        advanced.append(legacy);
+      }
+      execDelay.onchange=()=>advanced.firstChild.textContent='Advanced Options'+(Number(execDelay.value)?' · '+execDelay.value+'s delay':'');
+      execDelay.onchange();
       function section(title,icon,...children){
         const heading=el('strong',title,'rule-heading');
         heading.prepend(symbol(icon));
@@ -1045,14 +1243,9 @@ globalThis.bcmCompanion = (()=>{
           draw();
           parameters=parameterFields(event.value==='controllerBattery+'?'controller':event.value.slice(0,-1),item);
           eventParams.replaceChildren(...parameters.controls);
-          sessionField.hidden=!cycles[when.value]&&modeFilter.value==='any';
-          timing.hidden=sessionField.hidden;
-          timing.textContent=cycles[when.value]
-            ?'The mode at startup or before sleep is required. Conditions check the current state after delays.'
-            :'The selected mode is required after delays, even when Any is selected.';
         });
         when.setAttribute('aria-label','When');
-        page.append(section('When','timer',box('rule-fields',when,...conditions.nodes,eventParams)));
+        page.append(section('When','timer',box('rule-fields',searchable(when,'Search events'),...conditions.nodes,eventParams)));
         if(cycles[when.value])when.after(detectionField);
         when.onchange=()=>{
           if(cycles[when.value])when.after(detectionField);
@@ -1107,6 +1300,12 @@ globalThis.bcmCompanion = (()=>{
       const submit=async(checkOnly=false)=>{
         const all=[...steps,...(hasIf?otherwise:[])];
         if(!name.value.trim()||!steps.length||all.some(s=>!available.some(a=>a.id===s.id)))throw Error('Enter a name and select each action.');
+        for(const step of all){
+          const type=available.find(a=>a.id===step.id).parameter;
+          const valid=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
+          if(type==='timer'&&!valid(step.params?.minutes,1,1440))throw Error('Choose 1 to 1440 whole minutes.');
+          if(['volume','micVolume'].includes(type)&&!valid(step.params?.percent,0,100))throw Error('Choose a whole percentage from 0 to 100.');
+        }
         if(otherwise.length&&!hasIf){
           if(checkOnly)throw Error('Restore a condition or save without Else.');
           if(!await bcmCompanion.ask('Save without conditions and remove all Else actions?'))return;
@@ -1128,6 +1327,23 @@ globalThis.bcmCompanion = (()=>{
       page.append(line(button(kind==='routine'?'Save as action':'Save',()=>submit(),true),
         previewButton(()=>draft(true),state),button('Check sequence',()=>submit(true)),button('Cancel',()=>load())));
     }
+  function presets(state){
+    const list=[];
+    function add(name,event,conditions,action,options={}){
+      if(!state.events[event]||!action||conditions.some(k=>!state.conditions?.[k]))return;
+      list.push({name,event,...options,conditions:{match:'all',items:conditions.map(kind=>({kind}))},
+        steps:[{id:action.id,delay:0}]});
+    }
+    const game=state.actions.find(a=>a.transition==='game');
+    const lock=state.actions.find(a=>a.name==='Screen Lock'&&a.id.startsWith('steam-'));
+    const mute=state.actions.find(a=>a.name==='Mute Microphone'&&a.safeAudio);
+    add('Switch to Game Mode','wake-any',['desktop'],game,{cycle:'both',deviceType:'Controller'});
+    add('Switch to Game Mode when locked','device+',['desktop','locked'],game,{deviceType:'Controller'});
+    add('Lock screen after startup or wake','wake',['desktop','unlocked'],lock,{cycle:'both'});
+    add('Mute microphone on startup','wake',[],mute,{cycle:'startup'});
+    add('Mute microphone when screen locks','locked+',[],mute);
+    return list;
+  }
   async function actions(root,request,initial='launch',manager=false,quick=false,wakeOptions=null){
     let filterMode=wakeOptions?'wake':'all';
     const out=el('output');
@@ -1232,6 +1448,11 @@ globalThis.bcmCompanion = (()=>{
         page.replaceChildren(list);
         out.textContent='';
         if(message)result(out,message);
+        if(catalog.pendingCount)page.prepend(line(el('small',catalog.pendingError||catalog.pendingCount+' pending sync'),
+          button('Discard local edits',async()=>{
+            if(await bcmCompanion.ask('Discard all pending automation, routine and schedule edits for this PC?'))
+              return send({op:'discardDrafts'});
+          })));
         const entries=state.items.filter(item=>(!quick||item.enabled)&&item.kind===kind&&
           (kind!=='profile'||filterMode==='all'||WAKE_EVENTS.has(item.event)===(filterMode==='wake')));
         if(kind==='profile'&&!wakeOptions){
@@ -1240,10 +1461,9 @@ globalThis.bcmCompanion = (()=>{
           page.prepend(field('Filter',filter));
         }
         if(wakeOptions){
-          const preset=state.actions.find(a=>a.transition==='game');
+          const preset=presets(state).find(p=>p.event==='wake-any');
           const tools=line();
-          if(preset)tools.append(button('Game Mode Switch',()=>edit({name:'Game Mode Switch',event:'wake-any',
-            deviceType:'Controller',modeFilter:'desktop',steps:[{id:preset.id,delay:0}]})));
+          if(preset)tools.append(button('Game Mode Switch',()=>edit(preset)));
           if(wakeOptions.onManageAll)tools.append(button('Manage All Automations',wakeOptions.onManageAll));
           page.prepend(tools);
         }
@@ -1254,6 +1474,17 @@ globalThis.bcmCompanion = (()=>{
         }else page.prepend(line(button('Add '+({routine:'routine',profile:'automation',schedule:'schedule'})[kind],()=>edit(),true)),
           el('small',kind==='schedule'?'PC time · '+catalog.zone+' · Missed runs are skipped.':
             kind==='profile'?'Runs on system, device, startup or wake events.':'Runs steps in order.'));
+        if(kind==='profile'&&!wakeOptions){
+          const choices=presets(state);
+          if(choices.length)page.firstChild.append(button('Presets',()=>{
+            const dialog=el('dialog');
+            dialog.append(stack(el('h3','Automation Presets'),...choices.map(p=>button(p.name,()=>{
+              dialog.close();edit(p);
+            })),button('Cancel',()=>dialog.close())));
+            dialog.onclose=()=>dialog.remove();
+            document.body.append(dialog);showDialog(dialog);
+          }));
+        }
         if(!entries.length&&kind!=='launch')list.append(el('small','No entries yet.'));
         for(const item of entries){
           const catalogVersion=state.catalogVersion;
@@ -1287,6 +1518,7 @@ globalThis.bcmCompanion = (()=>{
             node.classList.add('run-disclosure',key);
             block.append(node);
           }
+          if(item.pending)block.append(el('small','Pending sync'));
           if(item.blocked)block.append(el('small','Blocked · '+item.blocked));
           else if(kind!=='launch'||!item.enabled)block.append(el('small',item.enabled?'Enabled':'Disabled'));
           if(item.unavailable)block.append(el('small','Unavailable action — edit the sequence.'));
@@ -1306,13 +1538,13 @@ globalThis.bcmCompanion = (()=>{
           for(const [branch,steps] of [['Then',item.steps],['Else',item.elseSteps||[]]]){
            if(item.elseSteps?.length)detail.append(el('strong',branch));
            for(const [index,step] of steps.entries()){
-            const labels=Object.values(step.labels||{});
+            const labels=parameterLabels(step)||Object.values(step.labels||{});
             const missing=!state.actions.some(a=>a.id===step.id&&a.automatable!==false);
             const stepText=el('small');
-            const paint=names=>stepText.textContent=[(index+1)+'. '+step.name,...names,step.delay+'s delay',step.onFailure==='continue'?'Continue on failure':'Required',retryText(step),missing?'Unavailable — edit this step':''].filter(Boolean).join(' · ');
+            const paint=names=>stepText.textContent=[(index+1)+'. '+step.name,...names,'Pre-run delay '+step.delay+'s',step.onFailure==='continue'?'Continue on failure':'Required',retryText(step),missing?'Unavailable — edit this step':''].filter(Boolean).join(' · ');
             paint(labels);
             detail.append(stepText);
-            if(step.params&&!missing)detail.addEventListener('toggle',async()=>{
+            if(step.params&&!parameterLabels(step)&&!missing)detail.addEventListener('toggle',async()=>{
               if(!detail.open)return;
               const live=await request({op:'devices',action:step.id}).catch(()=>({}));
               paint(Object.entries(step.params).map(([field,id])=>{
@@ -1524,5 +1756,5 @@ function chordOverlapWarnings(bindings){
       showDialog(dialog);
     });
   }
-  return {paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,timerMinutes,appLabel,ask,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,quitControl};
+  return {paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,shortcutMenu,duration,customTimer,timerMinutes,appLabel,ask,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,steamPage,quitControl};
 })();

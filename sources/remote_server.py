@@ -852,12 +852,19 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
             return self.send(429,{'error':'Wait before retrying.'})
         data = self.content()
         if route=='pc-status':
+            import pc_status
+            if data.get('op') in ('steam','steamArt'):
+                if 'steam-view' not in scopes:
+                    raise PermissionError
+                return self.send(200,pc_status.steam_view(data))
             if 'control' not in scopes:
                 raise PermissionError
-            import pc_status
             if data.get('op')=='quitGame':
                 return self.send(200,pc_status.quit_game(data))
-            return self.send(200,pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True))
+            result = pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True)
+            if 'steam-view' in scopes and data.get('game') is True:
+                result['downloads'] = pc_status.steam_view({'op':'downloads'})
+            return self.send(200,result)
         import automation
         if not automation.SCOPES.issubset(scopes):
             raise PermissionError

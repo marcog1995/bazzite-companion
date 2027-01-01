@@ -344,7 +344,7 @@ class HostDependencyTests(unittest.TestCase):
             'systemd-run', 'steamos-session', 'power-supply-sysfs',
         }
         self.assertTrue(required <= set(specs), sorted(required - set(specs)))
-        self.assertIn('sleep timer', specs['systemd-run']['note'])
+        self.assertIn('Power Timer', specs['systemd-run']['note'])
         self.assertIn('controller audio', specs['systemd-run']['note'])
         self.assertIn('controller audio', specs['pactl']['note'])
         self.assertIn('Bluetooth', specs['pactl']['note'])

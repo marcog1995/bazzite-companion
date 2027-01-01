@@ -1,7 +1,7 @@
 const NAV_GROUPS=[
  {id:'overview',label:'Overview',pages:['overview']},
  {id:'devices',label:'Devices & Connections',pages:['bcm-remote','screens','controllers','clipboard']},
- {id:'automation',label:'Automation',pages:['actions','automation','shortcuts']},
+ {id:'automation',label:'Automation',pages:['actions','automation','steam-library','shortcuts']},
  {id:'management',label:'Management',pages:['system','guides']},
 ];
 const NAV_REGISTRY={
@@ -38,7 +38,8 @@ const NAV_REGISTRY={
    {id:'custom',title:'Custom Actions',gate:null,guide:['docs-custom_actions']},
    {id:'aliases',title:'Aliases & SSH',gate:'actions',guide:['docs-action_aliases']},
   ]},
- automation:{title:'Apps & Automation',gate:null,guide:['docs-desktop','apps-and-automation'],
+ 'steam-library':{title:'Steam',gate:null,guide:['docs-steam'],icon:bcmCompanion.symbol('steam-library','nav-icon').outerHTML},
+ automation:{title:'Apps & Automation',gate:null,guide:['docs-automation'],
   icon:bcmCompanion.symbol('automation','nav-icon').outerHTML},
  shortcuts:{title:'Shortcuts',gate:null,defaultTab:'controller-mappings',guide:['docs-shortcuts','controller-mappings'],
   icon:bcmCompanion.symbol('shortcuts','nav-icon').outerHTML,
@@ -438,6 +439,7 @@ function tab(which,guide,anchor,discard=false){
  stopShortcutRecording('');
  currentTab=tabId;
  if(tabId==='overview'&&desktopPreferences){$('pcPanels').replaceChildren();monitorDashboard();}
+ if(tabId==='steam-library')bcmCompanion.steamPage($('steamLibrary'),data=>api('/api/pc-status',data),data=>api('/api/automation',data),true,true,guide==='downloads'?'Downloads':'Library');
  if(tabId==='automation')bcmCompanion.actions($('automationTools'),data=>api('/api/automation',data),guide==='profile'?'profile':'launch',true);
  if(tabId==='manager-settings')bcmCompanion.desktop($('desktopTools'),data=>api('/api/desktop',data),data=>{
    desktopPreferences=data;

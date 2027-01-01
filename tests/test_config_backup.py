@@ -560,6 +560,134 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         self.enterContext(patch.object(a.bcm_paths,'runtime_dir',return_value=self.home))
         return a,entry
 
+    def test_game_session_busy_transition_and_ready(self):
+        import automation_execution as exe
+        clock = [0.]
+        def advance(seconds):
+            clock[0] += seconds
+        def mode(**kwargs):
+            return 'wayland' if clock[0]<4 else 'transition' if clock[0]<14 else 'game'
+        row,trace = {},[]
+        with (patch.object(exe,'verify'),patch.object(exe,'require_idle'),
+              patch.object(exe.time,'monotonic',side_effect=lambda:clock[0]),
+              patch.object(exe.time,'sleep',side_effect=advance),
+              patch.object(exe.remote_streaming,'session_kind',side_effect=mode),
+              patch.object(exe.wake,'steam_game_mode_ready',side_effect=lambda:clock[0]>=16),
+              patch.object(exe.core,'script_check',side_effect=[
+                  dict(code=1,output='org.freedesktop.systemd1.TransactionIsDestructive'),dict(code=0)]) as send):
+            exe.switch_session('game',row,trace)
+            self.assertEqual(send.call_count,2)
+            self.assertTrue(row['_retried'])
+            self.assertTrue(any('interval 3.0s' in line for line in trace))
+            self.assertEqual(trace[-1],'ready game')
+            exe.switch_session('game',{},[])
+            self.assertEqual(send.call_count,2)
+
+    def test_session_permanent_failure_and_timeout(self):
+        import automation_execution as exe
+        clock = [0.]
+        with (patch.object(exe,'verify'),patch.object(exe,'require_idle'),
+              patch.object(exe.time,'monotonic',side_effect=lambda:clock[0]),
+              patch.object(exe.time,'sleep',side_effect=lambda s:clock.__setitem__(0,clock[0]+s)),
+              patch.object(exe.remote_streaming,'session_kind',return_value='wayland'),
+              patch.object(exe.core,'script_check',return_value=dict(code=1,output='missing binary')) as send):
+            with self.assertRaisesRegex(exe.StepError,'rejected'):
+                exe.switch_session('game',{},[])
+            self.assertEqual(send.call_count,1)
+            send.return_value = dict(code=1,output='timed out')
+            with self.assertRaisesRegex(exe.StepError,'unconfirmed'):
+                exe.switch_session('game',{},[])
+            self.assertEqual(send.call_count,2)
+            self.assertEqual(clock[0],60)
+
+    def test_screen_lock_observes_logind_without_repeating(self):
+        catalog = self.manager.manager_catalog
+        script = self.bin_dir/'steam-ssh'
+        script.touch(mode=0o755)
+        argv = [str(script),'screen-lock']
+        replies = iter(['no','no','yes'])
+        def check(args,timeout):
+            if args==argv:
+                return dict(code=0)
+            if args[1]=='show-user':
+                return dict(code=0,output='c1')
+            return dict(code=0,output='Remote=no\nActive=yes\nLockedHint='+next(replies))
+        with (patch.object(catalog,'resolve_test_action',return_value=(dict(name='Screen Lock',component='steam'),argv,False,False)),
+              patch.object(catalog.manager_components,'require_component_enabled'),
+              patch.object(catalog.core,'script_check',side_effect=check) as issued,
+              patch.object(catalog.time,'sleep')):
+            self.assertFalse(catalog.run_test_action('lock',None,wait_for_command=True).get('pending'))
+            self.assertEqual(sum(call.args[0]==argv for call in issued.call_args_list),1)
+
+    def test_generated_mode_migration_preserves_custom_rules(self):
+        import automation_config as config
+        key = next(k for k,(_,command) in config.SWITCHES.items() if command.endswith(' game'))
+        old = dict(event='wake-selected',cycle='both',targets=['controller'],executionDelay=5,
+                   modeFilter='desktop',steps=[dict(id=key,transition='game',delay=3)],deviceType='Controller')
+        live = config.normalized(old)
+        self.assertEqual(live['conditions']['items'],[{'kind':'desktop'}])
+        self.assertEqual(live['modeFilter'],'any')
+        self.assertEqual(config.normalized(live),live)
+        for field in ('targets','cycle','executionDelay','steps'):
+            self.assertEqual(live[field],old[field])
+        for extra in [dict(steps=old['steps']*2),dict(conditions=dict(items=[{'kind':'locked'}]))]:
+            self.assertEqual(config.normalized(old|extra)['modeFilter'],'desktop')
+
+    def test_audio_default_availability_and_unknown(self):
+        import automation_state as state
+        snap = state.Snapshot()
+        target = dict(id='tv',available=True,current=False)
+        snap.cache['audio'] = dict(output=[dict(id='speakers',available=True,current=True),target])
+        def check(kind):
+            return snap.predicate(dict(kind=kind,ids=['tv']))
+        self.assertTrue(check('outputAvailable'))
+        self.assertTrue(check('notOutput'))
+        target.update(available=False)
+        self.assertTrue(check('outputUnavailable'))
+        snap.cache['audio']['outputServiceUnavailable'] = True
+        for kind in ['output','notOutput','outputAvailable','outputUnavailable']:
+            self.assertIsNone(check(kind))
+
+    def test_sequence_parameters_and_timer_backup(self):
+        a,item = self.automation_fixture()
+        import automation_config as config
+        key = next(k for k,v in config.PARAMETERS.items() if v[0]=='timer')
+        valid = dict(minutes=1440,action='shutdown')
+        with patch.object(a.manager_components,'component_enabled',return_value=True):
+            a.manage(dict(op='save',kind='profile',event='desktop',name='Timer',confirm=True,
+                          conditions=dict(match='all',items=[dict(kind='noTimer')]),
+                          steps=[dict(id=item['id'])],elseSteps=[dict(id=key,params=valid)]))
+            restored = next(iter(a.imported(a.portable()).values()))
+            self.assertEqual(restored['elseSteps'][0]['params'],valid)
+        for minutes in (-1,0,1441,True,1.5,'1'):
+            with self.assertRaises(ValueError):
+                config.parameters('timer',dict(valid,minutes=minutes))
+        for url in ('file:///etc/hosts','javascript:alert(1)','https://user:pass@example.com','http://[','http://'):
+            with self.assertRaises(ValueError):
+                config.parameters('url',dict(url=url))
+        for value in (0,100):
+            self.assertEqual(config.parameters('volume',dict(percent=value))['percent'],value)
+
+    def test_steam_manifest_is_not_completion_evidence(self):
+        import pc_status as pc
+        path = self.home/'steamapps/appmanifest_42.acf'
+        path.parent.mkdir()
+        path.write_text('"AppState"\n{\n"appid" "42"\n"name" "Game"\n"StateFlags" "514"\n'
+                        '"BytesToDownload" "100"\n"BytesDownloaded" "100"\n}')
+        with (patch.object(pc,'libraries',return_value=[self.home]),
+              patch.object(pc,'steam_report_floor',return_value=0) as floor,
+              patch.object(pc,'steam_running',return_value=True) as live):
+            rows = pc.steam_view(dict(op='downloads'))
+            self.assertEqual(rows[0]['phase'],'Paused')
+            self.assertEqual(rows[0]['done'],rows[0]['total'])
+            floor.return_value = rows[0]['reported']+1
+            self.assertEqual(pc.steam_view(dict(op='downloads')),[])
+            floor.return_value = 0
+            live.return_value = False
+            self.assertEqual(pc.steam_view(dict(op='downloads')),[])
+            path.write_text('"AppState" {')
+            self.assertIsNone(pc.manifest_entry(path,0))
+
     def test_static_execution_matches_reviewed_catalog(self):
         import automation as a
         from components import SCRIPTS
@@ -1227,7 +1355,7 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 before,after = after,before
             self.assertFalse(observe(before,40))
             self.assertFalse(observe(None,42))
-            if kind in ('idle','app'):
+            if kind in ('idle','app','input','output'):
                 self.assertFalse(observe(after,43))  # A recovery sample is a baseline.
                 edges.begin([],None,43)
                 edges.begin([rule],'desktop',44)
@@ -1562,6 +1690,25 @@ exec "$@"
         self.assertIn('unconfirmed',row['result'])
         self.assertIn('1 Mute',row['trace'])
         self.assertEqual(len(row['history']),1)
+
+    def test_late_startup_controller_dispatches_immediately_once(self):
+        a,item = self.automation_fixture()
+        a.manage(dict(op='save',kind='profile',event='wake-any',cycle='startup',name='Late',
+                      steps=[dict(id=item['id'])]))
+        clock = [0]
+        def scan(*args):
+            return {'pad':dict(deviceType='Controller',connected=clock[0]>=9)},set()
+        def advance(seconds):
+            clock[0] += seconds
+        with (patch.object(a.remote_streaming,'session_kind',return_value='wayland'),
+              patch.object(a.wake,'device_sources',side_effect=scan),
+              patch.object(a.time,'monotonic',side_effect=lambda:clock[0]),
+              patch.object(a.time,'sleep',side_effect=advance),
+              patch('automation_wake.submit') as submit):
+            a.dispatch_startup()
+            a.dispatch_startup()
+            submit.assert_called_once()
+            self.assertEqual(clock[0],9)
 
     def test_startup_once_per_boot_and_connected_at_login(self):
         a,item = self.automation_fixture()

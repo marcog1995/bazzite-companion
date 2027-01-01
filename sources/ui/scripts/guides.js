@@ -4,7 +4,7 @@ const GUIDE_GROUPS=[
  {id:'remote-streaming',label:'Remote & Streaming',ids:['docs-remote','docs-remote_streaming','docs-remote_app','docs-remote_input']},
  {id:'displays',label:'Displays',ids:['docs-displays_and_audio']},
  {id:'devices',label:'Devices & Wake',ids:['docs-devices']},
- {id:'actions',label:'Actions',ids:['docs-custom_actions','docs-action_aliases']},
+ {id:'actions',label:'Actions',ids:['docs-automation','docs-steam','docs-custom_actions','docs-action_aliases']},
  {id:'shortcuts',label:'Shortcuts',ids:['docs-shortcuts','docs-decky_loader','docs-GAMEMODE']},
  {id:'maintenance-reference',label:'Maintenance & Reference',ids:['docs-maintenance','docs-dependencies','docs-android_ssh','docs-ios_ssh','changelog']},
 ];

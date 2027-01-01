@@ -212,7 +212,7 @@ DEPENDENCIES = (
     _dep('systemctl', 'systemctl', package='systemd', note='Controls system and user services.',
          always_required=True, checks=('streaming',)),
     _dep('systemd-run', 'systemd-run', package='systemd',
-         note='Runs temporary user services for actions, sleep timer, controller audio and streaming.',
+         note='Runs temporary user services for actions, Power Timer, controller audio and streaming.',
          always_required=True, checks=('streaming',)),
     _dep('loginctl', 'loginctl', package='systemd', note='Detects the active desktop or Game Mode session.',
          always_required=True, checks=('streaming',)),

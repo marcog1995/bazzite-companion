@@ -50,8 +50,12 @@ Open a category to see its commands. Select **Run** to perform an action on the 
 - Use **Search Actions** in the top bar to find a command by name, category, description or alias.
 - In **Audio actions**, open **Select Audio** to see the current output and input. Choose one or both and select **Apply**. Leave either section on **Keep unchanged** to preserve its default. **Refresh Audio** updates the status. Reopen or refresh **Select Audio** to see virtual outputs and microphones created during a stream. You can switch to headphones and back while the streaming output exists. In **Display Actions**, **Refresh Displays** reads connected screens without changing the layout. Enabled USB controller outputs and supported Bluetooth DualSense and DualSense Edge headphone outputs appear as standard playback devices.
 - **System**, **Power**, **Sessions** and **Steam** contain controls such as locking the PC, restarting Steam and switching sessions. Read the confirmation before running actions that can interrupt applications.
-- Open **Power Actions** to use **Sleep Timer** when **PC actions** permission is granted and the power component is installed and enabled. Search for **Sleep Timer** or use its star to add or remove it from Favorites. Opening it shows the controls. Choose **Suspend** or **Shut down**, then select 15, 30, 60, 90 or 120 minutes, or select **Cancel** to stop a pending timer. Tap the active timer at the top of Remote to review the PC deadline or cancel. **Last known** means the PC has not confirmed the current state. Starting a new timer replaces the current one.
+- Open **Power Actions** to use **Power Timer** when **PC actions** permission is granted and the power component is installed and enabled. Search for **Power Timer** or use its star to add or remove it from Favorites. Opening it shows the controls. Choose **Suspend** or **Shut down**, then select 15, 30, 60, 90 or 120 minutes, enter 1–1440 whole minutes and choose **Start**, or select **Cancel** to stop a pending timer. Tap the active timer at the top of Remote to review the PC deadline or cancel. **Last known** means the PC has not confirmed the current state. Starting a new timer replaces the current one.
 - Use the **Clipboard** category to find text actions. **Open Clipboard** lets you review the text before sending it.
+
+## Steam
+
+[Steam guide](steam.md)
 
 ## Apps & Automation
 
@@ -63,7 +67,7 @@ Ask the owner to grant **Apps and automation**, **Shared settings**, **PC action
 - **Scheduled Actions** run once, daily or on selected weekdays. The editor starts with today’s date on the PC. Enter local time as 930 or 09:30. Choose a future time for a single run. Missed runs are skipped.
 - For **Device connected** or **Device disconnected**, choose **Any Device**, **Device Type** or **Selected Devices**. Use Add condition for session checks and Advanced Options for the execution delay. Choose **Select Desktop Display** for KDE or **Select Game Mode Display** before switching to Game Mode.
 
-[Sequence settings and Preview](desktop.md#sequence-settings-and-preview)
+[Sequence settings and Preview](automation.md#sequence-settings-and-preview)
 
 **Enable Wake** needs **Shared settings**. For hardware changes requiring administrator access, use Manager. See [Devices & Wake](#device-inventory).
 
@@ -305,7 +309,7 @@ Local HTTP leaves pairing and commands unencrypted. Use a trusted HTTPS address 
 
 - Low battery alerts use connected controllers with a known level and identity. Charging or going above the threshold resets the alert.
 - File Transfer alerts cover files ready to save, completed uploads and recorded failures for this device. File names stay private.
-- Sleep Timer alerts report a scheduled timer, early cancellation and an approaching deadline when observed in time. They cannot confirm that a powered-off PC completed an action.
+- Power Timer alerts report a scheduled timer, early cancellation and an approaching deadline when observed in time. They cannot confirm that a powered-off PC completed an action.
 - A startup alert follows a new PC boot once Remote is reachable. Session alerts require a confirmed change between Desktop Mode and Game Mode. Connection warnings flag a Remote listener that could not start.
 - Device permissions and enabled features limit available events. Alerts can show controller names on the lock screen. Tapping opens Remote without executing a command.
 

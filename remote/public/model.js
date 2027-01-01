@@ -230,7 +230,7 @@ export const destinations = {
   shortcuts:{name:'Shortcuts',pin:1}, 'devices-wake':{name:'Devices & Wake',pin:2},
   'file-transfer':{name:'File Transfer'},
   streaming:{name:'Streaming',pin:6}, clipboard:{name:'Clipboard',pin:3},
-  'remote-input':{name:'Remote Input'}, actions:{name:'Actions',pin:4}, launcher:{name:'Apps & Automation',icon:'automation'}, settings:{name:'Settings',essential:true},
+  'remote-input':{name:'Remote Input'}, actions:{name:'Actions',pin:4}, 'steam-library':{name:'Steam',icon:'steam-library'}, launcher:{name:'Apps & Automation',icon:'automation'}, settings:{name:'Settings',essential:true},
   guide:{name:'Guide',dialog:true},
   'virtual-pad':{name:'Gamepad',dialog:true,icon:'controllers'},
 };

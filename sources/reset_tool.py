@@ -442,7 +442,7 @@ def apply(mode: str, home: Path, username: str, *, dependencies=None) -> int:
             print('Administrator authentication failed; nothing was removed.',file=sys.stderr)
             return record_incomplete(2)
         failed.append('Administrator authentication failed. Managed system files were kept for retry.')
-    if not attempt('Stop sleep timer', lambda: release_manager.retire_timer(config)):
+    if not attempt('Stop Power Timer', lambda: release_manager.retire_timer(config)):
         return record_incomplete(1)
 
     def cleanup_audio():

@@ -167,6 +167,7 @@ $('remoteInvite').onclick=()=>run(async()=>{
      'remote-input':!$('remoteInputScope').hidden&&$('remoteInput').checked,
      streaming:!$('remoteStreamingScope').hidden&&$('remoteStreaming').checked,
      integrations:connection!=='http'&&!$('remoteIntegrationsScope')?.hidden&&Boolean($('remoteIntegrations')?.checked),
+     'steam-view':$('remoteSteamView').checked,
      automation:!$('remoteAutomationScope')?.hidden&&Boolean($('remoteAutomation')?.checked)});
  }finally{
   remoteInviteBusy=false;

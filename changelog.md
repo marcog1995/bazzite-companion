@@ -1,5 +1,17 @@
 # Release notes
 
+## 1.6.6-experimental
+
+### Experimental pre-release · 2027-01-01
+
+- Surface systemd switch rejections, retry busy sessions and check Steam readiness separately. Observe startup devices for ten seconds and confirm Screen Lock through logind.
+- Create editable automation presets, including the Devices & Wake Game Mode switch. Search events, conditions and shortcut actions. Check audio defaults separately from availability.
+- Add explicit mute and unmute commands, volume steps, notifications and desktop opening requests. Opening PC paths from Remote requires a separate HTTPS grant.
+- Set Power Timer for 1–1440 minutes and use it in sequences. Automatic starts preserve an existing timer.
+- Keep cached automation, routine and schedule drafts on paired Remote devices for synchronization. Live commands require a connection.
+- Browse installed Steam titles and reported download phases with a separate Remote viewing permission. Manifest data can lag. Queue control and automatic power actions after downloads are unavailable.
+- Hardware acceptance remains pending for startup, resume, session switches, live Steam operations and notification delivery.
+
 ## 1.6.5-experimental.7
 
 ### Experimental pre-release · 2026-12-31

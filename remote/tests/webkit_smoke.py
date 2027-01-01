@@ -673,8 +673,8 @@ def exercise_site(directory):
           document.documentElement.dataset.theme = 'light';
           const light = getComputedStyle(dialog).backgroundColor;
           const works = fits && dialog.open && dark !== light && dialog.scrollWidth === dialog.clientWidth &&
-            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 17 &&
-            ['moving-between-pages','apps--automation','devices--wake','shortcuts','https-and-compatibility','notifications','android-launcher-shortcuts','external-integrations']
+            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 18 &&
+            ['steam','moving-between-pages','apps--automation','devices--wake','shortcuts','https-and-compatibility','notifications','android-launcher-shortcuts','external-integrations']
               .every(id=>[...picker.options].some(option=>option.value===id));
           if(!works)throw Error(JSON.stringify({fits,dark,light,w:dialog.scrollWidth,c:dialog.clientWidth,children:[...dialog.children].map(c=>[c.className,c.clientWidth,c.scrollWidth]),topics:picker.options.length}));
           dialog.close();
@@ -1568,7 +1568,7 @@ def exercise_site(directory):
         wait_for(lambda: run("return !!document.querySelector('[data-action-category=steam]:not([open])')") == 'true')
         run("""document.querySelector('#search-actions').click();
           const search=document.querySelector('#action-search-dialog input');
-          search.value='sleep timer';
+          search.value='Power Timer';
           search.dispatchEvent(new Event('input'));
           document.querySelector('#action-search-dialog [data-favorite]').click();
           return true;""")
@@ -1584,14 +1584,14 @@ def exercise_site(directory):
         wait_for(lambda:run("return document.querySelector('#timer-banner').hidden")=='true')
         run("document.querySelector('#quick-picker').close();return true;")
         run("location.hash='#dashboard';return true;")
-        wait_for(lambda: run("return !!document.querySelector('.favorite-entry [aria-label*=\"Sleep Timer\"]')") == 'true')
-        run("""const entry=document.querySelector('.favorite-entry [aria-label*="Sleep Timer"]').closest('.favorite-entry');
+        wait_for(lambda: run("return !!document.querySelector('.favorite-entry [aria-label*=\"Power Timer\"]')") == 'true')
+        run("""const entry=document.querySelector('.favorite-entry [aria-label*="Power Timer"]').closest('.favorite-entry');
           entry.querySelector('button').click();return true;""")
         wait_for(lambda: run("return !!document.querySelector('details[open] #sleep-timer-card')") == 'true')
         run("location.hash='#dashboard';return true;")
         wait_for(lambda: run("return !!document.querySelector('.favorite-entry')") == 'true')
-        run("""document.querySelector('.favorite-entry [aria-label*="Sleep Timer"]').click();return true;""")
-        wait_for(lambda: run("return !document.querySelector('.favorite-entry [aria-label*=\"Sleep Timer\"]')") == 'true')
+        run("""document.querySelector('.favorite-entry [aria-label*="Power Timer"]').click();return true;""")
+        wait_for(lambda: run("return !document.querySelector('.favorite-entry [aria-label*=\"Power Timer\"]')") == 'true')
         run("window.syncRequests.length=0;location.hash='#displays'; return true;")
         wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Displays')
         wait_for(lambda: run("return ['connected-displays','gamemode-display','hdmi-cec'].every(key=>syncRequests.includes(key))")=='true')

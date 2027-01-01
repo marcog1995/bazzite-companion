@@ -10,7 +10,7 @@ Bazzite Companion (BC) is an independent community tool for managing, automating
 - **Devices & Wake and Wake-on-LAN** help compatible hardware wake from suspend. Configure per-controller wake and Game Mode preferences in the desktop app. [Wake on Controller](documentation/devices.md#wake-on-controller) · [Wake on LAN](documentation/remote.md#wake-on-lan)
 - **Desktop Mode and Game Mode** support different sets of actions and display options. [Game Mode compatibility](documentation/GAMEMODE.md)
 
-- Use **Search Actions** in Quick Panel for a command or alias. Build [routines and schedules](documentation/desktop.md#apps-and-automation) and edit **Startup & Wake** rules in the same automation catalog.
+- Use **Search Actions** in Quick Panel for a command or alias. Build [routines and schedules](documentation/automation.md) and edit **Startup & Wake** rules in the same automation catalog.
 
 ![Manager showing Devices and Wake with simulated controllers](documentation/images/controller-devices.png)
 

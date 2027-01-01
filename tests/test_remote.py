@@ -1137,6 +1137,10 @@ class RemoteTests(unittest.TestCase):
         with patch.object(manager.core.subprocess, 'run', side_effect=fake_run), \
              patch.object(manager.core.time, 'time', side_effect=lambda: clock[0]):
             status = manager.manager_wake.start_sleep_timer(15)
+            previous_calls = len(calls)
+            with self.assertRaisesRegex(manager.manager_wake.UserError,'already active'):
+                manager.manager_wake.start_sleep_timer(1440,automatic=True)
+            self.assertFalse(any('stop' in call or 'systemd-run' in call for call in calls[previous_calls:]))
             identity=status.pop('timerId')
             self.assertEqual(status, {'active':True, 'deadline':clock[0] + 900, 'minutes':15})
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -1149,9 +1153,9 @@ class RemoteTests(unittest.TestCase):
                 'systemd-run','--user','--unit=bcm-sleep-timer','--collect','-p','RuntimeMaxSec=1020s','--'])
             self.assertEqual(launch[7:11], [sys.executable, '-c', manager.manager_wake.SLEEP_TIMER_WORKER, '900'])
             self.assertEqual(launch[11:], [str(manager.core.BIN/'power-ssh'), 'suspend'])
-            for invalid in (0, 10, 45, 60.0, '15', True, None):
+            for invalid in (0, -1, 1441, 60.0, '15', True, None):
                 before = len([call for call in calls if call[0] == 'systemd-run'])
-                with self.assertRaisesRegex(ValueError, 'Choose 15'):
+                with self.assertRaisesRegex(ValueError, 'Choose 1 to 1440'):
                     manager.manager_wake.start_sleep_timer(invalid)
                 self.assertEqual(len([call for call in calls if call[0] == 'systemd-run']), before)
             clock[0] += 60
@@ -1718,10 +1722,24 @@ class RemoteTests(unittest.TestCase):
             self.addCleanup(recovered.server_close)
             self.assertGreater(recovered.server_port,0)
 
+    def test_path_grant_requires_https_and_automation(self):
+        access = self.access
+        for realm in ('http','https'):
+            access.write(access.DEVICES,{'fixture':dict(scopes=['control','configuration','custom'],realm=realm)})
+            with self.assertRaises(PermissionError):
+                access.set_device_permission('fixture',True,'open-path')
+            access.set_device_permission('fixture',True,'automation')
+            if realm=='http':
+                with self.assertRaises(PermissionError):
+                    access.set_device_permission('fixture',True,'open-path',unencrypted_confirmed=True)
+            else:
+                access.set_device_permission('fixture',True,'open-path')
+                self.assertIn('open-path',access.devices()['fixture']['scopes'])
+
     def test_http_scope_changes_require_consent(self):
         access=self.access
         for realm in ('http','https','tailscale'):
-            for scope in ('streaming','file-transfer','remote-input','custom','clipboard'):
+            for scope in ('streaming','file-transfer','remote-input','custom','clipboard','steam-view'):
                 access.write(access.DEVICES,{'fixture':dict(scopes=['control'],realm=realm)})
                 if realm=='http':
                     with self.assertRaises(PermissionError):

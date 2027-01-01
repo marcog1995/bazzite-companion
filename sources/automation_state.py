@@ -16,6 +16,7 @@ import kwin_virtual as wayland
 import manager_components
 import manager_core as core
 import manager_displays as displays
+import manager_wake
 import pc_status
 import release_manager
 import remote_access as access
@@ -31,13 +32,18 @@ CONDITIONS = {
     'connected':'Device is connected', 'absent':'Device is not connected',
     'stream':'Remote Streaming is active', 'offline':'Remote Streaming is inactive',
     'display':'Display is connected', 'missing':'Display is not connected',
-    'layout':'Display Profile is active', 'output':'Audio Output is active', 'input':'Audio Input is active',
+    'layout':'Display Profile is active', 'output':'Audio Output is selected', 'input':'Audio Input is selected',
+    'notOutput':'Audio Output is not selected', 'notInput':'Audio Input is not selected',
+    'outputAvailable':'Audio Output is available', 'inputAvailable':'Audio Input is available',
+    'outputUnavailable':'Audio Output is unavailable', 'inputUnavailable':'Audio Input is unavailable',
+    'timer':'Power Timer is active', 'noTimer':'Power Timer is inactive',
     'time':'Time is within range', 'idle':'System is idle', 'locked':'Screen is locked',
     'unlocked':'Screen is unlocked', 'ac':'AC power is connected',
     'battery':'System battery is below threshold', 'controller':'Controller battery is below threshold',
     'network':'Network is connected',
 }
 EVENTS = {
+    'output+':'Audio Output changed', 'input+':'Audio Input changed',
     'display+':'Display connected', 'display-':'Display disconnected',
     'layout+':'Display Profile changed', 'app+':'Application started', 'app-':'Application closed',
     'idle+':'System idle', 'idle-':'System active', 'locked+':'Screen locked', 'locked-':'Screen unlocked',
@@ -45,10 +51,12 @@ EVENTS = {
     'battery+':'System battery low', 'controllerBattery+':'Controller battery low',
     'remote+':'Remote device connected', 'remote-':'Remote device disconnected',
 }
-REFERENCES = {'running':'games','stopped':'games','connected':'devices','absent':'devices',
+REFERENCES = {'notInput':'input','notOutput':'output','inputAvailable':'input','outputAvailable':'output',
+                'inputUnavailable':'input','outputUnavailable':'output','running':'games','stopped':'games','connected':'devices','absent':'devices',
                 'display':'display','missing':'display','layout':'layout','input':'input','output':'output'}
 OPPOSITES = {'desktop':'game','running':'stopped','connected':'absent','stream':'offline',
-             'display':'missing','locked':'unlocked'}
+             'display':'missing','locked':'unlocked','timer':'noTimer',
+             'output':'notOutput','input':'notInput','outputAvailable':'outputUnavailable','inputAvailable':'inputUnavailable'}
 ERRORS = (OSError,ValueError,RuntimeError,subprocess.SubprocessError,KeyError,IndexError)
 
 
@@ -146,7 +154,9 @@ def catalog():
     if not manager_components.component_enabled('displays',installed):
         disabled.update(('display','missing','layout'))
     if not manager_components.component_enabled('audio',installed) or not shutil.which('pactl'):
-        disabled.update(('output','input'))
+        disabled.update(k for k,v in REFERENCES.items() if v in ('input','output'))
+    if not manager_components.component_enabled('power',installed):
+        disabled.update(('timer','noTimer'))
     if not streaming.streaming_enabled() or not manager_components.component_enabled('remote-streaming',installed):
         disabled.update(('stream','offline'))
     if not POWER.is_dir():
@@ -360,12 +370,23 @@ class Snapshot:
             game = pc_status.sample(False,True)['game']
             if game:
                 return set(game['runningIds']) if game.get('runningIds') else {game['id']} if 'id' in game else None
-            return set() if pc_status.steam_roots() else None
+            return set() if pc_status.steam_running() and pc_status.steam_roots() else None
         if kind=='devices':
             rows,failed = wake.device_sources(core.HOME)
             return {access.digest(ascii(k)):v for k,v in rows.items()},failed
         if kind=='display':
             return displays.connected_panel_ids()
+        if kind=='timer':
+            status = manager_wake.sleep_timer_status()
+            return None if status.get('unknown') else status['active']
+        if kind in ('output','input'):
+            audio = self.get('audio')
+            if not audio or audio.get(kind+'ServiceUnavailable'):
+                return None
+            active = [r for r in audio[kind] if r['current'] and not r.get('systemAlias')]
+            if len(active)==1 and active[0]['available'] and not active[0].get('ambiguous'):
+                return {active[0]['id'],*active[0].get('aliases',())}
+            return None
         if kind=='audio':
             return displays.selection_inventory('audio')
         if kind=='stream':
@@ -427,7 +448,7 @@ class Snapshot:
             return start<=now<end if start<end else now>=start or now<end
         if kind in ('desktop','game'):
             return evaluate_mode(kind,self.get('mode'))
-        source = REFERENCES.get(kind,{'offline':'stream','unlocked':'locked'}.get(kind,kind))
+        source = REFERENCES.get(kind,{'offline':'stream','unlocked':'locked','noTimer':'timer'}.get(kind,kind))
         value = self.get('audio' if source in ('output','input') else source)
         if value is None:
             return None
@@ -444,11 +465,20 @@ class Snapshot:
                 return None
             active = [r for r in value[source] if r['current'] and not r.get('systemAlias')]
             selected = [r for r in value[source] if r['id'] in ids or ids.intersection(r.get('aliases',()))]
-            if len(active)!=1 or not active[0]['available'] or len(selected)>1 or len(ids)!=1:
+            if len(selected)>1 or len(ids)!=1 or any(r.get('ambiguous') for r in selected):
+                return None
+            if kind.endswith(('Available','Unavailable')):
+                if not selected:
+                    memory = wake.wake_monitor_settings(core.HOME).get('knownSelections',{}).get(source,{})
+                    if not ids.issubset(memory):
+                        return None
+                    return kind.endswith('Unavailable')
+                return bool(selected[0]['available'])==kind.endswith('Available')
+            if len(active)!=1 or not active[0]['available'] or active[0].get('ambiguous'):
                 return None
             if selected and selected[0]['current'] and not selected[0]['available']:
                 return None
-            return bool(selected and selected[0]['current'])
+            return bool(selected and selected[0]['current'])!=kind.startswith('not')
         elif source in ('games','display','layout'):
             if source in ('games','layout') and ids and not ids.issubset(self.get(source+'Catalog') or {}):
                 return None
@@ -466,14 +496,16 @@ def evaluate_mode(mode,observed):
     return mode==observed if observed in ('desktop','game') else None
 
 
-def evaluate(tree, snapshot, *, strict=False):
+def evaluate(tree, snapshot, *, strict=False, trace=None):
     values = []
     every = tree['match']=='all'
     for item in tree['items']:
         try:
-            value = evaluate(item,snapshot,strict=strict) if 'items' in item else snapshot.predicate(item)
+            value = evaluate(item,snapshot,strict=strict,trace=trace) if 'items' in item else snapshot.predicate(item)
         except ERRORS:
             value = None
+        if trace is not None and 'items' not in item:
+            trace.append(CONDITIONS[item['kind']]+' · '+{True:'yes',False:'no',None:'unavailable'}[value])
         if not strict and value is not None and value!=every:
             return value
         values.append(value)
@@ -510,7 +542,7 @@ class Edges:
         value = snapshot.get(provider)
         old = self.previous.get(key)
         if value is None or self.session not in ('desktop','game'):
-            if kind in ('idle','app'):
+            if kind in ('idle','app','input','output'):
                 self.previous.pop(key,None)
             self.pending.pop(key,None)
             return False
@@ -534,6 +566,9 @@ class Edges:
             self.previous[key] = value
             self.pending.pop(key,None)
             return False
+        if kind in ('input','output') and old.intersection(value):
+            self.previous[key] = value
+            return False
         if kind in ('remote','display','network','layout','app','ac'):
             candidate,since = self.pending.setdefault(key,(value,now))
             if candidate!=value:
@@ -545,3 +580,33 @@ class Edges:
         self.previous[key] = value
         diff = old-value if event.endswith('-') else value-old
         return bool(diff) and (not row.get('target') or row['target'] in diff)
+
+
+class AudioWatch:
+    """Wake the existing trigger sampler on Pulse default changes."""
+    process = None
+    def enable(self,needed):
+        if self.process and (not needed or self.process.poll() is not None):
+            self.process.terminate()
+            self.process.stdout.close()
+            try:
+                self.process.wait(timeout=.2)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+            self.process = None
+        if needed and not self.process:
+            try:
+                self.process = subprocess.Popen(['pactl','subscribe'],stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,env={**core.DISPLAY_AUDIO.audio_env(),'LC_ALL':'C'})
+                os.set_blocking(self.process.stdout.fileno(),False)
+            except OSError:
+                return
+
+    def changed(self):
+        if not self.process:
+            return False
+        try:
+            return b' on server ' in os.read(self.process.stdout.fileno(),65536)
+        except OSError:
+            return False

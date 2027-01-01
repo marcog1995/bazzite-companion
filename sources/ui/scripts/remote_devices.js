@@ -1,6 +1,7 @@
-const scopeLabels={automation:'Manage automation',integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
+const scopeLabels={'open-path':'Open PC paths','steam-view':'View Steam',automation:'Manage automation',integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
  custom:'Custom actions',streaming:'Remote Streaming','file-transfer':'File Transfer','remote-input':'Remote Input'};
 const UNENCRYPTED_CONFIRMATIONS={
+ 'steam-view':'Other devices on this network could see your Steam library.',
  clipboard:'Other devices on this network could read or change clipboard contents.',
  custom:'Other devices on this network could interfere with custom actions.',
  'file-transfer':'Other devices on this network could read or change the files you exchange.',
@@ -20,6 +21,9 @@ function devicePermissionLabel(device,permission,label,operation,confirmEnable='
    check.checked=false;return;
   }
   if(enabled&&confirmEnable&&!await bcmCompanion.ask(confirmEnable.replace('{name}',device.name))){check.checked=false;return;}
+  if(!enabled&&permission==='automation'&&device.scopes.includes('open-path')){
+   check.checked=true;throw Error('Remove Open PC paths first.');
+  }
   if(!enabled&&permission==='integrations'&&!await bcmCompanion.ask('Delete all integrations created by '+device.name+' and remove its management permission?')){
    check.checked=true;return;
   }
@@ -29,7 +33,7 @@ function devicePermissionLabel(device,permission,label,operation,confirmEnable='
    throw Error('Remove dependent Apps and automation or integration permissions first.');
   }
   check.disabled=true;
-  try{await api('/api/lan/remote',{operation,id:device.id,enabled,unencryptedConfirmed});}
+  try{await api('/api/lan/remote',{operation,id:device.id,enabled,unencryptedConfirmed,...(permission==='open-path'?{confirmed:enabled}:{})});}
   finally{await refreshRemote();}
  });
  wrapper.append(check,' '+label);
@@ -74,7 +78,7 @@ function renderPairedDevices(devices,streaming){
 }
 // Local HTTP sends the device token unencrypted. Start with the permissions that do
 // not type on the PC, run scripts or move files. The backend checks the same list.
-const SENSITIVE_PAIR_SCOPES=['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput'];
+const SENSITIVE_PAIR_SCOPES=['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput','remoteSteamView'];
 function pairOverHttp(){return $('remotePairConnection').value==='http';}
 function selectedSensitiveScopes(){
  return SENSITIVE_PAIR_SCOPES.filter(id=>$(id).checked&&!$(id).closest('label').hidden)
@@ -141,6 +145,11 @@ function deviceCard(device,revoke,streaming){
   list.append(devicePermissionLabel(device,'automation','Apps and automation','automation-permission',
    'Allow {name} to launch installed apps, create routines and run actions unattended?'));
  }
+ if(device.realm==='https'&&device.scopes.includes('automation')){
+  list.append(devicePermissionLabel(device,'open-path','Open PC paths','open-path-permission',
+    'Allow {name} to specify absolute PC paths and open files and folders unattended? Grant this only to a trusted device.'));
+ }
+ list.append(devicePermissionLabel(device,'steam-view','View Steam library and downloads','steam-view-permission'));
  if(streaming)list.append(streaming);
  details.append(list);
  item.append(details);

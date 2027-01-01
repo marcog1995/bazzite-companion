@@ -185,7 +185,7 @@ def remove_transfer_upload(path, directory):
 
 
 def external_transfer_picker(folder):
-    title = 'Choose a receive folder' if folder else 'Choose files to send'
+    title = 'Choose a folder' if folder else 'Choose files'
     if shutil.which('kdialog'):
         mode = ['--getexistingdirectory'] if folder else ['--getopenfilename', '--multiple', '--separate-output']
         command = ['kdialog', '--title', title, *mode, str(core.HOME)]

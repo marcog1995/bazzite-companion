@@ -13,6 +13,7 @@ function cacheSnapshot(snapshot) {
 async function updateScopes(pc, scopes) {
   if (!Array.isArray(scopes) || scopes.some(scope => typeof scope !== 'string') || equal(pc.scopes,scopes)) return pc;
   const updated = {...pc,scopes};
+  if(!scopes.includes('automation')||pc.scopes.includes('open-path')!==scopes.includes('open-path'))delete updated.ruleCache;
   if (!scopes.includes('configuration')) {
     for (const field of ['snapshot','base','draft','pendingPush','restoreAll','wakeOnLan','lastSync'])
       delete updated[field];
@@ -189,6 +190,10 @@ async function synchronize(id, choices, expectedRevision, automatic = false, pro
     if (paired.find(item => item.id === id)?.device === device) {
       if (['Synchronizing','Connecting','Online'].includes(runtime.connection))
         runtime.connection = navigator.onLine && connected ? 'Online' : 'Unreachable';
+      const latest=paired.find(p=>p.id===id);
+      if(runtime.connection==='Online'&&latest?.scopes.includes('automation')&&latest.ruleQueue?.length&&
+          (!automatic||latest.autoSync&&!latest.ruleError))
+        void flushAutomations(latest).catch(()=>show('Automation edits pending. Retry sync.'));
       if (id === selected) draw();
       if (again) queueAutoSync(id,0);
       if (!foregroundPending) scheduleRefresh(id,runtime.syncError ? 4_000 : 45_000);
@@ -346,4 +351,109 @@ async function foreground() {
         : sessionWaiting ? Math.min(15_000,1500*2**Math.min(runtime.sessionRetries-1,4)) : 45_000);
     }
   }
+}
+
+// Keep configuration drafts inside the paired PC's revision-checked IndexedDB record.
+// Never persist commands, runtime status, launch requests or history.
+const automationWrites=new Set();
+function automationPC(pc){
+  const latest=paired.find(p=>p.id===pc.id);
+  if(!latest||latest.device!==pc.device||latest.endpoint!==pc.endpoint||!latest.scopes.includes('automation'))
+    throw Error('Review Apps & Automation permissions.');
+  return latest;
+}
+function automationView(pc,catalog){
+  const view=structuredClone(catalog);
+  for(const entry of pc.ruleQueue||[]){
+    const index=view.items.findIndex(r=>r.id===entry.key);
+    if(['enable','disable'].includes(entry.data.op)){
+      if(index>=0)Object.assign(view.items[index],{enabled:entry.data.op==='enable',pending:true});
+      continue;
+    }
+    if(index>=0)view.items.splice(index,1);
+    if(entry.data.op==='save')view.items.push({...entry.data,id:entry.key,local:true,pending:true});
+  }
+  view.pendingCount=pc.ruleQueue?.length||0;
+  view.pendingError=pc.ruleError;
+  return view;
+}
+async function automationRequest(pair,data){
+  let pc=automationPC(pair);
+  const onlinePC=state(pc.id).connection==='Online';
+  const key=JSON.stringify(data);
+  if(['list','sources','targets','devices'].includes(data.op)){
+    if(onlinePC){
+      const response=await request(pc,'automation',data);
+      pc=automationPC(pair);
+      const stored=structuredClone(response);
+      for(const row of stored.items||[]){
+        for(const field of ['last','history','trace','result','next','nextText'])delete row[field];
+      }
+      const cache={...pc.ruleCache,[key]:stored};
+      const keys=Object.keys(cache).filter(k=>k!=='{"op":"list"}');
+      while(keys.length>64)delete cache[keys.shift()];
+      if(!equal(pc.ruleCache,cache)){
+        try{pc=await save({...pc,ruleCache:cache});}
+        catch(error){
+          if(error.name!=='StalePCError')throw error;
+          pc=automationPC(pair);
+          if(!equal(pc.ruleCache?.[key],stored))pc=await save({...pc,ruleCache:{...pc.ruleCache,[key]:stored}});
+        }
+      }
+      return data.op==='list'?automationView(pc,response):response;
+    }
+    const cached=pc.ruleCache?.[key];
+    if(!cached)throw Error('Connect once to load this catalog.');
+    return data.op==='list'?automationView(pc,cached):structuredClone(cached);
+  }
+  if(data.op==='apps'&&!onlinePC)return {apps:[]};
+  const queue=pc.ruleQueue||[];
+  const previous=queue.find(e=>e.key===data.id);
+  if(data.op==='discardDrafts'){
+    if(automationWrites.has(pc.id))throw Error('Synchronization in progress. Retry shortly.');
+    await save({...pc,ruleQueue:[],ruleError:''});
+    return {message:'Local edits discarded.'};
+  }
+  if(onlinePC&&!previous)return request(pc,'automation',data);
+  const saved=pc.ruleCache?.['{"op":"list"}']?.items.find(i=>i.id===data.id);
+  const kind=data.kind||previous?.data.kind||saved?.kind;
+  if(data.id&&!previous&&!data.stamp)throw Error('Refresh this entry before editing offline.');
+  if(!['profile','routine','schedule'].includes(kind)||!['save','remove','enable','disable'].includes(data.op))
+    throw Error('Connect to the PC for this operation.');
+  if(automationWrites.has(pc.id))throw Error('Synchronization in progress. Retry shortly.');
+  const id=data.id||localId().replaceAll('-','');
+  const pending=queue.filter(e=>e.key!==id);
+  const creating=previous?.data.createKey||!data.id;
+  let next={...data,stamp:previous?.data.stamp??data.stamp};
+  if(['enable','disable'].includes(data.op)&&previous?.data.op==='save')
+    next={...previous.data,enabled:data.op==='enable'};
+  if(creating){delete next.id;next.createKey=id;}
+  if(!(creating&&data.op==='remove'))pending.push({key:id,data:next});
+  await save({...pc,ruleQueue:pending,ruleError:''});
+  if(onlinePC&&pc.autoSync)queueAutoSync(pc.id,0);
+  return {message:pending.length?'Saved locally · Pending sync':'Local draft removed.'};
+}
+
+async function flushAutomations(pair){
+  if(automationWrites.has(pair.id))return;
+  automationWrites.add(pair.id);
+  try{
+    let pc=automationPC(pair);
+    while(pc.ruleQueue?.length){
+      const entry=pc.ruleQueue[0];
+      try{
+        await request(pc,'automation',entry.data);
+      }catch{
+        pc=automationPC(pair);
+        await save({...pc,ruleError:'Sync failed. Review changes and permissions on the PC. Local edits retained.'});
+        break;
+      }
+      pc=automationPC(pair);
+      if(!equal(pc.ruleQueue?.[0],entry))break;
+      pc=await save({...pc,ruleQueue:pc.ruleQueue.slice(1),ruleError:''});
+    }
+    const host=selected===pc.id&&view.querySelector('[data-automations] .tool-host');
+    if(host?.refreshCatalog)await host.refreshCatalog();
+    else if(!pc.ruleQueue?.length)await automationRequest(pc,{op:'list'});
+  }finally{automationWrites.delete(pair.id);}
 }

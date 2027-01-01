@@ -7,6 +7,7 @@ import os
 import re
 import time
 import uuid
+from urllib.parse import urlsplit
 
 import action_retry as retry
 import automation_state as state
@@ -58,6 +59,13 @@ SELECTED = ('wake-selected', 'wake-none-selected')
 
 def normalized(data):
     event = data.get('event')
+    steps = data.get('steps')
+    if (event in WAKE_TRIGGERS and data.get('modeFilter')=='desktop' and not data.get('elseSteps')
+            and isinstance(steps,list) and len(steps)==1 and isinstance(steps[0],dict)
+            and steps[0].get('transition')=='game' and isinstance(steps[0].get('id'),str)
+            and SWITCHES.get(steps[0]['id'],('',''))[1].endswith(' game')
+            and isinstance(data.get('conditions',{}),dict) and not data.get('conditions',{}).get('items')):
+        data = dict(data,modeFilter='any',conditions=dict(match='all',items=[dict(kind='desktop')]))
     if event in ('controller+', 'controller-', 'audio+', 'audio-'):
         audio = event.startswith('audio')
         # Existing sound-card profiles use Pulse card IDs, independent of USB device IDs.
@@ -221,9 +229,55 @@ def selector_choice(key,installed=None):
     return None
 
 
+PARAMETERS = {
+    core.catalog_action_id('special',name,key):(key,name,component)
+    for key,name,component in (
+        ('volume','Set Audio Volume','audio'),('micVolume','Set Microphone Volume','audio'),
+        ('timer','Start Power Timer','power'),('notify','Show Notification',None),
+        ('url','Open URL',None),('file','Open File',None),('folder','Open Folder',None))
+}
+LOCAL_PATHS = {key for key,(operation,_,_) in PARAMETERS.items() if operation in ('file','folder')}
+
+
+def parameters(operation,values):
+    if not isinstance(values,dict):
+        raise UserError('Set the action parameters.')
+    if operation in ('volume','micVolume'):
+        if set(values)!={'percent'} or type(values['percent']) is not int or not 0<=values['percent']<=100:
+            raise UserError('Choose a volume from 0 to 100.')
+    elif operation=='timer':
+        if (set(values)!={'minutes','action'} or values['action'] not in ('suspend','shutdown')
+                or type(values['minutes']) is not int or not 1<=values['minutes']<=1440):
+            raise UserError('Choose a power action and 1 to 1440 whole minutes.')
+    else:
+        fields = {'notify':{'title':100,'message':512},'url':{'url':2048}}.get(operation,{'path':2048})
+        if set(values)!=set(fields) or any(not isinstance(v,str) or not v.strip() or
+                not v.isprintable() or len(v)>fields[k] for k,v in values.items()):
+            raise UserError('Check the action text and length.')
+        if operation=='url':
+            address = values['url']
+            try:
+                url = urlsplit(address)
+                if (url.scheme not in ('https','http') or not url.hostname or url.username is not None
+                        or url.port==0 or chr(92) in address or any(c.isspace() for c in address)):
+                    raise ValueError
+            except ValueError:
+                raise UserError('Enter an HTTP or HTTPS URL without credentials.') from None
+        elif 'path' in values and not os.path.isabs(values['path']):
+            raise UserError('Choose an absolute PC path.')
+    return values
+
+
 def choices(records,owner,kind):
-    options = remote_integrations.registry(authority(owner),automation=True)
+    scopes = authority(owner)
+    options = remote_integrations.registry(scopes,automation=True)
     installed = manager_components.installed_components()
+    for key,(operation,name,component) in PARAMETERS.items():
+        if owner and key in LOCAL_PATHS and 'open-path' not in scopes:
+            continue
+        if not component or manager_components.component_enabled(component,installed):
+            options[key] = dict(id=key,name=name,parameter=operation,group={'power':'Power','audio':'Audio'}.get(component,'Desktop'),
+                                binding=access.digest(key),risk=operation in ('timer','url','file','folder'),browse=not owner and key in LOCAL_PATHS)
     for key in SELECTORS:
         if item:=selector_choice(key,installed):
             options[key] = item
@@ -306,7 +360,7 @@ def profile_fields(data, previous=None, *, restoring=False):
     if targets and event not in (*SELECTED,'device+','device-'):
         raise UserError('Unexpected device filter.')
     if not targets and source:
-        if event not in ('app+','app-','layout+','display+','display-') and (
+        if event not in ('input+','output+','app+','app-','layout+','display+','display-') and (
                 event not in ('game+','game-') or not re.fullmatch('[0-9]{1,10}',source)):
             raise UserError('Select an available event source.')
     selected = targets or ([source] if source else [])
@@ -394,7 +448,7 @@ def checked(data,records,owner,key):
                 raise UserError('Choose an available action.')
             if row.get('event')=='stream+' and not item.get('safeAudio'):
                 raise UserError('Stream start only supports built-in audio actions.')
-            if item['risk'] and item['id'] not in records and not (item.get('selector') or item.get('transition') or item.get('profileApply')) and i<len(steps)-1:
+            if item['risk'] and item['id'] not in records and not (item.get('selector') or item.get('parameter') or item.get('transition') or item.get('profileApply')) and i<len(steps)-1:
                 raise UserError('Place a disruptive or custom action last.')
             row['risk'] |= item['risk']
             saved = dict(id=item['id'],binding=item['binding'],delay=delay,name=item['name'])
@@ -417,6 +471,8 @@ def checked(data,records,owner,key):
                 else:
                     saved['labels'] = {field:r['label'][:256] for field,r in selected.items()}
                     saved['params'] = {field:r['id'] for field,r in selected.items()} or params
+            elif item.get('parameter'):
+                saved['params'] = parameters(item['parameter'],step.get('params'))
             elif 'params' in step:
                 raise UserError('This action takes no device selection.')
             row[field].append(saved)
@@ -515,6 +571,7 @@ def imported(entries):
         key = reference(data.get('id'),'[a-f0-9]{32}')
         if key in result:
             raise UserError('Duplicate automation.')
+        data = normalized(data)
         kind = data['kind']
         row = dict(id=key,kind=kind,name=label(data.get('name'))[:64],owner=None,
                    revision=uuid.uuid4().hex,enabled=data.get('enabled',False),steps=[],risk=data.get('risk',True))
@@ -552,6 +609,8 @@ def imported(entries):
                 save_policy(step,saved)
                 if step.get('transition') in ('desktop','game'):
                     saved['transition'] = step['transition']
+                if action in PARAMETERS:
+                    saved['params'] = parameters(PARAMETERS[action][0],step.get('params'))
                 if action in SELECTORS:
                     saved['params'] = selector_params(SELECTORS[action][0], step.get('params'))
                     if 'labels' in step:
@@ -745,6 +804,8 @@ def validate_sequence(row, records, ancestors=(), *, warnings=None):
             item = actions.get(step['id'])
             if not item or not item.get('automatable',True) or item['binding']!=step['binding'] or (item['risk'] and not row['risk']):
                 raise UserError('Missing or changed action. Review the sequence.')
+            if item.get('parameter'):
+                parameters(item['parameter'],step.get('params'))
             if 'retry' in step:
                 if item.get('selector') not in CAPABILITIES:
                     raise UserError('Auto Retry is unavailable for this action.')
@@ -768,7 +829,7 @@ def validate_sequence(row, records, ancestors=(), *, warnings=None):
         for item in expanded[:-1]:
             if item.get('transition'):
                 raise UserError('Place the session switch last.')
-            if item['risk'] and not (item.get('selector') or item.get('profileApply')):
+            if item['risk'] and not (item.get('selector') or item.get('parameter') or item.get('profileApply')):
                 raise UserError('Place a disruptive or custom action last.')
         combined.extend(expanded)
     return combined

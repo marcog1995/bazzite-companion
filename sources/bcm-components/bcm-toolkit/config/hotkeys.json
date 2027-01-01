@@ -6,7 +6,7 @@
     {"id": "steam-refresh", "name": "Recover Steam UI", "key": "U", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:SteamRefresh", "enabled": true, "hold_ms": 2500},
     {"id": "steam-restart", "name": "Restart Steam", "key": "S", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:SteamRestart", "enabled": true, "hold_ms": 3500},
     {"id": "gamescope-restart", "name": "Restart Gamescope", "key": "G", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:GamescopeRestart", "enabled": true, "hold_ms": 4500},
-    {"id": "plasma", "name": "Switch to Plasma", "key": "P", "modifiers": ["CTRL", "ALT"], "action": "target:builtin:PlasmaDesktop", "enabled": true, "hold_ms": 3900},
+    {"id": "plasma", "name": "Switch to Desktop Mode", "key": "P", "modifiers": ["CTRL", "ALT"], "action": "target:builtin:PlasmaDesktop", "enabled": true, "hold_ms": 3900},
     {"id": "power-suspend", "name": "Suspend PC", "key": "Z", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:PowerSuspend", "enabled": true, "hold_ms": 4200},
     {"id": "power-reboot", "name": "Reboot PC", "key": "R", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:PowerReboot", "enabled": true, "hold_ms": 5500},
     {"id": "power-off", "name": "Shut down PC", "key": "O", "modifiers": ["CTRL", "ALT", "SHIFT"], "action": "target:builtin:PowerOff", "enabled": true, "hold_ms": 7200}

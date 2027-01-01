@@ -28,6 +28,11 @@ SAFE_OUTPUT = re.compile(r'[A-Za-z0-9_-]+\Z')
 # All arguments are fixed literal argv entries. Additional actions are added
 # here, not copied into the keyboard and controller drivers.
 BUILTIN = {
+    'CancelPowerTimer': ('power-ssh','cancel-timer'),
+    'UnmuteMicrophone': ('audio-control','mic-unmute'),
+    'MuteMicrophone': ('audio-control','mic-mute'),
+    'UnmuteAudio': ('audio-control','audio-unmute'),
+    'MuteAudio': ('audio-control','audio-mute'),
     'AudioCycle': ('audio-control','cycle-output'),
     'VolumeUp': ('audio-control','volume-up'),
     'VolumeDown': ('audio-control','volume-down'),
@@ -228,6 +233,8 @@ def target_catalog(profiles=None, actions=None, outputs=()):
             label=re.sub(r'(?<!^)(?=[A-Z])',' ',alias)
             if alias=='DisplayManagerRestart':
                 label='Restart Display Manager'
+            if alias=='PlasmaDesktop':
+                label='Switch to Desktop Mode'
             if alias=='SteamScreenLock':
                 group='system'
                 label='Screen Lock'

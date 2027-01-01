@@ -24,6 +24,7 @@ async function pair(fields) {
   }
   const endpoint = connectionAddress(fields.endpoint);
   const old = paired.find(pc => pc.endpoint === endpoint);
+  if(old?.ruleQueue?.length&&!await bcmCompanion.ask('Replacing the pairing will discard pending automation edits. Continue?'))return;
   if (old && !await bcmCompanion.ask('Replace the pairing for this PC? Its local configuration and preferences will be kept.')) return;
   pairing = true;
   try {
@@ -38,7 +39,7 @@ async function pair(fields) {
       throw Error('The Manager returned invalid pairing data.');
     }
     const saved = await save({...old, id:old?.id ?? localId(), name:fields.name, endpoint,
-      device:reply.device, token:reply.token, scopes:reply.scopes,
+      device:reply.device, token:reply.token, scopes:reply.scopes,ruleCache:undefined,ruleQueue:undefined,ruleError:undefined,
       autoSync:old?.autoSync ?? true,
       ...(!reply.scopes.includes('configuration') ? {snapshot:undefined,base:undefined,draft:undefined,
         pendingPush:undefined,wakeOnLan:undefined,lastSync:undefined} : {})});

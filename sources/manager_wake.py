@@ -1,4 +1,4 @@
-"""Wake on Controller, Wake on LAN and the sleep timer."""
+"""Wake on Controller, Wake on LAN and the Power Timer."""
 from __future__ import annotations
 
 from user_errors import UserError
@@ -73,7 +73,7 @@ def wake_inventory(*, rescan=False):
     return inventory
 
 
-SLEEP_TIMER_DELAYS = (15, 30, 60, 90, 120)
+SLEEP_TIMER_DELAYS = range(1,1441)
 SLEEP_TIMER_UNIT = release_manager.SLEEP_TIMER_UNIT
 SLEEP_TIMER_WORKER = (
     'import subprocess, sys, time\n'
@@ -149,18 +149,18 @@ def _timer_status():
     return result
 
 
-def start_sleep_timer(minutes, action='suspend'):
+def start_sleep_timer(minutes, action='suspend', *, automatic=False):
     with release_manager.installation_lock(), release_manager.timer_lock():
-        return _start_timer(minutes,action)
+        return _start_timer(minutes,action,automatic=automatic)
 
 
-def _start_timer(minutes,action):
+def _start_timer(minutes,action,*,automatic=False):
     if isinstance(minutes,bool) or not isinstance(minutes,int) or minutes not in SLEEP_TIMER_DELAYS:
-        raise UserError('Choose 15, 30, 60, 90 or 120 minutes.')
+        raise UserError('Choose 1 to 1440 whole minutes.')
     if action is None:
         action = 'suspend'
-    if action not in SLEEP_TIMER_ACTIONS:
-        raise UserError('Choose suspend or shutdown for the sleep timer.')
+    if not isinstance(action,str) or action not in SLEEP_TIMER_ACTIONS:
+        raise UserError('Choose suspend or shutdown for the Power Timer.')
     manager_components.require_component_enabled('power')
     kind, command = _power_timer_command(action)
     if not Path(command[0]).is_file() or not os.access(command[0], os.X_OK):
@@ -168,7 +168,9 @@ def _start_timer(minutes,action):
     path = _sleep_timer_path()
     running = release_manager.timer_state(core.script_check)
     if running is None:
-        raise UserError('Cannot confirm sleep timer status. Retry cancellation before starting a timer.')
+        raise UserError('Cannot confirm Power Timer status. Retry cancellation before starting a timer.')
+    if running and automatic:
+        raise UserError("Power Timer already active.")
     if running:
         release_manager.stop_timer(path,core.script_check)
     delay = minutes * 60
@@ -185,7 +187,7 @@ def _start_timer(minutes,action):
     if result['code']:
         if release_manager.timer_state(core.script_check) is False:
             path.unlink(missing_ok=True)
-        raise ValueError('The sleep timer could not start. '+result['output'][-500:])
+        raise ValueError('The Power Timer could not start. '+result['output'][-500:])
     try:
         core.backup_atomic(path, record)
     except (OSError,ValueError):
@@ -193,7 +195,7 @@ def _start_timer(minutes,action):
         raise
     status = _timer_status()
     if not status['active'] or status.get('unknown'):
-        raise UserError('Cannot confirm the sleep timer started. Check its status.')
+        raise UserError('Cannot confirm the Power Timer started. Check its status.')
     return status
 
 

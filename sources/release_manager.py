@@ -165,7 +165,7 @@ def timer_state(check):
 def stop_timer(path, check):
     result = check(['systemctl','--user','stop',SLEEP_TIMER_UNIT],4)
     if result['code'] and timer_state(check) is not False:
-        raise ValueError('Cannot confirm the sleep timer stopped. Retry cancellation.')
+        raise ValueError('Cannot confirm the Power Timer stopped. Retry cancellation.')
     path.unlink(missing_ok=True)
 
 

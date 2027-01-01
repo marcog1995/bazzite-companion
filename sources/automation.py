@@ -108,6 +108,8 @@ from automation_wake import (
 
 def action_view(action):
     view = {k:v for k,v in action.items() if k not in ('binding','alias')}
+    if action.get('transition')=='desktop':
+        view['name'] = 'Switch to Desktop Mode'
     writes,provides = effects(action)
     if writes:
         capability = CAPABILITIES.get(action.get('selector'))
@@ -117,7 +119,7 @@ def action_view(action):
 
 
 def manage(data,owner=None):
-    config.authority(owner)
+    scopes = config.authority(owner)
     op = data.get('op','list')
     if op=='devices':
         selected = SELECTORS.get(data.get('action'))
@@ -171,10 +173,21 @@ def manage(data,owner=None):
         elif op in ('save','validate'):
             if current and current['kind']!=data['kind']:
                 raise PermissionError
+            if 'createKey' in data:
+                token = data['createKey']
+                if (not owner or key is not None or not isinstance(token,str) or not re.fullmatch('[a-f0-9]{32}',token)
+                        or data['kind'] not in ('profile','routine','schedule')):
+                    raise PermissionError
+                key = uuid.uuid5(uuid.NAMESPACE_URL,owner+'/'+token).hex
+                if key in records:
+                    raise UserError('This offline entry already exists. Review it on the PC.')
             key = key or uuid.uuid4().hex
             principal = current['owner'] if current else owner
             config.authority(principal)
             row = checked(data,records,principal,key)
+            if owner and any(s['id'] in config.LOCAL_PATHS for s in all_steps(row)):
+                if 'open-path' not in scopes or principal!=owner:
+                    raise PermissionError
             warnings = [] if op=='validate' else None
             validate_sequence(row,records,warnings=warnings)
             if op=='validate':
@@ -226,14 +239,17 @@ def manage(data,owner=None):
                 if entry['kind']=='launch':
                     item.update(stamp=edit_stamp(entry),appKind=manager_actions.saved_app_kind(entry))
                 for step in all_steps(item):
+                    if owner and step['id'] in config.LOCAL_PATHS and (entry['owner']!=owner or 'open-path' not in scopes):
+                        item['local'] = False
+                        step.pop('params',None)
                     choice = options.get(step['id'])
                     if choice:
-                        step['name'] = choice['name']
+                        step['name'] = 'Switch to Desktop Mode' if choice.get('transition')=='desktop' else choice['name']
                     else:
                         item['unavailable'] = True
                     if not choice and step['name'].startswith('user-bcm-'):
                         step['name'] = 'Unavailable automation'
-                items.append(item | {'local':entry['id'] not in revoked,
+                items.append(item | {'local':entry['id'] not in revoked and item.get('local',True),
                                      'registered':bool(reviewed.intersection(tokens))})
             # Old versions allowed separate copies per owner. Keep execution IDs
             # for reviewed bindings, but show one saved entry per app.
@@ -318,6 +334,7 @@ class Triggers:
         self.previous = {}
         self.unseen = {}
         self.edges = state.Edges()
+        self.audio_watch = state.AudioWatch()
         self.device_mode = None
         self.idle = state.IdleMonitor()
         self.last = 0
@@ -330,6 +347,7 @@ class Triggers:
         try:
             stamp = (access.ROOT/FILE).stat().st_mtime_ns
         except FileNotFoundError:
+            self.audio_watch.enable(False)
             self.edges = state.Edges()
             self.idle.reset()
             self.previous.clear()
@@ -345,11 +363,14 @@ class Triggers:
             self.due = now
         self.suspended = suspended
         cursor = app.changes.cursor if app.changes else None
+        if self.audio_watch.changed():
+            self.due = now
         if stamp==self.stamp and now<self.due and (not self.previous or cursor==self.cursor or now-self.last<4):
             return
         self.stamp,self.cursor,self.last = stamp,cursor,now
         records = [r for r in store().values() if r['enabled'] and (
             r['kind'] in ('profile','schedule') or any(c['kind']=='idle' for c in state.leaves(r.get('conditions',{}))))]
+        self.audio_watch.enable(any(r.get('event') in ('input+','output+') for r in records))
         if not records:
             self.edges = state.Edges()
             self.idle.reset()
@@ -421,7 +442,11 @@ class Triggers:
                 pass
         if events.intersection(('game+','game-')):
             game = pc_status.sample(False,True)['game']
-            if not game or 'id' in game or game.get('runningIds'):
+            if not game and not pc_status.steam_running():
+                for rule in records:
+                    if rule.get('event') in ('game+','game-'):
+                        self.previous.pop(rule['revision'],None)
+            elif not game or 'id' in game or game.get('runningIds'):
                 samples['game'] = set(game.get('runningIds') or [game['id']]) if game else set()
         if events.intersection(('stream+','stream-')):
             with app.streaming.lock:
@@ -441,7 +466,7 @@ class Triggers:
                     continue
                 if event in state.EVENTS:
                     due = self.edges.observe(row,snapshot,now)
-                    if state.group(event) in ('layout','network','locked','display') and now-row.get('lastTrigger',0)<60:
+                    if state.group(event) in ('layout','network','locked','display','input','output') and now-row.get('lastTrigger',0)<60:
                         due = False
                 else:
                     live.add(key)

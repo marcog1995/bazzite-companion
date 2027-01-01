@@ -147,7 +147,7 @@
       "enabled": true
     },
     {
-      "name": "Switch to Plasma",
+      "name": "Switch to Desktop Mode",
       "buttons": [
         "VIEW",
         "A"

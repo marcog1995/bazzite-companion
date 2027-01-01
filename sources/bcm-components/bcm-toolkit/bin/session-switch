@@ -56,7 +56,7 @@ case "$mode" in
     if grep -Eq '^NoNewPrivs:[[:space:]]*1([[:space:]]|$)' /proc/self/status && [[ "${BCM_SESSION_RELAYED:-0}" != 1 ]] && command -v systemd-run >/dev/null; then
       relay=(--no-block)
       next=game
-      if "$wake_switch";then relay=(--wait);next=wake-game;fi
+      if "$wake_switch";then relay=(--wait --pipe);next=wake-game;fi
       exec systemd-run --user --collect "${relay[@]}" --quiet \
         --unit="bcm-session-game-${uid}-$$" \
         /usr/bin/env BCM_SESSION_RELAYED=1 \

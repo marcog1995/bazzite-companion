@@ -545,13 +545,13 @@ async function loadController(live=false){
  const data=await api('/api/controllers?which='+encodeURIComponent(which));
  if(which!==$('controllerSelect').value)return;
  if(live&&!editorIdle('controller-mappings')){deferredEditors.add('controller-mappings');return;}
- const open=live&&which===controllerKind?new Set([...$('controllerRows').querySelectorAll('details[open]')]
+ const open=live&&which===controllerKind?new Set([...$('controllerRows').querySelectorAll('details[data-crow][open]')]
   .map(row=>controller.bindings[Number(row.dataset.crow)]).filter(Boolean).map(row=>row.sync_id||row.name)) : new Set();
  controllerKind=which;
  controller=data;
  $('controllerSync').checked=data.syncControllers!==false;
  renderController();
- for(const row of $('controllerRows').querySelectorAll('details')){
+ for(const row of $('controllerRows').querySelectorAll('details[data-crow]')){
   const binding=controller.bindings[Number(row.dataset.crow)];
   row.open=open.has(binding.sync_id||binding.name);
  }

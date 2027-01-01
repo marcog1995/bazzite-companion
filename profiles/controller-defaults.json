@@ -82,7 +82,7 @@
         "enabled": true
       },
       {
-        "name": "Switch to Plasma",
+        "name": "Switch to Desktop Mode",
         "buttons": [
           "VIEW",
           "A"
@@ -205,7 +205,7 @@
         "enabled": true
       },
       {
-        "name": "Switch to Plasma",
+        "name": "Switch to Desktop Mode",
         "buttons": [
           "MOD",
           "A"
@@ -328,7 +328,7 @@
         "enabled": true
       },
       {
-        "name": "Switch to Plasma",
+        "name": "Switch to Desktop Mode",
         "buttons": [
           "MOD",
           "A"
@@ -451,7 +451,7 @@
         "enabled": true
       },
       {
-        "name": "Switch to Plasma",
+        "name": "Switch to Desktop Mode",
         "buttons": [
           "MOD",
           "A"

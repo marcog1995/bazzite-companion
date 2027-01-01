@@ -568,12 +568,14 @@ def qr_matrix(value):
 
 # Local HTTP sends the device token unencrypted. These scopes let whoever reads it
 # type on the PC, run scripts or take files, so they need a separate confirmation.
-SENSITIVE_SCOPES = ('clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input')
+SENSITIVE_SCOPES = ('steam-view','clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input')
 
 
 def validate_scopes(scopes,realm):
     if 'integrations' in scopes and (realm!='https' or not {'control','configuration'}.issubset(scopes)):
         raise PermissionError('Managing external integrations requires HTTPS, PC actions and Shared settings.')
+    if 'open-path' in scopes and (realm!='https' or 'automation' not in scopes):
+        raise PermissionError('Opening PC paths requires HTTPS and Apps and automation.')
     if 'automation' in scopes and not {'control','configuration','custom'}.issubset(scopes):
         raise PermissionError('Apps and automation requires PC actions, Shared settings and Custom actions.')
 
@@ -581,7 +583,7 @@ def validate_scopes(scopes,realm):
 def invite(request, *, owner=None, config=None):
     code = secrets.token_urlsafe(32)
     scopes = (['configuration'] if request.get('configuration') is not False else []) + [
-        name for name in ('control', 'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input', 'integrations', 'automation')
+        name for name in ('control', 'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input', 'integrations', 'automation', 'steam-view')
         if request.get(name) is True
     ]
     with pairing_lock():
@@ -698,7 +700,7 @@ def streaming_permission(key, enabled, *, unencrypted_confirmed=False):
 
 
 def set_device_permission(key, enabled, permission, *, unencrypted_confirmed=False):
-    if permission not in ('configuration','control','clipboard','custom','streaming', 'file-transfer', 'remote-input','integrations','automation'):
+    if permission not in ('configuration','control','clipboard','custom','streaming', 'file-transfer', 'remote-input','integrations','automation','steam-view','open-path'):
         raise ValueError('Choose an available device permission.')
     with pairing_lock():
         registered = devices()

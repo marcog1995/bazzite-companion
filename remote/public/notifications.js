@@ -1,6 +1,6 @@
 import './integrations.js';
 
-const labels={battery:'Low controller battery',files:'File transfers',timer:'Sleep Timer',
+const labels={battery:'Low controller battery',files:'File transfers',timer:'Power Timer',
   startup:'PC startup',session:'Desktop and Game Mode changes',warnings:'Connection failures'};
 
 function capabilities(pc,state) {

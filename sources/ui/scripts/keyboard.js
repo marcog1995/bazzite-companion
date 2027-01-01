@@ -160,6 +160,7 @@ function wireShortcutName(row,binding){
  const name=row.querySelector('[data-f="name"]');
  const action=row.querySelector('[data-f="action"]');
  if(!name||!action)return;
+ action.after(bcmCompanion.shortcutMenu(action,aliasOptions()));
  name.addEventListener('input',()=>{
   if(name.value.trim())autoNamedShortcuts.delete(binding);
   updateShortcutRowSummary(row);

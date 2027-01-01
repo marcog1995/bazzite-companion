@@ -1110,7 +1110,7 @@ def exercise_quick_layout(html, origin):
         run("fixtureModules.power=true;fixtureActionFavorites={desktop:'',game:''};fixtureActionCatalog.groups.push({id:'sessions',entries:[{id:'desktop',name:'Switch to KDE Plasma'},{id:'game',name:'Switch to Game Mode'}]});setManagerMode('mini');return true;")
         wait_for(lambda:run("return document.querySelectorAll('#miniStatusSummary strong').length")=='4')
         assert run("""const buttons=[...document.querySelectorAll('[data-mini-quick]:not([hidden])')];
-          return buttons.filter(b=>['select-audio','select-display','app-launcher'].includes(b.dataset.miniQuick)).every(b=>b.querySelector('span').offsetHeight<20) && buttons.length===11 && document.querySelectorAll('#miniFavorites svg').length===2 &&
+          return buttons.filter(b=>['select-audio','select-display','app-launcher'].includes(b.dataset.miniQuick)).every(b=>b.querySelector('span').offsetHeight<20) && buttons.length===12 && document.querySelectorAll('#miniFavorites svg').length===2 &&
             document.querySelector('#miniFavorites').textContent.includes('Switch to Desktop Mode') &&
             buttons.every(b=>b.offsetHeight===buttons[0].offsetHeight&&Math.abs(b.querySelector('svg').getBoundingClientRect().left-b.getBoundingClientRect().left-5)<2)&&
             buttons.every(b=>b.querySelectorAll('svg').length===1 && Math.abs(b.offsetWidth-buttons[0].offsetWidth)<=1&&b.scrollWidth<=b.clientWidth)
@@ -1121,7 +1121,7 @@ def exercise_quick_layout(html, origin):
                                 ('select-display','Select Display','select'),
                                 ('select-audio','Select Audio','select'),
                                 ('app-launcher','App Launcher','.app-results'),
-                                ('sleep-timer','Sleep Timer','[aria-label="Timer action"]')]:
+                                ('sleep-timer','Power Timer','[aria-label="Timer action"]')]:
             run(f"document.querySelector('[data-mini-quick={key}]').click();return true;")
             wait_for(lambda:run(f"return !!document.querySelector('.quick-control-dialog[open] {ready}')")=='true')
             assert run("""const dialog=document.querySelector('.quick-control-dialog[open]');
@@ -1142,7 +1142,7 @@ def exercise_quick_layout(html, origin):
                 run("document.querySelector('.quick-control-body .mini-quick-row button').click();return true;")
                 wait_for(lambda:run("return document.querySelector('.quick-control-body small')?.textContent.includes('15 min')")=='true')
                 run("document.querySelector('.quick-control-body .warning').click();return true;")
-                wait_for(lambda:run("return document.querySelector('.quick-control-body small')?.textContent")=='No active sleep timer.')
+                wait_for(lambda:run("return document.querySelector('.quick-control-body small')?.textContent")=='No active Power Timer.')
             if key=='app-launcher':
                 assert run("""const body=document.querySelector('.quick-control-body');
                   return !body.querySelector('[role=tab]') && !body.textContent.includes('Save as action') &&
@@ -1209,9 +1209,9 @@ def exercise(html, origin, width):
         return !log.hidden&&!pending.length;
       }finally{window.setTimeout=later;log.hidden=true;delete log.dataset.operation;}""") == 'true'
     assert run('''return [...document.querySelectorAll('#mainNav button[data-tab]')].map(button=>button.dataset.tab).join() ===
-      'overview,bcm-remote,screens,controllers,clipboard,actions,automation,shortcuts,system,guides' &&
+      'overview,bcm-remote,screens,controllers,clipboard,actions,automation,steam-library,shortcuts,system,guides' &&
       [...document.querySelectorAll('#mainNav button[data-tab]')].map(button=>button.textContent.trim()).join('|') ===
-      'Dashboard|Remote|Displays|Devices & Wake|File Transfer|Actions|Apps & Automation|Shortcuts|System Management|Guides' &&
+      'Dashboard|Remote|Displays|Devices & Wake|File Transfer|Actions|Apps & Automation|Steam|Shortcuts|System Management|Guides' &&
       [...document.querySelectorAll('#mainNav .nav-group-title')].map(item=>item.textContent).join('|') ===
       'Overview|Devices & Connections|Automation|Management' &&
       document.querySelector('#mainNav .bottom').id === 'enterMini' &&
@@ -1311,7 +1311,7 @@ def exercise(html, origin, width):
         return route && route.page===page && route.tab===tab;});''') == 'true'
     assert run('''const consolidated=['bcm-remote','screens','controllers','actions','shortcuts','system'];
       const pages=[...document.querySelectorAll('.view')];
-      return pages.length===10 && pages.every(page=>{
+      return pages.length===11 && pages.every(page=>{
         const headings=page.querySelectorAll(':scope > .page-heading');
         const heading=headings[0];
         const h2=heading?.querySelector('h2');
@@ -1392,7 +1392,7 @@ def exercise(html, origin, width):
     run("document.querySelector('#remotePairToggle').click();return true;")
     assert run("return document.querySelector('#remotePairDevice').open && document.querySelector('#remotePairToggle').getAttribute('aria-expanded')==='true'") == 'true'
     # Local HTTP is not encrypted: sensitive permissions start off there and on for HTTPS.
-    sensitive = "['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput','remoteIntegrations']"
+    sensitive = "['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput','remoteSteamView','remoteIntegrations']"
     pair_defaults = '''const select=document.querySelector('#remotePairConnection');
       select.value=%r;select.dispatchEvent(new Event('change'));
       return [...document.querySelectorAll('#remotePairDevice input[type=checkbox]')].every(box=>

@@ -63,7 +63,7 @@ Under **Remote → External Integrations**, enable access explicitly and grant i
 
 The guided setup copies an action-specific HTTPS URL. Use POST with an Authorization header containing the dedicated Bearer credential. In Apple Shortcuts, type Authorization in the Key field and paste the copied authorization value, including Bearer, into Value. Keep credentials in the header to protect them from URL history, previews and logs. The endpoint rejects GET requests. Apple Shortcuts accepts an empty JSON object. Tasker can leave the body empty. The generic API also supports `POST /bcm/v1/integrations/execute/ACTION_ID` with an empty body or JSON object. Existing requests to the shared execute endpoint remain supported.
 
-Automation management is separate from external credential management. Grant **Apps and automation** only to trusted paired devices with Shared settings, PC actions and Custom actions. See [Apps and automation](desktop.md#apps-and-automation) and [Desktop Notifications](desktop.md#desktop-notifications).
+Automation management is separate from external credential management. Grant **Apps and automation** only to trusted paired devices with Shared settings, PC actions and Custom actions. See [Apps and automation](automation.md) and [Desktop Notifications](desktop.md#desktop-notifications).
 
 ### Generic HTTPS API v1
 

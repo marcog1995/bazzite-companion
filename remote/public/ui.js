@@ -41,8 +41,8 @@ export function openGuide(topicId) {
   const route = typeof topicId === 'string' ? topicId : location.hash.slice(1).replace(/^launch\//,'').split('/')[0];
   topicId = {launcher:'apps--automation',controllers:'shortcuts',keyboard:'shortcuts','controllers-and-shortcuts':'shortcuts',
     'devices-wake':'devices--wake','virtual-pad':'remote-input',streaming:'remote-streaming'}[route] || route;
-  const topicIcons = {'apps--automation':'automation','moving-between-pages':'guide','https-and-compatibility':'privacy',
-    notifications:'bell','android-launcher-shortcuts':'launcher','external-integrations':'automation',dashboard:'dashboard',actions:'actions',shortcuts:'shortcuts','devices--wake':'devices-wake',
+  const topicIcons = {steam:'steam-library','apps--automation':'automation','moving-between-pages':'guide','https-and-compatibility':'privacy',
+    notifications:'bell','android-launcher-shortcuts':'launcher','external-integrations':'puzzle',dashboard:'dashboard',actions:'actions',shortcuts:'shortcuts','devices--wake':'devices-wake',
     displays:'displays',clipboard:'clipboard','file-transfer':'file-transfer','remote-input':'remote-input',
     'remote-streaming':'streaming',settings:'settings','sync-permissions-and-offline-use':'sync'};
   const content = node('article',{class:'guide-content',tabindex:'0','aria-label':'Guide topic'});
@@ -235,13 +235,14 @@ function sleepTimerCard(state,h) {
   const statusText = state.timerUnknown ? 'Timer status unknown. Retry cancellation.' : Number.isFinite(state.sleepTimer)
     ? `${actionText} ${sleepTimerLabel(state.sleepTimer)}`
     : sleepTimerLabel(state.sleepTimer);
-  return node('section',{class:'card stack',id:'sleep-timer-card','aria-label':'Sleep timer'},
-    node('div',{class:'toolbar spread'},node('h3',{},icon('timer'),'Sleep Timer'),
+  return node('section',{class:'card stack',id:'sleep-timer-card','aria-label':'Power Timer'},
+    node('div',{class:'toolbar spread'},node('h3',{},icon('timer'),'Power Timer'),
       node('span',{id:'sleep-timer-remaining',class:'small muted',role:'status'},statusText)),
     field('Action',actionSelect),
     node('div',{class:'toolbar'},
       ...bcmCompanion.timerMinutes.map(minutes => button(minutes + ' min', () => h.sleepTimer({minutes, action:actionSelect.value}),
         {title:'Run after ' + minutes + ' minutes'})),
+      bcmCompanion.customTimer(minutes=>h.sleepTimer({minutes,action:actionSelect.value})),
       button('Cancel', () => h.sleepTimer({cancel:true}), {id:'sleep-timer-cancel',
         disabled:!state.timerUnknown&&!Number.isFinite(state.sleepTimer)})),
     notice('Suspends or shuts down the PC after the selected delay. Starting a new timer replaces the current one.'));
@@ -249,7 +250,8 @@ function sleepTimerCard(state,h) {
 
 export function launcherPage(pc,state,h) {
   const host=node('div',{});
-  if(state.connection==='Online') bcmCompanion.actions(host,data=>h.companion(pc,'automation',data));
+  if(state.connection==='Online'||pc.ruleCache) bcmCompanion.actions(host,data=>h.companion(pc,'automation',data),
+    state.connection==='Online'?'launch':'profile');
   else host.append(notice('Connect to the PC to use these tools.'));
   return node('div',{class:'stack'},title('Apps & Automation'),node('div',{'data-automations':''},host));
 }

@@ -192,13 +192,13 @@ export function dashboard(pc, state, h, existing) {
   applyLayout(panels,layout);
   updateMedia(panels,pc,state,h);
   const monitoring=online&&pc?.scopes.includes('control')&&['status','game'].some(k=>!layout.hidden.includes(k));
-  const monitorKey=JSON.stringify([monitoring,layout.hidden,layout.metrics]);
+  const monitorKey=JSON.stringify([monitoring,pc?.scopes.includes('steam-view'),layout.hidden,layout.metrics]);
   if(root.monitorKey!==monitorKey){
     root.monitorKey=monitorKey;
-    for(const panel of panels.querySelectorAll('[data-panel="status"],[data-panel="game"]'))
-      if(!monitoring||layout.hidden.includes(panel.dataset.panel))panel.remove();
+    for(const panel of panels.querySelectorAll('[data-panel="status"],[data-panel="game"],[data-panel="downloads"]'))
+      if(!monitoring||panel.dataset.panel==='downloads'||layout.hidden.includes(panel.dataset.panel))panel.remove();
     bcmCompanion.monitor(panels,data=>h.companion(pc,'pc-status',data),()=>monitoring?root.liveLayout:null,
-      ()=>applyLayout(panels,root.liveLayout));
+      ()=>applyLayout(panels,root.liveLayout),false,pc?.scopes.includes('steam-view')?h.downloads:null);
   }
   return root;
 }

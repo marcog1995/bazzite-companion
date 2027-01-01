@@ -47,12 +47,16 @@ def _valid_steam_name(name):
     return cleaned[:128]
 
 
-def games(app_ids=None):
+def libraries():
     libraries = set(steam_roots())
     for root in list(libraries):
         for name in re.findall(r'"path"\s+"(/[^"\n]+)"',text(root/'steamapps/libraryfolders.vdf',262144)):
             libraries.add(Path(name))
-    for root in sorted(libraries)[:32]:
+    return sorted(libraries)[:32]
+
+
+def games(app_ids=None):
+    for root in libraries():
         directory = root/'steamapps'
         manifests = (directory.glob('appmanifest_*.acf') if app_ids is None else
                      (directory/('appmanifest_'+key+'.acf') for key in app_ids))
@@ -949,3 +953,94 @@ if __name__ == '__main__' and sys.argv[1:] == ['--verify-games']:
     proofs = []
     playing(False, _proofs=proofs)
     print(json.dumps(proofs))
+
+
+# Manifest records are snapshots of Steam's last writes. In particular a
+# missing update flag is never proof that the download queue completed.
+_PHASES = ((8388608,'Stopping'),(512,'Paused'),(4194304,'Committing'),
+           (2097152,'Staging'),(131072,'Verifying'),(1048576,'Downloading'),
+           (524288,'Allocating'),(262144,'Installing'),(256,'Updating'),
+           (8,'Queued'),(1024,'Update started'))
+
+
+def steam_running():
+    pid = text(Path.home()/'.steam/steam.pid',20)
+    if not re.fullmatch('[1-9][0-9]{0,9}',pid):
+        return False
+    process = PROC/pid
+    try:
+        return process.stat().st_uid==os.getuid() and text(process/'comm')=='steam'
+    except OSError:
+        return False
+
+
+@lru_cache(maxsize=4096)
+def manifest_entry(path,stamp):
+    raw = text(path,65536)
+    if not raw.endswith('}'):
+        return None
+    data = dict(re.findall(r'"(appid|name|installdir|StateFlags|BytesToDownload|BytesDownloaded)"\s+"([^"\n]+)"',raw))
+    app = data.get('appid','')
+    title = _valid_steam_name(data.get('name',''))
+    if (not title or not re.fullmatch('[1-9][0-9]{0,9}',app) or path.name!=f'appmanifest_{app}.acf'
+            or not re.fullmatch('[0-9]{1,10}',data.get('StateFlags',''))):
+        return None
+    flags = int(data['StateFlags'])
+    folder = data.get('installdir','')
+    installed = bool(flags&4 and folder not in ('','.','..') and '/' not in folder
+                     and (path.parent/'common'/folder).is_dir())
+    phase = next((name for bit,name in _PHASES if flags&bit),'')
+    if not installed and not phase:
+        return None
+    entry = dict(id=app,name=title,installed=installed,phase=phase,update=bool(flags&2),reported=int(path.stat().st_mtime))
+    if phase and all(re.fullmatch('[0-9]{1,16}',data.get(k,'')) for k in ('BytesDownloaded','BytesToDownload')):
+        done,total = int(data['BytesDownloaded']),int(data['BytesToDownload'])
+        if 0<=done<=total and total:
+            entry.update(done=done,total=total)
+    return entry
+
+
+@lru_cache(maxsize=2)
+def steam_inventory(roots,interval):
+    entries = {}
+    free = []
+    partial = not roots
+    for root in roots:
+        folder = root/'steamapps'
+        try:
+            free.append(shutil.disk_usage(folder).free)
+            for path in folder.glob('appmanifest_*.acf'):
+                if path.is_symlink() or not path.is_file():
+                    continue
+                stat = path.stat()
+                row = manifest_entry(path,(stat.st_mtime_ns,stat.st_ino,stat.st_size))
+                if row:
+                    entries[row['id']] = row
+        except OSError:
+            partial = True
+    return dict(items=sorted(entries.values(),key=lambda r:r['name'].casefold()),partial=partial,free=free)
+
+
+def steam_report_floor():
+    try:
+        return int((Path.home()/'.steam/steam.pid').stat().st_mtime)
+    except OSError:
+        return float('inf')
+
+
+def steam_view(data):
+    inventory = steam_inventory(tuple(libraries()),int(time.monotonic()//8))
+    if data.get('op')=='steamArt':
+        ids = data.get('ids')
+        if not isinstance(ids,list) or len(ids)>8 or not all(isinstance(k,str) for k in ids):
+            raise UserError('Select up to eight games.')
+        return {r['id']:artwork(r['id']) for r in inventory['items'] if r['id'] in ids}
+    live = steam_running()
+    pending = [row for row in inventory['items'] if row['phase']] if live else []
+    if data.get('op')=='downloads':
+        floor = steam_report_floor()
+        return [r for r in pending if r['reported']>=floor][:6]
+    game = sample(False,True).get('game') if live else None
+    if game:
+        game = {key:v for key,v in game.items() if key not in ('art','artKey')}
+    return dict(inventory,live=live,downloads=pending,game=game)

@@ -46,7 +46,7 @@ function sleepTimerLabel(status){
  if(!remaining)return 'Due now';
  const minutes=Math.ceil(remaining/60000);
  const at=new Date(status.deadline*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
- return (status.action==='shutdown'?'Shuts down in ':'Suspends in ')+minutes+' min (at '+at+')';
+ return (status.action==='shutdown'?'Shuts down in ':'Suspends in ')+bcmCompanion.duration(minutes)+' (at '+at+')';
 }
 function renderSleepTimer(status){
  const active=Boolean(status&&status.active&&typeof status.deadline==='number');

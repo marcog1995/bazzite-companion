@@ -21,7 +21,7 @@ MAP_FILE = HERE / "canonical_pyz_paths.json"
 SHEBANG = b"#!/usr/bin/env python3\n"
 RELEASE_IMAGES = ('controller-devices.png', 'mini.png', 'automation.png', 'remote.png')
 RELEASE_DOCS = (
-    "GAMEMODE", "action_aliases", "android_ssh", "remote", "remote_app", "configuration_files",
+    "GAMEMODE", "automation", "steam", "action_aliases", "android_ssh", "remote", "remote_app", "configuration_files",
     "devices", "shortcuts", "custom_actions", "decky_loader", "dependencies", "desktop",
     "displays_and_audio", "installation_and_updates", "ios_ssh", "maintenance",
     "readme", "remote_streaming", "remote_input", "quick_start",

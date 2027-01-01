@@ -29,8 +29,10 @@ const handlers = {
   pair: safe(pair),
   sync: safe(() => synchronize(selected)),
   edit: safe(edit),
+  downloads: ()=>{state().steamTab='Downloads';location.hash='#steam-library';},
   companion: (pc,route,data)=>{
     if (pc.id!==selected || pc.device!==current()?.device) throw Error('Reconnect to this PC.');
+    if(route==='automation')return automationRequest(pc,data);
     return online(route,data);
   },
   tools: (pc,route,data)=>{
@@ -42,7 +44,7 @@ const handlers = {
   refreshSleepTimer: (force = true) => refreshSleepTimer(force),
   sleepTimer: safe(async payload => {
     const pc = current();
-    if (!pc || !pc.scopes.includes('control')) throw Error('Sleep Timer requires the PC actions permission.');
+    if (!pc || !pc.scopes.includes('control')) throw Error('Power Timer requires the PC actions permission.');
     const runtime = state(pc.id);
     if(runtime.timerWriting)return;
     runtime.timerWriting=true;
@@ -68,7 +70,7 @@ const handlers = {
     runtime.sleepTimerAction = result?.action === 'shutdown' ? 'shutdown' : 'suspend';
     syncSleepTimerElements(runtime);
     draw(true);
-    completionNotice()(payload.cancel === true ? 'Sleep timer cancelled.' : 'Sleep timer set.');
+    completionNotice()(payload.cancel === true ? 'Power Timer cancelled.' : 'Power Timer set.');
     return result;
   }),
   appearance: safeLocal(async (id,preferences) => {
@@ -293,7 +295,7 @@ const handlers = {
   action: safe(async action => {
     if (!action) return;
     if (action.openTimer) {
-      if(activeStream&&!activeStream.minimized)return quickPicker(current(),state(),handlers,'sleep-timer','Sleep Timer');
+      if(activeStream&&!activeStream.minimized)return quickPicker(current(),state(),handlers,'sleep-timer','Power Timer');
       history.pushState(null,'','#actions/power');
       if(await readRoute()===false)return;
       draw(true);

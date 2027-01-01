@@ -99,7 +99,7 @@ def dispatch_startup():
     window.revisions = {r['id']:r['revision'] for r in rules}
     observed = {}
     failed = False
-    end = window.started+wake.RESUME_WINDOW
+    end = window.started+10
     while True:
         rows, errors = wake.device_sources(core.HOME)
         failed |= bool(errors)
@@ -221,7 +221,7 @@ def dispatch_wake_cycle(reconnected_ids, *, cycle='wake',revisions=None,device_t
 
     if window and not final and waiting:
         destinations = {row['_request'][0] for row in requests}
-        if (cycle!='wake' or len(destinations)!=1
+        if (len(destinations)!=1
                 or not all(compatible_switch(rule,records,destinations) for rule in waiting)):
             return True
     # Only a successfully reached switch participates in conflict resolution.

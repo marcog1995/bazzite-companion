@@ -8,7 +8,7 @@ try{
   const {streaming,'start-streaming':start,'display-actions':displayPath}=bcmCompanion.paths;
   if(!streaming||start!==streaming+' M12 7l5 3-5 3Z'||displayPath===start||displayPath===streaming)
     throw Error('Streaming page, direct start and Display Actions must be distinct');
-  if(bcmCompanion.timerMinutes.join(',')!=='15,30,60,90,120')throw Error('Shared Sleep Timer choices');
+  if(bcmCompanion.timerMinutes.join(',')!=='15,30,60,90,120')throw Error('Shared Power Timer choices');
   const pad={classification:'Controller',connection:'Wireless',receiverId:'puck'};
   if(!bcmCompanion.physicalController(pad)||bcmCompanion.physicalController({...pad,steamReceiver:true})||
       bcmCompanion.physicalController({...pad,connection:'Wireless receiver'}))throw Error('Receiver selection');
@@ -25,7 +25,7 @@ try{
   if(new Set(icons).size!==types.length||icons.at(-1)!==bcmCompanion.deviceSymbol({}).outerHTML)throw Error('Device icon classification');
   if(icons[2]===bcmCompanion.symbol('shortcuts').outerHTML||icons[2]!==bcmCompanion.symbol('hardware-keyboard').outerHTML)
     throw Error('Hardware keyboard symbol');
-  const deviceCatalog={events:{'wake-any':'Device connects','wake-none':'No device connects',wake:'Every wake'},
+  const deviceCatalog={conditions:{desktop:'Desktop Mode is active'},events:{'wake-any':'Device connects','wake-none':'No device connects',wake:'Every wake'},
     deviceTypes:{any:'Any device type',Mouse:'Mouse',Keyboard:'Keyboard'},actions:[],items:[]};
   await bcmCompanion.wakeAutomations(catalog,async data=>data.op==='targets'?
     {targets:data.deviceType==='Mouse'?{mouse:'Pointer'}:{keyboard:'Keys'}}:deviceCatalog);
@@ -50,6 +50,20 @@ try{
   }
   catalog.style.removeProperty('width');
   const clickTool=label=>[...catalog.querySelectorAll('button')].find(b=>b.textContent===label).onclick();
+  const custom=bcmCompanion.customTimer(()=>{}).querySelector('input');
+  for(const n of [0,1,1.5,120,1440,1441]){
+    custom.value=String(n);
+    if(custom.checkValidity()!==[1,120,1440].includes(n))throw Error('Custom timer bounds');
+  }
+  const title={name:'Sample title',id:'42',installed:true};
+  bcmCompanion.steamPage(catalog,async()=>({items:[title],downloads:[{...title,phase:'Paused',done:8,total:8}],
+    live:true,game:title,free:[]}),null,false);
+  await new Promise(resolve=>setTimeout(resolve,10));
+  if(!catalog.textContent.includes(title.name))throw Error('Steam library');
+  await clickTool('Downloads');
+  if(!catalog.querySelector('progress')||!catalog.textContent.includes('Paused'))throw Error('Steam transfer');
+  await clickTool('Running');
+  if(!catalog.textContent.includes(title.name)||catalog.querySelector('progress'))throw Error('Running game');
   const saves=[];
   const requestTool=async data=>{
     if(data.op==='save'){saves.push(data);return {message:'Saved'};}
@@ -73,7 +87,7 @@ try{
   await clickTool('↓');
   await clickTool('Save');
   if(saves[0]?.steps.map(s=>s.id).join()!=='volume,switch'||saves[0].targets.join()!=='a,b'||
-      saves[0].steps[0].onFailure!=='continue'||saves[0].steps[1].onFailure||saves[0].event!=='wake-selected'||saves[0].modeFilter!=='desktop')throw Error('Preset sequence lost');
+      saves[0].steps[0].onFailure!=='continue'||saves[0].steps[1].onFailure||saves[0].event!=='wake-selected'||saves[0].modeFilter!=='any'||saves[0].conditions.items[0].kind!=='desktop'||saves[0].cycle!=='both')throw Error('Preset sequence lost');
   await bcmCompanion.actions(catalog,requestTool,'schedule');
   for(const clock of ['12:30','930','9:30','09:30']){
     await clickTool('Add schedule');
@@ -119,7 +133,7 @@ try{
     await modal.querySelector('button').onclick();
     if(modal.open||JSON.stringify(rule)!==before)throw Error('Preview changed rule');
   }
-  await preview('WHEN','Steam game started','2s delay','Required','END');
+  await preview('WHEN','Steam game started','Pre-run delay 2s','Required','END');
   const folded=catalog.querySelectorAll('details[data-key]');
   if(folded.length!==2||[...folded].some(d=>d.open))throw Error('Compact automation details');
   folded[0].open=true;

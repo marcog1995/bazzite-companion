@@ -15,6 +15,9 @@ import bcm_paths
 import manager_catalog
 import manager_core as core
 import manager_displays
+import manager_wake
+import re
+import html
 import pc_status
 import remote_access as access
 import remote_layout
@@ -66,9 +69,11 @@ def needs_reconnect(row,snapshot):
     tree = row.get('conditions',{})
     pending = set()
     for leaf in state.leaves(tree):
-        if leaf['kind'] not in ('connected','absent','input','output'):
+        source = state.REFERENCES.get(leaf['kind'])
+        if source not in ('devices','input','output'):
             continue
-        probe = dict(leaf,kind='connected') if leaf['kind']=='absent' else leaf
+        positive = 'connected' if source=='devices' else source+('Available' if leaf['kind'].endswith('vailable') else '')
+        probe = dict(leaf,kind=positive)
         try:
             present = snapshot.predicate(probe)
         except state.ERRORS:
@@ -101,9 +106,9 @@ def check_state(row):
         # A failed probe must not select Else, even under short-circuit AND.
         if row.get('_detection_failed'):
             raise Skipped('Skipped — unavailable state')
-        status = state.evaluate(tree,snapshot,strict=True)
+        status = state.evaluate(tree,snapshot,strict=True,trace=row.get('_trace'))
     else:
-        status = state.evaluate(tree,snapshot)
+        status = state.evaluate(tree,snapshot,trace=row.get('_trace'))
     if status is None:
         raise Skipped('Skipped — unavailable state')
     if not status and not row.get('elseSteps'):
@@ -203,7 +208,10 @@ def selector_attempt(root,row,index,step,item,cancel,plan,ticket,defer):
 
     def report(count,result,elapsed):
         detail = ' · '+result.detail if selector=='audio' and result.status in retry.TRANSIENT else ''
-        trace.append(f'{index} · attempt {count} · {result.status}{detail} · {elapsed*1000:.0f} ms')
+        start = plan.last-elapsed
+        gap = f' · interval {(start-plan.previous_start)*1000:.0f} ms' if count>1 else ''
+        plan.previous_start = start
+        trace.append(f'{index} · attempt {count} · {result.status}{detail} · duration {elapsed*1000:.0f} ms{gap}')
 
     def wait(seconds,automatic):
         if automatic and manager_displays.wait_for_change(selector,seconds):
@@ -257,6 +265,55 @@ def select_device(root,row,i,steps,item,actions,cancel):
             (None if row is root else row,i+1,step,item,plan,ticket))
 
 
+def parameter_action(operation,values):
+    config.parameters(operation,values)
+    if operation=='timer':
+        try:
+            manager_wake.start_sleep_timer(values['minutes'],values['action'],automatic=True)
+        except UserError as error:
+            raise StepError(str(error)) from error
+        return False
+    if operation in ('volume','micVolume'):
+        kind = 'sink' if operation=='volume' else 'source'
+        def pulse(*args):
+            result = core.script_check(['pactl',*args],4)
+            if result['code'] or 'output' not in result:
+                raise StepError('Audio service unavailable.')
+            return result['output'].strip()
+        target = pulse('get-default-'+kind)
+        if not target or target.startswith('-'):
+            raise StepError('Default audio device unavailable.')
+        wanted = str(values['percent'])
+        def matches():
+            return set(re.findall(r'([0-9]+)%',pulse('get-'+kind+'-volume',target)))=={wanted}
+        if not matches():
+            pulse('set-'+kind+'-volume',target,wanted+'%')
+        if not matches() or pulse('get-default-'+kind)!=target:
+            raise StepError('Volume unconfirmed.')
+        return False
+    if operation=='notify':
+        args = ['notify-send','--',values['title'],html.escape(values['message'])]
+    else:
+        if state.Snapshot().get('mode')!='desktop':
+            raise StepError('Desktop Mode required.')
+        if operation in ('file','folder'):
+            path = Path(values['path'])
+            if operation=='file' and not path.is_file():
+                raise StepError('File not found')
+            if operation=='folder' and not path.is_dir():
+                raise StepError('Folder not found')
+            if operation=='file' and (os.access(path,os.X_OK) or path.suffix.lower()=='.desktop'):
+                raise StepError('Use App Launcher for executables.')
+            target = str(path)
+        else:
+            target = values['url']
+        args = ['xdg-open',target]
+    result = core.script_check(['systemd-run','--user','--collect','--wait','--quiet','--',*args],12)
+    if result['code']:
+        raise StepError('Desktop request unconfirmed.')
+    return True
+
+
 def perform(row,started,cancel,parent=None):
     verify(row)
     if row['kind']=='launch':
@@ -276,7 +333,7 @@ def perform(row,started,cancel,parent=None):
     pause(root,cancel,initial+first)
     verify(row)
     before = time.monotonic()
-    if not row.get('_cycle') and any(c['kind'] in ('connected','absent','output','input') for c in state.leaves(row.get('conditions',{}))):
+    if not row.get('_cycle') and any(c['kind'] in ('connected','absent','output','input','notOutput','notInput','outputAvailable','inputAvailable','outputUnavailable','inputUnavailable') for c in state.leaves(row.get('conditions',{}))):
         # Check for a reconnect before treating missing hardware as a stable absence.
         settling = (.2,.4,.8)
         if row.get('event') in ('desktop','game'):
@@ -321,7 +378,7 @@ def perform(row,started,cancel,parent=None):
         if not item or not item.get('automatable',True) or item['binding']!=step['binding']:
             raise UserError('Action changed. Review the steps.')
         trace.append(f"{i+1} {item.get('name') or step.get('name') or 'Action'}")
-        if item.get('risk') and item['id'] not in records and not (item.get('selector') or item.get('transition') or item.get('profileApply')) and i<len(steps)-1:
+        if item.get('risk') and item['id'] not in records and not (item.get('selector') or item.get('parameter') or item.get('transition') or item.get('profileApply')) and i<len(steps)-1:
             raise UserError('Place a disruptive or custom action last.')
         provider = (row['id'],i)
         try:
@@ -354,6 +411,11 @@ def perform(row,started,cancel,parent=None):
                 select_device(root,row,i,steps,item,actions,cancel)
                 resume_pending(root,cancel,provider)
                 continue
+            if item.get('parameter'):
+                requested = action_call(parameter_action,item['parameter'],step['params'])
+                trace.append('requested' if requested else 'ok')
+                pending |= requested
+                continue
             outcome = action_call(manager_catalog.run_test_action,item['id'],'',True,
                                   'EXECUTE' if item['risk'] else '',registered=start_registered,
                                   wait_for_command=True)
@@ -371,6 +433,15 @@ def perform(row,started,cancel,parent=None):
 def switch_session(destination,row,trace):
     def mode():
         current = remote_streaming.session_kind(require_plasma=True)
+        if current=='transition' and destination=='game' and wake.steam_game_mode_ready():
+            # A second live Gamescope socket can make the streaming selector
+            # ambiguous. Verify the local session and Steam's own socket.
+            try:
+                local = wake.active_desktop_session()
+                if local and wake.suspend_mode(local[0])=='game':
+                    return 'game'
+            except state.ERRORS:
+                pass
         return 'desktop' if current in ('wayland','x11') else current
 
     batch = row.setdefault('_batch',{})
@@ -378,29 +449,76 @@ def switch_session(destination,row,trace):
         trace.append('conflicting session requests')
         raise UserError('Session conflict.')
     batch['destination'] = destination
-    current = mode()
-    if current==destination:
-        trace.append('already in '+destination)
-        return
-    if current not in ('desktop','game'):
-        raise StepError('Session unavailable.')
-    action = 'plasma' if destination=='desktop' else 'game'
-    if action=='game' and row.get('_resume_cancel') is not None:
-        action = 'wake-game'
-    trace.append('request '+destination)
-    outcome = action_call(core.script_check,[str(core.BIN/'session-switch'),action],20)
-    if outcome['code']:
-        raise StepError('Session switch failed.')
-    deadline = time.monotonic()+60
+    # logind can be active while systemd is still starting the graphical
+    # session. A rejected stop transaction is safe to retry. Once logind
+    # leaves the source, never interfere with a transition or OS recovery.
+    started = time.monotonic()
+    deadline = started+60
+    next_request = started
+    attempts = 0
+    source = 'desktop' if destination=='game' else 'game'
+    action = 'wake-game' if destination=='game' else 'plasma'
+    observed = None
+    moving = False
+    last_request = None
+    accepted = False
     while time.monotonic()<deadline:
         verify(row)
         if '_stop_path' in row:
             check_stop(row,row['_stop_path'])
-        if mode()==destination and (destination!='game' or wake.steam_game_mode_ready()):
-            trace.append('ready '+destination)
-            return
-        time.sleep(.25)
-    raise StepError('Session did not become ready.')
+        current = mode()
+        now = time.monotonic()
+        if current!=observed:
+            trace.append(f'{current} · {now-started:.1f}s')
+            observed = current
+        if current==destination:
+            moving = True
+            if destination!='game' or wake.steam_game_mode_ready():
+                trace.append('ready '+destination)
+                if attempts>1:
+                    row['_retried'] = True
+                return
+        elif current=='transition' or current!=source and attempts:
+            moving = True
+        elif current==source and not moving and now>=next_request and attempts<5 and deadline-now>=20:
+            if accepted:
+                jobs = core.script_check(['systemctl','--user','list-jobs','--no-legend','--no-pager'],2)
+                if jobs['code'] or any(' stop ' in line or 'graphical-session.target' in line
+                                       for line in jobs['output'].splitlines()):
+                    moving = True
+                    trace.append('session shutdown pending or unknown')
+                    continue
+            require_idle()
+            attempts += 1
+            gap = '' if last_request is None else f' · interval {now-last_request:.1f}s'
+            last_request = now
+            outcome = action_call(core.script_check,[str(core.BIN/'session-switch'),action],20)
+            finished = time.monotonic()
+            trace.append(f'request {destination} {attempts}{gap} · duration {(finished-now)*1000:.0f} ms')
+            if outcome['code']:
+                error = outcome.get('output','')
+                if 'timed out' in error or 'NoReply' in error:
+                    moving = True
+                    trace.append('request outcome unknown')
+                elif any(reason in error for reason in ('TransactionIsDestructive','No active local session',
+                         'lock state is unavailable','Plasma is not active','ServiceUnknown')):
+                    trace.append('session busy')
+                    if attempts==5:
+                        raise StepError('Session remained busy.')
+                    next_request = finished+3
+                else:
+                    raise StepError('Session switch rejected.')
+            else:
+                trace.append('request accepted')
+                # A Desktop relay includes Steam shutdown. Do not repeat it.
+                accepted = True
+                moving = destination=='desktop'
+                next_request = finished+6
+            continue
+        time.sleep(.75)
+    if observed==destination:
+        raise StepError('Game Mode active. Steam readiness unconfirmed.')
+    raise StepError('Session transition unconfirmed.' if moving else 'Session did not start switching.')
 
 
 def commit_session(row):
@@ -424,6 +542,8 @@ def commit_session(row):
             batch['error'] = error
             raise
         batch['done'] = True
+        if requester.get('_retried'):
+            row['_retried'] = True
 
 
 def execute(row,lock):

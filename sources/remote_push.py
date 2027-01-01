@@ -269,12 +269,12 @@ def events(device, push, enabled, now, facts):
         if changed:
             state['warned'] = False
             if old and old>now and not deadline:
-                yield 'timer','Sleep Timer is no longer scheduled.','actions/power','timer'
+                yield 'timer','Power Timer is no longer scheduled.','actions/power','timer'
             elif deadline and deadline-now>65:
-                yield 'timer','Sleep Timer scheduled.','actions/power','timer'
+                yield 'timer','Power Timer scheduled.','actions/power','timer'
         if deadline and 0<deadline-now<=65 and not state.get('warned'):
             state['warned'] = True
-            yield 'timer','Sleep Timer · less than two minutes remaining.','actions/power','timer'
+            yield 'timer','Power Timer · less than two minutes remaining.','actions/power','timer'
     if 'warnings' in enabled:
         if facts.get('warning') and not state.get('warning'):
             yield 'warnings','A Remote connection failed. Check Connections in Manager.','settings','warning'

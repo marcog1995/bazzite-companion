@@ -304,10 +304,10 @@ def _run_qt_dedicated_window(http, url):
             pass
         else:
             if folder:
-                path = QFileDialog.getExistingDirectory(win, 'Choose a receive folder')
+                path = QFileDialog.getExistingDirectory(win, 'Choose a folder')
                 paths = [path] if path else []
             else:
-                paths, _ = QFileDialog.getOpenFileNames(win, 'Choose files to send')
+                paths, _ = QFileDialog.getOpenFileNames(win, 'Choose files')
             result.put(paths)
         if window_commands is not None:
             while True:
@@ -457,7 +457,7 @@ def _run_webkit_desktop_window(http, url):
 
         def open_picker():
             dialog = Gtk.FileChooserDialog(
-                title='Choose a receive folder' if folder else 'Choose files to send',
+                title='Choose a folder' if folder else 'Choose files',
                 modal=True, transient_for=app.get_active_window(), destroy_with_parent=True,
                 action=Gtk.FileChooserAction.SELECT_FOLDER if folder else Gtk.FileChooserAction.OPEN)
             dialog.set_select_multiple(not folder)

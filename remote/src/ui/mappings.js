@@ -109,7 +109,7 @@ export function mappings(pc, state, h, kind, embedded = false) {
     }, true);
     return node('details', {open:fresh,'data-editor-key':kind+'-'+id,...(fresh?{'data-new-editor':''}:{})}, node('summary', {}, binding.name || (fresh ? 'New shortcut' : binding.action),
       node('span', {class:'muted'}, binding.enabled === false ? ' · Disabled' : '')),
-      node('div', {class:'stack'}, summary, grid(field('Name', name), field('Action', action)), comboInput, timing,
+      node('div', {class:'stack'}, summary, grid(field('Name', name), node('div',{},field('Action', action),bcmCompanion.shortcutMenu(action,catalog.targets))), comboInput, timing,
         enabledLabel, row(button('Save locally', save, {kind:'primary'}),
           button(fresh ? 'Cancel' : 'Delete', fresh ? h.cancelMapping : async () => {
             if (await bcmCompanion.ask('Delete this shortcut?')) h.edit(doc => {

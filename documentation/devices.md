@@ -40,7 +40,7 @@ DualShock 4 audio output remains USB-only. Over Bluetooth, and when a supported 
 
 In **Wake Settings**, use **Wake from Sleep** for hardware wake. **Startup & Wake** shows the same rules as **Apps & Automation → Automations**.
 
-Choose **After Startup**, **After Wake** or both. Startup requires the controller reader and a ready user session. Devices already connected at login count. Wake uses the session recorded before a completed suspend. Set **Detection** to **Always**, **Device Present** or **Device Not Present**. Filter by device type or select several known devices. The controller reader observes the full six seconds after resume, even for controllers that were off before suspend. An independent positive rule can run as soon as its device reconnects. A negative rule waits for the full window and needs a successful scan. A session change alone cannot trigger a wake rule.
+Choose **After Startup**, **After Wake** or both. Startup requires the controller reader and a ready user session. Startup includes already connected devices and connections in the first ten seconds after login readiness. Wake follows a completed suspend. Set **Detection** to **Always**, **Device Present** or **Device Not Present**. Filter by device type or select several known devices. The controller reader observes the full six seconds after resume, even for controllers that were off before suspend. An independent positive rule can run as soon as its device reconnects. A negative rule waits for the full window and needs a successful scan. A session change alone cannot trigger a wake rule.
 
 Remote shows the current permission. Change USB hardware settings, dedicated hub settings and Bluetooth adapter setup in Manager when indicated. Remote can change permitted BlueZ settings and the per-device preference on an already enabled shared hub. The hub itself may remain enabled. Enabling a permission does not prove that the device can physically wake the PC.
 
@@ -102,7 +102,7 @@ Select **Game Mode Switch** to create an automation with the Controller filter, 
 
 Add **Select Audio Output** and **Select Game Mode Display** above the switch to prepare the next session. The session switch must be the last step. A failed preparation stops its own sequence. Independent preparations run before a shared switch. Conflicting destinations prevent the switch.
 
-The device trigger uses boot or resume evidence. **Only run in** under **Advanced Options** checks the mode at startup or before sleep. Optional **Conditions** check live state after the delay. Use **All (AND)** or **Any (OR)** and at most one subgroup with two conditions. A device absence rule waits for detection to finish. Failed detection cannot establish absence.
+The device trigger uses boot or resume evidence. Game Mode Switch checks Desktop Mode when the conditions run. Optional **Conditions** check live state after the delay. Use **All (AND)** or **Any (OR)** and at most one subgroup with two conditions. A device absence rule waits for detection to finish. Failed detection cannot establish absence.
 
 Edit, disable or delete the saved rule in **Startup & Wake** or **Automations**. Hardware wake settings stay independent.
 

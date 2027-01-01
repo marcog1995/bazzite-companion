@@ -93,9 +93,11 @@ def site_files(version=VERSION):
     guide_path = 'documentation/remote_app.md'
     guide = (ROOT.parent / guide_path).read_text(encoding='utf-8')
     # Keep a working Markdown link on GitHub and inline the same section offline.
-    desktop = (ROOT.parent/'documentation/desktop.md').read_text(encoding='utf-8')
+    desktop = (ROOT.parent/'documentation/automation.md').read_text(encoding='utf-8')
     shared = desktop.split('### Sequence settings and Preview\n',1)[1].split('\n### ',1)[0].strip()
-    guide = guide.replace('[Sequence settings and Preview](desktop.md#sequence-settings-and-preview)',shared)
+    guide = guide.replace('[Sequence settings and Preview](automation.md#sequence-settings-and-preview)',shared)
+    steam = (ROOT.parent/'documentation/steam.md').read_text(encoding='utf-8')
+    guide = guide.replace('[Steam guide](steam.md)',steam.partition('\n')[2].strip().replace('## ','### '))
     files['guide.txt'] = guide.encode()
     topics = []
     anchors = set()

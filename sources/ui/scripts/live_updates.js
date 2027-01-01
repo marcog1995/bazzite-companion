@@ -175,14 +175,18 @@ $('quit').onclick=()=>run(async()=>{
  document.body.replaceChildren(managerClosedNotice());
  try{window.close()}catch(_){}
 });
+$('sleepTimerButtons').append(bcmCompanion.customTimer(minutes=>run(async()=>{
+ renderSleepTimer(await api('/api/sleep-timer',{minutes,action:$('sleepTimerAction').value}));
+ notify('Power Timer set.');
+})));
 document.querySelectorAll('[data-sleep-timer]').forEach(button=>button.onclick=()=>run(async()=>{
  const result=await api('/api/sleep-timer',{minutes:Number(button.dataset.sleepTimer),action:$('sleepTimerAction').value});
- renderSleepTimer(result);notify('Sleep timer set.');
+ renderSleepTimer(result);notify('Power Timer set.');
 }));
 $('sleepTimerCancel').onclick=()=>run(async()=>{
  try{renderSleepTimer(await api('/api/sleep-timer',{cancel:true}));}
  catch(error){renderSleepTimer({unknown:true});throw error;}
- notify('Sleep timer cancelled.');
+ notify('Power Timer cancelled.');
 });
 setInterval(()=>{
  if(document.documentElement.dataset.mode==='mini'||currentTab!=='steam'||document.hidden||!sleepTimerAvailable)return;

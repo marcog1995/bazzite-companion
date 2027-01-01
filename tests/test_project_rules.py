@@ -66,7 +66,7 @@ class ProjectRuleTests(unittest.TestCase):
 
     def test_unencrypted_pairing_keeps_sensitive_permissions_off(self):
         self.assertEqual(set(remote_access.SENSITIVE_SCOPES),
-                         {'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input'})
+                         {'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input', 'steam-view'})
         script = (SOURCES/'ui/scripts/remote_devices.js').read_text(encoding='utf-8')
         names = re.search(r'SENSITIVE_PAIR_SCOPES=\[(.*?)\]', script).group(1)
         self.assertEqual(names.count("'")//2, len(remote_access.SENSITIVE_SCOPES))

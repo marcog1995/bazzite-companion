@@ -15,6 +15,7 @@ export function permittedSection(id,pc,state,streaming) {
     return scopes.includes('configuration') && (controllers || (id==='shortcuts' && keyboard));
   }
   if (id === 'file-transfer') return scopes.includes('file-transfer') && state.fileTransfer === true && enabled?.[id] !== false;
+  if (id === 'steam-library') return scopes.includes('steam-view');
   if (id === 'launcher') return scopes.includes('automation');
   if (id === 'actions') return actionGroups(pc,state).some(group => group.id !== 'aliases');
   return scopes.includes('configuration') && (!components||components[id]);
@@ -46,7 +47,7 @@ function actionGroups(pc,state) {
   })).filter(group => group.entries.length);
   const power = groups.find(group => group.id === 'power');
   if (power && powerControlsAvailable(pc,state)) {
-    power.entries.push({id:'power-6e6b05797cdd',name:'Sleep Timer',component:'power',
+    power.entries.push({id:'power-6e6b05797cdd',name:'Power Timer',component:'power',
       shortCommand:'SleepTimer',runnable:true,openTimer:true});
   }
   return bcmCompanion.actionGroups(groups);
@@ -88,7 +89,7 @@ function quickPages(pages,pc,state) {
   if(pc?.scopes.includes('automation'))
     pages['app-launcher']={name:'App Launcher',icon:'launcher',picker:true,group:'Quick Controls'};
   if(powerControlsAvailable(pc,state))
-    pages['sleep-timer']={name:'Sleep Timer',icon:'timer',picker:true,group:'Quick Controls'};
+    pages['sleep-timer']={name:'Power Timer',icon:'timer',picker:true,group:'Quick Controls'};
   return pages;
 }
 

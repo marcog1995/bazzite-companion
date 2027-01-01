@@ -11,6 +11,13 @@ if [[ -f "$feature_gate" ]]; then
   python3 "$feature_gate" system-power
 fi
 
+if [[ "${1:-}" == cancel-timer ]]; then
+  exec python3 -I -c 'import sys
+sys.path.insert(0,sys.argv[1])
+import manager_wake
+manager_wake.cancel_sleep_timer()' "${BASH_SOURCE[0]%/*}/../backend"
+fi
+
 UID_NUM="$(id -u)"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$UID_NUM}"
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=${XDG_RUNTIME_DIR}/bus}"

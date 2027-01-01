@@ -40,7 +40,7 @@ HOTKEY_DEFAULT = {'version':2, 'bindings':[
     {'id':'steam-refresh', 'name':'Recover Steam UI', 'key':'U','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:SteamRefresh','enabled':True},
     {'id':'steam-restart', 'name':'Restart Steam', 'key':'S','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:SteamRestart','enabled':True},
     {'id':'gamescope-restart', 'name':'Restart Gamescope', 'key':'G','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:GamescopeRestart','enabled':True},
-    {'id':'plasma','name':'Switch to Plasma','key':'P','modifiers':['CTRL','ALT'],'action':'target:builtin:PlasmaDesktop','enabled':True},
+    {'id':'plasma','name':'Switch to Desktop Mode','key':'P','modifiers':['CTRL','ALT'],'action':'target:builtin:PlasmaDesktop','enabled':True},
     {'id':'power-suspend', 'name':'Suspend PC', 'key':'Z','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:PowerSuspend','enabled':True},
     {'id':'power-reboot', 'name':'Reboot PC', 'key':'R','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:PowerReboot','enabled':True},
     {'id':'power-off', 'name':'Shut down PC', 'key':'O','modifiers':['CTRL','ALT','SHIFT'],'action':'target:builtin:PowerOff','enabled':True},

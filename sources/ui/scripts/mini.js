@@ -14,12 +14,13 @@
   ['search-actions','Search Actions'],
   ['devices','Devices & Wake'],
   ['app-launcher','App Launcher'],
-  ['sleep-timer','Sleep Timer'],
+  ['sleep-timer','Power Timer'],
   ['select-audio','Select Audio'],
   ['select-display','Select Display'],
   ['qr-pairing','QR Pairing'],
   ['file-transfer','File Transfer'],
   ['settings','Settings'],
+  ['steam-library','Steam'],
   ['automation','Apps & Automation'],
   ['shortcuts','Shortcuts'],
  ];
@@ -148,7 +149,7 @@
   try{
    const timer=await api('/api/sleep-timer');
    const statusEl=document.createElement('small');statusEl.className='dim';
-   statusEl.textContent=timer.active||timer.unknown?sleepTimerLabel(timer):'No active sleep timer.';
+   statusEl.textContent=timer.active||timer.unknown?sleepTimerLabel(timer):'No active Power Timer.';
    const actionSel=document.createElement('select');actionSel.setAttribute('aria-label','Timer action');
    actionSel.append(new Option('Suspend','suspend',false,timer?.action!=='shutdown'),
     new Option('Shut down','shutdown',false,timer?.action==='shutdown'));
@@ -158,6 +159,7 @@
     b.onclick=()=>updateTimer({minutes:mins,action:actionSel.value});
     btns.append(b);
    }
+   btns.append(bcmCompanion.customTimer(minutes=>updateTimer({minutes,action:actionSel.value})));
    const cancelBtn=document.createElement('button');cancelBtn.type='button';cancelBtn.className='btn tiny warning';
    cancelBtn.textContent='Cancel timer';cancelBtn.disabled=!timer?.active&&!timer?.unknown;
    cancelBtn.onclick=()=>updateTimer({cancel:true});
@@ -167,21 +169,21 @@
     area.inert=true;
     try{
      await api('/api/sleep-timer',data);
-     notify(data.cancel?'Sleep timer cancelled.':`Sleep timer set (${data.minutes}m).`);
+     notify(data.cancel?'Power Timer cancelled.':`Power Timer set (${data.minutes}m).`);
      if(area.isConnected)await renderMiniSleepTimer(area);
     }catch(err){feedback.textContent=err.message;}
     finally{area.inert=false;}
    }
    area.updateTimer=state=>{
     if(area.inert||!statusEl.isConnected)return;
-    statusEl.textContent=state.active||state.unknown?sleepTimerLabel(state):'No active sleep timer.';
+    statusEl.textContent=state.active||state.unknown?sleepTimerLabel(state):'No active Power Timer.';
     cancelBtn.disabled=!state.active&&!state.unknown;
     if(state.active&&timer.deadline!==state.deadline)actionSel.value=state.action||'suspend';
     timer.deadline=state.deadline;
    };
    area.replaceChildren(statusEl,actionSel,btns,cancelBtn,feedback);
   }catch(err){
-   area.replaceChildren(Object.assign(document.createElement('small'),{className:'dim',textContent:err.message||'Sleep Timer unavailable.'}));
+   area.replaceChildren(Object.assign(document.createElement('small'),{className:'dim',textContent:err.message||'Power Timer unavailable.'}));
   }
  }
 
@@ -296,7 +298,7 @@
   installedState={session:st.session,remote,controllers,devices:controllers,displays:selectorAvailable(st,'display'),
    favorites:actions,'search-actions':actions,'sleep-timer':powerControlsAvailable(st),
    'select-audio':selectorAvailable(st,'audio'),'select-display':selectorAvailable(st,'display'),
-   'file-transfer':remote&&st.fileTransfer===true&&enabled('file-transfer'),'qr-pairing':remote,'app-launcher':core,automation:core,
+   'file-transfer':remote&&st.fileTransfer===true&&enabled('file-transfer'),'qr-pairing':remote,'app-launcher':core,automation:core,'steam-library':core,
    shortcuts:controllers||(components.keyboard===true&&enabled('keyboard-shortcuts'))||(components.ssh===true&&enabled('ssh-commands'))};
   applyMiniLayout();
   const shown=id=>panelAvailable(id)&&!panelLayout.hidden.includes(id);

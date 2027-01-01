@@ -145,7 +145,8 @@ function draw(force = false) {
     }
   }
   reconcileMedia(pc);
-  if (!viewChanged && route==='launcher' && status.connection==='Online' &&
+  if(!viewChanged&&route==='steam-library'&&status.connection==='Online'&&pc?.scopes.includes('steam-view')&&view.querySelector('.tool-host [role=tablist]'))return;
+  if (!viewChanged && route==='launcher' && (status.connection==='Online'||view.querySelector('[data-automations] [data-editing=true]')) &&
       pc?.scopes.includes('automation') && view.querySelector('[data-automations] .tool-host')) return;
   if (mediaMode(pc) && !viewChanged && (status.volumePending || view.querySelector('[data-adjusting]') ||
       (!force && view.querySelector('.now-playing select:focus')))) return;
@@ -315,6 +316,15 @@ function draw(force = false) {
   editingForm = false;
   const screens = {
     dashboard: () => dashboard(pc, local, {...handlers,streaming:hasStreaming(pc)}),
+    'steam-library': () => {
+      const host=node('div',{class:'card tool-host'});
+      if(local.connection==='Online')bcmCompanion.steamPage(host,data=>handlers.companion(pc,'pc-status',data),
+        pc.scopes.includes('automation')?data=>handlers.companion(pc,'automation',data):null,
+        pc.scopes.includes('control'),false,status.steamTab||'Library');
+      else host.textContent='Connect to the PC to view Steam.';
+      delete status.steamTab;
+      return node('div',{class:'stack'},node('h1',{},'Steam'),host);
+    },
     launcher: () => launcherPage(pc,local,handlers),
     actions: () => actionPage(pc,local,handlers,actionCategory?new Set([actionCategory]):actionSections,actionCategory),
     shortcuts: () => shortcutsPage(pc, local, handlers, shortcutsSubtab, currentController),
@@ -625,7 +635,7 @@ function syncSleepTimerElements(runtime) {
     : sleepTimerLabel(runtime.sleepTimer);
   const status=runtime.timerUnknown?'Timer status unknown. Retry cancellation.':stale?'Last known · '+text:active?text:Number.isFinite(runtime.sleepTimer)?'Checking timer…':text;
   if(!banner.hidden){
-    const summary=(stale||runtime.timerUnknown?'Sleep Timer · ':'Sleep Timer active · ')+status;
+    const summary=(stale||runtime.timerUnknown?'Power Timer · ':'Power Timer active · ')+status;
     if(banner.textContent!==summary)banner.replaceChildren(icon('timer'),summary);
   }
   for (const label of document.querySelectorAll('#sleep-timer-remaining')) if(label.textContent!==status)label.textContent=status;
@@ -640,7 +650,7 @@ function syncSleepTimerElements(runtime) {
 
 document.getElementById('timer-banner').onclick=()=>{
   const pc=current();
-  if(powerControlsAvailable(pc,state()))void quickPicker(pc,state(),handlers,'sleep-timer','Sleep Timer');
+  if(powerControlsAvailable(pc,state()))void quickPicker(pc,state(),handlers,'sleep-timer','Power Timer');
 };
 
 async function refreshSleepTimer(force = false) {

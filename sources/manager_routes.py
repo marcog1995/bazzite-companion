@@ -267,9 +267,14 @@ def post_manager_remote_setup(server, data):
 
 def post_pc_status(server, data):
     import pc_status
+    if data.get('op') in ('steam','steamArt'):
+        return pc_status.steam_view(data)
     if data.get('op')=='quitGame':
         return pc_status.quit_game(data)
-    return pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True)
+    result = pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True)
+    if data.get('game') is True:
+        result['downloads'] = pc_status.steam_view({'op':'downloads'})
+    return result
 
 
 def post_device_selection(server, data):
@@ -286,6 +291,14 @@ def post_device_selection(server, data):
 
 def post_automation(server, data):
     import automation
+    if data.get('op')=='pickPath':
+        if not server.transfer_picker.acquire(blocking=False):
+            raise ValueError('Finish choosing files in the open dialog first.')
+        try:
+            paths = server.choose_transfer_files(data.get('folder') is True)
+        finally:
+            server.transfer_picker.release()
+        return {'path':paths[0] if paths else ''}
     return automation.manage(data)
 
 
@@ -321,6 +334,27 @@ def post_window_compact(server, data):
 def remote_manage_integrations(server, data, operation):
     import remote_integrations
     return remote_integrations.manage(data)
+
+
+def remote_path_permission(server,data,operation):
+    import automation_config
+    key = data.get('id')
+    with core.controller_config_lock():
+        if data.get('enabled') is True:
+            if data.get('confirmed') is not True:
+                raise PermissionError
+            # Regranting access cannot silently restart a saved path opener.
+            records = automation_config.store()
+            changed = False
+            for row in records.values():
+                if row.get('owner')==key and row.get('enabled') and any(
+                        s['id'] in automation_config.LOCAL_PATHS for s in automation_config.all_steps(row)):
+                    row['enabled'] = False
+                    changed = True
+            if changed:
+                remote_access.write(remote_access.ROOT/automation_config.FILE,records)
+        remote_access.set_device_permission(key,data.get('enabled'),'open-path')
+    return {}
 
 
 def remote_base_permission(server, data, operation):
@@ -894,8 +928,9 @@ POST_ROUTES = {
 
 
 REMOTE_OPERATIONS = {
+    'open-path-permission': remote_path_permission,
     'integrations': remote_manage_integrations,
-    **{scope+'-permission':remote_base_permission for scope in ('configuration','control','clipboard','custom')},
+    **{scope+'-permission':remote_base_permission for scope in ('steam-view','configuration','control','clipboard','custom')},
     'automation-permission': remote_automation_permission,
     'integrations-permission': remote_integrations_permission,
     'enable': remote_enable,
