@@ -7,6 +7,12 @@ import {textEdit} from './streaming-keyboard.js';
 
 /* include ui/dom.js */
 /* include ui/permissions.js */
+const REMOTE_NAV_GROUPS = [
+  ['dashboard'],
+  ['remote-input','streaming','clipboard','file-transfer','steam-library'],
+  ['displays','devices-wake','actions','launcher','shortcuts'],
+  ['settings'],
+];
 export function chrome(route, streaming, pc, state) {
   const navigation=document.getElementById('navigation');
   const eligible = navigationChoices(pc,state,streaming);
@@ -19,10 +25,18 @@ export function chrome(route, streaming, pc, state) {
   const key=JSON.stringify([route,sections]);
   if(navigation.dataset.key===key)return;
   navigation.dataset.key=key;
-  navigation.replaceChildren(...sections.map(id =>
-    node('a', {href:'#' + id, 'aria-current':route === id ? 'page' : null,
-      onclick:() => { if (!matchMedia('(min-width: 1000px)').matches) document.getElementById('mobile-menu').open = false; }}, icon(destinations[id].icon || id), destinations[id].name)));
-
+  const known=new Set(REMOTE_NAV_GROUPS.flat());
+  const extras=sections.filter(id=>!known.has(id));
+  const groups=REMOTE_NAV_GROUPS.map((group,index)=>index===2?[...group.filter(id=>sections.includes(id)),...extras]:group.filter(id=>sections.includes(id))).filter(group=>group.length);
+  const items=[];
+  groups.forEach((group,index)=>{
+    if(index>0)items.push(node('hr',{class:'nav-separator','aria-hidden':'true'}));
+    for(const id of group){
+      items.push(node('a', {href:'#' + id, 'aria-current':route === id ? 'page' : null,
+        onclick:() => { if (!matchMedia('(min-width: 1000px)').matches) document.getElementById('mobile-menu').open = false; }}, icon(destinations[id].icon || id), destinations[id].name));
+    }
+  });
+  navigation.replaceChildren(...items);
 }
 
 /* include ui/streaming.js */
@@ -229,23 +243,65 @@ export function powerControlsAvailable(pc,state) {
 }
 
 function sleepTimerCard(state,h) {
-  const actionSelect = select([['suspend','Suspend'],['shutdown','Shut down']], state.sleepTimerAction || 'suspend',
-    {id:'sleep-timer-action','aria-label':'Timer action','data-deadline':String(state.sleepTimer)});
+  const active = Number.isFinite(state.sleepTimer);
   const actionText = state.sleepTimerAction === 'shutdown' ? 'Shut down' : 'Suspend';
-  const statusText = state.timerUnknown ? 'Timer status unknown. Retry cancellation.' : Number.isFinite(state.sleepTimer)
+  const statusText = state.timerUnknown ? 'Timer status unknown. Retry cancellation.' : active
     ? `${actionText} ${sleepTimerLabel(state.sleepTimer)}`
     : sleepTimerLabel(state.sleepTimer);
-  return node('section',{class:'card stack',id:'sleep-timer-card','aria-label':'Power Timer'},
-    node('div',{class:'toolbar spread'},node('h3',{},icon('timer'),'Power Timer'),
-      node('span',{id:'sleep-timer-remaining',class:'small muted',role:'status'},statusText)),
-    field('Action',actionSelect),
-    node('div',{class:'toolbar'},
-      ...bcmCompanion.timerMinutes.map(minutes => button(minutes + ' min', () => h.sleepTimer({minutes, action:actionSelect.value}),
-        {title:'Run after ' + minutes + ' minutes'})),
-      bcmCompanion.customTimer(minutes=>h.sleepTimer({minutes,action:actionSelect.value})),
+  const stateLabel = state.timerUnknown ? 'Unknown' : active ? 'Active' : 'Off';
+  const isAuto = active && state.sleepTimerOrigin === 'automation';
+  const originText = isAuto ? (state.sleepTimerOwnerLabel ? `Automation · ${state.sleepTimerOwnerLabel}` : 'Automation') : '';
+  const initialMinutes = active && Number.isInteger(state.sleepTimerMinutes) ? state.sleepTimerMinutes : 30;
+  const actionSelect = select([['suspend','Suspend'],['shutdown','Shut down']], state.sleepTimerAction || 'suspend',
+    {id:'sleep-timer-action','aria-label':'Timer action'});
+  const minutesInput = input(String(initialMinutes), {
+    type:'number', id:'sleep-timer-minutes', min:1, max:1440, step:1, required:true,
+    'aria-label':'Minutes (1–1440)', inputmode:'numeric',
+  });
+  const presetButtons = bcmCompanion.timerMinutes.map(minutes => {
+    const btn = button(minutes + ' min', () => {
+      minutesInput.value = String(minutes);
+      syncPresets();
+    }, {'aria-pressed':String(minutes === initialMinutes)});
+    btn.classList.add('timer-preset');
+    btn.dataset.timerMinutes = String(minutes);
+    return btn;
+  });
+  const syncPresets = () => {
+    const val = Number(minutesInput.value);
+    for (const btn of presetButtons) {
+      const match = Number.isInteger(val) && Number(btn.dataset.timerMinutes) === val;
+      btn.setAttribute('aria-pressed', String(match));
+      btn.classList.toggle('primary', match);
+    }
+  };
+  minutesInput.addEventListener('input', syncPresets);
+  syncPresets();
+  const startBtn = button('Start', () => {
+    if (!minutesInput.reportValidity()) return;
+    const minutes = minutesInput.valueAsNumber;
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return;
+    return h.sleepTimer({minutes, action:actionSelect.value});
+  }, {id:'sleep-timer-start', kind:'primary'});
+  const stateChip = status(stateLabel, state.timerUnknown ? 'warn' : active ? 'online' : '');
+  stateChip.id = 'sleep-timer-state';
+  return node('section',{class:'card sleep-timer-card',id:'sleep-timer-card','aria-label':'Power Timer'},
+    node('div',{class:'toolbar spread sleep-timer-head'},
+      node('h3',{},icon('timer'),'Power Timer'),
+      stateChip),
+    node('div',{class:'sleep-timer-active'+(active||state.timerUnknown?' is-active':''),id:'sleep-timer-active'},
+      node('div',{class:'sleep-timer-active-info'},
+        node('span',{id:'sleep-timer-remaining',class:'sleep-timer-status',role:'status'},statusText),
+        node('span',{id:'sleep-timer-origin',class:'badge neutral',hidden:!isAuto},originText)),
       button('Cancel', () => h.sleepTimer({cancel:true}), {id:'sleep-timer-cancel',
-        disabled:!state.timerUnknown&&!Number.isFinite(state.sleepTimer)})),
-    notice('Suspends or shuts down the PC after the selected delay. Starting a new timer replaces the current one.'));
+        kind:'danger', disabled:!state.timerUnknown&&!active})),
+    node('div',{class:'sleep-timer-config',role:'group','aria-label':'Configure Power Timer'},
+      node('div',{class:'sleep-timer-presets',role:'group','aria-label':'Duration presets'},...presetButtons),
+      node('div',{class:'sleep-timer-controls'},
+        field('Action',actionSelect),
+        field('Minutes',minutesInput),
+        startBtn)),
+    notice('Presets only select the duration. Press Start to begin the countdown. Starting a timer replaces any active timer.'));
 }
 
 export function launcherPage(pc,state,h) {

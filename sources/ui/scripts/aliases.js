@@ -1,7 +1,7 @@
 async function loadAliasData(){aliasRegistry=await api('/api/aliases')}
 function aliasTargets(){return aliasRegistry?.targets||[]}
 function assignedAliases(){return aliasTargets().filter(t=>t.aliases?.length)}
-function aliasOptions(){return assignedAliases().map(t=>({id:'target:'+t.target,alias:t.aliases[0],category:t.category,label:t.appKind?bcmCompanion.appLabel(t.appKind,t.label):t.label,risk:t.risk}))}
+function aliasOptions(){return assignedAliases().map(t=>({id:'target:'+t.target,alias:t.aliases[0],aliases:t.aliases||[],category:t.category,label:t.appKind?bcmCompanion.appLabel(t.appKind,t.label):t.label,risk:t.risk}))}
 function captureAliasEdits(){if(!aliasRegistry)return;for(const input of document.querySelectorAll('[data-alias-primary]')){
  const target=input.dataset.aliasPrimary,name=input.value.trim();
  if(target.startsWith('hdr:')){for(const [key,value] of Object.entries(aliasRegistry.preferences.extra))if(value===target)delete aliasRegistry.preferences.extra[key];if(name)aliasRegistry.preferences.extra[name]=target;}
@@ -125,7 +125,21 @@ function filterAliasRows(){
 function sshCommandHTML(command){
  return `<code class="ssh-command">${esc(command)}</code><button class="btn tiny" type="button" data-copy-ssh="${esc(command)}">Copy Command</button>`;
 }
-async function loadAliases(live=false){const result=await api('/api/aliases?commands=1');if(live&&!editorIdle('aliases')){deferredEditors.add('aliases');return;}aliasRegistry=result;renderAliases()}
+let aliasesBaseline=null;
+function aliasesSnapshot(){
+ const prefs=aliasRegistry?.preferences;
+ if(!prefs)return '';
+ return bcmCompanion.canonicalSnapshot({overrides:prefs.overrides||{},extra:prefs.extra||{}});
+}
+function syncAliasesDraftState(){
+ if(!aliasRegistry?.preferences||aliasesBaseline===null)return false;
+ if($('aliasActionRows')?.querySelector('input'))captureAliasEdits();
+ const dirty=aliasesSnapshot()!==aliasesBaseline;
+ if(dirty)changedSections.add('aliases');
+ else changedSections.delete('aliases');
+ return dirty;
+}
+async function loadAliases(live=false){const result=await api('/api/aliases?commands=1');if(live&&!editorIdle('aliases')){deferredEditors.add('aliases');return;}aliasRegistry=result;renderAliases();aliasesBaseline=aliasesSnapshot();changedSections.delete('aliases');}
 $('aliasSearch').oninput=filterAliasRows;
 document.addEventListener('input',event=>{if(event.target.matches?.('[data-alias-primary]'))updateAliasPending(event.target)});
 $('aliasRefresh').onclick=()=>run(async()=>{if(changedSections.has('aliases')&&!await bcmCompanion.ask('Discard unsaved aliases?'))return;await loadAliases();changedSections.delete('aliases');notify('Available actions refreshed')});
@@ -141,7 +155,7 @@ $('aliasAddDefaults').onclick=()=>run(async()=>{
    prefs.overrides[target.target]=recommended;used.add(recommended.toLowerCase());added++;
  }
  renderAliases();
- if(added)changedSections.add('aliases');
+ if(added)syncAliasesDraftState();
  notify(`${added} suggested aliases added${conflicts?`, ${conflicts} name conflicts skipped`:''}. Click Save aliases to apply.`);
 });
 
@@ -172,7 +186,7 @@ $('aliasSave').onclick=()=>run(async()=>{
    return;
   }
   changedSections.delete('aliases');
-  if(currentTab==='aliases'){aliasRegistry=result;renderAliases();}
+  if(currentTab==='aliases'){aliasRegistry=result;renderAliases();aliasesBaseline=aliasesSnapshot();}
   completed(r.message,$('aliasActionRows'));
  }finally{$('aliasSave').disabled=false;}
 });

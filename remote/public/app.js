@@ -109,12 +109,23 @@ const editorChanged = () => {
   if (formRoutes.has(route)) editingForm = true;
   updates.changed();
 };
+const isFilterControl=target=>Boolean(target?.matches?.('input[type="search"],[data-selector-search]')||target?.closest?.('.mapping-filter'));
+const syncEditorDirty = target => {
+  const editor=target?.closest?.('[data-editor-key]');
+  if(!editor)return;
+  if(typeof editor._syncDirty==='function')editor._syncDirty();
+  else editor.dataset.dirty='1';
+};
 view.addEventListener('input',event=>{
-  const editor=event.target.closest('[data-editor-key]');
-  if(editor)editor.dataset.dirty='1';
+  if(isFilterControl(event.target))return;
+  syncEditorDirty(event.target);
   editorChanged();
 });
-view.addEventListener('change',editorChanged);
+view.addEventListener('change',event=>{
+  if(isFilterControl(event.target))return;
+  syncEditorDirty(event.target);
+  editorChanged();
+});
 document.addEventListener('close',updates.changed,true);
 view.addEventListener('toggle',updates.changed,true);
 
@@ -252,6 +263,7 @@ function draw(force = false) {
     }
     renderedRecovery = status.displayRecovery;
     updateStreaming();
+    bcmCompanion.enhanceSelects?.(view);
     if (activeStream && !activeStream.minimized && !document.querySelector('dialog[open]') && qualityField('controls')?.hidden) {
       const stage = document.getElementById('streaming-stage');
       stage?.dispatchEvent(new Event('streaming-area-change'));
@@ -262,6 +274,7 @@ function draw(force = false) {
   if(route==='dashboard'&&!viewChanged&&view.firstElementChild?.classList.contains('dashboard')){
     const root=dashboard(pc,local,{...handlers,streaming:hasStreaming(pc)},view.firstElementChild);
     if(root!==view.firstElementChild)view.replaceChildren(root);
+    bcmCompanion.enhanceSelects?.(view);
     return;
   }
   const remoteInputKey = route === 'remote-input' && JSON.stringify([
@@ -352,6 +365,7 @@ function draw(force = false) {
     }
   }
   view.replaceChildren(next);
+  bcmCompanion.enhanceSelects?.(view);
   renderedFileTransferPC = route === 'file-transfer' ? selected : undefined;
   renderedRemoteInputPC = route === 'remote-input' ? selected : undefined;
   renderedRemoteInputKey = route === 'remote-input' ? remoteInputKey : undefined;
@@ -634,18 +648,24 @@ function syncSleepTimerElements(runtime) {
     ? `${actionText} ${sleepTimerLabel(runtime.sleepTimer)}`
     : sleepTimerLabel(runtime.sleepTimer);
   const status=runtime.timerUnknown?'Timer status unknown. Retry cancellation.':stale?'Last known · '+text:active?text:Number.isFinite(runtime.sleepTimer)?'Checking timer…':text;
+  const stateLabel=runtime.timerUnknown?'Unknown':active?'Active':'Off';
+  const isAuto=active&&runtime.sleepTimerOrigin==='automation';
+  const originText=isAuto?(runtime.sleepTimerOwnerLabel?`Automation · ${runtime.sleepTimerOwnerLabel}`:'Automation'):'';
   if(!banner.hidden){
     const summary=(stale||runtime.timerUnknown?'Power Timer · ':'Power Timer active · ')+status;
     if(banner.textContent!==summary)banner.replaceChildren(icon('timer'),summary);
   }
   for (const label of document.querySelectorAll('#sleep-timer-remaining')) if(label.textContent!==status)label.textContent=status;
-  for (const cancelBtn of document.querySelectorAll('#sleep-timer-cancel')) cancelBtn.disabled = !runtime.timerUnknown&&!active||runtime.timerWriting===true;
-  for (const sel of document.querySelectorAll('#sleep-timer-action')) {
-    if (sel.dataset.deadline!==String(runtime.sleepTimer)) {
-      sel.dataset.deadline=String(runtime.sleepTimer);
-      sel.value=runtime.sleepTimerAction || 'suspend';
-    }
+  for (const chip of document.querySelectorAll('#sleep-timer-state')) {
+    if(chip.textContent!==stateLabel)chip.textContent=stateLabel;
+    chip.className='pill '+(runtime.timerUnknown?'warn':active?'online':'');
   }
+  for (const box of document.querySelectorAll('#sleep-timer-active')) box.classList.toggle('is-active',active||!!runtime.timerUnknown);
+  for (const origin of document.querySelectorAll('#sleep-timer-origin')) {
+    origin.hidden=!isAuto;
+    if(origin.textContent!==originText)origin.textContent=originText;
+  }
+  for (const cancelBtn of document.querySelectorAll('#sleep-timer-cancel')) cancelBtn.disabled = !runtime.timerUnknown&&!active||runtime.timerWriting===true;
 }
 
 document.getElementById('timer-banner').onclick=()=>{
@@ -667,11 +687,19 @@ async function refreshSleepTimer(force = false) {
     runtime.timerStale=false;
     const deadline = info && info.active && Number.isFinite(info.deadline) ? info.deadline : null;
     const action = info?.action === 'shutdown' ? 'shutdown' : 'suspend';
-    const changed = runtime.timerUnknown !== !!info?.unknown || runtime.sleepTimer !== deadline || runtime.sleepTimerAction !== action;
+    const origin = info?.origin === 'automation' ? 'automation' : 'manual';
+    const minutes = info && info.active && Number.isInteger(info.minutes) ? info.minutes : null;
+    const ownerLabel = origin === 'automation' && typeof info?.ownerLabel === 'string' ? info.ownerLabel : null;
+    const changed = runtime.timerUnknown !== !!info?.unknown || runtime.sleepTimer !== deadline ||
+      runtime.sleepTimerAction !== action || runtime.sleepTimerOrigin !== origin || runtime.sleepTimerOwnerLabel !== ownerLabel;
     runtime.timerUnknown=!!info?.unknown;
     runtime.sleepTimer = deadline;
     runtime.sleepTimerAction = action;
-    if (changed && route === 'actions') draw(true);
+    runtime.sleepTimerOrigin = origin;
+    runtime.sleepTimerMinutes = minutes;
+    runtime.sleepTimerOwnerLabel = ownerLabel;
+    if (deadline) runtime.timerExpiryAsked = null;
+    if (changed && route === 'actions' && !document.getElementById('sleep-timer-card')?.contains(document.activeElement)) draw(true);
     syncSleepTimerElements(runtime);
   } catch {
     if(current()?.id===pc.id&&read===runtime.timerRead){
@@ -878,7 +906,10 @@ async function load() {
     if(document.hidden)return;
     const runtime=state();
     if(!Number.isFinite(runtime.sleepTimer))return;
-    if(runtime.sleepTimer*1000<=Date.now()&&!document.getElementById('timer-banner').hidden)void refreshSleepTimer(true);
+    if(runtime.sleepTimer*1000<=Date.now()&&runtime.timerExpiryAsked!==runtime.sleepTimer){
+      runtime.timerExpiryAsked=runtime.sleepTimer;
+      void refreshSleepTimer(true);
+    }
     syncSleepTimerElements(runtime);
   },1000);
   void updates.start();
@@ -963,6 +994,31 @@ function installAvailability(event) {
 }
 window.addEventListener('beforeinstallprompt', installAvailability);
 window.addEventListener('appinstalled', installAvailability);
+
+// Automatically upgrade dynamically inserted Remote <select> controls (modals, pad, keyboard, streaming)
+// while preserving native OS pickers (file/photo/camera) and explicit data-native-select elements.
+if (typeof MutationObserver !== 'undefined' && document.body) {
+  let pendingEnhance = false;
+  const queueEnhance = () => {
+    if (pendingEnhance) return;
+    pendingEnhance = true;
+    queueMicrotask(() => {
+      pendingEnhance = false;
+      globalThis.bcmCompanion?.enhanceSelects?.(document.body);
+    });
+  };
+  new MutationObserver(mutations => {
+    for (const m of mutations) {
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        if (n.tagName === 'SELECT' || n.querySelector?.('select')) {
+          queueEnhance();
+          return;
+        }
+      }
+    }
+  }).observe(document.body, {childList: true, subtree: true});
+}
 
 load().catch(error => {
   view.replaceChildren(node('h1',{},'Remote'),

@@ -668,6 +668,31 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         for value in (0,100):
             self.assertEqual(config.parameters('volume',dict(percent=value))['percent'],value)
 
+    def test_nested_timer_uses_calling_rule_and_protects_manual_timer(self):
+        import automation_execution as exe
+        root = dict(id='rule-a',name='Rule A')
+        step = dict(id='aliases-cancel',binding='reviewed',delay=0,name='Cancel Power Timer')
+        child = dict(id='routine',name='Shared',owner=None,kind='routine',steps=[step])
+        cancel = dict(step,alias=True,cancelTimer=True,risk=False)
+        with (patch.object(exe,'verify'),patch.object(exe,'check_stop'),patch.object(exe,'require_idle'),
+              patch.object(exe,'store',return_value={}),patch.object(exe,'check_state',return_value='steps'),
+              patch.object(exe,'reviewed_actions',return_value={step['id']:cancel}),
+              patch.object(exe.manager_catalog,'run_test_action') as manual,
+              patch.object(exe.manager_wake,'cancel_sleep_timer',return_value={'protected':True}) as stop,
+              patch.object(exe.manager_wake,'start_sleep_timer') as start):
+            with self.assertRaisesRegex(exe.StepError,'protected'):
+                exe.perform(child,0,None,root)
+            stop.assert_called_once_with(automatic=True,owner_id='rule-a')
+            manual.assert_not_called()
+            stop.return_value = {'cancelled':True}
+            exe.perform(child,0,None,root)
+            stop.assert_called_with(automatic=True,owner_id='rule-a')
+            step.update(id='timer',params=dict(minutes=5,action='suspend'))
+            with patch.object(exe.config,'choices',return_value={'timer':dict(step,parameter='timer',risk=False)}):
+                exe.perform(child,0,None,root)
+            start.assert_called_once_with(5,'suspend',automatic=True,origin='automation',
+                                          owner_id='rule-a',owner_label='Rule A')
+
     def test_steam_manifest_is_not_completion_evidence(self):
         import pc_status as pc
         import manager_components

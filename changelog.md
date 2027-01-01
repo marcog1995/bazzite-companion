@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.6.7-experimental.1
+## 1.6.7-experimental
 
 ### Experimental pre-release · 2027-01-01
 
@@ -8,6 +8,10 @@
 - Browse owned and shared games, choose a drive, manage downloads and review running games from Manager or Remote. Confirm cancellation and removal interactively.
 - Add download events, conditions, queue actions and editable presets. Grant Remote viewing, download control, installation and removal individually.
 - Keep automatic power actions after downloads unavailable. Live acceptance of the packaged plugin in both sessions and on a paired device remains pending.
+- Select a Power Timer duration and press Start. Manager and Remote share the countdown. Automatic cancellation respects timer ownership.
+- Search grouped actions and shortcuts without changing the selection. Keep saved aliases and custom names when switching to Desktop Mode.
+- Keep Close visible while scrolling through Sequence Preview. Confirm deletion of saved items and clear Unsaved changes when edits are reversed.
+- Improve touch menus, device status badges and Startup and Wake delay descriptions. Group Remote pages with separators and place Steam after File Transfer.
 
 ## 1.6.6-experimental
 

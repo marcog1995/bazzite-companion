@@ -287,6 +287,7 @@ function updateNavigation(state){
  document.querySelectorAll('#navGroups .nav-group').forEach(group=>{
   const buttons=[...group.querySelectorAll('button[data-tab]')];group.hidden=buttons.every(button=>button.hidden);
  });
+ bcmCompanion.enhanceSelects?.(document);
  document.querySelectorAll('[data-goto]').forEach(button=>{
   const route=routeForToken(button.dataset.goto);
   button.hidden=Boolean(route&&!routeAvailable(route.page,route.tab));
@@ -341,14 +342,31 @@ class DraftSections extends Set {
  clear(){for(const id of this)this.delete(id)}
 }
 const changedSections=new DraftSections();
-const draftControls='#controllerRows input,#controllerRows select,#controllerSync,#keyboardRows input,#keyboardRows select,#aliasActionRows input,#screenDescription,#screenOutputs input,#screenOutputs select,#screenAudioPanel input,#screenAudioPanel select,#custom input:not([type=hidden]),#remoteAdvanced input,#remoteDnsToken';
+const draftControls='#controllerRows input:not([type=search]):not([data-selector-search]),#controllerRows select,#controllerSync,#keyboardRows input:not([type=search]):not([data-selector-search]),#keyboardRows select,#aliasActionRows input:not([type=search]):not([data-selector-search]),#screenDescription,#screenOutputs input:not([type=search]):not([data-selector-search]),#screenOutputs select,#screenAudioPanel input:not([type=search]):not([data-selector-search]),#screenAudioPanel select,#custom input:not([type=hidden]):not([type=search]):not([data-selector-search]),#remoteAdvanced input:not([type=search]):not([data-selector-search]),#remoteDnsToken';
 function trackDraft(event){
+ if(event.target.matches?.('input[type=search],[data-selector-search]'))return;
  if(!event.target.matches?.(draftControls))return;
  const container=event.target.closest?.('[data-section], .view');
  const section=container?(container.dataset.section||container.id):'';
  if((section==='screens'||section==='screens-profiles')&&typeof syncScreenDraftState==='function'){
   readScreen();
   syncScreenDraftState();
+  return;
+ }
+ if(section==='keyboard'&&typeof syncKeyboardDraftState==='function'){
+  syncKeyboardDraftState();
+  return;
+ }
+ if(section==='controller-mappings'&&typeof syncControllerDraftState==='function'){
+  syncControllerDraftState();
+  return;
+ }
+ if(section==='aliases'&&typeof syncAliasesDraftState==='function'){
+  syncAliasesDraftState();
+  return;
+ }
+ if(section==='custom'&&typeof syncCustomDraftState==='function'){
+  syncCustomDraftState();
   return;
  }
  if(section)changedSections.add(section);
@@ -419,11 +437,11 @@ function tab(which,guide,anchor,discard=false){
  }
  const oldTab=currentTab;
  const editor=oldTab==='automation'?$('automationTools'):oldTab==='controller-wake'?$('wakeAutomationsHost'):null;
- if(editor?.dataset.editing&&!discard){
+ if(editor?.dataset.dirty&&!discard){
    bcmCompanion.ask('Discard this unsaved editor?').then(ok=>{if(ok&&currentTab===oldTab)tab(which,guide,anchor,true);});
    return false;
   }
- if(editor&&discard)editor.dataset.editing='';
+ if(editor&&discard){editor.dataset.editing='';delete editor.dataset.dirty;}
  const pageChanged=Boolean(oldPage&&oldPage!==pageId);
  if(pageChanged){
   const dirty=[...changedSections].filter(id=>pageOfTab(id)===oldPage);

@@ -265,14 +265,18 @@ def select_device(root,row,i,steps,item,actions,cancel):
             (None if row is root else row,i+1,step,item,plan,ticket))
 
 
-def parameter_action(operation,values):
+def parameter_action(operation,values,owner_id=None,owner_label=None):
     config.parameters(operation,values)
     if operation in config.STEAM_PARAMS:
         config.steam_bridge.request(config.steam_command(operation,values))
         return False
     if operation=='timer':
         try:
-            manager_wake.start_sleep_timer(values['minutes'],values['action'],automatic=True)
+            manager_wake.start_sleep_timer(
+                values['minutes'],values['action'],
+                automatic=True,origin='automation',
+                owner_id=owner_id,owner_label=owner_label or 'Automation',
+            )
         except UserError as error:
             raise StepError(str(error)) from error
         return False
@@ -365,6 +369,8 @@ def perform(row,started,cancel,parent=None):
             actions = execution_choices(row,records,[s for s in steps[i:] if s['id'] in SELECTORS or s['id'] in SWITCHES])
             if any(s['id'] not in actions for s in steps[i+1:]):
                 actions = config.choices(records,row['owner'],row['kind'])
+        elif step['id'].startswith('aliases-'):
+            actions = reviewed_actions(records,row['owner'],row['kind'],[step])
         else:
             actions = config.choices(records,row['owner'],row['kind'])
         item = actions.get(step['id'])
@@ -378,7 +384,7 @@ def perform(row,started,cancel,parent=None):
             raise UserError('Review the action confirmation.')
         if row.get('event')=='stream+' and not (item and item.get('safeAudio')):
             raise UserError('Stream start only supports built-in audio actions.')
-        if not item or not item.get('automatable',True) or item['binding']!=step['binding']:
+        if not item or item.get('wrapper') or not item.get('automatable',True) or item['binding']!=step['binding']:
             raise UserError('Action changed. Review the steps.')
         trace.append(f"{i+1} {item.get('name') or step.get('name') or 'Action'}")
         if item.get('risk') and item['id'] not in records and not (item.get('selector') or item.get('parameter') or item.get('transition') or item.get('profileApply')) and i<len(steps)-1:
@@ -414,8 +420,14 @@ def perform(row,started,cancel,parent=None):
                 select_device(root,row,i,steps,item,actions,cancel)
                 resume_pending(root,cancel,provider)
                 continue
+            if item.get('cancelTimer'):
+                status = action_call(manager_wake.cancel_sleep_timer,automatic=True,owner_id=root['id'])
+                if status.get('protected'):
+                    raise StepError('Power Timer protected. No change made.')
+                trace.append('cancelled' if status['cancelled'] else 'already inactive')
+                continue
             if item.get('parameter'):
-                requested = action_call(parameter_action,item['parameter'],step['params'])
+                requested = action_call(parameter_action,item['parameter'],step['params'],root['id'],root['name'])
                 trace.append('requested' if requested else 'ok')
                 pending |= requested
                 continue

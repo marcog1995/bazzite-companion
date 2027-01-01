@@ -24,7 +24,7 @@ This tab shares detection with **Currently Playing**. Save progress before **Qui
 
 Use the two simple queue actions in shortcuts or choose a game in a sequence step. An installation also needs a drive. Save a routine and register it to reuse a selection. Destructive operations are interactive only. Download events use changes observed while connected. An empty queue at startup or reconnection cannot establish completion. Paused, incomplete and unknown states do not satisfy **Steam Downloads inactive**. A lost connection can suppress an event.
 
-Keep power decisions manual. Automatic power actions and timers for download events are unavailable pending validation of permanent failures and final safety checks. Starting another game or download does not cancel a manual timer.
+Keep power decisions manual. Automatic power actions and timers are unavailable for download events and conditions, including Else branches and nested routines. Before enabling them, verify permanent write failures, cancellation, pause, transient idle queues, lost connections and Steam or Decky restarts with real downloads in both modes. Confirm that only successful installations can trigger a countdown and that new activity or lost evidence blocks the power operation without cancelling another owner’s timer. Starting another game or download does not cancel a manual timer.
 
 ## Troubleshooting
 

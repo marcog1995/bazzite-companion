@@ -283,6 +283,7 @@ export async function quickPicker(pc,state,h,key,name){
       },{kind:'primary',disabled:true});
       choice.onchange=()=>apply.disabled=!choice.value;
       content.replaceChildren(choice,apply);
+      bcmCompanion.enhanceSelects?.(content);
       if(data.message)content.append(notice(data.message));
       return;
     }
@@ -416,7 +417,7 @@ export function updateMedia(panels,pc,state,h) {
   } else panel.replaceChildren(heading);
   if (players.length>1) {
     const choices=[['','Automatic'],...players.map(p=>[p.id,[p.app,p.title].filter(Boolean).join(' · ')])];
-    const menu=picker || select([], '',{'aria-label':'Media player'});
+    const menu=picker || select([], '',{'aria-label':'Media player','data-native-select':'1'});
     if (!equal(menu.choices,choices)) {
       menu.choices=choices;
       menu.replaceChildren(...choices.map(([value,label])=>node('option',{value},label)));

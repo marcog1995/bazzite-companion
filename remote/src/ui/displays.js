@@ -189,8 +189,10 @@ export function displaysPage(pc, state, h) {
   function displayEditor(name, profile, editingNew=false) {
     let devices=editingNew ? pending.inventory??inventory : inventory;
     const names=new Set([...devices.map(d=>d.name),...Object.values(profiles).flatMap(p=>Object.keys(p.outputs))]);
+    let displayBaseline=null;
     function changed(){
-      editor.dataset.dirty='1';
+      if(editingNew||displayBaseline===null)editor.dataset.dirty='1';
+      else bcmCompanion.syncDirtyFlag(editor,displayBaseline,collect());
       h.editorChanged?.();
     }
     const description = input(profile.description || '');
@@ -428,10 +430,13 @@ export function displaysPage(pc, state, h) {
         row(saveButton, !editingNew && pc.scopes.includes('control') && button('Preview saved layout',() => h.displayCheck(name,false)),
           !editingNew && pc.scopes.includes('control') && button('Test saved audio',() => h.displayCheck(name,true)),
           !editingNew &&
-          button('Delete', async () => { if (await bcmCompanion.ask('Delete this display profile?')) h.edit(doc => {
+          button('Delete', async () => { if (await bcmCompanion.confirmDelete({type:'Display Profile',name})) h.edit(doc => {
             if (!equal(profile, doc.displays[name])) throw Error('The saved profile changed. Review it before deleting.');
             delete doc.displays[name];
           }); }, {kind:'danger'}))));
+    bcmCompanion.enhanceSelects(editor);
+    if(!editingNew)displayBaseline=bcmCompanion.canonicalSnapshot(collect());
+    editor._syncDirty=changed;
     return editor;
   }
 }

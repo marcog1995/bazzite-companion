@@ -174,15 +174,15 @@ def check_display_scale(run):
       ];
       const page=displaysPage({draft,scopes:['configuration']},
         {connection:'Offline',displays:inventory},{edit:async edit=>edit(draft)});
-      const scale=page.querySelector('[aria-label="Scale for DP-1"]');
-      const omitted=page.querySelector('[aria-label="Scale for DP-2"]');
+      const scale=page.querySelector('select[aria-label="Scale for DP-1"]');
+      const omitted=page.querySelector('select[aria-label="Scale for DP-2"]');
       if(scale.selectedOptions[0].textContent!=='133.3333%'||
         omitted.selectedOptions[0].textContent!=='Unchanged')throw Error('Incorrect scale option');
       const live=[...page.querySelectorAll('h2')].find(heading=>heading.textContent==='Live layout inventory');
       if(!live.closest('.card').textContent.includes('133.3333%'))throw Error('Missing live scale');
       if(!page.querySelector('[data-layout-output="DP-1"]').getAttribute('aria-label').includes('133.3333%'))
         throw Error('Missing layout preview scale');
-      const setting=label=>page.querySelector('[aria-label="'+label+' for DP-1"]');
+      const setting=label=>page.querySelector('select[aria-label="'+label+' for DP-1"],input[aria-label="'+label+' for DP-1"]');
       setting('HDR').value='false';
       setting('Replica of').value=':';
       setting('Replica of').dispatchEvent(new Event('input'));
@@ -333,7 +333,12 @@ def exercise_site(directory):
             return
         assert run("""
           const build=document.querySelector('[name=bcm-remote-build]').content;
-          const {actionSearch,dashboard,streamingPage}=await import('./ui.js?b='+build);
+          const {actionSearch,dashboard,streamingPage,chrome}=await import('./ui.js?b='+build);
+          const nav=()=>[...document.querySelectorAll('#navigation>*')].map(e=>e.hash||'|').join(',');
+          chrome('dashboard',false,{scopes:['file-transfer','steam-view','automation']},{fileTransfer:true});
+          if(nav()!=='#dashboard,|,#file-transfer,#steam-library,|,#launcher,|,#settings')throw Error('Steam placement '+nav());
+          chrome('dashboard',false,{scopes:[]},{});
+          if(nav()!=='#dashboard,|,#settings')throw Error('Empty groups '+nav());
           const pc={id:'fixture',endpoint:location.origin,scopes:['control','file-transfer'],favorites:[]};
           const state={connection:'Online',fileTransfer:true,actionGroups:[{id:'steam',entries:[
             {id:'steam-0123456789ab',name:'Open Library',component:'steam',runnable:true}]}]};
@@ -416,12 +421,12 @@ def exercise_site(directory):
             if(!host.querySelector('.saved-app-results .automation-entry').hidden)return 'saved search failed';
             if(host.querySelector('.app-results button')||savedSearch.spellcheck)return 'unified search failed';
             savedSearch.value='';savedSearch.dispatchEvent(new Event('input'));
-            const type=host.querySelector('[aria-label=Type]');
+            const type=host.querySelector('select[aria-label=Type]');
             pick(type,'App');
             if(!host.querySelector('.saved-app-results .automation-entry').hidden)return 'saved type';
             pick(type,'Game');
             if(host.querySelector('.saved-app-results .automation-entry').hidden)return 'saved game';
-            pick(host.querySelector('[aria-label=Applications]'),'all');
+            pick(host.querySelector('select[aria-label=Applications]'),'all');
             pick(type,'');
             if(host.querySelectorAll('.app-results button').length!==3)return 'duplicate save offered';
             host.querySelector('[title="Save as action"]').click();
@@ -439,7 +444,7 @@ def exercise_site(directory):
                 return request(data);
               };
               await bcmCompanion.actions(host,rejected,'launch',false,true);
-              pick(host.querySelector('[aria-label=Applications]'),'all');
+              pick(host.querySelector('select[aria-label=Applications]'),'all');
               const row=host.querySelectorAll('.app-results .automation-entry')[1];
               row.querySelector('[data-launch]').click();
               await Promise.resolve();
@@ -1576,7 +1581,8 @@ def exercise_site(directory):
         run("document.querySelector('#action-search-dialog .search-run').click();return true;")
         wait_for(lambda: run("return !!document.querySelector('details[open] #sleep-timer-card')") == 'true')
         run("""document.querySelector('#sleep-timer-action').value='shutdown';
-          document.querySelector('#sleep-timer-card button').click();return true;""")
+          document.querySelector('[data-timer-minutes="15"]').click();
+          document.querySelector('#sleep-timer-start').click();return true;""")
         wait_for(lambda:run("return document.querySelector('#timer-banner:not([hidden])')?.textContent.includes('Shut down')")=='true')
         run("window.timerFixture.action='suspend';document.querySelector('#timer-banner').click();return true;")
         wait_for(lambda:run("return document.querySelector('#quick-picker #sleep-timer-action')?.value")=='suspend')

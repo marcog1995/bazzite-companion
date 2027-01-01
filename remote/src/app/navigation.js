@@ -11,7 +11,7 @@ async function leaveShortcutEditor(){
 }
 
 async function readRoute() {
-  if((view.querySelector('[data-editor-key][data-dirty],.sp-dialog[open],[data-automations] [data-editing="true"]')||
+  if((view.querySelector('[data-editor-key][data-dirty],.sp-dialog[open],[data-automations] [data-dirty="true"]')||
       document.querySelector('.sp-dialog[open]')) &&
       !await bcmCompanion.ask('Discard this unsaved editor?')){
     history.replaceState(null,'','#'+route+(actionCategory?'/'+encodeURIComponent(actionCategory):''));

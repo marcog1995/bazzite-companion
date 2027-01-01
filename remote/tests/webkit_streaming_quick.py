@@ -181,6 +181,8 @@ def run():
                 assert bool(fixture.stream_starts[-1].get('virtualDisplay'))==(mode=='wayland')
                 if mode=='game':
                     assert fixture.stream_starts[-1]['fps']==60
+                    assert web.js("""const fps=document.getElementById('streaming-fps');
+                        return fps.closest('.bcm-combo').querySelector('.bcm-combo-value').textContent""")=='60 FPS'
             print('Desktop to Game and Game to Desktop passed')
             fixture.stopping.clear()
             fixture.stopped.clear()

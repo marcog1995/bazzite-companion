@@ -557,7 +557,7 @@ def exercise_pads(web,fixture):
                 if(!tester.querySelector('output').textContent.includes('X 32767')) throw Error('Local calibration');
                 sample('pointerup',1);
                 if(!tester.querySelector('output').textContent.includes('X 0')) throw Error('Test did not center');
-                tester.querySelector('button').click();
+                tester.querySelector('button.primary').click();
                 const start=stick.getBoundingClientRect();
                 const choose=editor.querySelector('select');
                 choose.value='12';choose.dispatchEvent(new Event('change'));

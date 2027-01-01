@@ -73,7 +73,7 @@ def run(screenshots=None):
                 result = json.loads(web.js('''
                   const page=document.querySelector('.remote-input-page'),pad=page.querySelector('#remote-touchpad');
                   const box=e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom}};
-                  const controls=[...page.querySelectorAll('button,summary,select')].filter(e=>e.getClientRects().length&&!e.closest('.remote-keyboard-body'));
+                  const controls=[...page.querySelectorAll('button,summary,select:not(.bcm-combo-native)')].filter(e=>e.getClientRects().length&&!e.closest('.remote-keyboard-body'));
                   const keyboard=page.querySelector('.remote-keyboard-body');
                   return JSON.stringify({pad:box(pad),controls:controls.map(e=>({label:e.title||e.ariaLabel||e.textContent,...box(e),
                     hit:!!document.elementFromPoint(box(e).x+box(e).w/2,box(e).y+box(e).h/2)?.closest('button,summary,select')?.isSameNode(e)})),

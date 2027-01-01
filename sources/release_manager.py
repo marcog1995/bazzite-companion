@@ -259,7 +259,7 @@ def inspect_pyz(pyz):
             # its component registry is incomplete.
             if version_order(version) >= version_order('1.6.3-experimental.5'):
                 required_content.update(BACKEND_HELPERS)
-                if version_order(version) < version_order('1.6.7-experimental.1'):
+                if version_order(version) < version_order('1.6.7-experimental'):
                     required_content.discard('steam_bridge.py')
                 if version_order(version) < version_order('1.6.5-experimental.5'):
                     required_content.difference_update(('automation_config.py','automation_execution.py',

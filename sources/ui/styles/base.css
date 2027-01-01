@@ -283,7 +283,7 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .toolbar label > select {flex:1}
 .topline > :is(div,h3,h4), .header-bar > h3 {min-width:0}
 .profile-toolbar {display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;align-items:end}
-.profile-toolbar label {display:grid;grid-template-columns:minmax(0,1fr);gap:.3rem}
+.profile-toolbar label {display:grid;grid-template-columns:minmax(0,1fr);gap:.3rem;min-width:0;max-width:100%}
 .profile-toolbar select {width:100%;min-width:0;max-width:100%;text-overflow:ellipsis}
 .profile-toolbar .controls {margin:0}
 @container (min-width:740px) {

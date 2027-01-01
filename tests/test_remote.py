@@ -410,6 +410,10 @@ class RemoteTests(unittest.TestCase):
                 else:
                     client.sendall(bytes((0x88,0x80))+b'efgh')
             else:
+                # Drain the HTTP error before closing the socket pair.
+                for header in headers:
+                    if header.lower().startswith(b'content-length:'):
+                        incoming.read(int(header.split(b':',1)[1]))
                 incoming.close()
                 client.close()
             thread.join(3)
@@ -1176,12 +1180,17 @@ class RemoteTests(unittest.TestCase):
                 manager.manager_wake.start_sleep_timer(1440,automatic=True)
             self.assertFalse(any('stop' in call or 'systemd-run' in call for call in calls[previous_calls:]))
             identity=status.pop('timerId')
-            self.assertEqual(status, {'active':True, 'deadline':clock[0] + 900, 'minutes':15})
+            self.assertEqual(status, {'active':True, 'deadline':clock[0] + 900, 'minutes':15, 'origin':'manual'})
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             record=json.loads(path.read_text(encoding='utf-8'))
             self.assertGreater(record.pop('monotonicDeadline'),0)
             self.assertEqual(record,
-                             {'deadline':clock[0] + 900, 'minutes':15})
+                             {'deadline':clock[0] + 900, 'minutes':15, 'origin':'manual'})
+            # Automation cancel MUST protect manual timers.
+            protected = manager.manager_wake.cancel_sleep_timer(automatic=True, owner_id='steam-idle-1')
+            self.assertIs(protected.get('protected'), True)
+            self.assertIs(protected.get('cancelled'), False)
+            self.assertTrue(protected.get('active'))
             launch = [call for call in calls if call[0] == 'systemd-run'][-1]
             self.assertEqual(launch[:7], [
                 'systemd-run','--user','--unit=bcm-sleep-timer','--collect','-p','RuntimeMaxSec=1020s','--'])
@@ -1195,7 +1204,7 @@ class RemoteTests(unittest.TestCase):
             clock[0] += 60
             replaced = manager.manager_wake.start_sleep_timer(30)
             self.assertNotEqual(replaced.pop('timerId'),identity)
-            self.assertEqual(replaced, {'active':True, 'deadline':clock[0] + 1800, 'minutes':30})
+            self.assertEqual(replaced, {'active':True, 'deadline':clock[0] + 1800, 'minutes':30, 'origin':'manual'})
             launches = [index for index, call in enumerate(calls) if call[0] == 'systemd-run']
             self.assertTrue(any(call[:4] == ['systemctl','--user','stop',manager.manager_wake.SLEEP_TIMER_UNIT]
                                 for call in calls[:launches[-1]]))
@@ -2515,7 +2524,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_fresh_clipboard_selection_events_and_stale_rejection(self):
         import runpy
-        toolkit = self.manager.core.BASE/'BCM-Toolkit/bin'
+        toolkit = self.manager.core.TOOLKIT/'bin'
         operation = runpy.run_path(str(toolkit/'clipboard_bridge.py'))['copy_selection_text']
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -2564,7 +2573,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_x11_clipboard_repeat_requires_owner_event(self):
         import runpy
-        toolkit = self.manager.core.BASE/'BCM-Toolkit/bin'
+        toolkit = self.manager.core.TOOLKIT/'bin'
         operation = runpy.run_path(str(toolkit/'clipboard_bridge.py'))['copy_selection_text']
         formats = b'TIMESTAMP\nUTF8_STRING'
         def run(args,env,timeout):
@@ -2585,7 +2594,7 @@ class RemoteTests(unittest.TestCase):
         manager = self.manager
         bin_dir = manager.core.HOME/'.local/share/bazzite-companion-manager/bin'
         bin_dir.mkdir(parents=True)
-        toolkit = manager.core.BASE/'BCM-Toolkit/bin'
+        toolkit = manager.core.TOOLKIT/'bin'
         command = bin_dir/'clipboard-ssh'
         command.write_bytes((toolkit/'clipboard-ssh').read_bytes())
         command.chmod(0o700)

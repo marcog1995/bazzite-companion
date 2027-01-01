@@ -134,6 +134,7 @@ globalThis.bcmCompanion = (()=>{
     const origin=document.activeElement;
     const top=scrollY,left=scrollX,route=location.href;
     if(origin?.matches('input,textarea,[contenteditable=true]'))origin.blur();
+    if(document.querySelector('meta[name="bcm-remote-build"]'))enhanceSelects(dialog);
     dialog.dispatchEvent(new CustomEvent('bcm-dialog-opening',{bubbles:true}));
     dialog.addEventListener('close',()=>{
       if(route===location.href&&!document.querySelector('dialog[open]')&&!document.documentElement.classList.contains('streaming-active'))
@@ -265,7 +266,8 @@ globalThis.bcmCompanion = (()=>{
       fields.append(stack(field(title,menu),el('small',label+': '+(current||'Unknown')+
         (available.length?'':' · No available devices.'))));
     }
-    if(data.display)fields.append(el('small',data.message||'Desktop uses only this display. Game Mode saves the default for its next start.'));
+        if(data.display)fields.append(el('small',data.message||'Desktop uses only this display. Game Mode saves the default for its next start.'));
+    enhanceSelects(fields);
     return fields;
   }
 
@@ -342,6 +344,7 @@ globalThis.bcmCompanion = (()=>{
           options.append(search,hint,games);
           try{
             const data=await request({op:'steamOptions'});
+            if(step.params!==values||!options.contains(games))return;
             const draw=()=>{
               const matches=(data.items||[]).filter(r=>r.name.toLowerCase().includes(search.value.trim().toLowerCase()));
               const current=data.items?.find(r=>r.id===values.id);
@@ -349,6 +352,7 @@ globalThis.bcmCompanion = (()=>{
               hint.textContent=current?'Selected · '+current.name:matches.length?'Select a game':data.status;
               games.replaceChildren(...matches.slice(0,12).map(r=>button(r.name,()=>{
                 values.id=r.id;draw();picker.refreshSummary?.();
+                options.dispatchEvent(new Event('change',{bubbles:true}));
               })));
             };
             search.oninput=draw;draw();
@@ -360,6 +364,7 @@ globalThis.bcmCompanion = (()=>{
                 picker.refreshSummary?.();
               };
               options.append(field('Install to',drive));
+              enhanceSelects(options);
             }
             if(action.parameter==='steamMove')add('index','Queue index (0 is first)','number',0,0,65535);
           }catch(e){hint.textContent=e.message;}
@@ -393,8 +398,9 @@ globalThis.bcmCompanion = (()=>{
         picker.refreshSummary?.();
       }catch(error){host.replaceChildren(el('small',error.message));}
     }
-    const picker=actionPicker(()=>actions,step.id,id=>{
-      if(step.id!==id)delete step.retry;
+    const picker=actionPicker(()=>step.savedAlias?.id===step.id?
+      [...actions.filter(a=>a.id!==step.savedAlias.canonicalId),step.savedAlias]:actions,step.id,id=>{
+      if(step.id!==id){delete step.retry;delete step.savedAlias;}
       step.id=id;
       picker.updateRetry?.();
       delete step.params;
@@ -415,47 +421,400 @@ globalThis.bcmCompanion = (()=>{
     return step;
   }
 
+  let activeComboClose=null;
+  let suppressGhostClickUntil=0;
+  function createCombobox(menu,opts={}){
+    if(menu.parentElement?.classList.contains('bcm-combo')){
+      if(menu._bcmComboConfig&&opts.searchable===true){
+        menu._bcmComboConfig.searchable=true;
+        if(opts.placeholder)menu._bcmComboConfig.placeholder=opts.placeholder;
+        if(opts.emptyText)menu._bcmComboConfig.emptyText=opts.emptyText;
+      }
+      menu._syncCombobox?.();
+      return menu.parentElement;
+    }
+    if(menu.multiple||menu.hasAttribute('data-native-select')||menu.classList.contains('media-player-select'))return menu;
+    const cfg={searchable:opts.searchable!==false,placeholder:opts.placeholder||'Search…',emptyText:opts.emptyText||'No matching options'};
+    menu._bcmComboConfig=cfg;
+    const wrap=el('div','','bcm-combo');
+    if(menu.parentElement)menu.before(wrap);
+    const isRemote=Boolean(document.querySelector('meta[name="bcm-remote-build"]'));
+    menu.classList.add('bcm-combo-native');
+    menu.tabIndex=-1;
+    menu.setAttribute('aria-hidden','true');
+    if(isRemote)menu.inert=true;
+    const blockNative=ev=>{ev.preventDefault();ev.stopPropagation();if(isRemote&&ev.type==='focus')menu.blur();};
+    for(const type of ['pointerdown','touchstart','mousedown','click',...(isRemote?['focus']:[])])menu.addEventListener(type,blockNative,{capture:true});
+
+    const trigger=el('button','','bcm-combo-trigger');
+    trigger.type='button';
+    trigger.setAttribute('role','combobox');
+    trigger.setAttribute('aria-haspopup','listbox');
+    trigger.setAttribute('aria-expanded','false');
+    const ariaLabel=menu.getAttribute('aria-label');
+    if(ariaLabel)trigger.setAttribute('aria-label',ariaLabel);
+    const valueSpan=el('span','','bcm-combo-value');
+    const arrow=el('span','','bcm-combo-arrow');
+    arrow.setAttribute('aria-hidden','true');
+    arrow.innerHTML='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>';
+    trigger.append(valueSpan,arrow);
+    // Keep trigger BEFORE hidden select so wrapping <label> never forwards clicks to native <select>.
+    wrap.append(trigger,menu);
+
+    const syncTrigger=()=>{
+      const selected=menu.selectedOptions?.[0];
+      const text=selected?selected.text:(menu.options[0]?.text||'Select…');
+      valueSpan.textContent=text;
+      valueSpan.classList.toggle('is-placeholder',!menu.value);
+      trigger.disabled=Boolean(menu.disabled);
+      trigger.title=text;
+      const curLabel=menu.getAttribute('aria-label');
+      if(curLabel)trigger.setAttribute('aria-label',curLabel);
+      else if(menu.id){
+        const lab=document.querySelector(`label[for="${CSS.escape(menu.id)}"]`);
+        if(lab)trigger.setAttribute('aria-label',lab.textContent.trim());
+      }
+    };
+    menu._syncCombobox=syncTrigger;
+    menu._bcmCombo=wrap;
+    menu.addEventListener('change',syncTrigger);
+    if(typeof MutationObserver!=='undefined'){
+      const obs=new MutationObserver(()=>{syncTrigger();});
+      obs.observe(menu,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','selected','label','aria-label']});
+    }
+    syncTrigger();
+
+    let panel=null,backdrop=null,search=null,listEl=null,activeIdx=-1,visibleBtns=[],life=null,typeBuf='',typeTimer=null;
+
+    const readOptions=()=>{
+      const groups=[];
+      for(const child of menu.children){
+        if(child.tagName==='OPTGROUP'){
+          const items=[...child.children].filter(o=>o.tagName==='OPTION'&&!o.disabled).map(o=>({
+            value:o.value,
+            text:o.text,
+            group:child.label,
+            search:[child.label,o.text,o.dataset?.search||'',o.value].join(' ').toLowerCase(),
+          }));
+          if(items.length)groups.push({label:child.label,items});
+        }else if(child.tagName==='OPTION'&&!child.disabled){
+          const last=groups.at(-1);
+          const item={
+            value:child.value,
+            text:child.text,
+            group:'',
+            search:[child.text,child.dataset?.search||'',child.value].join(' ').toLowerCase(),
+          };
+          if(last&&!last.label)last.items.push(item);
+          else groups.push({label:'',items:[item]});
+        }
+      }
+      return groups;
+    };
+
+    const setActive=idx=>{
+      visibleBtns.forEach(b=>b.classList.remove('is-active'));
+      activeIdx=idx;
+      const focusTarget=search||listEl;
+      if(idx>=0&&idx<visibleBtns.length){
+        const btn=visibleBtns[idx];
+        btn.classList.add('is-active');
+        btn.scrollIntoView({block:'nearest'});
+        if(btn.id)focusTarget?.setAttribute('aria-activedescendant',btn.id);
+      }else{
+        focusTarget?.removeAttribute('aria-activedescendant');
+      }
+    };
+
+    const renderList=(query='')=>{
+      if(!listEl)return;
+      const q=query.trim().toLowerCase();
+      const current=menu.value;
+      const groups=readOptions();
+      const frag=document.createDocumentFragment();
+      visibleBtns=[];
+      let matchCount=0;
+      const listId='bcm-opt-'+Math.random().toString(36).slice(2,8);
+      for(const g of groups){
+        const items=g.items.filter(item=>{
+          if(!q)return true;
+          if(item.value===''&&!g.label)return false;
+          return item.search.includes(q);
+        });
+        if(!items.length)continue;
+        matchCount+=items.length;
+        if(g.label){
+          const heading=el('div',g.label,'bcm-combo-group-label');
+          heading.setAttribute('role','presentation');
+          frag.append(heading);
+        }
+        for(const item of items){
+          const btn=el('button','','bcm-combo-option');
+          btn.type='button';
+          btn.id=listId+'-'+visibleBtns.length;
+          btn.setAttribute('role','option');
+          const isSelected=item.value===current;
+          btn.setAttribute('aria-selected',String(isSelected));
+          if(isSelected)btn.classList.add('is-selected');
+          btn.dataset.value=item.value;
+          const labelSpan=el('span',item.text,'bcm-combo-option-text');
+          btn.append(labelSpan);
+          if(isSelected){
+            const check=el('span','✓','bcm-combo-check');
+            check.setAttribute('aria-hidden','true');
+            btn.append(check);
+          }
+          btn.addEventListener('click',ev=>{
+            ev.stopPropagation();
+            choose(item.value);
+          });
+          frag.append(btn);
+          visibleBtns.push(btn);
+        }
+      }
+      if(!matchCount){
+        const empty=el('div',cfg.emptyText,'bcm-combo-empty');
+        empty.setAttribute('role','status');
+        frag.append(empty);
+      }
+      listEl.replaceChildren(frag);
+      activeIdx=-1;
+      (search||listEl)?.removeAttribute('aria-activedescendant');
+    };
+
+    const position=()=>{
+      if(!panel||!trigger.isConnected)return;
+      const vv=window.visualViewport;
+      const vpTop=vv?.offsetTop||0;
+      const vpLeft=vv?.offsetLeft||0;
+      const vpHeight=vv?.height||window.innerHeight;
+      const vpWidth=vv?.width||window.innerWidth;
+      const vpBottom=vpTop+vpHeight;
+      const rect=trigger.getBoundingClientRect();
+      const pad=8;
+      const desiredW=Math.min(Math.max(rect.width,cfg.searchable?240:160),vpWidth-pad*2);
+      const left=Math.max(vpLeft+pad,Math.min(rect.left,vpLeft+vpWidth-desiredW-pad));
+      panel.style.width=desiredW+'px';
+      panel.style.left=left+'px';
+      const spaceBelow=vpBottom-rect.bottom-pad;
+      const spaceAbove=rect.top-vpTop-pad;
+      const openUp=spaceBelow<200&&spaceAbove>spaceBelow;
+      const avail=Math.max(120,Math.min(340,openUp?spaceAbove:spaceBelow));
+      panel.style.maxHeight=avail+'px';
+      if(openUp){
+        panel.style.top='auto';
+        panel.style.bottom=(window.innerHeight-rect.top+4)+'px';
+        panel.dataset.placement='top';
+      }else{
+        panel.style.bottom='auto';
+        panel.style.top=(rect.bottom+4)+'px';
+        panel.dataset.placement='bottom';
+      }
+    };
+
+    const close=(restoreFocus=false)=>{
+      if(!panel)return;
+      life?.abort();
+      life=null;
+      clearTimeout(typeTimer);
+      typeBuf='';
+      backdrop?.remove();
+      backdrop=null;
+      panel.remove();
+      panel=null;
+      search=null;
+      listEl=null;
+      visibleBtns=[];
+      activeIdx=-1;
+      trigger.setAttribute('aria-expanded','false');
+      if(activeComboClose===close)activeComboClose=null;
+      if(restoreFocus&&trigger.isConnected)trigger.focus({preventScroll:true});
+    };
+
+    const choose=val=>{
+      const changed=menu.value!==val;
+      menu.value=val;
+      syncTrigger();
+      close(true);
+      if(changed)menu.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+
+    const handleKeydown=ev=>{
+      if(ev.key==='ArrowDown'){
+        ev.preventDefault();
+        if(visibleBtns.length)setActive(activeIdx<visibleBtns.length-1?activeIdx+1:0);
+      }else if(ev.key==='ArrowUp'){
+        ev.preventDefault();
+        if(visibleBtns.length)setActive(activeIdx>0?activeIdx-1:visibleBtns.length-1);
+      }else if(ev.key==='Home'&&visibleBtns.length){
+        ev.preventDefault();setActive(0);
+      }else if(ev.key==='End'&&visibleBtns.length){
+        ev.preventDefault();setActive(visibleBtns.length-1);
+      }else if(ev.key==='Enter'||(!cfg.searchable&&ev.key===' ')){
+        ev.preventDefault();
+        if(activeIdx>=0&&visibleBtns[activeIdx])choose(visibleBtns[activeIdx].dataset.value);
+      }else if(ev.key==='Escape'){
+        ev.preventDefault();
+        ev.stopPropagation();
+        close(true);
+      }else if(ev.key==='Tab'){
+        close(false);
+      }else if(!cfg.searchable&&ev.key.length===1&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){
+        typeBuf+=ev.key.toLowerCase();
+        clearTimeout(typeTimer);
+        typeTimer=setTimeout(()=>{typeBuf='';},600);
+        const idx=visibleBtns.findIndex(b=>(b.textContent||'').trim().toLowerCase().startsWith(typeBuf));
+        if(idx>=0)setActive(idx);
+      }
+    };
+
+    const open=()=>{
+      if(trigger.disabled)return;
+      if(panel){close(true);return;}
+      if(activeComboClose)activeComboClose(false);
+      life=new AbortController();
+      const sig=life.signal;
+      backdrop=el('div','','bcm-combo-backdrop');
+      backdrop.setAttribute('aria-hidden','true');
+      const dismissOutside=ev=>{
+        ev.preventDefault();
+        ev.stopPropagation();
+        // Suppress trailing iOS Safari ghost click after outside tap.
+        suppressGhostClickUntil=Date.now()+400;
+        const swallow=e=>{
+          if(Date.now()<=suppressGhostClickUntil){e.preventDefault();e.stopPropagation();}
+          document.removeEventListener('click',swallow,true);
+        };
+        document.addEventListener('click',swallow,true);
+        setTimeout(()=>document.removeEventListener('click',swallow,true),450);
+        close(false);
+      };
+      for(const type of ['pointerdown','touchstart','mousedown','click'])backdrop.addEventListener(type,dismissOutside);
+
+      panel=el('div','','bcm-combo-panel'+(cfg.searchable?'':' no-search'));
+      panel.setAttribute('role','dialog');
+      panel.setAttribute('aria-label',ariaLabel||cfg.placeholder);
+      listEl=el('div','','bcm-combo-list');
+      listEl.setAttribute('role','listbox');
+      if(cfg.searchable){
+        const searchWrap=el('div','','bcm-combo-search-wrap');
+        search=input('search','');
+        search.className='bcm-combo-search';
+        search.placeholder=cfg.placeholder;
+        search.setAttribute('aria-label',cfg.placeholder);
+        search.setAttribute('aria-autocomplete','list');
+        search.autocomplete='off';
+        search.spellcheck=false;
+        search.dataset.selectorSearch='1';
+        searchWrap.append(search);
+        panel.append(searchWrap,listEl);
+      }else{
+        listEl.tabIndex=-1;
+        panel.append(listEl);
+      }
+
+      const host=trigger.closest('dialog')||document.body;
+      host.append(backdrop,panel);
+      renderList('');
+      position();
+      trigger.setAttribute('aria-expanded','true');
+      activeComboClose=close;
+
+      if(search){
+        search.addEventListener('input',()=>{
+          // Real-time filtering NEVER mutates menu.value or auto-selects the first result.
+          renderList(search.value);
+        });
+        search.addEventListener('keydown',handleKeydown);
+      }else{
+        const selIdx=visibleBtns.findIndex(b=>b.classList.contains('is-selected'));
+        if(selIdx>=0)setActive(selIdx);
+        listEl.addEventListener('keydown',handleKeydown);
+      }
+
+      const onOutside=ev=>{
+        if(panel&&!panel.contains(ev.target)&&!trigger.contains(ev.target))dismissOutside(ev);
+      };
+      document.addEventListener('pointerdown',onOutside,{capture:true,signal:sig});
+      window.addEventListener('resize',position,{signal:sig});
+      window.addEventListener('scroll',position,{capture:true,signal:sig});
+      window.visualViewport?.addEventListener('resize',position,{signal:sig});
+      window.visualViewport?.addEventListener('scroll',position,{signal:sig});
+
+      requestAnimationFrame(()=>{
+        const focusEl=search||listEl;
+        if(focusEl&&focusEl.isConnected)focusEl.focus({preventScroll:true});
+      });
+    };
+
+    trigger.addEventListener('click',open);
+    trigger.addEventListener('keydown',ev=>{
+      if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){
+        ev.preventDefault();
+        if(!panel)open();
+      }else if(ev.key==='Escape'&&panel){
+        ev.preventDefault();
+        close(true);
+      }
+    });
+
+    return wrap;
+  }
+
+  function enhanceSelects(root=document,{searchable=false}={}){
+    if(!root?.querySelectorAll)return;
+    for(const menu of root.querySelectorAll('select')){
+      if(menu.multiple||menu.hasAttribute('data-native-select')||menu.classList.contains('media-player-select'))continue;
+      if(menu.parentElement?.classList.contains('bcm-combo')){
+        menu._syncCombobox?.();
+        continue;
+      }
+      createCombobox(menu,{searchable});
+    }
+  }
+
   function actionPicker(getChoices,initialId,onSelect,labelText='Action',emptyLabel='Select an action or routine'){
-    const search=input('search','');
-    search.placeholder='Filter actions or routines';
-    search.setAttribute('aria-label','Filter '+labelText);
     const menu=el('select');
-    const hint=el('small');
+    menu.setAttribute('aria-label',labelText);
     let selected=initialId||'';
+    const order=['Audio','Display','Displays','Power','Session','Sessions','Steam','System','Desktop','Apps','Routines','Custom'];
+    const labelOf=a=>a.appKind?appLabel(a.appKind,a.name):a.name;
     const fill=()=>{
-      const q=search.value.trim().toLowerCase();
       const all=getChoices();
-      const filtered=all.filter(a=>!q||(a.group+' '+a.name+' '+(a.id||'')).toLowerCase().includes(q));
-      const hasSelected=selected&&filtered.some(a=>a.id===selected);
-      const next=hasSelected?selected:(q&&filtered.length?filtered[0].id:'');
+      const seen=new Set();
+      const unique=[];
+      for(const a of all){
+        if(!a||!a.id||seen.has(a.id))continue;
+        seen.add(a.id);
+        unique.push(a);
+      }
       const groups=new Map();
-      for(const action of filtered){
+      for(const action of unique){
         const label=action.appKind?'Apps':action.group||'Other';
         if(!groups.has(label)){
           const group=el('optgroup');
           group.label=label;
           groups.set(label,group);
         }
-        groups.get(label).append(new Option((action.appKind?appLabel(action.appKind,action.name):action.name)+
-          (action.risk?' (confirmation required)':''),action.id));
+        const opt=new Option(labelOf(action)+(action.risk?' (confirmation required)':''),action.id);
+        const aliases=Array.isArray(action.aliases)?action.aliases.join(' '):'';
+        opt.dataset.search=[label,action.name,labelOf(action),aliases,action.id].filter(Boolean).join(' ').toLowerCase();
+        groups.get(label).append(opt);
       }
-      menu.replaceChildren(new Option(filtered.length?emptyLabel:'No matching actions or routines',''),...groups.values());
-      menu.value=next;
-      if(next!==selected&&(q||next)){selected=next;onSelect?.(next);}
-      if(q){
-        hint.textContent=filtered.length
-          ?(filtered.length===1?'1 matching action':'Showing '+filtered.length+' matching actions')
-          :'No actions or routines match "'+search.value.trim()+'".';
-      }else{
-        const fullText=menu.value&&menu.selectedOptions[0]?.text;
-        hint.textContent=fullText&&fullText.length>30?fullText:'';
-      }
+      const orderedGroups=[...groups.entries()].sort(([a],[b])=>{
+        const ia=order.indexOf(a),ib=order.indexOf(b);
+        return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b);
+      }).map(([,g])=>g);
+      menu.replaceChildren(new Option(emptyLabel,''),...orderedGroups);
+      if(selected&&[...menu.options].some(o=>o.value===selected))menu.value=selected;
+      else if(!selected)menu.value='';
+      menu._syncCombobox?.();
     };
-    search.oninput=fill;
     menu.onchange=()=>{selected=menu.value;onSelect?.(selected);fill();};
     fill();
-    const wrap=stack(details('Search',search),field(labelText,menu),hint);
-    return {wrap,search,menu,fill,value:()=>menu.value};
+    const combo=createCombobox(menu,{placeholder:'Search actions or routines',emptyText:'No matching actions or routines'});
+    const wrap=stack(box('tool-field',el('span',labelText),combo));
+    return {wrap,menu,fill,value:()=>selected||menu.value};
   }
   function button(label,fn,primary=false){
     const n=el('button',label,'btn'+(primary?' primary':''));
@@ -635,7 +994,10 @@ globalThis.bcmCompanion = (()=>{
       const selected=drives.querySelector('select')?.value;
       const destination=steamDrives(data,selected);
       drives.replaceChildren();
-      if(data.caps?.includes('install'))drives.append(field('Install to',destination));
+      if(data.caps?.includes('install')){
+        drives.append(field('Install to',destination));
+        enhanceSelects(drives);
+      }
       const running=new Set((game?.runningIds||[game?.id]).map(String));
       const query=search.value.toLowerCase().trim();
       const rows=(data.items||[]).filter(r=>section==='Running'?running.has(String(r.id)):
@@ -687,6 +1049,7 @@ globalThis.bcmCompanion = (()=>{
       b.setAttribute('role','tab');tabs.append(b);
     }
     root.replaceChildren(body);
+    enhanceSelects(tools);
     async function refresh(){
       clearTimeout(timer);
       const token=++serial;
@@ -883,57 +1246,65 @@ globalThis.bcmCompanion = (()=>{
     ['Display, Network & Power',['display+','display-','layout+','network+','network-','ac+','battery+'],
       ['display','missing','layout','network','ac','battery']]
   ];
+  const CATEGORY_ORDER=['audio','clipboard','displays','power','session','steam','system','apps','routines','custom'];
   function shortcutMenu(menu,targets){
-    const groups=new Map(),initial=menu.value;
+    const initial=menu.value;
+    const seen=new Set();
+    const entries=[];
+    const targetList=Array.isArray(targets)?targets:[];
     for(const option of [...menu.options]){
-      const target=targets.find(t=>(t.id||'target:'+t.target)===option.value);
-      if(!target)continue;
-      const name=target.category||'Actions';
-      if(!groups.has(name)){
-        const heading=el('optgroup');
-        heading.label=name[0].toUpperCase()+name.slice(1);
-        groups.set(name,heading);
+      if(seen.has(option.value))continue;
+      seen.add(option.value);
+      const target=targetList.find(t=>(t.id||'target:'+t.target)===option.value);
+      if(!target){
+        entries.push({value:option.value,label:option.text,category:'other',search:option.text.toLowerCase(),unavailable:true});
+        continue;
       }
-      const alias=target.alias||target.aliases?.[0];
-      option.text=target.label+(alias&&alias!==target.label?' · '+alias:'');
-      groups.get(name).append(option);
+      const category=String(target.category||'custom').toLowerCase();
+      const label=target.label||option.text;
+      const aliases=[...(Array.isArray(target.aliases)?target.aliases:[]),target.alias].filter(Boolean);
+      const search=[category,label,...aliases,option.value].join(' ').toLowerCase();
+      entries.push({value:option.value,label,category,search,unavailable:false});
     }
-    menu.append(...groups.values());
-    menu.value=initial;
-    const search=input('search');
-    search.placeholder='Name or alias';
-    search.setAttribute('aria-label','Search shortcut actions');
-    search.oninput=()=>{
-      const q=search.value.toLowerCase().trim();
-      for(const group of groups.values()){
-        for(const o of group.children)o.hidden=!o.selected&&!o.text.toLowerCase().includes(q);
-        group.hidden=[...group.children].every(o=>o.hidden);
+    const groups=new Map();
+    for(const item of entries){
+      const key=item.unavailable?'unavailable':item.category;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(item);
+    }
+    const orderedGroups=[...groups.entries()].sort(([a],[b])=>{
+      if(a==='unavailable')return -1;
+      if(b==='unavailable')return 1;
+      const ia=CATEGORY_ORDER.indexOf(a),ib=CATEGORY_ORDER.indexOf(b);
+      return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b);
+    }).map(([key,items])=>{
+      const group=el('optgroup');
+      group.label=key==='unavailable'?'Unavailable':key[0].toUpperCase()+key.slice(1);
+      for(const item of items.sort((a,b)=>a.label.localeCompare(b.label))){
+        const opt=new Option(item.label,item.value);
+        opt.dataset.search=item.search;
+        group.append(opt);
       }
-    };
-    return details('Search',search);
+      return group;
+    });
+    menu.replaceChildren(...orderedGroups);
+    menu.value=initial;
+    const combo=createCombobox(menu,{placeholder:'Search actions or aliases',emptyText:'No matching actions'});
+    menu._syncCombobox?.();
+    return combo;
   }
   function searchable(menu,label){
-    const search=input('search');
-    search.placeholder=label;
-    search.setAttribute('aria-label',label);
-    const all=[...menu.options];
-    search.oninput=()=>{
-      const q=search.value.toLowerCase(),selected=menu.value;
-      const matches=all.filter(o=>!o.disabled&&(!q||o.value===selected||o.text.toLowerCase().includes(q)));
-      menu.replaceChildren(...(q?matches:all));
-      menu.value=selected;
-    };
-    return stack(menu,details('Search',search));
+    return createCombobox(menu,{placeholder:label,emptyText:'No matching options'});
   }
   function ruleMenu(catalog,current,condition=false){
     const menu=select(condition?[['','Choose condition']]:[]);
     for(const [title,events,states] of ruleGroups){
       const keys=(condition?states:events).filter(key=>catalog[key]);
       if(!keys.length)continue;
-      const heading=new Option('— '+title+' —','');
-      heading.disabled=true;
-      menu.add(heading);
-      for(const key of keys)menu.add(new Option(catalog[key],key,false,key===current));
+      const group=el('optgroup');
+      group.label=title;
+      for(const key of keys)group.append(new Option(catalog[key],key,false,key===current));
+      menu.append(group);
     }
     if(current&&menu.value!==current){
       const name=({'idle+':'System idle','idle-':'System active',idle:'System is idle'})[current];
@@ -968,7 +1339,7 @@ globalThis.bcmCompanion = (()=>{
           params.append(...filter.nodes);
           read=preview=>{
             const {deviceType,targets,targetName}=filter.values(preview);
-            return {kind:k,deviceType,ids:targets,...(preview&&targetName?{labels:{selection:targetName}}:{})};
+            return {kind:k,deviceType,ids:targets,...(preview===true&&targetName?{labels:{selection:targetName}}:{})};
           };
           return;
         }
@@ -976,7 +1347,9 @@ globalThis.bcmCompanion = (()=>{
         const menu=select([['',any||'Select source']]);
         menu.disabled=true;
         params.append(field('Source',menu));
+        enhanceSelects(params);
         read=preview=>{
+          if(preview==='dirty')return {kind:k,ids:menu.disabled?initial.ids||[]:menu.value?[menu.value]:[]};
           if(preview)return {kind:k,labels:{source:menu.selectedOptions[0]?.text||'Unavailable'}};
           if(menu.disabled||!any&&!menu.value)throw Error('Choose an available condition source.');
           return {kind:k,ids:menu.value?[menu.value]:[]};
@@ -1006,7 +1379,10 @@ globalThis.bcmCompanion = (()=>{
       }
       for(const [value,title] of [['all','All (AND)'],['any','Any (OR)']]){
         const b=el('button',title,'btn');
-        b.type='button';b.value=value;b.onclick=()=>choose(value);
+        b.type='button';b.value=value;b.onclick=()=>{
+          choose(value);
+          policy.dispatchEvent(new Event('change',{bubbles:true}));
+        };
         policy.append(b);
       }
       choose(match);
@@ -1035,12 +1411,16 @@ globalThis.bcmCompanion = (()=>{
           row.node.remove();
           if(nested&&!rows.length)remove();
           update();
+          list.dispatchEvent(new Event('change',{bubbles:true}));
         };
         const row=data.items?group(data,true,drop):leaf(data,drop);
         rows.push(row);
         list.append(row.node);
         update();
-        if(editing)reveal(row.node);
+        if(editing){
+          list.dispatchEvent(new Event('change',{bubbles:true}));
+          reveal(row.node);
+        }
       }
       for(const row of saved.items||[])append(row,false);
       update();
@@ -1128,6 +1508,12 @@ globalThis.bcmCompanion = (()=>{
       const trigger=selected()?({'wake-any':'wake-selected','wake-none':'wake-none-selected'})[event.value]:null;
       const targetName=selected()?boxes.filter(b=>b.checked).map(b=>b.parentElement.textContent).join(', ')||'Choose devices':
         single.hidden?'':target.selectedOptions[0]?.text;
+      if(preview==='dirty'){
+        const pending=!ready&&(typeField.hidden?item.event===event.value:item.deviceType===type.value);
+        return {event:trigger||event.value,...filters(),filter:filterField.hidden?'':filter.value,
+          targets:[...(pending&&selected()?item.targets||[]:targets)].sort(),
+          target:single.hidden?'':pending?item.target||'':target.value};
+      }
       return {event:trigger||event.value,...filters(),targets,target:single.hidden?'':target.value,...(preview?{targetName}:{})};
     }};
   }
@@ -1158,6 +1544,7 @@ globalThis.bcmCompanion = (()=>{
       count.oninput=interval.oninput=menu.onchange=update;
       custom.hidden=menu.value!=='custom';
       mount.append(field('Auto Retry',menu),custom);
+      enhanceSelects(mount);
     };
     picker.updateRetry();
   }
@@ -1257,9 +1644,25 @@ globalThis.bcmCompanion = (()=>{
       const body=box('flow-scroll',el('h4',model.name),flowDiagram(model));
       body.tabIndex=0;
       dialog.append(box('flow-header',el('h3','Sequence Preview'),button('Close',()=>dialog.close())),body);
-      dialog.onclose=()=>dialog.remove();
+      const syncHeight=()=>{
+        const vh=Math.round(window.visualViewport?.height||window.innerHeight);
+        if(vh>0)dialog.style.setProperty('--preview-vh',vh+'px');
+      };
+      const vp=window.visualViewport;
+      dialog.onclose=()=>{
+        window.removeEventListener('resize',syncHeight);
+        vp?.removeEventListener('resize',syncHeight);
+        vp?.removeEventListener('scroll',syncHeight);
+        dialog.remove();
+      };
       document.body.append(dialog);
+      syncHeight();
+      window.addEventListener('resize',syncHeight);
+      vp?.addEventListener('resize',syncHeight);
+      vp?.addEventListener('scroll',syncHeight);
       showDialog(dialog);
+      body.scrollTop=0;
+      requestAnimationFrame(()=>{syncHeight();body.scrollTop=0;});
     });
     control.title='Preview';
     control.setAttribute('aria-label','Preview');
@@ -1270,6 +1673,7 @@ globalThis.bcmCompanion = (()=>{
 
   function sequenceEditor({root,page,kind,state,request,send,load,out,item,afterWake=false}){
       root.dataset.editing='true';
+      delete root.dataset.dirty;
       const name=input('text',item.name);
       name.maxLength=64;
       const enabled=check('Enabled',item.enabled??true);
@@ -1281,7 +1685,7 @@ globalThis.bcmCompanion = (()=>{
         addElse.hidden=!hasIf||!!otherwise.length;
         elseSection.hidden=!hasIf||!otherwise.length;
       };
-      let available;
+      let available,baseline=null;
       page.refreshChoices=()=>draw();
       const draw=()=>{
         available=state.actions.filter(a=>a.automatable!==false&&(kind!=='routine'||a.group!=='Routines') &&
@@ -1289,6 +1693,9 @@ globalThis.bcmCompanion = (()=>{
         drawBranch(steps,sequence);
         if(kind==='profile')drawBranch(otherwise,alternative);
         syncElse();
+        enhanceSelects(sequence);
+        enhanceSelects(alternative);
+        if(baseline!==null)syncDirty();
       };
       function drawBranch(steps,sequence){
         const open=steps.filter(step=>step.expanded);
@@ -1370,7 +1777,7 @@ globalThis.bcmCompanion = (()=>{
       if(modeFilter.value!=='any'){
         const legacy=line(el('small','Legacy mode restriction · '+modeFilter.selectedOptions[0].text+
           (wake?' at startup or before sleep':' after delays')),button('Remove restriction',()=>{
-            modeFilter.value='any';legacy.remove();
+            modeFilter.value='any';legacy.remove();syncDirty();
           }));
         advanced.append(legacy);
       }
@@ -1388,10 +1795,11 @@ globalThis.bcmCompanion = (()=>{
           eventParams.replaceChildren(...parameters.controls);
         });
         when.setAttribute('aria-label','When');
-        page.append(section('When','timer',box('rule-fields',searchable(when,'Search events'),...conditions.nodes,eventParams)));
-        if(cycles[when.value])when.after(detectionField);
+        const whenCombo=searchable(when,'Search events');
+        page.append(section('When','timer',box('rule-fields',whenCombo,...conditions.nodes,eventParams)));
+        if(cycles[when.value])whenCombo.after(detectionField);
         when.onchange=()=>{
-          if(cycles[when.value])when.after(detectionField);
+          if(cycles[when.value])whenCombo.after(detectionField);
           else detectionField.remove();
           return event.onchange();
         };
@@ -1419,7 +1827,7 @@ globalThis.bcmCompanion = (()=>{
       function draft(preview=false){
         function snapshot(branch,host){
           return branch.map((step,i)=>{
-            if(!preview)return savedStep(step);
+            if(!preview||preview==='dirty')return savedStep(step);
             const labels={...step.labels};
             for(const menu of host.children[i].querySelectorAll('select[data-parameter]')){
               if(menu.value)labels[menu.dataset.parameter]=menu.selectedOptions[0].text;
@@ -1433,7 +1841,7 @@ globalThis.bcmCompanion = (()=>{
         if(kind==='profile'){
           Object.assign(data,conditions.values(preview),parameters.read());
           if(cycles[when.value])data.cycle=when.value;
-          else if(preview)data.eventLabel=when.selectedOptions[0]?.text;
+          else if(preview===true)data.eventLabel=when.selectedOptions[0]?.text;
           Object.assign(data,{modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0});
         }
         const tree=predicates.read(preview);
@@ -1442,9 +1850,9 @@ globalThis.bcmCompanion = (()=>{
       }
       const submit=async(checkOnly=false)=>{
         const all=[...steps,...(hasIf?otherwise:[])];
-        if(!name.value.trim()||!steps.length||all.some(s=>!available.some(a=>a.id===s.id)))throw Error('Enter a name and select each action.');
+        if(!name.value.trim()||!steps.length||all.some(s=>s.savedAlias?.id!==s.id&&!available.some(a=>a.id===s.id)))throw Error('Enter a name and select each action.');
         for(const step of all){
-          const type=available.find(a=>a.id===step.id).parameter;
+          const type=(step.savedAlias||available.find(a=>a.id===step.id)).parameter;
           const valid=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
           if(type==='timer'&&!valid(step.params?.minutes,1,1440))throw Error('Choose 1 to 1440 whole minutes.');
           if(['volume','micVolume'].includes(type)&&!valid(step.params?.percent,0,100))throw Error('Choose a whole percentage from 0 to 100.');
@@ -1453,7 +1861,7 @@ globalThis.bcmCompanion = (()=>{
           if(checkOnly)throw Error('Restore a condition or save without Else.');
           if(!await bcmCompanion.ask('Save without conditions and remove all Else actions?'))return;
         }
-        if(!checkOnly&&all.some(s=>available.find(a=>a.id===s.id).risk)&&!await bcmCompanion.ask('Allow disruptive or custom actions to run without another prompt?'))return;
+        if(!checkOnly&&all.some(s=>(s.savedAlias||available.find(a=>a.id===s.id)).risk)&&!await bcmCompanion.ask('Allow disruptive or custom actions to run without another prompt?'))return;
         if(kind==='schedule'){
           normalizeTime();
           if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(clock.value))throw Error('Enter PC time as HH:MM.');
@@ -1467,8 +1875,22 @@ globalThis.bcmCompanion = (()=>{
         }
         return send(data);
       };
+      const syncDirty=()=>syncDirtyFlag(root,baseline,draft('dirty'));
+      page.oninput=page.onchange=event=>{
+        if(event.target?.matches?.('input[type="search"],[data-selector-search]'))return;
+        syncDirty();
+      };
       page.append(line(button(kind==='routine'?'Save as action':'Save',()=>submit(),true),
-        previewButton(()=>draft(true),state),button('Check sequence',()=>submit(true)),button('Cancel',()=>load())));
+        previewButton(()=>draft(true),state),button('Check sequence',()=>submit(true)),
+        button('Cancel',async()=>{
+          syncDirty();
+          if(root.dataset.dirty&&!await bcmCompanion.ask('Discard unsaved changes?'))return;
+          delete root.dataset.dirty;
+          delete root.dataset.editing;
+          return load();
+        })));
+      enhanceSelects(page);
+      baseline=canonicalSnapshot(draft('dirty'));
     }
   function presets(state){
     const list=[];
@@ -1496,7 +1918,7 @@ globalThis.bcmCompanion = (()=>{
     out.setAttribute('role','status');
     const page=stack();
     let state,kind=initial,serial=0,painted=0;
-    const refreshBtn=button('Refresh',async()=>{if(!root.dataset.editing||await bcmCompanion.ask('Discard this unsaved editor?'))return load();});
+    const refreshBtn=button('Refresh',async()=>{if(!root.dataset.dirty||await bcmCompanion.ask('Discard this unsaved editor?'))return load();});
     const tabBar=box('subtabs automation-subtabs');
     tabBar.setAttribute('role','tablist');
     tabBar.setAttribute('aria-label','Apps and automation sections');
@@ -1507,7 +1929,7 @@ globalThis.bcmCompanion = (()=>{
       btn.setAttribute('role','tab');
       btn.onclick=async()=>{
         if(key===kind)return;
-        if(root.dataset.editing&&!await bcmCompanion.ask('Discard this unsaved editor?'))return;
+        if(root.dataset.dirty&&!await bcmCompanion.ask('Discard this unsaved editor?'))return;
         kind=key;
         syncTabs();
         load();
@@ -1576,6 +1998,8 @@ globalThis.bcmCompanion = (()=>{
       const id=++serial;
       syncTabs();
       root.dataset.editing='';
+      delete root.dataset.dirty;
+      page.oninput=page.onchange=page.refreshChoices=null;
       page.classList.remove('rule-editor');
 
       if(!background)page.replaceChildren(el('p','Loading…'));
@@ -1654,7 +2078,12 @@ globalThis.bcmCompanion = (()=>{
             const name=await bcmCompanion.ask('Saved application name',item.name);
             if(name&&name!==item.name)return op('rename',{name});
           },'✎'));
-          if(!quick)controls.append(compact('Delete',async()=>{if(await bcmCompanion.ask('Delete '+(item.copies>1?'all '+item.copies+' saved copies of ':'')+item.name+'?'+(kind==='launch'?' The app will stay installed.':'')+(['routine','launch'].includes(kind)?' Its generated actions and shortcut assignments will be removed. Dependent automation will be paused.':'')))return op('remove');},kind==='launch'?'×':'Delete'));
+          if(!quick)controls.append(compact('Delete',async()=>{
+            const kindLabel=({routine:'Routine',profile:'Automation',schedule:'Schedule',launch:'Saved App'})[kind]||'Entry';
+            const displayName=(item.copies>1?'all '+item.copies+' saved copies of ':'')+item.name;
+            const detail=(kind==='launch'?'The app will stay installed.':'')+(['routine','launch'].includes(kind)?' Its generated actions and shortcut assignments will be removed. Dependent automation will be paused.':'');
+            if(await bcmCompanion.confirmDelete({type:kindLabel,name:displayName,detail:detail.trim()}))return op('remove');
+          },kind==='launch'?'×':'Delete'));
           const block=box('automation-entry-copy',el('strong',item.name));
           const count=item.steps.length+(item.elseSteps?.length||0);
           const detail=details('Automation details · '+count+(count===1?' action':' actions'));
@@ -1882,25 +2311,58 @@ function chordOverlapWarnings(bindings){
       previous?.focus({preventScroll:true});
     }finally{if(!source)field.remove();}
   }
-  function ask(message,initial,title='Enter a name'){
+  function ask(message,initial,title='Enter a name',options={}){
     return new Promise(resolve=>{
       const dialog=el('dialog','','card bcm-question');
       const entry=initial===undefined?null:input('text',initial);
-      const accept=button(entry?'Save':'Continue',()=>dialog.close('ok'),true);
-      dialog.append(el('h3',entry?title:'Confirm action'),el('p',message));
+      const isDestructive=Boolean(options?.destructive);
+      const confirmLabel=options?.confirmLabel||(entry?'Save':(isDestructive?'Delete':'Continue'));
+      const accept=button(confirmLabel,()=>dialog.close('ok'),!isDestructive);
+      if(isDestructive)accept.classList.add('danger');
+      const cancel=button(options?.cancelLabel||'Cancel',()=>dialog.close());
+      dialog.append(el('h3',entry?title:(options?.title||title||'Confirm action')),el('p',message));
       if(entry){
         entry.setAttribute('aria-label',message);
         entry.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)accept.click();};
         dialog.append(entry);
       }
-      dialog.append(line(button('Cancel',()=>dialog.close()),accept));
+      dialog.append(line(cancel,accept));
       dialog.onclose=()=>{
         dialog.remove();
         resolve(dialog.returnValue==='ok'?(entry?entry.value:true):null);
       };
       document.body.append(dialog);
       showDialog(dialog);
+      if(isDestructive)requestAnimationFrame(()=>cancel.focus({preventScroll:true}));
     });
   }
-  return {paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,shortcutMenu,duration,customTimer,timerMinutes,appLabel,ask,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,steamPage,quitControl};
+  function confirmDelete({type='item',name='',detail='',confirmLabel='Delete'}={}){
+    const title=`Delete ${type}?`;
+    const target=name?`"${name}"`:`this ${type.toLowerCase()}`;
+    const message=`Delete ${target}?`+(detail?` ${detail}`:'');
+    return bcmCompanion.ask(message,undefined,title,{destructive:true,confirmLabel,title});
+  }
+  function canonicalValue(value){
+    if(Array.isArray(value))return value.map(canonicalValue);
+    if(value&&typeof value==='object'){
+      const out={};
+      for(const key of Object.keys(value).sort()){
+        if(value[key]!==undefined)out[key]=canonicalValue(value[key]);
+      }
+      return out;
+    }
+    return value;
+  }
+  function canonicalSnapshot(value){
+    return JSON.stringify(canonicalValue(value));
+  }
+  function syncDirtyFlag(node,baseline,current){
+    if(!node)return false;
+    const base=typeof baseline==='string'?baseline:canonicalSnapshot(baseline);
+    const dirty=canonicalSnapshot(current)!==base;
+    if(dirty)node.dataset.dirty='1';
+    else delete node.dataset.dirty;
+    return dirty;
+  }
+  return {paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,shortcutMenu,enhanceSelects,canonicalSnapshot,syncDirtyFlag,duration,customTimer,timerMinutes,appLabel,ask,confirmDelete,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,steamPage,quitControl};
 })();

@@ -68,6 +68,10 @@ const handlers = {
     runtime.timerUnknown=false;
     runtime.sleepTimer = result && result.active && Number.isFinite(result.deadline) ? result.deadline : null;
     runtime.sleepTimerAction = result?.action === 'shutdown' ? 'shutdown' : 'suspend';
+    runtime.sleepTimerOrigin = result?.origin === 'automation' ? 'automation' : 'manual';
+    runtime.sleepTimerMinutes = result && result.active && Number.isInteger(result.minutes) ? result.minutes : null;
+    runtime.sleepTimerOwnerLabel = runtime.sleepTimerOrigin === 'automation' && typeof result?.ownerLabel === 'string' ? result.ownerLabel : null;
+    runtime.timerExpiryAsked = null;
     syncSleepTimerElements(runtime);
     draw(true);
     completionNotice()(payload.cancel === true ? 'Power Timer cancelled.' : 'Power Timer set.');

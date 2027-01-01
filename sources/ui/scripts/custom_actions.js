@@ -1,4 +1,25 @@
-function actionLabel(id){if(id==='target:builtin:PlasmaDesktop')return 'Switch to Desktop Mode';if(id.startsWith('target:')){const t=aliasOptions().find(x=>x.id===id);if(t?.category==='custom')return t.label;return t?t.category.charAt(0).toUpperCase()+t.category.slice(1)+' · '+t.alias:'Assign an alias';}if(id.startsWith('user-bcm-'))return customRegistry?.names?.[id]||'Saved automation';return id.replace(/^audio:/,'Audio · ').replace(/^steam:/,'Steam · ').replace(/^screen:/,'Display profile · ').replace(/^user-/,'Custom · ').replace(/-/g,' ').replace(/\b\w/g,m=>m.toUpperCase())}
+const LEGACY_ACTION_LABELS={
+ 'session-plasma':'Switch to Desktop Mode',
+ 'desktop-mode':'Switch to Desktop Mode',
+ 'session-game':'Switch to Game Mode',
+ 'suspend':'Suspend PC',
+ 'power-off':'Power off PC',
+ 'reboot':'Reboot PC',
+ 'target:builtin:PlasmaDesktop':'Switch to Desktop Mode',
+};
+function actionLabel(id){
+ if(!id)return 'Select an action';
+ if(Object.hasOwn(LEGACY_ACTION_LABELS,id))return LEGACY_ACTION_LABELS[id];
+ if(id.startsWith('target:')){
+  const t=aliasOptions().find(x=>x.id===id)||aliasTargets().find(x=>'target:'+x.target===id);
+  if(t?.label)return t.appKind?bcmCompanion.appLabel(t.appKind,t.label):t.label;
+  return 'Unavailable action';
+ }
+ const byAlias=aliasTargets().find(x=>Array.isArray(x.aliases)&&x.aliases.some(a=>a===id||a.toLowerCase()===id.toLowerCase()));
+ if(byAlias?.label)return byAlias.appKind?bcmCompanion.appLabel(byAlias.appKind,byAlias.label):byAlias.label;
+ if(id.startsWith('user-bcm-'))return customRegistry?.names?.[id]||'Saved automation';
+ return id.replace(/^audio:/,'Audio · ').replace(/^steam:/,'Steam · ').replace(/^screen:/,'Display profile · ').replace(/^user-/,'Custom · ').replace(/-/g,' ').replace(/\b\w/g,m=>m.toUpperCase());
+}
 function customEntry(entry){return typeof entry==='string'?{script:entry,args:[]}:{script:entry.script,args:entry.args||[]}}
 function displayArg(arg){return /^[a-zA-Z0-9_./:@+-]+$/.test(arg)?arg:"'"+arg.replace(/'/g,"'\\''")+"'"}
 function customArgPreview(args){return args.map(displayArg).join(' ')}
@@ -40,7 +61,7 @@ async function loadCustomActions(){
  const select=$('variantScript'),preferred=select.value;
  select.innerHTML=scripts.length?scripts.map(f=>`<option value="${esc(f)}">${esc(f)}</option>`).join(''):'<option value="">Import or register a script first</option>';
  if(scripts.includes(preferred))select.value=preferred;
- document.querySelectorAll('[data-remove-custom]').forEach(el=>el.onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Remove '+(customRegistry.names?.[el.dataset.removeCustom]||'this action')+'? Its managed script will also be deleted if no other action uses it.'))return;const result=await api('/api/actions/delete',{action:el.dataset.removeCustom});await loadCustomActions();completed(result.message) }));
+ document.querySelectorAll('[data-remove-custom]').forEach(el=>el.onclick=()=>run(async()=>{const name=customRegistry.names?.[el.dataset.removeCustom]||'this action';if(!await bcmCompanion.confirmDelete({type:'Custom Action',name,detail:'Its managed script will also be deleted if no other action uses it.'}))return;const result=await api('/api/actions/delete',{action:el.dataset.removeCustom});await loadCustomActions();completed(result.message) }));
 }
 $('browseCustomScript').onclick=()=>$('customImportFile').click();
 // Only replace a filename-generated suggestion. User-entered action names win.
@@ -56,6 +77,12 @@ $('customImportFile').addEventListener('change',()=>{
    customSuggestedName=suggested;
  }
 });
+function syncCustomDraftState(){
+ const hasInput=Boolean($('customActionName')?.value.trim()||$('customActionArgs')?.value||$('customActionScript')?.value.trim()||$('customImportFile')?.files?.length);
+ if(hasInput)changedSections.add('custom');
+ else changedSections.delete('custom');
+ return hasInput;
+}
 function readFileBase64(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('Could not read the selected file'));reader.readAsDataURL(file)})}
 $('customActionSubmit').onclick=()=>run(async()=>{
  const method=customActionMethod;

@@ -87,7 +87,7 @@ function startShortcutRecording(index){
   }
   const keyField=row.querySelector('[data-f="key"]');if(keyField)keyField.value=key;
   row.querySelectorAll('[data-mod]').forEach(box=>{box.checked=modifiers.includes(box.dataset.mod);});
-  changedSections.add('keyboard');
+  syncKeyboardDraftState();
   updateShortcutRowSummary(row);
   const label=modifiers.map(m=>m==='CTRL'?'Ctrl':m==='ALT'?'Alt':'Shift').concat(key).join(' + ');
   stopShortcutRecording('Recorded '+label+'. Select Save keyboard shortcuts to apply.');
@@ -113,22 +113,49 @@ function renderKeyboard(openRows){
   });
   showShortcutRisk(row,rowShortcutValues(row));
   row.querySelectorAll('input,select').forEach(field=>{field.addEventListener('input',()=>updateShortcutRowSummary(row));field.addEventListener('change',()=>updateShortcutRowSummary(row));});
-  row.querySelector('[data-kdel]')?.addEventListener('click',()=>{
+  row.querySelector('[data-kdel]')?.addEventListener('click',()=>run(async()=>{
    stopShortcutRecording('');
    readKeyboard();
    const index=Number(row.dataset.krow);
+   const b=keyboard.bindings[index];
+   if(!b)return;
+   const targetName=b.name||b.id||'this shortcut';
+   if(!await bcmCompanion.confirmDelete({type:'Keyboard Shortcut',name:targetName,detail:'Save to persist the removal.',confirmLabel:'Delete'}))return;
    const currentOpen=new Set([...document.querySelectorAll('#keyboardRows [data-krow][open]')].map(item=>Number(item.dataset.krow)));
-   keyboard.bindings.splice(index,1);changedSections.add('keyboard');
+   keyboard.bindings.splice(index,1);
    const adjusted=new Set([...currentOpen].filter(value=>value!==index).map(value=>value>index?value-1:value));
    renderKeyboard(adjusted);
-  });
+   syncKeyboardDraftState();
+  }));
   row.querySelector('[data-krecord]')?.addEventListener('click',()=>startShortcutRecording(Number(row.dataset.krow)));
  });
+ bcmCompanion.enhanceSelects($('keyboardRows'));
  applyDetailsState($('keyboardRows'));
  filterMappings('keyboard');
 }
+let keyboardBaseline=null;
+function keyboardSnapshot(doc=keyboard){
+ if(!doc||!Array.isArray(doc.bindings))return '';
+ return bcmCompanion.canonicalSnapshot(doc.bindings.map(b=>({
+  id:String(b.id??''),
+  name:String(b.name??'').trim(),
+  action:String(b.action??''),
+  key:String(b.key??''),
+  modifiers:[...(Array.isArray(b.modifiers)?b.modifiers:[])].sort(),
+  hold_ms:Number(b.hold_ms??keyboardDefaultHold(b.action)),
+  enabled:b.enabled!==false,
+ })));
+}
+function syncKeyboardDraftState(){
+ if(!keyboard||keyboardBaseline===null)return false;
+ if(document.querySelectorAll('#keyboardRows [data-krow]').length===keyboard.bindings.length)readKeyboard();
+ const dirty=keyboardSnapshot()!==keyboardBaseline;
+ if(dirty)changedSections.add('keyboard');
+ else changedSections.delete('keyboard');
+ return dirty;
+}
 function readKeyboard(){if(!keyboard)return;keyboard.bindings=[...document.querySelectorAll('#keyboardRows [data-krow]')].map((row,i)=>Object.assign(keyboard.bindings[i],rowShortcutValues(row)))}
-async function loadKeyboard(live=false){await loadAliasData();customRegistry=await api('/api/actions');const r=await api('/api/hotkeys');if(live&&(shortcutRecorder||!editorIdle('keyboard'))){deferredEditors.add('keyboard');return;}if(shortcutRecorder)stopShortcutRecording('');keyboard=r.hotkeys;renderKeyboard();renderConflicts(r.conflicts||[])}
+async function loadKeyboard(live=false){await loadAliasData();customRegistry=await api('/api/actions');const r=await api('/api/hotkeys');if(live&&(shortcutRecorder||!editorIdle('keyboard'))){deferredEditors.add('keyboard');return;}if(shortcutRecorder)stopShortcutRecording('');keyboard=r.hotkeys;renderKeyboard();keyboardBaseline=keyboardSnapshot();changedSections.delete('keyboard');renderConflicts(r.conflicts||[])}
 function renderConflicts(xs){$('keyboardConflict').innerHTML=xs.length?`<div class="alertbox">Potential conflicts found in your KDE shortcut configuration:<ul>${xs.map(x=>`<li>${esc(x.combination)}: ${esc(x.line)}</li>`).join('')}</ul></div>`:'<p class="mini-note">No matching entries found in your local KDE shortcuts file. This does not rule out shortcuts from other software.</p>'}
 $('keyboardAdd').onclick=()=>run(async()=>{
  const defaultAction=aliasOptions()[0];
@@ -137,17 +164,20 @@ $('keyboardAdd').onclick=()=>run(async()=>{
  const binding={id:'shortcut-'+Date.now().toString(36),name:suggestedShortcutName(defaultAction),
    key:'K',modifiers:['CTRL','SHIFT'],action:defaultAction.id,enabled:true};
  autoNamedShortcuts.add(binding);
- keyboard.bindings.push(binding);changedSections.add('keyboard');
+ keyboard.bindings.push(binding);
  const open=new Set([...document.querySelectorAll('#keyboardRows [data-krow][open]')].map(item=>Number(item.dataset.krow)));
  open.add(keyboard.bindings.length-1);
  renderKeyboard(open);
+ syncKeyboardDraftState();
  filterMappings('keyboard',true);
  revealContext($('keyboardRows').lastElementChild,{focus:true,initial:true});
 });
 $('keyboardSave').onclick=()=>run(async()=>{
  readKeyboard();
  const bindings=keyboard.bindings.slice();
- const r=await api('/api/hotkeys/save',{hotkeys:keyboard});changedSections.delete('keyboard');
+ const r=await api('/api/hotkeys/save',{hotkeys:keyboard});
+ keyboardBaseline=keyboardSnapshot();
+ changedSections.delete('keyboard');
  bindings.forEach(binding=>autoNamedShortcuts.delete(binding));
  renderConflicts(r.conflicts||[]);
  completed(r.message,$('keyboardRows'));
@@ -160,7 +190,7 @@ function wireShortcutName(row,binding){
  const name=row.querySelector('[data-f="name"]');
  const action=row.querySelector('[data-f="action"]');
  if(!name||!action)return;
- action.after(bcmCompanion.shortcutMenu(action,aliasOptions()));
+ bcmCompanion.shortcutMenu(action,aliasOptions());
  name.addEventListener('input',()=>{
   if(name.value.trim())autoNamedShortcuts.delete(binding);
   updateShortcutRowSummary(row);

@@ -252,6 +252,8 @@ def manage(data,owner=None):
                         step.pop('params',None)
                     choice = options.get(step['id'])
                     if choice:
+                        if choice.get('alias'):
+                            step['savedAlias'] = action_view(choice)
                         step['name'] = 'Switch to Desktop Mode' if choice.get('transition')=='desktop' else choice['name']
                     else:
                         item['unavailable'] = True

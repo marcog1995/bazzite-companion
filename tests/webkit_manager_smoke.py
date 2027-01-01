@@ -1139,10 +1139,12 @@ def exercise_quick_layout(html, origin):
                     r.action==='audio-111111111111') && $('toast').getBoundingClientRect().height>0;''')=='true')
                 continue
             if key=='sleep-timer':
-                run("document.querySelector('.quick-control-body .mini-quick-row button').click();return true;")
-                wait_for(lambda:run("return document.querySelector('.quick-control-body small')?.textContent.includes('15 min')")=='true')
+                run("document.querySelector('.quick-control-body .sleep-timer-presets button[data-minutes=\"15\"]').click();return true;")
+                assert run("return document.querySelector('.quick-control-body .sleep-timer-status')?.textContent")=='No active Power Timer.'
+                run("document.querySelector('.quick-control-body .mini-timer-controls button.primary').click();return true;")
+                wait_for(lambda:run("return document.querySelector('.quick-control-body .sleep-timer-status')?.textContent.includes('15:')")=='true')
                 run("document.querySelector('.quick-control-body .warning').click();return true;")
-                wait_for(lambda:run("return document.querySelector('.quick-control-body small')?.textContent")=='No active Power Timer.')
+                wait_for(lambda:run("return document.querySelector('.quick-control-body .sleep-timer-status')?.textContent")=='No active Power Timer.')
             if key=='app-launcher':
                 assert run("""const body=document.querySelector('.quick-control-body');
                   return !body.querySelector('[role=tab]') && !body.textContent.includes('Save as action') &&
@@ -2601,9 +2603,15 @@ def exercise(html, origin, width):
     run("const category=document.querySelector('#actionTestCategory');category.value='power';category.dispatchEvent(new Event('change'));return true;")
     wait_for(lambda: run("return document.querySelector('#actionTestOperation').value==='power-222222222222' && document.querySelector('#actionTestExecute').classList.contains('warning') && document.querySelector('#actionTestDescription').textContent.includes('WARNING')") == 'true')
     run("document.querySelector('[data-sleep-timer=\"15\"]').click();return true;")
-    wait_for(lambda: run("return fixtureSleepRequests.length>=1 && fixtureSleepTimer.active && document.querySelector('#sleepTimerState').textContent==='Active' && document.querySelector('#sleepTimerStatus').textContent.includes('Suspends in 15 min') && document.querySelector('#sleepTimerCancel').disabled===false") == 'true')
+    assert run("return fixtureSleepRequests.length") == '0'
+    assert run("return document.querySelector('#sleepTimerMinutes').value") == '15'
+    assert run("return document.querySelector('[data-sleep-timer=\"15\"]').getAttribute('aria-pressed')") == 'true'
+    run("document.querySelector('#sleepTimerStart').click();return true;")
+    wait_for(lambda: run("return fixtureSleepRequests.length>=1 && fixtureSleepTimer.active && document.querySelector('#sleepTimerState').textContent==='Active' && document.querySelector('#sleepTimerStatus').textContent.includes('Suspends in') && document.querySelector('#sleepTimerCancel').disabled===false") == 'true')
     run("document.querySelector('#sleepTimerAction').value='shutdown';document.querySelector('[data-sleep-timer=\"30\"]').click();return true;")
-    wait_for(lambda: run("return fixtureSleepTimer.action==='shutdown' && document.querySelector('#sleepTimerStatus').textContent.includes('Shuts down in 30 min')") == 'true')
+    assert run("return fixtureSleepTimer.action") != 'shutdown'
+    run("document.querySelector('#sleepTimerStart').click();return true;")
+    wait_for(lambda: run("return fixtureSleepTimer.action==='shutdown' && document.querySelector('#sleepTimerStatus').textContent.includes('Shuts down in')") == 'true')
     run("document.querySelector('#sleepTimerCancel').click();return true;")
     wait_for(lambda: run("return fixtureSleepTimer.active===false && document.querySelector('#sleepTimerState').textContent==='Off' && document.querySelector('#sleepTimerCancel').disabled===true") == 'true')
     run("document.querySelector('#actionCommandDetails summary').click();return true;")
@@ -2672,7 +2680,8 @@ def exercise(html, origin, width):
     assert run("""const rows=[...document.querySelectorAll('#keyboardRows details.shortcut-row')];
       return currentTab==='keyboard' && rows.every(row=>!row.open) &&
         rows[0].querySelector('summary [data-shortcut-name]').textContent==='Volume up' &&
-        rows[0].querySelector('summary [data-shortcut-action]').textContent.toLowerCase().includes('volumeup') &&
+        rows[0].querySelector('summary [data-shortcut-action]').textContent.toLowerCase().includes('volume') &&
+        !rows[0].querySelector('summary [data-shortcut-action]').textContent.toLowerCase().includes('volumeup') &&
         rows[0].querySelectorAll('summary kbd.keycap').length>=3 &&
         rows[0].querySelector('summary [data-enabled-state]').textContent==='Enabled' &&
         rows[1].querySelector('summary [data-enabled-state]').textContent==='Disabled' &&

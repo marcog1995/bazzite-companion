@@ -178,16 +178,20 @@ def edit_stamp(row):
 
 def reviewed_actions(records,owner,kind,steps,warnings=None):
     actions = choices(records,owner,kind)
-    # A saved CEC command remains bound to its canonical ID and command.
+    # A saved CEC command or legacy alias ID remains bound to its canonical ID and command.
     # Only the live catalog can authorize actual execution.
-    missing = {s['id'] for s in steps if s['id'] not in actions and s['id'].startswith('displays-')}
+    missing = {s['id'] for s in steps if s['id'] not in actions and (s['id'].startswith('displays-') or s['id'].startswith('aliases-'))}
     if missing:
-        full = remote_integrations.registry(authority(owner),automation=True,reviewed_cec=True)
+        full = remote_integrations.registry(authority(owner),automation=True,reviewed_cec=True,include_aliases=True)
         for key in missing:
             item = full.get(key)
-            if item and item['name'].startswith('HDMI-CEC:'):
+            if item and not item.get('wrapper') and (item['name'].startswith('HDMI-CEC:') or item.get('alias')):
+                if item.get('alias'):
+                    canonical = next((cand for cand in actions.values() if item['name'] in cand.get('aliases',())), None)
+                    if canonical:
+                        item = {**item, 'name': canonical['name'], 'group': canonical['group'], 'canonicalId': canonical['id']}
                 actions[key] = item
-                if warnings is not None:
+                if warnings is not None and item['name'].startswith('HDMI-CEC:'):
                     warnings.append(item['name']+' — Currently unavailable')
     return actions
 
@@ -299,7 +303,7 @@ def parameters(operation,values):
 
 def choices(records,owner,kind):
     scopes = authority(owner)
-    options = remote_integrations.registry(scopes,automation=True)
+    options = remote_integrations.registry(scopes,automation=True,include_aliases=False)
     installed = manager_components.installed_components()
     for key,(operation,name,component) in PARAMETERS.items():
         if operation in STEAM_PARAMS and (not installed.get('decky') or not
@@ -433,7 +437,7 @@ def steam_permissions(row, records, scopes, seen=None):
             steam_permissions(records[key],records,scopes,seen)
         elif key in PARAMETERS and PARAMETERS[key][0] in STEAM_PARAMS:
             steam_bridge.validate(steam_command(PARAMETERS[key][0],step.get('params')),scopes)
-        elif key.startswith(('steam-','aliases-')) and 'steam-downloads' not in scopes:
+        elif key.startswith(('steam-','aliases-')) and not {'steam-view','steam-downloads'}.issubset(scopes):
             if any(item.get('steamCommand') and item['id']==key
                    for group in manager_catalog.ssh_command_catalog()['groups'] for item in group['entries']):
                 raise PermissionError

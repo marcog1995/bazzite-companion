@@ -31,21 +31,21 @@ try{
     {targets:data.deviceType==='Mouse'?{mouse:'Pointer'}:{keyboard:'Keys'}}:deviceCatalog);
   [...catalog.querySelectorAll('button')].find(b=>b.textContent==='Add automation').click();
   const [cycle,when,filterMode,deviceType]=catalog.querySelectorAll('select');
-  if(cycle.value!=='wake'||cycle.querySelector('option:disabled')?.text!=='— Startup & Wake —')throw Error('Missing wake group');
+  if(cycle.value!=='wake'||!cycle.querySelector('optgroup[label="Startup & Wake"]'))throw Error('Missing wake group');
   when.value='wake-any';await when.onchange();
   filterMode.value='selected';await filterMode.onchange();
   deviceType.value='Mouse';await deviceType.onchange();
   if(!catalog.querySelector('input[value=mouse]')||catalog.querySelector('input[value=keyboard]'))throw Error('Wake device filter');
   filterMode.value='type';when.value='wake-none';await when.onchange();
-  if(deviceType.parentElement.hidden||catalog.querySelector('input[value=mouse]')?.closest('.tool-stack')?.hidden===false)throw Error('Unexpected wake source');
+  if(deviceType.closest('.tool-field').hidden||catalog.querySelector('input[value=mouse]')?.closest('.tool-stack')?.hidden===false)throw Error('Unexpected wake source');
   when.value='wake';await when.onchange();
-  if(!deviceType.parentElement.hidden)throw Error('Every wake filter');
+  if(!deviceType.closest('.tool-field').hidden)throw Error('Every wake filter');
   for(const width of [360,1040]){
     catalog.style.width=width+'px';
     for(const detection of ['wake','wake-any','wake-none']){
       when.value=detection;await when.onchange();
       if(when.getBoundingClientRect().width>width||cycle.getBoundingClientRect().width>width||
-         filterMode.parentElement.hidden!==(detection==='wake'))throw Error('Wake editor sizing or visibility');
+         filterMode.closest('.tool-field').hidden!==(detection==='wake'))throw Error('Wake editor sizing or visibility');
     }
   }
   catalog.style.removeProperty('width');
@@ -66,6 +66,8 @@ try{
   },null,false);
   await new Promise(resolve=>setTimeout(resolve,10));
   if(!catalog.textContent.includes(title.name))throw Error('Steam library');
+  if(catalog.querySelectorAll('.steam-tools .bcm-combo-trigger').length!==3)
+    throw Error('Steam filters and destination must use shared selectors');
   const steamSearch=catalog.querySelector('input[type=search]');
   steamSearch.value='other';steamSearch.oninput();
   if(!catalog.textContent.includes('Other')||catalog.textContent.includes(title.name)||
@@ -86,6 +88,10 @@ try{
   };
   await bcmCompanion.wakeAutomations(catalog,requestTool);
   await clickTool('Game Mode Switch');
+  await clickTool('Add step');
+  if(!catalog.dataset.dirty)throw Error('Missing added step change');
+  await [...catalog.querySelectorAll('button')].filter(b=>b.textContent==='Remove').at(-1).onclick();
+  if(catalog.dataset.dirty)throw Error('Removing added step left an unsaved change');
   const [,,filter,category]=catalog.querySelectorAll('select');
   if(category.value!=='Controller')throw Error('Missing preset filter');
   filter.value='selected';await filter.onchange();
@@ -153,9 +159,28 @@ try{
   await catalog.refreshCatalog();
   if(!catalog.querySelector('details[data-key]').open)throw Error('Lost open automation');
   await clickTool('Edit');
+  const ruleName=catalog.querySelector('input[type=text]');
+  const originalName=ruleName.value;
+  ruleName.value+=' changed';ruleName.dispatchEvent(new Event('input',{bubbles:true}));
+  if(!catalog.dataset.dirty)throw Error('Missing rule change');
+  ruleName.value=originalName;ruleName.dispatchEvent(new Event('input',{bubbles:true}));
+  if(catalog.dataset.dirty)throw Error('Loading a saved Steam target changed the baseline');
   const grouped=catalog.querySelector('select');
-  if(grouped.querySelectorAll('option:disabled').length!==6||grouped.value!=='game+'||
+  if(grouped.querySelectorAll('optgroup').length!==6||grouped.value!=='game+'||
      grouped.querySelector('option[value="idle+"]'))throw Error('When groups and supported events');
+  const eventCombo=grouped.closest('.bcm-combo');
+  if(!eventCombo||eventCombo.querySelector('input[type=search]'))throw Error('Search input must not be visible when combobox is closed');
+  const eventTrigger=eventCombo.querySelector('.bcm-combo-trigger');
+  if(!eventTrigger)throw Error('Missing combobox trigger');
+  eventTrigger.click();
+  const eventSearch=document.querySelector('.bcm-combo-panel .bcm-combo-search');
+  if(!eventSearch)throw Error('Missing search input inside open combobox');
+  eventSearch.value='zzz-no-match';eventSearch.dispatchEvent(new Event('input'));
+  if(grouped.value!=='game+')throw Error('Event search mutated selection');
+  if(!document.querySelector('.bcm-combo-panel .bcm-combo-empty'))throw Error('Missing empty state in combobox');
+  eventSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  if(document.querySelector('.bcm-combo-panel'))throw Error('Escape did not close combobox');
+  if(grouped.value!=='game+'||grouped.querySelectorAll('optgroup').length!==6)throw Error('Event search reset failed');
   const choices=[...grouped.options].filter(o=>!o.disabled);
   if(new Set(choices.map(o=>o.value)).size!==choices.length||
      choices.some(o=>!o.value)||grouped.querySelectorAll('option:disabled:checked').length)throw Error('Invalid event menu');
@@ -169,7 +194,7 @@ try{
   if(conditions.length!==2)throw Error('Condition group');
   conditions[0].value='time';conditions[0].onchange();
   if(catalog.querySelectorAll('input[type=time]').length!==2)throw Error('Time range fields');
-  if(conditions[0].querySelectorAll('option:disabled').length!==2)throw Error('Condition categories');
+  if(conditions[0].querySelectorAll('optgroup').length!==2)throw Error('Condition categories');
   let validationError;
   catalog.addEventListener('bcm-result',event=>{validationError=event.detail.error&&event.detail.message;},{once:true});
   await clickTool('Check sequence');
@@ -208,7 +233,7 @@ try{
     document.documentElement.dataset.theme=theme;
     catalog.style.width=w+'px';
     const bounds=opts.getBoundingClientRect();
-    const rects=[...opts.querySelectorAll('select,input,button')].map(e=>e.getBoundingClientRect());
+    const rects=[...opts.querySelectorAll('select:not(.bcm-combo-native),input,button')].map(e=>e.getBoundingClientRect());
     if(!bounds.width||opts.scrollWidth>opts.clientWidth+1||rects.some((r,i)=>r.width<35||r.height<32||r.left<bounds.left-1||r.right>bounds.right+1||
         rects.slice(i+1).some(t=>Math.min(t.right,r.right)>Math.max(t.left,r.left)+1&&Math.min(t.bottom,r.bottom)>Math.max(t.top,r.top)+1)))
       throw Error('Retry control geometry '+w+' '+JSON.stringify(rects));
@@ -226,7 +251,11 @@ try{
      catalog.querySelectorAll('.rule-subgroup .rule-row').length!==1)throw Error('Saved subgroup lost');
   catalog.querySelector('.rule-subgroup [aria-label="Remove condition"]').click();
   if(catalog.querySelector('.rule-subgroup')||catalog.querySelectorAll('.rule-row').length!==1)throw Error('Empty subgroup retained');
-  await clickTool('Cancel');
+  const cancelPromise=clickTool('Cancel');
+  await new Promise(resolve=>setTimeout(resolve,10));
+  const confirmDiscard=document.querySelector('dialog.bcm-question[open]');
+  if(confirmDiscard){[...confirmDiscard.querySelectorAll('button')].find(b=>/confirm|ok|yes|discard|continue/i.test(b.textContent))?.click();}
+  await cancelPromise;
   const routine={id:'routine-a',name:'Morning',kind:'routine',enabled:true,local:true,registered:true,steps:[]};
   const transitions=[];
   await bcmCompanion.actions(catalog,async data=>{
@@ -283,9 +312,9 @@ try{
   const form=bcmCompanion.deviceForm(inventory,()=>{},async()=>inventory);
   const display=form.querySelector('select');
   display.value='one';display.onchange();
-  await form.querySelector('button:last-child').onclick();
+  await [...form.querySelectorAll('button:not(.bcm-combo-trigger)')].at(-1).onclick();
   if(display===form.querySelector('select')||form.querySelector('select').value!=='one')throw Error('Refresh lost selection');
-  const type=catalog.querySelector('[aria-label=Type]'),search=catalog.querySelector('input');
+  const type=catalog.querySelector('select[aria-label=Type]'),search=catalog.querySelector('input');
   type.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
   type.focus({preventScroll:true});
   if(getComputedStyle(type).outlineStyle!=='none')throw Error('Pointer left a launcher focus outline');
@@ -294,7 +323,7 @@ try{
     throw Error('Launcher keyboard outline extends outside the filter');
   type.blur();
   for(const scope of ['saved','all']){
-    const section=catalog.querySelector('[aria-label=Applications]');
+    const section=catalog.querySelector('select[aria-label=Applications]');
     section.value=scope;section.onchange();
     for(const [kind,text,expected] of [['Game','portal',1],['App','portal',0],['','absent',0],['','2',1]]){
       type.value=kind;search.value=text;search.oninput();
@@ -302,8 +331,19 @@ try{
         throw Error('Application filtering failed');
     }
   }
-  const section=catalog.querySelector('[aria-label=Applications]');
+  const section=catalog.querySelector('select[aria-label=Applications]');
   section.value='saved';section.onchange();
+  // Verify shared canonical snapshot and dirty-flag sync (add+remove & edit+revert stay clean).
+  if(bcmCompanion.canonicalSnapshot({b:1,a:2})!==bcmCompanion.canonicalSnapshot({a:2,b:1}))
+    throw Error('canonicalSnapshot key ordering');
+  if(bcmCompanion.canonicalSnapshot([1,2])===bcmCompanion.canonicalSnapshot([2,1]))
+    throw Error('canonicalSnapshot lost array order');
+  const dirtyProbe=document.createElement('div');
+  const baseBindings=[{name:'One',key:'K',modifiers:['CTRL','SHIFT']}];
+  if(bcmCompanion.syncDirtyFlag(dirtyProbe,baseBindings,[...baseBindings,{name:'Temp',key:'L',modifiers:['CTRL','ALT']}])!==true||
+     !dirtyProbe.dataset.dirty)throw Error('syncDirtyFlag missed added item');
+  if(bcmCompanion.syncDirtyFlag(dirtyProbe,baseBindings,[...baseBindings])!==false||
+     dirtyProbe.dataset.dirty)throw Error('syncDirtyFlag stayed dirty after removing added item');
   const original=items[0];
   for(const name of ['Portal 2 renamed',null,'Portal 2 restored']){
     items=name?[{...original,name}]:[];

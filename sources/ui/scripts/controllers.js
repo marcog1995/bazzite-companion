@@ -33,10 +33,14 @@ function filterMappings(kind,reset=false){
  const search=$(kind+'Search'),filter=$(kind+'Filter'),rows=$(kind+'Rows').children;
  if(reset){search.value='';filter.value=''}
  const query=search.value.trim().toLowerCase();
+ const targetMap=new Map(aliasOptions().map(t=>[t.id,t]));
  let count=0;
  for(const row of rows){
   const enabled=row.querySelector('[data-f="enabled"]').checked;
-  const text=[row.querySelector('summary').textContent,row.querySelector('.mapping-symbols')?.title,...Array.from(row.querySelectorAll('input,option:checked'),el=>el.textContent||el.value)].join(' ');
+  const actionSel=row.querySelector('[data-f="action"]');
+  const target=actionSel?targetMap.get(actionSel.value):null;
+  const aliasText=target?[target.label,target.category,...(target.aliases||[])].join(' '):'';
+  const text=[row.querySelector('summary').textContent,row.querySelector('.mapping-symbols')?.title,aliasText,...Array.from(row.querySelectorAll('input:not([type=search]),option:checked'),el=>el.textContent||el.value)].join(' ');
   row.hidden=Boolean(filter.value&&enabled!==(filter.value==='on'))||!text.toLowerCase().includes(query);
   if(!row.hidden)count++;
  }
@@ -48,15 +52,28 @@ for(const kind of ['controller','keyboard']){
   if(event.target.matches('[data-f="enabled"]')&&$(kind+'Filter').value)filterMappings(kind);
  });
 }
+function displayBindingName(b){
+ const raw=b?.name??b?.action??'';
+ if(typeof raw==='string'&&['switch to plasma','switch to kde plasma'].includes(raw.trim().toLowerCase())){
+  const act=String(b?.action||'').trim();
+  if(['target:builtin:PlasmaDesktop','session-plasma','desktop-mode'].includes(act))return 'Switch to Desktop Mode';
+ }
+ return raw;
+}
 function renderController(openIndex=-1){
  $('controllerInstallStatus').textContent=controller.installed?'Configuration installed':'Editing package defaults';
  const opts=controllerActions(),buttons=controller.buttons||buttonsFor(controllerKind);
- $('controllerRows').innerHTML=controller.bindings.map((b,i)=>`<details class="controller-card" data-crow="${i}" data-details-key="controller-row:${esc(controllerKind)}:${esc(b.sync_id||b.name||i)}" data-default-open="0" ${i===openIndex?'open':''}><summary><span class="controller-summary"><strong>${esc(b.name||b.action)}</strong><small><span class="mapping-symbols" aria-label="${esc(displayButtons(b.buttons))}" title="${esc(displayButtons(b.buttons))}">${b.buttons.map(key=>buttonGlyph(key,controllerKind)).join(' + ')}</span> · <span data-shortcut-action>${esc(actionLabel(b.action))}</span>${b.enabled===false?' · Disabled':''}</small></span></summary><div class="controller-card-body"><div class="controller-edit-grid"><div class="field"><label for="controller-name-${i}">Shortcut name</label><input id="controller-name-${i}" data-f="name" aria-description="Up to 100 characters" value="${esc(b.name??b.action)}"></div><div class="field"><label for="controller-action-${i}">Action</label><select id="controller-action-${i}" data-f="action">${unavailableActionOption(b.action,opts)}${opts.map(id=>`<option value="${esc(id)}" ${id===b.action?'selected':''}>${esc(actionLabel(id))}</option>`).join('')}</select></div></div><div class="field"><span>Button combination</span><div class="controller-button-slots" role="group" aria-label="Button combination">${[0,1,2].map(slot=>`<label><small>Button ${slot+1}${slot===2?' (optional)':''}</small><select data-button-slot="${slot}">${controllerButtonOptions(buttons,b.buttons[slot]||'',slot===2)}</select></label>`).join('')}</div></div><div class="controller-edit-grid"><div class="field"><label for="controller-hold-${i}">Hold time (ms)</label><input id="controller-hold-${i}" data-f="hold_ms" type="number" min="100" max="15000" value="${Number(b.hold_ms)}"></div><div class="field"><label for="controller-cooldown-${i}">Cooldown (ms)</label><input id="controller-cooldown-${i}" data-f="cooldown_ms" type="number" min="0" max="60000" value="${Number(b.cooldown_ms??0)}"></div></div><div class="controls"><label><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" data-cdel="${i}">Delete shortcut</button></div></div></details>`).join('');
+ $('controllerRows').innerHTML=controller.bindings.map((b,i)=>{const shownName=displayBindingName(b);return `<details class="controller-card" data-crow="${i}" data-details-key="controller-row:${esc(controllerKind)}:${esc(b.sync_id||shownName||i)}" data-default-open="0" ${i===openIndex?'open':''}><summary><span class="controller-summary"><strong>${esc(shownName||b.action)}</strong><small><span class="mapping-symbols" aria-label="${esc(displayButtons(b.buttons))}" title="${esc(displayButtons(b.buttons))}">${b.buttons.map(key=>buttonGlyph(key,controllerKind)).join(' + ')}</span> · <span data-shortcut-action>${esc(actionLabel(b.action))}</span>${b.enabled===false?' · Disabled':''}</small></span></summary><div class="controller-card-body"><div class="controller-edit-grid"><div class="field"><label for="controller-name-${i}">Shortcut name</label><input id="controller-name-${i}" data-f="name" aria-description="Up to 100 characters" value="${esc(shownName)}"></div><div class="field"><label for="controller-action-${i}">Action</label><select id="controller-action-${i}" data-f="action">${unavailableActionOption(b.action,opts)}${opts.map(id=>`<option value="${esc(id)}" ${id===b.action?'selected':''}>${esc(actionLabel(id))}</option>`).join('')}</select></div></div><div class="field"><span>Button combination</span><div class="controller-button-slots" role="group" aria-label="Button combination">${[0,1,2].map(slot=>`<label><small>Button ${slot+1}${slot===2?' (optional)':''}</small><select data-button-slot="${slot}">${controllerButtonOptions(buttons,b.buttons[slot]||'',slot===2)}</select></label>`).join('')}</div></div><div class="controller-edit-grid"><div class="field"><label for="controller-hold-${i}">Hold time (ms)</label><input id="controller-hold-${i}" data-f="hold_ms" type="number" min="100" max="15000" value="${Number(b.hold_ms)}"></div><div class="field"><label for="controller-cooldown-${i}">Cooldown (ms)</label><input id="controller-cooldown-${i}" data-f="cooldown_ms" type="number" min="0" max="60000" value="${Number(b.cooldown_ms??0)}"></div></div><div class="controls"><label><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" data-cdel="${i}">Delete shortcut</button></div></div></details>`;}).join('');
  document.querySelectorAll('[data-crow]').forEach((row,i)=>wireShortcutName(row,controller.bindings[i]));
- document.querySelectorAll('[data-cdel]').forEach(el=>el.onclick=()=>{
-   readController();const idx=Number(el.dataset.cdel);controller.bindings.splice(idx,1);changedSections.add('controller-mappings');
+ document.querySelectorAll('[data-cdel]').forEach(el=>el.onclick=()=>run(async()=>{
+   readController();const idx=Number(el.dataset.cdel);const b=controller.bindings[idx];
+   if(!b)return;
+   const targetName=displayBindingName(b)||b.action||'this shortcut';
+   if(!await bcmCompanion.confirmDelete({type:'Controller Shortcut',name:targetName,detail:'Save to persist the removal.'}))return;
+   controller.bindings.splice(idx,1);
    renderController(-1);
- });
+   syncControllerDraftState();
+ }));
  document.querySelectorAll('[data-crow] [data-f="action"]').forEach(sel=>sel.onchange=()=>{
    const req=minHoldForAction(sel.value);
    if(req>100){
@@ -70,6 +87,7 @@ function renderController(openIndex=-1){
    updateControllerOverlap();
  });
  updateControllerOverlap();
+ bcmCompanion.enhanceSelects($('controllerRows'));
  applyDetailsState($('controllerRows'));
  filterMappings('controller',openIndex>=0);
 }
@@ -398,10 +416,13 @@ function renderWakeDevices(payload){
   const remove='<button class="btn tiny warning" type="button" data-wake-remove="'+esc(device.id)+'">'+(connected?'Remove Device':'Forget Device')+'</button>';
   const saved=device.wakeDesired!==undefined&&device.wakeDesired!==null&&device.wakeDesired!==device.hardwareEnabled?
    '<p class="mini-note">Saved wake preference · '+(device.wakeDesired?'Enabled':'Disabled')+'</p>':'';
-  const statusText=device.state||(connected?'Connected':'Disconnected');
+  const rawState=device.state||'';
+  const wakeTone=rawState==='Enabled'?'success':rawState==='Requires Configuration'?'warning':rawState==='Error'?'error':'neutral';
+  const wakeBadge=rawState&&(!connected&&rawState==='Disconnected')
+   ?'':'<span class="badge '+wakeTone+'" data-wake-state>'+esc(rawState==='Enabled'?'Wake enabled':rawState==='Disabled'?'Wake disabled':rawState)+'</span>';
   return '<article class="wake-device wake-row" data-wake-device="'+esc(device.id)+'">'+
    '<div class="wake-row-name"><strong>'+esc(device.name)+'</strong><span class="mini-note">'+esc(deviceIdentity(device))+'</span></div>'+
-   '<div class="wake-row-status"><span class="chip neutral">'+esc(device.connection||'Unknown')+'</span><span class="badge '+(connected?'success':'neutral')+'" data-wake-connection>'+esc(connected?'Connected':'Disconnected')+'</span><span class="badge '+(device.enabled?'success':'neutral')+'" data-wake-state>'+esc(statusText)+'</span></div>'+
+   '<div class="wake-row-status"><span class="chip neutral">'+esc(device.connection||'Unknown')+'</span><span class="badge '+(connected?'success':'neutral')+'" data-wake-connection>'+esc(connected?'Connected':'Disconnected')+'</span>'+wakeBadge+'</div>'+
    '<div class="wake-row-toggle">'+toggle+'</div>'+
    '<details class="wake-row-details" data-options="'+esc(device.id)+'" data-details-key="wake-row:'+esc(device.id)+'" data-default-open="0"><summary>Details &amp; verification</summary><div class="wake-row-details-body">'+
    hubLabel+saved+observed+lastReconnect+test+'<p class="mini-note">'+esc(device.diagnostic)+'</p>'+
@@ -424,6 +445,8 @@ function renderWakeDevices(payload){
  $('wakeAdapterRows').querySelectorAll('[data-interval]').forEach(el=>{
   if(drafts.has(el.dataset.interval)){el.value=drafts.get(el.dataset.interval);el.dataset.dirty='1';}
  });
+ bcmCompanion.enhanceSelects($('detectedControllerRows'));
+ bcmCompanion.enhanceSelects($('detectedOtherRows'));
 }
 async function loadWakeDevices(rescan=false){
  if(wakeLoading||wakeBusy)return;
@@ -511,8 +534,11 @@ $('wakeDevices').onclick=async event=>{
   if(wakeConfirmShared&&!await bcmCompanion.ask('Enable wake on this shared USB path? Other devices on it may also be able to wake the PC.'))return;
   run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRetry,action:'retry',confirmed:Boolean(wakeConfirmShared)}));
  }
- if(wakeRemove&&await bcmCompanion.ask('Remove this device and its saved Wake on Controller settings from Bazzite Companion?')){
-  run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRemove,action:'remove',confirmed:true}));
+ if(wakeRemove){
+  const devName=lastWakePayload?.devices?.find(d=>d.id===wakeRemove)?.name||'this device';
+  if(await bcmCompanion.confirmDelete({type:'Saved Device',name:devName,detail:'Its saved Wake on Controller settings will be removed from Bazzite Companion.',confirmLabel:'Remove'})){
+   run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRemove,action:'remove',confirmed:true}));
+  }
  }
  if(wakeRestore)run(()=>runWakeOperation('/api/controller/wake',{id:wakeRestore,action:'restore'}));
  if(wakeTest)run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeTest,action:'test'}));
@@ -539,6 +565,29 @@ $('wakeAdapterRows').onclick=async event=>{
   run(()=>runWakeOperation('/api/controller/wake',{id:adapterRestore,action:'restore'}));
  }
 };
+let controllerBaseline=null;
+function controllerSnapshot(doc=controller){
+ if(!doc||!Array.isArray(doc.bindings))return '';
+ return bcmCompanion.canonicalSnapshot({
+  sync:Boolean($('controllerSync')?.checked),
+  bindings:doc.bindings.map(b=>({
+   name:String(b.name??'').trim(),
+   buttons:[...(Array.isArray(b.buttons)?b.buttons:[])].filter(Boolean),
+   action:String(b.action??''),
+   hold_ms:Number(b.hold_ms),
+   cooldown_ms:Number(b.cooldown_ms??0),
+   enabled:b.enabled!==false,
+  })),
+ });
+}
+function syncControllerDraftState(){
+ if(!controller||controllerBaseline===null)return false;
+ if(document.querySelectorAll('[data-crow]').length===controller.bindings.length)readController();
+ const dirty=controllerSnapshot()!==controllerBaseline;
+ if(dirty)changedSections.add('controller-mappings');
+ else changedSections.delete('controller-mappings');
+ return dirty;
+}
 async function loadController(live=false){
  await loadAliasData();
  const which=$('controllerSelect').value;
@@ -551,6 +600,8 @@ async function loadController(live=false){
  controller=data;
  $('controllerSync').checked=data.syncControllers!==false;
  renderController();
+ controllerBaseline=controllerSnapshot();
+ changedSections.delete('controller-mappings');
  for(const row of $('controllerRows').querySelectorAll('details[data-crow]')){
   const binding=controller.bindings[Number(row.dataset.crow)];
   row.open=open.has(binding.sync_id||binding.name);
@@ -590,8 +641,9 @@ $('controllerAdd').onclick=()=>run(async()=>{
  const binding={name:suggestedShortcutName(defaultAction),buttons:chosen,action:defaultAction.id,
    hold_ms:Math.max(1800,minHoldForAction(defaultAction.id)),cooldown_ms:1500,enabled:true};
  autoNamedShortcuts.add(binding);
- controller.bindings.push(binding);changedSections.add('controller-mappings');
+ controller.bindings.push(binding);
  renderController(controller.bindings.length-1);
+ syncControllerDraftState();
  revealContext($('controllerRows').querySelector('[data-crow="'+(controller.bindings.length-1)+'"]')||$('controllerRows').lastElementChild,{focus:true,initial:true});
 });
 $('controllerSave').onclick=()=>run(async()=>{readController();let r=await api('/api/controller/save',{which:controllerKind,bindings:controller.bindings,sync:$('controllerSync').checked});changedSections.delete('controller-mappings');await loadController();completed(r.message,$('controllerRows'))});

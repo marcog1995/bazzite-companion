@@ -149,25 +149,60 @@
  async function renderMiniSleepTimer(area){
   try{
    const timer=await api('/api/sleep-timer');
-   const statusEl=document.createElement('small');statusEl.className='dim';
+   const card=document.createElement('div');card.className='mini-sleep-timer';
+   const activeBox=document.createElement('div');activeBox.className='sleep-timer-active'+(timer.active||timer.unknown?' is-active':'');
+   const statusWrap=document.createElement('div');statusWrap.className='sleep-timer-active-info';
+   const statusEl=document.createElement('p');statusEl.className='sleep-timer-status';
    statusEl.textContent=timer.active||timer.unknown?sleepTimerLabel(timer):'No active Power Timer.';
+   const originEl=document.createElement('span');originEl.className='badge neutral';
+   const setOrigin=st=>{
+    const isAuto=Boolean(st?.active&&st.origin==='automation');
+    originEl.hidden=!isAuto;
+    originEl.textContent=isAuto?(st.ownerLabel?'Automation · '+st.ownerLabel:'Automation'):'';
+   };
+   setOrigin(timer);
+   statusWrap.append(statusEl,originEl);
+   const cancelBtn=document.createElement('button');cancelBtn.type='button';cancelBtn.className='btn tiny warning';
+   cancelBtn.textContent='Cancel';cancelBtn.disabled=!timer?.active&&!timer?.unknown;
+   activeBox.append(statusWrap,cancelBtn);
+   const presets=document.createElement('div');presets.className='sleep-timer-presets';presets.setAttribute('role','group');presets.setAttribute('aria-label','Duration presets');
+   const minutesInput=document.createElement('input');minutesInput.type='number';
+   Object.assign(minutesInput,{min:1,max:1440,step:1,required:true,value:String(timer.active&&timer.minutes?timer.minutes:30)});
+   minutesInput.setAttribute('aria-label','Minutes (1–1440)');
+   const syncPresets=()=>{
+    const val=Number(minutesInput.value);
+    for(const b of presets.querySelectorAll('button')){
+     const match=Number.isInteger(val)&&Number(b.dataset.minutes)===val;
+     b.setAttribute('aria-pressed',String(match));
+     b.classList.toggle('primary',match);
+    }
+   };
+   for(const mins of bcmCompanion.timerMinutes){
+    const b=document.createElement('button');b.type='button';b.className='btn tiny';b.textContent=`${mins}m`;
+    b.dataset.minutes=String(mins);
+    b.onclick=()=>{minutesInput.value=String(mins);syncPresets();};
+    presets.append(b);
+   }
+   minutesInput.addEventListener('input',syncPresets);
+   syncPresets();
    const actionSel=document.createElement('select');actionSel.setAttribute('aria-label','Timer action');
    actionSel.append(new Option('Suspend','suspend',false,timer?.action!=='shutdown'),
     new Option('Shut down','shutdown',false,timer?.action==='shutdown'));
-   const btns=document.createElement('div');btns.className='mini-quick-row';
-   for(const mins of bcmCompanion.timerMinutes){
-    const b=document.createElement('button');b.type='button';b.className='btn tiny';b.textContent=`${mins} min`;
-    b.onclick=()=>updateTimer({minutes:mins,action:actionSel.value});
-    btns.append(b);
-   }
-   btns.append(bcmCompanion.customTimer(minutes=>updateTimer({minutes,action:actionSel.value})));
-   const cancelBtn=document.createElement('button');cancelBtn.type='button';cancelBtn.className='btn tiny warning';
-   cancelBtn.textContent='Cancel timer';cancelBtn.disabled=!timer?.active&&!timer?.unknown;
+   const startBtn=document.createElement('button');startBtn.type='button';startBtn.className='btn tiny primary';
+   startBtn.textContent='Start';
+   startBtn.onclick=()=>{
+    if(!minutesInput.reportValidity())return;
+    const mins=minutesInput.valueAsNumber;
+    if(!Number.isInteger(mins)||mins<1||mins>1440){feedback.textContent='Choose 1 to 1440 whole minutes.';return;}
+    updateTimer({minutes:mins,action:actionSel.value});
+   };
    cancelBtn.onclick=()=>updateTimer({cancel:true});
+   const controls=document.createElement('div');controls.className='sleep-timer-controls mini-timer-controls';
+   controls.append(actionSel,minutesInput,startBtn);
    const feedback=document.createElement('output');
    feedback.className='error';
    async function updateTimer(data){
-    area.inert=true;
+    area.inert=true;feedback.textContent='';
     try{
      await api('/api/sleep-timer',data);
      notify(data.cancel?'Power Timer cancelled.':`Power Timer set (${data.minutes}m).`);
@@ -177,12 +212,15 @@
    }
    area.updateTimer=state=>{
     if(area.inert||!statusEl.isConnected)return;
-    statusEl.textContent=state.active||state.unknown?sleepTimerLabel(state):'No active Power Timer.';
-    cancelBtn.disabled=!state.active&&!state.unknown;
-    if(state.active&&timer.deadline!==state.deadline)actionSel.value=state.action||'suspend';
-    timer.deadline=state.deadline;
+    const active=Boolean(state?.active||state?.unknown);
+    statusEl.textContent=active?sleepTimerLabel(state):'No active Power Timer.';
+    activeBox.classList.toggle('is-active',active);
+    cancelBtn.disabled=!active;
+    setOrigin(state);
+    timer.deadline=state?.deadline;
    };
-   area.replaceChildren(statusEl,actionSel,btns,cancelBtn,feedback);
+   card.append(activeBox,presets,controls,feedback);
+   area.replaceChildren(card);
   }catch(err){
    area.replaceChildren(Object.assign(document.createElement('small'),{className:'dim',textContent:err.message||'Power Timer unavailable.'}));
   }
