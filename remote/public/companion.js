@@ -1221,7 +1221,7 @@ globalThis.bcmCompanion = (()=>{
   }
 
   function sequenceEditor({root,page,kind,state,request,send,load,out,item,afterWake=false}){
-      root.dataset.editing='true';
+      delete root.dataset.editing;
       const name=input('text',item.name);
       name.maxLength=64;
       const enabled=check('Enabled',item.enabled??true);
@@ -1419,8 +1419,34 @@ globalThis.bcmCompanion = (()=>{
         }
         return send(data);
       };
+      const safeSnapshot=()=>{
+        try{return JSON.stringify(draft(true));}
+        catch{return null;}
+      };
+      let baseline=null;
+      const syncDirty=()=>{
+        if(baseline===null)return;
+        const current=safeSnapshot();
+        if(current!==null&&current===baseline)delete root.dataset.editing;
+        else root.dataset.editing='true';
+      };
+      page.addEventListener('input',event=>{
+        if(event.target?.matches?.('input[type="search"],[data-selector-search]'))return;
+        syncDirty();
+      });
+      page.addEventListener('change',event=>{
+        if(event.target?.matches?.('input[type="search"],[data-selector-search]'))return;
+        syncDirty();
+      });
       page.append(line(button(kind==='routine'?'Save as action':'Save',()=>submit(),true),
-        previewButton(()=>draft(true),state),button('Check sequence',()=>submit(true)),button('Cancel',()=>load())));
+        previewButton(()=>draft(true),state),button('Check sequence',()=>submit(true)),
+        button('Cancel',async()=>{
+          syncDirty();
+          if(root.dataset.editing&&!await bcmCompanion.ask('Discard unsaved changes?'))return;
+          delete root.dataset.editing;
+          return load();
+        })));
+      baseline=safeSnapshot();
     }
   function presets(state){
     const list=[];

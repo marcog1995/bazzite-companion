@@ -402,10 +402,13 @@ function renderWakeDevices(payload){
   const remove='<button class="btn tiny warning" type="button" data-wake-remove="'+esc(device.id)+'">'+(connected?'Remove Device':'Forget Device')+'</button>';
   const saved=device.wakeDesired!==undefined&&device.wakeDesired!==null&&device.wakeDesired!==device.hardwareEnabled?
    '<p class="mini-note">Saved wake preference · '+(device.wakeDesired?'Enabled':'Disabled')+'</p>':'';
-  const statusText=device.state||(connected?'Connected':'Disconnected');
+  const rawState=device.state||'';
+  const wakeTone=rawState==='Enabled'?'success':rawState==='Requires Configuration'?'warning':rawState==='Error'?'error':'neutral';
+  const wakeBadge=rawState&&(!connected&&rawState==='Disconnected')
+   ?'':'<span class="badge '+wakeTone+'" data-wake-state>'+esc(rawState==='Enabled'?'Wake enabled':rawState==='Disabled'?'Wake disabled':rawState)+'</span>';
   return '<article class="wake-device wake-row" data-wake-device="'+esc(device.id)+'">'+
    '<div class="wake-row-name"><strong>'+esc(device.name)+'</strong><span class="mini-note">'+esc(deviceIdentity(device))+'</span></div>'+
-   '<div class="wake-row-status"><span class="chip neutral">'+esc(device.connection||'Unknown')+'</span><span class="badge '+(connected?'success':'neutral')+'" data-wake-connection>'+esc(connected?'Connected':'Disconnected')+'</span><span class="badge '+(device.enabled?'success':'neutral')+'" data-wake-state>'+esc(statusText)+'</span></div>'+
+   '<div class="wake-row-status"><span class="chip neutral">'+esc(device.connection||'Unknown')+'</span><span class="badge '+(connected?'success':'neutral')+'" data-wake-connection>'+esc(connected?'Connected':'Disconnected')+'</span>'+wakeBadge+'</div>'+
    '<div class="wake-row-toggle">'+toggle+'</div>'+
    '<details class="wake-row-details" data-options="'+esc(device.id)+'" data-details-key="wake-row:'+esc(device.id)+'" data-default-open="0"><summary>Details &amp; verification</summary><div class="wake-row-details-body">'+
    hubLabel+saved+observed+lastReconnect+test+'<p class="mini-note">'+esc(device.diagnostic)+'</p>'+

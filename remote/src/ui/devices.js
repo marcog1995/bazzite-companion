@@ -154,13 +154,15 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
     if (d.canTest && inv.sessionSwitch?.canTest) {
       controls.push(button('Verify Wake', () => h.deviceAction({action:'test', id:d.id})));
     }
+    const wakeStateText = !connected && d.state === 'Disconnected' ? '' : (d.state || '');
+    const subtitleParts = [...new Set([d.connection, connected ? 'Connected' : 'Disconnected', wakeStateText].filter(Boolean))];
     wakeSection.append(node('div', {class:'item stack'},
       node('div', {class:'toolbar spread'},
         node('div', {}, node('strong', {class:'toolbar'}, bcmCompanion.deviceSymbol(d), d.name),
-          notice([...new Set([d.connection, connected ? 'Connected' : 'Disconnected', d.state].filter(Boolean))].join(' · '))),
+          notice(subtitleParts.join(' · '))),
         row(...controls)),
       d.managerOnly && notice('Change this permission in Manager → Devices & Wake.'),
-      typeof d.hardwareEnabled==='boolean' && notice((d.hubWake?'Hub':'Hardware')+' wake permission: '+(d.hardwareEnabled?'Enabled':'Disabled')+'. Physical wake support depends on the device and PC.'),
+      typeof d.hardwareEnabled==='boolean' && d.hubWake && notice('Hub wake permission: '+(d.hardwareEnabled?'Enabled':'Disabled')+'. Physical wake support depends on the device and PC.'),
       d.hubWake && node('details',{'data-group':'wake-hub-'+d.id},node('summary',{},'Shared USB hub'),notice([d.hubWake.name,d.hubWake.location].filter(Boolean).join(' · '))),
       d.diagnostic && notice(d.diagnostic)));
   }
@@ -176,7 +178,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
   }
   root.append(card(
     node('h2', {}, 'Startup & Wake'),
-    notice('Runs after the first ready user session of a boot or after resume. Device detection lasts six seconds.'),
+    notice('Runs after the first ready user session of a boot or after resume. Startup observes connected devices for 10 seconds after login is ready; Wake observes reconnections for 6 seconds after resume.'),
     wakeAutoHost));
 
   // Advanced Wake Settings (collapsed).
@@ -184,7 +186,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
   const advBody = node('div', {class:'stack'});
   const modes = inv.sleep?.modes?.length ? inv.sleep.modes : (inv.sleep?.states || []);
   if (modes.length) advBody.append(notice(`Kernel suspend modes: ${modes.join(', ')}${inv.sleep?.active ? ' · Active: ' + inv.sleep.active : ''}`));
-  advBody.append(notice(`Device observation window: ${inv.resumeWindow || 6} seconds.`));
+  advBody.append(notice(`Observation windows: 10 seconds after Startup, ${inv.resumeWindow || 6} seconds after Wake.`));
   if (Array.isArray(inv.adapters) && inv.adapters.length) {
     advBody.append(node('h3', {}, 'Bluetooth Adapters'),
       ...inv.adapters.map(a => notice(`${a.name} (${a.location || 'Unavailable'}) · ${a.state}${a.diagnostic ? ' · ' + a.diagnostic : ''}`)));

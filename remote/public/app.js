@@ -109,12 +109,17 @@ const editorChanged = () => {
   if (formRoutes.has(route)) editingForm = true;
   updates.changed();
 };
+const isFilterControl=target=>Boolean(target?.matches?.('input[type="search"],[data-selector-search]')||target?.closest?.('.mapping-filter'));
 view.addEventListener('input',event=>{
+  if(isFilterControl(event.target))return;
   const editor=event.target.closest('[data-editor-key]');
   if(editor)editor.dataset.dirty='1';
   editorChanged();
 });
-view.addEventListener('change',editorChanged);
+view.addEventListener('change',event=>{
+  if(isFilterControl(event.target))return;
+  editorChanged();
+});
 document.addEventListener('close',updates.changed,true);
 view.addEventListener('toggle',updates.changed,true);
 
