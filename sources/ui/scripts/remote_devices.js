@@ -79,32 +79,36 @@ function renderPairedDevices(devices,streaming){
    '[data-permission="'+selected+'"]')?.focus({preventScroll:true});
  }
 }
-// Local HTTP sends the device token unencrypted. Start with the permissions that do
-// not type on the PC, run scripts or move files. The backend checks the same list.
-const SENSITIVE_PAIR_SCOPES=['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput','remoteSteamView','remoteSteamUninstall','remoteSteamInstall','remoteSteamDownloads'];
 function pairOverHttp(){return $('remotePairConnection').value==='http';}
-function selectedSensitiveScopes(){
- return SENSITIVE_PAIR_SCOPES.filter(id=>$(id).checked&&!$(id).closest('label').hidden)
-  .map(id=>$(id).closest('label').querySelector('strong').textContent);
+function pairChecks(){
+ const registry=remoteConnection?.pairScopes||Object.keys(scopeLabels);
+ return [...$('remotePairDevice').querySelectorAll('input[data-scope]')].filter(c=>registry.includes(c.dataset.scope));
 }
-const steamGrants=['remoteSteamDownloads','remoteSteamInstall','remoteSteamUninstall'];
-function updateSteamGrants(){
- for(const id of steamGrants){
-  $(id).disabled=!$('remoteSteamView').checked;
-  if($(id).disabled)$(id).checked=false;
+function selectedPairChecks(){
+ return pairChecks().filter(c=>c.checked&&!c.disabled&&!c.closest('label').hidden);
+}
+function selectedSensitiveScopes(){
+ return selectedPairChecks().filter(c=>Object.hasOwn(UNENCRYPTED_CONFIRMATIONS,c.dataset.scope))
+  .map(c=>c.closest('label').querySelector('strong').textContent);
+}
+function updatePairDependencies(){
+ const base=$('remoteConfiguration').checked&&$('remoteControl').checked;
+ const requirements={integrations:base&&!pairOverHttp(),automation:base&&$('remoteCustom').checked,
+  'open-path':base&&$('remoteCustom').checked&&$('remoteAutomation').checked&&!pairOverHttp()};
+ for(const check of pairChecks()){
+  const scope=check.dataset.scope;
+  check.disabled=scope.startsWith('steam-')&&scope!=='steam-view'?!$('remoteSteamView').checked:requirements[scope]===false;
+  if(check.disabled)check.checked=false;
  }
 }
-$('remoteSteamView').addEventListener('change',updateSteamGrants);
+$('remotePairDevice').addEventListener('change',event=>{
+ if(event.target.dataset.scope){clearRemoteInvite();updatePairDependencies();}
+});
 function resetPairPermissions(){
  const http=pairOverHttp();
- const integrations=$('remoteIntegrations');
- const integrationsLabel=$('remoteIntegrationsScope');
- if(integrationsLabel)integrationsLabel.hidden=http;
- $('remotePairDevice').querySelectorAll('input[type=checkbox]').forEach(check=>{
-  check.checked=!steamGrants.includes(check.id)&&!(http&&(SENSITIVE_PAIR_SCOPES.includes(check.id)||check.id==='remoteIntegrations'));
- });
- updateSteamGrants();
- if(integrations&&http)integrations.checked=false;
+ $('remoteIntegrationsScope').hidden=$('remoteOpenPathScope').hidden=http;
+ for(const check of pairChecks())check.checked=true;
+ updatePairDependencies();
  $('remoteHttpPairWarning').hidden=!http;
  resetPairPermissions.connection=$('remotePairConnection').value;
 }

@@ -77,21 +77,22 @@
 <details class="remote-section remote-pair-panel" id="remotePairDevice"><summary>Pair Device</summary><div class="remote-section-content">
 <label class="field">Connection<select id="remotePairConnection"></select></label>
 <p class="mini-note">Choose what this device may do. On HTTPS and Tailscale all available permissions start selected. The device gains access after it completes pairing.</p>
-<p class="alertbox" id="remoteHttpPairWarning" hidden>Local HTTP is not encrypted. Permissions that type on the PC, run scripts, stream or move files start unselected. Use Local HTTPS or Tailscale for full remote control.</p>
+<p class="alertbox" id="remoteHttpPairWarning" hidden>Local HTTP is not encrypted. Review the selected permissions before sharing a pairing code. Use Local HTTPS or Tailscale for full remote control.</p>
 <div class="permission-grid">
- <label><input id="remoteConfiguration" type="checkbox" checked><span><strong>Shared settings</strong><small>View and edit mappings, profiles, aliases and favorites.</small></span></label>
- <label><input id="remoteControl" type="checkbox" checked><span><strong>PC actions</strong><small>Run actions such as changing volume or switching modes.</small></span></label>
- <label id="remoteClipboardScope"><input id="remoteClipboard" type="checkbox" checked><span><strong>Clipboard</strong><small>Read or send text and type it on the PC.</small></span></label>
- <label><input id="remoteCustom" type="checkbox" checked><span><strong>Custom actions</strong><small>Run registered scripts when PC actions are also allowed.</small></span></label>
- <label id="remoteStreamingScope" hidden><input id="remoteStreaming" type="checkbox" checked><span><strong>Remote Streaming</strong><small>See, hear and control the PC.</small></span></label>
- <label id="remoteFileScope" hidden><input id="remoteFiles" type="checkbox" checked><span><strong>File Transfer</strong><small>Save files directly to your PC and receive files it sends to this device.</small></span></label>
- <label id="remoteInputScope" hidden><input id="remoteInput" type="checkbox" checked><span><strong>Remote Input</strong><small>Move the PC pointer and send keyboard input from this device.</small></span></label>
- <label id="remoteIntegrationsScope"><input id="remoteIntegrations" type="checkbox" checked><span><strong>Manage external integrations</strong><small>Issue automation credentials and toggle integrations (HTTPS only).</small></span></label>
- <label><input id="remoteSteamView" type="checkbox" checked><span><strong>View Steam</strong><small>See the Steam library, downloads and running games.</small></span></label>
- <label><input id="remoteSteamUninstall" type="checkbox"><span><strong>Uninstall Steam games</strong><small>Remove installed games or cancel new installations with confirmation. Requires View Steam.</small></span></label>
- <label><input id="remoteSteamInstall" type="checkbox"><span><strong>Install Steam games</strong><small>Start installations on available Steam drives. Requires View Steam.</small></span></label>
- <label><input id="remoteSteamDownloads" type="checkbox"><span><strong>Control Steam downloads</strong><small>Pause, resume and reorder downloads. Requires View Steam.</small></span></label>
- <label id="remoteAutomationScope"><input id="remoteAutomation" type="checkbox" checked><span><strong>Apps and automation</strong><small>Launch installed apps, create routines and run actions unattended.</small></span></label>
+ <label><input id="remoteConfiguration" data-scope="configuration" type="checkbox" checked><span><strong>Shared settings</strong><small>View and edit mappings, profiles, aliases and favorites.</small></span></label>
+ <label><input id="remoteControl" data-scope="control" type="checkbox" checked><span><strong>PC actions</strong><small>Run actions such as changing volume or switching modes.</small></span></label>
+ <label id="remoteClipboardScope"><input id="remoteClipboard" data-scope="clipboard" type="checkbox" checked><span><strong>Clipboard</strong><small>Read or send text and type it on the PC.</small></span></label>
+ <label><input id="remoteCustom" data-scope="custom" type="checkbox" checked><span><strong>Custom actions</strong><small>Run registered scripts when PC actions are also allowed.</small></span></label>
+ <label id="remoteStreamingScope" hidden><input id="remoteStreaming" data-scope="streaming" type="checkbox" checked><span><strong>Remote Streaming</strong><small>See, hear and control the PC.</small></span></label>
+ <label id="remoteFileScope" hidden><input id="remoteFiles" data-scope="file-transfer" type="checkbox" checked><span><strong>File Transfer</strong><small>Save files directly to your PC and receive files it sends to this device.</small></span></label>
+ <label id="remoteInputScope" hidden><input id="remoteInput" data-scope="remote-input" type="checkbox" checked><span><strong>Remote Input</strong><small>Move the PC pointer and send keyboard input from this device.</small></span></label>
+ <label id="remoteIntegrationsScope"><input id="remoteIntegrations" data-scope="integrations" type="checkbox" checked><span><strong>Manage external integrations</strong><small>Issue automation credentials and toggle integrations (HTTPS only).</small></span></label>
+ <label><input id="remoteSteamView" data-scope="steam-view" type="checkbox" checked><span><strong>View Steam</strong><small>See the Steam library, downloads and running games.</small></span></label>
+ <label><input id="remoteSteamUninstall" data-scope="steam-uninstall" type="checkbox" checked><span><strong>Uninstall Steam games</strong><small>Remove installed games or cancel new installations with confirmation. Requires View Steam.</small></span></label>
+ <label><input id="remoteSteamInstall" data-scope="steam-install" type="checkbox" checked><span><strong>Install Steam games</strong><small>Start installations on available Steam drives. Requires View Steam.</small></span></label>
+ <label><input id="remoteSteamDownloads" data-scope="steam-downloads" type="checkbox" checked><span><strong>Control Steam downloads</strong><small>Pause, resume and reorder downloads. Requires View Steam.</small></span></label>
+ <label id="remoteOpenPathScope"><input id="remoteOpenPath" data-scope="open-path" type="checkbox" checked><span><strong>Open PC paths</strong><small>Allow unattended opening of files and folders by path. Requires HTTPS and Apps and automation.</small></span></label>
+ <label id="remoteAutomationScope"><input id="remoteAutomation" data-scope="automation" type="checkbox" checked><span><strong>Apps and automation</strong><small>Launch installed apps, create routines and run actions unattended.</small></span></label>
 </div>
 <div class="controls"><button class="btn" id="remoteInvite">Create pairing QR and code</button></div>
 <p class="mini-note" id="remoteStatus" role="status"></p>

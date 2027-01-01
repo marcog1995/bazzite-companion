@@ -1393,13 +1393,11 @@ def exercise(html, origin, width):
         !pair.open && toggle.getAttribute('aria-expanded')==='false');''') == 'true'
     run("document.querySelector('#remotePairToggle').click();return true;")
     assert run("return document.querySelector('#remotePairDevice').open && document.querySelector('#remotePairToggle').getAttribute('aria-expanded')==='true'") == 'true'
-    # Local HTTP is not encrypted: sensitive permissions start off there and on for HTTPS.
-    sensitive = "['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput','remoteSteamView','remoteIntegrations']"
+    # All available grants are selected. HTTP retains a separate warning and confirmation.
     pair_defaults = '''const select=document.querySelector('#remotePairConnection');
       select.value=%r;select.dispatchEvent(new Event('change'));
       return [...document.querySelectorAll('#remotePairDevice input[type=checkbox]')].every(box=>
-        box.checked===(!['remoteSteamDownloads','remoteSteamInstall','remoteSteamUninstall'].includes(box.id)&&
-          !('%s'==='http'&&'''+sensitive+'''.includes(box.id)))) &&
+        box.checked===!('%s'==='http'&&['remoteIntegrations','remoteOpenPath'].includes(box.id))) &&
         document.querySelector('#remoteHttpPairWarning').hidden===('%s'!=='http');'''
     for kind in ('http', 'https'):
         assert run(pair_defaults % (kind, kind, kind)) == 'true', kind

@@ -447,6 +447,19 @@ class RemoteTests(unittest.TestCase):
         self.assertIn(b'409 Conflict',response)
         self.assertEqual(workers,[])
 
+    def test_new_pairing_registry_preserves_old_grants(self):
+        port = self.start_https()
+        old,_ = self.pair(port,**{'steam-view':True})
+        previous = self.access.devices()
+        auth,_ = self.pair(port,**dict.fromkeys(self.access.PAIR_SCOPES,True))
+        key = auth.split()[1].split('.')[0]
+        self.assertCountEqual(self.access.devices()[key]['scopes'],self.access.PAIR_SCOPES)
+        self.access.set_device_permission(key,False,'steam-install')
+        self.pair(port,**dict.fromkeys(self.access.PAIR_SCOPES,True))
+        self.assertNotIn('steam-install',self.access.devices()[key]['scopes'])
+        old_key = old.split()[1].split('.')[0]
+        self.assertEqual(self.access.devices()[old_key],previous[old_key])
+
     def test_steam_pairing_revocation_and_command_boundary(self):
         import steam_bridge
         import pc_status
@@ -463,6 +476,12 @@ class RemoteTests(unittest.TestCase):
             code, payload, _ = call()
             self.assertEqual(code,200,payload)
             self.assertEqual(payload['caps'],[])
+            with patch.object(pc_status,'launch_steam',return_value={'pending':True}) as launch:
+                self.assertEqual(call('launchSteam')[0],403)
+                launch.assert_not_called()
+                self.access.set_device_permission(device,True,'control')
+                self.assertEqual(call('launchSteam')[0],200)
+                launch.assert_called_once_with()
             pause = dict(action='pauseAll')
             self.assertEqual(call('steamCommand',command=pause)[0],403)
             self.access.set_device_permission(device,True,'steam-downloads')

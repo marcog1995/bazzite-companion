@@ -64,12 +64,14 @@ class ProjectRuleTests(unittest.TestCase):
         self.assertLess(len((SOURCES/'manager.py').read_text(encoding='utf-8').splitlines()), 400,
                         'Add the function to the manager_* module that owns the feature.')
 
-    def test_unencrypted_pairing_keeps_sensitive_permissions_off(self):
+    def test_pairing_registry_and_unencrypted_confirmation(self):
         self.assertEqual(set(remote_access.SENSITIVE_SCOPES),
                          {'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input', 'steam-view','steam-downloads','steam-install','steam-uninstall'})
         script = (SOURCES/'ui/scripts/remote_devices.js').read_text(encoding='utf-8')
-        names = re.search(r'SENSITIVE_PAIR_SCOPES=\[(.*?)\]', script).group(1)
-        self.assertEqual(names.count("'")//2, len(remote_access.SENSITIVE_SCOPES))
+        page = (SOURCES/'ui/pages/remote.html').read_text()
+        self.assertCountEqual(re.findall(r'data-scope="([a-z-]+)"',page), remote_access.PAIR_SCOPES)
+        warnings = script.split('const UNENCRYPTED_CONFIRMATIONS={')[1].split('};')[0]
+        self.assertCountEqual(re.findall(r"^ *'?([a-z-]+)'?:",warnings,re.M), remote_access.SENSITIVE_SCOPES)
 
     def test_keyboard_service_does_not_run_as_root(self):
         unit = (SOURCES/'bcm-components/bcm-toolkit/services/bcm-keyboard-hotkeys.service.in').read_text(encoding='utf-8')

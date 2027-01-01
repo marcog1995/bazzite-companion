@@ -55,7 +55,9 @@ Open a category to see its commands. Select **Run** to perform an action on the 
 
 ## Steam
 
-Grant View Steam for the Steam page and pin Steam Controls for a compact window. Grant download control, install or uninstall only as needed.
+Open **Steam** after **File Transfer** or pin **Steam Controls** for a compact window. **View Steam** is required. With **PC actions**, use **Launch Steam** if the client is closed. Select a game in **Library**, press **Install**, check the destination and confirm. Use **Downloads** to monitor the queue. Manager can stay closed.
+
+New pairings start with all available permissions selected. Clear unwanted grants before creating the code. Review download control, installation and removal individually. Existing grants stay unchanged.
 
 [Steam guide](steam.md)
 

@@ -5,7 +5,9 @@
 ### Experimental pre-release · 2027-01-01
 
 - Include Steam Integration with the optional BC Decky plugin alongside Controller Mappings. Use native SteamClient events for library and download state.
-- Browse owned and shared games, choose a drive, manage downloads and review running games from Manager or Remote. Confirm cancellation and removal interactively.
+- Start consecutive installations without restarting Steam. Recognize completed installation dialogs, pauses and queue changes. Confirm a fresh Steam library choice for each game.
+- Launch Steam from Actions or the Steam page. Browse owned and shared games with vertical covers and follow download progress in Manager and Remote.
+- Preselect all available permissions for new pairings. Review grants before creating a code. Existing devices keep their permissions and Local HTTP retains its sensitive-access warning.
 - Add download events, conditions, queue actions and editable presets. Grant Remote viewing, download control, installation and removal individually.
 - Keep automatic power actions after downloads unavailable. Live acceptance of the packaged plugin in both sessions and on a paired device remains pending.
 - Select a Power Timer duration and press Start. Manager and Remote share the countdown. Automatic cancellation respects timer ownership.

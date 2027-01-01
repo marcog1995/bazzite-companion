@@ -160,18 +160,8 @@ $('remoteInvite').onclick=()=>run(async()=>{
  const expiredBox=$('remoteInviteExpired');
  if(expiredBox)expiredBox.hidden=true;
  try{
-  invite=await api('/api/lan/remote',{operation:'invite',connection,unencryptedConfirmed:exposed.length>0,control:$('remoteControl').checked,
-     clipboard:!$('remoteClipboardScope').hidden&&$('remoteClipboard').checked,custom:$('remoteCustom').checked,
-     configuration:$('remoteConfiguration').checked,
-     'file-transfer':!$('remoteFileScope').hidden&&$('remoteFiles').checked,
-     'remote-input':!$('remoteInputScope').hidden&&$('remoteInput').checked,
-     streaming:!$('remoteStreamingScope').hidden&&$('remoteStreaming').checked,
-     integrations:connection!=='http'&&!$('remoteIntegrationsScope')?.hidden&&Boolean($('remoteIntegrations')?.checked),
-     'steam-downloads':$('remoteSteamDownloads').checked,
-     'steam-install':$('remoteSteamInstall').checked,
-     'steam-uninstall':$('remoteSteamUninstall').checked,
-     'steam-view':$('remoteSteamView').checked,
-     automation:!$('remoteAutomationScope')?.hidden&&Boolean($('remoteAutomation')?.checked)});
+  invite=await api('/api/lan/remote',{operation:'invite',connection,unencryptedConfirmed:exposed.length>0,
+     ...Object.fromEntries(pairChecks().map(c=>[c.dataset.scope,c.checked&&!c.disabled&&!c.closest('label').hidden]))});
  }finally{
   remoteInviteBusy=false;
   renderConnections();

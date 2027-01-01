@@ -1,6 +1,6 @@
 # Listeners, pairing, TLS, DNS, ACME, integrations, push, PWA updates and offline sync
 
-remote_server owns API scopes, static and same-origin viewer routes. remote_download owns streamed transfers. remote_access owns listeners and pairing. Use random single-use endpoint-bound invitations, hashed device tokens and realm-specific revocation. Keep SENSITIVE_SCOPES off for new HTTP invitations and require unencryptedConfirmed for sensitive grants. Keep integrations HTTPS-only. Share remote_sync watchers until application shutdown. Use remote_tailscale, remote_dns and remote_acme for their respective resources.
+remote_server owns API scopes, static and same-origin viewer routes. remote_download owns streamed transfers. remote_access owns listeners and pairing. Use random single-use endpoint-bound invitations, hashed device tokens and realm-specific revocation. Preselect available PAIR_SCOPES only for new invitations. Exclude HTTPS-only grants on HTTP and require unencryptedConfirmed for SENSITIVE_SCOPES. Keep existing devices unchanged. Keep integrations HTTPS-only. Share remote_sync watchers until application shutdown. Use remote_tailscale, remote_dns and remote_acme for their respective resources.
 
 Only a completed full channel switch can authorize an older cross-channel shell through the private backend receipt. Check the source, destination and worker integrity. Preserve the same-channel version floor, pairing and browser storage.
 
