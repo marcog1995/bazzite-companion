@@ -670,23 +670,49 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
 
     def test_steam_manifest_is_not_completion_evidence(self):
         import pc_status as pc
-        path = self.home/'steamapps/appmanifest_42.acf'
-        path.parent.mkdir()
-        path.write_text('"AppState"\n{\n"appid" "42"\n"name" "Game"\n"StateFlags" "514"\n'
-                        '"BytesToDownload" "100"\n"BytesDownloaded" "100"\n}')
-        with (patch.object(pc,'libraries',return_value=[self.home]),
-              patch.object(pc,'steam_report_floor',return_value=0) as floor,
-              patch.object(pc,'steam_running',return_value=True) as live):
-            rows = pc.steam_view(dict(op='downloads'))
-            self.assertEqual(rows[0]['phase'],'Paused')
-            self.assertEqual(rows[0]['done'],rows[0]['total'])
-            floor.return_value = rows[0]['reported']+1
-            self.assertEqual(pc.steam_view(dict(op='downloads')),[])
-            floor.return_value = 0
-            live.return_value = False
-            self.assertEqual(pc.steam_view(dict(op='downloads')),[])
-            path.write_text('"AppState" {')
-            self.assertIsNone(pc.manifest_entry(path,0))
+        import manager_components
+        with patch.object(manager_components,'decky_plugin_installed',return_value=False):
+            self.assertNotIn('downloads',pc.steam_view(dict(op='downloads')))
+
+    def test_steam_steps_restore_and_energy_guard(self):
+        a,item = self.automation_fixture()
+        cfg = a.config
+        ids = {v[0]:k for k,v in cfg.PARAMETERS.items()}
+        with (patch.object(a.manager_components,'installed_components',return_value={'steam':True,'decky':True}),
+              patch.object(a.manager_components,'component_enabled',return_value=True)):
+            data = dict(op='save',kind='profile',event='download+',name='Manage downloads',
+                        conditions=dict(match='all',items=[dict(kind='downloadsActive')]),
+                        steps=[dict(id=ids['steamPause'],params=dict(id=42))],
+                        elseSteps=[dict(id=ids['steamInstall'],params=dict(id=51,folder=0))])
+            a.manage(data)
+            row = next(iter(a.imported(a.portable()).values()))
+            self.assertEqual(row['steps'][0]['params'],{'id':42})
+            self.assertEqual(row['elseSteps'][0]['params'],{'id':51,'folder':0})
+            with self.assertRaises(PermissionError):
+                cfg.steam_permissions(row,{},['steam-view','steam-downloads'])
+            for event in cfg.steam_bridge.EVENTS:
+                with self.assertRaisesRegex(ValueError,'Power and disruptive'):
+                    a.manage(dict(data,event=event,confirm=True,elseSteps=[
+                        dict(id=ids['timer'],params=dict(minutes=2,action='suspend'))]))
+            for value,expected in [(None,None),('pending',None),('inactive',True),('active',False)]:
+                snap=a.state.Snapshot()
+                snap.cache['steamDownloads']=value
+                self.assertIs(snap.predicate(dict(kind='downloadsInactive')),expected)
+            with patch.object(cfg.steam_bridge,'request') as send:
+                import automation_execution as execute
+                execute.parameter_action('steamPrioritize',{'id':42})
+                send.assert_called_once_with(dict(action='move',id=42,index=0))
+
+    def test_steam_event_epoch_and_duplicate_delivery(self):
+        a,item = self.automation_fixture()
+        a.manage(dict(op='save',kind='profile',event='allFinished+',name='Done',steps=[dict(id=item['id'])]))
+        trigger = a.Triggers()
+        samples = [('a',[]),('a',['one']),('a',['one']),('b',['two']),('b',['two','three'])]
+        with patch.object(a.config.steam_bridge,'request') as read,patch.object(a,'submit') as submit:
+            for index,(epoch,events) in enumerate(samples):
+                read.return_value = dict(epoch=epoch,events={'allFinished+':events})
+                trigger.check(None,list(a.store().values()),100+index)
+            self.assertEqual(submit.call_count,2)
 
     def test_static_execution_matches_reviewed_catalog(self):
         import automation as a

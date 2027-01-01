@@ -267,6 +267,9 @@ def select_device(root,row,i,steps,item,actions,cancel):
 
 def parameter_action(operation,values):
     config.parameters(operation,values)
+    if operation in config.STEAM_PARAMS:
+        config.steam_bridge.request(config.steam_command(operation,values))
+        return False
     if operation=='timer':
         try:
             manager_wake.start_sleep_timer(values['minutes'],values['action'],automatic=True)

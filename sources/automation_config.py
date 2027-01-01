@@ -21,6 +21,7 @@ import manager_core as core
 import manager_displays
 import manager_keyboard
 import pc_status
+import steam_bridge
 import remote_access as access
 import remote_integrations
 import wake_on_controller as wake
@@ -28,7 +29,7 @@ import wake_on_controller as wake
 FILE = remote_integrations.AUTOMATIONS
 HISTORY_LIMIT = 5
 SCOPES = {'control','custom','configuration','automation'}
-EVENTS = {**state.EVENTS,'desktop':'Desktop Mode entered','game':'Game Mode entered',
+EVENTS = {**steam_bridge.EVENTS,**state.EVENTS,'desktop':'Desktop Mode entered','game':'Game Mode entered',
           'device+':'Device connected','device-':'Device disconnected',
           'stream+':'Remote Streaming started','stream-':'Remote Streaming ended',
           'game+':'Steam game started','game-':'Steam game closed',
@@ -116,7 +117,7 @@ def authority(owner):
         if not SCOPES.issubset(scopes) or not manager_components.component_enabled('bcm-remote',{'bcm-remote':access.addon_installed()}):
             raise PermissionError
         return scopes
-    return ['control','custom']
+    return ['control','custom','steam-view','steam-downloads','steam-install']
 
 
 def signature(row):
@@ -229,9 +230,35 @@ def selector_choice(key,installed=None):
     return None
 
 
+STEAM_PARAMS = {'steamInstall':'install','steamPause':'pause','steamResume':'resume',
+                'steamQueue':'queue','steamPrioritize':'move','steamMove':'move'}
+
+
+def steam_labels(inventory,params):
+    result = {}
+    for field,items,key in (('id','items','id'),('folder','folders','index')):
+        if field in params:
+            title = next((r['name'] for r in inventory.get(items,[]) if r[key]==params[field]),None)
+            if isinstance(title,str) and title.strip() and title.isprintable():
+                result[field] = title[:64]
+    return result
+
+
+def steam_command(operation,values):
+    if not isinstance(values,dict) or 'action' in values or operation=='steamPrioritize' and 'index' in values:
+        raise UserError('Select a Steam game.')
+    cmd = dict(values,action=STEAM_PARAMS[operation])
+    if operation=='steamPrioritize':
+        cmd['index'] = 0
+    return steam_bridge.validate(cmd)
+
+
 PARAMETERS = {
     core.catalog_action_id('special',name,key):(key,name,component)
     for key,name,component in (
+        ('steamInstall','Install Steam Game','steam'),('steamPause','Pause Steam Download','steam'),
+        ('steamResume','Resume Steam Download','steam'),('steamQueue','Queue Steam Download','steam'),
+        ('steamPrioritize','Prioritize Steam Download','steam'),('steamMove','Move Steam Download','steam'),
         ('volume','Set Audio Volume','audio'),('micVolume','Set Microphone Volume','audio'),
         ('timer','Start Power Timer','power'),('notify','Show Notification',None),
         ('url','Open URL',None),('file','Open File',None),('folder','Open Folder',None))
@@ -242,7 +269,9 @@ LOCAL_PATHS = {key for key,(operation,_,_) in PARAMETERS.items() if operation in
 def parameters(operation,values):
     if not isinstance(values,dict):
         raise UserError('Set the action parameters.')
-    if operation in ('volume','micVolume'):
+    if operation in STEAM_PARAMS:
+        steam_command(operation,values)
+    elif operation in ('volume','micVolume'):
         if set(values)!={'percent'} or type(values['percent']) is not int or not 0<=values['percent']<=100:
             raise UserError('Choose a volume from 0 to 100.')
     elif operation=='timer':
@@ -273,10 +302,13 @@ def choices(records,owner,kind):
     options = remote_integrations.registry(scopes,automation=True)
     installed = manager_components.installed_components()
     for key,(operation,name,component) in PARAMETERS.items():
+        if operation in STEAM_PARAMS and (not installed.get('decky') or not
+                {'steam-view','steam-install' if operation=='steamInstall' else 'steam-downloads'}.issubset(scopes)):
+            continue
         if owner and key in LOCAL_PATHS and 'open-path' not in scopes:
             continue
         if not component or manager_components.component_enabled(component,installed):
-            options[key] = dict(id=key,name=name,parameter=operation,group={'power':'Power','audio':'Audio'}.get(component,'Desktop'),
+            options[key] = dict(id=key,name=name,parameter=operation,group={'steam':'Steam','power':'Power','audio':'Audio'}.get(component,'Desktop'),
                                 binding=access.digest(key),risk=operation in ('timer','url','file','folder'),browse=not owner and key in LOCAL_PATHS)
     for key in SELECTORS:
         if item:=selector_choice(key,installed):
@@ -385,6 +417,28 @@ def profile_fields(data, previous=None, *, restoring=False):
                 target=selected[0] if len(selected)==1 else '',targetNames=names,targetName=', '.join(names.values()))
 
 
+def steam_permissions(row, records, scopes, seen=None):
+    # The caller and the saved principal must each hold their own grants.
+    seen = set() if seen is None else seen
+    if row['id'] in seen:
+        return
+    seen.add(row['id'])
+    if row.get('event') in steam_bridge.EVENTS or any(
+            c['kind'] in ('downloadsActive','downloadsInactive') for c in state.leaves(row.get('conditions',{}))):
+        if 'steam-view' not in scopes:
+            raise PermissionError
+    for step in all_steps(row):
+        key = step['id']
+        if key in records:
+            steam_permissions(records[key],records,scopes,seen)
+        elif key in PARAMETERS and PARAMETERS[key][0] in STEAM_PARAMS:
+            steam_bridge.validate(steam_command(PARAMETERS[key][0],step.get('params')),scopes)
+        elif key.startswith(('steam-','aliases-')) and 'steam-downloads' not in scopes:
+            if any(item.get('steamCommand') and item['id']==key
+                   for group in manager_catalog.ssh_command_catalog()['groups'] for item in group['entries']):
+                raise PermissionError
+
+
 def check_filters(row):
     tree = row.get('conditions',{})
     if tree.get('match')=='all':
@@ -395,6 +449,7 @@ def check_filters(row):
 
 
 def checked(data,records,owner,key):
+    steam_inventory = None
     kind,name = data.get('kind'),data.get('name')
     if kind not in KINDS or not isinstance(name,str) or not name.strip() or len(name)>64 or not name.isprintable():
         raise UserError('Enter a name of up to 64 characters.')
@@ -473,6 +528,13 @@ def checked(data,records,owner,key):
                     saved['params'] = {field:r['id'] for field,r in selected.items()} or params
             elif item.get('parameter'):
                 saved['params'] = parameters(item['parameter'],step.get('params'))
+                if item['parameter'] in STEAM_PARAMS:
+                    if steam_inventory is None:
+                        try:
+                            steam_inventory = steam_bridge.request(full=True)
+                        except UserError:
+                            steam_inventory = {}
+                    saved['labels'] = steam_labels(steam_inventory,saved['params'])
             elif 'params' in step:
                 raise UserError('This action takes no device selection.')
             row[field].append(saved)
@@ -611,6 +673,9 @@ def imported(entries):
                     saved['transition'] = step['transition']
                 if action in PARAMETERS:
                     saved['params'] = parameters(PARAMETERS[action][0],step.get('params'))
+                    if PARAMETERS[action][0] in STEAM_PARAMS and isinstance(step.get('labels'),dict):
+                        saved['labels'] = {field:label(step['labels'][field]) for field in ('id','folder')
+                                           if field in saved['params'] and field in step['labels']}
                 if action in SELECTORS:
                     saved['params'] = selector_params(SELECTORS[action][0], step.get('params'))
                     if 'labels' in step:
@@ -784,6 +849,8 @@ def verify(row):
 
 def validate_sequence(row, records, ancestors=(), *, warnings=None):
     check_visibility(row)
+    if row.get('owner'):
+        steam_permissions(row,records,authority(row['owner']))
     if row['id'] in ancestors:
         raise UserError('Circular automation dependency.')
     actions = execution_choices(row,records,all_steps(row),warnings) if row['steps'] else {}
@@ -826,6 +893,12 @@ def validate_sequence(row, records, ancestors=(), *, warnings=None):
                 expanded.extend(validate_sequence(child,records,(*ancestors,row['id']),warnings=warnings))
             else:
                 expanded.append(item)
+        steam_rule = row.get('event') in steam_bridge.EVENTS or any(
+            c['kind'] in ('downloadsActive','downloadsInactive') for c in state.leaves(row.get('conditions',{})))
+        if steam_rule and any(
+                item.get('parameter')=='timer' or item.get('power') or item.get('risk') or item.get('group') in ('Power','Power actions')
+                or item.get('id','').startswith('power-') for item in expanded):
+            raise UserError('Power and disruptive actions are unavailable for Steam download events.')
         for item in expanded[:-1]:
             if item.get('transition'):
                 raise UserError('Place the session switch last.')

@@ -131,7 +131,7 @@ class RemoteTests(unittest.TestCase):
             (app/name).touch()
         self.backend_metadata.with_name('file_transfer.py').touch()
         # Exercise TLS and HTTP parsing without opening a listening socket.
-        self.server = SimpleNamespace(config=self.config, attempts={'pair':deque(),'auth':deque(),'automation':{},'management':{},'push':{},'companion':{}},
+        self.server = SimpleNamespace(config=self.config, attempts={'pair':deque(),'auth':deque(),'automation':{},'management':{},'push':{},'companion':{},'steamRead':{}},
                                       session_lock=threading.RLock(), action_gate=threading.BoundedSemaphore(1))
         self.server.rate = lambda *args: self.backend.RemoteServer.rate(self.server, *args)
         self.server.application = SimpleNamespace(transfers=self.backend.transfers.Transfers(),
@@ -442,6 +442,40 @@ class RemoteTests(unittest.TestCase):
         response,workers = self.run_input_websocket(auth,event={'type':'click','button':'left'})
         self.assertIn(b'409 Conflict',response)
         self.assertEqual(workers,[])
+
+    def test_steam_pairing_revocation_and_command_boundary(self):
+        import steam_bridge
+        import pc_status
+        port = self.start_https()
+        auth,_ = self.pair(port,**{'steam-view':True})
+        device = auth.split()[1].split('.')[0]
+        def call(op='steam',**params):
+            return self.send(port,'pc-status',dict(op=op,**params),auth=auth)
+        with (patch.object(self.manager.manager_components,'decky_plugin_installed',return_value=True),
+              patch.object(pc_status,'steam_running',return_value=True),
+              patch.object(pc_status,'sample',return_value={}),
+              patch.object(steam_bridge,'request',side_effect=lambda cmd=None,**kw:
+                           {'message':'Confirmed'} if cmd else {'caps':['pauseAll','install','uninstall'],'items':[]}) as send):
+            code, payload, _ = call()
+            self.assertEqual(code,200,payload)
+            self.assertEqual(payload['caps'],[])
+            pause = dict(action='pauseAll')
+            self.assertEqual(call('steamCommand',command=pause)[0],403)
+            self.access.set_device_permission(device,True,'steam-downloads')
+            self.assertEqual(call()[1]['caps'],['pauseAll'])
+            send.reset_mock()
+            self.assertEqual(call('steamCommand',command=pause)[0],200)
+            send.assert_called_once_with(pause)
+            send.reset_mock()
+            self.assertEqual(call('steamCommand',command=dict(action='install',id=42,folder=0))[0],403)
+            self.assertEqual(call('steamCommand',command=dict(action='uninstall',id=42,confirmed=True))[0],403)
+            for cmd in [dict(action='eval'),dict(action='pause',id=0),dict(pause,javascript='invalid')]:
+                self.assertGreaterEqual(call('steamCommand',command=cmd)[0],400)
+            self.access.set_device_permission(device,False,'steam-downloads')
+            self.assertEqual(call('steamCommand',command=pause)[0],403)
+            self.access.set_device_permission(device,False,'steam-view')
+            self.assertEqual(call()[0],403)
+            send.assert_not_called()
 
     def test_clipboard_activation_and_remote_permission_are_independent(self):
         import component_state

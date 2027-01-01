@@ -267,12 +267,12 @@ def post_manager_remote_setup(server, data):
 
 def post_pc_status(server, data):
     import pc_status
-    if data.get('op') in ('steam','steamArt'):
+    if data.get('op') in ('steam','steamArt','steamCommand','downloads'):
         return pc_status.steam_view(data)
     if data.get('op')=='quitGame':
         return pc_status.quit_game(data)
     result = pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True)
-    if data.get('game') is True:
+    if data.get('game') is True or data.get('steam') is True:
         result['downloads'] = pc_status.steam_view({'op':'downloads'})
     return result
 
@@ -930,7 +930,7 @@ POST_ROUTES = {
 REMOTE_OPERATIONS = {
     'open-path-permission': remote_path_permission,
     'integrations': remote_manage_integrations,
-    **{scope+'-permission':remote_base_permission for scope in ('steam-view','configuration','control','clipboard','custom')},
+    **{scope+'-permission':remote_base_permission for scope in ('steam-view','steam-downloads','steam-install','steam-uninstall','configuration','control','clipboard','custom')},
     'automation-permission': remote_automation_permission,
     'integrations-permission': remote_integrations_permission,
     'enable': remote_enable,

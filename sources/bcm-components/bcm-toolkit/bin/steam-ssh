@@ -10,6 +10,9 @@ fi
 action="${1:---help}"
 option="${2:-}"
 case "$action" in
+  pauseAll|resumeAll)
+    [[ "$option" == --dry-run ]] && exit 0
+    exec python3 "${feature_gate%/*}/steam_bridge.py" "$action";;
   refresh-ui|restart-steam|restart-gamescope|force-quit-game|screen-lock) ;;
   --help|-h|help)
     cat <<'HELP'
