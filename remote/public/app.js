@@ -634,18 +634,24 @@ function syncSleepTimerElements(runtime) {
     ? `${actionText} ${sleepTimerLabel(runtime.sleepTimer)}`
     : sleepTimerLabel(runtime.sleepTimer);
   const status=runtime.timerUnknown?'Timer status unknown. Retry cancellation.':stale?'Last known · '+text:active?text:Number.isFinite(runtime.sleepTimer)?'Checking timer…':text;
+  const stateLabel=runtime.timerUnknown?'Unknown':active?'Active':'Off';
+  const isAuto=active&&runtime.sleepTimerOrigin==='automation';
+  const originText=isAuto?(runtime.sleepTimerOwnerLabel?`Automation · ${runtime.sleepTimerOwnerLabel}`:'Automation'):'';
   if(!banner.hidden){
     const summary=(stale||runtime.timerUnknown?'Power Timer · ':'Power Timer active · ')+status;
     if(banner.textContent!==summary)banner.replaceChildren(icon('timer'),summary);
   }
   for (const label of document.querySelectorAll('#sleep-timer-remaining')) if(label.textContent!==status)label.textContent=status;
-  for (const cancelBtn of document.querySelectorAll('#sleep-timer-cancel')) cancelBtn.disabled = !runtime.timerUnknown&&!active||runtime.timerWriting===true;
-  for (const sel of document.querySelectorAll('#sleep-timer-action')) {
-    if (sel.dataset.deadline!==String(runtime.sleepTimer)) {
-      sel.dataset.deadline=String(runtime.sleepTimer);
-      sel.value=runtime.sleepTimerAction || 'suspend';
-    }
+  for (const chip of document.querySelectorAll('#sleep-timer-state')) {
+    if(chip.textContent!==stateLabel)chip.textContent=stateLabel;
+    chip.className='pill '+(runtime.timerUnknown?'warn':active?'online':'');
   }
+  for (const box of document.querySelectorAll('#sleep-timer-active')) box.classList.toggle('is-active',active||!!runtime.timerUnknown);
+  for (const origin of document.querySelectorAll('#sleep-timer-origin')) {
+    origin.hidden=!isAuto;
+    if(origin.textContent!==originText)origin.textContent=originText;
+  }
+  for (const cancelBtn of document.querySelectorAll('#sleep-timer-cancel')) cancelBtn.disabled = !runtime.timerUnknown&&!active||runtime.timerWriting===true;
 }
 
 document.getElementById('timer-banner').onclick=()=>{
@@ -667,11 +673,19 @@ async function refreshSleepTimer(force = false) {
     runtime.timerStale=false;
     const deadline = info && info.active && Number.isFinite(info.deadline) ? info.deadline : null;
     const action = info?.action === 'shutdown' ? 'shutdown' : 'suspend';
-    const changed = runtime.timerUnknown !== !!info?.unknown || runtime.sleepTimer !== deadline || runtime.sleepTimerAction !== action;
+    const origin = info?.origin === 'automation' ? 'automation' : 'manual';
+    const minutes = info && info.active && Number.isInteger(info.minutes) ? info.minutes : null;
+    const ownerLabel = origin === 'automation' && typeof info?.ownerLabel === 'string' ? info.ownerLabel : null;
+    const changed = runtime.timerUnknown !== !!info?.unknown || runtime.sleepTimer !== deadline ||
+      runtime.sleepTimerAction !== action || runtime.sleepTimerOrigin !== origin || runtime.sleepTimerOwnerLabel !== ownerLabel;
     runtime.timerUnknown=!!info?.unknown;
     runtime.sleepTimer = deadline;
     runtime.sleepTimerAction = action;
-    if (changed && route === 'actions') draw(true);
+    runtime.sleepTimerOrigin = origin;
+    runtime.sleepTimerMinutes = minutes;
+    runtime.sleepTimerOwnerLabel = ownerLabel;
+    if (deadline) runtime.timerExpiryAsked = null;
+    if (changed && route === 'actions' && !document.getElementById('sleep-timer-card')?.contains(document.activeElement)) draw(true);
     syncSleepTimerElements(runtime);
   } catch {
     if(current()?.id===pc.id&&read===runtime.timerRead){
@@ -878,7 +892,10 @@ async function load() {
     if(document.hidden)return;
     const runtime=state();
     if(!Number.isFinite(runtime.sleepTimer))return;
-    if(runtime.sleepTimer*1000<=Date.now()&&!document.getElementById('timer-banner').hidden)void refreshSleepTimer(true);
+    if(runtime.sleepTimer*1000<=Date.now()&&runtime.timerExpiryAsked!==runtime.sleepTimer){
+      runtime.timerExpiryAsked=runtime.sleepTimer;
+      void refreshSleepTimer(true);
+    }
     syncSleepTimerElements(runtime);
   },1000);
   void updates.start();

@@ -83,6 +83,9 @@ function learnHost(pc, data, recoveryGeneration) {
   if (data.sleepTimer !== undefined && !runtime.timerWriting) {
     runtime.timerUnknown=!!data.timerUnknown;
     runtime.sleepTimerAction=data.sleepTimerAction==='shutdown'?'shutdown':'suspend';
+    runtime.sleepTimerOrigin=data.sleepTimerOrigin==='automation'?'automation':'manual';
+    runtime.sleepTimerMinutes=Number.isInteger(data.sleepTimerMinutes)?data.sleepTimerMinutes:null;
+    runtime.sleepTimerOwnerLabel=runtime.sleepTimerOrigin==='automation'&&typeof data.sleepTimerOwnerLabel==='string'?data.sleepTimerOwnerLabel:null;
     runtime.timerStale=false;
     runtime.sleepTimer = typeof data.sleepTimer === 'number' && Number.isFinite(data.sleepTimer) ? data.sleepTimer : null;
   }

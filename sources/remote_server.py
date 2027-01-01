@@ -1080,6 +1080,10 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
                 result['timerUnknown'] = timer.get('unknown',False)
                 result['sleepTimerAction'] = timer.get('action','suspend')
                 result['sleepTimer'] = timer.get('deadline') if timer.get('active') else None
+                result['sleepTimerOrigin'] = timer.get('origin','manual') if timer.get('active') else None
+                result['sleepTimerMinutes'] = timer.get('minutes') if timer.get('active') else None
+                if timer.get('active') and timer.get('origin') == 'automation' and timer.get('ownerLabel'):
+                    result['sleepTimerOwnerLabel'] = timer['ownerLabel']
             return result
         if route == 'snapshot':
             result = sync.snapshot(device)

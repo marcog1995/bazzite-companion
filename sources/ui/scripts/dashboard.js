@@ -38,24 +38,60 @@ function renderControllerBatteries(rows){
  if(lastWakePayload)renderDetectedDevices(lastWakePayload);
  else renderUnassociatedBatteries([]);
 }
-let sleepTimer={active:false,deadline:null,minutes:null};
+let sleepTimer={active:false,deadline:null,minutes:null,origin:'manual',ownerLabel:null};
+let sleepTimerTick=null,sleepTimerExpiryAsked=null;
 function sleepTimerLabel(status){
  if(status?.unknown)return 'Timer status unknown. Retry cancellation.';
  if(!status||!status.active||typeof status.deadline!=='number')return 'No timer set.';
  const remaining=Math.max(0,status.deadline*1000-Date.now());
  if(!remaining)return 'Due now';
- const minutes=Math.ceil(remaining/60000);
+ const seconds=Math.ceil(remaining/1000);
+ const countdown=seconds>=3600?bcmCompanion.duration(Math.ceil(seconds/60)):Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
  const at=new Date(status.deadline*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
- return (status.action==='shutdown'?'Shuts down in ':'Suspends in ')+bcmCompanion.duration(minutes)+' (at '+at+')';
+ return (status.action==='shutdown'?'Shuts down in ':'Suspends in ')+countdown+' (at '+at+')';
+}
+function syncSleepTimerPresetUI(value){
+ const mins=Number(value);
+ document.querySelectorAll('#sleepTimerButtons [data-sleep-timer]').forEach(btn=>{
+  const match=Number.isInteger(mins)&&Number(btn.dataset.sleepTimer)===mins;
+  btn.setAttribute('aria-pressed',String(match));
+  btn.classList.toggle('primary',match);
+ });
+}
+function updateSleepTimerTick(){
+ const active=Boolean(sleepTimer?.active&&typeof sleepTimer.deadline==='number');
+ const visible=active&&!document.hidden&&document.documentElement.dataset.mode!=='mini'&&currentTab==='steam';
+ if(!visible){if(sleepTimerTick){clearInterval(sleepTimerTick);sleepTimerTick=null;}return;}
+ if(sleepTimerTick)return;
+ sleepTimerTick=setInterval(()=>{
+  if(document.hidden||!sleepTimer?.active||typeof sleepTimer.deadline!=='number'){updateSleepTimerTick();return;}
+  if($('sleepTimerStatus'))$('sleepTimerStatus').textContent=sleepTimerLabel(sleepTimer);
+  if(sleepTimer.deadline*1000<=Date.now()&&sleepTimerExpiryAsked!==sleepTimer.deadline){
+   sleepTimerExpiryAsked=sleepTimer.deadline;
+   void run(refreshSleepTimer);
+  }
+ },1000);
 }
 function renderSleepTimer(status){
  const active=Boolean(status&&status.active&&typeof status.deadline==='number');
- if(active&&(sleepTimer.deadline!==status.deadline||sleepTimer.action!==status.action))$('sleepTimerAction').value=status.action||'suspend';
- sleepTimer=status?.unknown?status:active?{active:true,action:status.action,deadline:status.deadline,minutes:status.minutes??null}:{active:false,deadline:null,minutes:null};
+ sleepTimer=status?.unknown?status:active?{active:true,action:status.action||'suspend',deadline:status.deadline,minutes:status.minutes??null,origin:status.origin==='automation'?'automation':'manual',ownerLabel:status.ownerLabel||null}:{active:false,deadline:null,minutes:null,origin:'manual',ownerLabel:null};
+ if(!active)sleepTimerExpiryAsked=null;
  if(!$('sleepTimerStatus'))return;
  $('sleepTimerStatus').textContent=sleepTimerLabel(sleepTimer);
- $('sleepTimerState').textContent=status?.unknown?'Unknown':active?'Active':'Off';
+ const stateChip=$('sleepTimerState');
+ if(stateChip){
+  stateChip.textContent=status?.unknown?'Unknown':active?'Active':'Off';
+  stateChip.className='chip '+(status?.unknown?'warning':active?'success':'neutral');
+ }
+ const originBadge=$('sleepTimerOrigin');
+ if(originBadge){
+  const isAuto=active&&sleepTimer.origin==='automation';
+  originBadge.hidden=!isAuto;
+  originBadge.textContent=isAuto?(sleepTimer.ownerLabel?'Automation · '+sleepTimer.ownerLabel:'Automation'):'';
+ }
  $('sleepTimerCancel').disabled=!active&&!status?.unknown;
+ $('sleepTimerActiveBox')?.classList.toggle('is-active',active||Boolean(status?.unknown));
+ updateSleepTimerTick();
 }
 async function refreshSleepTimer(){
  if(!sleepTimerAvailable){renderSleepTimer(null);return;}

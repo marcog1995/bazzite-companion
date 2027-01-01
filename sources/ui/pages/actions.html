@@ -22,18 +22,29 @@
  </button>
 </div>
 <div class="panel sleep-timer-card" id="sleepTimerPanel" hidden>
- <div class="topline"><h3>Power Timer</h3><span class="chip" id="sleepTimerState">Off</span></div>
- <p class="mini-note" id="sleepTimerStatus" role="status">No timer set.</p>
- <label>Action <select id="sleepTimerAction"><option value="suspend">Suspend</option><option value="shutdown">Shut down</option></select></label>
- <div class="controls" id="sleepTimerButtons">
-  <button class="btn tiny" type="button" data-sleep-timer="15">15 min</button>
-  <button class="btn tiny" type="button" data-sleep-timer="30">30 min</button>
-  <button class="btn tiny" type="button" data-sleep-timer="60">60 min</button>
-  <button class="btn tiny" type="button" data-sleep-timer="90">90 min</button>
-  <button class="btn tiny" type="button" data-sleep-timer="120">120 min</button>
+ <div class="topline sleep-timer-head"><h3>Power Timer</h3><span class="chip" id="sleepTimerState">Off</span></div>
+ <div class="sleep-timer-active" id="sleepTimerActiveBox">
+  <div class="sleep-timer-active-info">
+   <p class="sleep-timer-status" id="sleepTimerStatus" role="status">No timer set.</p>
+   <span class="badge neutral" id="sleepTimerOrigin" hidden></span>
+  </div>
   <button class="btn tiny warning" type="button" id="sleepTimerCancel" disabled>Cancel</button>
  </div>
- <p class="mini-note">Suspends the PC after the selected delay. Starting a new timer replaces the current one.</p>
+ <div class="sleep-timer-config" role="group" aria-label="Configure Power Timer">
+  <div class="sleep-timer-presets" id="sleepTimerButtons" role="group" aria-label="Duration presets">
+   <button class="btn tiny" type="button" data-sleep-timer="15" aria-pressed="false">15 min</button>
+   <button class="btn tiny" type="button" data-sleep-timer="30" aria-pressed="true">30 min</button>
+   <button class="btn tiny" type="button" data-sleep-timer="60" aria-pressed="false">60 min</button>
+   <button class="btn tiny" type="button" data-sleep-timer="90" aria-pressed="false">90 min</button>
+   <button class="btn tiny" type="button" data-sleep-timer="120" aria-pressed="false">120 min</button>
+  </div>
+  <div class="sleep-timer-controls">
+   <label class="field" for="sleepTimerAction"><span>Action</span><select id="sleepTimerAction"><option value="suspend">Suspend</option><option value="shutdown">Shut down</option></select></label>
+   <label class="field sleep-timer-duration-field" for="sleepTimerMinutes"><span>Minutes</span><input type="number" id="sleepTimerMinutes" min="1" max="1440" step="1" value="30" required aria-label="Minutes (1–1440)"></label>
+   <button class="btn primary sleep-timer-start" type="button" id="sleepTimerStart">Start</button>
+  </div>
+ </div>
+ <p class="mini-note sleep-timer-note">Presets only select the duration. Press Start to begin the countdown. Starting a timer replaces any active timer.</p>
 </div>
 <details class="details-card" id="actionCommandDetails">
  <summary>Run Registered Command</summary>

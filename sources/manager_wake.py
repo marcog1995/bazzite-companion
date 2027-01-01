@@ -103,6 +103,13 @@ def sleep_timer_status():
         return _timer_status()
 
 
+def _sanitize_owner_field(value, limit):
+    if not isinstance(value, str):
+        return None
+    cleaned = ' '.join(value.split())[:limit]
+    return cleaned or None
+
+
 def _timer_status():
     path = _sleep_timer_path()
     inactive = {'active':False, 'deadline':None, 'minutes':None}
@@ -120,19 +127,28 @@ def _timer_status():
         return missing
     deadline = minutes = None
     action = 'suspend'
+    origin = 'manual'
+    owner_id = None
+    owner_label = None
+    target = None
     active = False
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
         if isinstance(data,dict):
             deadline = data.get('deadline')
             target = data.get('monotonicDeadline')
-            if isinstance(target,(float,int)):
+            if isinstance(target,(float,int)) and isinstance(deadline,(int,float)):
                 adjusted = time.time() + max(0,target-time.monotonic())
                 if abs(adjusted-deadline) > 1:
                     deadline = adjusted
             minutes = data.get('minutes')
             if data.get('action') in SLEEP_TIMER_ACTIONS:
                 action = data['action']
+            if data.get('origin') in ('manual','automation'):
+                origin = data['origin']
+            if origin == 'automation':
+                owner_id = _sanitize_owner_field(data.get('ownerId'), 128)
+                owner_label = _sanitize_owner_field(data.get('ownerLabel'), 120)
             active = (isinstance(deadline,(int,float)) and not isinstance(deadline,bool)
                       and 0 < deadline < 10**12
                       and isinstance(minutes,int) and not isinstance(minutes,bool)
@@ -141,26 +157,40 @@ def _timer_status():
         active = False
     if not active:
         return missing
-    result = {'active':True, 'deadline':deadline, 'minutes':minutes}
+    result = {'active':True, 'deadline':deadline, 'minutes':minutes, 'origin':origin}
     if isinstance(target,(int,float)):
         result['timerId'] = str(target)
     if action != 'suspend':
         result['action'] = action
+    if origin == 'automation':
+        if owner_id:
+            result['ownerId'] = owner_id
+        if owner_label:
+            result['ownerLabel'] = owner_label
     return result
 
 
-def start_sleep_timer(minutes, action='suspend', *, automatic=False):
+def start_sleep_timer(minutes, action='suspend', *, automatic=False, origin=None, owner_id=None, owner_label=None):
     with release_manager.installation_lock(), release_manager.timer_lock():
-        return _start_timer(minutes,action,automatic=automatic)
+        return _start_timer(minutes,action,automatic=automatic,origin=origin,owner_id=owner_id,owner_label=owner_label)
 
 
-def _start_timer(minutes,action,*,automatic=False):
+def _start_timer(minutes,action,*,automatic=False,origin=None,owner_id=None,owner_label=None):
     if isinstance(minutes,bool) or not isinstance(minutes,int) or minutes not in SLEEP_TIMER_DELAYS:
         raise UserError('Choose 1 to 1440 whole minutes.')
     if action is None:
         action = 'suspend'
     if not isinstance(action,str) or action not in SLEEP_TIMER_ACTIONS:
         raise UserError('Choose suspend or shutdown for the Power Timer.')
+    if origin is None:
+        effective_origin = 'automation' if automatic else 'manual'
+    elif origin in ('manual','automation'):
+        effective_origin = origin
+    else:
+        raise UserError('Invalid Power Timer origin.')
+    is_automated = automatic or effective_origin == 'automation'
+    if is_automated:
+        effective_origin = 'automation'
     manager_components.require_component_enabled('power')
     kind, command = _power_timer_command(action)
     if not Path(command[0]).is_file() or not os.access(command[0], os.X_OK):
@@ -169,15 +199,23 @@ def _start_timer(minutes,action,*,automatic=False):
     running = release_manager.timer_state(core.script_check)
     if running is None:
         raise UserError('Cannot confirm Power Timer status. Retry cancellation before starting a timer.')
-    if running and automatic:
+    if running and is_automated:
         raise UserError("Power Timer already active.")
     if running:
         release_manager.stop_timer(path,core.script_check)
     delay = minutes * 60
     # A timeout or name collision cannot prove which process owns the unit.
-    record = dict(deadline=time.time()+delay, monotonicDeadline=time.monotonic()+delay, minutes=minutes)
+    record = dict(deadline=time.time()+delay, monotonicDeadline=time.monotonic()+delay,
+                  minutes=minutes, origin=effective_origin)
     if kind != 'suspend':
         record['action'] = kind
+    if effective_origin == 'automation':
+        clean_owner_id = _sanitize_owner_field(owner_id, 128)
+        clean_owner_label = _sanitize_owner_field(owner_label, 120)
+        if clean_owner_id:
+            record['ownerId'] = clean_owner_id
+        if clean_owner_label:
+            record['ownerLabel'] = clean_owner_label
     core.backup_atomic(path, {'pending':True})
     result = core.script_check([
         'systemd-run','--user','--unit=bcm-sleep-timer','--collect',
@@ -199,8 +237,21 @@ def _start_timer(minutes,action,*,automatic=False):
     return status
 
 
-def cancel_sleep_timer():
+def cancel_sleep_timer(*, automatic=False, owner_id=None):
     with release_manager.timer_lock():
+        if automatic:
+            clean_owner_id = _sanitize_owner_field(owner_id, 128)
+            if not clean_owner_id:
+                raise UserError('Automation owner ID is required to cancel an automated Power Timer.')
+            status = _timer_status()
+            if not status.get('active') and not status.get('unknown'):
+                return {'active':False, 'deadline':None, 'minutes':None, 'cancelled':False}
+            if (status.get('unknown')
+                    or status.get('origin') != 'automation'
+                    or status.get('ownerId') != clean_owner_id):
+                return {**status, 'cancelled':False, 'protected':True}
+            release_manager.stop_timer(_sleep_timer_path(),core.script_check)
+            return {'active':False, 'deadline':None, 'minutes':None, 'cancelled':True}
         release_manager.stop_timer(_sleep_timer_path(),core.script_check)
     return {'active':False, 'deadline':None, 'minutes':None}
 

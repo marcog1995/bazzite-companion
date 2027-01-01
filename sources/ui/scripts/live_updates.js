@@ -117,6 +117,8 @@ async function flushLive(){
  if(page==='reference'&&(catalog||has('steam.json','generic.json','hotkeys.json')))tasks.push(loadReference());
  if(page==='steam'&&(catalog||has('action-favorites.json')||deferredEditors.has(page)))
   tasks.push(catalog?loadLiveEditor(page,loadActionsTest):refreshActionFavorites());
+ if(has('sleep-timer.json')&&sleepTimerAvailable&&page==='steam')
+  tasks.push(refreshSleepTimer());
  await Promise.allSettled(tasks);
  liveRunning=false;
  if(livePending.size)queueLive([]);
@@ -175,12 +177,20 @@ $('quit').onclick=()=>run(async()=>{
  document.body.replaceChildren(managerClosedNotice());
  try{window.close()}catch(_){}
 });
-$('sleepTimerButtons').append(bcmCompanion.customTimer(minutes=>run(async()=>{
- renderSleepTimer(await api('/api/sleep-timer',{minutes,action:$('sleepTimerAction').value}));
- notify('Power Timer set.');
-})));
-document.querySelectorAll('[data-sleep-timer]').forEach(button=>button.onclick=()=>run(async()=>{
- const result=await api('/api/sleep-timer',{minutes:Number(button.dataset.sleepTimer),action:$('sleepTimerAction').value});
+document.querySelectorAll('#sleepTimerButtons [data-sleep-timer]').forEach(button=>button.onclick=()=>{
+ const mins=Number(button.dataset.sleepTimer);
+ const input=$('sleepTimerMinutes');
+ if(input)input.value=String(mins);
+ syncSleepTimerPresetUI(mins);
+});
+$('sleepTimerMinutes')?.addEventListener('input',event=>syncSleepTimerPresetUI(event.target.value));
+syncSleepTimerPresetUI($('sleepTimerMinutes')?.value||30);
+$('sleepTimerStart')?.addEventListener('click',()=>run(async()=>{
+ const input=$('sleepTimerMinutes');
+ if(input&&!input.reportValidity())return;
+ const minutes=input?input.valueAsNumber:30;
+ if(!Number.isInteger(minutes)||minutes<1||minutes>1440)throw Error('Choose 1 to 1440 whole minutes.');
+ const result=await api('/api/sleep-timer',{minutes,action:$('sleepTimerAction').value});
  renderSleepTimer(result);notify('Power Timer set.');
 }));
 $('sleepTimerCancel').onclick=()=>run(async()=>{

@@ -265,11 +265,15 @@ def select_device(root,row,i,steps,item,actions,cancel):
             (None if row is root else row,i+1,step,item,plan,ticket))
 
 
-def parameter_action(operation,values):
+def parameter_action(operation,values,owner_id=None,owner_label=None):
     config.parameters(operation,values)
     if operation=='timer':
         try:
-            manager_wake.start_sleep_timer(values['minutes'],values['action'],automatic=True)
+            manager_wake.start_sleep_timer(
+                values['minutes'],values['action'],
+                automatic=True,origin='automation',
+                owner_id=owner_id,owner_label=owner_label or 'Automation',
+            )
         except UserError as error:
             raise StepError(str(error)) from error
         return False
@@ -412,7 +416,7 @@ def perform(row,started,cancel,parent=None):
                 resume_pending(root,cancel,provider)
                 continue
             if item.get('parameter'):
-                requested = action_call(parameter_action,item['parameter'],step['params'])
+                requested = action_call(parameter_action,item['parameter'],step['params'],row.get('id'),row.get('name'))
                 trace.append('requested' if requested else 'ok')
                 pending |= requested
                 continue
