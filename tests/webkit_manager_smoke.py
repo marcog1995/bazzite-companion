@@ -1396,7 +1396,8 @@ def exercise(html, origin, width):
     pair_defaults = '''const select=document.querySelector('#remotePairConnection');
       select.value=%r;select.dispatchEvent(new Event('change'));
       return [...document.querySelectorAll('#remotePairDevice input[type=checkbox]')].every(box=>
-        box.checked===!('%s'==='http'&&'''+sensitive+'''.includes(box.id))) &&
+        box.checked===(!['remoteSteamDownloads','remoteSteamInstall','remoteSteamUninstall'].includes(box.id)&&
+          !('%s'==='http'&&'''+sensitive+'''.includes(box.id)))) &&
         document.querySelector('#remoteHttpPairWarning').hidden===('%s'!=='http');'''
     for kind in ('http', 'https'):
         assert run(pair_defaults % (kind, kind, kind)) == 'true', kind

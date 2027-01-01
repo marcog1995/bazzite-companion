@@ -21,6 +21,7 @@
   ['file-transfer','File Transfer'],
   ['settings','Settings'],
   ['steam-library','Steam'],
+  ['steam-control','Steam Controls'],
   ['automation','Apps & Automation'],
   ['shortcuts','Shortcuts'],
  ];
@@ -197,6 +198,10 @@
  });
  $('miniEditDone')?.addEventListener('click',()=>setEditMode(false));
  $('miniEditReset')?.addEventListener('click',()=>saveMiniLayout({reset:true}));
+ $('miniSteamBtn').onclick=event=>{
+  const {body}=quickControlDialog(event.currentTarget);
+  bcmCompanion.steamPage(body,data=>api('/api/pc-status',data),data=>api('/api/automation',data),true,true);
+ };
  $('miniAppLauncherBtn').onclick=async event=>{
   const {body,close}=quickControlDialog(event.currentTarget);
   try{
@@ -298,7 +303,7 @@
   installedState={session:st.session,remote,controllers,devices:controllers,displays:selectorAvailable(st,'display'),
    favorites:actions,'search-actions':actions,'sleep-timer':powerControlsAvailable(st),
    'select-audio':selectorAvailable(st,'audio'),'select-display':selectorAvailable(st,'display'),
-   'file-transfer':remote&&st.fileTransfer===true&&enabled('file-transfer'),'qr-pairing':remote,'app-launcher':core,automation:core,'steam-library':core,
+   'file-transfer':remote&&st.fileTransfer===true&&enabled('file-transfer'),'qr-pairing':remote,'app-launcher':core,automation:core,'steam-library':core,'steam-control':core&&components.decky===true,
    shortcuts:controllers||(components.keyboard===true&&enabled('keyboard-shortcuts'))||(components.ssh===true&&enabled('ssh-commands'))};
   applyMiniLayout();
   const shown=id=>panelAvailable(id)&&!panelLayout.hidden.includes(id);

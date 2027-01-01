@@ -17,7 +17,12 @@ async function refreshActionFavorites(){
  actionFavorites=r.favorites||{};
  renderActionFavorite();
 }
-function renderTestAction(){const e=testEntry();renderActionFavorite();
+$('steamActions').onclick=event=>{
+ const {body}=quickControlDialog(event.currentTarget);
+ bcmCompanion.steamPage(body,data=>api('/api/pc-status',data),data=>api('/api/automation',data),true,true);
+};
+function renderTestAction(){const e=testEntry();
+ $('steamActions').hidden=testCategory()?.id!=='steam'||!lastState?.components?.decky;renderActionFavorite();
  const run=$('actionTestExecute');
  const localOnly=e?.command?.endsWith('/display-profiles configure');
  run.disabled=$('actionTestPreview').disabled=!e;
@@ -105,7 +110,7 @@ function quickControlDialog(button){
  return {dialog,body,close};
 }
 
-const quickSymbols={devices:'controllers','app-launcher':'launcher','sleep-timer':'timer','select-audio':'audio'};
+const quickSymbols={'steam-control':'steam-library',devices:'controllers','app-launcher':'launcher','sleep-timer':'timer','select-audio':'audio'};
 for(const button of document.querySelectorAll('[data-mini-quick],[data-device-select]')){
  const key=button.dataset.miniQuick||('select-'+button.dataset.deviceSelect);
  button.prepend(bcmCompanion.symbol(quickSymbols[key]||key));

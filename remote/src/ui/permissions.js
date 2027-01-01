@@ -77,6 +77,7 @@ function quickPages(pages,pc,state) {
     group:entry.category?'Action Categories':entry.dialog?'Quick Controls':'Application Menus',
     name:entry.category||entry.dialog?entry.name:
       (id==='displays'?'Display':id==='keyboard'?'Keyboard Shortcuts':entry.name)}]));
+  if(pages['steam-library'])pages['steam-control']={name:'Steam Controls',icon:'steam-library',picker:true,group:'Quick Controls'};
   if(pages.streaming)pages['start-streaming']={name:'Start Streaming',group:'Quick Controls',icon:'start-streaming'};
   if(pages['file-transfer'])pages['file-transfer-menu']={name:'File Transfer Menu',group:'Application Menus',icon:'file-transfer',target:'file-transfer'};
   if(pages['file-transfer'])pages['file-transfer']={name:'File Transfer',icon:'file-transfer',picker:true,group:'Quick Controls'};

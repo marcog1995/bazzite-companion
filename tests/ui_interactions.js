@@ -55,12 +55,24 @@ try{
     custom.value=String(n);
     if(custom.checkValidity()!==[1,120,1440].includes(n))throw Error('Custom timer bounds');
   }
-  const title={name:'Sample title',id:'42',installed:true};
-  bcmCompanion.steamPage(catalog,async()=>({items:[title],downloads:[{...title,phase:'Paused',done:8,total:8}],
-    live:true,game:title,free:[]}),null,false);
+  const title={name:'Sample title',id:42,installed:true};
+  const calls=[];
+  bcmCompanion.steamPage(catalog,async data=>{
+    if(data.op==='steamCommand'){calls.push(data.command);return {message:'Confirmed'};}
+    if(data.op==='steamArt')return {};
+    return {items:[title,{id:43,name:'Other',shared:true}],downloads:[{...title,index:1,phase:'Paused',paused:true,pct:84,done:8,total:8}],
+      caps:['install','resume','resumeAll'],folders:[{index:0,name:'SSD',mounted:true,free:2000000000}],
+      status:'Connected',game:{...title,id:'42'}};
+  },null,false);
   await new Promise(resolve=>setTimeout(resolve,10));
   if(!catalog.textContent.includes(title.name))throw Error('Steam library');
+  const steamSearch=catalog.querySelector('input[type=search]');
+  steamSearch.value='other';steamSearch.oninput();
+  if(!catalog.textContent.includes('Other')||catalog.textContent.includes(title.name)||
+     catalog.querySelector('select[aria-label="Steam destination"]').value)throw Error('Steam filters or unexpected drive');
   await clickTool('Downloads');
+  await clickTool('Resume');
+  if(calls.length!==1||calls[0].action!=='resume'||calls[0].id!==42)throw Error('Resume target');
   if(!catalog.querySelector('progress')||!catalog.textContent.includes('Paused'))throw Error('Steam transfer');
   await clickTool('Running');
   if(!catalog.textContent.includes(title.name)||catalog.querySelector('progress'))throw Error('Running game');

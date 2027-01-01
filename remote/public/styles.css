@@ -849,3 +849,19 @@ dialog.sequence-preview[open]{display:grid;grid-template-rows:auto minmax(0,1fr)
  .flow-fork>.flow-lane>strong{justify-self:start}
  .flow-fork>.flow-lane>strong::before{left:-.55rem;bottom:50%;height:1rem;transform:translate(-50%,50%) rotate(-90deg)}
 }
+
+/* Shared Steam page, dashboard and compact controls */
+.steam-tools [hidden]{display:none!important}
+.steam-filters{display:flex;flex-wrap:wrap;gap:.45rem}
+.steam-filters>*{flex:1 1 8rem;min-width:0;max-width:100%}
+.steam-filters input{flex-basis:15rem}
+.steam-tools select{max-width:100%;min-width:0}
+.steam-art{display:grid;place-items:center;flex:none;width:44px;aspect-ratio:2/3;overflow:hidden;border-radius:.4rem;background:var(--subtle,transparent)}
+.steam-art img{width:100%;height:100%;object-fit:cover}
+.steam-tools .steam-game{justify-content:flex-start;gap:.6rem;content-visibility:auto;contain-intrinsic-size:auto 86px}
+.steam-transfer>.tool-stack{flex:1 1 15rem;gap:.22rem}
+.steam-transfer progress{width:100%;height:.65rem}
+.steam-transfer .btn,.steam-game .btn{min-height:36px;padding:.4rem .65rem}
+.steam-tools .subtabs{display:flex;flex-wrap:nowrap;overflow-x:auto}
+.steam-tools .subtabs button{flex:1;min-width:0;padding-inline:.35rem}
+.steam-tools output:empty{display:none}

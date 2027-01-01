@@ -1904,6 +1904,22 @@ def exercise_site(directory):
                 fixture.append(ui.dashboard(onlinePC,{connection:'Online'},{companion,sync:()=>{}}));
                 if(fixture.querySelector('.quick a[href="#launcher"]')?.textContent.trim()!=='Apps & Automation')
                   throw Error('Apps link missing');
+                const steamPC={...pc,scopes:['steam-view'],quickAccess:['steam-library','steam-control']};
+                const steamDashboard=ui.dashboard(steamPC,{connection:'Online'},{sync:()=>{},
+                  companion:async()=>({status:'Connected',items:[{id:42,name:'Example game'}],
+                    caps:[],downloads:[],folders:[]})});
+                fixture.append(steamDashboard);
+                if(!steamDashboard.querySelector('.quick a[href="#steam-library"]'))throw Error('Missing Steam navigation');
+                const steamButton=[...steamDashboard.querySelectorAll('.quick button')].find(b=>b.textContent.includes('Steam Controls'));
+                if(!steamButton)throw Error('Missing Steam Controls');
+                steamButton.click();
+                await new Promise(resolve=>requestAnimationFrame(resolve));
+                const steamDialog=document.querySelector('#quick-picker');
+                if(!steamDialog?.open||!steamDialog.textContent.includes('Example game')||
+                   steamDialog.scrollWidth>steamDialog.clientWidth+1||steamDialog.textContent.includes('Uninstall'))
+                  throw Error('Read-only Steam Controls at '+innerWidth);
+                steamDialog.close();steamDashboard.remove();
+                await new Promise(resolve=>requestAnimationFrame(resolve));
                 const empty=ui.dashboard(null,{connection:'Offline'},{});
                 if(!empty.textContent.includes('No paired PCs')||!empty.querySelector('a[href="#settings"]'))
                   throw Error('Missing pairing link');

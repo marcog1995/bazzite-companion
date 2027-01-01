@@ -1,6 +1,9 @@
-const scopeLabels={'open-path':'Open PC paths','steam-view':'View Steam',automation:'Manage automation',integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
+const scopeLabels={'steam-uninstall':'Uninstall Steam games','steam-install':'Install Steam games','steam-downloads':'Control Steam downloads','open-path':'Open PC paths','steam-view':'View Steam',automation:'Manage automation',integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
  custom:'Custom actions',streaming:'Remote Streaming','file-transfer':'File Transfer','remote-input':'Remote Input'};
 const UNENCRYPTED_CONFIRMATIONS={
+ 'steam-downloads':'Pause, resume and reorder downloads.',
+ 'steam-install':'Start installations on available Steam drives.',
+ 'steam-uninstall':'Remove installed games or cancel new installations with confirmation.',
  'steam-view':'Other devices on this network could see your Steam library.',
  clipboard:'Other devices on this network could read or change clipboard contents.',
  custom:'Other devices on this network could interfere with custom actions.',
@@ -78,20 +81,29 @@ function renderPairedDevices(devices,streaming){
 }
 // Local HTTP sends the device token unencrypted. Start with the permissions that do
 // not type on the PC, run scripts or move files. The backend checks the same list.
-const SENSITIVE_PAIR_SCOPES=['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput','remoteSteamView'];
+const SENSITIVE_PAIR_SCOPES=['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput','remoteSteamView','remoteSteamUninstall','remoteSteamInstall','remoteSteamDownloads'];
 function pairOverHttp(){return $('remotePairConnection').value==='http';}
 function selectedSensitiveScopes(){
  return SENSITIVE_PAIR_SCOPES.filter(id=>$(id).checked&&!$(id).closest('label').hidden)
   .map(id=>$(id).closest('label').querySelector('strong').textContent);
 }
+const steamGrants=['remoteSteamDownloads','remoteSteamInstall','remoteSteamUninstall'];
+function updateSteamGrants(){
+ for(const id of steamGrants){
+  $(id).disabled=!$('remoteSteamView').checked;
+  if($(id).disabled)$(id).checked=false;
+ }
+}
+$('remoteSteamView').addEventListener('change',updateSteamGrants);
 function resetPairPermissions(){
  const http=pairOverHttp();
  const integrations=$('remoteIntegrations');
  const integrationsLabel=$('remoteIntegrationsScope');
  if(integrationsLabel)integrationsLabel.hidden=http;
  $('remotePairDevice').querySelectorAll('input[type=checkbox]').forEach(check=>{
-  check.checked=!(http&&(SENSITIVE_PAIR_SCOPES.includes(check.id)||check.id==='remoteIntegrations'));
+  check.checked=!steamGrants.includes(check.id)&&!(http&&(SENSITIVE_PAIR_SCOPES.includes(check.id)||check.id==='remoteIntegrations'));
  });
+ updateSteamGrants();
  if(integrations&&http)integrations.checked=false;
  $('remoteHttpPairWarning').hidden=!http;
  resetPairPermissions.connection=$('remotePairConnection').value;
@@ -150,6 +162,11 @@ function deviceCard(device,revoke,streaming){
     'Allow {name} to specify absolute PC paths and open files and folders unattended? Grant this only to a trusted device.'));
  }
  list.append(devicePermissionLabel(device,'steam-view','View Steam library and downloads','steam-view-permission'));
+ if(device.scopes.includes('steam-view')){
+ list.append(devicePermissionLabel(device,'steam-downloads','Control Steam downloads','steam-downloads-permission'));
+ list.append(devicePermissionLabel(device,'steam-install','Install Steam games','steam-install-permission'));
+ list.append(devicePermissionLabel(device,'steam-uninstall','Uninstall Steam games','steam-uninstall-permission'));
+ }
  if(streaming)list.append(streaming);
  details.append(list);
  item.append(details);

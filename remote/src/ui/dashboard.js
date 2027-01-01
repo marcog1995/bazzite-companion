@@ -191,13 +191,15 @@ export function dashboard(pc, state, h, existing) {
   }
   applyLayout(panels,layout);
   updateMedia(panels,pc,state,h);
-  const monitoring=online&&pc?.scopes.includes('control')&&['status','game'].some(k=>!layout.hidden.includes(k));
-  const monitorKey=JSON.stringify([monitoring,pc?.scopes.includes('steam-view'),layout.hidden,layout.metrics]);
+  const viewSteam=pc?.scopes.includes('steam-view'), control=pc?.scopes.includes('control');
+  const monitoring=online&&(viewSteam||control&&['status','game'].some(k=>!layout.hidden.includes(k)));
+  const monitorKey=JSON.stringify([monitoring,pc?.scopes,layout.hidden,layout.metrics]);
   if(root.monitorKey!==monitorKey){
     root.monitorKey=monitorKey;
     for(const panel of panels.querySelectorAll('[data-panel="status"],[data-panel="game"],[data-panel="downloads"]'))
       if(!monitoring||panel.dataset.panel==='downloads'||layout.hidden.includes(panel.dataset.panel))panel.remove();
-    bcmCompanion.monitor(panels,data=>h.companion(pc,'pc-status',data),()=>monitoring?root.liveLayout:null,
+    bcmCompanion.monitor(panels,async data=>!control&&!data.op?
+      {rows:[],downloads:await h.companion(pc,'pc-status',{op:'downloads'})}:h.companion(pc,'pc-status',data),()=>monitoring?(control?root.liveLayout:{hidden:['status','game']}):null,
       ()=>applyLayout(panels,root.liveLayout),false,pc?.scopes.includes('steam-view')?h.downloads:null);
   }
   return root;
@@ -215,6 +217,13 @@ export async function quickPicker(pc,state,h,key,name){
       if(!permittedSection(key,pc,state,false)){dialog.close();return;}
       content.removeAttribute('aria-live');
       content.replaceChildren(filePanels(pc,state,h,node,true));
+      return;
+    }
+    if(key==='steam-control'&&pc.scopes.includes('steam-view')){
+      content.removeAttribute('aria-live');
+      content.classList.add('tool-host');
+      bcmCompanion.steamPage(content,data=>h.companion(pc,'pc-status',data),
+        pc.scopes.includes('automation')?data=>h.companion(pc,'automation',data):null,pc.scopes.includes('control'));
       return;
     }
     if(key==='app-launcher'){

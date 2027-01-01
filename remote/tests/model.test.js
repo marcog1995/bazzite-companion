@@ -579,6 +579,7 @@ test('keeps Quick Access ordering and hidden links independently from Favorites'
   assert.deepEqual(quickAccess(['actions/launcher','category:launcher','launcher','app-launcher']),['launcher','app-launcher']);
   assert.deepEqual(quickAccess(['audio','obsolete','system','controllers']),['actions','shortcuts']);
   assert.deepEqual(quickAccess(['app-launcher','sleep-timer','devices-wake']),['app-launcher','sleep-timer','devices-wake']);
+  assert.deepEqual(quickAccess(['steam-library','steam-control','steam-control']),['steam-library','steam-control']);
   assert.deepEqual(quickAccess([]),[]);
   const pins=['streaming','file-transfer-menu','file-transfer','start-streaming'];
   assert.deepEqual(quickAccess([...pins,...pins]),pins);
@@ -667,7 +668,8 @@ test('navigation additions become choices without rewriting pins or bypassing el
     assert.ok(quickChoices(()=>true).includes('guide'));
     assert.deepEqual(quickAccess(),initial);
     assert.deepEqual(quickAccess(saved),selected);
-    assert.deepEqual(quickAccess([]),[]);
+    assert.deepEqual(quickAccess(['steam-library','steam-control','steam-control']),['steam-library','steam-control']);
+  assert.deepEqual(quickAccess([]),[]);
   const pins=['streaming','file-transfer-menu','file-transfer','start-streaming'];
   assert.deepEqual(quickAccess([...pins,...pins]),pins);
   assert.ok(!quickAccess().includes('start-streaming'));

@@ -251,7 +251,7 @@ export function quickChoices(permitted) {
 export function quickAccess(values) {
   const valid = Array.isArray(values) ? values.map(key =>
     typeof key === 'string' && /^run:custom-[a-f0-9]{12}$/.test(key) ? 'category:custom' : key==='microphone'?'audio-output':destinationId(key)).filter(key =>
-    typeof key === 'string' && (Object.hasOwn(destinations,key) || ['start-streaming','file-transfer-menu','system-volume','audio-output','display-profile','app-launcher','sleep-timer'].includes(key) || /^category:.{1,256}$/.test(key))) :
+    typeof key === 'string' && (Object.hasOwn(destinations,key) || ['start-streaming','file-transfer-menu','system-volume','audio-output','display-profile','app-launcher','steam-control','sleep-timer'].includes(key) || /^category:.{1,256}$/.test(key))) :
     quickChoices(key => destinations[key].pin).sort((a,b) => destinations[a].pin-destinations[b].pin);
   return [...new Set(valid)];
 }
