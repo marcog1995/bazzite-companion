@@ -134,6 +134,7 @@ globalThis.bcmCompanion = (()=>{
     const origin=document.activeElement;
     const top=scrollY,left=scrollX,route=location.href;
     if(origin?.matches('input,textarea,[contenteditable=true]'))origin.blur();
+    if(document.querySelector('meta[name="bcm-remote-build"]'))enhanceSelects(dialog);
     dialog.dispatchEvent(new CustomEvent('bcm-dialog-opening',{bubbles:true}));
     dialog.addEventListener('close',()=>{
       if(route===location.href&&!document.querySelector('dialog[open]')&&!document.documentElement.classList.contains('streaming-active'))

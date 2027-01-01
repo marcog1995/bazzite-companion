@@ -407,7 +407,7 @@ export function updateMedia(panels,pc,state,h) {
   } else panel.replaceChildren(heading);
   if (players.length>1) {
     const choices=[['','Automatic'],...players.map(p=>[p.id,[p.app,p.title].filter(Boolean).join(' · ')])];
-    const menu=picker || select([], '',{'aria-label':'Media player'});
+    const menu=picker || select([], '',{'aria-label':'Media player','data-native-select':'1'});
     if (!equal(menu.choices,choices)) {
       menu.choices=choices;
       menu.replaceChildren(...choices.map(([value,label])=>node('option',{value},label)));

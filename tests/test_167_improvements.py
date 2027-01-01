@@ -187,6 +187,10 @@ class Parallel167Tests(unittest.TestCase):
         self.assertIn('dialog.sequence-preview[open]{display:flex;flex-direction:column}', styles)
         self.assertIn('.bcm-combo-panel.no-search', styles)
         self.assertIn('.bcm-question .btn.danger', styles)
+        remote_app = (ROOT / 'remote' / 'public' / 'app.js').read_text(encoding='utf-8')
+        remote_dash = (ROOT / 'remote' / 'src' / 'ui' / 'dashboard.js').read_text(encoding='utf-8')
+        self.assertIn('bcmCompanion.enhanceSelects?.(view);', remote_app)
+        self.assertIn("'data-native-select':'1'", remote_dash)
 
 
 if __name__ == '__main__':

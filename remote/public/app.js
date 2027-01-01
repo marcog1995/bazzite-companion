@@ -257,6 +257,7 @@ function draw(force = false) {
     }
     renderedRecovery = status.displayRecovery;
     updateStreaming();
+    bcmCompanion.enhanceSelects?.(view);
     if (activeStream && !activeStream.minimized && !document.querySelector('dialog[open]') && qualityField('controls')?.hidden) {
       const stage = document.getElementById('streaming-stage');
       stage?.dispatchEvent(new Event('streaming-area-change'));
@@ -267,6 +268,7 @@ function draw(force = false) {
   if(route==='dashboard'&&!viewChanged&&view.firstElementChild?.classList.contains('dashboard')){
     const root=dashboard(pc,local,{...handlers,streaming:hasStreaming(pc)},view.firstElementChild);
     if(root!==view.firstElementChild)view.replaceChildren(root);
+    bcmCompanion.enhanceSelects?.(view);
     return;
   }
   const remoteInputKey = route === 'remote-input' && JSON.stringify([
@@ -357,6 +359,7 @@ function draw(force = false) {
     }
   }
   view.replaceChildren(next);
+  bcmCompanion.enhanceSelects?.(view);
   renderedFileTransferPC = route === 'file-transfer' ? selected : undefined;
   renderedRemoteInputPC = route === 'remote-input' ? selected : undefined;
   renderedRemoteInputKey = route === 'remote-input' ? remoteInputKey : undefined;
