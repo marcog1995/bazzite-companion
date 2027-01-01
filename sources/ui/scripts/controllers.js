@@ -52,15 +52,27 @@ for(const kind of ['controller','keyboard']){
   if(event.target.matches('[data-f="enabled"]')&&$(kind+'Filter').value)filterMappings(kind);
  });
 }
+function displayBindingName(b){
+ const raw=b?.name??b?.action??'';
+ if(typeof raw==='string'&&['switch to plasma','switch to kde plasma'].includes(raw.trim().toLowerCase())){
+  const act=String(b?.action||'').trim();
+  if(['target:builtin:PlasmaDesktop','session-plasma','desktop-mode'].includes(act))return 'Switch to Desktop Mode';
+ }
+ return raw;
+}
 function renderController(openIndex=-1){
  $('controllerInstallStatus').textContent=controller.installed?'Configuration installed':'Editing package defaults';
  const opts=controllerActions(),buttons=controller.buttons||buttonsFor(controllerKind);
- $('controllerRows').innerHTML=controller.bindings.map((b,i)=>`<details class="controller-card" data-crow="${i}" data-details-key="controller-row:${esc(controllerKind)}:${esc(b.sync_id||b.name||i)}" data-default-open="0" ${i===openIndex?'open':''}><summary><span class="controller-summary"><strong>${esc(b.name||b.action)}</strong><small><span class="mapping-symbols" aria-label="${esc(displayButtons(b.buttons))}" title="${esc(displayButtons(b.buttons))}">${b.buttons.map(key=>buttonGlyph(key,controllerKind)).join(' + ')}</span> · <span data-shortcut-action>${esc(actionLabel(b.action))}</span>${b.enabled===false?' · Disabled':''}</small></span></summary><div class="controller-card-body"><div class="controller-edit-grid"><div class="field"><label for="controller-name-${i}">Shortcut name</label><input id="controller-name-${i}" data-f="name" aria-description="Up to 100 characters" value="${esc(b.name??b.action)}"></div><div class="field"><label for="controller-action-${i}">Action</label><select id="controller-action-${i}" data-f="action">${unavailableActionOption(b.action,opts)}${opts.map(id=>`<option value="${esc(id)}" ${id===b.action?'selected':''}>${esc(actionLabel(id))}</option>`).join('')}</select></div></div><div class="field"><span>Button combination</span><div class="controller-button-slots" role="group" aria-label="Button combination">${[0,1,2].map(slot=>`<label><small>Button ${slot+1}${slot===2?' (optional)':''}</small><select data-button-slot="${slot}">${controllerButtonOptions(buttons,b.buttons[slot]||'',slot===2)}</select></label>`).join('')}</div></div><div class="controller-edit-grid"><div class="field"><label for="controller-hold-${i}">Hold time (ms)</label><input id="controller-hold-${i}" data-f="hold_ms" type="number" min="100" max="15000" value="${Number(b.hold_ms)}"></div><div class="field"><label for="controller-cooldown-${i}">Cooldown (ms)</label><input id="controller-cooldown-${i}" data-f="cooldown_ms" type="number" min="0" max="60000" value="${Number(b.cooldown_ms??0)}"></div></div><div class="controls"><label><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" data-cdel="${i}">Delete shortcut</button></div></div></details>`).join('');
+ $('controllerRows').innerHTML=controller.bindings.map((b,i)=>{const shownName=displayBindingName(b);return `<details class="controller-card" data-crow="${i}" data-details-key="controller-row:${esc(controllerKind)}:${esc(b.sync_id||shownName||i)}" data-default-open="0" ${i===openIndex?'open':''}><summary><span class="controller-summary"><strong>${esc(shownName||b.action)}</strong><small><span class="mapping-symbols" aria-label="${esc(displayButtons(b.buttons))}" title="${esc(displayButtons(b.buttons))}">${b.buttons.map(key=>buttonGlyph(key,controllerKind)).join(' + ')}</span> · <span data-shortcut-action>${esc(actionLabel(b.action))}</span>${b.enabled===false?' · Disabled':''}</small></span></summary><div class="controller-card-body"><div class="controller-edit-grid"><div class="field"><label for="controller-name-${i}">Shortcut name</label><input id="controller-name-${i}" data-f="name" aria-description="Up to 100 characters" value="${esc(shownName)}"></div><div class="field"><label for="controller-action-${i}">Action</label><select id="controller-action-${i}" data-f="action">${unavailableActionOption(b.action,opts)}${opts.map(id=>`<option value="${esc(id)}" ${id===b.action?'selected':''}>${esc(actionLabel(id))}</option>`).join('')}</select></div></div><div class="field"><span>Button combination</span><div class="controller-button-slots" role="group" aria-label="Button combination">${[0,1,2].map(slot=>`<label><small>Button ${slot+1}${slot===2?' (optional)':''}</small><select data-button-slot="${slot}">${controllerButtonOptions(buttons,b.buttons[slot]||'',slot===2)}</select></label>`).join('')}</div></div><div class="controller-edit-grid"><div class="field"><label for="controller-hold-${i}">Hold time (ms)</label><input id="controller-hold-${i}" data-f="hold_ms" type="number" min="100" max="15000" value="${Number(b.hold_ms)}"></div><div class="field"><label for="controller-cooldown-${i}">Cooldown (ms)</label><input id="controller-cooldown-${i}" data-f="cooldown_ms" type="number" min="0" max="60000" value="${Number(b.cooldown_ms??0)}"></div></div><div class="controls"><label><input data-f="enabled" type="checkbox" ${b.enabled!==false?'checked':''}> Enabled</label><button class="btn tiny warning" data-cdel="${i}">Delete shortcut</button></div></div></details>`;}).join('');
  document.querySelectorAll('[data-crow]').forEach((row,i)=>wireShortcutName(row,controller.bindings[i]));
- document.querySelectorAll('[data-cdel]').forEach(el=>el.onclick=()=>{
-   readController();const idx=Number(el.dataset.cdel);controller.bindings.splice(idx,1);changedSections.add('controller-mappings');
+ document.querySelectorAll('[data-cdel]').forEach(el=>el.onclick=()=>run(async()=>{
+   readController();const idx=Number(el.dataset.cdel);const b=controller.bindings[idx];
+   if(!b)return;
+   const targetName=displayBindingName(b)||b.action||'this shortcut';
+   if(!await bcmCompanion.confirmDelete({type:'Controller Shortcut',name:targetName,detail:'Save to persist the removal.'}))return;
+   controller.bindings.splice(idx,1);changedSections.add('controller-mappings');
    renderController(-1);
- });
+ }));
  document.querySelectorAll('[data-crow] [data-f="action"]').forEach(sel=>sel.onchange=()=>{
    const req=minHoldForAction(sel.value);
    if(req>100){
@@ -74,6 +86,7 @@ function renderController(openIndex=-1){
    updateControllerOverlap();
  });
  updateControllerOverlap();
+ bcmCompanion.enhanceSelects($('controllerRows'));
  applyDetailsState($('controllerRows'));
  filterMappings('controller',openIndex>=0);
 }
@@ -431,6 +444,8 @@ function renderWakeDevices(payload){
  $('wakeAdapterRows').querySelectorAll('[data-interval]').forEach(el=>{
   if(drafts.has(el.dataset.interval)){el.value=drafts.get(el.dataset.interval);el.dataset.dirty='1';}
  });
+ bcmCompanion.enhanceSelects($('detectedControllerRows'));
+ bcmCompanion.enhanceSelects($('detectedOtherRows'));
 }
 async function loadWakeDevices(rescan=false){
  if(wakeLoading||wakeBusy)return;
@@ -518,8 +533,11 @@ $('wakeDevices').onclick=async event=>{
   if(wakeConfirmShared&&!await bcmCompanion.ask('Enable wake on this shared USB path? Other devices on it may also be able to wake the PC.'))return;
   run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRetry,action:'retry',confirmed:Boolean(wakeConfirmShared)}));
  }
- if(wakeRemove&&await bcmCompanion.ask('Remove this device and its saved Wake on Controller settings from Bazzite Companion?')){
-  run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRemove,action:'remove',confirmed:true}));
+ if(wakeRemove){
+  const devName=lastWakePayload?.devices?.find(d=>d.id===wakeRemove)?.name||'this device';
+  if(await bcmCompanion.confirmDelete({type:'Saved Device',name:devName,detail:'Its saved Wake on Controller settings will be removed from Bazzite Companion.',confirmLabel:'Remove'})){
+   run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeRemove,action:'remove',confirmed:true}));
+  }
  }
  if(wakeRestore)run(()=>runWakeOperation('/api/controller/wake',{id:wakeRestore,action:'restore'}));
  if(wakeTest)run(()=>runWakeOperation('/api/controller/wake/device',{id:wakeTest,action:'test'}));

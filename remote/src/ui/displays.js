@@ -428,10 +428,11 @@ export function displaysPage(pc, state, h) {
         row(saveButton, !editingNew && pc.scopes.includes('control') && button('Preview saved layout',() => h.displayCheck(name,false)),
           !editingNew && pc.scopes.includes('control') && button('Test saved audio',() => h.displayCheck(name,true)),
           !editingNew &&
-          button('Delete', async () => { if (await bcmCompanion.ask('Delete this display profile?')) h.edit(doc => {
+          button('Delete', async () => { if (await bcmCompanion.confirmDelete({type:'Display Profile',name})) h.edit(doc => {
             if (!equal(profile, doc.displays[name])) throw Error('The saved profile changed. Review it before deleting.');
             delete doc.displays[name];
           }); }, {kind:'danger'}))));
+    bcmCompanion.enhanceSelects(editor);
     return editor;
   }
 }

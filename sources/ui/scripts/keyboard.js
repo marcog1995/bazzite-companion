@@ -113,17 +113,22 @@ function renderKeyboard(openRows){
   });
   showShortcutRisk(row,rowShortcutValues(row));
   row.querySelectorAll('input,select').forEach(field=>{field.addEventListener('input',()=>updateShortcutRowSummary(row));field.addEventListener('change',()=>updateShortcutRowSummary(row));});
-  row.querySelector('[data-kdel]')?.addEventListener('click',()=>{
+  row.querySelector('[data-kdel]')?.addEventListener('click',()=>run(async()=>{
    stopShortcutRecording('');
    readKeyboard();
    const index=Number(row.dataset.krow);
+   const b=keyboard.bindings[index];
+   if(!b)return;
+   const targetName=b.name||b.id||'this shortcut';
+   if(!await bcmCompanion.confirmDelete({type:'Keyboard Shortcut',name:targetName,detail:'Save to persist the removal.',confirmLabel:'Delete'}))return;
    const currentOpen=new Set([...document.querySelectorAll('#keyboardRows [data-krow][open]')].map(item=>Number(item.dataset.krow)));
    keyboard.bindings.splice(index,1);changedSections.add('keyboard');
    const adjusted=new Set([...currentOpen].filter(value=>value!==index).map(value=>value>index?value-1:value));
    renderKeyboard(adjusted);
-  });
+  }));
   row.querySelector('[data-krecord]')?.addEventListener('click',()=>startShortcutRecording(Number(row.dataset.krow)));
  });
+ bcmCompanion.enhanceSelects($('keyboardRows'));
  applyDetailsState($('keyboardRows'));
  filterMappings('keyboard');
 }

@@ -265,7 +265,8 @@ globalThis.bcmCompanion = (()=>{
       fields.append(stack(field(title,menu),el('small',label+': '+(current||'Unknown')+
         (available.length?'':' · No available devices.'))));
     }
-    if(data.display)fields.append(el('small',data.message||'Desktop uses only this display. Game Mode saves the default for its next start.'));
+        if(data.display)fields.append(el('small',data.message||'Desktop uses only this display. Game Mode saves the default for its next start.'));
+    enhanceSelects(fields);
     return fields;
   }
 
@@ -387,6 +388,8 @@ globalThis.bcmCompanion = (()=>{
   let activeComboClose=null;
   function createCombobox(menu,opts={}){
     if(menu.parentElement?.classList.contains('bcm-combo'))return menu.parentElement;
+    if(menu.multiple||menu.hasAttribute('data-native-select')||menu.classList.contains('media-player-select'))return menu;
+    const isSearchable=opts.searchable!==false;
     const placeholder=opts.placeholder||'Search…';
     const emptyText=opts.emptyText||'No matching options';
     const wrap=el('div','','bcm-combo');
@@ -417,12 +420,23 @@ globalThis.bcmCompanion = (()=>{
       valueSpan.classList.toggle('is-placeholder',!menu.value);
       trigger.disabled=Boolean(menu.disabled);
       trigger.title=text;
+      const curLabel=menu.getAttribute('aria-label');
+      if(curLabel)trigger.setAttribute('aria-label',curLabel);
+      else if(menu.id){
+        const lab=document.querySelector(`label[for="${CSS.escape(menu.id)}"]`);
+        if(lab)trigger.setAttribute('aria-label',lab.textContent.trim());
+      }
     };
     menu._syncCombobox=syncTrigger;
+    menu._bcmCombo=wrap;
     menu.addEventListener('change',syncTrigger);
+    if(typeof MutationObserver!=='undefined'){
+      const obs=new MutationObserver(()=>{syncTrigger();});
+      obs.observe(menu,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled','selected','label','aria-label']});
+    }
     syncTrigger();
 
-    let panel=null,search=null,listEl=null,activeIdx=-1,visibleBtns=[],life=null;
+    let panel=null,search=null,listEl=null,activeIdx=-1,visibleBtns=[],life=null,typeBuf='',typeTimer=null;
 
     const readOptions=()=>{
       const groups=[];
@@ -453,13 +467,14 @@ globalThis.bcmCompanion = (()=>{
     const setActive=idx=>{
       visibleBtns.forEach(b=>b.classList.remove('is-active'));
       activeIdx=idx;
+      const focusTarget=search||listEl;
       if(idx>=0&&idx<visibleBtns.length){
         const btn=visibleBtns[idx];
         btn.classList.add('is-active');
         btn.scrollIntoView({block:'nearest'});
-        if(btn.id)search?.setAttribute('aria-activedescendant',btn.id);
+        if(btn.id)focusTarget?.setAttribute('aria-activedescendant',btn.id);
       }else{
-        search?.removeAttribute('aria-activedescendant');
+        focusTarget?.removeAttribute('aria-activedescendant');
       }
     };
 
@@ -516,7 +531,7 @@ globalThis.bcmCompanion = (()=>{
       }
       listEl.replaceChildren(frag);
       activeIdx=-1;
-      search?.removeAttribute('aria-activedescendant');
+      (search||listEl)?.removeAttribute('aria-activedescendant');
     };
 
     const position=()=>{
@@ -529,7 +544,7 @@ globalThis.bcmCompanion = (()=>{
       const vpBottom=vpTop+vpHeight;
       const rect=trigger.getBoundingClientRect();
       const pad=8;
-      const desiredW=Math.min(Math.max(rect.width,240),vpWidth-pad*2);
+      const desiredW=Math.min(Math.max(rect.width,isSearchable?240:160),vpWidth-pad*2);
       const left=Math.max(vpLeft+pad,Math.min(rect.left,vpLeft+vpWidth-desiredW-pad));
       panel.style.width=desiredW+'px';
       panel.style.left=left+'px';
@@ -553,6 +568,8 @@ globalThis.bcmCompanion = (()=>{
       if(!panel)return;
       life?.abort();
       life=null;
+      clearTimeout(typeTimer);
+      typeBuf='';
       panel.remove();
       panel=null;
       search=null;
@@ -572,28 +589,62 @@ globalThis.bcmCompanion = (()=>{
       if(changed)menu.dispatchEvent(new Event('change',{bubbles:true}));
     };
 
+    const handleKeydown=ev=>{
+      if(ev.key==='ArrowDown'){
+        ev.preventDefault();
+        if(visibleBtns.length)setActive(activeIdx<visibleBtns.length-1?activeIdx+1:0);
+      }else if(ev.key==='ArrowUp'){
+        ev.preventDefault();
+        if(visibleBtns.length)setActive(activeIdx>0?activeIdx-1:visibleBtns.length-1);
+      }else if(ev.key==='Home'&&visibleBtns.length){
+        ev.preventDefault();setActive(0);
+      }else if(ev.key==='End'&&visibleBtns.length){
+        ev.preventDefault();setActive(visibleBtns.length-1);
+      }else if(ev.key==='Enter'||(!isSearchable&&ev.key===' ')){
+        ev.preventDefault();
+        if(activeIdx>=0&&visibleBtns[activeIdx])choose(visibleBtns[activeIdx].dataset.value);
+      }else if(ev.key==='Escape'){
+        ev.preventDefault();
+        ev.stopPropagation();
+        close(true);
+      }else if(ev.key==='Tab'){
+        close(false);
+      }else if(!isSearchable&&ev.key.length===1&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){
+        typeBuf+=ev.key.toLowerCase();
+        clearTimeout(typeTimer);
+        typeTimer=setTimeout(()=>{typeBuf='';},600);
+        const idx=visibleBtns.findIndex(b=>(b.textContent||'').trim().toLowerCase().startsWith(typeBuf));
+        if(idx>=0)setActive(idx);
+      }
+    };
+
     const open=()=>{
       if(trigger.disabled)return;
       if(panel){close(true);return;}
       if(activeComboClose)activeComboClose(false);
       life=new AbortController();
       const sig=life.signal;
-      panel=el('div','','bcm-combo-panel');
+      panel=el('div','','bcm-combo-panel'+(isSearchable?'':' no-search'));
       panel.setAttribute('role','dialog');
       panel.setAttribute('aria-label',ariaLabel||placeholder);
-      const searchWrap=el('div','','bcm-combo-search-wrap');
-      search=input('search','');
-      search.className='bcm-combo-search';
-      search.placeholder=placeholder;
-      search.setAttribute('aria-label',placeholder);
-      search.setAttribute('aria-autocomplete','list');
-      search.autocomplete='off';
-      search.spellcheck=false;
-      search.dataset.selectorSearch='1';
-      searchWrap.append(search);
       listEl=el('div','','bcm-combo-list');
       listEl.setAttribute('role','listbox');
-      panel.append(searchWrap,listEl);
+      if(isSearchable){
+        const searchWrap=el('div','','bcm-combo-search-wrap');
+        search=input('search','');
+        search.className='bcm-combo-search';
+        search.placeholder=placeholder;
+        search.setAttribute('aria-label',placeholder);
+        search.setAttribute('aria-autocomplete','list');
+        search.autocomplete='off';
+        search.spellcheck=false;
+        search.dataset.selectorSearch='1';
+        searchWrap.append(search);
+        panel.append(searchWrap,listEl);
+      }else{
+        listEl.tabIndex=-1;
+        panel.append(listEl);
+      }
 
       const host=trigger.closest('dialog')||document.body;
       host.append(panel);
@@ -602,32 +653,17 @@ globalThis.bcmCompanion = (()=>{
       trigger.setAttribute('aria-expanded','true');
       activeComboClose=close;
 
-      search.addEventListener('input',()=>{
-        // Real-time filtering NEVER mutates menu.value or auto-selects the first result.
-        renderList(search.value);
-      });
-      search.addEventListener('keydown',ev=>{
-        if(ev.key==='ArrowDown'){
-          ev.preventDefault();
-          if(visibleBtns.length)setActive(activeIdx<visibleBtns.length-1?activeIdx+1:0);
-        }else if(ev.key==='ArrowUp'){
-          ev.preventDefault();
-          if(visibleBtns.length)setActive(activeIdx>0?activeIdx-1:visibleBtns.length-1);
-        }else if(ev.key==='Home'&&visibleBtns.length){
-          ev.preventDefault();setActive(0);
-        }else if(ev.key==='End'&&visibleBtns.length){
-          ev.preventDefault();setActive(visibleBtns.length-1);
-        }else if(ev.key==='Enter'){
-          ev.preventDefault();
-          if(activeIdx>=0&&visibleBtns[activeIdx])choose(visibleBtns[activeIdx].dataset.value);
-        }else if(ev.key==='Escape'){
-          ev.preventDefault();
-          ev.stopPropagation();
-          close(true);
-        }else if(ev.key==='Tab'){
-          close(false);
-        }
-      });
+      if(search){
+        search.addEventListener('input',()=>{
+          // Real-time filtering NEVER mutates menu.value or auto-selects the first result.
+          renderList(search.value);
+        });
+        search.addEventListener('keydown',handleKeydown);
+      }else{
+        const selIdx=visibleBtns.findIndex(b=>b.classList.contains('is-selected'));
+        if(selIdx>=0)setActive(selIdx);
+        listEl.addEventListener('keydown',handleKeydown);
+      }
 
       const onOutside=ev=>{
         if(panel&&!panel.contains(ev.target)&&!trigger.contains(ev.target))close(false);
@@ -639,7 +675,8 @@ globalThis.bcmCompanion = (()=>{
       window.visualViewport?.addEventListener('scroll',position,{signal:sig});
 
       requestAnimationFrame(()=>{
-        if(search&&search.isConnected)search.focus({preventScroll:true});
+        const focusEl=search||listEl;
+        if(focusEl&&focusEl.isConnected)focusEl.focus({preventScroll:true});
       });
     };
 
@@ -655,6 +692,18 @@ globalThis.bcmCompanion = (()=>{
     });
 
     return wrap;
+  }
+
+  function enhanceSelects(root=document,{searchable=false}={}){
+    if(!root?.querySelectorAll)return;
+    for(const menu of root.querySelectorAll('select')){
+      if(menu.multiple||menu.hasAttribute('data-native-select')||menu.classList.contains('media-player-select'))continue;
+      if(menu.parentElement?.classList.contains('bcm-combo')){
+        menu._syncCombobox?.();
+        continue;
+      }
+      createCombobox(menu,{searchable});
+    }
   }
 
   function actionPicker(getChoices,initialId,onSelect,labelText='Action',emptyLabel='Select an action or routine'){
@@ -1115,6 +1164,7 @@ globalThis.bcmCompanion = (()=>{
         const menu=select([['',any||'Select source']]);
         menu.disabled=true;
         params.append(field('Source',menu));
+        enhanceSelects(params);
         read=preview=>{
           if(preview)return {kind:k,labels:{source:menu.selectedOptions[0]?.text||'Unavailable'}};
           if(menu.disabled||!any&&!menu.value)throw Error('Choose an available condition source.');
@@ -1297,6 +1347,7 @@ globalThis.bcmCompanion = (()=>{
       count.oninput=interval.oninput=menu.onchange=update;
       custom.hidden=menu.value!=='custom';
       mount.append(field('Auto Retry',menu),custom);
+      enhanceSelects(mount);
     };
     picker.updateRetry();
   }
@@ -1396,9 +1447,25 @@ globalThis.bcmCompanion = (()=>{
       const body=box('flow-scroll',el('h4',model.name),flowDiagram(model));
       body.tabIndex=0;
       dialog.append(box('flow-header',el('h3','Sequence Preview'),button('Close',()=>dialog.close())),body);
-      dialog.onclose=()=>dialog.remove();
+      const syncHeight=()=>{
+        const vh=Math.round(window.visualViewport?.height||window.innerHeight);
+        if(vh>0)dialog.style.setProperty('--preview-vh',vh+'px');
+      };
+      const vp=window.visualViewport;
+      dialog.onclose=()=>{
+        window.removeEventListener('resize',syncHeight);
+        vp?.removeEventListener('resize',syncHeight);
+        vp?.removeEventListener('scroll',syncHeight);
+        dialog.remove();
+      };
       document.body.append(dialog);
+      syncHeight();
+      window.addEventListener('resize',syncHeight);
+      vp?.addEventListener('resize',syncHeight);
+      vp?.addEventListener('scroll',syncHeight);
       showDialog(dialog);
+      body.scrollTop=0;
+      requestAnimationFrame(()=>{syncHeight();body.scrollTop=0;});
     });
     control.title='Preview';
     control.setAttribute('aria-label','Preview');
@@ -1636,6 +1703,7 @@ globalThis.bcmCompanion = (()=>{
           delete root.dataset.editing;
           return load();
         })));
+      enhanceSelects(page);
       baseline=safeSnapshot();
     }
   function presets(state){
@@ -1820,7 +1888,12 @@ globalThis.bcmCompanion = (()=>{
             const name=await bcmCompanion.ask('Saved application name',item.name);
             if(name&&name!==item.name)return op('rename',{name});
           },'✎'));
-          if(!quick)controls.append(compact('Delete',async()=>{if(await bcmCompanion.ask('Delete '+(item.copies>1?'all '+item.copies+' saved copies of ':'')+item.name+'?'+(kind==='launch'?' The app will stay installed.':'')+(['routine','launch'].includes(kind)?' Its generated actions and shortcut assignments will be removed. Dependent automation will be paused.':'')))return op('remove');},kind==='launch'?'×':'Delete'));
+          if(!quick)controls.append(compact('Delete',async()=>{
+            const kindLabel=({routine:'Routine',profile:'Automation',schedule:'Schedule',launch:'Saved App'})[kind]||'Entry';
+            const displayName=(item.copies>1?'all '+item.copies+' saved copies of ':'')+item.name;
+            const detail=(kind==='launch'?'The app will stay installed.':'')+(['routine','launch'].includes(kind)?' Its generated actions and shortcut assignments will be removed. Dependent automation will be paused.':'');
+            if(await bcmCompanion.confirmDelete({type:kindLabel,name:displayName,detail:detail.trim()}))return op('remove');
+          },kind==='launch'?'×':'Delete'));
           const block=box('automation-entry-copy',el('strong',item.name));
           const count=item.steps.length+(item.elseSteps?.length||0);
           const detail=details('Automation details · '+count+(count===1?' action':' actions'));
@@ -2048,25 +2121,36 @@ function chordOverlapWarnings(bindings){
       previous?.focus({preventScroll:true});
     }finally{if(!source)field.remove();}
   }
-  function ask(message,initial,title='Enter a name'){
+  function ask(message,initial,title='Enter a name',options={}){
     return new Promise(resolve=>{
       const dialog=el('dialog','','card bcm-question');
       const entry=initial===undefined?null:input('text',initial);
-      const accept=button(entry?'Save':'Continue',()=>dialog.close('ok'),true);
-      dialog.append(el('h3',entry?title:'Confirm action'),el('p',message));
+      const isDestructive=Boolean(options?.destructive);
+      const confirmLabel=options?.confirmLabel||(entry?'Save':(isDestructive?'Delete':'Continue'));
+      const accept=button(confirmLabel,()=>dialog.close('ok'),!isDestructive);
+      if(isDestructive)accept.classList.add('danger');
+      const cancel=button(options?.cancelLabel||'Cancel',()=>dialog.close());
+      dialog.append(el('h3',entry?title:(options?.title||title||'Confirm action')),el('p',message));
       if(entry){
         entry.setAttribute('aria-label',message);
         entry.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)accept.click();};
         dialog.append(entry);
       }
-      dialog.append(line(button('Cancel',()=>dialog.close()),accept));
+      dialog.append(line(cancel,accept));
       dialog.onclose=()=>{
         dialog.remove();
         resolve(dialog.returnValue==='ok'?(entry?entry.value:true):null);
       };
       document.body.append(dialog);
       showDialog(dialog);
+      if(isDestructive)requestAnimationFrame(()=>cancel.focus({preventScroll:true}));
     });
   }
-  return {paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,shortcutMenu,duration,customTimer,timerMinutes,appLabel,ask,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,steamPage,quitControl};
+  function confirmDelete({type='item',name='',detail='',confirmLabel='Delete'}={}){
+    const title=`Delete ${type}?`;
+    const target=name?`"${name}"`:`this ${type.toLowerCase()}`;
+    const message=`Delete ${target}?`+(detail?` ${detail}`:'');
+    return bcmCompanion.ask(message,undefined,title,{destructive:true,confirmLabel,title});
+  }
+  return {paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,shortcutMenu,enhanceSelects,duration,customTimer,timerMinutes,appLabel,ask,confirmDelete,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,steamPage,quitControl};
 })();

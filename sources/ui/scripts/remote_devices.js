@@ -56,8 +56,8 @@ function renderPairedDevices(devices,streaming){
   button.textContent='Revoke';
   button.setAttribute('aria-label','Revoke access for '+device.name);
   button.onclick=()=>run(async()=>{
-   const effect=device.scopes.includes('integrations')?' This also deletes integrations created by this device.':'';
-   if(!await bcmCompanion.ask('Revoke access for '+device.name+'?'+effect))return;
+   const effect=device.scopes.includes('integrations')?'This also deletes integrations created by this device.':'';
+   if(!await bcmCompanion.confirmDelete({type:'Paired Device',name:device.name,detail:effect,confirmLabel:'Revoke'}))return;
    await api('/api/lan/remote',{operation:'revoke',id:device.id});
    await refreshRemote();
   });

@@ -61,15 +61,20 @@ export function mappings(pc, state, h, kind, embedded = false) {
     editors.unshift(editor(id, keyboard ? {id, name:'', key:'A', modifiers:['CTRL','ALT'], action:first, enabled:true}
       : {name:'', buttons:[], action:first, hold_ms:1800, cooldown_ms:1500, enabled:true}, true));
   }
-  return node('div', {class:'stack'}, page, control, card(
+  const view = node('div', {class:'stack'}, page, control, card(
     node('div', {class:'toolbar spread'}, node('h2', {}, keyboard ? 'Saved shortcuts' : LABELS[kind]),
       row(keyboard && button('Restore default keyboard shortcuts',h.keyboardDefaults,{disabled:state.connection!=='Online'}),
         button('Add shortcut', h.addMapping, {kind:'primary', disabled:!actions.length || state.newMapping}))),
     pending && node('div', {}, status('Pending Changes','warn')),
     filters, warning, editors.length ? editors : notice('No mappings saved.')));
+  bcmCompanion.enhanceSelects(view);
+  return view;
 
   function editor(id, binding, fresh = false) {
-    const name = input(binding.name || '');
+    const rawName = binding.name || '';
+    const displayName = (typeof rawName === 'string' && ['switch to plasma', 'switch to kde plasma'].includes(rawName.trim().toLowerCase()) && ['target:builtin:PlasmaDesktop', 'session-plasma', 'desktop-mode'].includes(String(binding.action || '').trim()))
+      ? 'Switch to Desktop Mode' : rawName;
+    const name = input(displayName);
     const savedTarget = resolveTarget(binding.action);
     const savedLabel = savedTarget
       ? (savedTarget.appKind?bcmCompanion.appLabel(savedTarget.appKind,savedTarget.label):savedTarget.label)
@@ -121,12 +126,12 @@ export function mappings(pc, state, h, kind, embedded = false) {
       current[id] = {...getRow(), name:name.value.trim(), action:action.value, enabled:enabled.checked};
       if (!keyboard && !doc.controllerSync && current[id].action !== binding.action) delete current[id].sync_id;
     }, true);
-    return node('details', {open:fresh,'data-editor-key':kind+'-'+id,...(fresh?{'data-new-editor':''}:{})}, node('summary', {}, binding.name || (fresh ? 'New shortcut' : binding.action),
+    return node('details', {open:fresh,'data-editor-key':kind+'-'+id,...(fresh?{'data-new-editor':''}:{})}, node('summary', {}, displayName || (fresh ? 'New shortcut' : binding.action),
       node('span', {class:'muted'}, binding.enabled === false ? ' · Disabled' : '')),
       node('div', {class:'stack'}, summary, grid(field('Name', name), field('Action', bcmCompanion.shortcutMenu(action,catalog.targets))), comboInput, timing,
         enabledLabel, row(button('Save locally', save, {kind:'primary'}),
           button(fresh ? 'Cancel' : 'Delete', fresh ? h.cancelMapping : async () => {
-            if (await bcmCompanion.ask('Delete this shortcut?')) h.edit(doc => {
+            if (await bcmCompanion.confirmDelete({type:keyboard ? 'Keyboard Shortcut' : 'Controller Shortcut', name: displayName || binding.action})) h.edit(doc => {
               delete (keyboard ? doc.keyboard : doc.controllers[kind])[id];
             }, true);
           }, {kind:'danger'}))));

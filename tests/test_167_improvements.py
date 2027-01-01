@@ -149,6 +149,45 @@ class Parallel167Tests(unittest.TestCase):
             if canonical:
                 self.assertEqual(resolved[alias_item['id']]['name'], canonical['name'])
 
+    def test_legacy_switch_to_plasma_binding_name_normalization(self):
+        mc = self.manager.manager_controllers
+        self.assertEqual(
+            mc.normalize_legacy_binding_name('Switch to Plasma', 'target:builtin:PlasmaDesktop'),
+            'Switch to Desktop Mode',
+        )
+        self.assertEqual(
+            mc.normalize_legacy_binding_name('Switch to KDE Plasma', 'session-plasma'),
+            'Switch to Desktop Mode',
+        )
+        self.assertEqual(
+            mc.normalize_legacy_binding_name('switch to plasma', 'desktop-mode'),
+            'Switch to Desktop Mode',
+        )
+        # Preserve genuinely custom user names even for Desktop Mode action.
+        self.assertEqual(
+            mc.normalize_legacy_binding_name('My Desktop Shortcut', 'target:builtin:PlasmaDesktop'),
+            'My Desktop Shortcut',
+        )
+        # Preserve legacy name if action is unrelated.
+        self.assertEqual(
+            mc.normalize_legacy_binding_name('Switch to Plasma', 'target:builtin:SteamGameMode'),
+            'Switch to Plasma',
+        )
+
+    def test_ui_refinements_contracts(self):
+        companion = (ROOT / 'remote' / 'public' / 'companion.js').read_text(encoding='utf-8')
+        styles = (ROOT / 'remote' / 'public' / 'styles.css').read_text(encoding='utf-8')
+        self.assertIn('function enhanceSelects(', companion)
+        self.assertIn('enhanceSelects,', companion)
+        self.assertIn('function confirmDelete(', companion)
+        self.assertIn('confirmDelete,', companion)
+        self.assertIn('const isSearchable=opts.searchable!==false;', companion)
+        self.assertIn("dialog.style.setProperty('--preview-vh',vh+'px')", companion)
+        self.assertIn('body.scrollTop=0;', companion)
+        self.assertIn('dialog.sequence-preview[open]{display:flex;flex-direction:column}', styles)
+        self.assertIn('.bcm-combo-panel.no-search', styles)
+        self.assertIn('.bcm-question .btn.danger', styles)
+
 
 if __name__ == '__main__':
     unittest.main()

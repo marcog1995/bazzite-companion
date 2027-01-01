@@ -428,6 +428,7 @@ function displayScreen(){screenChoices();const p=screens.profiles[curScreen];$('
  }
  renderMonitorSelector(p);
  renderSelectedOutput(p);
+ bcmCompanion.enhanceSelects(document.querySelector('[data-page="screens"]')||document.body);
  layoutPreview();}
 async function loadDetectedAudio(){try{detectedAudio=await api('/api/screens/audio')}catch(_){detectedAudio={available:false,outputs:[],current:null}}if(screens&&screenEditorIdle())renderAudioControls(screens.profiles[curScreen]);return detectedAudio}
 async function loadDetected(refreshEditor=true){let r=await api('/api/screens/detect');detectedDisplays=r.displays||[];$('connectedSummary').textContent=String(detectedDisplays.length);if(refreshEditor)showStreamProfiles();$('displayDiscovery').innerHTML=`<p>${esc(r.message)}</p>`+(detectedDisplays.length?`<div class="display-detected">${detectedDisplays.map(d=>`<div class="display-token"><strong>${esc(d.name)}</strong><div>${esc(d.currentMode||'No mode')} · ${d.modes.length} modes · ${d.enabled?'enabled':'disabled'}</div></div>`).join('')}</div>`:'');if(screens&&refreshEditor&&(currentTab==='screens'||currentTab==='screens-profiles')){readScreen();displayScreen()}return r}
@@ -538,7 +539,7 @@ function openScreenProfile(create){
 }
 $('screenNew').onclick=()=>openScreenProfile(true);
 $('screenCapture').onclick=()=>openScreenProfile(false);
-$('screenRemove').onclick=()=>run(async()=>{readScreen();if(!await bcmCompanion.ask(`Remove profile "${curScreen}" from this editor? Save to persist.`))return;delete screens.profiles[curScreen];syncScreenDraftState();curScreen=Object.keys(screens.profiles)[0]||'';displayScreen()});
+$('screenRemove').onclick=()=>run(async()=>{readScreen();if(!await bcmCompanion.confirmDelete({type:'Display Profile',name:curScreen,detail:'Save to persist the removal.'}))return;delete screens.profiles[curScreen];syncScreenDraftState();curScreen=Object.keys(screens.profiles)[0]||'';displayScreen()});
 $('screenAddOutput').onclick=()=>run(async()=>addOutputToProfile($('screenOutputChoice').value));
 function arrangeScreens(vertical){
  readScreen();

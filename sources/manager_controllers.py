@@ -76,6 +76,19 @@ def validate_timing(binding):
             raise ValueError('Invalid controller timing')
 
 
+LEGACY_DESKTOP_MODE_NAMES = frozenset({'switch to plasma', 'switch to kde plasma'})
+LEGACY_DESKTOP_MODE_ACTIONS = frozenset({'target:builtin:PlasmaDesktop', 'session-plasma', 'desktop-mode'})
+
+
+def normalize_legacy_binding_name(name, action):
+    """Normalize obsolete default shortcut names while preserving custom user labels."""
+    if isinstance(name, str) and name.strip().lower() in LEGACY_DESKTOP_MODE_NAMES:
+        canonical = manager_actions.normalize_alias_action(action)
+        if action in LEGACY_DESKTOP_MODE_ACTIONS or canonical in LEGACY_DESKTOP_MODE_ACTIONS:
+            return 'Switch to Desktop Mode'
+    return name
+
+
 def controller_bindings(which):
     path,fallback,_,_=core.controller_path(which)
     doc=json.loads((path if path.exists() else fallback).read_text(encoding='utf-8'))
@@ -83,6 +96,8 @@ def controller_bindings(which):
     for binding in bindings:
         validate_timing(binding)
         binding['action']=manager_actions.normalize_alias_action(binding.get('action'))
+        if 'name' in binding:
+            binding['name']=normalize_legacy_binding_name(binding.get('name'),binding['action'])
     return bindings
 
 

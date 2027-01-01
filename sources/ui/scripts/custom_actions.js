@@ -61,7 +61,7 @@ async function loadCustomActions(){
  const select=$('variantScript'),preferred=select.value;
  select.innerHTML=scripts.length?scripts.map(f=>`<option value="${esc(f)}">${esc(f)}</option>`).join(''):'<option value="">Import or register a script first</option>';
  if(scripts.includes(preferred))select.value=preferred;
- document.querySelectorAll('[data-remove-custom]').forEach(el=>el.onclick=()=>run(async()=>{if(!await bcmCompanion.ask('Remove '+(customRegistry.names?.[el.dataset.removeCustom]||'this action')+'? Its managed script will also be deleted if no other action uses it.'))return;const result=await api('/api/actions/delete',{action:el.dataset.removeCustom});await loadCustomActions();completed(result.message) }));
+ document.querySelectorAll('[data-remove-custom]').forEach(el=>el.onclick=()=>run(async()=>{const name=customRegistry.names?.[el.dataset.removeCustom]||'this action';if(!await bcmCompanion.confirmDelete({type:'Custom Action',name,detail:'Its managed script will also be deleted if no other action uses it.'}))return;const result=await api('/api/actions/delete',{action:el.dataset.removeCustom});await loadCustomActions();completed(result.message) }));
 }
 $('browseCustomScript').onclick=()=>$('customImportFile').click();
 // Only replace a filename-generated suggestion. User-entered action names win.

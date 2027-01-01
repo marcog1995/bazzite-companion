@@ -37,15 +37,15 @@ try{
   deviceType.value='Mouse';await deviceType.onchange();
   if(!catalog.querySelector('input[value=mouse]')||catalog.querySelector('input[value=keyboard]'))throw Error('Wake device filter');
   filterMode.value='type';when.value='wake-none';await when.onchange();
-  if(deviceType.parentElement.hidden||catalog.querySelector('input[value=mouse]')?.closest('.tool-stack')?.hidden===false)throw Error('Unexpected wake source');
+  if(deviceType.closest('.tool-field').hidden||catalog.querySelector('input[value=mouse]')?.closest('.tool-stack')?.hidden===false)throw Error('Unexpected wake source');
   when.value='wake';await when.onchange();
-  if(!deviceType.parentElement.hidden)throw Error('Every wake filter');
+  if(!deviceType.closest('.tool-field').hidden)throw Error('Every wake filter');
   for(const width of [360,1040]){
     catalog.style.width=width+'px';
     for(const detection of ['wake','wake-any','wake-none']){
       when.value=detection;await when.onchange();
       if(when.getBoundingClientRect().width>width||cycle.getBoundingClientRect().width>width||
-         filterMode.parentElement.hidden!==(detection==='wake'))throw Error('Wake editor sizing or visibility');
+         filterMode.closest('.tool-field').hidden!==(detection==='wake'))throw Error('Wake editor sizing or visibility');
     }
   }
   catalog.style.removeProperty('width');
@@ -209,7 +209,7 @@ try{
     document.documentElement.dataset.theme=theme;
     catalog.style.width=w+'px';
     const bounds=opts.getBoundingClientRect();
-    const rects=[...opts.querySelectorAll('select,input,button')].map(e=>e.getBoundingClientRect());
+    const rects=[...opts.querySelectorAll('select:not(.bcm-combo-native),input,button')].map(e=>e.getBoundingClientRect());
     if(!bounds.width||opts.scrollWidth>opts.clientWidth+1||rects.some((r,i)=>r.width<35||r.height<32||r.left<bounds.left-1||r.right>bounds.right+1||
         rects.slice(i+1).some(t=>Math.min(t.right,r.right)>Math.max(t.left,r.left)+1&&Math.min(t.bottom,r.bottom)>Math.max(t.top,r.top)+1)))
       throw Error('Retry control geometry '+w+' '+JSON.stringify(rects));
@@ -288,7 +288,7 @@ try{
   const form=bcmCompanion.deviceForm(inventory,()=>{},async()=>inventory);
   const display=form.querySelector('select');
   display.value='one';display.onchange();
-  await form.querySelector('button:last-child').onclick();
+  await [...form.querySelectorAll('button:not(.bcm-combo-trigger)')].at(-1).onclick();
   if(display===form.querySelector('select')||form.querySelector('select').value!=='one')throw Error('Refresh lost selection');
   const type=catalog.querySelector('[aria-label=Type]'),search=catalog.querySelector('input');
   type.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));

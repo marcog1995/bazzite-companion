@@ -287,6 +287,7 @@ function updateNavigation(state){
  document.querySelectorAll('#navGroups .nav-group').forEach(group=>{
   const buttons=[...group.querySelectorAll('button[data-tab]')];group.hidden=buttons.every(button=>button.hidden);
  });
+ bcmCompanion.enhanceSelects?.(document);
  document.querySelectorAll('[data-goto]').forEach(button=>{
   const route=routeForToken(button.dataset.goto);
   button.hidden=Boolean(route&&!routeAvailable(route.page,route.tab));
