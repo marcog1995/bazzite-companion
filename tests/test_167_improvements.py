@@ -197,6 +197,21 @@ class Parallel167Tests(unittest.TestCase):
         self.assertIn('bcm-combo-backdrop', styles)
         self.assertIn('bcmCompanion.enhanceSelects?.(content);', remote_dash)
         self.assertIn('new MutationObserver(mutations =>', remote_app)
+        self.assertIn('function canonicalSnapshot(', companion)
+        self.assertIn('function syncDirtyFlag(', companion)
+        kb_js = (ROOT / 'sources' / 'ui' / 'scripts' / 'keyboard.js').read_text(encoding='utf-8')
+        ctrl_js = (ROOT / 'sources' / 'ui' / 'scripts' / 'controllers.js').read_text(encoding='utf-8')
+        alias_js = (ROOT / 'sources' / 'ui' / 'scripts' / 'aliases.js').read_text(encoding='utf-8')
+        nav_js = (ROOT / 'sources' / 'ui' / 'scripts' / 'navigation.js').read_text(encoding='utf-8')
+        map_js = (ROOT / 'remote' / 'src' / 'ui' / 'mappings.js').read_text(encoding='utf-8')
+        disp_js = (ROOT / 'remote' / 'src' / 'ui' / 'displays.js').read_text(encoding='utf-8')
+        self.assertIn('function syncKeyboardDraftState(', kb_js)
+        self.assertIn('function syncControllerDraftState(', ctrl_js)
+        self.assertIn('function syncAliasesDraftState(', alias_js)
+        self.assertIn('syncKeyboardDraftState()', nav_js)
+        self.assertIn('syncControllerDraftState()', nav_js)
+        self.assertIn('details._syncDirty =', map_js)
+        self.assertIn('editor._syncDirty=changed;', disp_js)
 
 
 if __name__ == '__main__':

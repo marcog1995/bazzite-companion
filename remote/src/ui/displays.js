@@ -189,8 +189,10 @@ export function displaysPage(pc, state, h) {
   function displayEditor(name, profile, editingNew=false) {
     let devices=editingNew ? pending.inventory??inventory : inventory;
     const names=new Set([...devices.map(d=>d.name),...Object.values(profiles).flatMap(p=>Object.keys(p.outputs))]);
+    let displayBaseline=null;
     function changed(){
-      editor.dataset.dirty='1';
+      if(editingNew||displayBaseline===null)editor.dataset.dirty='1';
+      else bcmCompanion.syncDirtyFlag(editor,displayBaseline,collect());
       h.editorChanged?.();
     }
     const description = input(profile.description || '');
@@ -433,6 +435,8 @@ export function displaysPage(pc, state, h) {
             delete doc.displays[name];
           }); }, {kind:'danger'}))));
     bcmCompanion.enhanceSelects(editor);
+    if(!editingNew)displayBaseline=bcmCompanion.canonicalSnapshot(collect());
+    editor._syncDirty=changed;
     return editor;
   }
 }

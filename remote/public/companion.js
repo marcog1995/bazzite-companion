@@ -1708,7 +1708,7 @@ globalThis.bcmCompanion = (()=>{
         return send(data);
       };
       const safeSnapshot=()=>{
-        try{return JSON.stringify(draft(true));}
+        try{return canonicalSnapshot(draft(true));}
         catch{return null;}
       };
       let baseline=null;
@@ -2184,5 +2184,27 @@ function chordOverlapWarnings(bindings){
     const message=`Delete ${target}?`+(detail?` ${detail}`:'');
     return bcmCompanion.ask(message,undefined,title,{destructive:true,confirmLabel,title});
   }
-  return {paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,shortcutMenu,enhanceSelects,duration,customTimer,timerMinutes,appLabel,ask,confirmDelete,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,steamPage,quitControl};
+  function canonicalValue(value){
+    if(Array.isArray(value))return value.map(canonicalValue);
+    if(value&&typeof value==='object'){
+      const out={};
+      for(const key of Object.keys(value).sort()){
+        if(value[key]!==undefined)out[key]=canonicalValue(value[key]);
+      }
+      return out;
+    }
+    return value;
+  }
+  function canonicalSnapshot(value){
+    return JSON.stringify(canonicalValue(value));
+  }
+  function syncDirtyFlag(node,baseline,current){
+    if(!node)return false;
+    const base=typeof baseline==='string'?baseline:canonicalSnapshot(baseline);
+    const dirty=canonicalSnapshot(current)!==base;
+    if(dirty)node.dataset.dirty='1';
+    else delete node.dataset.dirty;
+    return dirty;
+  }
+  return {paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,shortcutMenu,enhanceSelects,canonicalSnapshot,syncDirtyFlag,duration,customTimer,timerMinutes,appLabel,ask,confirmDelete,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,steamPage,quitControl};
 })();

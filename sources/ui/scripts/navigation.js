@@ -353,6 +353,22 @@ function trackDraft(event){
   syncScreenDraftState();
   return;
  }
+ if(section==='keyboard'&&typeof syncKeyboardDraftState==='function'){
+  syncKeyboardDraftState();
+  return;
+ }
+ if(section==='controller-mappings'&&typeof syncControllerDraftState==='function'){
+  syncControllerDraftState();
+  return;
+ }
+ if(section==='aliases'&&typeof syncAliasesDraftState==='function'){
+  syncAliasesDraftState();
+  return;
+ }
+ if(section==='custom'&&typeof syncCustomDraftState==='function'){
+  syncCustomDraftState();
+  return;
+ }
  if(section)changedSections.add(section);
 }
 document.addEventListener('input',trackDraft);

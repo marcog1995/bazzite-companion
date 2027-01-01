@@ -309,6 +309,17 @@ try{
   }
   const section=catalog.querySelector('select[aria-label=Applications]');
   section.value='saved';section.onchange();
+  // Verify shared canonical snapshot and dirty-flag sync (add+remove & edit+revert stay clean).
+  if(bcmCompanion.canonicalSnapshot({b:1,a:2})!==bcmCompanion.canonicalSnapshot({a:2,b:1}))
+    throw Error('canonicalSnapshot key ordering');
+  if(bcmCompanion.canonicalSnapshot([1,2])===bcmCompanion.canonicalSnapshot([2,1]))
+    throw Error('canonicalSnapshot lost array order');
+  const dirtyProbe=document.createElement('div');
+  const baseBindings=[{name:'One',key:'K',modifiers:['CTRL','SHIFT']}];
+  if(bcmCompanion.syncDirtyFlag(dirtyProbe,baseBindings,[...baseBindings,{name:'Temp',key:'L',modifiers:['CTRL','ALT']}])!==true||
+     !dirtyProbe.dataset.dirty)throw Error('syncDirtyFlag missed added item');
+  if(bcmCompanion.syncDirtyFlag(dirtyProbe,baseBindings,[...baseBindings])!==false||
+     dirtyProbe.dataset.dirty)throw Error('syncDirtyFlag stayed dirty after removing added item');
   const original=items[0];
   for(const name of ['Portal 2 renamed',null,'Portal 2 restored']){
     items=name?[{...original,name}]:[];

@@ -110,14 +110,20 @@ const editorChanged = () => {
   updates.changed();
 };
 const isFilterControl=target=>Boolean(target?.matches?.('input[type="search"],[data-selector-search]')||target?.closest?.('.mapping-filter'));
+const syncEditorDirty = target => {
+  const editor=target?.closest?.('[data-editor-key]');
+  if(!editor)return;
+  if(typeof editor._syncDirty==='function')editor._syncDirty();
+  else editor.dataset.dirty='1';
+};
 view.addEventListener('input',event=>{
   if(isFilterControl(event.target))return;
-  const editor=event.target.closest('[data-editor-key]');
-  if(editor)editor.dataset.dirty='1';
+  syncEditorDirty(event.target);
   editorChanged();
 });
 view.addEventListener('change',event=>{
   if(isFilterControl(event.target))return;
+  syncEditorDirty(event.target);
   editorChanged();
 });
 document.addEventListener('close',updates.changed,true);

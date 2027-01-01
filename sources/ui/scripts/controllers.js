@@ -70,8 +70,9 @@ function renderController(openIndex=-1){
    if(!b)return;
    const targetName=displayBindingName(b)||b.action||'this shortcut';
    if(!await bcmCompanion.confirmDelete({type:'Controller Shortcut',name:targetName,detail:'Save to persist the removal.'}))return;
-   controller.bindings.splice(idx,1);changedSections.add('controller-mappings');
+   controller.bindings.splice(idx,1);
    renderController(-1);
+   syncControllerDraftState();
  }));
  document.querySelectorAll('[data-crow] [data-f="action"]').forEach(sel=>sel.onchange=()=>{
    const req=minHoldForAction(sel.value);
@@ -564,6 +565,29 @@ $('wakeAdapterRows').onclick=async event=>{
   run(()=>runWakeOperation('/api/controller/wake',{id:adapterRestore,action:'restore'}));
  }
 };
+let controllerBaseline=null;
+function controllerSnapshot(doc=controller){
+ if(!doc||!Array.isArray(doc.bindings))return '';
+ return bcmCompanion.canonicalSnapshot({
+  sync:Boolean($('controllerSync')?.checked),
+  bindings:doc.bindings.map(b=>({
+   name:String(b.name??'').trim(),
+   buttons:[...(Array.isArray(b.buttons)?b.buttons:[])].filter(Boolean),
+   action:String(b.action??''),
+   hold_ms:Number(b.hold_ms),
+   cooldown_ms:Number(b.cooldown_ms??0),
+   enabled:b.enabled!==false,
+  })),
+ });
+}
+function syncControllerDraftState(){
+ if(!controller||controllerBaseline===null)return false;
+ if(document.querySelectorAll('[data-crow]').length===controller.bindings.length)readController();
+ const dirty=controllerSnapshot()!==controllerBaseline;
+ if(dirty)changedSections.add('controller-mappings');
+ else changedSections.delete('controller-mappings');
+ return dirty;
+}
 async function loadController(live=false){
  await loadAliasData();
  const which=$('controllerSelect').value;
@@ -576,6 +600,8 @@ async function loadController(live=false){
  controller=data;
  $('controllerSync').checked=data.syncControllers!==false;
  renderController();
+ controllerBaseline=controllerSnapshot();
+ changedSections.delete('controller-mappings');
  for(const row of $('controllerRows').querySelectorAll('details[data-crow]')){
   const binding=controller.bindings[Number(row.dataset.crow)];
   row.open=open.has(binding.sync_id||binding.name);
@@ -615,8 +641,9 @@ $('controllerAdd').onclick=()=>run(async()=>{
  const binding={name:suggestedShortcutName(defaultAction),buttons:chosen,action:defaultAction.id,
    hold_ms:Math.max(1800,minHoldForAction(defaultAction.id)),cooldown_ms:1500,enabled:true};
  autoNamedShortcuts.add(binding);
- controller.bindings.push(binding);changedSections.add('controller-mappings');
+ controller.bindings.push(binding);
  renderController(controller.bindings.length-1);
+ syncControllerDraftState();
  revealContext($('controllerRows').querySelector('[data-crow="'+(controller.bindings.length-1)+'"]')||$('controllerRows').lastElementChild,{focus:true,initial:true});
 });
 $('controllerSave').onclick=()=>run(async()=>{readController();let r=await api('/api/controller/save',{which:controllerKind,bindings:controller.bindings,sync:$('controllerSync').checked});changedSections.delete('controller-mappings');await loadController();completed(r.message,$('controllerRows'))});

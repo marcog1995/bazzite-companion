@@ -121,12 +121,19 @@ export function mappings(pc, state, h, kind, embedded = false) {
         hold_ms:Number(hold.value), cooldown_ms:Number(cooldown.value)});
       summary = row(binding.buttons.map(b => glyph(pc, kind, b)));
     }
+    const currentState = () => ({
+      ...getRow(),
+      name: name.value.trim(),
+      action: action.value,
+      enabled: enabled.checked,
+    });
     const save = () => h.edit(doc => {
       const current = keyboard ? doc.keyboard : doc.controllers[kind];
-      current[id] = {...getRow(), name:name.value.trim(), action:action.value, enabled:enabled.checked};
+      current[id] = currentState();
       if (!keyboard && !doc.controllerSync && current[id].action !== binding.action) delete current[id].sync_id;
     }, true);
-    return node('details', {open:fresh,'data-editor-key':kind+'-'+id,...(fresh?{'data-new-editor':''}:{})}, node('summary', {}, displayName || (fresh ? 'New shortcut' : binding.action),
+    const baseline = fresh ? null : bcmCompanion.canonicalSnapshot(currentState());
+    const details = node('details', {open:fresh,'data-editor-key':kind+'-'+id,...(fresh?{'data-new-editor':''}:{})}, node('summary', {}, displayName || (fresh ? 'New shortcut' : binding.action),
       node('span', {class:'muted'}, binding.enabled === false ? ' · Disabled' : '')),
       node('div', {class:'stack'}, summary, grid(field('Name', name), field('Action', bcmCompanion.shortcutMenu(action,catalog.targets))), comboInput, timing,
         enabledLabel, row(button('Save locally', save, {kind:'primary'}),
@@ -135,5 +142,10 @@ export function mappings(pc, state, h, kind, embedded = false) {
               delete (keyboard ? doc.keyboard : doc.controllers[kind])[id];
             }, true);
           }, {kind:'danger'}))));
+    details._syncDirty = () => {
+      if (fresh) { details.dataset.dirty = '1'; return; }
+      bcmCompanion.syncDirtyFlag(details, baseline, currentState());
+    };
+    return details;
   }
 }

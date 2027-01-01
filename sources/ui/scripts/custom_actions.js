@@ -77,6 +77,12 @@ $('customImportFile').addEventListener('change',()=>{
    customSuggestedName=suggested;
  }
 });
+function syncCustomDraftState(){
+ const hasInput=Boolean($('customActionName')?.value.trim()||$('customActionArgs')?.value||$('customActionScript')?.value.trim()||$('customImportFile')?.files?.length);
+ if(hasInput)changedSections.add('custom');
+ else changedSections.delete('custom');
+ return hasInput;
+}
 function readFileBase64(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('Could not read the selected file'));reader.readAsDataURL(file)})}
 $('customActionSubmit').onclick=()=>run(async()=>{
  const method=customActionMethod;
