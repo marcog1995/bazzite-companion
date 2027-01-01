@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.6.7-experimental.1
+
+### Experimental pre-release · 2027-01-01
+
+- Include Steam Integration with the optional BC Decky plugin alongside Controller Mappings. Use native SteamClient events for library and download state.
+- Browse owned and shared games, choose a drive, manage downloads and review running games from Manager or Remote. Confirm cancellation and removal interactively.
+- Add download events, conditions, queue actions and editable presets. Grant Remote viewing, download control, installation and removal individually.
+- Keep automatic power actions after downloads unavailable. Live acceptance of the packaged plugin in both sessions and on a paired device remains pending.
+
 ## 1.6.6-experimental
 
 ### Experimental pre-release · 2027-01-01

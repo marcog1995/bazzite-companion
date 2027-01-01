@@ -36,4 +36,4 @@ Keep launcher as the general Apps & Automation page and app-launcher as its only
 
 Use UserError for reviewed public validation text. Never include command output, identifiers, credentials or private paths. Keep unreviewed exceptions behind remote_message fallbacks.
 
-Keep automation drafts scoped to the pairing, retain edit stamps and recheck permissions on sync. Never enqueue live actions. Keep Steam viewing separate from game control. Opening PC paths requires an explicit HTTPS grant and automation permission.
+Keep automation drafts scoped to the pairing, retain edit stamps and recheck permissions on sync. Never enqueue live actions. Require steam-view before steam-downloads, steam-install or steam-uninstall. Cancellation requires both removal and download grants. Check direct actions, aliases and sequence owners independently. Opening PC paths requires an explicit HTTPS grant and automation permission.

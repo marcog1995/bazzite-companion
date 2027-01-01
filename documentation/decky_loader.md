@@ -1,4 +1,6 @@
-# Decky Loader — Controller shortcuts
+# Decky Loader — Controller Mappings and Steam Integration
+
+The optional plugin includes [Steam Integration](steam.md). Check its connection and last sync here. Manage the library and downloads in Manager or Remote.
 
 1. Select **Decky Plugin** under **Additional Interfaces** in **System Management → Install & Updates** in the KDE Manager. Decky Loader must already be installed.
 2. Open Decky in Steam Game Mode and choose **Bazzite Companion**.

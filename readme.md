@@ -2,7 +2,7 @@
 
 ![Manager icon](assets/bcm-icon.png)
 
-Bazzite Companion (BC) is an independent community tool for managing, automating and remotely controlling a Bazzite PC. **Bazzite Companion Manager** (BCM), the host application for Bazzite KDE, includes an offline manual and brings together system actions, display profiles, audio devices and controller mappings. Run actions from [keyboard or controller shortcuts](documentation/shortcuts.md), custom commands or SSH. The optional Decky plugin provides controller mapping controls in Steam Game Mode.
+Bazzite Companion (BC) is an independent community tool for managing, automating and remotely controlling a Bazzite PC. **Bazzite Companion Manager** (BCM), the host application for Bazzite KDE, includes an offline manual and brings together system actions, display profiles, audio devices and controller mappings. Run actions from [keyboard or controller shortcuts](documentation/shortcuts.md), custom commands or SSH. The optional Decky plugin includes Controller Mappings and [Steam Integration](documentation/steam.md) for Desktop and Game Mode.
 
 - **Remote** pairs trusted browsers for configuration, actions, clipboard and file transfers. Local HTTP, Local HTTPS and Tailscale HTTPS can run at the same time. [Remote guide](documentation/remote.md) · [Notifications and Android shortcuts](documentation/remote.md#notifications-and-installed-shortcuts) · [HTTPS automation](documentation/remote.md#external-integrations)
 - [Streaming Profiles](documentation/displays_and_audio.md) let you arrange a simulated Virtual Display alongside physical monitors before starting a KDE Plasma Wayland stream. Each Remote device chooses its own layout.

@@ -55,6 +55,8 @@ Open a category to see its commands. Select **Run** to perform an action on the 
 
 ## Steam
 
+Grant View Steam for the Steam page and pin Steam Controls for a compact window. Grant download control, install or uninstall only as needed.
+
 [Steam guide](steam.md)
 
 ## Apps & Automation
