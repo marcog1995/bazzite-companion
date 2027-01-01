@@ -31,7 +31,8 @@ async function loadActionsTest(live=false){
  const revision=++actionFavoriteRevision;
  const r=await api('/api/actions-test');
  if(live&&!editorIdle('steam')){deferredEditors.add('steam');return;}
- actionTestGroups=bcmCompanion.actionGroups(r.groups||[]).map(group=>({...group,entries:group.entries.filter(action=>action.component!=='clipboard')}))
+ actionTestGroups=bcmCompanion.actionGroups(r.groups||[]).filter(group=>group.id!=='aliases')
+  .map(group=>({...group,entries:group.entries.filter(action=>action.component!=='clipboard')}))
   .filter(group=>group.entries.length);
  if(revision===actionFavoriteRevision&&!actionFavoriteBusy)actionFavorites=r.favorites||{};
  filterActions($('actionTestCategory').value,$('actionTestOperation').value);
@@ -40,7 +41,7 @@ $('actionSearch').oninput=()=>filterActions($('actionTestCategory').value,$('act
 function filterActions(previousGroup,previousAction){
  const q=$('actionSearch').value.trim().toLowerCase();
  visibleActionGroups=actionTestGroups.map(g=>({...g,entries:g.entries.filter(e=>
-  [g.title,e.name,e.description,e.command,e.id].join(' ').toLowerCase().includes(q))})).filter(g=>g.entries.length);
+  [g.title,e.name,e.description,e.command,e.shortCommand,e.id].join(' ').toLowerCase().includes(q))})).filter(g=>g.entries.length);
  $('actionTestCategory').innerHTML=visibleActionGroups.map(g=>`<option value="${esc(g.id)}">${esc(g.title)}</option>`).join('');
  if(visibleActionGroups.some(g=>g.id===previousGroup))$('actionTestCategory').value=previousGroup;
  renderTestCategory();if(testCategory()?.entries.some(e=>e.id===previousAction)){$('actionTestOperation').value=previousAction;renderTestAction()}

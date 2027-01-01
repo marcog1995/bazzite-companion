@@ -8,10 +8,15 @@ export function mappings(pc, state, h, kind, embedded = false) {
   const rows = keyboard ? config.keyboard : config.controllers[kind];
   const pending = !equal(rows, keyboard ? pc.base.keyboard : pc.base.controllers[kind]);
   const catalog = Array.isArray(state.actionCatalog?.selectable) ? state.actionCatalog : pc.snapshot.catalog;
+  const resolveTarget = id => catalog.targets.find(t => 'target:' + t.target === id);
   const actions = catalog.selectable.map(id => {
-    const target = catalog.targets.find(t => 'target:' + t.target === id);
+    const target = resolveTarget(id);
     return [id, target?.appKind?bcmCompanion.appLabel(target.appKind,target.label):target?.label || (id.includes('user-bcm-')?'Unavailable automation':id)];
   });
+  const actionAliases = id => {
+    const target = resolveTarget(id);
+    return Array.isArray(target?.aliases) ? target.aliases.join(' ') : '';
+  };
   const control = keyboard ? null : card(
     node('div',{class:'grid mapping-pickers'},field('Controller', select(KINDS.map(k => [k,LABELS[k]]), kind, {onchange:event => h.controller(event.target.value)})),
       field('Preferred controller', select(KINDS.map(k => [k,LABELS[k]]), config.preferred, {onchange:event =>
@@ -22,8 +27,8 @@ export function mappings(pc, state, h, kind, embedded = false) {
   const saved=Object.values(rows);
   const editors = Object.entries(rows).map(([id, binding]) => editor(id, binding));
   let filters, warning;
-  if(!keyboard){
-    const search=input('',{type:'search',placeholder:'Search shortcuts','aria-label':'Search shortcuts'});
+  {
+    const search=input('',{type:'search',placeholder:'Search shortcuts','aria-label':'Search shortcuts','data-selector-search':'1'});
     const filter=select([['all','All'],['enabled','Enabled'],['disabled','Disabled']],'all',{'aria-label':'Shortcut status'});
     const empty=notice('No matching shortcuts.');
     const savedEditors=editors.slice();
@@ -31,8 +36,11 @@ export function mappings(pc, state, h, kind, embedded = false) {
       const query=search.value.trim().toLowerCase();
       savedEditors.forEach((element,index)=>{
         const binding=saved[index];
+        const combo=keyboard
+          ? [...(binding.modifiers||[]), binding.key||''].join(' ')
+          : (binding.buttons||[]).map(key=>bcmCompanion.buttonVisual(key,kind).join(' ')).join(' ');
         const description=[binding.name,actions.find(([id])=>id===binding.action)?.[1]||binding.action,
-          ...binding.buttons.map(key=>bcmCompanion.buttonVisual(key,kind).join(' '))].join(' ');
+          actionAliases(binding.action),combo].join(' ');
         element.hidden=!description.toLowerCase().includes(query)||
           filter.value!=='all'&&(filter.value==='enabled')!==(binding.enabled!==false);
       });
@@ -41,9 +49,11 @@ export function mappings(pc, state, h, kind, embedded = false) {
     search.oninput=filter.onchange=update;
     update();
     filters=node('div',{class:'mapping-filter'},search,filter,empty);
-    const overlaps=bcmCompanion.chordOverlapWarnings(saved);
-    if(overlaps.length)warning=node('p',{class:'warning',role:'status'},
-      'Overlapping shortcuts: '+overlaps.join(', ')+'. Complete three buttons before the two-button hold expires.');
+    if(!keyboard){
+      const overlaps=bcmCompanion.chordOverlapWarnings(saved);
+      if(overlaps.length)warning=node('p',{class:'warning',role:'status'},
+        'Overlapping shortcuts: '+overlaps.join(', ')+'. Complete three buttons before the two-button hold expires.');
+    }
   }
   if (state.newMapping) {
     const id = keyboard ? 'k-' + makeId() : makeId();
@@ -60,7 +70,11 @@ export function mappings(pc, state, h, kind, embedded = false) {
 
   function editor(id, binding, fresh = false) {
     const name = input(binding.name || '');
-    const options = actions.some(([key]) => key === binding.action) ? actions : [[binding.action,binding.action], ...actions];
+    const savedTarget = resolveTarget(binding.action);
+    const savedLabel = savedTarget
+      ? (savedTarget.appKind?bcmCompanion.appLabel(savedTarget.appKind,savedTarget.label):savedTarget.label)
+      : (binding.action === 'target:builtin:PlasmaDesktop' ? 'Switch to Desktop Mode' : binding.action);
+    const options = actions.some(([key]) => key === binding.action) ? actions : [[binding.action, savedLabel], ...actions];
     const action = select(options, binding.action);
     if (fresh) {
       const suggestedName = () => Array.from(action.selectedOptions[0]?.textContent || '').slice(0,keyboard?70:100).join('');
@@ -109,7 +123,7 @@ export function mappings(pc, state, h, kind, embedded = false) {
     }, true);
     return node('details', {open:fresh,'data-editor-key':kind+'-'+id,...(fresh?{'data-new-editor':''}:{})}, node('summary', {}, binding.name || (fresh ? 'New shortcut' : binding.action),
       node('span', {class:'muted'}, binding.enabled === false ? ' · Disabled' : '')),
-      node('div', {class:'stack'}, summary, grid(field('Name', name), node('div',{},field('Action', action),bcmCompanion.shortcutMenu(action,catalog.targets))), comboInput, timing,
+      node('div', {class:'stack'}, summary, grid(field('Name', name), field('Action', node('div',{class:'searchable-select'},bcmCompanion.shortcutMenu(action,catalog.targets),action))), comboInput, timing,
         enabledLabel, row(button('Save locally', save, {kind:'primary'}),
           button(fresh ? 'Cancel' : 'Delete', fresh ? h.cancelMapping : async () => {
             if (await bcmCompanion.ask('Delete this shortcut?')) h.edit(doc => {

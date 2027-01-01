@@ -1,4 +1,25 @@
-function actionLabel(id){if(id==='target:builtin:PlasmaDesktop')return 'Switch to Desktop Mode';if(id.startsWith('target:')){const t=aliasOptions().find(x=>x.id===id);if(t?.category==='custom')return t.label;return t?t.category.charAt(0).toUpperCase()+t.category.slice(1)+' · '+t.alias:'Assign an alias';}if(id.startsWith('user-bcm-'))return customRegistry?.names?.[id]||'Saved automation';return id.replace(/^audio:/,'Audio · ').replace(/^steam:/,'Steam · ').replace(/^screen:/,'Display profile · ').replace(/^user-/,'Custom · ').replace(/-/g,' ').replace(/\b\w/g,m=>m.toUpperCase())}
+const LEGACY_ACTION_LABELS={
+ 'session-plasma':'Switch to Desktop Mode',
+ 'desktop-mode':'Switch to Desktop Mode',
+ 'session-game':'Switch to Game Mode',
+ 'suspend':'Suspend PC',
+ 'power-off':'Power off PC',
+ 'reboot':'Reboot PC',
+ 'target:builtin:PlasmaDesktop':'Switch to Desktop Mode',
+};
+function actionLabel(id){
+ if(!id)return 'Select an action';
+ if(Object.hasOwn(LEGACY_ACTION_LABELS,id))return LEGACY_ACTION_LABELS[id];
+ if(id.startsWith('target:')){
+  const t=aliasOptions().find(x=>x.id===id)||aliasTargets().find(x=>'target:'+x.target===id);
+  if(t?.label)return t.appKind?bcmCompanion.appLabel(t.appKind,t.label):t.label;
+  return 'Unavailable action';
+ }
+ const byAlias=aliasTargets().find(x=>Array.isArray(x.aliases)&&x.aliases.some(a=>a===id||a.toLowerCase()===id.toLowerCase()));
+ if(byAlias?.label)return byAlias.appKind?bcmCompanion.appLabel(byAlias.appKind,byAlias.label):byAlias.label;
+ if(id.startsWith('user-bcm-'))return customRegistry?.names?.[id]||'Saved automation';
+ return id.replace(/^audio:/,'Audio · ').replace(/^steam:/,'Steam · ').replace(/^screen:/,'Display profile · ').replace(/^user-/,'Custom · ').replace(/-/g,' ').replace(/\b\w/g,m=>m.toUpperCase());
+}
 function customEntry(entry){return typeof entry==='string'?{script:entry,args:[]}:{script:entry.script,args:entry.args||[]}}
 function displayArg(arg){return /^[a-zA-Z0-9_./:@+-]+$/.test(arg)?arg:"'"+arg.replace(/'/g,"'\\''")+"'"}
 function customArgPreview(args){return args.map(displayArg).join(' ')}

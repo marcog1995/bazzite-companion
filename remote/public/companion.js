@@ -388,43 +388,64 @@ globalThis.bcmCompanion = (()=>{
     const search=input('search','');
     search.placeholder='Filter actions or routines';
     search.setAttribute('aria-label','Filter '+labelText);
+    search.dataset.selectorSearch='1';
     const menu=el('select');
-    const hint=el('small');
+    const hint=el('small','');
+    hint.className='selector-hint';
+    hint.setAttribute('aria-live','polite');
     let selected=initialId||'';
+    const order=['Audio','Display','Displays','Power','Session','Sessions','Steam','System','Desktop','Apps','Routines','Custom'];
+    const labelOf=a=>a.appKind?appLabel(a.appKind,a.name):a.name;
     const fill=()=>{
       const q=search.value.trim().toLowerCase();
       const all=getChoices();
-      const filtered=all.filter(a=>!q||(a.group+' '+a.name+' '+(a.id||'')).toLowerCase().includes(q));
-      const hasSelected=selected&&filtered.some(a=>a.id===selected);
-      const next=hasSelected?selected:(q&&filtered.length?filtered[0].id:'');
+      const seen=new Set();
+      const unique=[];
+      for(const a of all){
+        if(!a||!a.id||seen.has(a.id))continue;
+        seen.add(a.id);
+        unique.push(a);
+      }
+      const matches=unique.filter(a=>{
+        if(!q)return true;
+        const aliases=Array.isArray(a.aliases)?a.aliases.join(' '):'';
+        return [a.group,a.name,labelOf(a),aliases,a.id].filter(Boolean).join(' ').toLowerCase().includes(q);
+      });
+      const currentEntry=selected?unique.find(a=>a.id===selected):null;
+      const list=q&&currentEntry&&!matches.some(a=>a.id===selected)?[currentEntry,...matches]:matches;
       const groups=new Map();
-      for(const action of filtered){
+      for(const action of list){
         const label=action.appKind?'Apps':action.group||'Other';
         if(!groups.has(label)){
           const group=el('optgroup');
           group.label=label;
           groups.set(label,group);
         }
-        groups.get(label).append(new Option((action.appKind?appLabel(action.appKind,action.name):action.name)+
-          (action.risk?' (confirmation required)':''),action.id));
+        groups.get(label).append(new Option(labelOf(action)+(action.risk?' (confirmation required)':''),action.id));
       }
-      menu.replaceChildren(new Option(filtered.length?emptyLabel:'No matching actions or routines',''),...groups.values());
-      menu.value=next;
-      if(next!==selected&&(q||next)){selected=next;onSelect?.(next);}
+      const orderedGroups=[...groups.entries()].sort(([a],[b])=>{
+        const ia=order.indexOf(a),ib=order.indexOf(b);
+        return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b);
+      }).map(([,g])=>g);
+      const placeholder=q?(matches.length?emptyLabel:'No matching actions or routines'):emptyLabel;
+      menu.replaceChildren(new Option(placeholder,''),...orderedGroups);
+      // Never mutate selection or auto-select the first result while typing.
+      if(selected&&[...menu.options].some(o=>o.value===selected))menu.value=selected;
+      else if(!selected)menu.value='';
       if(q){
-        hint.textContent=filtered.length
-          ?(filtered.length===1?'1 matching action':'Showing '+filtered.length+' matching actions')
-          :'No actions or routines match "'+search.value.trim()+'".';
+        hint.textContent=matches.length
+          ?(matches.length===1?'1 matching action':matches.length+' matching actions')
+          :'No actions or routines match "'+search.value.trim()+'". Current selection unchanged.';
       }else{
         const fullText=menu.value&&menu.selectedOptions[0]?.text;
-        hint.textContent=fullText&&fullText.length>30?fullText:'';
+        hint.textContent=fullText&&fullText.length>42?fullText:'';
       }
     };
     search.oninput=fill;
     menu.onchange=()=>{selected=menu.value;onSelect?.(selected);fill();};
     fill();
-    const wrap=stack(details('Search',search),field(labelText,menu),hint);
-    return {wrap,search,menu,fill,value:()=>menu.value};
+    const wrap=stack(field(labelText,box('searchable-select',search,menu)),hint);
+    return {wrap,search,menu,fill,value:()=>selected||menu.value};
   }
   function button(label,fn,primary=false){
     const n=el('button',label,'btn'+(primary?' primary':''));
@@ -740,57 +761,131 @@ globalThis.bcmCompanion = (()=>{
     ['Display, Network & Power',['display+','display-','layout+','network+','network-','ac+','battery+'],
       ['display','missing','layout','network','ac','battery']]
   ];
+  const CATEGORY_ORDER=['audio','clipboard','displays','power','session','steam','system','apps','routines','custom'];
   function shortcutMenu(menu,targets){
-    const groups=new Map(),initial=menu.value;
+    const initial=menu.value;
+    const seen=new Set();
+    const entries=[];
+    const targetList=Array.isArray(targets)?targets:[];
     for(const option of [...menu.options]){
-      const target=targets.find(t=>(t.id||'target:'+t.target)===option.value);
-      if(!target)continue;
-      const name=target.category||'Actions';
-      if(!groups.has(name)){
-        const heading=el('optgroup');
-        heading.label=name[0].toUpperCase()+name.slice(1);
-        groups.set(name,heading);
+      if(seen.has(option.value))continue;
+      seen.add(option.value);
+      const target=targetList.find(t=>(t.id||'target:'+t.target)===option.value);
+      if(!target){
+        entries.push({value:option.value,label:option.text,category:'other',search:option.text.toLowerCase(),unavailable:true});
+        continue;
       }
-      const alias=target.alias||target.aliases?.[0];
-      option.text=target.label+(alias&&alias!==target.label?' · '+alias:'');
-      groups.get(name).append(option);
+      const category=String(target.category||'custom').toLowerCase();
+      const label=target.label||option.text;
+      const aliases=[...(Array.isArray(target.aliases)?target.aliases:[]),target.alias].filter(Boolean);
+      const search=[category,label,...aliases,option.value].join(' ').toLowerCase();
+      entries.push({value:option.value,label,category,search,unavailable:false});
     }
-    menu.append(...groups.values());
-    menu.value=initial;
-    const search=input('search');
-    search.placeholder='Name or alias';
+    const hint=el('small','');
+    hint.className='selector-hint';
+    hint.setAttribute('aria-live','polite');
+    const search=input('search','');
+    search.placeholder='Filter actions or aliases';
     search.setAttribute('aria-label','Search shortcut actions');
-    search.oninput=()=>{
-      const q=search.value.toLowerCase().trim();
-      for(const group of groups.values()){
-        for(const o of group.children)o.hidden=!o.selected&&!o.text.toLowerCase().includes(q);
-        group.hidden=[...group.children].every(o=>o.hidden);
+    search.dataset.selectorSearch='1';
+    const rebuild=()=>{
+      const q=search.value.trim().toLowerCase();
+      const current=menu.value;
+      const matches=entries.filter(item=>!item.unavailable&&(!q||item.search.includes(q)));
+      const unavail=entries.filter(item=>item.unavailable&&(item.value===current||!q||item.search.includes(q)));
+      const currentItem=current?entries.find(item=>item.value===current):null;
+      const visible=q&&currentItem&&!currentItem.unavailable&&!matches.some(item=>item.value===current)
+        ?[currentItem,...matches]:matches;
+      const groups=new Map();
+      for(const item of [...unavail,...visible]){
+        const key=item.unavailable?'unavailable':item.category;
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(item);
       }
+      const orderedGroups=[...groups.entries()].sort(([a],[b])=>{
+        if(a==='unavailable')return -1;
+        if(b==='unavailable')return 1;
+        const ia=CATEGORY_ORDER.indexOf(a),ib=CATEGORY_ORDER.indexOf(b);
+        return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b);
+      }).map(([key,items])=>{
+        const group=el('optgroup');
+        group.label=key==='unavailable'?'Unavailable':key[0].toUpperCase()+key.slice(1);
+        for(const item of items.sort((a,b)=>a.label.localeCompare(b.label))){
+          const opt=new Option(item.label,item.value);
+          opt.dataset.search=item.search;
+          group.append(opt);
+        }
+        return group;
+      });
+      menu.replaceChildren(...orderedGroups);
+      if(current&&[...menu.options].some(o=>o.value===current))menu.value=current;
+      hint.textContent=q?(matches.length?(matches.length===1?'1 matching action':matches.length+' matching actions'):'No matching actions. Current selection unchanged.'):'';
     };
-    return details('Search',search);
+    search.oninput=rebuild;
+    rebuild();
+    menu.value=initial;
+    const wrap=box('searchable-select-inline',search,hint);
+    return wrap;
   }
   function searchable(menu,label){
-    const search=input('search');
+    const search=input('search','');
     search.placeholder=label;
     search.setAttribute('aria-label',label);
-    const all=[...menu.options];
-    search.oninput=()=>{
-      const q=search.value.toLowerCase(),selected=menu.value;
-      const matches=all.filter(o=>!o.disabled&&(!q||o.value===selected||o.text.toLowerCase().includes(q)));
-      menu.replaceChildren(...(q?matches:all));
-      menu.value=selected;
+    search.dataset.selectorSearch='1';
+    const hint=el('small','');
+    hint.className='selector-hint';
+    hint.setAttribute('aria-live','polite');
+    // Snapshot canonical structure (placeholder, optgroups, or flat options).
+    const placeholder=(menu.options[0]&&menu.options[0].value===''&&!menu.options[0].disabled)?{text:menu.options[0].text,value:''}:null;
+    const groups=[];
+    for(const child of menu.children){
+      if(child.tagName==='OPTGROUP'){
+        groups.push({label:child.label,items:[...child.children].filter(o=>!o.disabled).map(o=>({text:o.text,value:o.value,group:child.label}))});
+      }else if(child.tagName==='OPTION'&&!child.disabled&&!(placeholder&&child===menu.options[0])){
+        groups.push({label:'',items:[{text:child.text,value:child.value,group:''}]});
+      }
+    }
+    const allItems=groups.flatMap(g=>g.items);
+    const rebuild=()=>{
+      const q=search.value.trim().toLowerCase();
+      const selected=menu.value;
+      let matchCount=0;
+      const frag=document.createDocumentFragment();
+      if(placeholder)frag.append(new Option(placeholder.text,placeholder.value));
+      for(const g of groups){
+        const items=g.items.filter(item=>!q||item.text.toLowerCase().includes(q)||item.group.toLowerCase().includes(q)||item.value.toLowerCase().includes(q));
+        matchCount+=items.length;
+        const keepSelected=q&&selected?g.items.find(item=>item.value===selected&&!items.some(m=>m.value===selected)):null;
+        const visible=keepSelected?[keepSelected,...items]:items;
+        if(!visible.length)continue;
+        if(g.label){
+          const og=el('optgroup');
+          og.label=g.label;
+          for(const item of visible)og.append(new Option(item.text,item.value));
+          frag.append(og);
+        }else{
+          for(const item of visible)frag.append(new Option(item.text,item.value));
+        }
+      }
+      if(q&&!matchCount&&selected&&!allItems.some(i=>i.value===selected)){
+        frag.append(new Option(selected,selected));
+      }
+      menu.replaceChildren(frag);
+      if(selected&&[...menu.options].some(o=>o.value===selected))menu.value=selected;
+      hint.textContent=q?(matchCount?(matchCount===1?'1 match':matchCount+' matches'):'No matching items. Current selection unchanged.'):'';
     };
-    return stack(menu,details('Search',search));
+    search.oninput=rebuild;
+    return box('searchable-select',search,menu,hint);
   }
   function ruleMenu(catalog,current,condition=false){
     const menu=select(condition?[['','Choose condition']]:[]);
     for(const [title,events,states] of ruleGroups){
       const keys=(condition?states:events).filter(key=>catalog[key]);
       if(!keys.length)continue;
-      const heading=new Option('— '+title+' —','');
-      heading.disabled=true;
-      menu.add(heading);
-      for(const key of keys)menu.add(new Option(catalog[key],key,false,key===current));
+      const group=el('optgroup');
+      group.label=title;
+      for(const key of keys)group.append(new Option(catalog[key],key,false,key===current));
+      menu.append(group);
     }
     if(current&&menu.value!==current){
       const name=({'idle+':'System idle','idle-':'System active',idle:'System is idle'})[current];

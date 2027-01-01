@@ -1,7 +1,7 @@
 async function loadAliasData(){aliasRegistry=await api('/api/aliases')}
 function aliasTargets(){return aliasRegistry?.targets||[]}
 function assignedAliases(){return aliasTargets().filter(t=>t.aliases?.length)}
-function aliasOptions(){return assignedAliases().map(t=>({id:'target:'+t.target,alias:t.aliases[0],category:t.category,label:t.appKind?bcmCompanion.appLabel(t.appKind,t.label):t.label,risk:t.risk}))}
+function aliasOptions(){return assignedAliases().map(t=>({id:'target:'+t.target,alias:t.aliases[0],aliases:t.aliases||[],category:t.category,label:t.appKind?bcmCompanion.appLabel(t.appKind,t.label):t.label,risk:t.risk}))}
 function captureAliasEdits(){if(!aliasRegistry)return;for(const input of document.querySelectorAll('[data-alias-primary]')){
  const target=input.dataset.aliasPrimary,name=input.value.trim();
  if(target.startsWith('hdr:')){for(const [key,value] of Object.entries(aliasRegistry.preferences.extra))if(value===target)delete aliasRegistry.preferences.extra[key];if(name)aliasRegistry.preferences.extra[name]=target;}

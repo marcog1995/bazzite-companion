@@ -18,7 +18,7 @@ def action_binding(target,component,command,confirmation):
     return access.digest(ascii((target,component,command,confirmation)))
 
 
-def registry(scopes, *, automation=False, reviewed_cec=False):
+def registry(scopes, *, automation=False, reviewed_cec=False, include_aliases=True):
     import remote_sync
     import manager_actions
     import manager_components
@@ -31,6 +31,8 @@ def registry(scopes, *, automation=False, reviewed_cec=False):
     disabled = set(component_state.read(manager_core.HOME)['disabled'])
     automations = None
     for group in catalog['groups']:
+        if not include_aliases and group['id']=='aliases':
+            continue
         for item in group['entries']:
             if (not item['runnable'] or item['component']=='clipboard' or not item.get('installed', True)
                     or item['custom'] and 'custom' not in scopes or not manager_components.component_enabled(item['component'],installed,disabled)):
@@ -61,8 +63,10 @@ def registry(scopes, *, automation=False, reviewed_cec=False):
             apply = group['id']=='displays' and item['name'].startswith('Apply: ')
             name = 'Apply Display Profile · '+item['name'][7:] if apply else item['name']
             title = {'audio':'Audio','displays':'Display'}.get(group['id'],group['title'])
+            short = item.get('shortCommand') or ''
             result[item['id']] = dict(id=item['id'], name=name, group=title,profileApply=apply,
                                       risk=bool(item['confirm']), binding=binding,
+                                      aliases=[short] if short else [],
                                       transition=({'game':'game','plasma':'desktop'}.get(item['command'].split()[-1])
                                                   if item['component']=='session' and not item['custom']
                                                   and group['id']=='sessions' else None),

@@ -33,10 +33,14 @@ function filterMappings(kind,reset=false){
  const search=$(kind+'Search'),filter=$(kind+'Filter'),rows=$(kind+'Rows').children;
  if(reset){search.value='';filter.value=''}
  const query=search.value.trim().toLowerCase();
+ const targetMap=new Map(aliasOptions().map(t=>[t.id,t]));
  let count=0;
  for(const row of rows){
   const enabled=row.querySelector('[data-f="enabled"]').checked;
-  const text=[row.querySelector('summary').textContent,row.querySelector('.mapping-symbols')?.title,...Array.from(row.querySelectorAll('input,option:checked'),el=>el.textContent||el.value)].join(' ');
+  const actionSel=row.querySelector('[data-f="action"]');
+  const target=actionSel?targetMap.get(actionSel.value):null;
+  const aliasText=target?[target.label,target.category,...(target.aliases||[])].join(' '):'';
+  const text=[row.querySelector('summary').textContent,row.querySelector('.mapping-symbols')?.title,aliasText,...Array.from(row.querySelectorAll('input:not([type=search]),option:checked'),el=>el.textContent||el.value)].join(' ');
   row.hidden=Boolean(filter.value&&enabled!==(filter.value==='on'))||!text.toLowerCase().includes(query);
   if(!row.hidden)count++;
  }

@@ -177,16 +177,20 @@ def edit_stamp(row):
 
 def reviewed_actions(records,owner,kind,steps,warnings=None):
     actions = choices(records,owner,kind)
-    # A saved CEC command remains bound to its canonical ID and command.
+    # A saved CEC command or legacy alias ID remains bound to its canonical ID and command.
     # Only the live catalog can authorize actual execution.
-    missing = {s['id'] for s in steps if s['id'] not in actions and s['id'].startswith('displays-')}
+    missing = {s['id'] for s in steps if s['id'] not in actions and (s['id'].startswith('displays-') or s['id'].startswith('aliases-'))}
     if missing:
-        full = remote_integrations.registry(authority(owner),automation=True,reviewed_cec=True)
+        full = remote_integrations.registry(authority(owner),automation=True,reviewed_cec=True,include_aliases=True)
         for key in missing:
             item = full.get(key)
-            if item and item['name'].startswith('HDMI-CEC:'):
+            if item and (item['name'].startswith('HDMI-CEC:') or item.get('alias')):
+                if item.get('alias'):
+                    canonical = next((cand for cand in actions.values() if item['name'] in cand.get('aliases',())), None)
+                    if canonical:
+                        item = {**item, 'name': canonical['name'], 'group': canonical['group']}
                 actions[key] = item
-                if warnings is not None:
+                if warnings is not None and item['name'].startswith('HDMI-CEC:'):
                     warnings.append(item['name']+' — Currently unavailable')
     return actions
 
@@ -270,7 +274,7 @@ def parameters(operation,values):
 
 def choices(records,owner,kind):
     scopes = authority(owner)
-    options = remote_integrations.registry(scopes,automation=True)
+    options = remote_integrations.registry(scopes,automation=True,include_aliases=False)
     installed = manager_components.installed_components()
     for key,(operation,name,component) in PARAMETERS.items():
         if owner and key in LOCAL_PATHS and 'open-path' not in scopes:

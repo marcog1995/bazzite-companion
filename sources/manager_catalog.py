@@ -160,9 +160,13 @@ def informational(component, args):
                  (len(args)==3 and args[1] in ('preview','show')))))
 
 
+DISPLAY_NAME_OVERRIDES = {
+    'Switch to KDE Plasma': 'Switch to Desktop Mode',
+}
+
 SESSION_SWITCHES = (
-    ('Switch to KDE Plasma','~/.local/share/bazzite-companion-manager/bin/session-switch plasma','Go from Game Mode to KDE Plasma without restarting Display Manager.','session','', 'Ends the Game Mode session'),
-    ('Switch to Game Mode','~/.local/share/bazzite-companion-manager/bin/session-switch game','Go from KDE Plasma to Game Mode without restarting Display Manager.','session','', 'Ends the desktop session'),
+    ('Switch to KDE Plasma','~/.local/share/bazzite-companion-manager/bin/session-switch plasma','Go from Game Mode to Desktop Mode without restarting Display Manager.','session','', 'Ends the Game Mode session'),
+    ('Switch to Game Mode','~/.local/share/bazzite-companion-manager/bin/session-switch game','Go from Desktop Mode to Game Mode without restarting Display Manager.','session','', 'Ends the desktop session'),
 )
 
 
@@ -179,7 +183,7 @@ def ssh_command_catalog(known=None, *, reviewed_cec=False):
         if not commands:
             return
         groups.append({'id':group, 'title':title, 'entries':[
-            {'id':catalog_action_id(group,name,command), 'name':name, 'command':command,
+            {'id':catalog_action_id(group,name,command), 'name':DISPLAY_NAME_OVERRIDES.get(name,name), 'command':command,
              'description':help_text, 'component':component,
              'input':input_type, 'risk':risk}
             for i,(name,command,help_text,component,input_type,risk) in enumerate(commands)]})

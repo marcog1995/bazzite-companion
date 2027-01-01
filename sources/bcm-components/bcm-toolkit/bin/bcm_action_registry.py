@@ -218,6 +218,48 @@ def target_descriptor(target, profiles=None, actions=None):
     raise ValueError('Unknown action target: '+target)
 
 
+BUILTIN_LABELS = {
+    'DisplayManagerRestart': 'Restart Display Manager',
+    'PlasmaDesktop': 'Switch to Desktop Mode',
+    'SteamGameMode': 'Switch to Game Mode',
+    'SessionStatus': 'Check session',
+    'SteamScreenLock': 'Screen Lock',
+    'SteamRefresh': 'Refresh Steam UI',
+    'SteamQuitGame': 'Quit active game',
+    'SteamRestart': 'Restart Steam',
+    'GamescopeRestart': 'Restart Gamescope',
+    'PowerOff': 'Power off PC',
+    'PowerReboot': 'Reboot PC',
+    'PowerSuspend': 'Suspend PC',
+    'CancelPowerTimer': 'Cancel Power Timer',
+    'AudioCycle': 'Cycle audio output',
+    'VolumeUp': 'Volume +5%',
+    'VolumeDown': 'Volume -5%',
+    'VolumeMute': 'Mute/unmute speakers',
+    'MicrophoneCycle': 'Cycle microphone',
+    'MicrophoneMute': 'Mute/unmute microphone',
+    'MediaPlayPause': 'Play/pause media',
+    'MediaNext': 'Next media track',
+    'MediaPrevious': 'Previous media track',
+    'DisplayStatus': 'Display status',
+    'DisplayList': 'List saved layouts',
+    'AudioOutputs': 'Audio outputs',
+    'BluetoothOn': 'Bluetooth on',
+    'BluetoothOff': 'Bluetooth off',
+    'BluetoothToggle': 'Bluetooth toggle',
+    'BluetoothStatus': 'Bluetooth status',
+    'WifiOn': 'Wi-Fi on',
+    'WifiOff': 'Wi-Fi off',
+    'WifiToggle': 'Wi-Fi toggle',
+    'WifiStatus': 'Wi-Fi status',
+    'ClipboardSend': 'Send clipboard text',
+    'ClipboardCopy': 'Copy PC selection',
+    'ClipboardPaste': 'Paste PC clipboard',
+    'ClipboardProbe': 'Clipboard probe',
+    'ClipboardRead': 'Read PC clipboard',
+}
+
+
 def target_catalog(profiles=None, actions=None, outputs=()):
     targets=available_targets(profiles,actions)
     for name in outputs:
@@ -230,14 +272,9 @@ def target_catalog(profiles=None, actions=None, outputs=()):
         if kind=='builtin':
             alias=target.split(':',1)[1]
             group=MODULE.get(cmd[1],'other')
-            label=re.sub(r'(?<!^)(?=[A-Z])',' ',alias)
-            if alias=='DisplayManagerRestart':
-                label='Restart Display Manager'
-            if alias=='PlasmaDesktop':
-                label='Switch to Desktop Mode'
+            label=BUILTIN_LABELS.get(alias) or re.sub(r'(?<!^)(?=[A-Z])',' ',alias)
             if alias=='SteamScreenLock':
                 group='system'
-                label='Screen Lock'
             risk=alias in DANGEROUS
         elif kind=='profile':
             group,label,risk='displays','Apply profile: '+cmd[1],True
