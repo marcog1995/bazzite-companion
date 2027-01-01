@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased (1.6.7-experimental parallel branch — Points 02–05)
+
+- **Power Timer**: Presets now select the duration only; press **Start** to begin the countdown. Reorganized the card into a compact active-status row and configuration controls across Manager, Quick Panel and Remote. Added ownership metadata (`origin`, `ownerId`, `ownerLabel`) and protected automated cancellation so automations never overwrite or cancel manual timers or another automation's timer. Synced Manager changes via `sleep-timer.json` watcher with a lightweight active-only countdown tick and deduplicated expiry refresh.
+- **Selectors, search & Shortcuts**: Replaced collapsible **Search** toggles with integrated, real-optgroup searchable selectors in **WHEN**, **IF**, **THEN**, **ELSE** and **Shortcuts** that never mutate the current selection or auto-select the first match. Added search and status filtering to Remote **Keyboard Shortcuts**.
+- **Canonical actions & alias deduplication**: Removed duplicate alias entries from automation choices while keeping aliases searchable and resolving legacy saved alias IDs to canonical readable names. Aligned built-in readable labels in `bcm_action_registry.py`, `custom_actions.js` and `mappings.js`. Standardized **Switch to Desktop Mode** nomenclature while preserving the canonical `sessions-*` action ID.
+- **UI, Sequence Preview, Devices & Wake & unsaved changes**: Made **Sequence Preview** more compact while preserving execution details. Removed duplicate `Disconnected` / wake-permission badges in **Devices & Wake**. Clarified the Startup (10 s) and Wake (6 s) observation windows in Manager and Remote. Excluded search/filter inputs from unsaved-changes tracking and added canonical baseline comparison to `sequenceEditor`.
+
 ## 1.6.6-experimental
 
 ### Experimental pre-release · 2027-01-01

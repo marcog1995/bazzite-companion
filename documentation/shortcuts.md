@@ -4,7 +4,7 @@ Open **Shortcuts** in Manager to assign actions to controller buttons or keyboar
 
 Search **Controller Mappings** or **Keyboard** and filter by enabled state. Saving includes rows hidden by filters.
 
-Expand **Search** next to the action selector to filter grouped actions by name or alias. **Switch to Desktop Mode** keeps the existing PlasmaDesktop binding and any assigned alias. To reuse an action with parameters, configure and save a routine first.
+Use the integrated search field directly above each action selector to filter grouped actions by readable name, category or technical alias. Filtering never changes the current selection or selects the first result automatically. **Switch to Desktop Mode** keeps the existing `PlasmaDesktop` binding and any assigned alias. To reuse an action with parameters, configure and save a routine first.
 
 ## Controller mappings
 

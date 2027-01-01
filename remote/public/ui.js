@@ -244,11 +244,15 @@ function sleepTimerCard(state,h) {
     type:'number', id:'sleep-timer-minutes', min:1, max:1440, step:1, required:true,
     'aria-label':'Minutes (1–1440)', inputmode:'numeric',
   });
-  const presetButtons = bcmCompanion.timerMinutes.map(minutes =>
-    button(minutes + ' min', () => {
+  const presetButtons = bcmCompanion.timerMinutes.map(minutes => {
+    const btn = button(minutes + ' min', () => {
       minutesInput.value = String(minutes);
       syncPresets();
-    }, {class:'timer-preset', 'data-timer-minutes':String(minutes), 'aria-pressed':String(minutes === initialMinutes)}));
+    }, {'aria-pressed':String(minutes === initialMinutes)});
+    btn.classList.add('timer-preset');
+    btn.dataset.timerMinutes = String(minutes);
+    return btn;
+  });
   const syncPresets = () => {
     const val = Number(minutesInput.value);
     for (const btn of presetButtons) {

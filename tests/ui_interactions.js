@@ -31,7 +31,7 @@ try{
     {targets:data.deviceType==='Mouse'?{mouse:'Pointer'}:{keyboard:'Keys'}}:deviceCatalog);
   [...catalog.querySelectorAll('button')].find(b=>b.textContent==='Add automation').click();
   const [cycle,when,filterMode,deviceType]=catalog.querySelectorAll('select');
-  if(cycle.value!=='wake'||cycle.querySelector('option:disabled')?.text!=='— Startup & Wake —')throw Error('Missing wake group');
+  if(cycle.value!=='wake'||!cycle.querySelector('optgroup[label="Startup & Wake"]'))throw Error('Missing wake group');
   when.value='wake-any';await when.onchange();
   filterMode.value='selected';await filterMode.onchange();
   deviceType.value='Mouse';await deviceType.onchange();
@@ -142,8 +142,14 @@ try{
   if(!catalog.querySelector('details[data-key]').open)throw Error('Lost open automation');
   await clickTool('Edit');
   const grouped=catalog.querySelector('select');
-  if(grouped.querySelectorAll('option:disabled').length!==6||grouped.value!=='game+'||
+  if(grouped.querySelectorAll('optgroup').length!==6||grouped.value!=='game+'||
      grouped.querySelector('option[value="idle+"]'))throw Error('When groups and supported events');
+  const eventSearch=grouped.closest('.searchable-select')?.querySelector('input[type=search]');
+  if(!eventSearch)throw Error('Missing integrated event search');
+  eventSearch.value='zzz-no-match';eventSearch.dispatchEvent(new Event('input'));
+  if(grouped.value!=='game+')throw Error('Event search mutated selection');
+  eventSearch.value='';eventSearch.dispatchEvent(new Event('input'));
+  if(grouped.value!=='game+'||grouped.querySelectorAll('optgroup').length!==6)throw Error('Event search reset failed');
   const choices=[...grouped.options].filter(o=>!o.disabled);
   if(new Set(choices.map(o=>o.value)).size!==choices.length||
      choices.some(o=>!o.value)||grouped.querySelectorAll('option:disabled:checked').length)throw Error('Invalid event menu');
@@ -157,7 +163,7 @@ try{
   if(conditions.length!==2)throw Error('Condition group');
   conditions[0].value='time';conditions[0].onchange();
   if(catalog.querySelectorAll('input[type=time]').length!==2)throw Error('Time range fields');
-  if(conditions[0].querySelectorAll('option:disabled').length!==2)throw Error('Condition categories');
+  if(conditions[0].querySelectorAll('optgroup').length!==2)throw Error('Condition categories');
   let validationError;
   catalog.addEventListener('bcm-result',event=>{validationError=event.detail.error&&event.detail.message;},{once:true});
   await clickTool('Check sequence');
@@ -214,7 +220,11 @@ try{
      catalog.querySelectorAll('.rule-subgroup .rule-row').length!==1)throw Error('Saved subgroup lost');
   catalog.querySelector('.rule-subgroup [aria-label="Remove condition"]').click();
   if(catalog.querySelector('.rule-subgroup')||catalog.querySelectorAll('.rule-row').length!==1)throw Error('Empty subgroup retained');
-  await clickTool('Cancel');
+  const cancelPromise=clickTool('Cancel');
+  await new Promise(resolve=>setTimeout(resolve,10));
+  const confirmDiscard=document.querySelector('dialog.bcm-question[open]');
+  if(confirmDiscard){[...confirmDiscard.querySelectorAll('button')].find(b=>/confirm|ok|yes|discard|continue/i.test(b.textContent))?.click();}
+  await cancelPromise;
   const routine={id:'routine-a',name:'Morning',kind:'routine',enabled:true,local:true,registered:true,steps:[]};
   const transitions=[];
   await bcmCompanion.actions(catalog,async data=>{

@@ -390,6 +390,7 @@ globalThis.bcmCompanion = (()=>{
     search.setAttribute('aria-label','Filter '+labelText);
     search.dataset.selectorSearch='1';
     const menu=el('select');
+    menu.setAttribute('aria-label',labelText);
     const hint=el('small','');
     hint.className='selector-hint';
     hint.setAttribute('aria-live','polite');
@@ -444,7 +445,7 @@ globalThis.bcmCompanion = (()=>{
     search.oninput=fill;
     menu.onchange=()=>{selected=menu.value;onSelect?.(selected);fill();};
     fill();
-    const wrap=stack(field(labelText,box('searchable-select',search,menu)),hint);
+    const wrap=stack(box('tool-field',el('span',labelText),box('searchable-select',search,menu)),hint);
     return {wrap,search,menu,fill,value:()=>selected||menu.value};
   }
   function button(label,fn,primary=false){
@@ -1221,7 +1222,8 @@ globalThis.bcmCompanion = (()=>{
   }
 
   function sequenceEditor({root,page,kind,state,request,send,load,out,item,afterWake=false}){
-      delete root.dataset.editing;
+      root.dataset.editing='true';
+      delete root.dataset.dirty;
       const name=input('text',item.name);
       name.maxLength=64;
       const enabled=check('Enabled',item.enabled??true);
@@ -1427,8 +1429,8 @@ globalThis.bcmCompanion = (()=>{
       const syncDirty=()=>{
         if(baseline===null)return;
         const current=safeSnapshot();
-        if(current!==null&&current===baseline)delete root.dataset.editing;
-        else root.dataset.editing='true';
+        if(current!==null&&current===baseline)delete root.dataset.dirty;
+        else root.dataset.dirty='true';
       };
       page.addEventListener('input',event=>{
         if(event.target?.matches?.('input[type="search"],[data-selector-search]'))return;
@@ -1442,7 +1444,8 @@ globalThis.bcmCompanion = (()=>{
         previewButton(()=>draft(true),state),button('Check sequence',()=>submit(true)),
         button('Cancel',async()=>{
           syncDirty();
-          if(root.dataset.editing&&!await bcmCompanion.ask('Discard unsaved changes?'))return;
+          if(root.dataset.dirty&&!await bcmCompanion.ask('Discard unsaved changes?'))return;
+          delete root.dataset.dirty;
           delete root.dataset.editing;
           return load();
         })));
@@ -1471,7 +1474,7 @@ globalThis.bcmCompanion = (()=>{
     out.setAttribute('role','status');
     const page=stack();
     let state,kind=initial,serial=0,painted=0;
-    const refreshBtn=button('Refresh',async()=>{if(!root.dataset.editing||await bcmCompanion.ask('Discard this unsaved editor?'))return load();});
+    const refreshBtn=button('Refresh',async()=>{if(!root.dataset.dirty||await bcmCompanion.ask('Discard this unsaved editor?'))return load();});
     const tabBar=box('subtabs automation-subtabs');
     tabBar.setAttribute('role','tablist');
     tabBar.setAttribute('aria-label','Apps and automation sections');
@@ -1482,7 +1485,7 @@ globalThis.bcmCompanion = (()=>{
       btn.setAttribute('role','tab');
       btn.onclick=async()=>{
         if(key===kind)return;
-        if(root.dataset.editing&&!await bcmCompanion.ask('Discard this unsaved editor?'))return;
+        if(root.dataset.dirty&&!await bcmCompanion.ask('Discard this unsaved editor?'))return;
         kind=key;
         syncTabs();
         load();
@@ -1551,6 +1554,7 @@ globalThis.bcmCompanion = (()=>{
       const id=++serial;
       syncTabs();
       root.dataset.editing='';
+      delete root.dataset.dirty;
       page.classList.remove('rule-editor');
 
       if(!background)page.replaceChildren(el('p','Loading…'));

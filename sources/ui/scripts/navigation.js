@@ -420,11 +420,11 @@ function tab(which,guide,anchor,discard=false){
  }
  const oldTab=currentTab;
  const editor=oldTab==='automation'?$('automationTools'):oldTab==='controller-wake'?$('wakeAutomationsHost'):null;
- if(editor?.dataset.editing&&!discard){
+ if(editor?.dataset.dirty&&!discard){
    bcmCompanion.ask('Discard this unsaved editor?').then(ok=>{if(ok&&currentTab===oldTab)tab(which,guide,anchor,true);});
    return false;
   }
- if(editor&&discard)editor.dataset.editing='';
+ if(editor&&discard){editor.dataset.editing='';delete editor.dataset.dirty;}
  const pageChanged=Boolean(oldPage&&oldPage!==pageId);
  if(pageChanged){
   const dirty=[...changedSections].filter(id=>pageOfTab(id)===oldPage);

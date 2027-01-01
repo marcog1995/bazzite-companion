@@ -1142,12 +1142,17 @@ class RemoteTests(unittest.TestCase):
                 manager.manager_wake.start_sleep_timer(1440,automatic=True)
             self.assertFalse(any('stop' in call or 'systemd-run' in call for call in calls[previous_calls:]))
             identity=status.pop('timerId')
-            self.assertEqual(status, {'active':True, 'deadline':clock[0] + 900, 'minutes':15})
+            self.assertEqual(status, {'active':True, 'deadline':clock[0] + 900, 'minutes':15, 'origin':'manual'})
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             record=json.loads(path.read_text(encoding='utf-8'))
             self.assertGreater(record.pop('monotonicDeadline'),0)
             self.assertEqual(record,
-                             {'deadline':clock[0] + 900, 'minutes':15})
+                             {'deadline':clock[0] + 900, 'minutes':15, 'origin':'manual'})
+            # Automation cancel MUST protect manual timers.
+            protected = manager.manager_wake.cancel_sleep_timer(automatic=True, owner_id='steam-idle-1')
+            self.assertIs(protected.get('protected'), True)
+            self.assertIs(protected.get('cancelled'), False)
+            self.assertTrue(protected.get('active'))
             launch = [call for call in calls if call[0] == 'systemd-run'][-1]
             self.assertEqual(launch[:7], [
                 'systemd-run','--user','--unit=bcm-sleep-timer','--collect','-p','RuntimeMaxSec=1020s','--'])
@@ -1161,7 +1166,7 @@ class RemoteTests(unittest.TestCase):
             clock[0] += 60
             replaced = manager.manager_wake.start_sleep_timer(30)
             self.assertNotEqual(replaced.pop('timerId'),identity)
-            self.assertEqual(replaced, {'active':True, 'deadline':clock[0] + 1800, 'minutes':30})
+            self.assertEqual(replaced, {'active':True, 'deadline':clock[0] + 1800, 'minutes':30, 'origin':'manual'})
             launches = [index for index, call in enumerate(calls) if call[0] == 'systemd-run']
             self.assertTrue(any(call[:4] == ['systemctl','--user','stop',manager.manager_wake.SLEEP_TIMER_UNIT]
                                 for call in calls[:launches[-1]]))

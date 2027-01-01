@@ -1576,7 +1576,8 @@ def exercise_site(directory):
         run("document.querySelector('#action-search-dialog .search-run').click();return true;")
         wait_for(lambda: run("return !!document.querySelector('details[open] #sleep-timer-card')") == 'true')
         run("""document.querySelector('#sleep-timer-action').value='shutdown';
-          document.querySelector('#sleep-timer-card button').click();return true;""")
+          document.querySelector('[data-timer-minutes="15"]').click();
+          document.querySelector('#sleep-timer-start').click();return true;""")
         wait_for(lambda:run("return document.querySelector('#timer-banner:not([hidden])')?.textContent.includes('Shut down')")=='true')
         run("window.timerFixture.action='suspend';document.querySelector('#timer-banner').click();return true;")
         wait_for(lambda:run("return document.querySelector('#quick-picker #sleep-timer-action')?.value")=='suspend')
