@@ -84,7 +84,7 @@ def request(cmd=None, *, full=False):
     except (OSError,json.JSONDecodeError):
         if cmd:
             raise UserError('Steam disconnected. Check the result in Steam before retrying.') from None
-        return {'status':'Connecting to Decky'}
+        return {'status':'Reconnecting to Steam'}
 
 
 class Queue:
@@ -208,11 +208,16 @@ class Worker:
                 if self.pending is not pending or 'result' not in pending:
                     raise UserError('Steam did not confirm the change. Check Steam before retrying.')
                 if pending['result']:
-                    raise UserError({'wizard':'Review the license or prerequisites in Steam.',
+                    raise UserError({'busy':'Finish the open installation dialog in Steam first.',
+                                     'failed':'Steam could not start the installation.',
+                                     'cancelled':'Installation cancelled in Steam.',
+                                     'wizard':'Review the license or prerequisites in Steam.',
                                      'space':'Insufficient space on the selected Steam drive.',
                                      'paused':'Resume the paused download explicitly first.'}.get(
                                          pending['result'],'Change not verified. Check Steam and the selected drive.'))
-                return {'message':'Steam confirmed the change.'}
+                if op=='install':
+                    return {'outcome':'accepted','message':'Steam accepted the installation. Check Downloads for progress.'}
+                return {'outcome':'confirmed','message':'Steam confirmed the change.'}
             finally:
                 if self.pending is pending:
                     self.pending = None

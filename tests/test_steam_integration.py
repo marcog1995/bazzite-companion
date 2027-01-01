@@ -179,6 +179,14 @@ class SteamTests(unittest.TestCase):
               EnableAllDownloads:(enabled,local)=>{calls.push([enabled,local]);live.paused=!enabled;overview(live)}
             }}};
         """+adapter+"""
+            let wizard=14,opened=0,folder=0;
+            window.SteamClient.InstallFolder={GetInstallFolders:()=>[{nFolderIndex:0,bIsMounted:true}]};
+            window.SteamClient.Installs={
+              GetInstallManagerInfo:()=>({eInstallState:wizard,rgApps:[{nAppID:42}],iInstallFolder:folder,
+                nDiskSpaceRequired:12,nDiskSpaceAvailable:20}),
+              OpenInstallWizard:()=>{opened++;wizard=7},SetInstallFolder:f=>folder=f,
+              CancelInstall:()=>wizard=16,ContinueInstall:()=>{wizard=14;announce()}
+            };
             const instance=steamAdapter();
         """,-1)
         def run(js):
@@ -197,4 +205,14 @@ class SteamTests(unittest.TestCase):
         self.assertTrue(run('packets.at(-1).state.downloads.find(r=>r.id===42).complete'))
         run("""detail.update_error='disk write failed';announce();while(timers.length)timers.shift()()""")
         self.assertTrue(run('!packets.at(-1).state.downloads.find(r=>r.id===42).complete'))
-        self.assertTrue(run('instance.stop();unsubscribed===2'))
+        for code in (2,4):
+            run(f"""Object.assign(detail,{{completed:false,paused:true,update_error:'',update_result:{code}}});
+                  announce();while(timers.length)timers.shift()()""")
+            self.assertTrue(run("!packets.at(-1).state.downloads.find(r=>r.id===42).error"))
+        for code in (14,15,16,8):
+            run(f"""wizard={code};app.per_client_data[0].installed=false;
+                items(true,[{{remote_client_id:0,item_data:[]}}]);
+                receive({{ticket:'t{code}',context:packets[0].context,expires:Date.now()+1000,
+                         command:{{action:'install',id:42,folder:0}}}})""")
+            self.assertTrue(run(f"packets.at(-1).reply==='t{code}'&&packets.at(-1).error==='{('busy' if code==8 else '')}'"))
+        self.assertTrue(run('instance.stop();opened===3&&unsubscribed===2'))
