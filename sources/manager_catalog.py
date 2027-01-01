@@ -246,6 +246,7 @@ def ssh_command_catalog(known=None, *, reviewed_cec=False):
                     desc, 'displays'))
     add('displays','Display profiles and HDR',display)
     add('steam','Steam management',[
+        item('Launch Steam','~/.local/share/bazzite-companion-manager/bin/steam-ssh launch','Start Steam in the current session.','steam'),
         *([item(verb+' All Steam Downloads','~/.local/share/bazzite-companion-manager/bin/steam-ssh '+verb.lower()+'All',
                 verb+' the Steam download queue.','steam') for verb in ('Pause','Resume')] if state.get('decky') else []),
         item('Refresh Steam UI','~/.local/share/bazzite-companion-manager/bin/steam-ssh refresh-ui','Refresh the Steam interface.','steam'),
@@ -522,6 +523,9 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,regi
     # SSH and other registered action paths must not depend on an interactive
     # browser prompt. Enforce the authenticated allowlist and safe argv below.
     item,args,high,is_text=resolve_test_action(action_id,text_value)
+    if item['component']=='steam' and args[1:]==['launch'] and Path(args[0]).name=='steam-ssh':
+        import pc_status
+        return pc_status.launch_steam()
     if item.get('steamCommand'):
         import steam_bridge
         manager_components.require_component_enabled('steam')

@@ -88,7 +88,7 @@ Open **Guides** to read the manual. Toggle **Guide index** for more reading spac
 
 ## Apps and automation
 
-Open [Apps & Automation](automation.md) for App Launcher, routines, schedules, presets and conditions. Use [Steam](steam.md) to manage your Steam library, downloads and running games with the BC Decky plugin.
+Open [Apps & Automation](automation.md) for App Launcher, routines, schedules, presets and conditions. Use [Steam](steam.md) to manage your Steam library, downloads and running games. **Launch Steam** starts the client in your current session. Each **Install** opens a fresh library choice for that game.
 
 ## Desktop & Appearance
 

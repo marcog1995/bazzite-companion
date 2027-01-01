@@ -67,17 +67,28 @@ try{
   await new Promise(resolve=>setTimeout(resolve,10));
   if(!catalog.textContent.includes(title.name))throw Error('Steam library');
   if(catalog.querySelectorAll('.steam-tools .bcm-combo-trigger').length!==3)
-    throw Error('Steam filters and destination must use shared selectors');
+    throw Error('Steam filters and sorting must use shared selectors');
   const steamSearch=catalog.querySelector('input[type=search]');
   steamSearch.value='other';steamSearch.oninput();
   if(!catalog.textContent.includes('Other')||catalog.textContent.includes(title.name)||
-     catalog.querySelector('select[aria-label="Steam destination"]').value)throw Error('Steam filters or unexpected drive');
+     catalog.querySelector('select[aria-label="Steam destination"]'))throw Error('Steam filters or unexpected drive');
+  for(const confirm of [false,true]){
+    await clickTool('Install');
+    const dialog=document.querySelector('dialog.steam-install[open]');
+    const drive=dialog?.querySelector('select');
+    if(!drive||drive.value||!dialog.querySelector('.bcm-combo-trigger')||!dialog.textContent.includes('Other'))
+      throw Error('Expected fresh Steam library selection');
+    drive.value='0';
+    await [...dialog.querySelectorAll('button')].find(b=>b.textContent===(confirm?'Install':'Cancel')).onclick();
+    if(calls.length!==Number(confirm)||steamSearch.value!=='other')throw Error('Steam confirmation or filter lost');
+  }
+  if(JSON.stringify(calls.pop())!=='{"action":"install","id":43,"folder":0}')throw Error('Wrong install target');
   await clickTool('Downloads');
   await clickTool('Resume');
   if(calls.length!==1||calls[0].action!=='resume'||calls[0].id!==42)throw Error('Resume target');
   if(!catalog.querySelector('progress')||!catalog.textContent.includes('Paused'))throw Error('Steam transfer');
   await clickTool('Running');
-  if(!catalog.textContent.includes(title.name)||catalog.querySelector('progress'))throw Error('Running game');
+  if(!catalog.textContent.includes(title.name)||catalog.querySelector('progress')?.getClientRects().length)throw Error('Running game');
   const saves=[];
   const requestTool=async data=>{
     if(data.op==='save'){saves.push(data);return {message:'Saved'};}

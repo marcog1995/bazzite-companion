@@ -888,12 +888,39 @@ dialog.sequence-preview[open]{display:flex;flex-direction:column}
 
 /* Shared Steam page, dashboard and compact controls */
 .steam-tools [hidden]{display:none!important}
-.steam-filters{display:flex;flex-wrap:wrap;gap:.45rem}
+.steam-tools{container-type:inline-size}
+.steam-filters{display:grid;grid-template-columns:minmax(10rem,2fr) repeat(3,minmax(0,1fr));gap:.45rem}
+.steam-tools .steam-game,.steam-transfer{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;padding:.55rem 0;border-bottom:1px solid var(--border,var(--line))}
+.steam-tools .steam-game{flex-wrap:nowrap}
+.steam-tools .steam-game>.btn{flex:none;width:auto}
+.steam-tools .steam-game small:empty,.steam-transfer small:empty{display:none}
+.steam-install .tool-line,.steam-transfer .tool-line{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
+.steam-install .tool-line strong{flex:1;min-width:0;overflow-wrap:anywhere}
+.steam-install .tool-field{display:grid;gap:.4rem;margin:.75rem 0}
+.steam-install .steam-art{width:64px}
+.steam-install .tool-line:last-child{justify-content:flex-end;margin-top:1rem}
+.steam-install small{display:block;overflow-wrap:anywhere;margin-block:.4rem}
+.steam-install output{display:block;color:var(--bad,var(--danger))}
+.steam-filters .bcm-combo-trigger{min-height:44px}
+.steam-tools>.tool-line{min-height:1.6rem}
+.steam-transfer .tool-line{flex:1 1 17rem;justify-content:flex-end}
+.steam-transfer .tool-stack{min-width:0;overflow-wrap:anywhere}
+@container (max-width:42rem){
+ .steam-filters{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .steam-filters>input{grid-column:1/-1}
+ .steam-transfer .tool-line{justify-content:flex-start;flex-basis:100%}
+ .steam-transfer>.tool-stack{flex-basis:calc(100% - 4rem)}
+}
+@container (max-width:25rem){
+ .steam-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .steam-filters>input{grid-column:auto}
+ .steam-tools .subtabs button{font-size:.82rem}
+}
 .steam-filters>*{flex:1 1 8rem;min-width:0;max-width:100%}
 .steam-filters input{flex-basis:15rem}
 .steam-tools select{max-width:100%;min-width:0}
-.steam-art{display:grid;place-items:center;flex:none;width:44px;aspect-ratio:2/3;overflow:hidden;border-radius:.4rem;background:var(--subtle,transparent)}
-.steam-art img{width:100%;height:100%;object-fit:cover}
+.steam-art{display:grid;place-items:center;flex:none;width:44px;aspect-ratio:2/3;min-width:0;grid-template-columns:100%;grid-template-rows:100%;overflow:hidden;border-radius:.4rem;background:var(--subtle,transparent)}
+.steam-art img{width:100%;height:100%;object-fit:contain}
 .steam-tools .steam-game{justify-content:flex-start;gap:.6rem;content-visibility:auto;contain-intrinsic-size:auto 86px}
 .steam-transfer>.tool-stack{flex:1 1 15rem;gap:.22rem}
 .steam-transfer progress{width:100%;height:.65rem}

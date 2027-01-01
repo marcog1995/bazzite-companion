@@ -2,17 +2,17 @@
 
 In **Install & Updates**, select **Decky Plugin** in the Install Wizard or Manage Components. The plugin includes **Controller Mappings** and **Steam Integration**. Install Decky Loader separately and sign in to Steam. BC uses the local Steam client in Desktop and Game Mode. No Web API key or extra debugging port is required. Manager and Steam's Quick Access Menu can stay closed.
 
-Open **Steam** in Manager or Remote. Pin **Steam** for the page or **Steam Controls** for a compact window. In Remote, grant **View Steam** to a trusted device first. Grant download control, installation and uninstallation separately as needed. Prefer HTTPS. A device with installation access can use bandwidth and disk space.
+Open **Steam** in Manager or Remote. If Steam is closed, use **Launch Steam** here or in **Actions → Steam**. Remote needs **PC actions** to launch the client. Launch uses the current session and works while integration is offline. Wait for **Connected**. BC reconnects automatically. If Steam is running but integration is unavailable, expand **Connection details**. Pin **Steam** for the page or **Steam Controls** for a compact window. In Remote, grant **View Steam** to a trusted device first. Grant download control, installation and uninstallation separately as needed. Prefer HTTPS. A device with installation access can use bandwidth and disk space.
 
 ## Library
 
-Search by title, filter by installation and choose Owned or Shared. Family access depends on the signed-in account. Artwork comes from Steam's local cache. To install, choose an available drive, check its free space and confirm the game. Two libraries can use the same disk. If Steam requests license acceptance, a prerequisite or another decision, review the prompt in Steam. Check the queue before retrying an unconfirmed request.
+Search by title, filter by installation or ownership and sort by title or installed games first. Family access depends on the signed-in account. BC uses vertical Library Capsules from Steam's local cache. An icon means no compatible cover was found. Select **Install** beside a title. Check the game, choose a mounted Steam library and review free space. Each dialog starts with Steam's default when available. Choose **Cancel** to leave without sending a request or **Install** to confirm, even with one library. Steam checks required space during setup. Two libraries can use the same disk. If Steam requests license acceptance, a prerequisite or another decision, review the prompt in Steam. Check the queue before retrying an unconfirmed request.
 
 **Launch** uses App Launcher. Remote requires **Apps and automation**. Check **Running** for the result. Close a game before choosing **Uninstall**. Confirming removes its local installation files. Check your saves first.
 
 ## Downloads
 
-**Active Downloads** on Dashboard and **Downloads** share controls. The number beside the title shows queue order. Network bytes, disk speed and the estimated time remaining describe different parts of the operation. Verification and installation can continue after transfer reaches 100%.
+**Active Downloads** on Dashboard and **Downloads** share controls. A sent request is awaiting confirmation. An accepted installation can still be queued. Check the phase for completion or a reported error. The number beside the title shows queue order. Network bytes, disk speed and the estimated time remaining describe different parts of the operation. Verification and installation can continue after transfer reaches 100%.
 
 Pause or resume the queue, hold one download, queue a deferred item, prioritize it or move it one position. Resume an individually held item explicitly before promoting it. A global pause stays in effect during a reorder. **Clear completed** removes a history entry. **Cancel installation** removes local files and requires confirmation and both download and uninstall permissions. It is available only for new installations tracked by BC in the current Steam session. Use Steam for other cancellations.
 

@@ -863,19 +863,47 @@ globalThis.bcmCompanion = (()=>{
   const steamBytes=n=>n>=1073741824?(n/1073741824).toFixed(1)+' GiB':(n/1048576).toFixed(1)+' MiB';
   function steamDrives(data,current){
     const choices=select([['','Choose a drive'],...(data.folders||[]).map(d=>[String(d.index),
-      d.name+' · '+(d.mounted?steamBytes(d.free)+' free':'Offline')+(d.primary?' · Default':'')])],String(current??''));
+      d.name+' · '+(!d.mounted?'Offline':Number.isFinite(d.free)&&d.free>=0?steamBytes(d.free)+' free':'Space unknown')+(d.primary?' · Default':'')])],String(current??''));
     choices.setAttribute('aria-label','Steam destination');
     (data.folders||[]).forEach((d,i)=>choices.options[i+1].disabled=!d.mounted);
     return choices;
   }
   async function steamCommand(request,command,note,refresh){
+    if(note.dataset.pending)return;
+    note.dataset.pending='true';
+    note.textContent='Request sent…';
     try{
       const answer=await request({op:'steamCommand',command});
-      await refresh();
       note.textContent=answer.message;
+      await refresh();
     }catch(error){note.textContent=error.message;}
+    finally{delete note.dataset.pending;}
   }
-  function downloadList(request,refresh,open){
+  function installDialog(game,data,cover,submit){
+    const dialog=el('dialog','','card bcm-question steam-install');
+    const destination=steamDrives(data,data.folders?.find(f=>f.primary&&f.mounted)?.index);
+    const error=el('output'),cancel=button('Cancel',()=>dialog.close());
+    const space=el('small');
+    function describe(){
+      const selected=data.folders?.find(f=>String(f.index)===destination.value);
+      space.textContent=selected?destination.selectedOptions[0].textContent:'';
+    }
+    destination.addEventListener('change',describe);describe();
+    const accept=button('Install',async()=>{
+      if(!destination.value||destination.selectedOptions[0]?.disabled){
+        error.textContent='Choose an available Steam library.';return;
+      }
+      const folder=Number(destination.value);
+      dialog.close();
+      await submit(folder);
+    },true);
+    dialog.append(el('h3','Install game'),line(cover(game.id),el('strong',game.name)),
+      field('Steam library',destination),space,el('small','Steam checks required space and licenses before installation.'),
+      error,line(cancel,accept));
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);enhanceSelects(dialog);showDialog(dialog);
+  }
+  function downloadList(request,refresh,open,cover){
     const note=el('output'),tools=line(),rows=stack(),host=stack(note,tools,rows);
     let controls;
     const entries=new Map();
@@ -901,16 +929,21 @@ globalThis.bcmCompanion = (()=>{
         if(!entry){
           const title=el('strong'),phase=el('small'),stats=el('small'),bar=el('progress'),actions=line();
           bar.max=100;bar.setAttribute('aria-label','Overall progress');
-          const root=box('automation-entry steam-transfer',stack(title,phase,bar,stats),actions);
-          entry={root,title,phase,stats,bar,actions};entries.set(id,entry);
+          const message=el('small');
+          const root=box('automation-entry steam-transfer',stack(title,phase,bar,stats,message),actions);
+          if(cover)root.prepend(cover(id));
+          entry={root,title,phase,stats,bar,actions,message};entries.set(id,entry);
         }
         if(rows.children[i]!==entry.root)rows.insertBefore(entry.root,rows.children[i]||null);
         entry.title.textContent=(r.index>=0?(r.index+1)+'. ':'')+r.name;
-        entry.phase.textContent=r.phase+' · '+Math.round(r.pct)+'%';
-        entry.bar.value=r.pct;
-        entry.stats.textContent=[r.total?steamBytes(r.done)+' / '+steamBytes(r.total):'',
-          r.active?'Network '+steamBytes(r.network||0)+'/s · Disk '+steamBytes(r.disk||0)+'/s':'',
-          r.active&&r.eta>=0?'ETA '+Math.floor(r.eta/60)+'m '+r.eta%60+'s':''].filter(Boolean).join(' · ');
+        const measured=Number.isFinite(r.pct)&&r.pct>=0&&r.pct<=100;
+        entry.phase.textContent=r.phase+(measured?' · '+Math.round(r.pct)+'%':'');
+        entry.bar.hidden=!measured;
+        if(measured)entry.bar.value=r.pct;
+        entry.stats.textContent=[r.total>0&&r.done>=0&&r.done<=r.total?steamBytes(r.done)+' / '+steamBytes(r.total):'',
+          r.working&&r.network>0?'Network '+steamBytes(r.network)+'/s':'',
+          r.working&&r.disk>0?'Disk '+steamBytes(r.disk)+'/s':'',
+          r.working&&Number.isFinite(r.eta)&&r.eta>0&&r.eta<604800?'ETA '+Math.floor(r.eta/60)+'m '+r.eta%60+'s':''].filter(Boolean).join(' · ');
         const signature=JSON.stringify([key,r.index,last,r.paused,r.active,r.cancelable,r.complete,r.error,r.name]);
         if(signature===entry.signature)return;
         entry.signature=signature;entry.actions.replaceChildren();
@@ -920,10 +953,10 @@ globalThis.bcmCompanion = (()=>{
             const cmd={action,id};
             if(index!=null)cmd.index=index;
             if(action==='cancel'){
-              if(!await ask('Cancel installation of '+r.name+' and remove its local installation files?'))return;
+              if(!await ask('Remove the partial installation of '+r.name+'?',undefined,'Cancel installation?',{destructive:true,confirmLabel:'Remove files'}))return;
               cmd.confirmed=true;
             }
-            await steamCommand(request,cmd,note,refresh);
+            await steamCommand(request,cmd,entry.message,refresh);
           }));
         }
         if(r.complete){add('Clear completed','clear');return;}
@@ -949,11 +982,32 @@ globalThis.bcmCompanion = (()=>{
     filter.setAttribute('aria-label','Installation');
     const owner=select([['all','Any owner'],['mine','Owned'],['shared','Shared']]);
     owner.setAttribute('aria-label','Ownership');
-    const drives=stack(),tools=box('steam-filters',search,filter,owner),list=stack(),status=el('small'),note=el('output');
-    const tabs=box('subtabs automation-subtabs'),downloads=downloadList(request,refresh);
-    const body=stack(tabs,status,note,tools,drives,list,downloads.host);
+    const sort=select([['az','Title A–Z'],['za','Title Z–A'],['installed','Installed first']]);
+    sort.setAttribute('aria-label','Sort games');
+    const tools=box('steam-filters',search,filter,owner,sort),list=stack(),status=el('small'),note=el('output');
+    const start=button('Launch Steam',async()=>{
+      const response=await request({op:'launchSteam'});
+      note.textContent=response.message;
+      await refresh();
+      if(data.connection!=='closed')note.textContent='';
+    },true);
+    const detail=el('small');
+    const info=details('Connection details',detail);
+    const tabs=box('subtabs automation-subtabs'),downloads=downloadList(request,refresh,null,cover);
+    const body=stack(tabs,line(status,start),note,tools,list,downloads.host,info);
     body.classList.add('steam-tools');
-    const artQueue=new Map();
+    const artQueue=new Map(),cache=new Map(),messages=new Map();
+    function cover(id){
+      const icon=el('span','','steam-art');
+      const key=String(id);
+      icon.dataset.game=key;
+      icon.append(symbol('controllers'));
+      if(cache.get(key))icon.replaceChildren(gameImage(cache.get(key),48,desktop));
+      else if(!cache.has(key))observer.observe(icon);
+      return icon;
+    }
+    let limit=30,artTimer;
+    const scheduleArt=ms=>{if(!artTimer)artTimer=setTimeout(()=>{artTimer=null;paintArt();},ms);};
     let loading=false;
     async function paintArt(){
       if(loading||!body.isConnected||!artQueue.size)return;
@@ -962,10 +1016,15 @@ globalThis.bcmCompanion = (()=>{
       for(const [icon] of group)artQueue.delete(icon);
       try{
         const art=await request({op:'steamArt',ids:group.map(([,id])=>id)});
-        for(const [icon,id] of group)if(art[id]&&icon.isConnected){observer.unobserve(icon);icon.replaceChildren(gameImage(art[id],48,desktop));}
+        for(const [icon,id] of group){
+          observer.unobserve(icon);
+          if(cache.size>=64)cache.delete(cache.keys().next().value);
+          cache.set(id,art[id]||'');
+          if(art[id]&&icon.isConnected)icon.replaceChildren(gameImage(art[id],48,desktop));
+        }
       }catch{/* Local covers are optional. */}
       loading=false;
-      if(artQueue.size)setTimeout(paintArt,450);
+      if(artQueue.size)scheduleArt(450);
     }
     const observer=new IntersectionObserver(entries=>{
       for(const e of entries){
@@ -973,79 +1032,84 @@ globalThis.bcmCompanion = (()=>{
         else if(e.target.dataset.game)artQueue.set(e.target,e.target.dataset.game);
         else if(e.target.isConnected){observer.unobserve(e.target);e.target.remove();e.target.more();}
       }
-      if(artQueue.size)setTimeout(paintArt,120);
+      if(artQueue.size)scheduleArt(180);
     });
     function draw(force=false){
       for(const b of tabs.children)b.setAttribute('aria-selected',String(b.textContent===section));
-      tools.hidden=drives.hidden=section!=='Library';
-      list.hidden=section==='Downloads';downloads.host.hidden=!list.hidden;
+      const unavailable=data.connection&&data.connection!=='connected';
+      tools.hidden=section!=='Library'||!!unavailable;
+      list.hidden=section==='Downloads'||!!unavailable;
+      downloads.host.hidden=section!=='Downloads'||!!unavailable;
       status.textContent=data.status||'Connecting to Steam…';
-      if(list.hidden){
-        if(!downloads.host.parentNode)body.append(downloads.host);
-        downloads.draw(data);return;
-      }
-      downloads.host.remove();
+      start.hidden=!control||data.connection!=='closed';
+      info.hidden=!data.detail;detail.textContent=data.detail||'';
+      if(unavailable){version='';return;}
+      if(section==='Downloads'){downloads.draw(data);return;}
       const game=data.game;
       const signature=JSON.stringify([section,data.items,data.caps,data.folders?.map(f=>[f.index,f.mounted]),game?.instance,
         game?.runningIds,data.downloads?.filter(d=>!d.complete).map(d=>d.id)]);
-      if(!force&&signature===version)return;
-      version=signature;
-      observer.disconnect();artQueue.clear();list.replaceChildren();
-      const selected=drives.querySelector('select')?.value;
-      const destination=steamDrives(data,selected);
-      drives.replaceChildren();
-      if(data.caps?.includes('install')){
-        drives.append(field('Install to',destination));
-        enhanceSelects(drives);
+      if(!force&&signature===version){
+        if(section==='Library')status.textContent+=' · '+list.dataset.count+' games';
+        return;
       }
+      version=signature;
+      for(const node of list.querySelectorAll('.steam-art,.steam-more')){
+        observer.unobserve(node);artQueue.delete(node);
+      }
+      list.replaceChildren();
       const running=new Set((game?.runningIds||[game?.id]).map(String));
       const query=search.value.toLowerCase().trim();
       const rows=(data.items||[]).filter(r=>section==='Running'?running.has(String(r.id)):
         (filter.value==='all'||r.installed===(filter.value==='yes'))&&(owner.value==='all'||r.shared===(owner.value==='shared'))&&
         r.name.toLowerCase().includes(query));
+      if(sort.value==='za')rows.reverse();
+      if(sort.value==='installed')rows.sort((a,b)=>Number(b.installed)-Number(a.installed));
+      list.dataset.count=rows.length;if(section==='Library'&&data.items)status.textContent+=' · '+rows.length+' games';
       if(section==='Running'&&game?.id&&!rows.some(r=>String(r.id)===game.id))rows.unshift(game);
       if(!rows.length){list.append(el('small',section==='Running'?'No running game detected.':data.items?.length?'No matching games.':'Waiting for the Steam library.'));return;}
       let offset=0;
       function more(){
-        for(const r of rows.slice(offset,offset+30)){
-          const id=r.id, icon=el('span','','steam-art'),active=running.has(String(id))||r.running;
-          icon.append(symbol('controllers'));icon.dataset.game=String(id);observer.observe(icon);
+        if(offset)limit+=30;
+        for(const r of rows.slice(offset,limit)){
+          const id=r.id, icon=cover(id),active=running.has(String(id))||r.running;
+
           const pending=data.downloads?.some(d=>d.id===id&&!d.complete);
           const copy=box('automation-entry-copy',el('strong',r.name),el('small',
             [active?'Running':pending?'In downloads':r.installed?'Installed':'Not installed',r.shared?'Shared':'Owned',
               active&&game?.minutes!=null?game.minutes+' min':''].filter(Boolean).join(' · ')));
+          if(!messages.has(id))messages.set(id,el('small'));
+          const message=messages.get(id);
+          copy.append(message);
           const row=box('automation-entry steam-game',icon,copy);
           if(section==='Running'){
             if(control&&game?.instance&&String(id)===game.id)row.append(quitControl(game,request));
           }else if(!active&&!pending){
             if(r.installed&&launch)row.append(button('Launch',async()=>{
-              if(await ask('Launch '+r.name+' through Steam?')){
+              if(await ask('Launch '+r.name+' through Steam?',undefined,'Launch game?',{confirmLabel:'Launch'})){
                 try{note.textContent=(await launch({op:'launch',app:'steam-'+id})).message;}
                 catch(e){note.textContent=e.message;}
               }
             }));
-            if(!r.installed&&data.caps?.includes('install'))row.append(button('Install',async()=>{
-              if(!destination.value){note.textContent='Choose a drive first.';reveal(drives);return;}
-              const folder=Number(destination.value);
-              if(await ask('Install '+r.name+' on '+destination.selectedOptions[0].textContent+'?'))
-                await steamCommand(request,{action:'install',id,folder},note,refresh);
+            if(!r.installed&&data.caps?.includes('install'))row.append(button('Install',()=>{
+              if(!message.dataset.pending)installDialog(r,data,cover,folder=>
+                steamCommand(request,{action:'install',id,folder},message,refresh));
             }));
             if(r.ready&&data.caps?.includes('uninstall'))row.append(button('Uninstall',async()=>{
-              if(await ask('Uninstall '+r.name+' and remove its local game files?'))
-                await steamCommand(request,{action:'uninstall',id,confirmed:true},note,refresh);
+              if(await ask('Remove local game files for '+r.name+'?',undefined,'Uninstall game?',{destructive:true,confirmLabel:'Uninstall'}))
+                await steamCommand(request,{action:'uninstall',id,confirmed:true},message,refresh);
             }));
           }
           list.append(row);
         }
-        offset+=30;
-        if(offset<rows.length){const next=el('span','Loading more…');next.more=more;list.append(next);observer.observe(next);}
+        offset=limit;
+        if(offset<rows.length){const next=el('span','Loading more…','steam-more');next.more=more;list.append(next);observer.observe(next);}
       }
       more();
     }
-    search.oninput=filter.onchange=owner.onchange=()=>draw(true);
+    search.oninput=filter.onchange=owner.onchange=sort.onchange=()=>{limit=30;draw(true);};
     tabs.setAttribute('role','tablist');
     for(const key of ['Library','Downloads','Running']){
-      const b=button(key,async()=>{section=key;draw(true);await refresh();});
+      const b=button(key,async()=>{if(section===key)return;section=key;version='';draw(true);await refresh();});
       b.setAttribute('role','tab');tabs.append(b);
     }
     root.replaceChildren(body);
@@ -1055,15 +1119,15 @@ globalThis.bcmCompanion = (()=>{
       const token=++serial;
       try{
         const next=await request({op:section==='Downloads'?'downloads':'steam'});
-        if(token!==serial)return;
-        data=next;draw();
+        if(token!==serial||!body.isConnected)return;
+        data=section==='Downloads'?{...next,items:data.items,game:data.game}:next;draw();
       }catch{
-        if(token!==serial)return;
-        data={status:'Steam connection unavailable'};draw();
+        if(token!==serial||!body.isConnected)return;
+        data={connection:'unavailable',status:'Steam connection unavailable'};draw();
       }
       timer=setTimeout(()=>{
         if(body.isConnected&&body.getClientRects().length)refresh();else observer.disconnect();
-      },section==='Downloads'?1600:6000);
+      },data.connection==='starting'||data.connection==='reconnecting'?2500:section==='Downloads'?2000:6000);
     }
     draw();refresh();
   }

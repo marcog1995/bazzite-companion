@@ -27,6 +27,28 @@ def state(*rows, paused=False, idle=False):
 
 
 class SteamTests(unittest.TestCase):
+    def test_launch_uses_current_session_once_even_without_bridge(self):
+        import pc_status
+        import remote_streaming
+        for mode in ('game','wayland','x11','transition'):
+            with (tempfile.TemporaryDirectory() as home,
+                  patch.dict(os.environ,HOME=home,XDG_RUNTIME_DIR=home),
+                  patch.object(pc_status,'steam_running',return_value=False) as running,
+                  patch.object(remote_streaming,'session_kind',return_value=mode),
+                  patch.object(subprocess,'run',return_value=SimpleNamespace(returncode=0)) as run):
+                if mode=='transition':
+                    with self.assertRaises(bridge.UserError):
+                        pc_status.launch_steam()
+                    run.assert_not_called()
+                    continue
+                self.assertTrue(pc_status.launch_steam()['pending'])
+                self.assertTrue(pc_status.steam_starting())
+                pc_status.launch_steam()
+                running.return_value=True
+                self.assertNotIn('pending',pc_status.launch_steam())
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args[0][-1],'/usr/bin/steam')
+
     def test_completion_requires_a_continuous_observation(self):
         queue = bridge.Queue()
         queue.observe(state(idle=True),set())

@@ -156,7 +156,8 @@ function draw(force = false) {
     }
   }
   reconcileMedia(pc);
-  if(!viewChanged&&route==='steam-library'&&status.connection==='Online'&&pc?.scopes.includes('steam-view')&&view.querySelector('.tool-host [role=tablist]'))return;
+  if(!viewChanged&&route==='steam-library'&&status.connection==='Online'&&pc?.scopes.includes('steam-view')&&
+      view.querySelector('.tool-host [role=tablist]')&&view.querySelector('.tool-host').dataset.steamGrants===pc.scopes.join(','))return;
   if (!viewChanged && route==='launcher' && (status.connection==='Online'||view.querySelector('[data-automations] [data-editing=true]')) &&
       pc?.scopes.includes('automation') && view.querySelector('[data-automations] .tool-host')) return;
   if (mediaMode(pc) && !viewChanged && (status.volumePending || view.querySelector('[data-adjusting]') ||
@@ -331,6 +332,7 @@ function draw(force = false) {
     dashboard: () => dashboard(pc, local, {...handlers,streaming:hasStreaming(pc)}),
     'steam-library': () => {
       const host=node('div',{class:'card tool-host'});
+      host.dataset.steamGrants=pc.scopes.join(',');
       if(local.connection==='Online')bcmCompanion.steamPage(host,data=>handlers.companion(pc,'pc-status',data),
         pc.scopes.includes('automation')?data=>handlers.companion(pc,'automation',data):null,
         pc.scopes.includes('control'),false,status.steamTab||'Library');

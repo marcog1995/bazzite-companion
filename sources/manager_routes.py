@@ -267,7 +267,7 @@ def post_manager_remote_setup(server, data):
 
 def post_pc_status(server, data):
     import pc_status
-    if data.get('op') in ('steam','steamArt','steamCommand','downloads'):
+    if data.get('op') in ('steam','steamArt','steamCommand','downloads','launchSteam'):
         return pc_status.steam_view(data)
     if data.get('op')=='quitGame':
         return pc_status.quit_game(data)

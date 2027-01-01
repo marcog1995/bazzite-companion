@@ -222,7 +222,7 @@ def image_dimensions(data):
     return None
 
 
-def artwork(app):
+def artwork(app, *, capsule=False):
     app=steam_id(app)
     if not app:
         return ''
@@ -242,7 +242,7 @@ def artwork(app):
         if not folder.is_symlink() and folder.resolve().is_relative_to(root):
             folders.extend(p for p in sorted(folder.glob('*'))[:64]
                            if re.fullmatch('[a-fA-F0-9]{32,64}',p.name) and not p.is_symlink())
-        candidates=custom+[cache/(app+'_'+kind+'.'+ext)
+        candidates=([] if capsule else custom)+[cache/(app+'_'+kind+'.'+ext)
             for kind in ('header','library_header','library_600x900','library_capsule','library_hero')
             for ext in ('jpg','jpeg','png','webp')]
         candidates.extend(path for sub in folders if not sub.is_symlink()
@@ -262,7 +262,11 @@ def artwork(app):
                 if not 100<=w<=4096 or not 64<=h<=4096:
                     continue
                 ratio=w/h
-                if path in custom:
+                if capsule:
+                    if path in custom or abs(ratio-2/3)>.02 or w<200:
+                        continue
+                    score=0 if 'library_600x900' in path.stem or 'library_capsule' in path.stem else 1
+                elif path in custom:
                     score=0 if 1.5<=ratio<=3 else 1
                 elif path.stem.lower().endswith('header'):
                     score=2
@@ -280,6 +284,8 @@ def artwork(app):
                 continue
     if best:
         return 'data:image/'+best[1]+';base64,'+base64.b64encode(best[2]).decode()
+    if capsule:
+        return ''
     if int(app)>=2**31 and (shortcut:=shortcuts().get(app)):
         # Resolve the same dedicated game executable, never an arbitrary path
         # from shortcut metadata. Only the existing icon lookup may read art.
@@ -966,32 +972,93 @@ def steam_running():
         return False
 
 
+def steam_starting():
+    try:
+        stamp = (bcm_paths.runtime_dir()/'bcm-steam-launch').stat()
+        return stamp.st_size > 0 and 0 <= time.time()-stamp.st_mtime < 30
+    except OSError:
+        return False
+
+
+def launch_steam():
+    import remote_streaming
+    import component_state
+    if not component_state.enabled('steam-controls'):
+        raise UserError('Enable Steam Controls first.')
+    if steam_running():
+        return {'message':'Steam is already running.'}
+    if remote_streaming.session_kind() not in ('game','wayland','x11'):
+        raise UserError('Wait for a local session before starting Steam.')
+    # Serialize across Manager, Remote and shortcuts during Steam bootstrap.
+    path = bcm_paths.runtime_dir()/'bcm-steam-launch'
+    with os.fdopen(os.open(path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'r+') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if steam_running():
+            return {'message':'Steam is already running.'}
+        if not (lock.read() and steam_starting()):
+            result = subprocess.run(['systemd-run','--user','--quiet','--collect',
+                '--slice=app.slice','--unit=bcm-launch-steam.service','--property=Type=exec',
+                '--property=ExitType=cgroup','/usr/bin/steam'],capture_output=True,timeout=8)
+            if result.returncode:
+                raise UserError('Steam launch request failed.')
+            lock.seek(0)
+            lock.write('1')
+            lock.flush()
+    return {'pending':True,'message':'Starting Steam…'}
+
+
+if __name__=='__main__' and sys.argv[1:]==['--launch-steam']:
+    print(launch_steam()['message'])
+
+
+_last_steam_sync = 0
+
+
 def steam_view(data, scopes=None):
     import manager_components
     import steam_bridge
     op = data.get('op')
     if scopes is not None and 'steam-view' not in scopes:
         raise PermissionError
+    global _last_steam_sync
+    if op=='launchSteam':
+        if scopes is not None and 'control' not in scopes:
+            raise PermissionError
+        return launch_steam()
     installed = manager_components.decky_plugin_installed()
     if op=='steamCommand':
         cmd = steam_bridge.validate(data.get('command'),scopes)
         if not installed or not steam_running():
-            raise UserError('Start Steam with the BC Decky plugin.')
+            raise UserError('Steam integration is unavailable. Check Steam and try again.')
         if cmd['action'] in steam_bridge.DESTRUCTIVE:
             running = []
             game = playing(False,_running=running)
             if str(cmd['id']) in running or game and (not game.get('id') or str(cmd['id'])==game['id']):
                 raise UserError('Close the running game first.')
         return steam_bridge.request(cmd)
-    if not installed:
-        state = {'status':'Install the BC plugin with Decky Loader in Install & Updates.'}
-    elif not steam_running():
-        state = {'status':'Steam is not running'}
+    if not steam_running():
+        _last_steam_sync = 0
+        starting = steam_starting()
+        state = {'status':'Starting Steam…' if starting else 'Steam is closed',
+                 'connection':'starting' if starting else 'closed'}
+    elif not installed:
+        state = {'status':'Steam integration unavailable','connection':'unavailable',
+                 'detail':'Check the BC Decky plugin in Install & Updates.'}
     else:
         try:
             state = steam_bridge.request(full=op!='downloads')
         except UserError:
             state = {'status':'Reconnecting to Steam'}
+        if state.get('status')=='Connected':
+            _last_steam_sync = time.monotonic()
+            state['connection']='connected'
+        else:
+            starting = steam_starting()
+            reconnect = bool(_last_steam_sync and time.monotonic()-_last_steam_sync<30)
+            state.update(detail=state.get('status'),connection='starting' if starting else
+                         'reconnecting' if reconnect else 'unavailable',
+                         status='Starting Steam…' if starting else 'Reconnecting to Steam…' if reconnect
+                         else 'Steam integration unavailable')
     state.pop('events',None)
     state.pop('epoch',None)
     allowed = set(scopes) if scopes is not None else set(steam_bridge.SCOPES.values())|{'steam-downloads'}
@@ -1004,7 +1071,9 @@ def steam_view(data, scopes=None):
         ids = data.get('ids')
         if not isinstance(ids,list) or len(ids)>8 or not all(isinstance(k,str) for k in ids):
             raise UserError('Select up to eight games.')
-        return {str(r['id']):artwork(str(r['id'])) for r in items if str(r['id']) in ids}
+        return {str(r['id']):artwork(str(r['id']),capsule=True) for r in items if str(r['id']) in ids}
+    if state['connection']!='connected':
+        return state
     game = sample(False,True).get('game')
     if game:
         state['game'] = {k:v for k,v in game.items() if k not in ('art','artKey')}

@@ -10,6 +10,10 @@ fi
 action="${1:---help}"
 option="${2:-}"
 case "$action" in
+  launch)
+    [[ "$option" == --dry-run ]] && exit 0
+    [[ $# == 1 && "$(id -u)" != 0 ]] || exit 2
+    exec python3 "${feature_gate%/*}/pc_status.py" --launch-steam;;
   pauseAll|resumeAll)
     [[ "$option" == --dry-run ]] && exit 0
     exec python3 "${feature_gate%/*}/steam_bridge.py" "$action";;
@@ -17,6 +21,7 @@ case "$action" in
   --help|-h|help)
     cat <<'HELP'
 Steam management (Bazzite)
+  ~/.local/share/bazzite-companion-manager/bin/steam-ssh launch
   ~/.local/share/bazzite-companion-manager/bin/steam-ssh refresh-ui
   ~/.local/share/bazzite-companion-manager/bin/steam-ssh restart-steam
   ~/.local/share/bazzite-companion-manager/bin/steam-ssh restart-gamescope

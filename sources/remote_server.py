@@ -863,7 +863,7 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
             return self.send(429,{'error':'Wait before retrying.'})
         if route=='pc-status':
             import pc_status
-            if data.get('op') in ('steam','steamArt','steamCommand','downloads'):
+            if data.get('op') in ('steam','steamArt','steamCommand','downloads','launchSteam'):
                 if 'steam-view' not in scopes:
                     raise PermissionError
                 grants = set(access.devices().get(device,{}).get('scopes',[])).intersection(scopes)
