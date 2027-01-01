@@ -104,6 +104,7 @@
   "manager_window.py": "manager_window.py",
   "pc_metrics.py": "pc_metrics.py",
   "pc_status.py": "pc_status.py",
+  "steam_bridge.py": "steam_bridge.py",
   "release.json": "release.json",
   "release_feed.py": "release_feed.py",
   "release_manager.py": "release_manager.py",

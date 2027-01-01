@@ -955,14 +955,6 @@ if __name__ == '__main__' and sys.argv[1:] == ['--verify-games']:
     print(json.dumps(proofs))
 
 
-# Manifest records are snapshots of Steam's last writes. In particular a
-# missing update flag is never proof that the download queue completed.
-_PHASES = ((8388608,'Stopping'),(512,'Paused'),(4194304,'Committing'),
-           (2097152,'Staging'),(131072,'Verifying'),(1048576,'Downloading'),
-           (524288,'Allocating'),(262144,'Installing'),(256,'Updating'),
-           (8,'Queued'),(1024,'Update started'))
-
-
 def steam_running():
     pid = text(Path.home()/'.steam/steam.pid',20)
     if not re.fullmatch('[1-9][0-9]{0,9}',pid):
@@ -974,73 +966,47 @@ def steam_running():
         return False
 
 
-@lru_cache(maxsize=4096)
-def manifest_entry(path,stamp):
-    raw = text(path,65536)
-    if not raw.endswith('}'):
-        return None
-    data = dict(re.findall(r'"(appid|name|installdir|StateFlags|BytesToDownload|BytesDownloaded)"\s+"([^"\n]+)"',raw))
-    app = data.get('appid','')
-    title = _valid_steam_name(data.get('name',''))
-    if (not title or not re.fullmatch('[1-9][0-9]{0,9}',app) or path.name!=f'appmanifest_{app}.acf'
-            or not re.fullmatch('[0-9]{1,10}',data.get('StateFlags',''))):
-        return None
-    flags = int(data['StateFlags'])
-    folder = data.get('installdir','')
-    installed = bool(flags&4 and folder not in ('','.','..') and '/' not in folder
-                     and (path.parent/'common'/folder).is_dir())
-    phase = next((name for bit,name in _PHASES if flags&bit),'')
-    if not installed and not phase:
-        return None
-    entry = dict(id=app,name=title,installed=installed,phase=phase,update=bool(flags&2),reported=int(path.stat().st_mtime))
-    if phase and all(re.fullmatch('[0-9]{1,16}',data.get(k,'')) for k in ('BytesDownloaded','BytesToDownload')):
-        done,total = int(data['BytesDownloaded']),int(data['BytesToDownload'])
-        if 0<=done<=total and total:
-            entry.update(done=done,total=total)
-    return entry
-
-
-@lru_cache(maxsize=2)
-def steam_inventory(roots,interval):
-    entries = {}
-    free = []
-    partial = not roots
-    for root in roots:
-        folder = root/'steamapps'
+def steam_view(data, scopes=None):
+    import manager_components
+    import steam_bridge
+    op = data.get('op')
+    if scopes is not None and 'steam-view' not in scopes:
+        raise PermissionError
+    installed = manager_components.decky_plugin_installed()
+    if op=='steamCommand':
+        cmd = steam_bridge.validate(data.get('command'),scopes)
+        if not installed or not steam_running():
+            raise UserError('Start Steam with the BC Decky plugin.')
+        if cmd['action'] in steam_bridge.DESTRUCTIVE:
+            running = []
+            game = playing(False,_running=running)
+            if str(cmd['id']) in running or game and (not game.get('id') or str(cmd['id'])==game['id']):
+                raise UserError('Close the running game first.')
+        return steam_bridge.request(cmd)
+    if not installed:
+        state = {'status':'Install the BC plugin with Decky Loader in Install & Updates.'}
+    elif not steam_running():
+        state = {'status':'Steam is not running'}
+    else:
         try:
-            free.append(shutil.disk_usage(folder).free)
-            for path in folder.glob('appmanifest_*.acf'):
-                if path.is_symlink() or not path.is_file():
-                    continue
-                stat = path.stat()
-                row = manifest_entry(path,(stat.st_mtime_ns,stat.st_ino,stat.st_size))
-                if row:
-                    entries[row['id']] = row
-        except OSError:
-            partial = True
-    return dict(items=sorted(entries.values(),key=lambda r:r['name'].casefold()),partial=partial,free=free)
-
-
-def steam_report_floor():
-    try:
-        return int((Path.home()/'.steam/steam.pid').stat().st_mtime)
-    except OSError:
-        return float('inf')
-
-
-def steam_view(data):
-    inventory = steam_inventory(tuple(libraries()),int(time.monotonic()//8))
-    if data.get('op')=='steamArt':
+            state = steam_bridge.request(full=op!='downloads')
+        except UserError:
+            state = {'status':'Reconnecting to Steam'}
+    state.pop('events',None)
+    state.pop('epoch',None)
+    allowed = set(scopes) if scopes is not None else set(steam_bridge.SCOPES.values())|{'steam-downloads'}
+    state['caps'] = [k for k in state.get('caps',[]) if steam_bridge.SCOPES.get(k,'steam-downloads') in allowed
+                     and (k!='cancel' or 'steam-downloads' in allowed)]
+    if op=='downloads':
+        return state
+    items = state.setdefault('items',[])
+    if op=='steamArt':
         ids = data.get('ids')
         if not isinstance(ids,list) or len(ids)>8 or not all(isinstance(k,str) for k in ids):
             raise UserError('Select up to eight games.')
-        return {r['id']:artwork(r['id']) for r in inventory['items'] if r['id'] in ids}
-    live = steam_running()
-    pending = [row for row in inventory['items'] if row['phase']] if live else []
-    if data.get('op')=='downloads':
-        floor = steam_report_floor()
-        return [r for r in pending if r['reported']>=floor][:6]
-    game = sample(False,True).get('game') if live else None
+        return {str(r['id']):artwork(str(r['id'])) for r in items if str(r['id']) in ids}
+    game = sample(False,True).get('game')
     if game:
-        game = {key:v for key,v in game.items() if key not in ('art','artKey')}
-    return dict(inventory,live=live,downloads=pending,game=game)
+        state['game'] = {k:v for k,v in game.items() if k not in ('art','artKey')}
+    items.sort(key=lambda r:r['name'].casefold())
+    return state
