@@ -549,9 +549,4 @@ select option,select optgroup{background:var(--panel);color:var(--fg)}
 #guidedPairControls #remotePairToggle {display:none}
 .sp-create .sp-base-field select {padding-block:0;line-height:normal}
 dialog.sequence-preview{resize:both;min-width:min(20rem,90vw);max-height:min(46rem,88dvh)}
-.searchable-select,.searchable-select-inline{display:grid;gap:.25rem;min-width:0}
-.searchable-select input[type=search],.searchable-select-inline input[type=search]{min-height:2.1rem;width:100%;box-sizing:border-box}
-.searchable-select select{width:100%;min-width:0;box-sizing:border-box}
-.selector-hint{display:block;font-size:.78rem;color:var(--muted);line-height:1.3}
-.selector-hint:empty{display:none}
 .bcm-question input[type="radio"]{width:auto}

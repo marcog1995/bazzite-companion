@@ -850,8 +850,30 @@ dialog.sequence-preview[open]{display:grid;grid-template-rows:auto minmax(0,1fr)
  .flow-fork>.flow-lane>strong{justify-self:start}
  .flow-fork>.flow-lane>strong::before{left:-.45rem;bottom:50%;height:.85rem;transform:translate(-50%,50%) rotate(-90deg)}
 }
-.searchable-select,.searchable-select-inline{display:grid;gap:.28rem;min-width:0}
-.searchable-select input[type=search],.searchable-select-inline input[type=search]{min-height:40px;width:100%;box-sizing:border-box}
-.searchable-select select{width:100%;min-width:0;box-sizing:border-box}
-.selector-hint{display:block;font-size:.8em;color:var(--muted);line-height:1.3}
-.selector-hint:empty{display:none}
+.bcm-combo{position:relative;display:block;width:100%;min-width:0}
+.bcm-combo-native{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important;opacity:0!important;pointer-events:none!important}
+.bcm-combo-trigger{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:.5rem;width:100%;min-width:0;min-height:2.25rem;padding:.42rem .65rem;border:1px solid var(--border,var(--line));border-radius:10px;background:var(--panel2,var(--subtle));color:var(--fg,var(--ink));font:inherit;font-size:.92rem;text-align:left;cursor:pointer;box-sizing:border-box;transition:border-color .14s ease,box-shadow .14s ease}
+.bcm-combo-trigger:hover:not(:disabled){border-color:color-mix(in srgb,var(--accent) 55%,var(--border,var(--line)))}
+.bcm-combo-trigger:focus-visible,.bcm-combo-trigger[aria-expanded=true]{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 28%,transparent)}
+.bcm-combo-trigger:disabled{opacity:.55;cursor:not-allowed}
+.bcm-combo-value{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcm-combo-value.is-placeholder{color:var(--muted)}
+.bcm-combo-arrow{flex:none;display:inline-flex;align-items:center;color:var(--muted);transition:transform .14s ease}
+.bcm-combo-trigger[aria-expanded=true] .bcm-combo-arrow{transform:rotate(180deg);color:var(--accent)}
+.bcm-combo-panel{position:fixed;z-index:1200;display:flex;flex-direction:column;overflow:hidden;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--border,var(--line)));border-radius:12px;background:var(--panel);color:var(--fg,var(--ink));box-shadow:0 12px 32px rgba(0,0,0,.32),0 2px 8px rgba(0,0,0,.16);box-sizing:border-box}
+.bcm-combo-search-wrap{flex:none;padding:.45rem .45rem .35rem;border-bottom:1px solid var(--border,var(--line));background:var(--panel)}
+.bcm-combo-search{display:block;width:100%;min-height:2.1rem;padding:.35rem .6rem;border:1px solid var(--border,var(--line));border-radius:8px;background:var(--panel2,var(--subtle));color:var(--fg,var(--ink));font:inherit;font-size:.9rem;box-sizing:border-box}
+.bcm-combo-search:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 24%,transparent)}
+.bcm-combo-list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:.25rem;display:grid;gap:.08rem;align-content:start}
+.bcm-combo-group-label{padding:.45rem .55rem .2rem;font-size:.73rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);user-select:none}
+.bcm-combo-option{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:.5rem;width:100%;min-height:2.05rem;padding:.36rem .58rem;border:0;border-radius:7px;background:transparent;color:var(--fg,var(--ink));font:inherit;font-size:.9rem;text-align:left;cursor:pointer;box-sizing:border-box}
+.bcm-combo-option-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;line-height:1.3}
+.bcm-combo-check{flex:none;color:var(--accent);font-weight:700;font-size:.88rem}
+.bcm-combo-option:hover,.bcm-combo-option.is-active{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--fg,var(--ink))}
+.bcm-combo-option.is-selected{background:color-mix(in srgb,var(--accent) 12%,transparent);font-weight:600}
+.bcm-combo-option.is-selected.is-active,.bcm-combo-option.is-selected:hover{background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.bcm-combo-empty{padding:.85rem .65rem;text-align:center;font-size:.88rem;color:var(--muted)}
+@media (pointer:coarse){
+ .bcm-combo-trigger,.bcm-combo-search{min-height:42px}
+ .bcm-combo-option{min-height:42px;padding:.5rem .68rem}
+}

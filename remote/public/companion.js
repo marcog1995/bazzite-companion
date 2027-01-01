@@ -384,21 +384,286 @@ globalThis.bcmCompanion = (()=>{
     return step;
   }
 
+  let activeComboClose=null;
+  function createCombobox(menu,opts={}){
+    if(menu.parentElement?.classList.contains('bcm-combo'))return menu.parentElement;
+    const placeholder=opts.placeholder||'Search…';
+    const emptyText=opts.emptyText||'No matching options';
+    const wrap=el('div','','bcm-combo');
+    if(menu.parentElement)menu.before(wrap);
+    wrap.append(menu);
+    menu.classList.add('bcm-combo-native');
+    menu.tabIndex=-1;
+    menu.setAttribute('aria-hidden','true');
+
+    const trigger=el('button','','bcm-combo-trigger');
+    trigger.type='button';
+    trigger.setAttribute('role','combobox');
+    trigger.setAttribute('aria-haspopup','listbox');
+    trigger.setAttribute('aria-expanded','false');
+    const ariaLabel=menu.getAttribute('aria-label');
+    if(ariaLabel)trigger.setAttribute('aria-label',ariaLabel);
+    const valueSpan=el('span','','bcm-combo-value');
+    const arrow=el('span','','bcm-combo-arrow');
+    arrow.setAttribute('aria-hidden','true');
+    arrow.innerHTML='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>';
+    trigger.append(valueSpan,arrow);
+    wrap.append(trigger);
+
+    const syncTrigger=()=>{
+      const selected=menu.selectedOptions?.[0];
+      const text=selected?selected.text:(menu.options[0]?.text||'Select…');
+      valueSpan.textContent=text;
+      valueSpan.classList.toggle('is-placeholder',!menu.value);
+      trigger.disabled=Boolean(menu.disabled);
+      trigger.title=text;
+    };
+    menu._syncCombobox=syncTrigger;
+    menu.addEventListener('change',syncTrigger);
+    syncTrigger();
+
+    let panel=null,search=null,listEl=null,activeIdx=-1,visibleBtns=[],life=null;
+
+    const readOptions=()=>{
+      const groups=[];
+      for(const child of menu.children){
+        if(child.tagName==='OPTGROUP'){
+          const items=[...child.children].filter(o=>o.tagName==='OPTION'&&!o.disabled).map(o=>({
+            value:o.value,
+            text:o.text,
+            group:child.label,
+            search:[child.label,o.text,o.dataset?.search||'',o.value].join(' ').toLowerCase(),
+          }));
+          if(items.length)groups.push({label:child.label,items});
+        }else if(child.tagName==='OPTION'&&!child.disabled){
+          const last=groups.at(-1);
+          const item={
+            value:child.value,
+            text:child.text,
+            group:'',
+            search:[child.text,child.dataset?.search||'',child.value].join(' ').toLowerCase(),
+          };
+          if(last&&!last.label)last.items.push(item);
+          else groups.push({label:'',items:[item]});
+        }
+      }
+      return groups;
+    };
+
+    const setActive=idx=>{
+      visibleBtns.forEach(b=>b.classList.remove('is-active'));
+      activeIdx=idx;
+      if(idx>=0&&idx<visibleBtns.length){
+        const btn=visibleBtns[idx];
+        btn.classList.add('is-active');
+        btn.scrollIntoView({block:'nearest'});
+        if(btn.id)search?.setAttribute('aria-activedescendant',btn.id);
+      }else{
+        search?.removeAttribute('aria-activedescendant');
+      }
+    };
+
+    const renderList=(query='')=>{
+      if(!listEl)return;
+      const q=query.trim().toLowerCase();
+      const current=menu.value;
+      const groups=readOptions();
+      const frag=document.createDocumentFragment();
+      visibleBtns=[];
+      let matchCount=0;
+      const listId='bcm-opt-'+Math.random().toString(36).slice(2,8);
+      for(const g of groups){
+        const items=g.items.filter(item=>{
+          if(!q)return true;
+          if(item.value===''&&!g.label)return false;
+          return item.search.includes(q);
+        });
+        if(!items.length)continue;
+        matchCount+=items.length;
+        if(g.label){
+          const heading=el('div',g.label,'bcm-combo-group-label');
+          heading.setAttribute('role','presentation');
+          frag.append(heading);
+        }
+        for(const item of items){
+          const btn=el('button','','bcm-combo-option');
+          btn.type='button';
+          btn.id=listId+'-'+visibleBtns.length;
+          btn.setAttribute('role','option');
+          const isSelected=item.value===current;
+          btn.setAttribute('aria-selected',String(isSelected));
+          if(isSelected)btn.classList.add('is-selected');
+          btn.dataset.value=item.value;
+          const labelSpan=el('span',item.text,'bcm-combo-option-text');
+          btn.append(labelSpan);
+          if(isSelected){
+            const check=el('span','✓','bcm-combo-check');
+            check.setAttribute('aria-hidden','true');
+            btn.append(check);
+          }
+          btn.addEventListener('click',ev=>{
+            ev.stopPropagation();
+            choose(item.value);
+          });
+          frag.append(btn);
+          visibleBtns.push(btn);
+        }
+      }
+      if(!matchCount){
+        const empty=el('div',emptyText,'bcm-combo-empty');
+        empty.setAttribute('role','status');
+        frag.append(empty);
+      }
+      listEl.replaceChildren(frag);
+      activeIdx=-1;
+      search?.removeAttribute('aria-activedescendant');
+    };
+
+    const position=()=>{
+      if(!panel||!trigger.isConnected)return;
+      const vv=window.visualViewport;
+      const vpTop=vv?.offsetTop||0;
+      const vpLeft=vv?.offsetLeft||0;
+      const vpHeight=vv?.height||window.innerHeight;
+      const vpWidth=vv?.width||window.innerWidth;
+      const vpBottom=vpTop+vpHeight;
+      const rect=trigger.getBoundingClientRect();
+      const pad=8;
+      const desiredW=Math.min(Math.max(rect.width,240),vpWidth-pad*2);
+      const left=Math.max(vpLeft+pad,Math.min(rect.left,vpLeft+vpWidth-desiredW-pad));
+      panel.style.width=desiredW+'px';
+      panel.style.left=left+'px';
+      const spaceBelow=vpBottom-rect.bottom-pad;
+      const spaceAbove=rect.top-vpTop-pad;
+      const openUp=spaceBelow<200&&spaceAbove>spaceBelow;
+      const avail=Math.max(120,Math.min(340,openUp?spaceAbove:spaceBelow));
+      panel.style.maxHeight=avail+'px';
+      if(openUp){
+        panel.style.top='auto';
+        panel.style.bottom=(window.innerHeight-rect.top+4)+'px';
+        panel.dataset.placement='top';
+      }else{
+        panel.style.bottom='auto';
+        panel.style.top=(rect.bottom+4)+'px';
+        panel.dataset.placement='bottom';
+      }
+    };
+
+    const close=(restoreFocus=false)=>{
+      if(!panel)return;
+      life?.abort();
+      life=null;
+      panel.remove();
+      panel=null;
+      search=null;
+      listEl=null;
+      visibleBtns=[];
+      activeIdx=-1;
+      trigger.setAttribute('aria-expanded','false');
+      if(activeComboClose===close)activeComboClose=null;
+      if(restoreFocus&&trigger.isConnected)trigger.focus({preventScroll:true});
+    };
+
+    const choose=val=>{
+      const changed=menu.value!==val;
+      menu.value=val;
+      syncTrigger();
+      close(true);
+      if(changed)menu.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+
+    const open=()=>{
+      if(trigger.disabled)return;
+      if(panel){close(true);return;}
+      if(activeComboClose)activeComboClose(false);
+      life=new AbortController();
+      const sig=life.signal;
+      panel=el('div','','bcm-combo-panel');
+      panel.setAttribute('role','dialog');
+      panel.setAttribute('aria-label',ariaLabel||placeholder);
+      const searchWrap=el('div','','bcm-combo-search-wrap');
+      search=input('search','');
+      search.className='bcm-combo-search';
+      search.placeholder=placeholder;
+      search.setAttribute('aria-label',placeholder);
+      search.setAttribute('aria-autocomplete','list');
+      search.autocomplete='off';
+      search.spellcheck=false;
+      search.dataset.selectorSearch='1';
+      searchWrap.append(search);
+      listEl=el('div','','bcm-combo-list');
+      listEl.setAttribute('role','listbox');
+      panel.append(searchWrap,listEl);
+
+      const host=trigger.closest('dialog')||document.body;
+      host.append(panel);
+      renderList('');
+      position();
+      trigger.setAttribute('aria-expanded','true');
+      activeComboClose=close;
+
+      search.addEventListener('input',()=>{
+        // Real-time filtering NEVER mutates menu.value or auto-selects the first result.
+        renderList(search.value);
+      });
+      search.addEventListener('keydown',ev=>{
+        if(ev.key==='ArrowDown'){
+          ev.preventDefault();
+          if(visibleBtns.length)setActive(activeIdx<visibleBtns.length-1?activeIdx+1:0);
+        }else if(ev.key==='ArrowUp'){
+          ev.preventDefault();
+          if(visibleBtns.length)setActive(activeIdx>0?activeIdx-1:visibleBtns.length-1);
+        }else if(ev.key==='Home'&&visibleBtns.length){
+          ev.preventDefault();setActive(0);
+        }else if(ev.key==='End'&&visibleBtns.length){
+          ev.preventDefault();setActive(visibleBtns.length-1);
+        }else if(ev.key==='Enter'){
+          ev.preventDefault();
+          if(activeIdx>=0&&visibleBtns[activeIdx])choose(visibleBtns[activeIdx].dataset.value);
+        }else if(ev.key==='Escape'){
+          ev.preventDefault();
+          ev.stopPropagation();
+          close(true);
+        }else if(ev.key==='Tab'){
+          close(false);
+        }
+      });
+
+      const onOutside=ev=>{
+        if(panel&&!panel.contains(ev.target)&&!trigger.contains(ev.target))close(false);
+      };
+      document.addEventListener('pointerdown',onOutside,{capture:true,signal:sig});
+      window.addEventListener('resize',position,{signal:sig});
+      window.addEventListener('scroll',position,{capture:true,signal:sig});
+      window.visualViewport?.addEventListener('resize',position,{signal:sig});
+      window.visualViewport?.addEventListener('scroll',position,{signal:sig});
+
+      requestAnimationFrame(()=>{
+        if(search&&search.isConnected)search.focus({preventScroll:true});
+      });
+    };
+
+    trigger.addEventListener('click',open);
+    trigger.addEventListener('keydown',ev=>{
+      if(ev.key==='ArrowDown'||ev.key==='ArrowUp'){
+        ev.preventDefault();
+        if(!panel)open();
+      }else if(ev.key==='Escape'&&panel){
+        ev.preventDefault();
+        close(true);
+      }
+    });
+
+    return wrap;
+  }
+
   function actionPicker(getChoices,initialId,onSelect,labelText='Action',emptyLabel='Select an action or routine'){
-    const search=input('search','');
-    search.placeholder='Filter actions or routines';
-    search.setAttribute('aria-label','Filter '+labelText);
-    search.dataset.selectorSearch='1';
     const menu=el('select');
     menu.setAttribute('aria-label',labelText);
-    const hint=el('small','');
-    hint.className='selector-hint';
-    hint.setAttribute('aria-live','polite');
     let selected=initialId||'';
     const order=['Audio','Display','Displays','Power','Session','Sessions','Steam','System','Desktop','Apps','Routines','Custom'];
     const labelOf=a=>a.appKind?appLabel(a.appKind,a.name):a.name;
     const fill=()=>{
-      const q=search.value.trim().toLowerCase();
       const all=getChoices();
       const seen=new Set();
       const unique=[];
@@ -407,46 +672,33 @@ globalThis.bcmCompanion = (()=>{
         seen.add(a.id);
         unique.push(a);
       }
-      const matches=unique.filter(a=>{
-        if(!q)return true;
-        const aliases=Array.isArray(a.aliases)?a.aliases.join(' '):'';
-        return [a.group,a.name,labelOf(a),aliases,a.id].filter(Boolean).join(' ').toLowerCase().includes(q);
-      });
-      const currentEntry=selected?unique.find(a=>a.id===selected):null;
-      const list=q&&currentEntry&&!matches.some(a=>a.id===selected)?[currentEntry,...matches]:matches;
       const groups=new Map();
-      for(const action of list){
+      for(const action of unique){
         const label=action.appKind?'Apps':action.group||'Other';
         if(!groups.has(label)){
           const group=el('optgroup');
           group.label=label;
           groups.set(label,group);
         }
-        groups.get(label).append(new Option(labelOf(action)+(action.risk?' (confirmation required)':''),action.id));
+        const opt=new Option(labelOf(action)+(action.risk?' (confirmation required)':''),action.id);
+        const aliases=Array.isArray(action.aliases)?action.aliases.join(' '):'';
+        opt.dataset.search=[label,action.name,labelOf(action),aliases,action.id].filter(Boolean).join(' ').toLowerCase();
+        groups.get(label).append(opt);
       }
       const orderedGroups=[...groups.entries()].sort(([a],[b])=>{
         const ia=order.indexOf(a),ib=order.indexOf(b);
         return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b);
       }).map(([,g])=>g);
-      const placeholder=q?(matches.length?emptyLabel:'No matching actions or routines'):emptyLabel;
-      menu.replaceChildren(new Option(placeholder,''),...orderedGroups);
-      // Never mutate selection or auto-select the first result while typing.
+      menu.replaceChildren(new Option(emptyLabel,''),...orderedGroups);
       if(selected&&[...menu.options].some(o=>o.value===selected))menu.value=selected;
       else if(!selected)menu.value='';
-      if(q){
-        hint.textContent=matches.length
-          ?(matches.length===1?'1 matching action':matches.length+' matching actions')
-          :'No actions or routines match "'+search.value.trim()+'". Current selection unchanged.';
-      }else{
-        const fullText=menu.value&&menu.selectedOptions[0]?.text;
-        hint.textContent=fullText&&fullText.length>42?fullText:'';
-      }
+      menu._syncCombobox?.();
     };
-    search.oninput=fill;
     menu.onchange=()=>{selected=menu.value;onSelect?.(selected);fill();};
     fill();
-    const wrap=stack(box('tool-field',el('span',labelText),box('searchable-select',search,menu)),hint);
-    return {wrap,search,menu,fill,value:()=>selected||menu.value};
+    const combo=createCombobox(menu,{placeholder:'Search actions or routines',emptyText:'No matching actions or routines'});
+    const wrap=stack(box('tool-field',el('span',labelText),combo));
+    return {wrap,menu,fill,value:()=>selected||menu.value};
   }
   function button(label,fn,primary=false){
     const n=el('button',label,'btn'+(primary?' primary':''));
@@ -782,101 +1034,35 @@ globalThis.bcmCompanion = (()=>{
       const search=[category,label,...aliases,option.value].join(' ').toLowerCase();
       entries.push({value:option.value,label,category,search,unavailable:false});
     }
-    const hint=el('small','');
-    hint.className='selector-hint';
-    hint.setAttribute('aria-live','polite');
-    const search=input('search','');
-    search.placeholder='Filter actions or aliases';
-    search.setAttribute('aria-label','Search shortcut actions');
-    search.dataset.selectorSearch='1';
-    const rebuild=()=>{
-      const q=search.value.trim().toLowerCase();
-      const current=menu.value;
-      const matches=entries.filter(item=>!item.unavailable&&(!q||item.search.includes(q)));
-      const unavail=entries.filter(item=>item.unavailable&&(item.value===current||!q||item.search.includes(q)));
-      const currentItem=current?entries.find(item=>item.value===current):null;
-      const visible=q&&currentItem&&!currentItem.unavailable&&!matches.some(item=>item.value===current)
-        ?[currentItem,...matches]:matches;
-      const groups=new Map();
-      for(const item of [...unavail,...visible]){
-        const key=item.unavailable?'unavailable':item.category;
-        if(!groups.has(key))groups.set(key,[]);
-        groups.get(key).push(item);
+    const groups=new Map();
+    for(const item of entries){
+      const key=item.unavailable?'unavailable':item.category;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(item);
+    }
+    const orderedGroups=[...groups.entries()].sort(([a],[b])=>{
+      if(a==='unavailable')return -1;
+      if(b==='unavailable')return 1;
+      const ia=CATEGORY_ORDER.indexOf(a),ib=CATEGORY_ORDER.indexOf(b);
+      return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b);
+    }).map(([key,items])=>{
+      const group=el('optgroup');
+      group.label=key==='unavailable'?'Unavailable':key[0].toUpperCase()+key.slice(1);
+      for(const item of items.sort((a,b)=>a.label.localeCompare(b.label))){
+        const opt=new Option(item.label,item.value);
+        opt.dataset.search=item.search;
+        group.append(opt);
       }
-      const orderedGroups=[...groups.entries()].sort(([a],[b])=>{
-        if(a==='unavailable')return -1;
-        if(b==='unavailable')return 1;
-        const ia=CATEGORY_ORDER.indexOf(a),ib=CATEGORY_ORDER.indexOf(b);
-        return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b);
-      }).map(([key,items])=>{
-        const group=el('optgroup');
-        group.label=key==='unavailable'?'Unavailable':key[0].toUpperCase()+key.slice(1);
-        for(const item of items.sort((a,b)=>a.label.localeCompare(b.label))){
-          const opt=new Option(item.label,item.value);
-          opt.dataset.search=item.search;
-          group.append(opt);
-        }
-        return group;
-      });
-      menu.replaceChildren(...orderedGroups);
-      if(current&&[...menu.options].some(o=>o.value===current))menu.value=current;
-      hint.textContent=q?(matches.length?(matches.length===1?'1 matching action':matches.length+' matching actions'):'No matching actions. Current selection unchanged.'):'';
-    };
-    search.oninput=rebuild;
-    rebuild();
+      return group;
+    });
+    menu.replaceChildren(...orderedGroups);
     menu.value=initial;
-    const wrap=box('searchable-select-inline',search,hint);
-    return wrap;
+    const combo=createCombobox(menu,{placeholder:'Search actions or aliases',emptyText:'No matching actions'});
+    menu._syncCombobox?.();
+    return combo;
   }
   function searchable(menu,label){
-    const search=input('search','');
-    search.placeholder=label;
-    search.setAttribute('aria-label',label);
-    search.dataset.selectorSearch='1';
-    const hint=el('small','');
-    hint.className='selector-hint';
-    hint.setAttribute('aria-live','polite');
-    // Snapshot canonical structure (placeholder, optgroups, or flat options).
-    const placeholder=(menu.options[0]&&menu.options[0].value===''&&!menu.options[0].disabled)?{text:menu.options[0].text,value:''}:null;
-    const groups=[];
-    for(const child of menu.children){
-      if(child.tagName==='OPTGROUP'){
-        groups.push({label:child.label,items:[...child.children].filter(o=>!o.disabled).map(o=>({text:o.text,value:o.value,group:child.label}))});
-      }else if(child.tagName==='OPTION'&&!child.disabled&&!(placeholder&&child===menu.options[0])){
-        groups.push({label:'',items:[{text:child.text,value:child.value,group:''}]});
-      }
-    }
-    const allItems=groups.flatMap(g=>g.items);
-    const rebuild=()=>{
-      const q=search.value.trim().toLowerCase();
-      const selected=menu.value;
-      let matchCount=0;
-      const frag=document.createDocumentFragment();
-      if(placeholder)frag.append(new Option(placeholder.text,placeholder.value));
-      for(const g of groups){
-        const items=g.items.filter(item=>!q||item.text.toLowerCase().includes(q)||item.group.toLowerCase().includes(q)||item.value.toLowerCase().includes(q));
-        matchCount+=items.length;
-        const keepSelected=q&&selected?g.items.find(item=>item.value===selected&&!items.some(m=>m.value===selected)):null;
-        const visible=keepSelected?[keepSelected,...items]:items;
-        if(!visible.length)continue;
-        if(g.label){
-          const og=el('optgroup');
-          og.label=g.label;
-          for(const item of visible)og.append(new Option(item.text,item.value));
-          frag.append(og);
-        }else{
-          for(const item of visible)frag.append(new Option(item.text,item.value));
-        }
-      }
-      if(q&&!matchCount&&selected&&!allItems.some(i=>i.value===selected)){
-        frag.append(new Option(selected,selected));
-      }
-      menu.replaceChildren(frag);
-      if(selected&&[...menu.options].some(o=>o.value===selected))menu.value=selected;
-      hint.textContent=q?(matchCount?(matchCount===1?'1 match':matchCount+' matches'):'No matching items. Current selection unchanged.'):'';
-    };
-    search.oninput=rebuild;
-    return box('searchable-select',search,menu,hint);
+    return createCombobox(menu,{placeholder:label,emptyText:'No matching options'});
   }
   function ruleMenu(catalog,current,condition=false){
     const menu=select(condition?[['','Choose condition']]:[]);
@@ -1342,10 +1528,11 @@ globalThis.bcmCompanion = (()=>{
           eventParams.replaceChildren(...parameters.controls);
         });
         when.setAttribute('aria-label','When');
-        page.append(section('When','timer',box('rule-fields',searchable(when,'Search events'),...conditions.nodes,eventParams)));
-        if(cycles[when.value])when.after(detectionField);
+        const whenCombo=searchable(when,'Search events');
+        page.append(section('When','timer',box('rule-fields',whenCombo,...conditions.nodes,eventParams)));
+        if(cycles[when.value])whenCombo.after(detectionField);
         when.onchange=()=>{
-          if(cycles[when.value])when.after(detectionField);
+          if(cycles[when.value])whenCombo.after(detectionField);
           else detectionField.remove();
           return event.onchange();
         };

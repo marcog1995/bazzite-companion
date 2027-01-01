@@ -144,11 +144,18 @@ try{
   const grouped=catalog.querySelector('select');
   if(grouped.querySelectorAll('optgroup').length!==6||grouped.value!=='game+'||
      grouped.querySelector('option[value="idle+"]'))throw Error('When groups and supported events');
-  const eventSearch=grouped.closest('.searchable-select')?.querySelector('input[type=search]');
-  if(!eventSearch)throw Error('Missing integrated event search');
+  const eventCombo=grouped.closest('.bcm-combo');
+  if(!eventCombo||eventCombo.querySelector('input[type=search]'))throw Error('Search input must not be visible when combobox is closed');
+  const eventTrigger=eventCombo.querySelector('.bcm-combo-trigger');
+  if(!eventTrigger)throw Error('Missing combobox trigger');
+  eventTrigger.click();
+  const eventSearch=document.querySelector('.bcm-combo-panel .bcm-combo-search');
+  if(!eventSearch)throw Error('Missing search input inside open combobox');
   eventSearch.value='zzz-no-match';eventSearch.dispatchEvent(new Event('input'));
   if(grouped.value!=='game+')throw Error('Event search mutated selection');
-  eventSearch.value='';eventSearch.dispatchEvent(new Event('input'));
+  if(!document.querySelector('.bcm-combo-panel .bcm-combo-empty'))throw Error('Missing empty state in combobox');
+  eventSearch.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  if(document.querySelector('.bcm-combo-panel'))throw Error('Escape did not close combobox');
   if(grouped.value!=='game+'||grouped.querySelectorAll('optgroup').length!==6)throw Error('Event search reset failed');
   const choices=[...grouped.options].filter(o=>!o.disabled);
   if(new Set(choices.map(o=>o.value)).size!==choices.length||
