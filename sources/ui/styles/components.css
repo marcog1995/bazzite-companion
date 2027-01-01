@@ -338,22 +338,26 @@
 .sleep-timer-head{margin:0}
 .sleep-timer-card h3{font-size:1rem;margin:0}
 .sleep-timer-active{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.55rem .7rem;border:1px solid var(--border);border-radius:10px;background:var(--panel2);min-width:0}
+.sleep-timer-active>.btn,.sleep-timer-active>button{flex:none;white-space:nowrap}
 .sleep-timer-active.is-active{border-color:color-mix(in srgb,var(--accent) 55%,var(--border));background:color-mix(in srgb,var(--accent-soft) 65%,var(--panel2))}
 .sleep-timer-active-info{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .5rem;min-width:0}
 .sleep-timer-status{margin:0;font-size:.9rem;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .sleep-timer-config{display:grid;gap:.55rem}
 .sleep-timer-presets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.35rem}
-.sleep-timer-presets .btn{min-width:0;padding:.42rem .25rem;justify-content:center;text-align:center;font-variant-numeric:tabular-nums}
+.sleep-timer-presets .btn{min-width:0;padding:.42rem .25rem;justify-content:center;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sleep-timer-controls{display:grid;grid-template-columns:minmax(7.5rem,1fr) minmax(5rem,6.5rem) auto;gap:.45rem;align-items:end}
 .sleep-timer-controls .field{margin:0;min-width:0;display:grid;gap:.2rem}
 .sleep-timer-controls .field>span{font-size:.76rem;color:var(--muted)}
 .sleep-timer-controls select,.sleep-timer-controls input{width:100%;max-width:none;min-height:2.2rem;box-sizing:border-box}
-.sleep-timer-controls .btn{min-height:2.2rem;padding-inline:.95rem}
+.sleep-timer-controls .btn{min-height:2.2rem;padding-inline:.95rem;white-space:nowrap}
 .sleep-timer-note{margin:0}
-.mini-sleep-timer{display:grid;gap:.5rem}
-.mini-timer-controls{grid-template-columns:minmax(0,1fr) 4.8rem auto}
-.mini-timer-controls select,.mini-timer-controls input,.mini-timer-controls .btn{min-height:2rem}
-@media (max-width:460px){.sleep-timer-presets{grid-template-columns:repeat(3,minmax(0,1fr))}.sleep-timer-controls{grid-template-columns:minmax(0,1fr) minmax(4.5rem,6rem)}.sleep-timer-controls .sleep-timer-start{grid-column:1/-1}}
+.mini-sleep-timer{display:grid;gap:.55rem}
+.mini-sleep-timer .sleep-timer-presets{grid-template-columns:repeat(5,minmax(0,1fr));gap:.28rem}
+.mini-sleep-timer .sleep-timer-presets .btn{padding:.38rem .15rem;font-size:.82rem}
+.mini-timer-controls{grid-template-columns:minmax(0,1fr) 5rem}
+.mini-timer-controls .btn.primary{grid-column:1/-1;justify-content:center}
+.mini-timer-controls select,.mini-timer-controls input,.mini-timer-controls .btn{min-height:2.15rem}
+@media (max-width:460px){.sleep-timer-presets{grid-template-columns:repeat(5,minmax(0,1fr));gap:.28rem}.sleep-timer-controls{grid-template-columns:minmax(0,1fr) minmax(4.5rem,6rem)}.sleep-timer-controls .sleep-timer-start{grid-column:1/-1}}
 .action-run-panel .notice{margin:.65rem 0}
 #actionTestLog{margin-top:.6rem}
 .inline-link{font-weight:650}
@@ -526,7 +530,10 @@ select option,select optgroup{background:var(--panel);color:var(--fg)}
 .desktop-groups #desktopTools output:empty{display:none}
 #desktopTools label.tool-line{display:flex;align-items:flex-start;gap:.5rem}
 .wake-category .device-list .device-row.is-connected,.controller-family.is-connected{border-color:color-mix(in srgb,var(--good) 48%,var(--border))}
-.wake-category .device-row-classify select{padding:.25rem .4rem;min-height:2rem}
+.wake-category .device-row-classify{min-width:min(16rem,100%)}
+.wake-category .device-row-classify select{padding:.25rem .4rem;min-height:2rem;width:100%}
+.controller-mapping-tools{grid-template-columns:repeat(auto-fit,minmax(min(100%,12.5rem),1fr))}
+.controller-mapping-tools select{width:100%;min-width:0}
 .wake-category .device-row-controls{gap:.2rem}
 .wake-category .device-row:has(>.device-detail:not([open])){row-gap:0}
 .wake-category .device-row-name svg.bc-symbol{flex:none;color:var(--accent)}
