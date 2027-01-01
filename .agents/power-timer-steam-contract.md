@@ -80,3 +80,4 @@ Alongside existing `sleepTimer`, `sleepTimerAction`, and `timerUnknown`, the `st
 1. Do **not** create a second timer unit or parallel countdown file; reuse `manager_wake.start_sleep_timer` / `cancel_sleep_timer` on `bcm-sleep-timer.service`.
 2. When a Steam download/queue completes or an automation finishes/cancels, call `cancel_sleep_timer(automatic=True, owner_id=<same-id>)` — never call bare `cancel_sleep_timer()`.
 3. Handle `protected=True` and `UserError('Power Timer already active.')` gracefully without retrying destructively.
+4. **Remote main menu placement (`remote/public/model.js` & `remote/public/ui.js`)**: During the final merge, keep **Steam** (`steam-library`) immediately after **File Transfer** (`file-transfer`) and before the separator preceding **Displays** (`displays`). Do not add subgroup titles or labels.

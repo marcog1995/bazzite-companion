@@ -7,6 +7,12 @@ import {textEdit} from './streaming-keyboard.js';
 
 /* include ui/dom.js */
 /* include ui/permissions.js */
+const REMOTE_NAV_GROUPS = [
+  ['dashboard'],
+  ['remote-input','streaming','clipboard','file-transfer','steam-library'],
+  ['displays','devices-wake','actions','launcher','shortcuts'],
+  ['settings'],
+];
 export function chrome(route, streaming, pc, state) {
   const navigation=document.getElementById('navigation');
   const eligible = navigationChoices(pc,state,streaming);
@@ -19,10 +25,18 @@ export function chrome(route, streaming, pc, state) {
   const key=JSON.stringify([route,sections]);
   if(navigation.dataset.key===key)return;
   navigation.dataset.key=key;
-  navigation.replaceChildren(...sections.map(id =>
-    node('a', {href:'#' + id, 'aria-current':route === id ? 'page' : null,
-      onclick:() => { if (!matchMedia('(min-width: 1000px)').matches) document.getElementById('mobile-menu').open = false; }}, icon(destinations[id].icon || id), destinations[id].name)));
-
+  const known=new Set(REMOTE_NAV_GROUPS.flat());
+  const extras=sections.filter(id=>!known.has(id));
+  const groups=REMOTE_NAV_GROUPS.map((group,index)=>index===2?[...group.filter(id=>sections.includes(id)),...extras]:group.filter(id=>sections.includes(id))).filter(group=>group.length);
+  const items=[];
+  groups.forEach((group,index)=>{
+    if(index>0)items.push(node('hr',{class:'nav-separator','aria-hidden':'true'}));
+    for(const id of group){
+      items.push(node('a', {href:'#' + id, 'aria-current':route === id ? 'page' : null,
+        onclick:() => { if (!matchMedia('(min-width: 1000px)').matches) document.getElementById('mobile-menu').open = false; }}, icon(destinations[id].icon || id), destinations[id].name));
+    }
+  });
+  navigation.replaceChildren(...items);
 }
 
 /* include ui/streaming.js */

@@ -213,6 +213,31 @@ class Parallel167Tests(unittest.TestCase):
         self.assertIn('details._syncDirty =', map_js)
         self.assertIn('editor._syncDirty=changed;', disp_js)
 
+    def test_remote_navigation_order_and_separators(self):
+        model = (ROOT / 'remote' / 'public' / 'model.js').read_text(encoding='utf-8')
+        ui = (ROOT / 'remote' / 'public' / 'ui.js').read_text(encoding='utf-8')
+        layout = (ROOT / 'remote' / 'src' / 'styles' / 'layout.css').read_text(encoding='utf-8')
+        expected = [
+            "'dashboard'", "'remote-input'", "'streaming'", "'clipboard'",
+            "'file-transfer'", "'steam-library'", "'displays'", "'devices-wake'",
+            "'actions'", "'launcher'", "'shortcuts'", "'settings'",
+        ]
+        self.assertIn("['remote-input','streaming','clipboard','file-transfer','steam-library']", ui)
+        self.assertIn("['displays','devices-wake','actions','launcher','shortcuts']", ui)
+        self.assertIn('nav-separator', ui)
+        self.assertIn('#navigation .nav-separator', layout)
+        # Verify destinations order matches expected sequence (ignoring quotes around simple keys).
+        start = model.index('export const destinations = {')
+        block = model[start:model.index('};', start)]
+        positions = []
+        for raw in expected:
+            key = raw.strip("'")
+            token = f"'{key}':" if '-' in key else f'{key}:'
+            idx = block.find(token)
+            self.assertNotEqual(idx, -1, f'Missing destination key {key}')
+            positions.append(idx)
+        self.assertEqual(positions, sorted(positions))
+
 
 if __name__ == '__main__':
     unittest.main()

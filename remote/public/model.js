@@ -226,11 +226,18 @@ export function backup(config, preferences) {
 
 // Navigation order and initial pins live together. Existing PCs retain their own order.
 export const destinations = {
-  dashboard:{name:'Dashboard',essential:true}, displays:{name:'Displays',pin:5},
-  shortcuts:{name:'Shortcuts',pin:1}, 'devices-wake':{name:'Devices & Wake',pin:2},
+  dashboard:{name:'Dashboard',essential:true},
+  'remote-input':{name:'Remote Input'},
+  streaming:{name:'Streaming',pin:6},
+  clipboard:{name:'Clipboard',pin:3},
   'file-transfer':{name:'File Transfer'},
-  streaming:{name:'Streaming',pin:6}, clipboard:{name:'Clipboard',pin:3},
-  'remote-input':{name:'Remote Input'}, actions:{name:'Actions',pin:4}, 'steam-library':{name:'Steam',icon:'steam-library'}, launcher:{name:'Apps & Automation',icon:'automation'}, settings:{name:'Settings',essential:true},
+  'steam-library':{name:'Steam',icon:'steam-library'},
+  displays:{name:'Displays',pin:5},
+  'devices-wake':{name:'Devices & Wake',pin:2},
+  actions:{name:'Actions',pin:4},
+  launcher:{name:'Apps & Automation',icon:'automation'},
+  shortcuts:{name:'Shortcuts',pin:1},
+  settings:{name:'Settings',essential:true},
   guide:{name:'Guide',dialog:true},
   'virtual-pad':{name:'Gamepad',dialog:true,icon:'controllers'},
 };
