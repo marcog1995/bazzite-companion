@@ -61,3 +61,22 @@ test('a stale removal retains the edit stamp and cannot cross pairing boundaries
   await assert.rejects(api.flushAutomations(pair));
   assert.equal(sent.length,1);
 });
+
+test('offline changes coalesce and revoking automation blocks pending writes',async()=>{
+  const {pair,runtime,sent,reload,context}=fixture();
+  const api=reload();
+  await api.automationRequest(pair,{op:'list'});
+  runtime.connection='Offline';
+  await api.automationRequest(pair,{op:'save',kind:'schedule',name:'Draft',steps:[]});
+  const draft=(await api.automationRequest(pair,{op:'list'})).items.find(r=>r.pending);
+  await api.automationRequest(pair,{op:'disable',id:draft.id});
+  assert.equal(context.paired[0].ruleQueue[0].data.enabled,false);
+  await api.automationRequest(pair,{op:'remove',id:draft.id});
+  assert.equal(context.paired[0].ruleQueue.length,0);
+  for(const op of ['disable','enable'])await api.automationRequest(pair,{op,id:'one',stamp:'first'});
+  assert.equal(context.paired[0].ruleQueue.length,1);
+  context.paired[0].scopes=[];
+  runtime.connection='Online';
+  await assert.rejects(api.flushAutomations(pair));
+  assert.equal(sent.length,0);
+});

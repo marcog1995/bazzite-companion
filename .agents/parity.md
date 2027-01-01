@@ -2,7 +2,7 @@
 
 Use companion.js for icons, action groups, search, launch-only pickers, dialogs and shared device fields. Keep action IDs and Quick Panel keys select-audio and select-display. Normalize microphone pins to audio-output in quickAccess on read, preserving order and removing duplicates. manager_displays resolves fresh device keys before applying changes. Keep audio input in Select Audio and controller audio in Devices & Wake.
 
-Persist Quick Panel order and visibility in quick-panel.json through manager_preferences. Hide unavailable panels, reuse Dashboard status rows and live routes, avoid full Manager polling in mini mode. Use quickControlDialog for tools and independent links for pages. Escape closes the active dialog first. Check all eleven choices and multiline favorites at 380 × 540. Follow portal and KDE theme changes in GTK4 and popup windows while preserving explicit overrides.
+Persist Quick Panel order and visibility in quick-panel.json through manager_preferences. Hide unavailable panels, reuse Dashboard status rows and live routes, avoid full Manager polling in mini mode. Use quickControlDialog for tools and independent links for pages. Escape closes the active dialog first. Check all twelve choices and multiline favorites at 380 × 540. Follow portal and KDE theme changes in GTK4 and popup windows while preserving explicit overrides.
 
 Keep Game Mode Display and HDMI-CEC distinct. Use bcm_paths.managed_game_output for single-connector and wildcard overrides, preserve unmanaged content and test Automatic. Share bounded CEC discovery, invalidate on adapter changes and command errors and gate each command by support. Preserve native and discrete GPU modes and dynamic physical addresses.
 

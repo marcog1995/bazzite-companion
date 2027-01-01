@@ -953,7 +953,7 @@ def exercise_site(directory):
           const root=mappings({draft,base:draft,snapshot},{},{},'steam',true);
           const filter=root.querySelector('.mapping-filter select');
           filter.value='disabled';filter.dispatchEvent(new Event('change'));
-          const visible=()=>[...root.querySelectorAll('details:not([hidden])')];
+          const visible=()=>[...root.querySelectorAll('details[data-editor-key]:not([hidden])')];
           if(visible().length!==1||!visible()[0].textContent.includes('Muted'))return false;
           filter.value='enabled';
           const query=root.querySelector('input[type=search]');

@@ -14,7 +14,7 @@ The sidebar groups ten pages.
 
 - **Overview** opens **Dashboard**.
 - **Devices & Connections** contains **Remote**, **Displays**, [Devices & Wake](devices.md) and **File Transfer**.
-- **Automation** contains **Actions**, **Apps & Automation** and [Shortcuts](shortcuts.md).
+- **Automation** contains **Actions**, [Apps & Automation](automation.md), [Steam](steam.md) and [Shortcuts](shortcuts.md).
 - **Management** contains **System Management** and **Guides**.
 
 Returning from another page opens the default tab, or the first available tab if that feature is unavailable. Direct links open their target tab. Refreshing status keeps your current tab.
@@ -45,7 +45,7 @@ Use **Refresh Audio** or **Refresh Displays** inside the selector to scan again.
 
 Open **Select Audio** to see current playback and recording devices. Choose an output, an input or both, then select **Apply**. **Keep unchanged** preserves that side. **Select Display** switches the desktop to one connected screen or sets the default for the next Game Mode start. Use **Display Profiles** separately to apply a saved layout. The **Audio & Display** card sits beside the action form on wide screens and below it on smaller screens. To pin either selector, open **Quick Panel → Edit → Quick Access**.
 
-With the power component installed and enabled, **Run Actions** shares the PC deadline with the Remote timer indicator and shows a compact **Power Timer** card with the current status and remaining time. Choose **Suspend** or **Shut down**, then select 15, 30, 60, 90 or 120 minutes, enter 1–1440 whole minutes and choose **Start**, or select **Cancel** to stop a pending timer. The remaining time refreshes every 30 seconds. Starting a new timer replaces the current one. The countdown pauses while the PC sleeps. If the timer status is unknown, retry cancellation.
+With the power component installed and enabled, **Run Actions** shares the PC deadline with the Remote timer indicator and shows a compact **Power Timer** card with the current status and remaining time. Choose **Suspend** or **Shut down**, then select 15, 30, 60, 90 or 120 minutes. For a custom duration, enter 1–1440 whole minutes and choose **Start**. Select **Cancel** to stop a pending timer. The remaining time refreshes every 30 seconds. Starting a new timer replaces the current one. The countdown pauses while the PC sleeps. If the timer status is unknown, retry cancellation.
 
 ## File Transfer
 
