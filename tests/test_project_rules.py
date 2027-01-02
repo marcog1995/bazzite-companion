@@ -71,7 +71,9 @@ class ProjectRuleTests(unittest.TestCase):
         page = (SOURCES/'ui/pages/remote.html').read_text()
         self.assertCountEqual(re.findall(r'data-scope="([a-z-]+)"',page), remote_access.PAIR_SCOPES)
         warnings = script.split('const UNENCRYPTED_CONFIRMATIONS={')[1].split('};')[0]
-        self.assertCountEqual(re.findall(r"^ *'?([a-z-]+)'?:",warnings,re.M), remote_access.SENSITIVE_SCOPES)
+        self.assertCountEqual(re.findall(r"^ *'?([a-z-]+)'?:",warnings,re.M), set(remote_access.SENSITIVE_SCOPES)-{'remote-mic'})
+        self.assertIn("'remote-mic':!pairOverHttp()",script)
+        self.assertNotIn('checked',page.split('data-scope="remote-mic"')[1].split('>')[0])
 
     def test_keyboard_service_does_not_run_as_root(self):
         unit = (SOURCES/'bcm-components/bcm-toolkit/services/bcm-keyboard-hotkeys.service.in').read_text(encoding='utf-8')
