@@ -183,17 +183,22 @@ export function editFloatingPreferences(parent,kind,current,save,makeIcon){
       for(const [id,info] of Object.entries(barGroups)){
         const added=order.includes(id);
         const summary=groupSummary(id);
-        const label=summary&&!info.label.includes(summary)?info.label+' — '+summary:info.label;
-        groupLibrary.append(el('option',{value:id,disabled:added},added?label+' (Added)':label));
+        const hasDesc=summary&&!info.label.includes(summary);
+        const label=hasDesc?info.label+' — '+summary:info.label;
+        const option=el('option',{value:id,disabled:added},added?label+' (Added)':label);
+        option.dataset.shortLabel=added?info.label+' (Added)':info.label;
+        if(hasDesc)option.dataset.description=summary;
+        if(added)option.dataset.added='1';
+        groupLibrary.append(option);
       }
       groupLibrary.value='';
     }
   }
   const add=button('Add',()=>{if(library.value&&!order.includes(library.value)){order.push(library.value);paint();}});
-  const addControls=quick?el('div',{class:'toolbar'},library,add):
+  const addControls=quick?el('div',{class:'toolbar floating-add-row'},library,add):
     el('div',{class:'stack floating-add-controls'},
-      field('Single command',el('div',{class:'toolbar'},library,add)),
-      field('Expandable group',el('div',{class:'toolbar'},groupLibrary,
+      field('Single command',el('div',{class:'toolbar floating-add-row'},library,add)),
+      field('Expandable group',el('div',{class:'toolbar floating-add-row'},groupLibrary,
         button('Add Group',()=>{if(groupLibrary.value&&!order.includes(groupLibrary.value)){order.push(groupLibrary.value);paint();}},'Add group'))));
   const body=el('div',{class:'stack floating-editor-body'},previewArea,addControls,selected);
   if(!quick){

@@ -361,7 +361,7 @@ dialog:not(.pad-screen):not(#action-search-dialog) {
 .floating-editor{width:min(38rem,95vw)}
 .floating-editor-row>span{flex:1;min-width:6rem;overflow-wrap:anywhere}
 .floating-preview-area {
-  display:flex;align-items:safe center;justify-content:safe center;min-width:0;max-height:min(230px,36vh);
+  display:flex;align-items:safe center;justify-content:safe center;min-width:0;max-width:100%;max-height:min(230px,36vh);
   overflow:auto;padding:8px;overscroll-behavior:contain;
   background:linear-gradient(125deg,#39415b,#a1aabe);border-radius:8px;
 }
@@ -387,12 +387,16 @@ dialog:not(.pad-screen):not(#action-search-dialog) {
 #streaming-stage.streaming-connecting #streaming-secondary{opacity:0;visibility:hidden;pointer-events:none}
 #streaming-stage.streaming-keyboard-open .pad-overlay,
 #streaming-stage.streaming-keyboard-open .pad-overlay .pad-key{visibility:hidden;pointer-events:none}
-dialog.floating-editor[open]{width:min(42rem,calc(100vw - 20px));grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
-.floating-editor-body{display:flex;flex-direction:column;gap:10px;overflow:auto;min-height:0;padding:2px;overscroll-behavior:contain}
-.floating-editor-body>*{flex:none}
-.floating-editor-list{gap:0}
-.floating-add-controls{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:8px}
-.floating-editor-body .field{gap:4px}
+dialog.floating-editor[open]{width:min(42rem,calc(100vw - 20px));max-width:calc(100vw - 20px);grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+.floating-editor-body{display:flex;flex-direction:column;gap:10px;overflow-y:auto;overflow-x:hidden;min-height:0;min-width:0;max-width:100%;padding:2px;overscroll-behavior:contain}
+.floating-editor-body>*{flex:none;min-width:0;max-width:100%}
+.floating-editor-list{gap:0;min-width:0;max-width:100%}
+.floating-add-controls{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:8px;min-width:0;max-width:100%}
+.floating-add-controls .field{min-width:0;max-width:100%}
+.floating-add-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;min-width:0;max-width:100%}
+.floating-add-row>.btn{flex:none;white-space:nowrap}
+.floating-editor .bcm-combo{flex:1 1 0;min-width:0;max-width:100%}
+.floating-editor-body .field{gap:4px;min-width:0;max-width:100%}
 .function-bar .function-bar-items{flex:none;max-width:var(--bar-span);scroll-snap-type:x mandatory;scrollbar-width:none;overflow-y:hidden}
 .function-bar[data-orientation=vertical] .function-bar-items{max-width:none;max-height:var(--bar-span);scroll-snap-type:y mandatory;overflow:hidden auto}
 .function-bar-items>button{scroll-snap-align:start}
@@ -911,9 +915,13 @@ dialog.sequence-preview[open]{display:flex;flex-direction:column}
 .bcm-combo-list{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:.25rem;display:grid;gap:.08rem;align-content:start}
 .bcm-combo-list:focus{outline:none}
 .bcm-combo-group-label{padding:.45rem .55rem .2rem;font-size:.73rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);user-select:none}
-.bcm-combo-option{appearance:none;display:flex;align-items:center;justify-content:space-between;gap:.5rem;width:100%;min-height:2.05rem;padding:.36rem .58rem;border:0;border-radius:7px;background:transparent;color:var(--fg,var(--ink));font:inherit;font-size:.9rem;text-align:left;cursor:pointer;box-sizing:border-box}
-.bcm-combo-option-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;line-height:1.3}
-.bcm-combo-check{flex:none;color:var(--accent);font-weight:700;font-size:.88rem}
+.bcm-combo-option{appearance:none;display:flex;align-items:flex-start;justify-content:space-between;gap:.6rem;width:100%;min-width:0;min-height:2.05rem;padding:.48rem .64rem;border:0;border-radius:7px;background:transparent;color:var(--fg,var(--ink));font:inherit;font-size:.9rem;text-align:left;cursor:pointer;box-sizing:border-box}
+.bcm-combo-option.has-description{padding:.55rem .68rem}
+.bcm-combo-option.has-description+.bcm-combo-option{border-top:1px solid color-mix(in srgb,var(--border,var(--line)) 55%,transparent);border-radius:0 0 7px 7px}
+.bcm-combo-option-text{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;line-height:1.32}
+.bcm-combo-option-title{font-weight:600;line-height:1.3;color:var(--fg,var(--ink));overflow-wrap:anywhere}
+.bcm-combo-option-desc{font-size:.82rem;font-weight:400;line-height:1.38;color:var(--muted);overflow-wrap:anywhere}
+.bcm-combo-check{flex:none;color:var(--accent);font-weight:700;font-size:.88rem;padding-top:.08rem}
 .bcm-combo-option:hover,.bcm-combo-option.is-active{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--fg,var(--ink))}
 .bcm-combo-option.is-selected{background:color-mix(in srgb,var(--accent) 12%,transparent);font-weight:600}
 .bcm-combo-option.is-selected.is-active,.bcm-combo-option.is-selected:hover{background:color-mix(in srgb,var(--accent) 22%,transparent)}
@@ -1026,3 +1034,8 @@ dialog[autofocus]:focus,dialog [tabindex="-1"][autofocus]:focus,.rule-editor h3[
 .layout-output:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 :root[data-pointer-input] .layout-output:focus{outline:none}
 .bcm-combo:has(select[data-parameter]) .bcm-combo-value{white-space:normal;overflow-wrap:anywhere}
+/* Universal horizontal overflow safeguards after container sizing fixes. */
+:is(.field,.toolbar,.tool-line,.card,.panel,.stack,.grid){min-width:0;max-width:100%}
+:is(.toolbar,.tool-line)>.bcm-combo{flex:1 1 10rem;min-width:0;max-width:100%}
+dialog{max-width:calc(100vw - 16px);box-sizing:border-box}
+html,body{max-width:100%;overflow-x:clip}

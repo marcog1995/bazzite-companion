@@ -501,7 +501,8 @@ globalThis.bcmCompanion = (()=>{
     const syncTrigger=()=>{
       const selected=menu.selectedOptions?.[0];
       const text=selected?selected.text:(menu.options[0]?.text||'Select…');
-      valueSpan.textContent=text;
+      const shortText=selected?.dataset?.shortLabel||text;
+      valueSpan.textContent=shortText;
       valueSpan.classList.toggle('is-placeholder',!menu.value);
       trigger.disabled=Boolean(menu.disabled);
       trigger.title=text;
@@ -530,6 +531,8 @@ globalThis.bcmCompanion = (()=>{
           const items=[...child.children].filter(o=>o.tagName==='OPTION'&&!o.disabled).map(o=>({
             value:o.value,
             text:o.text,
+            shortLabel:o.dataset?.shortLabel||'',
+            description:o.dataset?.description||'',
             group:child.label,
             search:[child.label,o.text,o.dataset?.search||'',o.value].join(' ').toLowerCase(),
           }));
@@ -539,6 +542,8 @@ globalThis.bcmCompanion = (()=>{
           const item={
             value:child.value,
             text:child.text,
+            shortLabel:child.dataset?.shortLabel||'',
+            description:child.dataset?.description||'',
             group:'',
             search:[child.text,child.dataset?.search||'',child.value].join(' ').toLowerCase(),
           };
@@ -596,6 +601,13 @@ globalThis.bcmCompanion = (()=>{
           btn.dataset.value=item.value;
           const labelSpan=el('span',item.text,'bcm-combo-option-text');
           if(menu.dataset.parameter||menu.id==='screenAudioDevice')labelSpan.replaceChildren(deviceLabel(item.text));
+          else if(item.shortLabel&&item.description){
+            btn.classList.add('has-description');
+            labelSpan.replaceChildren(
+              el('span',item.shortLabel,'bcm-combo-option-title'),
+              el('small',item.description,'bcm-combo-option-desc')
+            );
+          }
           btn.append(labelSpan);
           if(isSelected){
             const check=el('span','✓','bcm-combo-check');
