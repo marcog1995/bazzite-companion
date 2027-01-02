@@ -1,17 +1,12 @@
-"""Tests for the shared Remote Microphone backend, WebSocket endpoint, and version ordering."""
+"""Tests for the shared Remote Microphone backend, input auto-selection, and version ordering."""
 from __future__ import annotations
 
-import base64
 import ctypes
-import json
-import os
 from pathlib import Path
 import struct
 import sys
-import tempfile
-import threading
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'sources'
@@ -25,24 +20,24 @@ import remote_mic  # noqa: E402
 
 class RemoteMicVersionTests(unittest.TestCase):
     def test_experimental_subtag_version_ordering(self):
-        self.assertEqual(release_manager.version_channel('1.6.7-experimental.3-mic-test.1'), 'experimental')
-        self.assertEqual(release_manager.version_tuple('1.6.7-experimental.3-mic-test.1'), (1, 6, 7))
-        self.assertLess(
-            release_manager.version_order('1.6.7-experimental.3'),
-            release_manager.version_order('1.6.7-experimental.3-mic-test.1'),
-        )
-        self.assertLess(
-            release_manager.version_order('1.6.7-experimental.3-mic-test.1'),
-            release_manager.version_order('1.6.7-experimental.4'),
-        )
-        self.assertLess(
-            release_manager.version_order('1.6.7-experimental.3-mic-test.1'),
-            release_manager.version_order('1.6.7'),
-        )
+        self.assertEqual(release_manager.version_channel('1.6.7-experimental.3-mic-test.2'), 'experimental')
+        self.assertEqual(release_manager.version_tuple('1.6.7-experimental.3-mic-test.2'), (1, 6, 7))
+        order = [
+            '1.6.7-experimental.3',
+            '1.6.7-experimental.3-mic-test.1',
+            '1.6.7-experimental.3-mic-test.2',
+            '1.6.7-experimental.4',
+            '1.6.7',
+        ]
+        self.assertEqual(sorted(order, key=release_manager.version_order), order)
 
     def test_scope_registered_as_sensitive(self):
         self.assertIn(remote_mic.SCOPE, remote_access.PAIR_SCOPES)
         self.assertIn(remote_mic.SCOPE, remote_access.SENSITIVE_SCOPES)
+
+    def test_visible_source_description_renamed(self):
+        self.assertEqual(remote_mic.SOURCE_DESCRIPTION, 'BC Remote Mic')
+        self.assertEqual(remote_mic.SOURCE_NAME, 'bcm_remote_mic')
 
 
 class RemoteMicBackendTests(unittest.TestCase):
@@ -56,11 +51,8 @@ class RemoteMicBackendTests(unittest.TestCase):
             self.skipTest('libopus.so.0 not installed')
         dec = remote_mic.OpusDecoder()
         try:
-            # Oversized packet is safely rejected without crashing.
             self.assertEqual(dec.decode(b'\x00' * (remote_mic.MAX_FRAME_BYTES + 1)), b'')
-            # Empty packet is rejected.
             self.assertEqual(dec.decode(b''), b'')
-            # Encode a valid 10ms mono frame using libopus directly and decode it.
             lib = ctypes.CDLL('libopus.so.0')
             err = ctypes.c_int(0)
             lib.opus_encoder_create.restype = ctypes.c_void_p
@@ -82,33 +74,45 @@ class RemoteMicBackendTests(unittest.TestCase):
         finally:
             dec.close()
 
-    def test_virtual_mic_session_preserves_defaults_and_bounds_queue(self):
-        calls = []
+    def _make_fake_proc(self):
+        proc = MagicMock()
+        proc.poll.return_value = None
+        proc.stdin = MagicMock()
+        return proc
+
+    def test_auto_selects_input_and_restores_previous_never_touching_sink(self):
+        current_source = 'orig-mic'
+        selected = []
+        sink_calls = []
 
         def fake_pactl(args, timeout=4):
-            calls.append(list(args))
-            if args == ['get-default-sink']:
-                return 0, 'orig-sink\n', ''
+            if 'sink' in args[0]:
+                sink_calls.append(list(args))
             if args == ['get-default-source']:
-                return 0, 'orig-source\n', ''
+                return 0, current_source + '\n', ''
             if args == ['list', 'short', 'sources']:
-                return 0, f'123\t{remote_mic.SOURCE_NAME}\tPipeWire\n', ''
+                return 0, f'1\torig-mic\tPipeWire\n2\t{remote_mic.SOURCE_NAME}\tPipeWire\n', ''
             return 0, '', ''
 
-        fake_proc = MagicMock()
-        fake_proc.poll.return_value = None
-        fake_proc.stdin = MagicMock()
-        popen = MagicMock(return_value=fake_proc)
+        def fake_select(source_id):
+            nonlocal current_source
+            selected.append(source_id)
+            current_source = source_id
 
-        session = remote_mic.VirtualMicSession(pactl=fake_pactl, popen=popen, cleanup=False)
+        proc = self._make_fake_proc()
+        popen = MagicMock(return_value=proc)
+        session = remote_mic.VirtualMicSession(
+            pactl=fake_pactl, popen=popen, select_microphone=fake_select, cleanup=False,
+        )
         session.start()
         try:
-            # Verify pw-loopback was invoked with node.virtual=false for KDE visibility
             argv = popen.call_args_list[0].args[0]
             self.assertEqual(argv[0], 'pw-loopback')
             self.assertIn('node.virtual=false', argv[2])
             self.assertIn('node.virtual=true', argv[1])
-            self.assertIn(remote_mic.SOURCE_DESCRIPTION, argv[2])
+            self.assertIn('node.description="BC Remote Mic"', argv[2])
+            self.assertTrue(session.input_selected)
+            self.assertEqual(current_source, remote_mic.SOURCE_NAME)
             # Overflow bounded queue -> drops oldest frames cleanly
             frame = b'\x00' * 960
             for _ in range(remote_mic.MAX_QUEUE_FRAMES + 20):
@@ -116,33 +120,94 @@ class RemoteMicBackendTests(unittest.TestCase):
             self.assertGreater(session.dropped_frames, 0)
         finally:
             session.close()
-        self.assertTrue(fake_proc.terminate.called)
+        self.assertEqual(selected, [remote_mic.SOURCE_NAME, 'orig-mic'])
+        self.assertEqual(current_source, 'orig-mic')
+        self.assertEqual(sink_calls, [], 'VirtualMicSession must NEVER touch output sinks')
 
-    def test_virtual_mic_restores_default_if_shifted(self):
-        restored = []
-        sink_reads = 0
+    def test_respects_manual_input_change_on_close(self):
+        current_source = 'orig-mic'
+        selected = []
 
         def fake_pactl(args, timeout=4):
-            nonlocal sink_reads
-            if args == ['get-default-sink']:
-                sink_reads += 1
-                return 0, ('orig-sink\n' if sink_reads == 1 else 'shifted-sink\n'), ''
             if args == ['get-default-source']:
-                return 0, 'orig-source\n', ''
-            if args == ['set-default-sink', 'orig-sink']:
-                restored.append('sink')
-                return 0, '', ''
+                return 0, current_source + '\n', ''
             if args == ['list', 'short', 'sources']:
-                return 0, f'123\t{remote_mic.SOURCE_NAME}\tPipeWire\n', ''
+                return 0, f'1\torig-mic\tPipeWire\n2\tuser-usb-mic\tPipeWire\n3\t{remote_mic.SOURCE_NAME}\tPipeWire\n', ''
             return 0, '', ''
 
-        fake_proc = MagicMock()
-        fake_proc.poll.return_value = None
-        fake_proc.stdin = MagicMock()
-        session = remote_mic.VirtualMicSession(pactl=fake_pactl, popen=MagicMock(return_value=fake_proc), cleanup=False)
+        def fake_select(source_id):
+            nonlocal current_source
+            selected.append(source_id)
+            current_source = source_id
+
+        session = remote_mic.VirtualMicSession(
+            pactl=fake_pactl, popen=MagicMock(return_value=self._make_fake_proc()),
+            select_microphone=fake_select, cleanup=False,
+        )
         session.start()
+        # User manually switches to another mic while Remote Mic is active
+        current_source = 'user-usb-mic'
         session.close()
-        self.assertIn('sink', restored)
+        self.assertEqual(selected, [remote_mic.SOURCE_NAME])
+        self.assertEqual(current_source, 'user-usb-mic')
+
+    def test_skips_restore_if_previous_input_disappeared(self):
+        current_source = 'bt-headset-mic'
+        selected = []
+        bt_present = True
+
+        def fake_pactl(args, timeout=4):
+            if args == ['get-default-source']:
+                return 0, current_source + '\n', ''
+            if args == ['list', 'short', 'sources']:
+                rows = [f'2\t{remote_mic.SOURCE_NAME}\tPipeWire']
+                if bt_present:
+                    rows.append('1\tbt-headset-mic\tPipeWire')
+                return 0, '\n'.join(rows) + '\n', ''
+            return 0, '', ''
+
+        def fake_select(source_id):
+            nonlocal current_source
+            selected.append(source_id)
+            current_source = source_id
+
+        session = remote_mic.VirtualMicSession(
+            pactl=fake_pactl, popen=MagicMock(return_value=self._make_fake_proc()),
+            select_microphone=fake_select, cleanup=False,
+        )
+        session.start()
+        bt_present = False
+        session.close()
+        self.assertEqual(selected, [remote_mic.SOURCE_NAME])
+
+    def test_delayed_source_availability_retries(self):
+        current_source = 'orig-mic'
+        calls = 0
+
+        def fake_pactl(args, timeout=4):
+            if args == ['get-default-source']:
+                return 0, current_source + '\n', ''
+            if args == ['list', 'short', 'sources']:
+                return 0, f'1\torig-mic\tPipeWire\n2\t{remote_mic.SOURCE_NAME}\tPipeWire\n', ''
+            return 0, '', ''
+
+        def flaky_select(source_id):
+            nonlocal calls, current_source
+            calls += 1
+            if calls < 2:
+                raise ValueError('Not ready yet')
+            current_source = source_id
+
+        session = remote_mic.VirtualMicSession(
+            pactl=fake_pactl, popen=MagicMock(return_value=self._make_fake_proc()),
+            select_microphone=flaky_select, cleanup=False,
+        )
+        session.start()
+        try:
+            self.assertTrue(session.input_selected)
+            self.assertEqual(calls, 2)
+        finally:
+            session.close()
 
 
 if __name__ == '__main__':

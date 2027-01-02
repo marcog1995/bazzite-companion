@@ -340,7 +340,8 @@ class InputSocketHandler:
         session = None
         decoder = None
         try:
-            session = remote_mic.VirtualMicSession()
+            selector = getattr(getattr(core, 'DISPLAY_AUDIO', None), 'select_microphone', None)
+            session = remote_mic.VirtualMicSession(select_microphone=selector)
             session.start()
             try:
                 decoder = remote_mic.OpusDecoder()
@@ -363,6 +364,7 @@ class InputSocketHandler:
                 'frameSamples': remote_mic.FRAME_SAMPLES,
                 'opus': decoder is not None,
                 'source': remote_mic.SOURCE_DESCRIPTION,
+                'inputSelected': bool(session.input_selected),
             }).encode('utf-8')
             self._websocket_send(1, ready)
             muted = False

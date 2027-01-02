@@ -298,34 +298,54 @@ export async function quickPicker(pc,state,h,key,name){
     }
     if(key==='remote-mic'){
       content.removeAttribute('aria-live');
-      const status=node('p',{class:'small mic-status',role:'status'});
+      const header=dialog.querySelector('.toolbar.spread');
+      if(header){
+        header.className='mic-picker-head';
+        const closeBtn=header.querySelector('button');
+        if(closeBtn){
+          closeBtn.textContent='×';
+          closeBtn.className='btn mic-picker-close';
+          closeBtn.setAttribute('aria-label','Close');
+          closeBtn.title='Close';
+        }
+      }
+      const status=node('p',{class:'mic-picker-state stopped',role:'status'});
       const meter=node('div',{class:'mic-meter',role:'meter','aria-label':'Microphone level','aria-valuemin':'0','aria-valuemax':'100','aria-valuenow':'0'});
       const bar=node('div',{class:'mic-meter-bar'});
       meter.append(bar);
-      const toggle=button('Start Microphone',async()=>{
+      const toggle=button('Start',async()=>{
         if(remoteMic.isActive()&&remoteMic.pc?.id===pc.id)remoteMic.stop();
         else await remoteMic.start(pc,'standalone');
-      },{kind:'primary'});
-      const mute=button('Mute',()=>remoteMic.toggleMute());
+      },{kind:'primary',symbol:'mic'});
+      const mute=button('Mute',()=>remoteMic.toggleMute(),{symbol:'mic-off'});
       const errorBox=notice('');
       errorBox.hidden=true;
-      const hint=node('p',{class:'small muted'},'Uses the microphone selected automatically by your device OS. Select "Bazzite Companion Remote Microphone" in PC apps (the PC default mic is never changed). Background and lock-screen capture may be paused by the browser.');
+      const hint=node('p',{class:'mic-picker-note'},'Uses your device’s automatic microphone. Background and lock-screen capture depend on your browser.');
       const render=snap=>{
         const mine=snap.pcId===pc.id||!snap.pcId;
         const active=mine&&snap.active;
-        const label=snap.state==='connecting'?'Connecting…':snap.state==='reconnecting'?'Reconnecting…':
-          active?(snap.muted?'Muted':'Transmitting'+(snap.codec?' ('+snap.codec.toUpperCase()+')':'')):
-          snap.state==='error'?'Error':'Off';
-        status.textContent='Status: '+label;
-        toggle.textContent=active?'Stop Microphone':'Start Microphone';
+        const isError=mine&&snap.state==='error';
+        const tone=isError?'error':
+          (mine&&(snap.state==='connecting'||snap.state==='reconnecting'))?'connecting':
+          active?(snap.muted?'muted':'active'):'stopped';
+        const label=mine&&snap.state==='connecting'?'Connecting…':
+          mine&&snap.state==='reconnecting'?'Reconnecting…':
+          active?(snap.muted?'Muted':'Microphone active'):
+          isError?'Microphone unavailable':'Microphone inactive';
+        status.className='mic-picker-state '+tone;
+        status.replaceChildren(icon(active&&!snap.muted?'mic':'mic-off'),node('span',{},label));
+        toggle.textContent=active?'Stop':'Start';
         toggle.className='btn '+(active?'danger':'primary');
+        toggle.prepend(icon(active?'stop':'mic'));
+        mute.hidden=!active;
         mute.disabled=!active||snap.state==='connecting';
-        mute.textContent=snap.muted?'Unmute':'Mute';
+        mute.replaceChildren(icon(snap.muted?'mic':'mic-off'),node('span',{},snap.muted?'Unmute':'Mute'));
+        meter.hidden=!active;
         const pct=Math.round((active&&!snap.muted?snap.level:0)*100);
         bar.style.width=pct+'%';
         meter.setAttribute('aria-valuenow',String(pct));
-        errorBox.textContent=snap.error||'';
-        errorBox.hidden=!snap.error;
+        errorBox.textContent=isError?(snap.error||''):'';
+        errorBox.hidden=!isError||!snap.error;
       };
       const unsubscribe=remoteMic.subscribe(render);
       dialog.addEventListener('close',unsubscribe,{once:true});

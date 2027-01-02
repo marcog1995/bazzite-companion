@@ -1,5 +1,16 @@
 # Release notes
 
+## 1.6.7-experimental.3-mic-test.2
+
+### Experimental pre-release · 2027-01-02
+
+- Automatically select **BC Remote Mic** as the PC's default input when Remote Microphone starts (reusing Bazzite Companion's existing `select_microphone` backend with bounded retries and verification) and restore the previous input on stop only if it is still available and the user has not switched manually.
+- Fix intermittent dual audio output when stopping Remote Microphone during streaming by strictly removing all default output-sink reads/writes from `VirtualMicSession`.
+- Rename the exposed PipeWire microphone description from `Bazzite Companion Remote Microphone` to **BC Remote Mic** while keeping the internal node name (`bcm_remote_mic`) stable.
+- Add automatic client-side capture recovery on `devicechange`, track `ended`/`mute`, `AudioContext` interruption, `audioSession` state changes and callback stall watchdog (silent audio never triggers recovery) to recover after AirPods/Bluetooth disconnection without restarting the session or streaming.
+- Replace the overlapping global banner with a compact interactive microphone indicator and popover inside the main BC Remote header (hidden automatically during fullscreen streaming).
+- Refine the **Remote Microphone** Quick Control dialog with a compact `×` close button, semantic statuses (`Microphone inactive`, `Connecting…`, `Microphone active`, `Muted`, `Reconnecting…`, `Microphone unavailable`), contextual controls and a shorter automatic-routing note.
+
 ## 1.6.7-experimental.3-mic-test.1
 
 ### Experimental pre-release · 2027-01-02

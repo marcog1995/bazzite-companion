@@ -676,22 +676,55 @@ document.getElementById('timer-banner').onclick=()=>{
   if(powerControlsAvailable(pc,state()))void quickPicker(pc,state(),handlers,'sleep-timer','Power Timer');
 };
 {
-  const micBanner=document.getElementById('mic-banner');
-  const micLabel=document.getElementById('mic-banner-label');
-  const micMute=document.getElementById('mic-banner-mute');
-  const micStop=document.getElementById('mic-banner-stop');
-  if(micBanner){
-    micMute.onclick=()=>remoteMic.toggleMute();
-    micStop.onclick=()=>remoteMic.stop();
+  const micWrap=document.getElementById('header-mic');
+  const micMuteBtn=document.getElementById('header-mic-mute');
+  const micToggleBtn=document.getElementById('header-mic-toggle');
+  const micPopover=document.getElementById('header-mic-popover');
+  const micStatus=document.getElementById('header-mic-status');
+  const micPopMute=document.getElementById('header-mic-popover-mute');
+  const micStopBtn=document.getElementById('header-mic-stop');
+  if(micWrap){
+    const closePopover=()=>{
+      micPopover.hidden=true;
+      micToggleBtn.setAttribute('aria-expanded','false');
+    };
+    micMuteBtn.onclick=()=>remoteMic.toggleMute();
+    micPopMute.onclick=()=>remoteMic.toggleMute();
+    micStopBtn.onclick=()=>{ closePopover(); remoteMic.stop(); };
+    micToggleBtn.onclick=event=>{
+      event.stopPropagation();
+      const open=micPopover.hidden;
+      micPopover.hidden=!open;
+      micToggleBtn.setAttribute('aria-expanded',String(open));
+    };
+    document.addEventListener('click',event=>{
+      if(!micPopover.hidden&&!micWrap.contains(event.target))closePopover();
+    });
+    document.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&!micPopover.hidden)closePopover();
+    });
     remoteMic.subscribe(snap=>{
-      micBanner.hidden=!snap.active;
-      if(snap.active){
-        micBanner.classList.toggle('muted',snap.muted);
-        micLabel.textContent=snap.state==='connecting'?'Remote Mic connecting…':
-          snap.state==='reconnecting'?'Remote Mic reconnecting…':
-          snap.muted?'Remote Mic muted':'Remote Mic live';
-        micMute.textContent=snap.muted?'Unmute':'Mute';
-        micMute.disabled=snap.state==='connecting';
+      const visible=snap.active||snap.state==='error';
+      micWrap.hidden=!visible;
+      if(!visible){
+        closePopover();
+      }else{
+        const tone=snap.state==='error'?'error':
+          (snap.state==='connecting'||snap.state==='reconnecting')?'connecting':
+          snap.muted?'muted':'active';
+        micWrap.className='header-mic '+tone;
+        micMuteBtn.replaceChildren(icon(snap.muted||snap.state==='error'?'mic-off':'mic'));
+        const actionLabel=snap.muted?'Unmute Remote Microphone':'Mute Remote Microphone';
+        micMuteBtn.setAttribute('aria-label',actionLabel);
+        micMuteBtn.title=actionLabel;
+        micMuteBtn.disabled=!snap.active||snap.state==='connecting';
+        const statusText=snap.state==='connecting'?'Connecting…':
+          snap.state==='reconnecting'?'Reconnecting…':
+          snap.state==='error'?'Microphone unavailable':
+          snap.muted?'Muted':'Microphone active';
+        micStatus.textContent=statusText;
+        micPopMute.textContent=snap.muted?'Unmute':'Mute';
+        micPopMute.disabled=!snap.active||snap.state==='connecting';
       }
       activeStream?.controls?.refresh?.();
       updates.changed();

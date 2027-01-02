@@ -24,6 +24,19 @@
   <a class="skip" href="#content">Skip to content</a>
   <header class="masthead">
     <a class="brand" href="#dashboard" aria-label="Remote"><img src="icons/icon-192.png?v=__ICON_VERSION__" alt="" width="42" height="42"><span><span class="brand-long">Bazzite Companion</span><span class="brand-short">BC</span> <strong>Remote</strong></span></a>
+    <div id="header-mic" class="header-mic" hidden>
+      <button type="button" id="header-mic-mute" class="header-mic-btn" aria-label="Mute Remote Microphone" title="Mute Remote Microphone"></button>
+      <button type="button" id="header-mic-toggle" class="header-mic-btn header-mic-chevron" aria-label="Remote Microphone controls" aria-expanded="false" aria-controls="header-mic-popover">
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div id="header-mic-popover" class="header-mic-popover" role="dialog" aria-label="Remote Microphone" hidden>
+        <p id="header-mic-status" class="header-mic-status"></p>
+        <div class="header-mic-actions">
+          <button type="button" class="btn tiny" id="header-mic-popover-mute">Mute</button>
+          <button type="button" class="btn tiny danger" id="header-mic-stop">Stop</button>
+        </div>
+      </div>
+    </div>
     <button id="search-actions" type="button" aria-label="Search Actions" title="Search Actions">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
     </button>
@@ -36,12 +49,6 @@
     </details>
   </header>
   <button type="button" id="timer-banner" hidden></button>
-  <div id="mic-banner" class="mic-banner" role="status" aria-live="polite" hidden>
-    <span class="mic-banner-dot" aria-hidden="true"></span>
-    <span id="mic-banner-label">Remote Microphone active</span>
-    <button type="button" class="btn tiny" id="mic-banner-mute">Mute</button>
-    <button type="button" class="btn tiny danger" id="mic-banner-stop">Stop</button>
-  </div>
   <div class="shell">
     <main id="content" tabindex="-1">
       <div id="banner" aria-live="polite"></div>

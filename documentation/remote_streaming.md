@@ -168,8 +168,8 @@ In Game Mode, the virtual gamepad’s Quick Access button uses the supported Ste
 
 ## Microphone during streaming
 
-When a paired device has the **Remote Microphone** permission, you can toggle the microphone from the **Streaming Quick Menu** or add **Microphone** to the configurable **Function Bar**. It shares the same PipeWire **Bazzite Companion Remote Microphone** input (`pw-loopback`) as the standalone Quick Control without restarting or reconfiguring video capture.
+When a paired device has the **Remote Microphone** permission, you can toggle the microphone from the **Streaming Quick Menu** or add **Microphone** to the configurable **Function Bar**. It shares the same PipeWire **BC Remote Mic** input (`pw-loopback`) as the standalone Quick Control without restarting or reconfiguring video capture.
 
+- Bazzite Companion automatically selects **BC Remote Mic** as the PC's default input when started and restores the previous input on stop (unless you switched manually or the old input disappeared). It never changes the audio output sink.
 - Stopping a stream ends the microphone only if it was started during that stream; a standalone session started earlier stays active until you stop it.
-- In PC applications (Steam, Discord, games), select **Bazzite Companion Remote Microphone** manually; the system default microphone is never altered.
 - On iOS with AirPods/Bluetooth headsets, simultaneous microphone capture uses the OS voice session, which can shift volume and apply voice ducking while speaking.

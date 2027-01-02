@@ -1,8 +1,8 @@
 """Shared Remote Microphone backend (Opus/PCM16 over WSS -> PipeWire pw-loopback).
 
 Leaf module: imports only Python standard library modules.
-Never alters the user's default PipeWire sink or source and never records or
-persists audio data.
+Reuses Bazzite Companion's existing audio selector for input switching when
+provided, NEVER touches output sinks, and never records or persists audio data.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ SCOPE = 'remote-mic'
 SUBPROTOCOL = 'bcm-remote-mic-v1'
 SOURCE_NAME = 'bcm_remote_mic'
 INTERNAL_SINK_NAME = 'bcm_remote_mic_in'
-SOURCE_DESCRIPTION = 'Bazzite Companion Remote Microphone'
+SOURCE_DESCRIPTION = 'BC Remote Mic'
 
 RATE = 48000
 CHANNELS = 1
@@ -31,6 +31,8 @@ IDLE_TIMEOUT = 15.0
 PONG_TIMEOUT = 6.0
 AUTHORIZATION_INTERVAL = 20.0
 CAPTURE_LATENCY_MS = 15
+SELECT_RETRIES = 6
+SELECT_RETRY_DELAY = 0.25
 
 FRAME_PCM16 = 0x02
 FRAME_PING = 0x03
@@ -114,6 +116,17 @@ def cleanup_stale():
             pass
 
 
+def _source_exists(pactl, source_name):
+    rc, sources, _ = pactl(['list', 'short', 'sources'], timeout=2)
+    if rc != 0:
+        return False
+    for line in sources.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == source_name:
+            return True
+    return False
+
+
 class OpusDecoder:
     """Bounded ctypes wrapper around libopus.so.0 for 48 kHz mono decoding."""
 
@@ -156,20 +169,25 @@ class OpusDecoder:
 
 
 class VirtualMicSession:
-    """Expose a non-virtual PipeWire Audio/Source via pw-loopback for KDE visibility."""
+    """Expose a non-virtual PipeWire Audio/Source via pw-loopback and select it as input.
+
+    Strictly manages ONLY the default audio input source: never reads, caches, or
+    modifies the default output sink.
+    """
 
     def __init__(self, *, name=SOURCE_NAME, description=SOURCE_DESCRIPTION,
-                 pactl=None, popen=None, cleanup=True):
+                 pactl=None, popen=None, select_microphone=None, cleanup=True):
         self.name = name
         self.in_name = f'{name}_in'
         self.description = description
         self._pactl = pactl or _run_pactl
         self._popen = popen or subprocess.Popen
+        self._select_microphone = select_microphone
         self._cleanup = cleanup
         self._loopback = None
         self._pacat = None
-        self._orig_sink = ''
         self._orig_source = ''
+        self.input_selected = False
         self._queue = queue.Queue(maxsize=MAX_QUEUE_FRAMES)
         self._stop = threading.Event()
         self._thread = None
@@ -180,10 +198,10 @@ class VirtualMicSession:
     def start(self):
         if self._cleanup:
             cleanup_stale()
-        rc_s, out_s, _ = self._pactl(['get-default-sink'], timeout=3)
         rc_i, out_i, _ = self._pactl(['get-default-source'], timeout=3)
-        self._orig_sink = out_s.strip() if rc_s == 0 else ''
-        self._orig_source = out_i.strip() if rc_i == 0 else ''
+        current_source = out_i.strip() if rc_i == 0 else ''
+        # Remember the previous input only if it is a different source.
+        self._orig_source = current_source if (current_source and current_source != self.name) else ''
         env = user_audio_env()
         self._loopback = self._popen(
             [
@@ -199,31 +217,55 @@ class VirtualMicSession:
             stderr=subprocess.DEVNULL,
             env=env,
         )
-        # Wait briefly for PipeWire to register the Audio/Source node.
-        deadline = time.monotonic() + 2.5
+        # Wait boundedly for PipeWire to register the Audio/Source node.
+        deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline:
             if self._loopback.poll() is not None:
                 raise RuntimeError('Virtual microphone service exited unexpectedly.')
-            rc, sources, _ = self._pactl(['list', 'short', 'sources'], timeout=2)
-            if rc == 0 and self.name in sources:
+            if _source_exists(self._pactl, self.name):
                 break
             time.sleep(0.1)
-        self._preserve_defaults()
+        self.input_selected = self._select_input_verified(self.name)
         self._stop.clear()
         self._thread = threading.Thread(
             target=self._writer_loop, daemon=True, name='bcm-remote-mic-writer',
         )
         self._thread.start()
 
-    def _preserve_defaults(self):
-        if self._orig_sink:
-            rc, cur, _ = self._pactl(['get-default-sink'], timeout=2)
-            if rc == 0 and cur.strip() and cur.strip() != self._orig_sink:
-                self._pactl(['set-default-sink', self._orig_sink], timeout=2)
-        if self._orig_source:
-            rc, cur, _ = self._pactl(['get-default-source'], timeout=2)
-            if rc == 0 and cur.strip() and cur.strip() != self._orig_source:
-                self._pactl(['set-default-source', self._orig_source], timeout=2)
+    def _apply_input(self, source_id):
+        if callable(self._select_microphone):
+            self._select_microphone(source_id)
+            return True
+        rc, _, _ = self._pactl(['set-default-source', source_id], timeout=3)
+        return rc == 0
+
+    def _select_input_verified(self, source_id):
+        for attempt in range(SELECT_RETRIES):
+            try:
+                if self._apply_input(source_id):
+                    rc, cur, _ = self._pactl(['get-default-source'], timeout=2)
+                    if rc == 0 and cur.strip() == source_id:
+                        return True
+            except (OSError, ValueError, RuntimeError):
+                pass
+            if attempt + 1 < SELECT_RETRIES:
+                time.sleep(SELECT_RETRY_DELAY)
+        return False
+
+    def _restore_previous_input(self):
+        if not self._orig_source or not self.input_selected:
+            return
+        rc, cur, _ = self._pactl(['get-default-source'], timeout=2)
+        if rc != 0 or cur.strip() != self.name:
+            # User switched input manually while Remote Mic was active; respect it.
+            return
+        if not _source_exists(self._pactl, self._orig_source):
+            # Previous input is no longer available; let OS audio policy decide.
+            return
+        try:
+            self._apply_input(self._orig_source)
+        except (OSError, ValueError, RuntimeError):
+            pass
 
     def write(self, pcm_s16le):
         if self._closed or not pcm_s16le or (len(pcm_s16le) % 2):
@@ -315,6 +357,6 @@ class VirtualMicSession:
             self._thread = None
         self._stop_process(self._pacat, close_stdin=True)
         self._pacat = None
+        self._restore_previous_input()
         self._stop_process(self._loopback)
         self._loopback = None
-        self._preserve_defaults()
