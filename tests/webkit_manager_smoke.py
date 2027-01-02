@@ -1371,8 +1371,8 @@ def exercise(html, origin, width):
     assert run('''return document.querySelector('#bcm-remote').classList.contains('visible') &&
       document.querySelector('#remote-connections').classList.contains('visible') &&
       document.querySelector('#tab-remote-connections').getAttribute('aria-selected') === 'true' &&
-      document.querySelector('#remote-connections [data-remote-connection=https] #remoteAutomatic') !== null &&
-      document.querySelector('#remote-connections [data-remote-connection=https] #remoteAdvanced') !== null &&
+      document.querySelector('#remote-connections #remoteHttpsPanels #remoteAutomatic') !== null &&
+      document.querySelector('#remote-connections #remoteHttpsPanels #remoteAdvanced') !== null &&
       document.querySelector('#remote-paired #remotePairDevice') !== null &&
       document.querySelector('#remote-paired #remoteDevices') !== null &&
       document.querySelector('#remote-wake #lanWakePanel') !== null &&
