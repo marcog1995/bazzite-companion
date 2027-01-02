@@ -533,9 +533,8 @@
    watchLocalChanges();
    setEditMode(false);
    if(miniTimer){clearInterval(miniTimer);miniTimer=null;}
-   if(typeof loadState==='function')loadState().then(()=>{
-    if(page&&document.documentElement.dataset.mode!=='mini')tab(page);
-   }).catch(()=>{});
+   if(page)tab(page);
+   if(typeof loadState==='function')loadState().catch(()=>{});
    if(typeof loadReleaseCheck==='function')void loadReleaseCheck();
   }
  };

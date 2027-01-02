@@ -356,11 +356,15 @@ def ssh_command_catalog(known=None, *, reviewed_cec=False):
 # simple prompt for operations that can abruptly terminate the PC session.
 HIGH_RISK_TESTS = {
     ('system','Restart Display Manager'),
-    ('power','Power off PC'), ('power','Reboot PC'),
+    ('power','Power off PC'), ('power','Reboot PC'), ('power','Suspend PC'),
+    ('steam','Restart Steam'), ('steam','Restart Gamescope'), ('steam','Quit active game'),
+    ('sessions','Switch to KDE Plasma'), ('sessions','Switch to Desktop Mode'), ('sessions','Switch to Game Mode'),
 }
 HIGH_RISK_ALIAS_TARGETS = {
     'builtin:DisplayManagerRestart',
-    'builtin:PowerOff', 'builtin:PowerReboot',
+    'builtin:PowerOff', 'builtin:PowerReboot', 'builtin:PowerSuspend',
+    'builtin:SteamRestart', 'builtin:GamescopeRestart', 'builtin:SteamQuitGame',
+    'builtin:PlasmaDesktop', 'builtin:SteamGameMode',
 }
 
 

@@ -107,11 +107,30 @@ _lock = threading.Lock()
 _context = None
 
 
-def _open_page(page):
-    if page in PAGES and release_manager.APP_FILE.is_file() and not release_manager.APP_FILE.is_symlink():
-        from gi.repository import Gio
-        Gio.Subprocess.new(['/usr/bin/python3',str(release_manager.APP_FILE),'--page',page],
-                           Gio.SubprocessFlags.STDOUT_SILENCE|Gio.SubprocessFlags.STDERR_SILENCE)
+def _open_page(page, token=''):
+    if page not in PAGES:
+        return
+    from gi.repository import Gio, GLib
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION,None)
+    app = bcm_paths.APP_ID
+    path = '/'+app.replace('.','/')
+    platform = {'activation-token':GLib.Variant('s',token)} if token else {}
+    try:
+        # Activate the existing GTK instance without starting another server.
+        bus.call_sync(app,path,'org.gtk.Actions','Describe',GLib.Variant('(s)',('show-page',)),
+                      None,Gio.DBusCallFlags.NO_AUTO_START,1500,None)
+        bus.call_sync(app,path,'org.freedesktop.Application','ActivateAction',
+                      GLib.Variant('(sava{sv})',('show-page',[GLib.Variant('s',page)],platform)),
+                      None,Gio.DBusCallFlags.NO_AUTO_START,2500,None)
+        return
+    except GLib.Error:
+        # No Manager or a previous version without the action.
+        pass
+    if release_manager.APP_FILE.is_file() and not release_manager.APP_FILE.is_symlink():
+        launcher = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDOUT_SILENCE|Gio.SubprocessFlags.STDERR_SILENCE)
+        if token:
+            launcher.setenv('XDG_ACTIVATION_TOKEN',token,True)
+        launcher.spawnv(['/usr/bin/python3',str(release_manager.APP_FILE),'--page',page])
 
 
 def _listen(bus,context,subscription):
@@ -136,13 +155,17 @@ def notify(message,page='manager-settings'):
         image = icon[1] if icon else Path(__file__).parent/'assets/bcm-icon.png'
         image = str(image) if image.is_file() else bcm_paths.SLUG
         def event(conn,sender,path,iface,signal,args,*_):
-            if signal not in ('ActionInvoked','NotificationClosed'):
+            if signal not in ('ActionInvoked','NotificationClosed','ActivationToken'):
                 return
             number,value = args.unpack()
             with _lock:
+                if signal=='ActivationToken':
+                    if number in _pending and isinstance(value,str) and len(value)<=4096:
+                        _pending[number]=(*_pending[number][:2],value)
+                    return
                 target = _pending.pop(number,None)
             if target and signal=='ActionInvoked' and value=='default':
-                _open_page(target[0])
+                _open_page(target[0],target[2])
         with _lock:
             number, = bus.call_sync(_NOTIFY,'/org/freedesktop/Notifications',_NOTIFY,'Notify',
                 GLib.Variant('(susssasa{sv}i)',('Bazzite Companion',0,image,'Bazzite Companion',
@@ -160,7 +183,7 @@ def notify(message,page='manager-settings'):
                 def expire(*_):
                     with _lock:
                         now = time.monotonic()
-                        for key,(_,start) in list(_pending.items()):
+                        for key,(_,start,_) in list(_pending.items()):
                             if now-start>=600:
                                 _pending.pop(key)
                     return True
@@ -169,7 +192,7 @@ def notify(message,page='manager-settings'):
                 timeout.attach(context)
                 _context = context
                 threading.Thread(target=_listen,args=(bus,context,sub),daemon=True).start()
-            _pending[number] = (page,time.monotonic())
+            _pending[number] = (page,time.monotonic(),'')
             if len(_pending)>64:
                 _pending.pop(next(iter(_pending)))
         return True

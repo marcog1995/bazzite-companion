@@ -545,6 +545,7 @@ def _run_webkit_desktop_window(http, url):
                     window.maximize()
             _load_mode(state,url,mode,page,view.load_uri,
                        lambda code: view.evaluate_javascript(code,-1,None,None,None,None))
+            window.unminimize()
             window.present()
             view.queue_draw()
 
@@ -629,6 +630,14 @@ def _run_webkit_desktop_window(http, url):
             application.activate()
         return 0
 
+    def show_page(_action, parameter):
+        page = parameter.get_string()
+        if page in desktop_tools.PAGES and window_hooks['show']:
+            window_hooks['show'](page)
+
+    action = Gio.SimpleAction.new('show-page',GLib.VariantType.new('s'))
+    action.connect('activate',show_page)
+    app.add_action(action)
     app.connect('command-line',command_line)
     app.connect('activate', activate)
     timer = GLib.timeout_add(150, check_server_stopped)
