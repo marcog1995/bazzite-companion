@@ -807,7 +807,7 @@ test('validates floating control preferences and preserves independent orientati
   assert.equal(normalized.opacity,100);
   assert.deepEqual(normalized.positions.portrait.collapsed,{x:.8,y:.7});
   assert.deepEqual(normalized.positions.landscape.bar,{x:1,y:0});
-  for(const id of ['gamepad','app-launcher','favorite-actions','audio-output']){
+  for(const id of ['gamepad','app-launcher','steam-control','favorite-actions','audio-output']){
     const saved=streamingPreferences({hold:id,quick:[id],bar:['ctrl',id]});
     assert.equal(saved.hold,id);
     assert.deepEqual(saved.bar,['ctrl',id]);

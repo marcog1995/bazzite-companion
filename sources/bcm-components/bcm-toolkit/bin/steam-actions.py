@@ -4,7 +4,6 @@ Session changes use transient user services to survive HID listener exit.
 """
 from __future__ import annotations
 import argparse
-import json
 import select
 import os
 from pathlib import Path
@@ -191,7 +190,7 @@ def focused_pid():
     return None
 
 
-def close_selected(expected, proofs):
+def terminate_game(expected, proofs):
     """Pin each reviewed process before sending any signals, including escalation."""
     if not expected or not expected.isdecimal() or not proofs:
         raise RuntimeError("Missing selected game")
@@ -243,7 +242,7 @@ def force_quit_game():
     if not tagged:
         raise RuntimeError("No recognized Steam/Proton game process; no action taken")
     target = None
-    focus = focused_pid()
+    focus = focused_pid() if len(tagged)>1 else None
     if focus is not None:
         for app, ps in tagged.items():
             if any(p[0] == focus for p in ps):
@@ -253,11 +252,14 @@ def force_quit_game():
         target = next(iter(tagged))
     if target is None:
         raise RuntimeError("Multiple games recognized and focused window unclear; no process terminated")
-    victims = [(pid, comm, start) for pid, comm, start, _ in tagged[target]]
-    print(f"Force-closing Steam game appid={target}; recognized processes: {len(victims)}")
-    safe_signal(victims, signal.SIGTERM)
-    time.sleep(1.8)
-    safe_signal(victims, signal.SIGKILL)
+    victims = []
+    for pid, _, start, path in tagged[target]:
+        try:
+            label = (path/'stat').read_text().rsplit(')',1)[0]
+        except FileNotFoundError:
+            continue
+        victims.append((target,str(pid),int(start),label))
+    terminate_game(target,victims)
 
 
 def refresh_ui():
@@ -375,16 +377,12 @@ def main():
     ap.add_argument("action", choices=sorted(ALL))
     ap.add_argument("--dry-run", action="store_true", help="check without running the action")
     ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
-    ap.add_argument("--selected", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.dry_run:
         print(f"ACTION TEST: {args.action} -> SIMULATED; no action was executed")
         return
     if os.geteuid() == 0:
         ap.error("Do not run as root")
-    if args.action=="force-quit-game" and (args.selected or "BCM_EXPECTED_GAME" in os.environ):
-        close_selected(os.environ.get("BCM_EXPECTED_GAME"),json.loads(os.environ.get("BCM_GAME_PROOFS","[]")))
-        return
     if args.action in HIGH_RISK and not args.worker:
         # Run high-risk actions in a dedicated user unit that survives session changes.
         unit = f"scs-{args.action}-{os.getpid()}-{int(time.monotonic()*1000) % 1000000}"

@@ -1,4 +1,4 @@
-const panelNames={media:'Media Controls',favorites:'Favorites',quick:'Quick Access',status:'PC Status',game:'Currently Playing'};
+const panelNames={media:'Media Controls',favorites:'Favorites',quick:'Quick Access',status:'PC Status',game:'Steam Status'};
 
 export function dashboardLayout(pc) {
   const saved=pc?.dashboardLayout || {};
@@ -39,7 +39,7 @@ function editDashboard(pc,h) {
   const preview=node('div',{class:'dash-panels layout-preview','aria-label':'Layout preview'});
   const split=select([['stack','Stacked'],['equal','Equal widths'],['wide','Wider first panel'],
     ['narrow','Wider second panel']],draft.split);
-  const available=key=>!['media','status','game'].includes(key)||pc.scopes.includes('control');
+  const available=key=>!['media','status','game'].includes(key)||pc.scopes.includes('control')||key==='game'&&pc.scopes.includes('steam-view');
   const refresh=()=>{
     split.value=draft.split;
     const visible=draft.order.filter(key=>available(key)&&!draft.hidden.includes(key));

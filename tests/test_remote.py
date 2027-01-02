@@ -875,6 +875,41 @@ class RemoteTests(unittest.TestCase):
             push.send(device,previous,('test','body','settings','test'))
             send.assert_not_called()
 
+    def test_steam_delivery_without_open_views(self):
+        push = self.backend.remote_push
+        origin='https://example.test'
+        paired=dict(origin=origin,sub={'endpoint':'fixture'},since=time.time()-5,
+                    categories=['steam'],state={},threshold=15)
+        self.access.write(self.access.DEVICES,{'phone':dict(scopes=['steam-view'],push=paired)})
+        worker=push.steam_bridge.Worker()
+        def update(done):
+            worker.update(dict(context='one',items=[dict(id=12,installed=True,ready=done)],
+                state=dict(status='Connected',idle=done,paused=False,downloads=[
+                    dict(id=12,name='Game',error=False,working=not done,complete=done)])))
+        def cycle():
+            notifications=push.Notifications()
+            notifications.desktop=dict(notify=True,categories=['steam'])
+            notifications.collect({origin},False,None)
+        with (patch.object(self.access,'addon_installed',return_value=True),
+              patch.object(self.manager.manager_components,'component_enabled',return_value=True),
+              patch.object(push.steam_bridge,'request',side_effect=lambda:worker.handle({})),
+              patch.object(push.desktop_tools,'notify') as desktop,
+              patch.object(push,'deliver',return_value=201) as provider):
+            update(False)
+            cycle()
+            update(True)
+            cycle()
+            cycle()
+            desktop.assert_called_once_with('Game downloaded. Steam queue complete.','steam-library')
+            self.assertEqual(provider.call_count,1)
+            self.assertEqual(provider.call_args.args[1]['body'],desktop.call_args.args[0])
+            self.assertNotIn('Game downloaded',self.access.DEVICES.read_text())
+            self.access.write(self.access.DEVICES,{'phone':dict(scopes=['control'],push=paired)})
+            update(False)
+            update(True)
+            cycle()
+            self.assertEqual(provider.call_count,1)
+
     def test_push_events_are_scoped_and_deduplicated(self):
         push = self.backend.remote_push
         settings = dict(state={'boot':'old'},since=1,threshold=15)
@@ -1069,7 +1104,7 @@ class RemoteTests(unittest.TestCase):
             status,reply,*_ = self.send(port,'automation',{'op':'save','kind':'routine','name':''},auth=privileged)
             self.assertEqual(status,422)
             self.assertIn('Enter a name',reply['error'])
-            self.assertIn('Confirm a running game',self.send(port,'pc-status',{'op':'quitGame'},auth=control)[1]['error'])
+            self.assertEqual(self.send(port,'pc-status',{'op':'quitGame'},auth=control)[0],422)
             with patch('automation.manage',side_effect=ValueError('private output')):
                 self.assertNotIn('private output',self.send(port,'automation',{'op':'list'},auth=privileged)[1]['error'])
             self.access.set_device_permission(device,False,'automation')

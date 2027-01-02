@@ -89,6 +89,69 @@ try{
   if(!catalog.querySelector('progress')||!catalog.textContent.includes('Paused'))throw Error('Steam transfer');
   await clickTool('Running');
   if(!catalog.textContent.includes(title.name)||catalog.querySelector('progress')?.getClientRects().length)throw Error('Running game');
+  const previousAsk=bcmCompanion.ask;
+  const hostStyle=catalog.style.cssText;
+  const isManager=!document.querySelector('meta[name=bcm-remote-build]');
+  try{
+    catalog.classList.add('tool-host');
+    catalog.style.cssText='position:fixed;inset:0 auto auto 0;width:990px;max-width:none;z-index:10';
+    const game={id:'42',name:'Vampire Crawlers',instance:'example',minutes:1};
+    const transfers=[{id:43,name:'New game',phase:'Paused',index:0,paused:true,cancelable:true},
+      {id:44,name:'Existing game',phase:'Queued',index:1,cancelable:false}];
+    bcmCompanion.ask=async()=>true;
+    bcmCompanion.steamPage(catalog,async data=>{
+      if(data.op==='steamArt')return {};
+      if(data.op==='quitGame')throw Error('Wrong endpoint');
+      return {game,status:'Connected',items:[{...game,id:42},...transfers,{id:45,name:'Long title '.repeat(9),installed:true,ready:true}],
+        caps:['uninstall','cancel','install'],downloads:transfers};
+    },async()=>({}),async data=>{
+      if(data.action!=='steam-798ca80fb189'||data.confirmation!=='EXECUTE')throw Error('Wrong action');
+      throw Error('Cannot verify grant');
+    },isManager);
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const grid=catalog.querySelector('.steam-library-grid');
+    if(grid.children[0].offsetTop!==grid.children[1].offsetTop||!grid.querySelector('[aria-label^="Launch "] svg')||
+      [...grid.querySelectorAll('button')].filter(b=>b.textContent==='Cancel Installation').length!==1)
+      throw Error('Steam grid, play or cancellation');
+    if([...catalog.querySelectorAll('[role=tab]')].some(b=>b.offsetWidth>180||parseFloat(getComputedStyle(b).borderRadius)<20))throw Error('Steam tab size or shape');
+    catalog.style.width='310px';
+    if(grid.children[0].offsetTop===grid.children[1].offsetTop)throw Error('Narrow Steam grid');
+    await clickTool('Running');
+    await clickTool('Quit Game');
+    const entry=catalog.querySelector('.steam-game');
+    const copy=entry.querySelector('.automation-entry-copy').getBoundingClientRect();
+    const error=entry.querySelector(':scope > small');
+    if(copy.width<140||!error.textContent.includes('verify')||error.getBoundingClientRect().top<copy.bottom-1)
+      throw Error('Steam quit error compressed the running game');
+  }finally{
+    catalog.style.cssText=hostStyle;
+    bcmCompanion.ask=previousAsk;
+  }
+  const settings={...deviceCatalog,conditions:{desktop:'Desktop',locked:'Locked',unlocked:'Unlocked'},
+    events:{...deviceCatalog.events,'device+':'Connected','device-':'Disconnected','game+':'Game started','locked+':'Locked',desktop:'Desktop'},
+    deviceTypes:{Controller:'Controller','Audio Device':'Audio Device'},actions:[
+      {id:'switch',transition:'game',name:'Switch to Game Mode'},{id:'sink',selector:'audio',name:'Select Audio Output'},
+      {id:'display',selector:'gameDisplay',name:'Select Game Mode Display'},{id:'system-lock',name:'Screen Lock'},
+      {id:'steam-pause',name:'Pause All Steam Downloads'},{id:'mute',safeAudio:true,name:'Mute Microphone'},
+      {id:'profile',profileApply:true,name:'Apply Display Profile'},{id:'app',appKind:'App',name:'App'}]};
+  const draftSaves=[];
+  await bcmCompanion.actions(catalog,async data=>{
+    if(data.op==='save')draftSaves.push(data);
+    if(data.op==='targets')return {targets:{a:'Controller'}};
+    if(data.op==='devices')return {output:[],display:[]};
+    return settings;
+  },'profile');
+  await clickTool('Presets');
+  const presets=document.querySelector('dialog.preset-dialog[open]');
+  const presetChoices=[...presets.querySelectorAll('.preset-list button')];
+  if(presetChoices.length!==11||presetChoices.filter(b=>b.disabled).length!==1||!presetChoices[7].disabled||
+    presets.querySelectorAll('h4').length!==4||presets.scrollWidth>presets.clientWidth+1||
+    presetChoices.some(b=>!b.querySelector('svg')||!b.querySelector('small')||b.scrollWidth>b.clientWidth+1))
+    throw Error('Preset presetChoices or geometry');
+  presetChoices[2].click();
+  await new Promise(resolve=>setTimeout(resolve,100));
+  if(presets.isConnected||draftSaves.length||catalog.querySelectorAll('.tool-entry').length!==3||
+    !catalog.querySelector('input[value=a]'))throw Error('Preset draft');
   const saves=[];
   const requestTool=async data=>{
     if(data.op==='save'){saves.push(data);return {message:'Saved'};}
@@ -379,6 +442,7 @@ try{
       controls.getBoundingClientRect().top!==top||results.getBoundingClientRect().top<controls.getBoundingClientRect().bottom-1)
     throw Error('Saved applications displaced controls or overflowed the list');
 }finally{catalog.remove();}
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const host=document.createElement('div'),pageY=scrollY;
 host.style.cssText='position:fixed;top:80px;left:8px;z-index:20;height:280px;width:255px;overflow:auto;background:white';
 host.innerHTML='<header style="position:sticky;top:0;height:32px">Header</header><div style="height:208px"></div>'+

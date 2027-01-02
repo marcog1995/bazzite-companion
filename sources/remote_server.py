@@ -870,8 +870,8 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
                 return self.send(200,pc_status.steam_view(data,grants))
             if 'control' not in scopes:
                 raise PermissionError
-            if data.get('op')=='quitGame':
-                return self.send(200,pc_status.quit_game(data))
+            if data.get('op'):
+                raise UserError('Unknown status request.')
             result = pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True)
             if 'steam-view' in scopes and (data.get('game') is True or data.get('steam') is True):
                 result['downloads'] = pc_status.steam_view({'op':'downloads'},scopes)

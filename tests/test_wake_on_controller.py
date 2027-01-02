@@ -940,11 +940,11 @@ class WakeTests(unittest.TestCase):
         self.assertFalse(list(self.host.rules.iterdir()))
         self.host.put(hid/'power/wakeup','disabled')
         from unittest.mock import Mock
-        apply = Mock(side_effect=lambda hardware:bool(wake.change_usb(self.host,self.uid,hardware,'enable')))
+        apply = Mock(side_effect=lambda hardware,action:bool(wake.change_usb(self.host,self.uid,hardware,action)))
         attempted = set()
         wake.reconcile_usb_wake(self.host,self.home,Mock(),attempted,apply_usb=apply)
         wake.reconcile_usb_wake(self.host,self.home,Mock(),attempted,apply_usb=apply)
-        apply.assert_called_once_with(key)
+        apply.assert_called_once_with(key,'enable')
         wake.change_usb(self.host,self.uid,key,'restore')
         self.assertEqual(wake.read_text(hid/'power/wakeup'),'disabled')
 
@@ -1526,10 +1526,34 @@ class WakeTests(unittest.TestCase):
         self.assertFalse(self.host.usb_state.exists())
         self.assertEqual(wake.read_text(path/'power/wakeup'), 'disabled')
 
+    def test_classified_mouse_keeps_disabled_wake_after_reset_and_retry(self):
+        from unittest.mock import Mock
+        path,key = self.usb_pad(value='enabled')
+        with wake.edit_wake_monitor(self.home) as state:
+            state['classifications'] = {key:dict(classification=wake.GENERIC,deviceType='Mouse')}
+        apply = Mock(side_effect=lambda hardware,action:wake.change_usb(self.host,self.uid,hardware,action))
+        wake.change_device(self.home,key,'disable',host=self.host,apply_usb=apply)
+        self.host.put(path/'power/wakeup','enabled')
+        self.host.put(path/'devnum','42')
+        row = self.row('USB')
+        self.assertEqual(row['deviceType'],'Mouse')
+        self.assertFalse(row['enabled'])
+        self.assertTrue(row['hardwareEnabled'])
+        apply.reset_mock()
+        attempted = set()
+        for _ in range(2):
+            wake.reconcile_usb_wake(self.host,self.home,Mock(),attempted,apply_usb=apply)
+        apply.assert_called_once_with(key,'disable')
+        wake.change_device(self.home,key,'retry',host=self.host,apply_usb=apply)
+        self.assertIs(self.row('USB')['wakeDesired'],False)
+        self.assertIs(self.row('USB')['hardwareEnabled'],False)
+
     def test_usb_disable_and_restore_original_enabled_policy(self):
         path, key = self.usb_pad(value='enabled')
         wake.change_usb(self.host, self.uid, key, 'disable')
-        self.assertEqual(list(self.host.rules.iterdir()), [])
+        rule, = self.host.rules.iterdir()
+        self.assertIn('ATTR{power/wakeup}="disabled"',rule.read_text())
+        self.assertIn('ENV{ID_PATH}=="pci-test-usb-0:3"',rule.read_text())
         self.assertEqual(wake.read_text(path/'power/wakeup'), 'disabled')
         wake.change_usb(self.host, self.uid, key, 'restore')
         self.assertEqual(wake.read_text(path/'power/wakeup'), 'enabled')

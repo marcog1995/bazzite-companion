@@ -620,7 +620,7 @@ def playing(include_art=True, *, _proofs=None, _instances=None, _running=None):
     return game
 
 
-def sample(metrics=True,game=False,art_key=None,*,include_apps=False):
+def sample(metrics=True,game=False,art_key=None,*,include_apps=False,invalidate_game=False):
     runtime = bcm_paths.runtime_dir()
     with os.fdopen(os.open(runtime/'bcm-pc-status.json',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600),'r+') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
@@ -631,7 +631,10 @@ def sample(metrics=True,game=False,art_key=None,*,include_apps=False):
         except ValueError:
             data = {}
         now = time.monotonic()
-        changed = False
+        changed = invalidate_game
+        if invalidate_game:
+            data.pop('checked',None)
+            data.pop('appChecked',None)
         if metrics and now-data.get('sampled',-10)>=1.9:
             data['rows'],data['ticks'] = hardware(data.get('ticks'))
             data['sampled'] = now
@@ -880,79 +883,8 @@ def launch(target):
     raise UserError('The selected application is no longer available.')
 
 
-def quit_active_game(key,proofs):
-    command = bcm_paths.data_dir()/'bin/steam-ssh'
-    return subprocess.run([str(command),'force-quit-game','--selected'],timeout=7,
-                          stderr=subprocess.DEVNULL,env={**os.environ,'BCM_EXPECTED_GAME':key,
-                               'BCM_GAME_PROOFS':json.dumps(proofs)}).returncode == 0
-
-
-def quit_game(data):
-    key,token = data.get('id'),data.get('instance')
-    if (set(data)!={'op','id','instance','confirm'} or data.get('confirm') is not True
-            or not isinstance(key,str) or not re.fullmatch(r'(?:[0-9]{1,10}|app-[0-9a-f]{24})',key)
-            or not isinstance(token,str) or not re.fullmatch('[a-f0-9]{64}',token)):
-        raise UserError('Confirm a running game.')
-    try:
-        result = subprocess.run(
-            ['systemd-run','--user','--quiet','--wait','--collect','-p','NoNewPrivileges=true',
-             '-p','RuntimeMaxSec=8s','--','/usr/bin/python3','-EsB',str(Path(__file__).resolve()),
-             '--close-game',key,token],capture_output=True,timeout=10)
-        if result.returncode==0:
-            return {'message':'Game closed.'}
-    except (OSError,subprocess.SubprocessError):
-        pass
-    raise UserError('Could not verify or quit the active game. Refresh Currently Playing.')
-
-
-def request_close(key,token):
-    proofs = []
-    current = launched_app(proofs) if key.startswith('app-') else playing(False,_instances=proofs)
-    if not current or current.get('id')!=key or current.get('instance')!=token:
-        return False
-    selected = [p for p in proofs if p[0]==key]
-    if not selected or instance(key,selected)!=token:
-        return False
-    if key.startswith('app-'):
-        units = {p[4:] for p in selected}
-        if len(units)!=1:
-            return False
-        (unit,inode), = units
-        if not re.fullmatch(r'bcm-launch-'+key+r'-[0-9a-f]{16}\.service',unit):
-            return False
-        uid = os.getuid()
-        group = f'/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{unit}'
-        path = SYS/'fs/cgroup'/group.lstrip('/')
-        info = subprocess.run(['systemctl','--user','show','-p','Transient,ActiveState,ControlGroup',unit],
-                              capture_output=True,text=True,timeout=2)
-        if info.returncode or not {'Transient=yes','ActiveState=active','ControlGroup='+group}.issubset(info.stdout.splitlines()):
-            return False
-        members = set(text(path/'cgroup.procs',8192).split())
-        if path.stat().st_ino!=inode or not all(p[1] in members and _identity(key,PROC/p[1])==p[:4] for p in selected):
-            return False
-        if subprocess.run(['systemctl','--user','stop',unit],timeout=5).returncode:
-            return False
-        if path.exists() and 'populated 0' not in text(path/'cgroup.events').splitlines():
-            return False
-        return all(not same_process(p) for p in selected)
-    return quit_active_game(key,selected)
-
-
-def same_process(proof):
-    process = PROC/proof[1]
-    try:
-        fields = (process/'stat').read_bytes().rsplit(b')',1)[1].split()
-        return int(fields[19])==proof[2] and fields[0] not in (b'Z',b'X')
-    except FileNotFoundError:
-        return False
-
-
 def instance(key,proofs):
     return hashlib.sha256(repr(sorted(set(p for p in proofs if p[0]==key))).encode()).hexdigest()
-
-
-if __name__=='__main__' and len(sys.argv)==4 and sys.argv[1]=='--close-game':
-    sys.exit(0 if request_close(*sys.argv[2:]) else 1)
 
 
 if __name__ == '__main__' and sys.argv[1:] == ['--verify-games']:
@@ -1059,6 +991,7 @@ def steam_view(data, scopes=None):
                          'reconnecting' if reconnect else 'unavailable',
                          status='Starting Steam…' if starting else 'Reconnecting to Steam…' if reconnect
                          else 'Steam integration unavailable')
+    state.pop('notices',None)
     state.pop('events',None)
     state.pop('epoch',None)
     allowed = set(scopes) if scopes is not None else set(steam_bridge.SCOPES.values())|{'steam-downloads'}

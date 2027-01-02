@@ -13,10 +13,6 @@
 .tab-panel.visible {display:grid}
 .tab-panel > :is(h2,.lead) {grid-column:1/-1}
 .view > .subtabs,.view > .tab-panel {grid-column:1/-1}
-.subtabs {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:.35rem;padding:.3rem;border:1px solid var(--border);background:var(--panel);border-radius:12px;box-shadow:var(--shadow);min-width:0;max-width:100%}
-.subtabs [role=tab] {appearance:none;border:1px solid transparent;background:transparent;color:var(--muted);font-weight:650;padding:.5rem .8rem;min-height:2.35rem;border-radius:9px;max-width:100%;text-align:left;overflow-wrap:anywhere}
-.subtabs [role=tab]:hover {background:var(--accent-soft);color:var(--accent)}
-.subtabs [role=tab][aria-selected=true] {background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
 .badge {display:inline-flex;align-items:center;gap:.3rem;max-width:100%;font-size:.76rem;font-weight:700;line-height:1.25;padding:.2rem .55rem;border-radius:999px;border:1px solid transparent;background:var(--panel2);color:var(--muted);overflow-wrap:anywhere;text-align:left}
 .badge.primary {background:var(--accent-soft);color:var(--accent)}
 .badge.success {background:var(--good-bg);color:var(--good)}
@@ -203,10 +199,8 @@
 .layout-preview.display-preview-hero{padding:14px;border-radius:12px;background:var(--panel2)}
 #displayLayoutSvg{min-height:230px;max-height:min(48vh,580px)}
 .display-preview-fallback{margin:.4rem 0}
-.monitor-selector{display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0 .45rem;min-width:0}
-.monitor-pill{appearance:none;display:inline-flex;align-items:center;gap:.4rem;max-width:100%;min-height:2.25rem;padding:.35rem .65rem;border:1px solid var(--border);border-radius:10px;background:var(--panel);color:var(--fg);font-weight:650;text-align:left;overflow-wrap:anywhere;cursor:pointer}
-.monitor-pill:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
-.monitor-pill[aria-selected=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.monitor-selector{margin:.6rem 0 .45rem}
+.monitor-pill{display:inline-flex;align-items:center;gap:.4rem}
 .monitor-pill .monitor-state{font-size:.74rem;font-weight:600;color:var(--muted)}
 .monitor-pill[aria-selected=true] .monitor-state{color:var(--accent)}
 .monitor-pill.disabled-monitor{border-style:dashed}
@@ -361,10 +355,7 @@
 .action-run-panel .notice{margin:.65rem 0}
 #actionTestLog{margin-top:.6rem}
 .inline-link{font-weight:650}
-.method-selector{display:flex;flex-wrap:wrap;gap:.4rem;margin:.55rem 0 .75rem}
-.method-option{appearance:none;border:1px solid var(--border);background:var(--panel2);color:var(--fg);border-radius:9px;padding:.45rem .75rem;min-height:2.3rem;font-weight:650}
-.method-option:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
-.method-option[aria-pressed=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.method-selector{margin:.55rem 0 .75rem}
 .custom-method-fields{margin:.5rem 0}
 .custom-action-row{display:grid;gap:.4rem;padding:.65rem 0;border-bottom:1px solid var(--border);min-width:0}
 .custom-action-row:last-child{border-bottom:0}
@@ -402,10 +393,7 @@
 .shortcut-recorder{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center}
 .shortcut-row.recording{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .shortcut-row.recording [data-krecord]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
-.reference-preview-tabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:.55rem 0 .4rem}
-.reference-preview-tab{appearance:none;display:inline-flex;align-items:center;gap:.3rem;border:1px solid var(--border);border-radius:9px;background:var(--panel2);color:var(--fg);padding:.42rem .7rem;min-height:2.3rem;font-weight:650;max-width:100%;text-align:left;overflow-wrap:anywhere}
-.reference-preview-tab:hover{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
-.reference-preview-tab[aria-selected=true]{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.reference-preview-tabs{margin:.55rem 0 .4rem}
 #referencePreview{grid-template-columns:minmax(0,1fr);width:100%}
 #referencePreview .ref-group{width:100%;min-width:0}
 .ref-ssh-group{margin:.7rem 0;padding:.65rem .75rem;border:1px solid var(--border);border-radius:10px;background:var(--panel);min-width:0}

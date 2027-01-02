@@ -166,7 +166,7 @@ function output(id,txt){const el=$(id),view=el.closest('.view');if(view&&!view.c
 let currentTab='overview';
 let desktopPreferences;
 function monitorDashboard(){
- bcmCompanion.monitor($('pcPanels'),data=>api('/api/pc-status',data),()=>currentTab==='overview'?desktopPreferences:null,null,true,()=>tab('steam-library','downloads'));
+ bcmCompanion.monitor($('pcPanels'),data=>api('/api/pc-status',data),()=>currentTab==='overview'?desktopPreferences:null,null,true,()=>tab('steam-library','downloads'),quitActiveGame);
 }
 api('/api/desktop',{op:'get'}).then(data=>{desktopPreferences=data;monitorDashboard();}).catch(()=>{});
 const onRemotePage=()=>pageOfTab(currentTab)==='bcm-remote';
@@ -182,3 +182,5 @@ function updateCategoryChoices(){
   }else trigger.removeAttribute('title');
  });
 }
+
+function quitActiveGame(data){return api('/api/actions-test/run',{...data,confirmed:true});}

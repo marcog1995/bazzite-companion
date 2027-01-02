@@ -74,9 +74,10 @@ export function shortcutsPage(pc, state, h, subtab, currentController) {
   const enabled = state.componentEnabled || pc?.snapshot?.componentEnabled;
   const {controllers:ctrlOk,keyboard:kbOk} = shortcutAvailability(components,enabled);
   const active = (subtab === 'keyboard' && kbOk) || !ctrlOk ? 'keyboard' : 'controllers';
-  const tabs = node('div', {class:'toolbar', role:'group', 'aria-label':'Shortcuts sections'},
+  const tabs = node('div', {class:'subtabs', role:'group', 'aria-label':'Shortcuts sections'},
     ctrlOk && button('Controller Mappings', () => h.shortcutsTab('controllers'), {kind:active === 'controllers' ? 'primary' : '', 'aria-pressed':String(active === 'controllers')}),
     kbOk && button('Keyboard Shortcuts', () => h.shortcutsTab('keyboard'), {kind:active === 'keyboard' ? 'primary' : '', 'aria-pressed':String(active === 'keyboard')}));
+  bcmCompanion.sectionChanged(tabs);
   const exportBar = shortcutTools(pc,state,h,active,currentController);
   const body = mappings(pc, state, h, active === 'keyboard' ? 'keyboard' : currentController, true);
   return node('div', {class:'stack'},

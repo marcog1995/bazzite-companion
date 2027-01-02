@@ -83,6 +83,50 @@ class SteamTests(unittest.TestCase):
         with self.assertRaises(bridge.UserError):
             worker.handle({})
 
+    def test_license_blocks_completion_and_idle_until_resolved(self):
+        queue = bridge.Queue()
+        queue.observe(state(row(working=True)),set())
+        end = dict(state(row(complete=True),idle=True),awaiting={'id':43})
+        queue.observe(end,{42})
+        self.assertEqual(end['activity'],'pending')
+        queue.observe(state(row(complete=True),idle=True),{42})
+        self.assertFalse(queue.events['allFinished+'])
+
+    def test_download_notices_share_queue_and_delivery_state(self):
+        import remote_push as push
+        self.assertNotIn('steam',push.categories(['control']))
+        self.assertIn('steam',push.categories(['steam-view']))
+        worker = bridge.Worker()
+        subscription = dict(since=time.time()-1,state={})
+        def collect(*rows,idle=False,context='a',license=None,paused=False):
+            worker.update(dict(context=context,state=dict(state(*rows,idle=idle,paused=paused),
+                status='Connected',awaiting=license),items=[dict(id=r['id'],installed=True,ready=True) for r in rows]))
+            facts=dict(boot='boot',steam=worker.handle({}))
+            self.assertFalse(list(push.events('phone',subscription,set(),time.time(),facts)))
+            return [body for _,body,_,_ in push.events('phone',subscription,{'steam'},time.time(),facts)]
+        a,b = dict(row(complete=True),name='First'),dict(row(43,complete=True),name='Second')
+        self.assertFalse(collect(row(working=True),row(43)))
+        self.assertEqual(collect(a,row(43,working=True)),['First downloaded.'])
+        self.assertFalse(collect(a,b))
+        self.assertEqual(collect(a,b,idle=True),['Second downloaded. Steam queue complete.'])
+        self.assertFalse(collect(a,b,idle=True))
+        self.assertFalse(collect(a,b,idle=True,context='restart'))
+        wizard = dict(id=45,name='Third')
+        self.assertEqual(collect(license=wizard),['Third needs license acceptance in Steam.'])
+        self.assertFalse(collect(license=wizard,context='restart'))
+        for i,interrupted in enumerate(([],[row(error=True)],[row()])):
+            self.assertFalse(collect(row(working=True),context=str(i)))
+            self.assertFalse(collect(*interrupted,context=str(i),paused=i==2,idle=True))
+            self.assertFalse(collect(a,context='restart',idle=True))
+
+    def test_dashboard_defaults_and_visibility(self):
+        import desktop_tools
+        old = desktop_tools.validate({'metrics':['gpu']})
+        self.assertTrue(old['showStatus'] and old['showSteam'])
+        saved = desktop_tools.validate(dict(old,showSteam=False))
+        self.assertFalse(saved['showSteam'])
+        self.assertEqual(saved['metrics'],['gpu'])
+
     def test_closed_operations_and_scope_matrix(self):
         for command in [dict(action='eval'),dict(action='install',id=1,folder='../'),
                         dict(action='pauseAll',js='code'),dict(action='uninstall',id=1),
@@ -201,9 +245,15 @@ class SteamTests(unittest.TestCase):
               EnableAllDownloads:(enabled,local)=>{calls.push([enabled,local]);live.paused=!enabled;overview(live)}
             }}};
         """+adapter+"""
-            let wizard=14,opened=0,folder=0;
-            window.SteamClient.InstallFolder={GetInstallFolders:()=>[{nFolderIndex:0,bIsMounted:true}]};
+            let wizard=14,opened=0,folder=0,show,removals=0;
+            window.SteamClient.InstallFolder={GetInstallFolders:()=>[{nFolderIndex:0,bIsMounted:true,strDriveName:'/cef_user_data',bIsDefaultFolder:true,nFreeSpace:'2147483648'}]};
             window.SteamClient.Installs={
+              OpenUninstallWizard:(ids,local,confirm)=>{
+                if(ids.length!==1||ids[0]!==42||local!=='0'||!confirm)throw Error();
+                removals++;app.per_client_data[0].installed=false;
+                items(true,[{remote_client_id:0,item_data:[]}]);
+              },
+              RegisterForShowInstallWizard:fn=>{show=fn;return sub()},
               GetInstallManagerInfo:()=>({eInstallState:wizard,rgApps:[{nAppID:42}],iInstallFolder:folder,
                 nDiskSpaceRequired:12,nDiskSpaceAvailable:20}),
               OpenInstallWizard:()=>{opened++;wizard=7},SetInstallFolder:f=>folder=f,
@@ -231,10 +281,25 @@ class SteamTests(unittest.TestCase):
             run(f"""Object.assign(detail,{{completed:false,paused:true,update_error:'',update_result:{code}}});
                   announce();while(timers.length)timers.shift()()""")
             self.assertTrue(run("!packets.at(-1).state.downloads.find(r=>r.id===42).error"))
+        self.assertTrue(run('packets.at(-1).state.folders.some(f=>f.name==="Library 1"&&f.free===2147483648&&f.primary)'))
+        for build,expected in [(0,'true'),(101,'false')]:
+            run(f'''Object.assign(detail,{{buildid:{build},target_buildid:102}});
+                  announce();while(timers.length)timers.shift()()''')
+            self.assertTrue(run(f'packets.at(-1).state.downloads.find(r=>r.id===42).cancelable==={expected}'))
+        for build,expected in [(101,0),(0,1)]:
+            run(f'''detail.buildid={build};announce();
+                receive({{ticket:'cancel',context:packets[0].context,expires:Date.now()+1000,
+                         command:{{action:'cancel',id:42,confirmed:true}}}})''')
+            self.assertTrue(run(f'removals==={expected}'))
+        self.assertTrue(run("packets.at(-1).reply==='cancel'&&!packets.at(-1).error"))
+        run('show({eInstallState:8,currentAppID:42});while(timers.length)timers.shift()()')
+        self.assertTrue(run('packets.at(-1).state.awaiting.name==="Test"'))
+        run('show({eInstallState:0});while(timers.length)timers.shift()()')
+        self.assertTrue(run('!packets.at(-1).state.awaiting'))
         for code in (14,15,16,8):
             run(f"""wizard={code};app.per_client_data[0].installed=false;
                 items(true,[{{remote_client_id:0,item_data:[]}}]);
                 receive({{ticket:'t{code}',context:packets[0].context,expires:Date.now()+1000,
                          command:{{action:'install',id:42,folder:0}}}})""")
             self.assertTrue(run(f"packets.at(-1).reply==='t{code}'&&packets.at(-1).error==='{('busy' if code==8 else '')}'"))
-        self.assertTrue(run('instance.stop();opened===3&&unsubscribed===2'))
+        self.assertTrue(run('instance.stop();opened===3&&unsubscribed===3'))

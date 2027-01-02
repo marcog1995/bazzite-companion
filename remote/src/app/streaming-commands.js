@@ -47,6 +47,7 @@ function streamCommandAvailable(id){
   if(['paste-device','copy-device'].includes(id))return clipboardAvailable(stream.pc,state(stream.pc.id));
   if(id==='keyboard')return stream.textAvailable===true;
   if(id==='file-transfer')return permittedSection(id,stream.pc,state(stream.pc.id),false);
+  if(id==='steam-control')return stream.pc.scopes.includes('steam-view');
   if(id==='app-launcher')return stream.pc.scopes.includes('automation');
   if(id==='favorite-actions')return stream.pc.scopes.includes('control');
   if(id==='audio-output')return audioControlsAvailable(stream.pc,state(stream.pc.id));
@@ -166,7 +167,7 @@ function streamCommand(id,hold=false){
   switch(id){
     case 'keyboard':streamingKeyboard();break;
     case 'favorite-actions':actionSearch(current,state,handlers,true);break;
-    case 'file-transfer':case 'app-launcher':case 'audio-output':void quickPicker(stream.pc,state(stream.pc.id),handlers,id,command.label);break;
+    case 'file-transfer':case 'steam-control':case 'app-launcher':case 'audio-output':void quickPicker(stream.pc,state(stream.pc.id),handlers,id,command.label);break;
     case 'gamepad':toggleStreamPad();break;
     case 'move':stream.pan.toggle();break;
     case 'zoom-in':stream.pan.zoomIn();break;

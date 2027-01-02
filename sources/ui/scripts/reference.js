@@ -29,6 +29,7 @@ function renderReferencePreview(){
  let section=sections.find(item=>item.id===refPreviewId);
  if(!section){section=sections[0]||null;refPreviewId=section?.id||'';}
  document.querySelectorAll('[data-ref-preview]').forEach(button=>{const active=button.dataset.refPreview===refPreviewId;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;});
+ bcmCompanion.sectionChanged($('referencePreviewSelector'));
  $('referencePreview').innerHTML=section?referenceSectionHTML(section):'<p class="mini-note">No saved reference sections are available.</p>';
 }
 function referenceChordHTML(e,which){

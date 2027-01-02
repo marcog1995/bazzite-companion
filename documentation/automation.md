@@ -66,7 +66,12 @@ A failed rule leaves independent rules eligible. Matching session switches run o
 
 A USB receiver may stay available while wireless headphones are off. Playback activity, idle and suspended states describe the audio route. Reliable headset power detection needs a separate model-specific connection report.
 
-**Automation Presets** opens an editable draft. Choose a Game Mode switch on Startup or Wake, a switch on a locked desktop, lock after Startup or Wake, or microphone mute on startup or lock. Choices depend on installed components. Review the event, conditions, devices and steps before saving.
+Open **Automations → Presets** to prepare a normal editable rule. Select the devices and actions, review **When**, **If** and **Then**, and use **Check sequence** before **Save**. Unavailable entries explain missing prerequisites.
+
+- **Gaming** includes **Switch to Game Mode** at startup or wake and **Switch to Game Mode when Locked** on connection. Choose a controller for either rule. **Living Room Gaming** saves the Game Mode display and selects audio before switching. **Pause Steam Downloads when a Game Starts** requires Steam download control.
+- **Display & Audio** includes **Restore Desktop Setup** on Desktop entry. Choose an Apply Display Profile action and audio output. **Automatic Headphones Audio** and **Restore Speaker Audio** are independent connection and disconnection rules. Choose the headphones and the desired output for each.
+- **Power** lists **Power Off After Downloads** as unavailable. Automatic cancellation on new downloads, a game launch or uncertain Steam state still requires verification.
+- **Desktop & Privacy** includes **Lock Desktop on Startup or Wake** for unlocked sessions, **Launch Apps on Startup** for Desktop login and **Mute Microphone when Screen Locks**. Save apps in App Launcher first and select one per step.
 
 Simple actions such as **Mute Audio**, **Unmute Audio**, **Mute Microphone**, **Unmute Microphone** and **Cancel Power Timer** work without parameters. The two volume steps take a percentage from 0 to 100. **Show Notification** takes a title and message. Delivery depends on the session notification service. **Open URL** accepts HTTP and HTTPS. **Open File** and **Open Folder** take an absolute PC path. In Manager use Browse. To type a path in Remote, the PC owner must approve **Open PC paths** during HTTPS pairing or in Paired Devices, together with Apps and automation. This allows unattended opening of local files. Executable files and desktop entries are excluded. Remote cannot browse the PC or edit paths saved by another owner. Opening uses Desktop Mode and the default handler. Keep credentials and private text out of saved parameters and backups.
 

@@ -4,6 +4,8 @@
 
 Open **Displays → Display Profiles**. Each visit starts on **Standard**. Under **Streaming**, choose the **Base layout** to copy when creating a profile. Expand **Layout preview** to inspect a saved layout. Choose **Edit** to move displays or change the primary display. **Standard** contains desktop layouts, including existing profiles and their audio rules. **Streaming** contains shared, temporary layouts for a virtual screen on KDE Plasma Wayland. Only Standard profiles are available to desktop actions, shortcuts, Quick Panel and automations. Manager opens the main controls on the **Game Mode Display** and **HDMI-CEC** tabs. Remote checks connected displays, Game Mode and HDMI-CEC on entry according to the permissions of this device. Expand a section to inspect its controls.
 
+Standard profiles require all enabled displays. An absent disabled screen stays in the profile. Apply the profile again after reconnecting that screen to disable it.
+
 ## Streaming Profiles
 
 1. Detect displays in Desktop Mode. In **Streaming**, select a **Base layout** (**Current physical layout** or a **Standard** profile) and choose **New Profile**. The copy is independent of the starting layout and leaves the desktop unchanged.

@@ -147,6 +147,8 @@ def profile_plan(before, modes, profile, positions, *, legacy_ids=False):
     plan = deepcopy(before)
     for name,settings in profile['outputs'].items():
         if name not in plan:
+            if settings['enabled'] is False:
+                continue
             raise ValueError('A display in the saved profile is disconnected.')
         row = plan[name]
         row['enabled'] = settings['enabled']

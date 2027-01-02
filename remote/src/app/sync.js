@@ -229,7 +229,7 @@ function reconcileMedia(pc) {
     if (runtime.connection!=='Online') runtime.restoreVolume?.clear();
   }
   if (mode===(changeMonitor?.media || '')) return;
-  stopChangeMonitor();
+  if(changeMonitor)stopChangeMonitor();
   if (pc && runtime.connection==='Online') watchChanges(pc.id,runtime.cursor);
 }
 

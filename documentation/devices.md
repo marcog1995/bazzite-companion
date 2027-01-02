@@ -84,6 +84,8 @@ To check one controller, leave the others off and select **Verify wake**. Try on
 
 Linux can leave the wake source unidentified. A device connecting within six seconds can still match a Wake Automation regardless of what woke the PC.
 
+A saved wake exclusion survives rediscovery, including for a manually classified mouse. If Linux re-enables wake, check **Details & verification**. **Retry Wake Setup** reapplies the saved choice and may require authorization. Shared hubs can still wake the PC. Use the switch to change the saved preference.
+
 ### Wake through a USB hub or host controller
 
 The controller and its wake path appear in one row. Bazzite Companion checks the USB device and its USB or HID interfaces. It looks for a usable hub or USB root hub when the device lacks its own wake control. On an identified USB PCI host that blocks an otherwise usable path, **Retry Wake Setup** can enable that host's wake control with confirmation and verify the result. Shared paths can also wake the PC for other devices on that path. [Linux USB power management](https://docs.kernel.org/driver-api/usb/power-management.html#the-user-interface-for-dynamic-pm)

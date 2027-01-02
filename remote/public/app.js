@@ -1,7 +1,7 @@
 import {physicalMode, KINDS, destinations, destinationId, quickAccess, equal, merge, request, cancelPCRequests, connectionAddress, localId, validateConfig, backup, backupPreferences,
   importBackup, favoriteEntries, favoriteMap} from './model.js';
 import {pcs, putPC, patchPreferences, removePC, getSetting, putSetting} from './storage.js';
-import {node, chrome, dashboard, dashboardLayout, updateMedia, refreshVolume, mappings, shortcutsPage, devicesWakePage, launcherPage, actionPage, fileTransferPage, displaysPage, displaySummary, connectedDisplays, gameModeDisplayPanel, hdmiCecPanel, canApplyDisplay,
+import {node, chrome, dashboard, quitActiveGame, dashboardLayout, updateMedia, refreshVolume, mappings, shortcutsPage, devicesWakePage, launcherPage, actionPage, fileTransferPage, displaysPage, displaySummary, connectedDisplays, gameModeDisplayPanel, hdmiCecPanel, canApplyDisplay,
   settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, streamingStage, streamingSettingsMode, collapseStreamingDetails, selectStreamSection, streamingInputNotes, wakeInfo, permittedSection,
   clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel, quickPicker, audioControlsAvailable, powerControlsAvailable,
   controllerBatterySection,readPhoneClipboard,clipboardAvailable,icon} from './ui.js';
@@ -335,7 +335,7 @@ function draw(force = false) {
       host.dataset.steamGrants=pc.scopes.join(',');
       if(local.connection==='Online')bcmCompanion.steamPage(host,data=>handlers.companion(pc,'pc-status',data),
         pc.scopes.includes('automation')?data=>handlers.companion(pc,'automation',data):null,
-        pc.scopes.includes('control'),false,status.steamTab||'Library');
+        quitActiveGame(pc,handlers),false,status.steamTab||'Library');
       else host.textContent='Connect to the PC to view Steam.';
       delete status.steamTab;
       return node('div',{class:'stack'},node('h1',{},'Steam'),host);

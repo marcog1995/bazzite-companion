@@ -97,6 +97,8 @@ class Queue:
         self.blocked = False
         self.finished = set()
         self.rows = None
+        self.notices = []
+        self.last_title = None
 
     def observe(self, data, installed):
         rows = data.get('downloads')
@@ -107,6 +109,7 @@ class Queue:
         if self.pending-ids:
             self.blocked = True
         pending = set()
+        completed = []
         for row in rows:
             key = row['id']
             if row['error']:
@@ -116,6 +119,7 @@ class Queue:
                 if key in self.active and not row['error']:
                     self.emit('finished+')
                     self.finished.add(key)
+                    completed.append(str(row.get('name') or 'Steam content')[:120])
                 self.active.discard(key)
             else:
                 pending.add(key)
@@ -124,15 +128,29 @@ class Queue:
                         self.emit('download+')
                     self.active.add(key)
         self.active.intersection_update(ids)
-        if not pending and data['idle'] and not data['paused']:
-            if self.finished and not self.blocked and self.finished<=ids:
+        if data.get('awaiting') and self.finished:
+            self.blocked = True
+        idle = not pending and data['idle'] and not data['paused'] and not data.get('awaiting')
+        # Steam can report installation success one update before native idle.
+        if self.last_title:
+            completed.insert(0,self.last_title)
+            self.last_title = None
+        done = idle and bool(self.finished) and not self.blocked and self.finished<=ids
+        if completed and not pending and not idle and not self.blocked:
+            self.last_title = completed.pop()
+        for index,title in enumerate(completed):
+            both = done and index==len(completed)-1
+            self.notices.append((secrets.token_hex(12),time.time(),title,both))
+        self.notices = self.notices[-32:]
+        if idle:
+            if done:
                 self.emit('allFinished+')
             self.finished.clear()
             self.blocked = False
         self.pending = pending
         self.rows = rows
         data['activity'] = ('active' if any(r['working'] for r in rows) and not data['paused']
-                            else 'inactive' if not pending and data['idle'] and not data['paused'] else 'pending')
+                            else 'inactive' if idle else 'pending')
 
     def emit(self,event):
         self.events[event] = (self.events[event]+[secrets.token_hex(12)])[-32:]
@@ -159,7 +177,7 @@ class Worker:
             if 'items' in packet:
                 self.games = {r['id']:r for r in packet['items']}
             data = packet['state']
-            self.queue.observe(data,{k for k,r in self.games.items() if r['installed']})
+            self.queue.observe(data,{k for k,r in self.games.items() if r['installed'] and r.get('ready') is True})
             self.data = data
             if self.pending and packet.get('reply')==self.pending['ticket']:
                 self.pending['result'] = packet.get('error') if isinstance(packet.get('error'),str) else 'unknown'
@@ -174,7 +192,7 @@ class Worker:
                 raise UserError('Steam connection unavailable.')
             cmd = query.get('command')
             if cmd is None:
-                result = dict(self.data,events=self.queue.events.copy(),epoch=self.queue.epoch)
+                result = dict(self.data,notices=list(self.queue.notices),events=self.queue.events.copy(),epoch=self.queue.epoch)
                 if query.get('full'):
                     result['items'] = list(self.games.values())
                 return result
@@ -192,7 +210,7 @@ class Worker:
             if op in DESTRUCTIVE | {'install'}:
                 if not game or game['running'] or (op=='install' and (game['installed'] or row and not row['complete'])):
                     raise UserError('Game state changed. Refresh Steam.')
-                if op=='cancel' and not (row and row['cancelable'] and not row['complete']):
+                if op=='cancel' and not (row and row['cancelable'] and not row['complete'] and not game.get('ready')):
                     raise UserError('Only a new installation can be cancelled.')
                 if op=='uninstall' and (not game['installed'] or row and not row['complete']):
                     raise UserError('Finish the current operation first.')
@@ -211,6 +229,7 @@ class Worker:
                     raise UserError({'busy':'Finish the open installation dialog in Steam first.',
                                      'failed':'Steam could not start the installation.',
                                      'cancelled':'Installation cancelled in Steam.',
+                                     'license':'Awaiting license acceptance. Review each agreement in Steam on the PC.',
                                      'wizard':'Review the license or prerequisites in Steam.',
                                      'space':'Insufficient space on the selected Steam drive.',
                                      'paused':'Resume the paused download explicitly first.'}.get(

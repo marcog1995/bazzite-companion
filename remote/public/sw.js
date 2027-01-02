@@ -223,7 +223,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(serveAsset(url,file));
 });
 
-const notificationPages = new Set(['dashboard','controllers','actions/power','file-transfer','settings']);
+const notificationPages = new Set(['dashboard','steam-library','controllers','actions/power','file-transfer','settings']);
 self.addEventListener('push',event=>{
   let notice;
   try {notice=event.data.json();} catch {return;}
@@ -238,7 +238,7 @@ self.addEventListener('notificationclick',event=>{
   const page=event.notification.data;
   if (!notificationPages.has(page)) return;
   event.waitUntil((async()=>{
-    const hash='#'+(['settings','dashboard'].includes(page)?'':'launch/')+page;
+    const hash='#'+(['settings','dashboard','steam-library'].includes(page)?'':'launch/')+page;
     const windows=await self.clients.matchAll({type:'window'});
     const app=windows.find(client=>client.frameType!=='nested'&&appPage(new URL(client.url)));
     if(app){

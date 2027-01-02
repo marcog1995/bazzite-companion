@@ -816,11 +816,16 @@ def verify_visual_layout(run, view, window):
         for(const box of boxes){
           const r=box.getBoundingClientRect();
           if(r.left<-1||r.right>vw+1)add('box-bounds',__auditLabel(box)+' '+Math.round(r.left)+'..'+Math.round(r.right)+' vw='+vw);
-          if(box.scrollWidth>box.clientWidth+2)add('box-overflow',__auditLabel(box)+' scrollWidth='+box.scrollWidth+' clientWidth='+box.clientWidth);
+          if(box.scrollWidth>box.clientWidth+2&&!(box.matches('.subtabs')&&getComputedStyle(box).overflowX==='auto'))add('box-overflow',__auditLabel(box)+' scrollWidth='+box.scrollWidth+' clientWidth='+box.clientWidth);
         }
         const controls=[...root.querySelectorAll('button,input:not([type=hidden]),select,textarea,summary,[role=tab],a.btn')].filter(__auditVisible);
         for(const el of controls){
           const r=el.getBoundingClientRect();
+          const strip=el.closest('.subtabs,.reference-preview-tabs,.monitor-selector,.method-selector');
+          if(strip&&strip.scrollWidth>strip.clientWidth&&getComputedStyle(strip).overflowX==='auto'&&el.ariaSelected!=='true'&&el.ariaPressed!=='true'){
+            if(el.scrollWidth>el.clientWidth+2||el.offsetTop!==strip.firstElementChild.offsetTop)add('tab-clip',__auditLabel(el));
+            continue;
+          }
           if(r.left<-1||r.right>vw+1)add('control-viewport',__auditLabel(el)+' '+Math.round(r.left)+'..'+Math.round(r.right)+' vw='+vw);
           const panel=el.closest('.panel');
           if(panel&&__auditVisible(panel)){

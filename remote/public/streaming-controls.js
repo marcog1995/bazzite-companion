@@ -12,7 +12,7 @@ export const commandGroups={
     ['redo','Redo',{key:'KeyY',mods:['Ctrl']}],['alt-tab','Alt+Tab',{key:'Tab',mods:['Alt']}],
     ['alt-f4','Alt+F4',{key:'F4',mods:['Alt']}],['task-manager','Ctrl+Shift+Esc',{key:'Escape',mods:['Ctrl','Shift']}]],
   View:[['zoom-in','Zoom In'],['zoom-out','Zoom Out'],['move','Move View'],['fullscreen','Fullscreen']],
-  Tools:[['file-transfer','File Transfer'],['app-launcher','App Launcher'],['favorite-actions','Actions'],['audio-output','Select Audio']],
+  Tools:[['file-transfer','File Transfer'],['app-launcher','App Launcher'],['steam-control','Steam Controls'],['favorite-actions','Actions'],['audio-output','Select Audio']],
   Input:[['mouse','Mouse Mode'],['touch','Touch Mode'],['gamepad','Gamepad']],
   Streaming:[['audio','Mute Audio'],['stats','Statistics'],['settings','Settings'],['menu','Quick Menu'],
     ['bar','Function Bar'],['minimize','Picture-in-Picture'],['disconnect','Stop Streaming']]
@@ -32,6 +32,8 @@ export const barGroups={
     items:['ctrl','shift','alt','super','altgr']},
   'group:view':{label:'View Controls',short:'View',icon:'view-controls',layout:'list',summary:'Zoom, Move View, Fullscreen',
     items:['zoom-in','zoom-out','move','fullscreen']},
+  'group:tools':{label:'Quick Controls',short:'Tools',icon:'actions',layout:'list',summary:commandGroups.Tools.map(([,label])=>label).join(', '),
+    items:commandGroups.Tools.map(([id])=>id)},
   'group:input':{label:'Input',short:'In',icon:'pointer',layout:'list',summary:'Mouse, Touch, Gamepad',
     items:['mouse','touch','gamepad']},
   'group:streaming':{label:'Streaming',short:'Stream',icon:'streaming',layout:'list',summary:'Audio, Stats, Settings, PiP, Stop',
@@ -91,7 +93,7 @@ function el(tag,attrs={},...children){
 }
 const button=(text,handler,label=text)=>el('button',{class:'btn',type:'button','aria-label':label,title:label,onclick:handler},text);
 const field=(label,control)=>el('label',{class:'field'},label,control);
-const commandIcons={'file-transfer':'file-transfer','app-launcher':'launcher','favorite-actions':'actions','audio-output':'select-audio',keyboard:'keyboard',gamepad:'controllers',bar:'function-bar',menu:'quick-menu',
+const commandIcons={'file-transfer':'file-transfer','app-launcher':'launcher','steam-control':'steam-library','favorite-actions':'actions','audio-output':'select-audio',keyboard:'keyboard',gamepad:'controllers',bar:'function-bar',menu:'quick-menu',
   move:'move',minimize:'minimize',fullscreen:'fullscreen',audio:'audio',settings:'gear',stats:'stats',disconnect:'stop',
   'zoom-in':'zoom-in','zoom-out':'zoom-out','reset-view':'sync',mouse:'mouse',touch:'touch',
   copy:'copy',cut:'cut',paste:'clipboard','paste-pc':'clipboard','paste-device':'paste-device','copy-device':'copy-device',

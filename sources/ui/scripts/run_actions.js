@@ -19,7 +19,7 @@ async function refreshActionFavorites(){
 }
 $('steamActions').onclick=event=>{
  const {body}=quickControlDialog(event.currentTarget);
- bcmCompanion.steamPage(body,data=>api('/api/pc-status',data),data=>api('/api/automation',data),true,true);
+ bcmCompanion.steamPage(body,data=>api('/api/pc-status',data),data=>api('/api/automation',data),quitActiveGame,true);
 };
 function renderTestAction(){const e=testEntry();
  $('steamActions').hidden=testCategory()?.id!=='steam'||!lastState?.components?.decky;renderActionFavorite();

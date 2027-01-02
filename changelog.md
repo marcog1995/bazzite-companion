@@ -1,5 +1,25 @@
 # Release notes
 
+## 1.6.7-experimental.2
+
+### Experimental pre-release · 2027-01-02
+
+- Send confirmed Quit Game requests through Quit active game in Manager and Remote. Open Steam Controls from both floating menus and the Quick Controls group.
+- Share compact scrolling navigation pills, themed focus and lighter nested backdrops. Keep Dashboard controls mounted through missing samples and distinguish Steam overall progress from transfer bytes.
+- Add Steam Downloads to desktop and browser notifications. Combine final game and queue completion and report identified license prompts.
+- Group editable Automation Presets by purpose and keep existing saved rules. Power Off After Downloads remains unavailable pending safety checks.
+
+## 1.6.7-experimental.1
+
+### Experimental pre-release · 2027-01-01
+
+- Rebuild Cancel Installation from native Steam download evidence. Protect updates, identify pending license prompts and label destinations by Steam library.
+- Share the Quit active game command, refresh after verified exit and keep errors below responsive game rows.
+- Combine game and download information in Steam Status. Keep Remote panel preferences and choose Manager dashboard panels in Desktop Settings.
+- Ignore absent disabled outputs in Standard profiles. Retain explicit device wake exclusions and distinguish saved settings from hardware state.
+- Anchor Floating Controls menus to the visible streaming area. Find live keyboard, clipboard and mute commands under Floating Controls.
+- Keep download-triggered power actions blocked pending hardware acceptance.
+
 ## 1.6.7-experimental
 
 ### Experimental pre-release · 2027-01-01

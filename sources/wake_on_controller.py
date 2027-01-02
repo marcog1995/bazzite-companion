@@ -1538,7 +1538,7 @@ class Target:
         if owned and self.value is not None and record['desired'] != self.value:
             status = 'Requires Configuration'
             note += ' The current setting differs from the saved preference.'
-        if owned and self.usb and not record['desired']:
+        if owned and self.usb and not record['desired'] and not record.get('uses_rule'):
             note += ' The disabled USB setting applies to this connection. The host can reset it on reconnect or reboot.'
         can_toggle = self.present and self.value is not None and (
             self.status in ('Enabled', 'Disabled') or self.value is True
@@ -2465,8 +2465,11 @@ def _device_row(target, view):
     alias = view.monitor.get('aliases',{}).get(target.key)
     usb_model = (view.known[target.key]['usbModel'] if target.key in view.restored_rows else
                  list(target.usb[2:4]) if target.usb else view.known.get(target.key,{}).get('usbModel'))
-    if not wake_allowed and selected == CONTROLLER:
-        row.update(state='Disabled for this controller',enabled=False)
+    if wake_eligible and not wake_allowed and target.present:
+        row.update(state='Disabled for this controller' if selected == CONTROLLER else 'Disabled for this device',
+                   enabled=False)
+        if target.value is True and not hub:
+            row['diagnostic'] = 'Wake is disabled in Bazzite Companion. Hardware wake is still enabled.'
     if any(view.records.get(hardware,{}).get('owner') == view.uid for hardware in
            view.monitor.get('usbDevices',{}).get(target.key,{}).get('hardware',[])):
         row['canRestore'] = True
@@ -2732,7 +2735,7 @@ def change_bluetooth(host, home, key, action, *, elevated=False):
                 else f'Bluetooth WakeAllowed is {configured_status(desired).lower()}.')
 
 
-def rule_text(identity, portable=False):
+def rule_text(identity, portable=False, enabled=True):
     prop, port, vendor, product, serial = identity
     serial_match = f'ATTR{{serial}}=="{serial}"' if serial else 'TEST!="serial"'
     return (
@@ -2740,7 +2743,7 @@ def rule_text(identity, portable=False):
         'ACTION=="add|bind", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", '
         + ('' if portable else f'IMPORT{{builtin}}="path_id", ENV{{{prop}}}=="{port}", ')
         + f'ATTR{{idVendor}}=="{vendor}", ATTR{{idProduct}}=="{product}", '
-        f'{serial_match}, TEST=="power/wakeup", ATTR{{power/wakeup}}="enabled"\n'
+        f'{serial_match}, TEST=="power/wakeup", ATTR{{power/wakeup}}="{"enabled" if enabled else "disabled"}"\n'
     )
 
 
@@ -3106,7 +3109,7 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
 
     if row['classification'] != CONTROLLER and not row.get('deviceTypeOverride'):
         raise ValueError('Classify this device as a controller before changing its wake policy.')
-    desired = action != 'disable'
+    desired = settings.get('wakeDesired',{}).get(key,True) if action == 'retry' else action != 'disable'
     if desired and row['requiresWakeConfirmation'] and not confirmed:
         raise ValueError('Confirm enabling the shared USB wake path.')
     if key.startswith('bt-') and row['present']:
@@ -3159,29 +3162,37 @@ def change_device(home, key, action, *, host=None, confirmed=False, interactive=
 
 def reconcile_usb_wake(host, home, log, attempted, *, apply_usb=None):
     settings = wake_monitor_settings(home)
-    if not any(settings.get('wakeDesired',{}).values()):
+    if not settings.get('wakeDesired'):
         return
     rows = inventory(host,home)['devices']
     if apply_usb is None:
-        def apply_usb(key):
-            privilege, *argv = privileged_usb_command(key,'enable')
+        def apply_usb(key,action):
+            privilege, *argv = privileged_usb_command(key,action)
             return subprocess.run([privilege,'-n',*argv],capture_output=True,timeout=8).returncode == 0
     present = {row['instance'] for row in rows if row.get('instance')}
     attempted.intersection_update(present)
     for row in rows:
         instance = row.get('instance')
         hardware = row.get('hardwareId')
-        if (not hardware or not instance or instance in attempted or not row['canRetry'] or
-                row['wakeDesired'] is not True or row['hardwareEnabled'] is True):
+        desired = row.get('wakeDesired')
+        if (type(desired) is not bool or not instance or instance in attempted or not row['canRetry']
+                or row['hardwareEnabled'] is desired or row['hardwareEnabled'] is None):
+            continue
+        if row.get('hubWake') or (desired and row['requiresWakeConfirmation']):
+            continue
+        bluetooth = row['id'].startswith('bt-')
+        if (bluetooth and desired) or (not bluetooth and not hardware):
             continue
         attempted.add(instance)
-        if row.get('hubWake') or row['requiresWakeConfirmation'] or row['hardwareEnabled'] is None:
-            log.info('Controller wake: Saved USB wake preference retained. %s Use Retry Wake Setup to verify this path.',
-                     row['diagnostic'])
-        elif wake_monitor_settings(home).get('wakeDesired',{}).get(row['id']) is True and apply_usb(hardware):
-            log.info('Controller wake: Verified the saved device wake setting on its current USB connection.')
-        else:
-            log.info('Controller wake: USB wake could not be reapplied automatically. Use Retry Wake Setup.')
+        if wake_monitor_settings(home).get('wakeDesired',{}).get(row['id']) is not desired:
+            continue
+        try:
+            if bluetooth:
+                change_bluetooth(host,home,row['id'],'disable',elevated=False)
+            elif not apply_usb(hardware,'enable' if desired else 'disable'):
+                raise ValueError('USB authorization unavailable.')
+        except (OSError,ValueError,subprocess.SubprocessError):
+            log.info('Controller wake: Saved preference retained. Use Retry Wake Setup.')
 
 
 def change_usb(host, uid, key, action, *, controller=None, confirmed=False):
@@ -3287,10 +3298,13 @@ def change_usb_locked(host, uid, key, action, *, controller=None, confirmed=Fals
     rule = host.rules/(RULE_PREFIX + key + '.rules')
     state = host.usb_state/(key + '.json')
     existing_rule = load_rule(rule)
-    canonical = rule_text(identity,portable)
+    canonical = rule_text(identity,portable,record['desired'] if record else True)
     if existing_rule is not None and (not record or existing_rule != canonical):
         raise ValueError('The udev rule at this path was created or modified outside the Manager.')
-    desired_rule = canonical if desired and not original and action != 'restore' and node == path else None
+    # Persist a per-device exclusion just as narrowly as an enable rule.
+    # Shared hubs, host controls and HID interfaces never get a disable rule.
+    persist = desired != original and (desired or kind == 'usb')
+    desired_rule = rule_text(identity,portable,desired) if persist and action != 'restore' and node == path else None
     uses_rule = bool(desired_rule or existing_rule or (record and record.get('uses_rule')))
     interface = bool(node is not None and node != path) if not record else record.get('interface',False)
     save_text(state, json.dumps({'owner': uid, 'identity': identity, 'original': original,
@@ -3324,7 +3338,7 @@ def change_usb_locked(host, uid, key, action, *, controller=None, confirmed=Fals
                 if path == host.current_usb_node(live_identity):
                     host.set_usb(path, live_identity, current)
             found = load_rule(rule)
-            if found not in (None, canonical):
+            if found not in (None, canonical, desired_rule):
                 raise ValueError('The udev rule changed during rollback.')
             change_rule(host, rule, existing_rule, found)
             if record:
@@ -3342,7 +3356,7 @@ def change_usb_locked(host, uid, key, action, *, controller=None, confirmed=Fals
         save_text(state,json.dumps(saved)+'\n',0o644)
     if action == 'restore':
         return f'Previous {label} wake setting restored and the Manager rule removed.'
-    if not desired and original:
+    if not desired and original and not desired_rule:
         return 'USB wake is disabled for this connection. The host can reset it on reconnect or reboot.'
     return f'{label} wake is {configured_status(desired).lower()}.' + (
         ' Wake was also enabled and verified on its USB host controller.' if enable_host else '')

@@ -171,6 +171,7 @@ function renderMonitorSelector(p){
   button.onclick=()=>selectMonitor(id);
   return button;
  }));
+ bcmCompanion.sectionChanged(bar);
 }
 function highlightPreviewSelection(){
  const svg=$('displayLayoutSvg');

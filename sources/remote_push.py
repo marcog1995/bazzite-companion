@@ -15,8 +15,9 @@ from urllib.parse import urlsplit
 import bcm_log
 import remote_access as access
 import desktop_tools
+import steam_bridge
 
-CATEGORIES = ('battery','files','timer','startup','session','warnings')
+CATEGORIES = ('steam','battery','files','timer','startup','session','warnings')
 PROVIDERS = {'fcm.googleapis.com':('/fcm/send/','/wp/'),
              'updates.push.services.mozilla.com':('/wpush/v2/','/wpush/v1/'),
              'web.push.apple.com':('/',)}
@@ -149,6 +150,7 @@ def boot():
 def categories(scopes):
     return [c for c in CATEGORIES if
             (c in ('startup','session') or c=='battery' and {'configuration','control'}.intersection(scopes)
+             or c=='steam' and 'steam-view' in scopes
              or c=='files' and 'file-transfer' in scopes or c=='timer' and 'control' in scopes
              or c=='warnings' and 'configuration' in scopes)]
 
@@ -189,6 +191,8 @@ def manage(device, data, origin):
             row['push'] = dict(origin=origin,sub=sub,categories=sorted(set(selected)),threshold=level,
                                since=old.get('since',time.time()),state=old.get('state',{'boot':boot()}),
                                **{key:old[key] for key in ('lastDelivery','retryAfter') if key in old and old.get('sub')==sub})
+            if 'steam' in selected and 'steam' not in old.get('categories',[]):
+                row['push']['state']['steamSince'] = time.time()
             access.write(access.DEVICES,devices)
         elif op not in ('status','test'):
             raise ValueError
@@ -238,6 +242,24 @@ def events(device, push, enabled, now, facts):
     state = push['state']
     previous = state.get('boot')
     state['boot'] = facts['boot']
+    steam = facts.get('steam',{})
+    if 'steam' in enabled and 'epoch' in steam:
+        seen = state.setdefault('steamSeen',[])
+        for key,created,title,queue in steam.get('notices',[]):
+            if key in seen or created<max(push['since'],state.get('steamSince',0),now-180):
+                continue
+            seen.append(key)
+            body = title+(' downloaded. Steam queue complete.' if queue else ' downloaded.')
+            yield 'steam',body,'steam-library',key
+        state['steamSeen'] = seen[-32:]
+        wizard = steam.get('awaiting')
+        if wizard:
+            game = wizard.get('id')
+            if game and state.get('steamLicense')!=game:
+                state['steamLicense'] = game
+                yield 'steam',str(wizard.get('name') or 'Steam installation')[:120]+' needs license acceptance in Steam.','steam-library','license'+str(game)
+        elif steam.get('downloads') is not None and steam.get('status')=='Connected':
+            state.pop('steamLicense',None)
     if 'startup' in enabled and previous and previous!=state['boot']:
         yield 'startup','The PC started and Remote is available.','dashboard','startup'
     if 'session' in enabled and facts.get('session'):
@@ -370,6 +392,11 @@ class Notifications:
         if not manager_components.component_enabled('bcm-remote',installed):
             return
         facts = dict(boot=boot(),warning=warning)
+        if 'steam' in needed:
+            try:
+                facts['steam'] = steam_bridge.request()
+            except ValueError:
+                pass  # An unavailable worker provides no evidence of completion.
         if 'session' in needed and now>=self.session_check:
             self.session_check = now+30
             facts['session'] = {'game':'Game Mode','wayland':'Desktop Mode','x11':'Desktop Mode'}.get(
@@ -427,7 +454,7 @@ class Notifications:
             alerts.extend(('New pairing · '+row['name'],'remote-paired') for key,row in devices.items() if key not in state['paired'])
         state['paired'] = list(devices)
         state['threshold'] = 15
-        destinations = {'battery':'controller-devices','warnings':'remote-connections','timer':'steam'}
+        destinations = {'steam':'steam-library','battery':'controller-devices','warnings':'remote-connections','timer':'steam'}
         alerts.extend((body,destinations.get(kind,'overview')) for kind,body,_,_ in events('',state,enabled-{'files'},now,facts))
         if 'files' in enabled:
             seen = state.setdefault('files',[])

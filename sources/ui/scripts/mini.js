@@ -238,7 +238,7 @@
  $('miniEditReset')?.addEventListener('click',()=>saveMiniLayout({reset:true}));
  $('miniSteamBtn').onclick=event=>{
   const {body}=quickControlDialog(event.currentTarget);
-  bcmCompanion.steamPage(body,data=>api('/api/pc-status',data),data=>api('/api/automation',data),true,true);
+  bcmCompanion.steamPage(body,data=>api('/api/pc-status',data),data=>api('/api/automation',data),quitActiveGame,true);
  };
  $('miniAppLauncherBtn').onclick=async event=>{
   const {body,close}=quickControlDialog(event.currentTarget);
@@ -409,7 +409,7 @@
      const row=document.createElement('div');row.className='mini-row';
      const lbl=document.createElement('strong');lbl.textContent='Playing: '+pc.game.name;
      row.append(lbl,miniPill('Steam','accent'));
-     if(pc.game.instance)row.append(bcmCompanion.quitControl(pc.game,data=>api('/api/pc-status',data)));
+     row.append(bcmCompanion.quitControl(pc.game,quitActiveGame,refreshMini));
      np.replaceChildren(row);
     }else{
      np.hidden=true;

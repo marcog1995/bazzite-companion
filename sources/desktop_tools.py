@@ -10,10 +10,10 @@ import bcm_paths
 import remote_access as access
 import release_manager
 
-CATEGORIES = ('battery','files','timer','warnings','pair','connect')
+CATEGORIES = ('steam','battery','files','timer','warnings','pair','connect')
 METRICS = ('cpu','gpu','memory','storage','uptime')
 FILE = 'desktop-tools.json'
-DEFAULT = dict(autostart=False,minimized=True,closeToTray=False,compactTray=True,notify=False,categories=list(CATEGORIES),metrics=list(METRICS))
+DEFAULT = dict(showStatus=True,showSteam=True,autostart=False,minimized=True,closeToTray=False,compactTray=True,notify=False,categories=list(CATEGORIES),metrics=list(METRICS))
 WATCHER = 'org.kde.StatusNotifierWatcher'
 MENU = [('Quick Panel','mini'),('Open Manager',''),('Dashboard','overview'),('Remote','remote-connections'),('Displays','screens'),
         ('Controllers','controller-devices'),('Actions','steam'),('Settings','manager-settings'),('Exit Manager','exit')]
@@ -100,7 +100,7 @@ def manage(data):
     return current
 
 
-PAGES = ('overview','clipboard','controller-devices','remote-paired','remote-connections','manager-settings','steam')
+PAGES = ('steam-library','overview','clipboard','controller-devices','remote-paired','remote-connections','manager-settings','steam')
 _NOTIFY = 'org.freedesktop.Notifications'
 _pending = {}
 _lock = threading.Lock()

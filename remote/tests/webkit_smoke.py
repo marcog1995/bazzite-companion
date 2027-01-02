@@ -358,7 +358,7 @@ def exercise_site(directory):
           if(called!=='Open Library')return false;
           const page=streamingPage({});
           const labels=[...page.querySelectorAll('#streaming-long-press option')].map(o=>o.textContent);
-          if(labels.join('|')!=='Open Quick Menu|Open Function Bar|Open Keyboard|Open Gamepad|Open App Launcher|Open Actions|Open Select Audio|Open File Transfer|None')return false;
+          if(labels.join('|')!=='Open Quick Menu|Open Function Bar|Open Keyboard|Open Gamepad|Open App Launcher|Open Steam Controls|Open Actions|Open Select Audio|Open File Transfer|None')return false;
           const home=dashboard({...pc,quickAccess:['file-transfer','file-transfer-menu']},state,{});
           if(home.querySelector('.quick a[href="#file-transfer"]')?.textContent!=='File Transfer Menu')return false;
           const menu=home.querySelector('.quick a[href="#file-transfer"] path');
@@ -397,10 +397,25 @@ def exercise_site(directory):
           host.className='dash-panels';
           try {
             const row={name:'Memory',value:'50%',percent:50,group:'memory'};
-            bcmCompanion.monitor(host,async()=>({rows:[row],game:{name:'Example Game',minutes:24}}),()=>({hidden:[]}));
+            let missing=false;
+            bcmCompanion.monitor(host,async()=>{
+              if(missing)throw Error('offline');
+              return {rows:[row],game:{name:'Example Game',minutes:24}};
+            },()=>({hidden:[]}));
             await new Promise(resolve=>setTimeout(resolve,300));
             if(!host.querySelector('[data-panel=status] progress'))return 'missing first sample';
             if(!host.querySelector('[data-panel=game]')?.textContent.includes('Example Game'))return 'missing game';
+            const meter=host.querySelector('[data-panel=status] progress');
+            const height=host.offsetHeight;
+            for(const offline of [true,false,true,false]){
+              missing=offline;
+              row.percent++;
+              document.dispatchEvent(new Event('visibilitychange'));
+              await new Promise(resolve=>setTimeout(resolve,80));
+              if(meter!==host.querySelector('[data-panel=status] progress')||height!==host.offsetHeight||
+                 meter.closest('[data-panel]').classList.contains('sample-missing')!==missing||
+                 !missing&&meter.value!==row.percent)return 'unstable dashboard '+offline;
+            }
             host.className='';
             const choices={items:[{id:'old-app',kind:'launch',name:'Saved Game',app:'legacy-game',enabled:true,registered:true,local:true,steps:[]}],
               events:{desktop:'Desktop Mode entered','stream+':'Streaming started','device+':'Device connected'},deviceTypes:{any:'Any device type',Controller:'Controller',Mouse:'Mouse'},
@@ -776,7 +791,7 @@ def exercise_site(directory):
         run("location.hash='#dashboard';return true;")
         wait_for(lambda:run("return document.querySelector('main h1')?.textContent==='Dashboard'")=='true')
         run("location.hash='#displays';return true;")
-        wait_for(lambda:run("return document.querySelector('.sp-row button')?.ariaPressed==='true'")=='true')
+        wait_for(lambda:run("return document.querySelector('.subtabs button')?.ariaPressed==='true'")=='true')
         assert run("spClick('Streaming');return !document.querySelector('.sp-preview-details').open")=='true'
         run("spClick('Edit');spSave('Notebook');return true;")
         wait_for(lambda:run("return !document.querySelector('.sp-dialog')&&document.querySelector('main').textContent.includes('Notebook')")=='true')
@@ -2031,7 +2046,7 @@ def exercise_site(directory):
                       throw Error('Volume overflow');
                   }
                   ui.refreshVolume(demo,null);
-                  if (demo.querySelector('.system-volume:not([hidden])')) throw Error('Offline volume');
+                  if (!quick.querySelector('.system-volume:not([hidden]) input:disabled')||demo.querySelector('.system-volume input:enabled')) throw Error('Offline volume');
                   demo.remove();
                   pc.dashboardLayout.nowPlaying=false;
                   ui.updateMedia(panels,pc,live,hooks);
@@ -2469,7 +2484,7 @@ def exercise_site(directory):
             menu.querySelector('[data-command=settings]').click();
             if(panel.hidden||shield.hidden||visible()!==0)throw Error('Settings overlay');
             if([...settings.querySelectorAll('[data-stream-section]')].map(e=>e.dataset.streamSection).join(',')!==
-                'display,video,floating,mouse,keyboard,gamepad,view,audio')throw Error('Settings section order');
+                'display,video,floating,mouse,gamepad,view')throw Error('Settings section order');
             control.close();
             for(const position of [{x:0,y:0},{x:1,y:0},{x:0,y:1},{x:1,y:1}]){
               const prefs=streamingPreferences(saved);

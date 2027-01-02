@@ -72,21 +72,23 @@ input[type=checkbox]:not([role=switch]):disabled{opacity:.65;cursor:default}
 .saved-app-results .automation-entry-copy{flex-basis:8rem}
 .automation-toolbar {align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .automation-toolbar .tool-field{max-width:24rem}
-.automation-subtabs {
-  display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;max-width:100%;
-  overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;
-  -webkit-overflow-scrolling:touch;touch-action:pan-x;scrollbar-width:none;padding:3px;
+/* Internal navigation only. Value pickers and commands keep their own controls. */
+:is(.subtabs,.reference-preview-tabs,.stream-section-tabs,.method-selector,.monitor-selector,.section-pills) {
+  display:flex;align-items:center;justify-content:flex-start;flex-wrap:nowrap;gap:6px;min-width:0;max-width:100%;
+  overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;padding:3px;
 }
-.automation-subtabs::-webkit-scrollbar {display:none}
-.automation-subtabs [role=tab] {
-  flex:none;appearance:none;background:var(--subtle);color:var(--muted);
-  border:1px solid var(--line);border-radius:999px;min-height:40px;padding:6px 14px;
-  font:650 .86rem/1.2 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  white-space:nowrap;touch-action:pan-x;cursor:pointer;
+.automation-subtabs{flex:1 1 auto}
+:is(.subtabs,.reference-preview-tabs,.stream-section-tabs,.method-selector,.monitor-selector,.section-pills) > button {
+  flex:none;width:auto;max-width:none;appearance:none;background:var(--subtle,var(--panel2));color:var(--muted);
+  border:1px solid var(--line,var(--border));border-radius:999px;min-height:40px;padding:6px 14px;
+  font:650 .86rem/1.2 system-ui,sans-serif;white-space:nowrap;cursor:pointer;box-shadow:none;
 }
-.automation-subtabs [role=tab]:hover {border-color:var(--accent);color:var(--accent)}
-.automation-subtabs [role=tab][aria-selected=true] {background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
-.automation-subtabs [role=tab]:focus-visible {outline:2px solid var(--focus);outline-offset:-2px}
+@media (hover:hover){
+  :is(.subtabs,.reference-preview-tabs,.stream-section-tabs,.method-selector,.monitor-selector,.section-pills)>button:hover{border-color:var(--accent);color:var(--accent)}
+}
+:is(.subtabs,.reference-preview-tabs,.stream-section-tabs,.method-selector,.monitor-selector,.section-pills)>button:is([aria-selected=true],[aria-pressed=true]){
+  background:var(--accent-soft);color:var(--accent);border-color:var(--accent)
+}
 .metric-sections{display:grid;gap:.45rem}.metric-section>small{font-weight:650;color:var(--muted)}
 .metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.5rem .85rem;margin-top:.25rem}
 .metric-grid .tool-stack{display:grid;grid-template-rows:auto 1fr;align-items:start;gap:.16rem;min-width:0;font-size:.92rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -188,7 +190,7 @@ dialog:not(.pad-screen):not(#action-search-dialog) {
   overflow:auto;overscroll-behavior:contain;
 }
 #quick-picker {width:min(36rem,92vw);margin:auto}
-#quick-picker[open]:has(.app-results){
+#quick-picker[open]:has(.app-results,.steam-tools){
  width:min(48rem,94vw);top:var(--picker-top,0px);bottom:auto;
  max-height:calc(var(--picker-height,100dvh) - max(10px,env(safe-area-inset-top)) - max(10px,env(safe-area-inset-bottom)));
  margin-block-start:max(10px,env(safe-area-inset-top));overflow:hidden;
@@ -347,21 +349,6 @@ dialog.floating-editor[open]{width:min(42rem,calc(100vw - 20px));grid-template-r
 .function-bar button .icon,.bar-preview .icon{width:calc(var(--bar-size) * .46);height:calc(var(--bar-size) * .46);pointer-events:none}
 .streaming-control-panel .streaming-options {grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))}
 #streaming-controls .streaming-control-panel>.toolbar:first-child{position:sticky;top:0;background:var(--panel);z-index:2;padding:4px 0 6px}
-.stream-section-tabs{
-  display:flex;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden;
-  overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;touch-action:pan-x;
-  scrollbar-width:none;padding:2px 1px;min-width:0;max-width:100%;
-}
-.stream-section-tabs::-webkit-scrollbar{display:none}
-.stream-section-tab{
-  flex:none;appearance:none;background:var(--subtle);color:var(--muted);
-  border:1px solid var(--line);border-radius:999px;min-height:40px;padding:6px 14px;
-  font:650 .86rem/1.2 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  white-space:nowrap;touch-action:pan-x;cursor:pointer;
-}
-.stream-section-tab:hover{border-color:var(--accent);color:var(--accent)}
-.stream-section-tab[aria-selected=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
-.stream-section-tab:focus-visible,#streaming-stage .stream-section-tab:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 #streaming-controls .stream-section-tabs{position:sticky;top:52px;background:var(--panel);z-index:1;padding:4px 2px 6px;border-bottom:1px solid var(--line)}
 @media (orientation:landscape) and (max-height:500px){
   .stream-section-tab{min-height:36px;padding:5px 12px;font-size:.82rem}
@@ -475,10 +462,12 @@ dialog.floating-editor,.floating-editor-body,.floating-preview-area{touch-action
 #streaming-stage dialog.floating-editor[open]{
   max-width:calc(var(--streaming-overlay-width,100vw) - 16px);
   max-height:calc(var(--streaming-overlay-height,100dvh) - 16px);
-  position:fixed;inset:auto;margin:0;
-  left:calc(var(--streaming-overlay-viewport-left,0px) + var(--streaming-overlay-width,100vw)/2);
-  top:calc(var(--streaming-overlay-viewport-top,0px) + var(--streaming-overlay-height,100dvh)/2);
-  transform:translate(-50%,-50%);
+  /* A transform would make this dialog the containing block of fixed menus. */
+  position:fixed;transform:none;margin:auto;height:fit-content;
+  left:var(--streaming-overlay-viewport-left,0px);
+  top:var(--streaming-overlay-viewport-top,0px);
+  right:calc(100vw - var(--streaming-overlay-viewport-left,0px) - var(--streaming-overlay-width,100vw));
+  bottom:calc(100vh - var(--streaming-overlay-viewport-top,0px) - var(--streaming-overlay-height,100vh));
 }
 #streaming-area-custom{container-type:inline-size}
 @container (max-width:220px){
@@ -891,7 +880,16 @@ dialog.sequence-preview[open]{display:flex;flex-direction:column}
 .steam-tools{container-type:inline-size}
 .steam-filters{display:grid;grid-template-columns:minmax(10rem,2fr) repeat(3,minmax(0,1fr));gap:.45rem}
 .steam-tools .steam-game,.steam-transfer{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;padding:.55rem 0;border-bottom:1px solid var(--border,var(--line))}
-.steam-tools .steam-game{flex-wrap:nowrap}
+.steam-tools .steam-library-grid:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch}
+@container (min-width:52rem){
+ .steam-tools .steam-library-grid:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1.2rem}
+}
+.steam-tools .steam-game>.automation-entry-copy,.steam-running>.tool-stack{flex:1 1 10rem;min-width:0;overflow-wrap:anywhere}
+.steam-tools .steam-game>.tool-line{display:flex;flex-wrap:wrap;gap:.4rem;min-width:0;margin-left:auto}
+.steam-tools .steam-game>.tool-line:empty{display:none}
+.steam-tools .steam-game>small{flex:1 0 100%;overflow-wrap:anywhere}
+.steam-running{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.steam-tools .steam-game>.tool-line>.btn{width:auto;max-width:100%;white-space:normal}
 .steam-tools .steam-game>.btn{flex:none;width:auto}
 .steam-tools .steam-game small:empty,.steam-transfer small:empty{display:none}
 .steam-install .tool-line,.steam-transfer .tool-line{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
@@ -914,7 +912,6 @@ dialog.sequence-preview[open]{display:flex;flex-direction:column}
 @container (max-width:25rem){
  .steam-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
  .steam-filters>input{grid-column:auto}
- .steam-tools .subtabs button{font-size:.82rem}
 }
 .steam-filters>*{flex:1 1 8rem;min-width:0;max-width:100%}
 .steam-filters input{flex-basis:15rem}
@@ -923,8 +920,42 @@ dialog.sequence-preview[open]{display:flex;flex-direction:column}
 .steam-art img{width:100%;height:100%;object-fit:contain}
 .steam-tools .steam-game{justify-content:flex-start;gap:.6rem;content-visibility:auto;contain-intrinsic-size:auto 86px}
 .steam-transfer>.tool-stack{flex:1 1 15rem;gap:.22rem}
-.steam-transfer progress{width:100%;height:.65rem}
+.steam-transfer progress{width:100%;height:.4rem;accent-color:var(--accent)}
+:is(.steam-transfer,.metric-grid) progress::-webkit-progress-value{background:var(--accent)}
+:is(.steam-transfer,.metric-grid) progress::-webkit-progress-bar{background:var(--accent-soft);border-radius:1rem;overflow:hidden}
+[data-panel=game] .tool-stack{gap:.42rem}
+[data-panel=game] :is(output,.tool-line):empty{display:none}
+[data-panel=game] .steam-transfer{border-bottom:0;padding-bottom:0}
+[data-panel=game] .steam-running{align-items:center}
+[data-panel=game] .steam-running>.tool-stack{flex-basis:7rem}
+[data-panel=game] .steam-running .btn{min-height:36px;padding:.4rem .65rem}
+[data-panel=game] .steam-transfer>.tool-line{min-height:0}
+[data-panel=game] .steam-transfer>.tool-stack{gap:.15rem}
+
 .steam-transfer .btn,.steam-game .btn{min-height:36px;padding:.4rem .65rem}
-.steam-tools .subtabs{display:flex;flex-wrap:nowrap;overflow-x:auto}
-.steam-tools .subtabs button{flex:1;min-width:0;padding-inline:.35rem}
 .steam-tools output:empty{display:none}
+
+/* Keep native dialog modality, including nested confirmation and focus return. */
+dialog:not(#streaming-stage,.pad-screen)::backdrop{background:rgb(8 10 24 / 42%)}
+dialog[data-nested]:not(#streaming-stage,.pad-screen)::backdrop{background:rgb(8 10 24 / 18%)}
+dialog:is(.bcm-question,.quick-picker-dialog,.quick-control-dialog,.preset-dialog){
+  color:var(--ink,var(--fg));background:var(--panel);border:1px solid var(--line,var(--border));
+  border-radius:1rem;box-shadow:0 12px 40px #080a1838;padding:1rem
+}
+#quick-picker[open]:has(.steam-tools){grid-template-rows:auto minmax(0,1fr);overflow:hidden}
+#quick-picker .tool-host:has(.steam-tools){overflow-y:auto;overscroll-behavior:contain}
+dialog.preset-dialog[open]{display:grid;width:min(34rem,94vw);grid-template-rows:auto minmax(0,1fr);gap:.4rem;overflow:hidden}
+.preset-dialog>.tool-line{justify-content:space-between}
+.preset-dialog h3{margin:0;font-size:1.08rem}
+.preset-list{overflow-y:auto;overscroll-behavior:contain;min-width:0}
+.preset-list h4{margin:.65rem 0 .35rem;font-size:.85rem;color:var(--muted)}
+.preset-list button.btn{display:grid;grid-template-columns:1.4rem minmax(0,1fr);gap:.7rem;align-items:center;
+  text-align:left;white-space:normal;overflow-wrap:anywhere;width:100%;min-height:44px;padding:.6rem .7rem;margin-bottom:.3rem;line-height:1.35}
+.preset-list svg{width:1.35rem;height:1.35rem;color:var(--accent)}
+.preset-list small{font-weight:400;font-size:.86rem}
+.preset-list button:disabled{opacity:.78}
+:where(button,a,summary,[role=button],dialog){-webkit-tap-highlight-color:transparent}
+:root[data-pointer-input] :is(button,a,summary,[role=button],dialog,[tabindex="-1"]):focus,
+dialog[autofocus]:focus,dialog [tabindex="-1"][autofocus]:focus,.rule-editor h3[tabindex="-1"]:focus{outline:none}
+:root:not([data-pointer-input]) :is(button,a,summary,[role=button],[role=tab]):focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.sample-paused,.sample-missing>:last-child{visibility:hidden}

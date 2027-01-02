@@ -38,10 +38,6 @@ if [[ "$option" == "--dry-run" ]];then
   exit 0
 fi
 [[ "$(id -u)" -ne 0 ]] || { echo 'Do not run this as root.' >&2;exit 1; }
-if [[ "$action" == force-quit-game && "$option" == --selected ]]; then
-  # pc_status is already running inside a synchronous user service.
-  exec python3 "$HOME/.local/share/bazzite-companion-manager/bin/steam-actions.py" "$action" --worker --selected
-fi
 [[ "$option" == '' ]] || { echo 'Unknown argument.' >&2;exit 2; }
 case "$action" in
   refresh-ui) internal=refresh-steam-ui;;

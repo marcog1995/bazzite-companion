@@ -175,7 +175,7 @@ export function displaysPage(pc, state, h) {
     ontoggle:e=>e.target.isConnected&&h.displayPanel?.(panel.id,e.target.open)},node('summary',{},name,' · ',
       node('span',{id:panel.id+'-summary'},displaySummary(panel.id,state))),panel);
   return node('div',{class:'stack'},title('Displays','Edit saved layouts offline. Applying a layout requires KDE and a live PC.'),
-    node('div',{class:'sp-row'},first,second),standard,streaming,
+    node('div',{class:'subtabs',role:'group','aria-label':'Display profiles'},first,second),standard,streaming,
     section('Connected Displays',connectedDisplays(pc,state,h)),
     section('Game Mode Display',gameModeDisplayPanel(pc,state,h)),
     section('HDMI-CEC',hdmiCecPanel(pc,state,h)),

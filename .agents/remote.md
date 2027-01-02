@@ -37,3 +37,5 @@ Keep launcher as the general Apps & Automation page and app-launcher as its only
 Use UserError for reviewed public validation text. Never include command output, identifiers, credentials or private paths. Keep unreviewed exceptions behind remote_message fallbacks.
 
 Keep automation drafts scoped to the pairing, retain edit stamps and recheck permissions on sync. Never enqueue live actions. Require steam-view before steam-downloads, steam-install or steam-uninstall. Cancellation requires both removal and download grants. Check direct actions, aliases and sequence owners independently. Opening PC paths requires an explicit HTTPS grant and automation permission.
+
+Steam Downloads is one notification category for desktop and Web Push. Require steam-view for browser delivery. Consume bounded success notices and identified license gates from the existing Steam worker. Persist only delivery markers, never titles or queue history. Verify final-title coalescing, fresh baselines, repeated delivery attempts and permission withdrawal.
