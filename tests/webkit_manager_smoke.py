@@ -2686,7 +2686,7 @@ def exercise(html, origin, width):
         rows[0].querySelector('summary [data-shortcut-action]').textContent.toLowerCase().includes('volume') &&
         !rows[0].querySelector('summary [data-shortcut-action]').textContent.toLowerCase().includes('volumeup') &&
         rows[0].querySelectorAll('summary kbd.keycap').length>=3 &&
-        rows[0].querySelector('summary [data-enabled-state]').textContent==='Enabled' &&
+        rows[0].querySelector('summary [data-enabled-state]').hidden &&
         rows[1].querySelector('summary [data-enabled-state]').textContent==='Disabled' &&
         !!document.querySelector('#keyboardAdd') && !!document.querySelector('#keyboardSave') &&
         !!document.querySelector('#keyboardPdf') && !!document.querySelector('#keyboardExport') &&

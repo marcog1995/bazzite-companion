@@ -87,7 +87,7 @@
 .guide-topic-button mark {background:var(--warn-bg);color:var(--fg);border-radius:3px;padding:0 .1rem}
 .guide-search-status {margin:.45rem 0 0;min-height:1.1em}
 .guide-body {min-width:0;width:100%;max-width:100%;overflow-wrap:break-word}
-.guide-body>:is(h2,h3,h4,h5,h6,p,ul,ol,blockquote,pre,.guide-toc,.guide-table) {max-width:96ch;line-height:1.6}
+.guide-body>:is(h2,h3,h4,h5,h6,p,ul,ol,blockquote,pre,.guide-toc,.guide-table) {max-width:min(100%,74rem);line-height:1.6}
 .guide-body h2 {font-size:clamp(1.55rem,2.5vw,2rem);margin-bottom:.85rem;line-height:1.2}
 .guide-body h3 {margin:1.6rem 0 .55rem;font-size:1.2rem;letter-spacing:-.015em}
 .guide-body h4 {margin:1.3rem 0 .45rem;font-size:1.04rem}
@@ -149,9 +149,9 @@
 .remote-inline-details>summary{padding:.55rem .7rem;font-size:.87rem}
 .remote-inline-details .remote-section-content{padding:0 .7rem .7rem;gap:.65rem}
 .remote-inline-details .grid2{gap:.55rem}
-#remoteAutomatic .grid2{grid-template-columns:minmax(0,1fr)}
+#remoteAutomatic .grid2,#remoteAdvanced .grid2{grid-template-columns:minmax(0,1fr)}
 @container (min-width:660px){
- #remoteAutomatic .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #remoteAutomatic .grid2,#remoteAdvanced .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
  #remoteAutomatic .grid2:has(#remoteSuffixField:not([hidden])) label:has(#remoteDnsToken){grid-column:1/-1}
 }
 .remote-paired-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--gap);align-items:start;min-width:0}

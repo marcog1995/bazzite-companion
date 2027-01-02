@@ -2358,7 +2358,12 @@ globalThis.bcmCompanion = (()=>{
           const tools=box('tool-line wake-toolbar');
           tools.append(button('Add automation',()=>edit(),true));
           if(preset)tools.append(button('Game Mode Switch',()=>edit(preset)));
-          if(wakeOptions.onManageAll)tools.append(button('Manage All Automations',wakeOptions.onManageAll));
+          if(wakeOptions.onManageAll){
+            const manage=button('Manage All Automations',wakeOptions.onManageAll);
+            manage.id='wakeOpenAutomations';
+            manage.dataset.goto='automation';
+            tools.append(manage);
+          }
           tools.append(refreshBtn);
           page.prepend(tools);
           const topToolbar=root.querySelector('.automation-toolbar');
