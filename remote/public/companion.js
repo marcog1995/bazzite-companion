@@ -37,12 +37,21 @@ globalThis.bcmCompanion = (()=>{
   "Play": "M6 4v16l13-8z",
   "qr-pairing": "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h3v3h4v4h-7z",
   "remote-input": "M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z M8 8h.01m4 0h.01m4 0h.01M8 12h.01m4 0h.01m4 0h.01",
-  "clipboard": "M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1Z M8 12h8m-8 4h6"
+  "clipboard": "M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1Z M8 12h8m-8 4h6",
+  "close": "M18 6 6 18M6 6l12 12",
+  "edit": "M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z",
+  "trash": "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6",
+  "download": "M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
+  "pause": "M6 4h4v16H6zM14 4h4v16h-4z",
+  "copy": "M9 9h10v10H9zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1",
+  "guide": "M12 5c-2-2-5-3-9-2v16c4-1 7 0 9 2m0-16c2-2 5-3 9-2v16c-4-1-7 0-9 2m0-16v16",
+  "star": "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z",
+  "star-filled": "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
 });
   function symbol(name,css='bc-symbol'){
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     for(const [key,value] of Object.entries({class:css,viewBox:'0 0 24 24',width:18,height:18,
-      'aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':1.65,
+      'aria-hidden':'true',fill:name==='star-filled'?'currentColor':'none',stroke:'currentColor','stroke-width':1.65,
       'stroke-linecap':'round','stroke-linejoin':'round'}))svg.setAttribute(key,value);
     const path=document.createElementNS(svg.namespaceURI,'path');
     path.setAttribute('d',paths[name]||paths.actions);
@@ -1019,9 +1028,18 @@ globalThis.bcmCompanion = (()=>{
         controls=key;
         tools.replaceChildren();
         const all=data.paused?'resumeAll':'pauseAll';
-        if(caps.includes(all)&&(data.paused||items.some(r=>!r.complete)))
-          tools.append(button(data.paused?'Resume all':'Pause all',()=>steamCommand(request,{action:all},note,refresh)));
-        if(open)tools.append(button('Open Steam',open));
+        if(caps.includes(all)&&(data.paused||items.some(r=>!r.complete))){
+          const allBtn=button(data.paused?'Resume all':'Pause all',()=>steamCommand(request,{action:all},note,refresh));
+          allBtn.classList.add('steam-compact-btn');
+          allBtn.prepend(symbol(data.paused?'Play':'pause'));
+          tools.append(allBtn);
+        }
+        if(open){
+          const openBtn=button('Open Steam',open);
+          openBtn.classList.add('steam-compact-btn');
+          openBtn.prepend(symbol('steam-library'));
+          tools.append(openBtn);
+        }
       }
       const ids=new Set(items.map(r=>r.id));
       for(const [id,entry] of entries)if(!ids.has(id)){entry.root.remove();entries.delete(id);}
@@ -1053,18 +1071,25 @@ globalThis.bcmCompanion = (()=>{
         const signature=JSON.stringify([key,r.index,last,r.paused,r.active,r.cancelable,r.complete,r.error,r.name]);
         if(signature===entry.signature)return;
         entry.signature=signature;entry.actions.replaceChildren();
-        function add(label,action,index){
+        function add(label,action,index,glyph){
           if(!caps.includes(action))return;
-          entry.actions.append(button(label,async()=>{
+          const b=button(label,async()=>{
             const cmd={action,id};
             if(index!=null)cmd.index=index;
             await steamCommand(request,cmd,entry.message,refresh);
-          }));
+          });
+          if(glyph){
+            b.classList.add('steam-compact-btn');
+            b.replaceChildren(symbol(glyph),el('span',label));
+            b.title=label;
+            b.setAttribute('aria-label',label+' '+r.name);
+          }
+          entry.actions.append(b);
         }
         if(r.complete){add('Clear completed','clear');return;}
         if(!data.paused){
-          if(r.paused||r.error)add('Resume','resume');
-          else if(r.active||r.index>=0)add('Pause','pause');
+          if(r.paused||r.error)add('Resume','resume',undefined,'Play');
+          else if(r.active||r.index>=0)add('Pause','pause',undefined,'pause');
         }
         if(open)return;
         if(!r.paused||data.paused){
@@ -1421,10 +1446,31 @@ globalThis.bcmCompanion = (()=>{
     if(item.recoverable)return button('Recover',async()=>{
       if(await bcmCompanion.ask('Recover '+item.name+' using your current permissions? It will stay disabled until you enable it.'))return op('recover',{confirm:true});
     });
-    return button(item.enabled?'Disable':'Enable',async()=>{
-      if(!item.enabled&&item.risk&&!await bcmCompanion.ask('Allow the reviewed disruptive or custom actions to run?'))return;
-      return op(item.enabled?'disable':'enable',{confirm:true});
-    });
+    const wrap=el('label','','bcm-switch-wrap');
+    const toggle=el('input','','bcm-switch');
+    toggle.type='checkbox';
+    toggle.setAttribute('role','switch');
+    toggle.checked=Boolean(item.enabled);
+    const label=(item.enabled?'Disable ':'Enable ')+item.name;
+    toggle.setAttribute('aria-label',label);
+    toggle.title=item.enabled?'Enabled — click to disable':'Disabled — click to enable';
+    toggle.onchange=async()=>{
+      const want=toggle.checked;
+      toggle.checked=Boolean(item.enabled);
+      if(want&&item.risk&&!await bcmCompanion.ask('Allow the reviewed disruptive or custom actions to run?'))return;
+      toggle.disabled=true;
+      try{
+        await op(want?'enable':'disable',{confirm:true});
+      }catch(error){
+        toggle.checked=Boolean(item.enabled);
+        const out=toggle.closest('.tool-host')?.querySelector('output');
+        if(out)result(out,error.message||'Could not update state.',true);
+      }finally{
+        if(toggle.isConnected)toggle.disabled=false;
+      }
+    };
+    wrap.append(toggle);
+    return wrap;
   }
   const natural=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
   const byName=(a,b)=>natural.compare(a.name.toLowerCase(),b.name.toLowerCase());
@@ -2340,22 +2386,28 @@ globalThis.bcmCompanion = (()=>{
           }
           if(!quick&&kind!=='launch')controls.append(previewButton(()=>item,state));
           if(item.local&&kind!=='launch'){
-            controls.append(button('Edit',()=>edit(item)));
+            controls.append(compact('Edit '+item.name,()=>edit(item),symbol('edit')));
             if(kind==='routine')controls.append(button('Duplicate',()=>edit({...item,id:undefined,name:item.name+' copy'})));
           }
           if(!quick&&!item.blocked&&(item.local||manager)&&item.enabled&&!item.registered&&['routine','launch'].includes(kind))
-            controls.append(kind==='launch'?compact('Save as action',()=>op('register'),'☆'):button('Save as action',()=>op('register')));
+            controls.append(kind==='launch'?compact('Save as action',()=>op('register'),symbol('star')):button('Save as action',()=>op('register')));
           if(!quick)controls.append(activation(item,op));
+          if(quick&&kind==='launch'){
+            const unstar=compact('Remove '+item.name+' from saved apps',()=>op('remove'),symbol('star-filled'));
+            unstar.classList.add('bcm-star-btn','is-saved');
+            unstar.setAttribute('aria-pressed','true');
+            controls.append(unstar);
+          }
           if(!quick&&kind==='launch')controls.append(compact('Rename',async()=>{
             const name=await bcmCompanion.ask('Saved application name',item.name);
             if(name&&name!==item.name)return op('rename',{name});
-          },'✎'));
-          if(!quick)controls.append(compact('Delete',async()=>{
+          },symbol('edit')));
+          if(!quick)controls.append(compact('Delete '+item.name,async()=>{
             const kindLabel=({routine:'Routine',profile:'Automation',schedule:'Schedule',launch:'Saved App'})[kind]||'Entry';
             const displayName=(item.copies>1?'all '+item.copies+' saved copies of ':'')+item.name;
             const detail=(kind==='launch'?'The app will stay installed.':'')+(['routine','launch'].includes(kind)?' Its generated actions and shortcut assignments will be removed. Dependent automation will be paused.':'');
             if(await bcmCompanion.confirmDelete({type:kindLabel,name:displayName,detail:detail.trim()}))return op('remove');
-          },kind==='launch'?'×':'Delete'));
+          },symbol('trash')));
           const block=box('automation-entry-copy',el('strong',item.name));
           const count=item.steps.length+(item.elseSteps?.length||0);
           const detail=details('Automation details · '+count+(count===1?' action':' actions'));
@@ -2367,7 +2419,6 @@ globalThis.bcmCompanion = (()=>{
           }
           if(item.pending)block.append(el('small','Pending sync'));
           if(item.blocked)block.append(runStatus('Blocked · '+item.blocked));
-          else if(kind!=='launch'||!item.enabled)block.append(runStatus(item.enabled?'Enabled':'Disabled'));
           if(item.unavailable)block.append(el('small','Unavailable action — edit the sequence.'));
           if(kind==='profile'){
             const triggerText=(WAKE_EVENTS.has(item.event)?({startup:'After Startup',wake:'After Wake',both:'After Startup or Wake'}[item.cycle||'wake']+' · '):'')+(state.events[item.event]||({'idle+':'System Idle','idle-':'System Active'}[item.event]||'Unavailable event')+' — Currently unavailable');
@@ -2409,7 +2460,7 @@ globalThis.bcmCompanion = (()=>{
           if(kind==='launch'&&item.enabled)block.append(appState(app));
           if(!quick&&item.trace?.length&&!(kind==='launch'&&item.trace.join(' ')==='launch'))(kind==='launch'?block:detail).append(el('small',item.trace.join(' → ')));
           if(kind!=='launch'&&item.last)block.append(runStatus(item.result,'latest-run'));
-          if(!quick&&item.history?.length)disclosure(details('Recent runs',...item.history.map(entry=>{
+          if(!quick&&kind!=='launch'&&item.history?.length)disclosure(details('Recent runs',...item.history.map(entry=>{
             const record=el('small');
             const meta=[entry.at,...(entry.trace||[]),...(entry.timings||[]),entry.durationMs!=null?entry.durationMs+' ms total':''].filter(Boolean);
             record.append(runStatus(entry.result),meta.length?' · '+meta.join(' · '):'');
@@ -2519,8 +2570,18 @@ globalThis.bcmCompanion = (()=>{
         results.replaceChildren(...rows.slice(0,limit).map(a=>{
           const savedApp=state.items.find(item=>item.kind==='launch'&&(a.id===item.app||a.legacyIds?.includes(item.app)));
           const controls=box('automation-controls',savedApp&&!savedApp.enabled?el('small','Disabled'):launchButton(a,null,id));
-          if(!quick&&!pins.has(a.id)&&!a.legacyIds?.some(k=>pins.has(k)))
-            controls.append(compact('Save as action',()=>send({op:'save',kind,catalogVersion,name:a.name.slice(0,64),app:a.id,register:true}),'☆'));
+          const isSaved=Boolean(savedApp||pins.has(a.id)||a.legacyIds?.some(k=>pins.has(k)));
+          if(!isSaved){
+            const starBtn=compact(quick?'Save '+a.name:'Save as action',()=>send({op:'save',kind,catalogVersion,name:a.name.slice(0,64),app:a.id,register:true}),symbol('star'));
+            starBtn.classList.add('bcm-star-btn');
+            starBtn.setAttribute('aria-pressed','false');
+            controls.append(starBtn);
+          }else if(quick&&savedApp){
+            const unstarBtn=compact('Remove '+a.name+' from saved apps',()=>send({op:'remove',id:savedApp.id,stamp:savedApp.stamp,copies:savedApp.copies,catalogVersion}),symbol('star-filled'));
+            unstarBtn.classList.add('bcm-star-btn','is-saved');
+            unstarBtn.setAttribute('aria-pressed','true');
+            controls.append(unstarBtn);
+          }
           return box('automation-entry',appSymbol(a.kind,a),box('automation-entry-copy',el('strong',a.name),appState(a)),controls);
         }));
         empty.hidden=pinned?[...list.children].some(row=>!row.hidden):!!rows.length;
