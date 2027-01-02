@@ -47,7 +47,7 @@ export function gameModeDisplayPanel(pc, state, h) {
   const picker = select(opts, cur, {'aria-label':'Default Game Mode display', disabled:!gm.supported || !pc.scopes.includes('configuration')});
   const saveBtn = button('Save Game Mode display', () => h.saveGameModeDisplay(picker.value),
     {kind:'primary', disabled:!gm.supported || !pc.scopes.includes('configuration')});
-  panel.append(field('Default Game Mode display', picker), row(saveBtn, button('Refresh', h.refreshDisplaysExtras, {symbol:'sync'})),
+  panel.append(field('Default Game Mode display', picker), row(saveBtn, button('', h.refreshDisplaysExtras, {symbol:'sync',title:'Refresh','aria-label':'Refresh'})),
     notice(gm.supported ? (gm.liveSwitchNote || '') : 'gamescope-session-plus is not detected on this PC.'));
   return panel;
 }
@@ -285,10 +285,11 @@ export function displaysPage(pc, state, h) {
       const vrrSupported = Boolean(liveInfo?.vrrSupported || opt.vrr);
       const vrr = select([['','Unchanged'],['never','Never'],['automatic','Automatic'],['always','Always']], opt.vrr ?? '',
         {'aria-label':'VRR for ' + connector, disabled:!vrrSupported});
-      const mode = input(opt.mode || '', {placeholder:'1920x1080@60'});
-      const availableModes = liveInfo?.modes || [];
-      const modes = availableModes.length ? select([['','Use a detected mode'], ...availableModes.map(m => [m.value,m.label])], '',
-        {'aria-label':'Detected modes for ' + connector, onchange:e => { if (e.target.value) mode.value = e.target.value; redrawLayout(); }}) : null;
+      const detected = new Map((liveInfo?.modes || []).filter(m=>m.value).map(m=>[m.value,m]));
+      const options = [['','Unchanged']];
+      if(opt.mode&&!detected.has(opt.mode))options.push([opt.mode,opt.mode+' (saved · unavailable)']);
+      for(const [value,m] of detected)options.push([value,(m.label||value)+(m.preferred?' ★ preferred':'')+(m.current?' (current)':'')]);
+      const mode = select(options,opt.mode||'',{'aria-label':'Resolution and refresh rate for '+connector,disabled:options.length===1});
       const scaleSteps = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
       const currentScale = Number(opt.scale);
       const hasScale = Number.isFinite(currentScale) && currentScale > 0;
@@ -305,7 +306,7 @@ export function displaysPage(pc, state, h) {
       const setPosition = (x,y) => { posX.value=x; posY.value=y; };
       const mirrorNote = node('p',{class:'small muted',hidden:true});
       const settings = node('div',{class:'stack display-state-settings'},grid(field('Primary',primary),field('HDR',hdr)),
-        node('div',{class:'stack'},field('Resolution @ refresh rate',mode),modes && field('Detected mode',modes)),
+        field('Resolution and refresh rate',mode),
         grid(field('Scale',scale),field('Orientation',orientation)),
         grid(field('Replica of',mirror),field('VRR / Adaptive Sync',vrr)),
         mirrorNote,

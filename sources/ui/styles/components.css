@@ -146,7 +146,7 @@
 .shortcut-hold-field>label{white-space:nowrap}
 .context-guide.icon-only{min-width:36px;min-height:36px;padding:6px;display:inline-flex;align-items:center;justify-content:center}
 .context-guide.icon-only .nav-icon{width:18px;height:18px}
-.remote-connections{grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));align-items:start}
+.remote-connections{grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));align-items:start}
 .remote-https-panels{grid-column:1/-1;display:grid;gap:.65rem;margin-top:.25rem;min-width:0}
 .remote-https-panels:not(:has(>details:not([hidden]))){display:none}
 .remote-connection{display:grid;gap:.55rem;align-content:start}
@@ -426,9 +426,6 @@ dialog.bcm-question{width:min(26rem,92vw);max-height:85dvh;overflow:auto;backgro
 .bcm-question p{white-space:pre-wrap;overflow-wrap:anywhere}
 .bcm-question input{width:100%;box-sizing:border-box}
 .bcm-question .tool-line{display:flex;justify-content:flex-end;gap:8px;margin-top:1rem}
-.launcher-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:6px}
-.launcher-fields>*{width:100%;min-width:0;box-sizing:border-box}
-.launcher-fields input{grid-column:1/-1}
 
 .appearance-grid,#desktopTools>.tool-stack,.feature-list,#componentInventory{
  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:.5rem 1rem;align-items:start
@@ -444,8 +441,6 @@ dialog.bcm-question{width:min(26rem,92vw);max-height:85dvh;overflow:auto;backgro
 #componentInventory{align-items:stretch;gap:.65rem}
 #componentInventory .component-inventory-row{border:1px solid var(--border);border-radius:10px;padding:.7rem;overflow-wrap:anywhere}
 #aliases .command-body{max-width:52rem}
-#automation .launcher-fields{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,2fr);margin-block:.6rem}
-#automation .launcher-fields input{grid-column:auto}
 #automation .tool-field{display:grid;gap:.25rem;max-width:38rem;min-width:0}
 #automation .tool-field :is(input,select){min-width:0;width:100%}
 #automation .tool-stack{display:grid;gap:.45rem;min-width:0;grid-template-columns:minmax(0,1fr)}
@@ -463,8 +458,6 @@ dialog.bcm-question{width:min(26rem,92vw);max-height:85dvh;overflow:auto;backgro
 #sshCatalog .ssh-command{display:inline-block;vertical-align:middle;margin:.2rem .4rem .2rem 0;max-width:100%;white-space:pre-wrap}
 select option,select optgroup{background:var(--panel);color:var(--fg)}
 @media(max-width:850px){
- #automation .launcher-fields{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
- #automation .launcher-fields input{grid-column:1/-1}
 }
 .ref-ssh-group{max-width:52rem}
 .ref-ssh-heading{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}

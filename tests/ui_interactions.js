@@ -49,7 +49,7 @@ try{
     }
   }
   catalog.style.removeProperty('width');
-  const clickTool=label=>[...catalog.querySelectorAll('button')].find(b=>b.textContent===label).onclick();
+  const clickTool=label=>[...catalog.querySelectorAll('button')].find(b=>b.textContent===label||b.title===label||b.title.startsWith(label+' ')).onclick();
   const custom=bcmCompanion.customTimer(()=>{}).querySelector('input');
   for(const n of [0,1,1.5,120,1440,1441]){
     custom.value=String(n);
@@ -84,7 +84,9 @@ try{
   }
   if(JSON.stringify(calls.pop())!=='{"action":"install","id":43,"folder":0}')throw Error('Wrong install target');
   await clickTool('Downloads');
-  await clickTool('Resume');
+  const resume=catalog.querySelector('[aria-label="Resume Sample title"]');
+  if(!resume?.querySelector('svg')||resume.textContent||resume.offsetWidth>46)throw Error('Individual Resume geometry');
+  await resume.onclick();
   if(calls.length!==1||calls[0].action!=='resume'||calls[0].id!==42)throw Error('Resume target');
   if(!catalog.querySelector('progress')||!catalog.textContent.includes('Paused'))throw Error('Steam transfer');
   await clickTool('Running');
@@ -128,11 +130,11 @@ try{
     bcmCompanion.ask=previousAsk;
   }
   const settings={...deviceCatalog,conditions:{desktop:'Desktop',locked:'Locked',unlocked:'Unlocked'},
-    events:{...deviceCatalog.events,'device+':'Connected','device-':'Disconnected','game+':'Game started','locked+':'Locked',desktop:'Desktop'},
+    events:{...deviceCatalog.events,'allFinished+':'All Steam Downloads completed','device+':'Connected','device-':'Disconnected','game+':'Game started','locked+':'Locked',desktop:'Desktop'},
     deviceTypes:{Controller:'Controller','Audio Device':'Audio Device'},actions:[
       {id:'switch',transition:'game',name:'Switch to Game Mode'},{id:'sink',selector:'audio',name:'Select Audio Output'},
       {id:'display',selector:'gameDisplay',name:'Select Game Mode Display'},{id:'system-lock',name:'Screen Lock'},
-      {id:'steam-pause',name:'Pause All Steam Downloads'},{id:'mute',safeAudio:true,name:'Mute Microphone'},
+      {id:'power-timer',parameter:'timer',name:'Start Power Timer',risk:true},{id:'steam-pause',name:'Pause All Steam Downloads'},{id:'mute',safeAudio:true,name:'Mute Microphone'},
       {id:'profile',profileApply:true,name:'Apply Display Profile'},{id:'app',appKind:'App',name:'App'}]};
   const draftSaves=[];
   await bcmCompanion.actions(catalog,async data=>{
@@ -144,7 +146,7 @@ try{
   await clickTool('Presets');
   const presets=document.querySelector('dialog.preset-dialog[open]');
   const presetChoices=[...presets.querySelectorAll('.preset-list button')];
-  if(presetChoices.length!==11||presetChoices.filter(b=>b.disabled).length!==1||!presetChoices[7].disabled||
+  if(presetChoices.length!==11||presetChoices.some(b=>b.disabled)||!presetChoices[7].textContent.includes('Steam disconnects')||
     presets.querySelectorAll('h4').length!==4||presets.scrollWidth>presets.clientWidth+1||
     presetChoices.some(b=>!b.querySelector('svg')||!b.querySelector('small')||b.scrollWidth>b.clientWidth+1))
     throw Error('Preset presetChoices or geometry');
@@ -152,6 +154,14 @@ try{
   await new Promise(resolve=>setTimeout(resolve,100));
   if(presets.isConnected||draftSaves.length||catalog.querySelectorAll('.tool-entry').length!==3||
     !catalog.querySelector('input[value=a]'))throw Error('Preset draft');
+  await bcmCompanion.actions(catalog,async()=>settings,'profile');
+  await clickTool('Presets');
+  document.querySelectorAll('dialog.preset-dialog[open] .preset-list button')[7].click();
+  await new Promise(resolve=>setTimeout(resolve,100));
+  if(!catalog.textContent.includes('Steam disconnects')||
+     ![...catalog.querySelectorAll('select')].some(s=>s.value==='shutdown')||
+     ![...catalog.querySelectorAll('input[type=number]')].some(i=>i.value==='5'))
+    throw Error('Power preset must show the countdown, shutdown action and offline warning');
   const saves=[];
   const requestTool=async data=>{
     if(data.op==='save'){saves.push(data);return {message:'Saved'};}
@@ -164,7 +174,7 @@ try{
   await clickTool('Game Mode Switch');
   await clickTool('Add step');
   if(!catalog.dataset.dirty)throw Error('Missing added step change');
-  await [...catalog.querySelectorAll('button')].filter(b=>b.textContent==='Remove').at(-1).onclick();
+  await [...catalog.querySelectorAll('button')].filter(b=>b.getAttribute('aria-label')==='Remove step').at(-1).onclick();
   if(catalog.dataset.dirty)throw Error('Removing added step left an unsaved change');
   const [,,filter,category]=catalog.querySelectorAll('select');
   if(category.value!=='Controller')throw Error('Missing preset filter');
@@ -341,7 +351,7 @@ try{
     return {items:[routine],actions:[],events:{}};
   },'routine');
   for(const label of ['Disable','Enable']){
-    const button=[...catalog.querySelectorAll('button')].find(b=>b.textContent===label);
+    const button=catalog.querySelector('input[role=switch][aria-label="'+label+' Morning"]');
     if(!button)throw Error('Missing '+label);
     button.click();
     await new Promise(resolve=>setTimeout(resolve,0));
@@ -445,12 +455,14 @@ try{
     {...original,id:'plain',name:'Another 2'}];
   await bcmCompanion.actions(catalog,async()=>({apps:[app],items}),'launch',isManager);
   const savedRows=[...catalog.querySelectorAll('.saved-app-results .automation-entry')];
-  const history=savedRows.find(row=>row.querySelector('.runs'));
-  const fold=history.querySelector('.runs');
-  const titleOffset=row=>row.querySelector('strong').getBoundingClientRect().top-row.getBoundingClientRect().top;
-  if(fold.open||fold.parentElement!==history||Math.abs(titleOffset(savedRows[0])-titleOffset(savedRows[1]))>10||
-    fold.querySelector('small').getClientRects().length||getComputedStyle(fold.firstChild,'::before').content==='none')
-    throw Error('Collapsed application history displaced the title');
+  if(savedRows.length!==2||catalog.querySelector('.runs'))throw Error('App Launcher must omit history');
+  const refresh=catalog.querySelector('.launcher-fields [aria-label=Refresh]');
+  if(!refresh||refresh.offsetWidth>46)throw Error('Launcher Refresh size');
+  const historical={...items[0],kind:'routine',steps:[],enabled:true,local:true};
+  await bcmCompanion.actions(catalog,async()=>({items:[historical],actions:[]}), 'routine',isManager);
+  const fold=catalog.querySelector('.sequence-row-body .runs');
+  if(!fold||fold.open||fold.querySelector('small').getClientRects().length||
+     getComputedStyle(fold.firstChild,'::before').content==='none')throw Error('Collapsed routine history');
   fold.firstChild.click();
   await catalog.refreshCatalog();
   if(!catalog.querySelector('.runs[open] [data-tone=success]'))throw Error('History lost during refresh');

@@ -73,7 +73,7 @@ def run():
                 const groups=[{id:'displays',title:'Display Actions',entries:[{component:'displays',name:'Display'}]}];
                 const home=ui.dashboard(pc,{connection:'Online',actionGroups:groups},{streaming:true});
                 const find=(selector,text)=>[...home.querySelectorAll(selector)].find(b=>b.textContent===text);
-                find('button','Edit Quick Access').click();
+                home.querySelector('button[aria-label="Edit Quick Access"]').click();
                 const ok=['Streaming','Start Streaming','Display Actions'].every((name,i)=>{
                   const key=pc.quickAccess[i],path=bcmCompanion.paths[i===2?'display-actions':key];
                   return path&&find('.quick .quick-link',name).querySelector('path').getAttribute('d')===path&&

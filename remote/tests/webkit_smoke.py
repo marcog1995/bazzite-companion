@@ -88,11 +88,11 @@ def check_sequence_cards(page, run):
               steps:[{id:'one',name:'Mute',delay:2}],history:[{at:'Today',result:'Completed'}]};
             await bcmCompanion.actions(host,async()=>({items:[row],events:{desktop:'Desktop Mode entered'},
               actions:[{id:'one',name:'Mute'}],conditions:{desktop:'Desktop Mode is active'}}),'profile');
-            const card=host.querySelector('.sequence-row'),copy=card.querySelector('.automation-entry-copy'),
+            const card=host.querySelector('.sequence-row'),copy=card.querySelector('.sequence-row-body'),
               buttons=card.querySelector('.automation-controls'),folds=card.querySelectorAll('details');
             if(folds.length!==2||card.scrollWidth>card.clientWidth+1)return false;
             if(innerWidth<500&&(copy.clientWidth<card.clientWidth*.9||
-                buttons.getBoundingClientRect().top<copy.getBoundingClientRect().bottom))return false;
+                buttons.getBoundingClientRect().bottom>copy.getBoundingClientRect().top+1))return false;
             for(const fold of folds){
               if(fold.open)return false;
               fold.firstChild.click();
@@ -212,14 +212,14 @@ def main():
         exercise_site(directory)
 
 
-def exercise_site(directory):
+def exercise_site(directory, *, bootstrap_only=False):
     try:
         http = ThreadingHTTPServer(('127.0.0.1', 0), partial(StaticHandler, directory=directory))
     except PermissionError as error:
         raise SystemExit('WebKitGTK smoke test requires permission to listen on loopback.') from error
     threading.Thread(target=http.serve_forever, daemon=True).start()
     url = f'http://127.0.0.1:{http.server_port}/'
-    with tempfile.TemporaryDirectory() as work:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
         Gtk.init()
         session = WebKit.NetworkSession.new(str(Path(work)/'data'),str(Path(work)/'cache'))
         view = WebKit.WebView(network_session=session)
@@ -245,8 +245,21 @@ def exercise_site(directory):
             wait_for(lambda: not view.is_loading())
             wait_for(lambda: run('return document.querySelector("main h1")?.textContent') == 'Dashboard')
 
+        if bootstrap_only:
+            view.get_user_content_manager().add_script(WebKit.UserScript.new('''
+              window.bootstrapFailures=[];
+              addEventListener('error',e=>bootstrapFailures.push(e.message||e.target.tagName),true);
+              addEventListener('unhandledrejection',()=>bootstrapFailures.push('unhandled rejection'));
+            ''',WebKit.UserContentInjectedFrames.TOP_FRAME,WebKit.UserScriptInjectionTime.START,None,None))
         view.load_uri(url)
         loaded()
+        if bootstrap_only:
+            failures=run('await new Promise(r=>setTimeout(r,500));return JSON.stringify(bootstrapFailures)')
+            assert failures=='[]',failures
+            page.destroy()
+            http.shutdown()
+            http.server_close()
+            return
         if os.getenv('BC_STREAM_REOPEN_TEST'):
             run("""
               const store=await import('./storage.js?b='+document.querySelector('[name=bcm-remote-build]').content);
@@ -363,7 +376,7 @@ def exercise_site(directory):
           if(home.querySelector('.quick a[href="#file-transfer"]')?.textContent!=='File Transfer Menu')return false;
           const menu=home.querySelector('.quick a[href="#file-transfer"] path');
           if(menu?.getAttribute('d')!==bcmCompanion.paths['file-transfer'])return false;
-          [...home.querySelectorAll('button')].find(b=>b.textContent==='Edit Quick Access').click();
+          [...home.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Edit Quick Access').click();
           const editor=document.querySelector('#quick-editor');
           const file=editor.querySelector('[data-quick-choice="file-transfer"]');
           if(file.closest('section').querySelector('h3').textContent!=='Quick Controls')return false;
@@ -510,12 +523,12 @@ def exercise_site(directory):
             const previousConfirm=bcmCompanion.ask;
             try {
               bcmCompanion.ask=()=>false;
-              click('Enable');
+              host.querySelector('[role=switch][aria-label="Enable After wake"]').click();
               await Promise.resolve();
               if(saved.length!==4)return 'cancelled wake rule was enabled';
               bcmCompanion.ask=()=>true;
               await new Promise(resolve=>setTimeout(resolve,0));
-              click('Enable');
+              host.querySelector('[role=switch][aria-label="Enable After wake"]').click();
               await Promise.resolve();
               if(!saved[4]?.confirm || saved[4].op!=='enable'||saved[4].id!=='wake-rule')return 'wake review lost';
             } finally {bcmCompanion.ask=previousConfirm;}
@@ -662,7 +675,7 @@ def exercise_site(directory):
               base:cfg,draft:cfg,snapshot:snap,autoSync:false,favorites:[],scopes:['clipboard','control','configuration'],
               displayInventory:[
                 {name:'DP-1',monitorKey:'1'.repeat(64),enabled:true,primary:true,position:'0,0',currentMode:'2560x1440@60',scale:1.5},
-                {name:'DP-2',monitorKey:'2'.repeat(64),enabled:true,position:'1707,0',currentMode:'1920x1080@60',scale:1,orientation:'left'},
+                {name:'DP-2',monitorKey:'2'.repeat(64),enabled:true,position:'1707,0',modes:[{value:'1920x1080@60'},{value:'1920x1080@75.5'}],currentMode:'1920x1080@60',scale:1,orientation:'left'},
                 {name:'DP-3',monitorKey:'3'.repeat(64),enabled:false,position:'0,0',currentMode:'1920x1080@60'}]});
           await store.putPC({id:'beta',name:'Beta',endpoint:'https://beta.example.test:8766',
               base:cfg,draft:cfg,snapshot:snap,autoSync:false,favorites:[],scopes:[]});
@@ -693,7 +706,7 @@ def exercise_site(directory):
           document.documentElement.dataset.theme = 'light';
           const light = getComputedStyle(dialog).backgroundColor;
           const works = fits && dialog.open && dark !== light && dialog.scrollWidth === dialog.clientWidth &&
-            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 18 &&
+            dialog.querySelector('article').textContent.includes('Start Streaming') && picker.options.length === 19 && [...picker.options].some(o=>o.value==='remote-microphone') &&
             ['steam','moving-between-pages','apps--automation','devices--wake','shortcuts','https-and-compatibility','notifications','android-launcher-shortcuts','external-integrations']
               .every(id=>[...picker.options].some(option=>option.value===id));
           if(!works)throw Error(JSON.stringify({fits,dark,light,w:dialog.scrollWidth,c:dialog.clientWidth,children:[...dialog.children].map(c=>[c.className,c.clientWidth,c.scrollWidth]),topics:picker.options.length}));
@@ -814,8 +827,9 @@ def exercise_site(directory):
           return true;""")=='true'
         assert run("return document.querySelectorAll('.layout-output').length") == '2'
         assert run("""const outputs=[...document.querySelectorAll('.display-profile-output')],display=outputs.find(row=>row.querySelector('h3').textContent==='DP-2');
-          const settings=display.querySelector('.display-state-settings'),mode=settings.querySelector('input[placeholder="1920x1080@60"]');
+          const settings=display.querySelector('.display-state-settings'),mode=settings.querySelector('select[aria-label="Resolution and refresh rate for DP-2"]');
           const state=value=>display.querySelector('input[type=radio][value='+value+']').click();
+          mode.value='unsupported';if(mode.value)throw Error('Arbitrary mode accepted');
           mode.value='1920x1080@75.5';mode.dispatchEvent(new Event('input'));
           state('disabled');if(!settings.hidden||!display.textContent.includes('Turn off'))throw Error('Disabled fields');
           state('unchanged');if(!settings.hidden||!display.textContent.includes('current state')||document.querySelector('[data-layout-output=DP-2]'))throw Error('Excluded display');
@@ -1068,7 +1082,7 @@ def exercise_site(directory):
             [...editor.querySelectorAll('button')].find(b => b.textContent === 'Save locally').click();
             return true;
         ''')
-        wait_for(lambda: run("return document.querySelector('main summary')?.textContent") == 'Offline mapping')
+        wait_for(lambda: run("return document.querySelector('main summary')?.textContent") == 'Offline mappingEnabled')
         wait_for(lambda:run("return !document.querySelector('details[open]') && scrollY === 0")=='true')
         assert run("return document.querySelector('#banner').textContent") == 'Changes saved on this device.'
         run("location.hash='#keyboard'; return true;")
@@ -1084,7 +1098,7 @@ def exercise_site(directory):
           [...editor.querySelectorAll('button')].find(b => b.textContent === 'Save locally').click();
           return true;
         """)
-        wait_for(lambda: run("return document.querySelector('main summary')?.textContent") == 'Keyboard fixture')
+        wait_for(lambda: run("return document.querySelector('main summary')?.textContent") == 'Keyboard fixtureEnabled')
         assert run("return document.querySelector('main details input[type=number]').value")=='875'
         wait_for(lambda:run("return !document.querySelector('details[open]') && scrollY === 0")=='true')
         run("""
@@ -1092,7 +1106,7 @@ def exercise_site(directory):
           editor.open = true;
           window.scrollTo(0,document.body.scrollHeight);
           bcmCompanion.ask = () => true;
-          [...editor.querySelectorAll('button')].find(b => b.textContent === 'Delete').click();
+          [...editor.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Delete shortcut').click();
           return true;
         """)
         wait_for(lambda: run("return !document.querySelector('main details')") == 'true')
@@ -1869,7 +1883,7 @@ def exercise_site(directory):
             },'wake');
             root.append(wake);
             const boxes=wake.querySelectorAll('input[type=checkbox]');
-            if(!boxes[2].checked||!boxes[2].disabled||!wake.textContent.includes('Change this permission in Manager'))return false;
+            if(wake.querySelectorAll('.wake-item input[role=switch]').length!==2||wake.querySelectorAll('.wake-item')[2].querySelector('input')||!wake.textContent.includes('Manager only'))return false;
             boxes[0].click();boxes[1].click();
             if(!boxes[0].checked||boxes[1].checked||!boxes[0].disabled)return false;
             await Promise.resolve();
@@ -1954,7 +1968,7 @@ def exercise_site(directory):
                 fixture.querySelector('.quick button').click();
                 await new Promise(resolve=>requestAnimationFrame(resolve));
                 const launcher=document.querySelector('#quick-picker[open]');
-                if(!launcher?.querySelector('[data-launch]')||launcher.querySelector('[role=tab]')||
+                if(/\\b(null|undefined|NaN)\\b|\\[object Object\\]/.test(launcher?.innerText)||!launcher?.querySelector('[data-launch]')||launcher.querySelector('[role=tab]')||
                     !launcher.textContent.includes('Running')||launcher.scrollWidth>launcher.clientWidth+1||
                     launcher.querySelector('input')===document.activeElement||
                     getComputedStyle(document.documentElement).overflowY!=='hidden')throw Error('Quick launch dialog failed at '+innerWidth);

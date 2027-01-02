@@ -23,6 +23,14 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
     };
     return el;
   }
+  function iconButton(label,icon,fn) {
+    const control=button('',fn);
+    control.title=label;
+    control.setAttribute('aria-label',label);
+    control.classList.add('compact-icon');
+    control.replaceChildren(bcmCompanion.symbol(icon));
+    return control;
+  }
   function select(options,value) {
     const el=element('select');
     for (const [id,label] of options) el.add(new Option(label,id,false,id===value));
@@ -56,26 +64,44 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
       element('p',endpoints.length?'HTTPS configured · '+endpoints.join(' · '):'Enable Local HTTPS or Tailscale HTTPS first.'));
     if (!endpoints.length) body.append(button('HTTPS setup',setup));
     const toggle=button(enabled?'Disable all integrations':'Enable External Integrations',async()=>{
+      if (enabled && !await bcmCompanion.ask('Disable all integrations? External requests will stop working until you enable them again.')) return;
       if (!enabled && items.length && !await bcmCompanion.ask('Reactivate previously enabled integrations?')) return;
       return load({op:'global',enabled:!enabled});
     });
     toggle.hidden=current.localManager===false;
     toggle.disabled=!enabled && !endpoints.length;
-    body.append(line(toggle,button('Refresh',()=>load())));
+    const tools=line();
     const ready=enabled && endpoints.length;
-    if (ready) body.append(line(button('Add integration',()=>edit(),true)));
+    if (ready) tools.append(button('Add integration',()=>edit(),true));
+    tools.append(iconButton('Refresh','sync',()=>load()));
+    body.append(line(tools,toggle));
     body.append(element('h3','Authorized integrations'));
     if (!items.length) body.append(element('p','No integrations here yet.'));
     for (const item of items) {
       const {id,enabled:active}=item;
       const date=t=>new Date(t*1000).toLocaleDateString();
-      const controls=line(button('Edit',()=>edit(item)),
-        button(active?'Disable':'Enable',()=>load({op:'toggle',id,enabled:!active})),
-        button('Revoke',async()=>await bcmCompanion.ask('Permanently revoke '+item.name+'?') && load({op:'revoke',id})));
-      if (ready && active) controls.append(button('Rotate credential',async()=>
+      const controls=line(iconButton('Edit '+item.name,'edit',()=>edit(item)));
+      if (ready && active) controls.append(iconButton('Rotate credential for '+item.name,'key',async()=>
         await bcmCompanion.ask('Replace this credential immediately? Update every task that uses it.') && load({op:'rotate',id})));
-      body.append(element('strong',item.name+' · '+(active && enabled?'Enabled':'Disabled')),
-        element('small',item.platform+' · Created '+date(item.created)+' · Last used '+(item.used?date(item.used):'Never')),controls);
+      controls.append(iconButton('Revoke '+item.name,'trash',async()=>
+        await bcmCompanion.ask('Permanently revoke '+item.name+'? Its credential will stop working.') && load({op:'revoke',id})));
+      const sw=element('input');
+      sw.type='checkbox';
+      sw.setAttribute('role','switch');
+      sw.setAttribute('aria-label','Enable '+item.name);
+      sw.checked=active;
+      sw.disabled=!ready;
+      sw.onchange=async()=>{
+        sw.disabled=true;
+        try {await load({op:'toggle',id,enabled:!active});}
+        catch(error){sw.checked=active;bcmCompanion.showError(status,error.message);}
+        finally {sw.disabled=!ready;}
+      };
+      const entry=element('article','','integration-entry');
+      const title=element('div');
+      title.append(element('strong',item.name),element('small',item.platform));
+      entry.append(sw,title,controls,element('small','Created '+date(item.created)+' · Last used '+(item.used?date(item.used):'Never')));
+      body.append(entry);
     }
   }
   function edit(item) {
@@ -87,7 +113,9 @@ globalThis.bcmIntegrations = function integrations(root, request, test, setup) {
     const checks=new Map();
     const groups=new Map();
     name.placeholder='Living room controls';
-    body.replaceChildren(field('1. Choose your app',platform),field('2. Name this integration',name),element('strong','Choose permitted actions'),
+    const fields=line(field('Application',platform),field('Integration name',name));
+    fields.classList.add('integration-fields');
+    body.replaceChildren(fields,element('strong','Choose permitted actions'),
       element('p','Only checked actions may run. Disruptive actions can interrupt your session without another prompt.'));
     for (const action of current.choices) {
       if (!groups.has(action.group)) {

@@ -13,6 +13,7 @@ function cacheSnapshot(snapshot) {
 async function updateScopes(pc, scopes) {
   if (!Array.isArray(scopes) || scopes.some(scope => typeof scope !== 'string') || equal(pc.scopes,scopes)) return pc;
   const updated = {...pc,scopes};
+  if(!scopes.includes('remote-mic')&&remoteMic.pc?.id===pc.id&&remoteMic.isActive())remoteMic.stop('Microphone access ended.');
   if(!scopes.includes('automation')||pc.scopes.includes('open-path')!==scopes.includes('open-path'))delete updated.ruleCache;
   if (!scopes.includes('configuration')) {
     for (const field of ['snapshot','base','draft','pendingPush','restoreAll','wakeOnLan','lastSync'])

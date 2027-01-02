@@ -185,7 +185,9 @@ const handlers = {
     if (!response.displays?.length) throw Error('No live displays were detected. Check Desktop Mode and KScreen.');
     const inventory = response.displays;
     state(pc.id).displays = inventory;
-    await save({...pc, displayInventory:inventory});
+    const latest=paired.find(item=>item.id===pc.id&&item.device===pc.device);
+    if(!latest?.scopes.includes('configuration'))return;
+    await save({...latest, displayInventory:inventory});
     if (pc.id === selected) { draw(true); await refreshConnected(pc); }
   }),
   audioOutputs: pc => request(pc, 'audio-outputs'),
@@ -309,6 +311,7 @@ const handlers = {
     }
     const done = completionNotice({returnToTop:true});
     const pc = current();
+    if(action.confirm&&!await confirmCurrentPC('Run '+action.name+'? '+(action.risk||'This action can interrupt your session.')))return;
     if (action.clipboard === 'insert' || action.clipboard === 'read') {
       if(activeStream&&!activeStream.minimized){streamNotice('Open Floating Controls → Live commands in Streaming Settings.');return;}
       if (route !== 'clipboard') {
@@ -400,6 +403,7 @@ const handlers = {
     await removePC(id);
     paired = paired.filter(pc => pc.id !== id);
     const removingCurrent = selected === id;
+    if(remoteMic.pc?.id===id&&remoteMic.isActive())remoteMic.stop();
     if (removingCurrent) {
       clearRefresh();
       stopChangeMonitor();

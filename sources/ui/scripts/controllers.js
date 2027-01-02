@@ -49,7 +49,12 @@ function filterMappings(kind,reset=false){
 for(const kind of ['controller','keyboard']){
  $(kind+'Search').oninput=$(kind+'Filter').onchange=()=>filterMappings(kind);
  $(kind+'Rows').addEventListener('change',event=>{
-  if(event.target.matches('[data-f="enabled"]')&&$(kind+'Filter').value)filterMappings(kind);
+  if(event.target.matches('[data-f="enabled"]')){
+   const status=event.target.closest('details').querySelector('[data-enabled-state]');
+   status.className='shortcut-state '+(event.target.checked?'is-enabled':'is-disabled');
+   status.textContent=event.target.checked?'Enabled':'Disabled';
+   if($(kind+'Filter').value)filterMappings(kind);
+  }
  });
 }
 function displayBindingName(b){
@@ -408,7 +413,7 @@ function renderWakeDevices(payload){
    esc(['USB hub',hub.name==='USB hub'?'':hub.name,hub.location].filter(Boolean).join(' · '))+'</p>':'';
   const confirmHub=device.requiresWakeConfirmation||hub?.shared&&!hub.enabled?' data-wake-confirm-shared="1"':'';
   const toggle=device.canToggle?'<label><input type="checkbox" role="switch" aria-label="Enable wake for '+esc(device.name)+
-   '" data-wake-toggle="'+esc(device.id)+'"'+confirmHub+(device.enabled?' checked':'')+'> Enable wake</label>':'<span class="mini-note">Unavailable</span>';
+   '" data-wake-toggle="'+esc(device.id)+'"'+confirmHub+(device.enabled?' checked':'')+'></label>':'<span class="mini-note">Unavailable</span>';
   const restore=device.canRestore?'<button class="btn tiny" type="button" data-wake-restore="'+esc(device.id)+
    '">Restore Previous Setting</button>':'';
   const retry=device.canRetry?'<button class="btn tiny" type="button" data-wake-retry="'+esc(device.id)+'"'+
@@ -421,13 +426,13 @@ function renderWakeDevices(payload){
   const wakeBadge=rawState&&(!connected&&rawState==='Disconnected')
    ?'':'<span class="badge '+wakeTone+'" data-wake-state>'+esc(rawState==='Enabled'?'Wake enabled':rawState==='Disabled'?'Wake disabled':rawState)+'</span>';
   return '<article class="wake-device wake-row" data-wake-device="'+esc(device.id)+'">'+
-   '<div class="wake-row-name"><strong>'+esc(device.name)+'</strong><span class="mini-note">'+esc(deviceIdentity(device))+'</span></div>'+
+   '<div class="wake-row-name"><strong>'+bcmCompanion.deviceSymbol(device).outerHTML+esc(device.name)+'</strong><span class="mini-note">'+esc(deviceIdentity(device))+'</span></div>'+
    '<div class="wake-row-status"><span class="chip neutral">'+esc(device.connection||'Unknown')+'</span><span class="badge '+(connected?'success':'neutral')+'" data-wake-connection>'+esc(connected?'Connected':'Disconnected')+'</span>'+wakeBadge+'</div>'+
-   '<div class="wake-row-toggle">'+toggle+'</div>'+
+   '<div class="wake-row-toggle">'+toggle+verify+'</div>'+
    '<details class="wake-row-details" data-options="'+esc(device.id)+'" data-details-key="wake-row:'+esc(device.id)+'" data-default-open="0"><summary>Details &amp; verification</summary><div class="wake-row-details-body">'+
    hubLabel+saved+observed+lastReconnect+test+'<p class="mini-note">'+esc(device.diagnostic)+'</p>'+
    (device.alias?'<p class="mini-note">Detected as '+esc(device.originalName)+'</p>':'')+names+
-   '<div class="controls">'+verify+retry+restore+remove+'</div>'+
+   '<div class="controls">'+retry+restore+remove+'</div>'+
    '</div></details></article>';
  };
  $('wakeControllerRows').innerHTML=groups.length?groups.map(({device,children})=>{

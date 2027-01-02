@@ -1240,7 +1240,8 @@ def exercise(html, origin, width):
         !!document.querySelector('[data-summary=remote] #dashboardDevices');''') == 'true'
     assert run('''const cards=[...document.querySelectorAll('#dashboardSummary .summary-card')];
       return cards.length === 6 && cards.filter(card=>!card.hidden).length === 6 &&
-        cards.every(card=>card.getBoundingClientRect().height >= 120) &&
+        getComputedStyle(document.querySelector('#dashboardSummary')).alignItems==='start' &&
+        cards.every(card=>card.offsetHeight>60&&card.scrollWidth<=card.clientWidth+1&&card.scrollHeight<=card.clientHeight+1) &&
         !document.querySelector('#overviewReset') &&
         document.querySelector('#dashboardWarnings').textContent.includes('Sunshine') &&
         !!document.querySelector('#dashboardManagerServices') &&
@@ -1402,7 +1403,8 @@ def exercise(html, origin, width):
     pair_defaults = '''const select=document.querySelector('#remotePairConnection');
       select.value=%r;select.dispatchEvent(new Event('change'));
       return [...document.querySelectorAll('#remotePairDevice input[type=checkbox]')].every(box=>
-        box.checked===!('%s'==='http'&&['remoteIntegrations','remoteOpenPath'].includes(box.id))) &&
+        box.checked===(box.id!=='remoteMic'&&!('%s'==='http'&&['remoteIntegrations','remoteOpenPath'].includes(box.id)))) &&
+        document.querySelector('#remoteMic').disabled===(select.value==='http') &&
         document.querySelector('#remoteHttpPairWarning').hidden===('%s'!=='http');'''
     for kind in ('http', 'https'):
         assert run(pair_defaults % (kind, kind, kind)) == 'true', kind
@@ -1415,12 +1417,12 @@ def exercise(html, origin, width):
         !!row.querySelector('details.device-permissions') &&
         [...row.querySelectorAll('.device-permission-list label')].every(label=>!label.textContent.includes('Paired phone')) &&
         [...row.querySelectorAll('.device-permission-list label')].some(label=>label.textContent.trim()==='File Transfer');''') == 'true'
-    assert run("return document.querySelector('#lanWakeAdapters [data-lan-wake-adapter]') !== null && document.querySelector('#lanWakeAdapters').textContent.includes('Availability:') && document.querySelector('#lanWakeAdapters').textContent.includes('MAC address') && document.querySelector('#lanWakeAdapters [data-lan-wake-adapter] .chip').textContent === 'System default'") == 'true'
+    assert run("return document.querySelector('#lanWakeAdapters [data-lan-wake-adapter]') !== null && document.querySelector('#lanWakeAdapters').textContent.includes('Driver · Unknown') && document.querySelector('#lanWakeAdapters').textContent.includes('02:00:00:00:00:01') && document.querySelector('#lanWakeAdapters').textContent.includes('Profile · System default') && !!document.querySelector('#lanWakeAdapters [aria-label=\"Copy MAC\"]')") == 'true'
     assert run("return !document.querySelector('#remoteDevices [data-permission=file-transfer]').checked") == 'true'
     run("document.querySelector('#remoteDevices [data-permission=file-transfer]').click();return true;")
     wait_for(lambda: run("return fileAccess && document.querySelector('#remoteDevices [data-permission=file-transfer]').checked") == 'true')
-    wait_for(lambda: run("return document.querySelector('#lanWakeAdapters code')?.textContent") == '02:00:00:00:00:01')
-    run("document.querySelector('[data-lan-wake-action=enable]').click();return true;")
+    wait_for(lambda: run("return document.querySelector('#lanWakeAdapters [aria-label=\"Copy MAC\"]')?.previousElementSibling.textContent") == '02:00:00:00:00:01')
+    run("document.querySelector('[data-lan-wake-action=enable]').click();document.querySelector('.bcm-question .primary').click();return true;")
     wait_for(lambda: 'Ethernet wake setting saved' in run("return document.querySelector('#lanWakeMessage').textContent"))
 
     run("""
@@ -1682,9 +1684,9 @@ def exercise(html, origin, width):
         await bcmCompanion.actions(host,request,'schedule',true);
         [...host.querySelectorAll('button')].find(b=>b.textContent==='Add schedule').click();
         const date=host.querySelector('input[type=date]'),time=host.querySelector('input[placeholder="HH:MM"]');
-        if(!date||!time||date.offsetTop===time.offsetTop)return false;
+        if(!date||!time||date.getBoundingClientRect().bottom>time.getBoundingClientRect().top)return false;
         fixture.style.width='1200px';
-        return date.offsetTop===time.offsetTop&&date.offsetLeft<time.offsetLeft;
+        return Math.abs(date.getBoundingClientRect().top-time.getBoundingClientRect().top)<6&&date.getBoundingClientRect().right<=time.getBoundingClientRect().left;
       }finally{fixture.remove();}""")=='true'
     for device_width,columns in [(2300,2),(760,1),(1180,1)]:
         window.set_default_size(device_width,900)
@@ -1881,7 +1883,7 @@ def exercise(html, origin, width):
         rows.length === 2 && rows.every(row=>row.querySelector('.wake-row-status') && row.querySelector('[data-wake-toggle]') && row.querySelector('details[data-options]')) &&
         !document.querySelector('[data-wake-session]') &&
         rows.every(row=>!row.querySelector('details[data-options]').open) &&
-        document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').querySelector('[data-wake-test]') !== null &&
+        document.querySelector('[data-wake-device=usb-fixture] .wake-row-toggle [data-wake-test]').offsetWidth > 0 &&
         document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').querySelector('[data-wake-retry]') !== null &&
         document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').querySelector('[data-wake-restore]') !== null &&
         document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').querySelector('[data-wake-remove]') !== null &&
@@ -1891,7 +1893,7 @@ def exercise(html, origin, width):
         document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').textContent.includes('USB hub · USB hub fixture · 1-2.4');""") == 'true'
     assert run("return document.querySelector('#wakeDevices').textContent.includes('Via USB hub') && !document.querySelector('#wakeDevices').textContent.includes('Fixture keyboard')") == 'true'
     run("document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture] summary').click();return true;")
-    assert run("return document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').open && document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').innerText.includes('Verify Wake')") == 'true'
+    assert run("return document.querySelector('[data-wake-device=usb-fixture] details[data-options=usb-fixture]').open && document.querySelector('[data-wake-device=usb-fixture]').innerText.includes('Verify Wake')") == 'true'
     run("document.querySelector('[data-wake-toggle=usb-fixture]').click();return true;")
     wait_for(lambda: 'Disabled for this controller' in run("return document.querySelector('#wakeControllerRows').textContent"))
     assert run("return wakeRequests[0].id === 'usb-fixture' && wakeRequests[0].action === 'disable' && document.querySelector('#wakeCount').textContent === 'Disabled · 0 of 2 wake sources'") == 'true'

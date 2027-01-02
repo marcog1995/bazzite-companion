@@ -302,7 +302,7 @@ function sleepTimerCard(state,h) {
         field('Action',actionSelect),
         field('Minutes',minutesInput),
         startBtn)),
-    notice('Presets only select the duration. Press Start to begin the countdown. Starting a timer replaces any active timer.'));
+    notice('Presets only select the duration. Press Start to begin the countdown. Starting a timer replaces any active timer. The PC will suspend or shut down even if downloads are still running. Save your work.'));
 }
 
 export function launcherPage(pc,state,h) {
@@ -544,7 +544,7 @@ export function settingsPage(pc, state, h, pcs) {
   const httpStatus = !secure && location.protocol === 'http:' &&
     card(node('h2', {}, 'Local HTTP'), notice('Use a trusted local network. Pair with a link or your device camera and send clipboard text manually. Live camera access, browser clipboard and the offline app require HTTPS.'));
   return node('div', {class:'stack settings-page'}, title('Settings'),
-    card(node('div',{class:'toolbar spread'},node('h2',{},'Paired PCs'),button('Guide',openGuide)),
+    card(node('div',{class:'toolbar spread'},node('h2',{},'Paired PCs'),button('',openGuide,{symbol:'guide','aria-label':'Guide',title:'Guide'})),
       field('Selected PC',picker)), httpStatus, pair,
     node('h2',{class:'settings-scope'},'This device'),
     pc && navigationSettings(pc,state,h),
@@ -604,11 +604,9 @@ export function wakeInfo(pc,state,h) {
         adapter.source === 'unverified' && adapter.profileMagic != null &&
           notice(adapter.profileMagic ? 'The saved Ethernet profile requests Magic Packet wake.' :
             'The saved Ethernet profile does not request Magic Packet wake.'),
-        row(node('code',{},adapter.mac),
-          button('Copy MAC',() => h.copy(adapter.mac)),
-          button('Copy wakeonlan command',() => h.copy('wakeonlan ' + adapter.mac))))),
+        bcmCompanion.wakeDetails(adapter,text=>h.copy(text)))),
     notice('On your local network, send a Magic Packet (UDP port 9) from a phone app, router, shortcut or another device. Wake depends on BIOS or UEFI settings, the adapter, the PC power state and the network.'),
-    notice('Away from home, use an authorized router or another online device on the local network to send the packet. Tailscale on a powered-off PC cannot receive it.'));
+    notice('Remote cannot send UDP packets. Use an external sender on the PC network.'));
 }
 
 export function refreshSettingsHost(pc,state,h) {

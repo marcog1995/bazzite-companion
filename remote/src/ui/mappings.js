@@ -150,6 +150,11 @@ export function mappings(pc, state, h, kind, embedded = false) {
       node('span', {class:'shortcut-state ' + (binding.enabled === false ? 'is-disabled' : 'is-enabled')}, binding.enabled === false ? 'Disabled' : 'Enabled')),
       node('div', {class:'stack'}, summary, identityGrid, comboInput, timing,
         enabledLabel, row(button('Save locally', save, {kind:'primary'}), delBtn)));
+    enabled.addEventListener("change",()=>{
+      const state=details.querySelector(".shortcut-state");
+      state.textContent=enabled.checked?"Enabled":"Disabled";
+      state.className="shortcut-state "+(enabled.checked?"is-enabled":"is-disabled");
+    });
     details._syncDirty = () => {
       if (fresh) { details.dataset.dirty = '1'; return; }
       bcmCompanion.syncDirtyFlag(details, baseline, currentState());

@@ -537,3 +537,12 @@ function updatePreferredControllerUI(s){
   controllerPreferenceInitialized=true;
  }
 }
+
+for(const id of ['detectedRefresh','wakeRefresh','actionTestRefresh','aliasRefresh','refreshDiagnosticState','lanWakeRefresh']){
+ const button=$(id);
+ if(!button)continue;
+ button.title=button.textContent.trim();
+ button.setAttribute('aria-label',button.title);
+ button.classList.add('compact-icon');
+ button.replaceChildren(bcmCompanion.symbol('sync'));
+}

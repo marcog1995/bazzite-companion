@@ -86,8 +86,8 @@ export function dashboard(pc, state, h, existing) {
   const method = {http:'Local HTTP',https:'Local HTTPS',tailscale:'Tailscale'}[state.mode];
   const session = {game:'Game Mode',desktop:'Desktop Mode',wayland:'Desktop Mode',x11:'Desktop Mode'}[state.session];
   const meta = (label,value) => node('div',{},node('dt',{},label),node('dd',{},value));
-  const offlineWake = !online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac && a.enabled !== false)
-    || (!online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac));
+  const offlineWake = pc?.scopes.includes('configuration') && (!online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac && a.enabled !== false)
+    || (!online && !syncing && pc?.wakeOnLan?.adapters?.find(a => a.mac)));
   const hero = node('section', {class:'pc-summary'},
     node('div', {class:'pc-summary-head'},
       node('div',{class:'pc-identity'},
@@ -212,6 +212,14 @@ export function dashboard(pc, state, h, existing) {
   return root;
 }
 
+export function licenseActions(pc,state,streaming){
+  return ['remote-input','streaming'].filter(id=>permittedSection(id,pc,state,streaming)).map(id=>
+    button(id==='streaming'?'Open Streaming':'Open Remote Input',()=>{
+      document.getElementById('quick-picker')?.close();
+      location.hash='#'+id;
+    }));
+}
+
 export async function quickPicker(pc,state,h,key,name){
   if(document.getElementById('quick-picker'))return;
   const content=node('div',{class:'stack','aria-live':'polite'},notice('Loading…'));
@@ -242,7 +250,7 @@ export async function quickPicker(pc,state,h,key,name){
       content.removeAttribute('aria-live');
       content.classList.add('tool-host');
       bcmCompanion.steamPage(content,data=>h.companion(pc,'pc-status',data),
-        pc.scopes.includes('automation')?data=>h.companion(pc,'automation',data):null,quitActiveGame(pc,h));
+        pc.scopes.includes('automation')?data=>h.companion(pc,'automation',data):null,quitActiveGame(pc,h),false,'Library',licenseActions(pc,state,h.streaming));
       return;
     }
     if(key==='app-launcher'){
@@ -254,7 +262,6 @@ export async function quickPicker(pc,state,h,key,name){
       content.removeAttribute('aria-live');
       const loading=globalThis.bcmCompanion.actions(content,data=>h.companion(pc,'automation',data),'launch',false,true);
       const tools=content.querySelector('.automation-toolbar');
-      dialog.querySelector('.toolbar button').before(tools.firstElementChild);
       tools.remove();
       await loading;
       return;
@@ -321,9 +328,16 @@ export async function quickPicker(pc,state,h,key,name){
       const errorBox=notice('');
       errorBox.hidden=true;
       const hint=node('p',{class:'mic-picker-note'},'Uses your device’s automatic microphone. Background and lock-screen capture depend on your browser.');
+      let previous;
       const render=snap=>{
         const mine=snap.pcId===pc.id||!snap.pcId;
         const active=mine&&snap.active;
+        const pct=Math.round((active&&!snap.muted?snap.level:0)*100);
+        bar.style.width=pct+'%';
+        meter.setAttribute('aria-valuenow',String(pct));
+        const key=[mine,snap.state,snap.muted,snap.inputSelected,snap.error].join(':');
+        if(previous===key)return;
+        previous=key;
         const isError=mine&&snap.state==='error';
         const tone=isError?'error':
           (mine&&(snap.state==='connecting'||snap.state==='reconnecting'))?'connecting':
@@ -341,11 +355,9 @@ export async function quickPicker(pc,state,h,key,name){
         mute.disabled=!active||snap.state==='connecting';
         mute.replaceChildren(icon(snap.muted?'mic':'mic-off'),node('span',{},snap.muted?'Unmute':'Mute'));
         meter.hidden=!active;
-        const pct=Math.round((active&&!snap.muted?snap.level:0)*100);
-        bar.style.width=pct+'%';
-        meter.setAttribute('aria-valuenow',String(pct));
-        errorBox.textContent=isError?(snap.error||''):'';
-        errorBox.hidden=!isError||!snap.error;
+        errorBox.textContent=isError?snap.error:active&&snap.state==='active'&&!snap.inputSelected?
+          'Select BC Remote Mic in the PC audio settings.':'';
+        errorBox.hidden=!errorBox.textContent;
       };
       const unsubscribe=remoteMic.subscribe(render);
       dialog.addEventListener('close',unsubscribe,{once:true});

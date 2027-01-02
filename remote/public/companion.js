@@ -33,6 +33,7 @@ globalThis.bcmCompanion = (()=>{
   "steam": "M2 12a10 10 0 1 1 1 4 M2 12l7 3a2 2 0 1 1-2 3l-5-2 M6 13.7a3.6 3.6 0 1 1-1 5 M9 13l3-5a4 4 0 1 1 4 4l-4 4 M18 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
   "system": "M9 4H4v16h16V4h-5 M9 2h6v4H9z M7 11h10M7 15h10m-7-6v4m4 0v4",
   "custom": "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M7 9l3 3-3 3m6 0h4",
+  "key": "M14 10a5 5 0 1 0-3-3L2 16v5h5v-3h3v-3Z M17 6h.1",
   "sync": "M20 8a8 8 0 0 0-13-3L4 8m0-5v5h5m-5 8a8 8 0 0 0 13 3l3-3m0 5v-5h-5",
   "Play": "M6 4v16l13-8z",
   "qr-pairing": "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h3v3h4v4h-7z",
@@ -932,6 +933,7 @@ globalThis.bcmCompanion = (()=>{
   }
   function compact(label,fn,glyph){
     const control=button('',fn);
+    control.classList.add('compact-icon');
     if(label.startsWith('Launch '))control.replaceChildren(symbol('Play'));
     else if(glyph instanceof Node)control.replaceChildren(glyph);
     else control.textContent=glyph;
@@ -1005,7 +1007,7 @@ globalThis.bcmCompanion = (()=>{
     });
   }
   function licenseStatus(data){
-    return data.awaiting?data.awaiting.name+' · Awaiting license acceptance. Review each agreement in Steam on the PC.':'';
+    return data.awaiting?(data.awaiting.name||'Steam installation')+' · Awaiting license acceptance. Review each agreement in Steam on the PC.':'';
   }
   function downloadList(request,refresh,open,cover){
     const note=el('output'),tools=line(),rows=stack(),summary=el('small'),host=stack(note,tools,summary,rows);
@@ -1025,7 +1027,7 @@ globalThis.bcmCompanion = (()=>{
       const current=queue.find(r=>r.working)||queue[0];
       const items=open?(current?[current]:[]):data.downloads||[];
       summary.textContent=open?[licenseStatus(data),queue.length>1?(queue.length-1)+' more pending':''].filter(Boolean).join(' · '):'';
-      const allPaused=Boolean(data.paused||(queue.length>0&&queue.every(r=>r.paused||r.error)));
+      const allPaused=Boolean(queue.length&&(data.paused||queue.every(r=>r.paused||r.error)));
       const key=JSON.stringify([caps,allPaused,items.some(r=>!r.complete)]);
       if(key!==controls){
         controls=key;
@@ -1080,7 +1082,8 @@ globalThis.bcmCompanion = (()=>{
             await steamCommand(request,cmd,entry.message,refresh);
           });
           if(glyph){
-            b.replaceChildren(symbol(glyph),el('span',label));
+            b.replaceChildren(symbol(glyph));
+            b.classList.add('compact-icon');
             b.title=label;
             b.setAttribute('aria-label',label+' '+r.name);
           }
@@ -1103,7 +1106,7 @@ globalThis.bcmCompanion = (()=>{
     }
     return {host,draw};
   }
-  function steamPage(root,request,launch,control,desktop=false,initial='Library'){
+  function steamPage(root,request,launch,control,desktop=false,initial='Library',review=[]){
     let section=initial,data={},version='',timer,serial=0;
     const search=input('search'),filter=select([['all','All games'],['yes','Installed'],['no','Not installed']]);
     search.placeholder='Search games';search.setAttribute('aria-label',search.placeholder);
@@ -1122,7 +1125,9 @@ globalThis.bcmCompanion = (()=>{
     const detail=el('small');
     const info=details('Connection details',detail);
     const tabs=box(desktop?'subtabs':'subtabs steam-remote-tabs'),downloads=downloadList(request,refresh,null,cover);
-    const body=stack(tabs,line(status,start),note,tools,list,downloads.host,info);
+    const licenseTools=line(...review);
+    licenseTools.hidden=true;
+    const body=stack(tabs,line(status,start),licenseTools,note,tools,list,downloads.host,info);
     body.classList.add('steam-tools');
     const artQueue=new Map(),cache=new Map(),messages=new Map();
     function cover(id){
@@ -1168,6 +1173,7 @@ globalThis.bcmCompanion = (()=>{
       tools.hidden=section!=='Library'||!!unavailable;
       list.hidden=section==='Downloads'||!!unavailable;
       downloads.host.hidden=section!=='Downloads'||!!unavailable;
+      licenseTools.hidden=!data.awaiting||!review.length;
       status.textContent=licenseStatus(data)||data.status||'Connecting to Steam…';
       list.classList.toggle('steam-library-grid',section==='Library');
       start.hidden=!control||data.connection!=='closed';
@@ -1943,6 +1949,7 @@ globalThis.bcmCompanion = (()=>{
       const enabled=check('Enabled',item.enabled??true);
       enabled.firstChild.setAttribute('role','switch');
       const steps=structuredClone(item.steps||[{id:'',delay:0}]);
+      const powerNotice=el('small',downloadWarning);
       const sequence=stack(),alternative=stack(),otherwise=structuredClone(item.elseSteps||[]);
       let hasIf=false,elseSection,addElse;
       const syncElse=()=>{
@@ -1955,6 +1962,8 @@ globalThis.bcmCompanion = (()=>{
       const draw=()=>{
         available=state.actions.filter(a=>a.automatable!==false&&(kind!=='routine'||a.group!=='Routines') &&
           (kind!=='profile'||event.value!=='stream+'||a.safeAudio));
+        powerNotice.hidden=kind!=='profile'||event.value!=='allFinished+'||
+          !steps.some(s=>available.some(a=>a.id===s.id&&a.parameter==='timer'));
         drawBranch(steps,sequence);
         if(kind==='profile')drawBranch(otherwise,alternative);
         syncElse();
@@ -2107,7 +2116,7 @@ globalThis.bcmCompanion = (()=>{
             otherwise.length=0;draw();
           })));
         page.append(section('If (optional)','automation',predicates.node),
-          section('Then','actions',sequence,addStep),elseSection,advanced);
+          section('Then','actions',powerNotice,sequence,addStep),elseSection,advanced);
       }else if(kind==='schedule'){
         page.append(section('If (optional)','automation',predicates.node),
           section('Then','actions',sequence,addStep));
@@ -2186,6 +2195,7 @@ globalThis.bcmCompanion = (()=>{
       enhanceSelects(page);
       baseline=canonicalSnapshot(draft('dirty'));
     }
+  const downloadWarning='After all downloads succeed, the Power Timer runs even if Steam disconnects. A detected new download cancels this timer. Offline downloads may go undetected.';
   function presets(state){
     const list=[],actions=state.actions.filter(a=>a.automatable!==false);
     const game=actions.find(a=>a.transition==='game');
@@ -2218,8 +2228,9 @@ globalThis.bcmCompanion = (()=>{
     add('Restore Speaker Audio','select-audio','Switch to the chosen output when selected headphones disconnect.',
       'device-',[],[audio],headphones);
     category='Power';
-    add('Power Off After Downloads','timer','Start a Power Timer after the queue finishes if no game is running.',
-      'allFinished+',[],[],{},'Unavailable until cancellation on new activity is verified.');
+    add('Power Off After Downloads','timer',downloadWarning,
+      'allFinished+',[],[actions.find(a=>a.parameter==='timer')]);
+    list.at(-1).steps[0].params={minutes:5,action:'shutdown'};
     category='Desktop & Privacy';
     add('Lock Desktop on Startup or Wake','system','Lock an unlocked Desktop session at startup or wake.',
       'wake',['desktop','unlocked'],[actions.find(a=>a.name==='Screen Lock'&&a.id.startsWith('system-'))],{cycle:'both'});
@@ -2417,7 +2428,7 @@ globalThis.bcmCompanion = (()=>{
           const op=(op,extra={})=>send({op,id:item.id,stamp:item.stamp,copies:item.copies,catalogVersion,...extra});
           const controls=box('automation-controls');
           const app=apps?.apps.find(a=>a.id===item.app||a.legacyIds?.includes(item.app));
-          if(!item.blocked&&['routine','launch'].includes(kind)&&(kind==='launch'||item.enabled)){
+          if(!item.blocked&&['routine','launch'].includes(kind)&&item.enabled){
             if(kind==='launch')controls.append(launchButton(app,item,id));
             else controls.append(button('Run',async()=>{if(!item.risk||await bcmCompanion.ask('Run this disruptive action now?'))return op('run',{confirm:true});},true));
             if(kind==='routine')controls.append(button('Stop',()=>op('cancel')));
@@ -2427,11 +2438,11 @@ globalThis.bcmCompanion = (()=>{
             controls.append(compact('Edit '+item.name,()=>edit(item),symbol('edit')));
             if(kind==='routine')controls.append(button('Duplicate',()=>edit({...item,id:undefined,name:item.name+' copy'})));
           }
-          if(!quick&&!item.blocked&&(item.local||manager)&&(kind==='launch'||item.enabled)&&!item.registered&&['routine','launch'].includes(kind))
+          if(!quick&&!item.blocked&&(item.local||manager)&&item.enabled&&!item.registered&&['routine','launch'].includes(kind))
             controls.append(kind==='launch'?compact('Save as action',()=>op('register'),symbol('star')):button('Save as action',()=>op('register')));
           const rowToggle=(!quick&&kind!=='launch')?activation(item,op):null;
           if(quick&&kind==='launch'){
-            const unstar=compact('Remove '+item.name+' from saved apps',()=>op('remove'),symbol('star-filled'));
+            const unstar=compact('Remove '+item.name+' from saved apps',()=>removeSaved(item,()=>op('remove')),symbol('star-filled'));
             unstar.classList.add('bcm-star-btn','is-saved');
             unstar.setAttribute('aria-pressed','true');
             controls.append(unstar);
@@ -2447,6 +2458,8 @@ globalThis.bcmCompanion = (()=>{
             if(await bcmCompanion.confirmDelete({type:kindLabel,name:displayName,detail:detail.trim()}))return op('remove');
           },symbol('trash')));
           const block=box('automation-entry-copy',el('strong',item.name));
+          if(item.event==='allFinished+'&&item.steps.some(s=>state.actions.some(a=>a.id===s.id&&a.parameter==='timer')))
+            block.append(el('small',downloadWarning));
           const count=item.steps.length+(item.elseSteps?.length||0);
           const detail=details('Automation details · '+count+(count===1?' action':' actions'));
           function disclosure(node,key){
@@ -2454,6 +2467,10 @@ globalThis.bcmCompanion = (()=>{
             node.open=open.has(node.dataset.key);
             node.classList.add('run-disclosure',key);
             block.append(node);
+          }
+          if(kind==='launch'&&!item.enabled){
+            block.append(el('small','Disabled in saved configuration'));
+            if(!quick&&!item.blocked)controls.prepend(activation(item,op));
           }
           if(item.pending)block.append(el('small','Pending sync'));
           if(item.blocked)block.append(runStatus('Blocked · '+item.blocked));
@@ -2586,6 +2603,10 @@ globalThis.bcmCompanion = (()=>{
       launch.disabled=!app||app.desktopOnly||states.get(app.id)==='Launching';
       return launch;
     }
+    async function removeSaved(item,remove){
+      if(await bcmCompanion.confirmDelete({type:'Saved App',name:item.name,
+        detail:'The app stays installed. Removing saved copies clears shortcut assignments and pauses dependent automations.'}))return remove();
+    }
     function launcher(apps,saved,list,id){
       const search=input('search',launcherPrefs.search);
       search.placeholder='Search apps and games';
@@ -2612,7 +2633,9 @@ globalThis.bcmCompanion = (()=>{
           (!filter.value||a.kind===filter.value)&&a.name.toLowerCase().includes(query));
         results.replaceChildren(...rows.slice(0,limit).map(a=>{
           const savedApp=state.items.find(item=>item.kind==='launch'&&(a.id===item.app||a.legacyIds?.includes(item.app)));
-          const controls=box('automation-controls',launchButton(a,null,id));
+          const launch=launchButton(a,null,id);
+          if(savedApp?.enabled===false)launch.disabled=true;
+          const controls=box('automation-controls',launch);
           const isSaved=Boolean(savedApp||pins.has(a.id)||a.legacyIds?.some(k=>pins.has(k)));
           if(!isSaved){
             const starBtn=compact(quick?'Save '+a.name:'Save as action',()=>send({op:'save',kind,catalogVersion,name:a.name.slice(0,64),app:a.id,register:true}),symbol('star'));
@@ -2620,7 +2643,7 @@ globalThis.bcmCompanion = (()=>{
             starBtn.setAttribute('aria-pressed','false');
             controls.append(starBtn);
           }else if(quick&&savedApp){
-            const unstarBtn=compact('Remove '+a.name+' from saved apps',()=>send({op:'remove',id:savedApp.id,stamp:savedApp.stamp,copies:savedApp.copies,catalogVersion}),symbol('star-filled'));
+            const unstarBtn=compact('Remove '+a.name+' from saved apps',()=>removeSaved(savedApp,()=>send({op:'remove',id:savedApp.id,stamp:savedApp.stamp,copies:savedApp.copies,catalogVersion})),symbol('star-filled'));
             unstarBtn.classList.add('bcm-star-btn','is-saved');
             unstarBtn.setAttribute('aria-pressed','true');
             controls.append(unstarBtn);
@@ -2749,5 +2772,18 @@ function chordOverlapWarnings(bindings){
     else delete node.dataset.dirty;
     return dirty;
   }
-  return {sectionChanged,paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,shortcutMenu,enhanceSelects,canonicalSnapshot,syncDirtyFlag,duration,customTimer,timerMinutes,appLabel,ask,confirmDelete,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,steamPage,quitControl};
+  function wakeDetails(adapter,copy){
+    const rows=[['Hostname',adapter.hostname],['Ethernet',adapter.interface],['MAC',adapter.mac],
+      ['Local IPv4',adapter.ip],['Prefix',adapter.prefix==null?'':'/'+adapter.prefix],
+      ['Broadcast',adapter.broadcast],['UDP port',adapter.port||9]].filter(([,value])=>value);
+    const host=box('wake-network');
+    for(const [key,value] of rows){
+      const label=el('small',key),text=el('code',String(value));
+      host.append(label,text,compact('Copy '+key,()=>copy(String(value)),symbol('copy')));
+    }
+    const all=rows.map(([key,value])=>key+': '+value).join('\n');
+    return stack(host,line(button('Copy all details',()=>copy(all)),
+      button('Copy wakeonlan command',()=>copy('wakeonlan '+adapter.mac))));
+  }
+  return {wakeDetails,sectionChanged,paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,shortcutMenu,enhanceSelects,canonicalSnapshot,syncDirtyFlag,duration,customTimer,timerMinutes,appLabel,ask,confirmDelete,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,steamPage,quitControl};
 })();

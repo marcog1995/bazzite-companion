@@ -7,7 +7,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
   bcmCompanion.sectionChanged(tabs);
   const root = node('div', {class:'stack', id:'devices-wake-page'},
     title('Devices & Wake', 'Manage detected peripherals, device types, wake permissions and Startup & Wake rules.'),
-    node('div',{class:'toolbar'},tabs,button('Refresh Devices', () => h.refreshDevicesWake(true), {symbol:'sync', disabled:state.connection !== 'Online'})));
+    node('div',{class:'toolbar'},tabs,button('', () => h.refreshDevicesWake(true), {symbol:'sync',title:'Refresh Devices','aria-label':'Refresh Devices', disabled:state.connection !== 'Online'})));
   const online = state.connection === 'Online';
   if (!online) {
     root.append(card(notice('Connect to the PC to view and manage devices, wake permissions and Startup & Wake rules.')));
@@ -134,7 +134,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
   }
   for (const d of wakeEligible) {
     const connected = isConnected(d);
-    const [wakeLabel, wakeBox] = check('Enable Wake', Boolean(d.enabled));
+    const wakeBox=node('input',{type:'checkbox',role:'switch','aria-label':'Enable wake for '+d.name,checked:Boolean(d.enabled)});
     wakeBox.disabled = !d.canToggle || Boolean(d.managerOnly) || state.pendingWake?.has(d.id);
     wakeBox.onchange = async () => {
       if (wakeBox.checked && (d.requiresWakeConfirmation || d.hubWake?.shared)) {
@@ -151,21 +151,20 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
         if(typeof result?.enabled==='boolean')wakeBox.checked=result.enabled;
       } finally { wakeBox.disabled=!d.canToggle||Boolean(d.managerOnly); }
     };
-    const controls = [wakeLabel];
+    const controls = d.canToggle&&!d.managerOnly?[wakeBox]:[];
     if (d.canTest && inv.sessionSwitch?.canTest) {
       controls.push(button('Verify Wake', () => h.deviceAction({action:'test', id:d.id})));
     }
-    const wakeStateText = !connected && d.state === 'Disconnected' ? '' : (d.state || '');
-    const subtitleParts = [...new Set([d.connection, connected ? 'Connected' : 'Disconnected', wakeStateText].filter(Boolean))];
-    wakeSection.append(node('div', {class:'item stack'},
-      node('div', {class:'toolbar spread'},
-        node('div', {}, node('strong', {class:'toolbar'}, bcmCompanion.deviceSymbol(d), d.name),
-          notice(subtitleParts.join(' · '))),
-        row(...controls)),
-      d.managerOnly && notice('Change this permission in Manager → Devices & Wake.'),
-      typeof d.hardwareEnabled==='boolean' && d.hubWake && notice('Hub wake permission: '+(d.hardwareEnabled?'Enabled':'Disabled')+'. Physical wake support depends on the device and PC.'),
-      d.hubWake && node('details',{'data-group':'wake-hub-'+d.id},node('summary',{},'Shared USB hub'),notice([d.hubWake.name,d.hubWake.location].filter(Boolean).join(' · '))),
-      d.diagnostic && notice(d.diagnostic)));
+    const wakeState=d.state==='Disconnected'||!d.state?'Unknown':d.state;
+    const diagnostic=[d.diagnostic,d.hubWake&&[d.hubWake.name,d.hubWake.location].filter(Boolean).join(' · '),
+      typeof d.hardwareEnabled==='boolean'&&d.hubWake&&'Hub wake permission: '+(d.hardwareEnabled?'Enabled':'Disabled')].filter(Boolean);
+    wakeSection.append(node('article',{class:'item wake-item'},
+      node('div',{},node('strong',{class:'toolbar'},bcmCompanion.deviceSymbol(d),d.name),
+        notice([d.connection,connected?'Connected':'Disconnected'].filter(Boolean).join(' · ')),
+        d.canToggle&&!d.managerOnly&&['Enabled','Disabled'].includes(wakeState)?
+          notice('Wake from Sleep'):notice('Wake · '+wakeState+(d.managerOnly?' · Manager only':''))),
+      node('div',{class:'stack'},controls),
+      diagnostic.length?node('details',{'data-group':'wake-hub-'+d.id},node('summary',{},'Details & verification'),diagnostic.map(text=>notice(text))):null));
   }
   root.append(wakeSection);
 
