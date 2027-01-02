@@ -4,7 +4,7 @@
 
 1. Extract the release ZIP and open the single Manager `.pyz` at its top level in KDE Plasma. You can also open the separately distributed Manager `.pyz` directly.
 2. Open **System Management → Install & Updates** and select **Install Application**. The welcome step explains the required System Features and KDE application.
-3. Choose optional components. **Select All** selects compatible options and **Clear Selection** installs only the required features. Decky Plugin requires Decky Loader. Review the selected components, dependencies and services before starting.
+3. Choose optional components. **Select All** selects compatible options and **Clear Selection** installs only the required features. Decky Plugin requires Decky Loader and includes Controller Mappings and Steam Integration. Review the selected components, dependencies and services before starting.
 4. Select **Install**, follow the prompts in Konsole and check the completion summary. Expand the operation log for details. Administrator authentication may be required for packages, power commands and display manager recovery.
 5. Open Manager from the KDE application menu. **Components** shows installed, missing or partially installed features. Use **Manage Components** to install, repair or selectively remove optional components. It opens in **Install** mode with an empty selection.
 
@@ -17,7 +17,7 @@ Closing Konsole during an unfinished authentication prompt cancels the operation
 The installer checks the entire selection before applying changes. If an installation step fails, it stops and restores the previous component files and service settings. Review the completion summary for skipped, cancelled or failed components and retry when ready.
 
 - **System Features** installs local Clipboard, System Audio, Display & HDR, power, session, Steam, system controls and display manager recovery together. Enable or disable individual features in **System Management → Settings**. Bazzite Companion keeps their settings and dependencies.
-- **Additional Interfaces** offers **Remote** and the **Decky Plugin** separately. Remote includes [Remote Streaming](remote_streaming.md), [Remote Input](remote_input.md), [File Transfer](remote.md#file-transfer) and remote Clipboard. Decky requires an existing Decky Loader.
+- **Additional Interfaces** offers **Remote** and the **Decky Plugin** separately. Remote includes [Remote Streaming](remote_streaming.md), [Remote Input](remote_input.md), [File Transfer](remote.md#file-transfer) and remote Clipboard. Decky requires an existing Decky Loader. Installing or updating the plugin includes both Controller Mappings and [Steam Integration](steam.md).
 - **Input Methods** offers **Controller Input**, **Keyboard Shortcuts** and **SSH Commands**. Install and enable them independently. A shortcut for a disabled feature remains saved until you enable its target again.
 
 The installer resolves dependencies for each selection. Local and remote Clipboard share the host tools they use, and the same ydotool daemon can serve Clipboard and Remote Input. See [Component requirements](dependencies.md).

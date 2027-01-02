@@ -116,6 +116,7 @@ def ready_backend():
         return False, 'Installed Manager core must be updated with this release'
     bundled={
         **{APP/'backend'/name:SOURCE_ROOT/name for name in (*MANAGER_MODULES, *WAKE_MODULES)},
+        APP/'backend/steam_bridge.py':SOURCE_ROOT/'steam_bridge.py',
         APP/'backend/wake_on_controller.py':SOURCE_ROOT/'wake_on_controller.py',
         APP/'backend/controller_bt_audio.py':SOURCE_ROOT/'controller_bt_audio.py',
         APP/'backend/wake_on_lan.py':SOURCE_ROOT/'wake_on_lan.py',

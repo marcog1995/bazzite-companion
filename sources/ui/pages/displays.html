@@ -1,7 +1,7 @@
 <section class="view" id="screens"><header class="page-heading"><div class="page-title"><h2>Displays</h2><p class="lead">Manage KDE display profiles, default Game Mode display and native Bazzite HDMI-CEC.</p></div><div class="page-actions"></div></header>
 <div class="subtabs" role="tablist" aria-label="Displays sections" data-subtab-bar="screens"></div>
 <div class="tab-panel" id="screens-profiles" role="tabpanel" data-section="screens-profiles" aria-labelledby="tab-screens-profiles">
-<div class="sp-row" aria-label="Profile type">
+<div class="section-pills" role="group" aria-label="Profile type">
  <button class="btn" id="standardType" aria-pressed="true">Standard</button>
  <button class="btn" id="streamType" aria-pressed="false">Streaming</button>
 </div>
@@ -21,7 +21,7 @@
  <div id="displayLayoutDetails" class="mini-note"></div>
 </div>
 <div id="screenOutputs"></div>
-<details class="display-detail display-audio-details" id="screenAudioPanel">
+<details class="display-detail display-audio-details" id="screenAudioPanel" data-keep-open open data-default-open="1">
  <summary><span>Profile Audio Output</span><span class="chip" id="screenAudioStatusChip">Automatic</span></summary>
  <div class="display-audio-body">
  <div class="grid2">

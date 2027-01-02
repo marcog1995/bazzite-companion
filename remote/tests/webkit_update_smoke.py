@@ -149,6 +149,15 @@ class Fixture:
                     return self.reply({'ok':True})
                 if path == 'bcm/v1/file-upload' and body==b'quick' and 'file-transfer' in fixture.scopes:
                     return self.reply({'state':'completed','name':'quick.txt'})
+                if path == 'bcm/v1/pc-status' and 'steam-view' in fixture.scopes:
+                    if body.get('op')=='quitGame':
+                        raise AssertionError('Unexpected Steam quit route')
+                    return self.reply({'rows':[], 'game':{'id':'42','name':'Puzzle','minutes':1},
+                                       'items':[dict(id=i,name='Puzzle '+str(i)) for i in range(1,51)],
+                                       'downloads':[], 'status':'Connected'})
+                if path == 'bcm/v1/action' and 'steam-view' in fixture.scopes:
+                    fixture.last_action=body
+                    return self.reply({'message':'Action started.'})
                 if path == 'bcm/v1/automation' and body.get('op') in ('list','apps'):
                     return self.reply({'items':[], 'apps':[], 'running':[]})
                 if path == 'bcm/v1/files':
@@ -557,7 +566,7 @@ def exercise_pads(web,fixture):
                 if(!tester.querySelector('output').textContent.includes('X 32767')) throw Error('Local calibration');
                 sample('pointerup',1);
                 if(!tester.querySelector('output').textContent.includes('X 0')) throw Error('Test did not center');
-                tester.querySelector('button').click();
+                tester.querySelector('button.primary').click();
                 const start=stick.getBoundingClientRect();
                 const choose=editor.querySelector('select');
                 choose.value='12';choose.dispatchEvent(new Event('change'));

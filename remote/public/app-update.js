@@ -4,14 +4,20 @@ const workers = globalThis.isSecureContext ? navigator.serviceWorker : undefined
 
 function accepts(offered, switched = false) {
   const parts = value => {
-    const match = /^(\d+)\.(\d+)\.(\d+)(?:-experimental(?:\.(\d+))?)?$/.exec(value);
-    return match && [...match.slice(1,4).map(Number),Number(match[4] ?? (value.endsWith('-experimental')?0:Infinity))];
+    const match = /^(\d+)\.(\d+)\.(\d+)(?:-experimental(?:\.(\d+))?(?:-([a-z][a-z0-9-]{0,24})(?:\.(\d+))?)?)?$/.exec(value);
+    return match && [...match.slice(1,4).map(Number),
+      value.includes('-experimental') ? Number(match[4] ?? 0) : Infinity,
+      match[5] || '',
+      Number(match[6] ?? 0)];
   };
   const candidate = parts(offered), current = parts(version);
   if (!candidate || !current) return false;
   if (switched && offered.includes('-experimental') !== version.includes('-experimental')) return true;
-  const change = candidate.map((part,i) => part-current[i]).find(Boolean);
-  return change === undefined || change > 0;
+  for (let i = 0; i < candidate.length; i++) {
+    if (candidate[i] === current[i]) continue;
+    return candidate[i] > current[i];
+  }
+  return true;
 }
 
 export function appUpdates(canReload, offlineReady) {

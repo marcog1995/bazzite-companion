@@ -28,7 +28,7 @@ PACKAGE_REGISTRY = {
     },
     'decky': {
         'modules': ('decky',), 'label': 'Decky Plugin', 'group': 'Additional Interfaces',
-        'description': 'Manage controller shortcuts from Steam Game Mode. Requires an existing Decky Loader.',
+        'description': 'Controller Mappings and Steam Integration in Desktop and Game Mode. Requires Decky Loader.',
     },
     'input-controller': {
         'modules': (CONTROLLER_RUNTIME,), 'label': 'Controller Input', 'group': 'Input Methods',
@@ -79,6 +79,7 @@ WAKE_MODULES = (
     'wake_bt_scan_helper.py',
 )
 BACKEND_HELPERS = (
+    'steam_bridge.py',
     'action_retry.py',
     'automation_config.py',
     'automation_execution.py',
@@ -94,6 +95,7 @@ BACKEND_HELPERS = (
     'display_plan.py',
     'remote_download.py',
     'remote_socket.py',
+    'remote_mic.py',
 )
 SHARED_BACKEND = (
     *BACKEND_HELPERS,

@@ -25,7 +25,6 @@
   display:grid;place-items:center;width:100%;margin:0;padding:0;border:1px solid var(--line);border-radius:11px;
   background:var(--panel);cursor:pointer;font-size:.875rem;min-height:44px;height:100%;list-style:none;
 }
-.remote-pointer-settings > summary::-webkit-details-marker {display:none}
 .remote-pointer-settings[open]>summary {color:var(--accent);border-color:var(--accent);background:var(--accent-soft)}
 .remote-input-sensitivity {
   position:absolute;bottom:calc(100% + 6px);left:0;z-index:2;
@@ -168,9 +167,6 @@
 .action-category > summary > .icon {width:34px;height:34px;padding:6px;border-radius:9px;background:var(--accent-soft);color:var(--accent)}
 .action-category > summary > span {min-width:0;overflow-wrap:anywhere}
 .action-category[open] > summary {margin-bottom:4px}
-.action-category > summary::after {content:'›';font-size:1.35rem;margin-inline-start:auto;line-height:1}
-.action-category[open] > summary::after {transform:rotate(90deg)}
-.action-category > summary::-webkit-details-marker {display:none}
 .action-category > .stack,.action-category > :not(summary) {padding:0 14px 14px;gap:8px;min-width:0}
 .action-category h4 {margin:0;font-size:1rem}
 
@@ -190,7 +186,5 @@
 
 .profile-summary {display:flex;align-items:center;gap:8px;list-style:none}
 .profile-summary::-webkit-details-marker {display:none}
-.profile-summary::before {content:'›';font-size:1.35rem;line-height:1}
-details[open] > .profile-summary::before {transform:rotate(90deg)}
 .profile-summary > span {min-width:0;flex:1;overflow-wrap:anywhere}
 .profile-summary > button {min-height:44px;flex-shrink:0}

@@ -75,6 +75,10 @@ export function sleepTimerLabel(deadline, now = Date.now()) {
   return 'in '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
 }
 
+export function quitActiveGame(pc,h){
+  return pc?.scopes.includes('control')?data=>h.companion(pc,'action',data):null;
+}
+
 export function dashboard(pc, state, h, existing) {
   const syncing = state.syncing || ['Connecting','Synchronizing'].includes(state.connection);
   const pending = pc?.base && !equal(pc.base, pc.draft);
@@ -117,8 +121,7 @@ export function dashboard(pc, state, h, existing) {
     node('div',{class:'quick'},selected.filter(key => Object.hasOwn(pages,key)).map(key => {
       const entry=pages[key];
       if (entry.inline) {
-        const control=systemVolume(state,h);
-        control.dataset.span=entry.span;
+        const control=systemVolume(state,h,null,entry.span);
         return control;
       }
       if(key==='start-streaming')return button(entry.name,h.startStreaming,{kind:'quick-link',symbol:entry.icon,disabled:!online});
@@ -191,14 +194,20 @@ export function dashboard(pc, state, h, existing) {
   }
   applyLayout(panels,layout);
   updateMedia(panels,pc,state,h);
-  const monitoring=online&&pc?.scopes.includes('control')&&['status','game'].some(k=>!layout.hidden.includes(k));
-  const monitorKey=JSON.stringify([monitoring,pc?.scopes.includes('steam-view'),layout.hidden,layout.metrics]);
+  const viewSteam=pc?.scopes.includes('steam-view'), control=pc?.scopes.includes('control');
+  const monitoring=((viewSteam||control)&&!layout.hidden.includes('game')||control&&!layout.hidden.includes('status'));
+  root.liveOnline=online;
+  const monitorKey=JSON.stringify([monitoring,pc?.scopes,layout.hidden,layout.metrics]);
   if(root.monitorKey!==monitorKey){
     root.monitorKey=monitorKey;
-    for(const panel of panels.querySelectorAll('[data-panel="status"],[data-panel="game"],[data-panel="downloads"]'))
-      if(!monitoring||panel.dataset.panel==='downloads'||layout.hidden.includes(panel.dataset.panel))panel.remove();
-    bcmCompanion.monitor(panels,data=>h.companion(pc,'pc-status',data),()=>monitoring?root.liveLayout:null,
-      ()=>applyLayout(panels,root.liveLayout),false,pc?.scopes.includes('steam-view')?h.downloads:null);
+    for(const panel of panels.querySelectorAll('[data-panel="status"],[data-panel="game"]'))
+      if(!monitoring||layout.hidden.includes(panel.dataset.panel)||!control||(panel.dataset.panel==='game'&&!viewSteam))panel.remove();
+    bcmCompanion.monitor(panels,async data=>{
+      if(!root.liveOnline)throw Error('Offline');
+      return !control&&!data.op?
+      {rows:[],downloads:await h.companion(pc,'pc-status',{op:'downloads'})}:h.companion(pc,'pc-status',data);
+    },()=>monitoring?(control?root.liveLayout:{hidden:['status'],gameAccess:false}):null,
+      ()=>applyLayout(panels,root.liveLayout),false,viewSteam?h.downloads:null,quitActiveGame(pc,h));
   }
   return root;
 }
@@ -217,13 +226,7 @@ export async function quickPicker(pc,state,h,key,name){
       content.replaceChildren(filePanels(pc,state,h,node,true));
       return;
     }
-    if(key==='app-launcher'){
-      if(!globalThis.bcmCompanion?.actions||!h.companion||!pc?.scopes?.includes('automation')){
-        content.replaceChildren(notice('App Launcher is unavailable on this connection.'));
-        return;
-      }
-      content.replaceChildren();
-      content.removeAttribute('aria-live');
+    if(key==='steam-control'||key==='app-launcher'){
       const fit=()=>{
         const viewport=window.visualViewport;
         dialog.style.setProperty('--picker-top',(viewport?.offsetTop||0)+'px');
@@ -234,6 +237,21 @@ export async function quickPicker(pc,state,h,key,name){
       for(const event of ['resize','scroll'])window.visualViewport?.addEventListener(event,fit,{signal:life.signal});
       dialog.addEventListener('close',()=>life.abort(),{once:true});
       fit();
+    }
+    if(key==='steam-control'&&pc.scopes.includes('steam-view')){
+      content.removeAttribute('aria-live');
+      content.classList.add('tool-host');
+      bcmCompanion.steamPage(content,data=>h.companion(pc,'pc-status',data),
+        pc.scopes.includes('automation')?data=>h.companion(pc,'automation',data):null,quitActiveGame(pc,h));
+      return;
+    }
+    if(key==='app-launcher'){
+      if(!globalThis.bcmCompanion?.actions||!h.companion||!pc?.scopes?.includes('automation')){
+        content.replaceChildren(notice('App Launcher is unavailable on this connection.'));
+        return;
+      }
+      content.replaceChildren();
+      content.removeAttribute('aria-live');
       const loading=globalThis.bcmCompanion.actions(content,data=>h.companion(pc,'automation',data),'launch',false,true);
       const tools=content.querySelector('.automation-toolbar');
       dialog.querySelector('.toolbar button').before(tools.firstElementChild);
@@ -276,6 +294,43 @@ export async function quickPicker(pc,state,h,key,name){
       content.replaceChildren(choice,apply);
       bcmCompanion.enhanceSelects?.(content);
       if(data.message)content.append(notice(data.message));
+      return;
+    }
+    if(key==='remote-mic'){
+      content.removeAttribute('aria-live');
+      const status=node('p',{class:'small mic-status',role:'status'});
+      const meter=node('div',{class:'mic-meter',role:'meter','aria-label':'Microphone level','aria-valuemin':'0','aria-valuemax':'100','aria-valuenow':'0'});
+      const bar=node('div',{class:'mic-meter-bar'});
+      meter.append(bar);
+      const toggle=button('Start Microphone',async()=>{
+        if(remoteMic.isActive()&&remoteMic.pc?.id===pc.id)remoteMic.stop();
+        else await remoteMic.start(pc,'standalone');
+      },{kind:'primary'});
+      const mute=button('Mute',()=>remoteMic.toggleMute());
+      const errorBox=notice('');
+      errorBox.hidden=true;
+      const hint=node('p',{class:'small muted'},'Uses the microphone selected automatically by your device OS. Select "Bazzite Companion Remote Microphone" in PC apps (the PC default mic is never changed). Background and lock-screen capture may be paused by the browser.');
+      const render=snap=>{
+        const mine=snap.pcId===pc.id||!snap.pcId;
+        const active=mine&&snap.active;
+        const label=snap.state==='connecting'?'Connecting…':snap.state==='reconnecting'?'Reconnecting…':
+          active?(snap.muted?'Muted':'Transmitting'+(snap.codec?' ('+snap.codec.toUpperCase()+')':'')):
+          snap.state==='error'?'Error':'Off';
+        status.textContent='Status: '+label;
+        toggle.textContent=active?'Stop Microphone':'Start Microphone';
+        toggle.className='btn '+(active?'danger':'primary');
+        mute.disabled=!active||snap.state==='connecting';
+        mute.textContent=snap.muted?'Unmute':'Mute';
+        const pct=Math.round((active&&!snap.muted?snap.level:0)*100);
+        bar.style.width=pct+'%';
+        meter.setAttribute('aria-valuenow',String(pct));
+        errorBox.textContent=snap.error||'';
+        errorBox.hidden=!snap.error;
+      };
+      const unsubscribe=remoteMic.subscribe(render);
+      dialog.addEventListener('close',unsubscribe,{once:true});
+      render(remoteMic.snapshot());
+      content.replaceChildren(status,meter,errorBox,row(toggle,mute),hint);
       return;
     }
     const data=await h.audioInventory(pc);
@@ -323,8 +378,17 @@ async function thumbnail(source, image) {
 function paintVolume(control,output,preview=false) {
   if (!preview) control.output=output;
   if (!output) delete control.dataset.adjusting;
-  control.hidden=!Number.isFinite(output?.volume);
-  if (control.hidden) return;
+  const available=Number.isFinite(output?.volume);
+  control.hidden=!available&&!control.dataset.span;
+  const muted=control.querySelector('button');
+  muted.disabled=control.querySelector('input').disabled=!available;
+  if(!available){
+    control.firstChild.textContent='System volume · Unavailable';
+    muted.textContent='Mute';
+    muted.removeAttribute('aria-pressed');
+    control.querySelector('input').value=0;
+    return;
+  }
   const percent=Math.round(output.volume*100);
   const slider=control.querySelector('input');
   if (!preview) slider.max=Math.max(100,percent);
@@ -344,7 +408,7 @@ export function refreshVolume(root,output) {
   }
 }
 
-function systemVolume(state,h,player) {
+function systemVolume(state,h,player,span) {
   const slider=input('',{type:'range',min:0,max:100,'aria-label':'System volume'});
   const send=(action,value)=>h.media({...player,action,value});
   const control=node(player?'details':'div',{class:'system-volume','data-group':player?'app-volume':null},
@@ -370,6 +434,7 @@ function systemVolume(state,h,player) {
       refreshVolume(root(),control.output);
     }
   };
+  if(span)control.dataset.span=span;
   paintVolume(control,state.connection==='Online' && state.media?.systemVolume);
   return control;
 }

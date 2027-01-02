@@ -683,6 +683,12 @@ class LayoutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'no longer available'):
             layout.profile_plan(self.current,self.modes,saved,lambda *_: {})
         del self.current['DP-2']
+        saved['outputs']['DP-2']['enabled'] = False
+        saved['outputs']['HDMI-A-1'] = {'enabled':True}
+        plan = layout.profile_plan(self.current,self.modes,saved,lambda *_: {})
+        self.assertNotIn('DP-2',plan)
+        self.assertIn('DP-2',saved['outputs'])
+        saved['outputs']['DP-2']['enabled'] = True
         with self.assertRaisesRegex(ValueError,'disconnected'):
             layout.profile_plan(self.current,self.modes,saved,lambda *_: {})
 

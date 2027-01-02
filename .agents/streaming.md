@@ -45,3 +45,7 @@ Apply the validated 50–300% scale only to the lease-owned KDE virtual output, 
 Capture a stable, fresh physical layout before each virtual output creation. KWin can reuse a saved virtual-inclusive topology despite a new output name. Read its topology history without editing it, and correct a recognized replay only with the same physical identities and an unchanged observation immediately before the correction. Verify the current physical layout before capture. Record verified isolation changes and the intended physical layout before release. Preserve independent physical edits, retire obsolete non-isolating journals after verifying a working physical-only layout, and retain bounded recovery obligations for unresolved owned changes. A display profile must not retire a journal while its temporary output still exists.
 
 Keep Remote device pairing in Paired Devices. Describe local Sunshine preparation as streaming setup. Preserve host authentication, require the original peer on Remote refresh and stop, and avoid exposing local service replies. Scope PiP event handlers to the active media element and release them during replacement.
+
+Keep the live floating editor free of transforms so fixed menus use viewport coordinates. Bound them by the controls area and remeasure on streaming-viewport. Live commands belong in Floating Controls.
+
+Register steam-control in Tools and the Quick Controls expandable group. Use the same permission gate and quickPicker as Dashboard. Check scroll and viewer geometry under the visual keyboard.

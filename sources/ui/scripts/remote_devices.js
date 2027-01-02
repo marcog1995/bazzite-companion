@@ -1,11 +1,15 @@
-const scopeLabels={'open-path':'Open PC paths','steam-view':'View Steam',automation:'Manage automation',integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
- custom:'Custom actions',streaming:'Remote Streaming','file-transfer':'File Transfer','remote-input':'Remote Input'};
+const scopeLabels={'steam-uninstall':'Uninstall Steam games','steam-install':'Install Steam games','steam-downloads':'Control Steam downloads','open-path':'Open PC paths','steam-view':'View Steam',automation:'Manage automation',integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
+ custom:'Custom actions',streaming:'Remote Streaming','file-transfer':'File Transfer','remote-input':'Remote Input','remote-mic':'Remote Microphone'};
 const UNENCRYPTED_CONFIRMATIONS={
+ 'steam-downloads':'Pause, resume and reorder downloads.',
+ 'steam-install':'Start installations on available Steam drives.',
+ 'steam-uninstall':'Remove installed games or cancel new installations with confirmation.',
  'steam-view':'Other devices on this network could see your Steam library.',
  clipboard:'Other devices on this network could read or change clipboard contents.',
  custom:'Other devices on this network could interfere with custom actions.',
  'file-transfer':'Other devices on this network could read or change the files you exchange.',
  'remote-input':'Other devices on this network could read what you type or control the pointer and keyboard.',
+ 'remote-mic':'Other devices on this network could intercept microphone audio sent from this device.',
  streaming:'Other devices on this network could see and control the stream.'};
 function devicePermissionLabel(device,permission,label,operation,confirmEnable=''){
  const wrapper=document.createElement('label');
@@ -76,23 +80,36 @@ function renderPairedDevices(devices,streaming){
    '[data-permission="'+selected+'"]')?.focus({preventScroll:true});
  }
 }
-// Local HTTP sends the device token unencrypted. Start with the permissions that do
-// not type on the PC, run scripts or move files. The backend checks the same list.
-const SENSITIVE_PAIR_SCOPES=['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput','remoteSteamView'];
 function pairOverHttp(){return $('remotePairConnection').value==='http';}
-function selectedSensitiveScopes(){
- return SENSITIVE_PAIR_SCOPES.filter(id=>$(id).checked&&!$(id).closest('label').hidden)
-  .map(id=>$(id).closest('label').querySelector('strong').textContent);
+function pairChecks(){
+ const registry=remoteConnection?.pairScopes||Object.keys(scopeLabels);
+ return [...$('remotePairDevice').querySelectorAll('input[data-scope]')].filter(c=>registry.includes(c.dataset.scope));
 }
+function selectedPairChecks(){
+ return pairChecks().filter(c=>c.checked&&!c.disabled&&!c.closest('label').hidden);
+}
+function selectedSensitiveScopes(){
+ return selectedPairChecks().filter(c=>Object.hasOwn(UNENCRYPTED_CONFIRMATIONS,c.dataset.scope))
+  .map(c=>c.closest('label').querySelector('strong').textContent);
+}
+function updatePairDependencies(){
+ const base=$('remoteConfiguration').checked&&$('remoteControl').checked;
+ const requirements={integrations:base&&!pairOverHttp(),automation:base&&$('remoteCustom').checked,
+  'open-path':base&&$('remoteCustom').checked&&$('remoteAutomation').checked&&!pairOverHttp()};
+ for(const check of pairChecks()){
+  const scope=check.dataset.scope;
+  check.disabled=scope.startsWith('steam-')&&scope!=='steam-view'?!$('remoteSteamView').checked:requirements[scope]===false;
+  if(check.disabled)check.checked=false;
+ }
+}
+$('remotePairDevice').addEventListener('change',event=>{
+ if(event.target.dataset.scope){clearRemoteInvite();updatePairDependencies();}
+});
 function resetPairPermissions(){
  const http=pairOverHttp();
- const integrations=$('remoteIntegrations');
- const integrationsLabel=$('remoteIntegrationsScope');
- if(integrationsLabel)integrationsLabel.hidden=http;
- $('remotePairDevice').querySelectorAll('input[type=checkbox]').forEach(check=>{
-  check.checked=!(http&&(SENSITIVE_PAIR_SCOPES.includes(check.id)||check.id==='remoteIntegrations'));
- });
- if(integrations&&http)integrations.checked=false;
+ $('remoteIntegrationsScope').hidden=$('remoteOpenPathScope').hidden=http;
+ for(const check of pairChecks())check.checked=true;
+ updatePairDependencies();
  $('remoteHttpPairWarning').hidden=!http;
  resetPairPermissions.connection=$('remotePairConnection').value;
 }
@@ -137,6 +154,7 @@ function deviceCard(device,revoke,streaming){
  if(installedModules['remote-input']||device.scopes.includes('remote-input')){
   list.append(devicePermissionLabel(device,'remote-input','Remote Input','remote-input-permission'));
  }
+ list.append(devicePermissionLabel(device,'remote-mic','Remote Microphone','remote-mic-permission'));
  if(device.realm!=='http'&&device.scopes.includes('control')&&device.scopes.includes('configuration')){
   list.append(devicePermissionLabel(device,'integrations','Manage external integrations','integrations-permission',
    'Allow {name} to issue automation credentials for permitted actions and switch integrations on or off globally?'));
@@ -150,6 +168,11 @@ function deviceCard(device,revoke,streaming){
     'Allow {name} to specify absolute PC paths and open files and folders unattended? Grant this only to a trusted device.'));
  }
  list.append(devicePermissionLabel(device,'steam-view','View Steam library and downloads','steam-view-permission'));
+ if(device.scopes.includes('steam-view')){
+ list.append(devicePermissionLabel(device,'steam-downloads','Control Steam downloads','steam-downloads-permission'));
+ list.append(devicePermissionLabel(device,'steam-install','Install Steam games','steam-install-permission'));
+ list.append(devicePermissionLabel(device,'steam-uninstall','Uninstall Steam games','steam-uninstall-permission'));
+ }
  if(streaming)list.append(streaming);
  details.append(list);
  item.append(details);

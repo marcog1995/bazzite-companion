@@ -1,7 +1,7 @@
 import {physicalMode, KINDS, destinations, destinationId, quickAccess, equal, merge, request, cancelPCRequests, connectionAddress, localId, validateConfig, backup, backupPreferences,
   importBackup, favoriteEntries, favoriteMap} from './model.js';
 import {pcs, putPC, patchPreferences, removePC, getSetting, putSetting} from './storage.js';
-import {node, chrome, dashboard, dashboardLayout, updateMedia, refreshVolume, mappings, shortcutsPage, devicesWakePage, launcherPage, actionPage, fileTransferPage, displaysPage, displaySummary, connectedDisplays, gameModeDisplayPanel, hdmiCecPanel, canApplyDisplay,
+import {node, chrome, dashboard, quitActiveGame, dashboardLayout, updateMedia, refreshVolume, mappings, shortcutsPage, devicesWakePage, launcherPage, actionPage, fileTransferPage, displaysPage, displaySummary, connectedDisplays, gameModeDisplayPanel, hdmiCecPanel, canApplyDisplay,
   settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, streamingStage, streamingSettingsMode, collapseStreamingDetails, selectStreamSection, streamingInputNotes, wakeInfo, permittedSection,
   clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel, quickPicker, audioControlsAvailable, powerControlsAvailable,
   controllerBatterySection,readPhoneClipboard,clipboardAvailable,icon} from './ui.js';
@@ -15,6 +15,7 @@ import {scanInvitation} from './scanner.js';
 import {appUpdates} from './app-update.js';
 import {gamepads,streamingSink,touchPad,editLayout,calibrate} from './gamepad.js';
 import {RemoteInputSession} from './remote-input.js';
+import {remoteMic, remoteMicAvailable} from './remote-mic.js';
 
 const view = document.getElementById('view');
 const banner = document.getElementById('banner');
@@ -22,7 +23,7 @@ const menu = document.getElementById('mobile-menu');
 const wideNavigation = matchMedia('(min-width: 1000px)');
 /* include app/state.js */
 const updates = appUpdates(() => !pendingStart && !activeStream && !streamingClosing && !updateHolds && !inFlight.size &&
-  !remoteInputSession?.desired && !pairing && !scanner && !invitation && !newMapping && !newDisplay && !document.querySelector('dialog[open]') &&
+  !remoteInputSession?.desired && !remoteMic.isActive() && !pairing && !scanner && !invitation && !newMapping && !newDisplay && !document.querySelector('dialog[open]') &&
   (route === 'clipboard' ? !document.getElementById('clipboard-text')?.value :
     route === 'file-transfer' ? !document.getElementById('file-transfer-panel')?.hasSelectedFiles :
     !hasEditorChanges() && !(formRoutes.has(route) && view.querySelector('details[open]'))),
@@ -156,7 +157,8 @@ function draw(force = false) {
     }
   }
   reconcileMedia(pc);
-  if(!viewChanged&&route==='steam-library'&&status.connection==='Online'&&pc?.scopes.includes('steam-view')&&view.querySelector('.tool-host [role=tablist]'))return;
+  if(!viewChanged&&route==='steam-library'&&status.connection==='Online'&&pc?.scopes.includes('steam-view')&&
+      view.querySelector('.tool-host [role=tablist]')&&view.querySelector('.tool-host').dataset.steamGrants===pc.scopes.join(','))return;
   if (!viewChanged && route==='launcher' && (status.connection==='Online'||view.querySelector('[data-automations] [data-editing=true]')) &&
       pc?.scopes.includes('automation') && view.querySelector('[data-automations] .tool-host')) return;
   if (mediaMode(pc) && !viewChanged && (status.volumePending || view.querySelector('[data-adjusting]') ||
@@ -331,9 +333,10 @@ function draw(force = false) {
     dashboard: () => dashboard(pc, local, {...handlers,streaming:hasStreaming(pc)}),
     'steam-library': () => {
       const host=node('div',{class:'card tool-host'});
+      host.dataset.steamGrants=pc.scopes.join(',');
       if(local.connection==='Online')bcmCompanion.steamPage(host,data=>handlers.companion(pc,'pc-status',data),
         pc.scopes.includes('automation')?data=>handlers.companion(pc,'automation',data):null,
-        pc.scopes.includes('control'),false,status.steamTab||'Library');
+        quitActiveGame(pc,handlers),false,status.steamTab||'Library');
       else host.textContent='Connect to the PC to view Steam.';
       delete status.steamTab;
       return node('div',{class:'stack'},node('h1',{},'Steam'),host);
@@ -672,6 +675,29 @@ document.getElementById('timer-banner').onclick=()=>{
   const pc=current();
   if(powerControlsAvailable(pc,state()))void quickPicker(pc,state(),handlers,'sleep-timer','Power Timer');
 };
+{
+  const micBanner=document.getElementById('mic-banner');
+  const micLabel=document.getElementById('mic-banner-label');
+  const micMute=document.getElementById('mic-banner-mute');
+  const micStop=document.getElementById('mic-banner-stop');
+  if(micBanner){
+    micMute.onclick=()=>remoteMic.toggleMute();
+    micStop.onclick=()=>remoteMic.stop();
+    remoteMic.subscribe(snap=>{
+      micBanner.hidden=!snap.active;
+      if(snap.active){
+        micBanner.classList.toggle('muted',snap.muted);
+        micLabel.textContent=snap.state==='connecting'?'Remote Mic connecting…':
+          snap.state==='reconnecting'?'Remote Mic reconnecting…':
+          snap.muted?'Remote Mic muted':'Remote Mic live';
+        micMute.textContent=snap.muted?'Unmute':'Mute';
+        micMute.disabled=snap.state==='connecting';
+      }
+      activeStream?.controls?.refresh?.();
+      updates.changed();
+    });
+  }
+}
 
 async function refreshSleepTimer(force = false) {
   const pc = current();

@@ -532,7 +532,7 @@ def public_devices():
 
 def public_settings(*, lan_ip=None):
     entries = connections()
-    result = {'connections': entries, 'installed': addon_installed(), 'devices':public_devices(), 'qrAvailable': qr_library() is not None, 'networks':networks()}
+    result = {'pairScopes':PAIR_SCOPES,'connections': entries, 'installed': addon_installed(), 'devices':public_devices(), 'qrAvailable': qr_library() is not None, 'networks':networks()}
     result['httpsConfig'] = entries.get('https',{})
     if lan_ip is not None and not result['httpsConfig']:
         result['defaults'], result['setupHints'] = setup_defaults(lan_ip)
@@ -568,10 +568,13 @@ def qr_matrix(value):
 
 # Local HTTP sends the device token unencrypted. These scopes let whoever reads it
 # type on the PC, run scripts or take files, so they need a separate confirmation.
-SENSITIVE_SCOPES = ('steam-view','clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input')
+PAIR_SCOPES = ('configuration','control','clipboard','custom','streaming', 'file-transfer', 'remote-input','remote-mic','integrations','automation','steam-view','steam-downloads','steam-install','steam-uninstall','open-path')
+SENSITIVE_SCOPES = ('steam-view','steam-downloads','steam-install','steam-uninstall','clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input','remote-mic')
 
 
 def validate_scopes(scopes,realm):
+    if set(scopes).intersection({'steam-downloads','steam-install','steam-uninstall'}) and 'steam-view' not in scopes:
+        raise PermissionError('Steam operations require View Steam.')
     if 'integrations' in scopes and (realm!='https' or not {'control','configuration'}.issubset(scopes)):
         raise PermissionError('Managing external integrations requires HTTPS, PC actions and Shared settings.')
     if 'open-path' in scopes and (realm!='https' or 'automation' not in scopes):
@@ -582,10 +585,7 @@ def validate_scopes(scopes,realm):
 
 def invite(request, *, owner=None, config=None):
     code = secrets.token_urlsafe(32)
-    scopes = (['configuration'] if request.get('configuration') is not False else []) + [
-        name for name in ('control', 'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input', 'integrations', 'automation', 'steam-view')
-        if request.get(name) is True
-    ]
+    scopes = [name for name in PAIR_SCOPES if request.get(name,name=='configuration') is True]
     with pairing_lock():
         if config is None:
             selected = request.get('connection')
@@ -700,7 +700,7 @@ def streaming_permission(key, enabled, *, unencrypted_confirmed=False):
 
 
 def set_device_permission(key, enabled, permission, *, unencrypted_confirmed=False):
-    if permission not in ('configuration','control','clipboard','custom','streaming', 'file-transfer', 'remote-input','integrations','automation','steam-view','open-path'):
+    if permission not in PAIR_SCOPES:
         raise ValueError('Choose an available device permission.')
     with pairing_lock():
         registered = devices()

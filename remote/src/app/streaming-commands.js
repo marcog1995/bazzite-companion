@@ -47,9 +47,11 @@ function streamCommandAvailable(id){
   if(['paste-device','copy-device'].includes(id))return clipboardAvailable(stream.pc,state(stream.pc.id));
   if(id==='keyboard')return stream.textAvailable===true;
   if(id==='file-transfer')return permittedSection(id,stream.pc,state(stream.pc.id),false);
+  if(id==='steam-control')return stream.pc.scopes.includes('steam-view');
   if(id==='app-launcher')return stream.pc.scopes.includes('automation');
   if(id==='favorite-actions')return stream.pc.scopes.includes('control');
   if(id==='audio-output')return audioControlsAvailable(stream.pc,state(stream.pc.id));
+  if(id==='mic')return remoteMicAvailable(stream.pc,state(stream.pc.id));
   if(id==='gamepad')return !!stream.padSend;
   if(commands[id]?.key||commands[id]?.modifier)return !!stream.keyboard?.viewerInput?.ready();
   return true;
@@ -62,6 +64,7 @@ function streamCommandActive(id){
   if(id==='keyboard')return !!stream?.keyboard?.active;
   if(id==='move')return !!stream?.pan?.active;
   if(id==='audio')return stream?.audio?.enabled===false;
+  if(id==='mic')return remoteMic.isActive()&&!remoteMic.muted;
   if(id==='stats')return !!stream?.statsVisible;
   if(id==='reset-view')return !!(stream?.pan?.active||stream?.pan?.modified);
   return false;
@@ -166,7 +169,7 @@ function streamCommand(id,hold=false){
   switch(id){
     case 'keyboard':streamingKeyboard();break;
     case 'favorite-actions':actionSearch(current,state,handlers,true);break;
-    case 'file-transfer':case 'app-launcher':case 'audio-output':void quickPicker(stream.pc,state(stream.pc.id),handlers,id,command.label);break;
+    case 'file-transfer':case 'steam-control':case 'app-launcher':case 'audio-output':void quickPicker(stream.pc,state(stream.pc.id),handlers,id,command.label);break;
     case 'gamepad':toggleStreamPad();break;
     case 'move':stream.pan.toggle();break;
     case 'zoom-in':stream.pan.zoomIn();break;
@@ -174,6 +177,10 @@ function streamCommand(id,hold=false){
     case 'reset-view':stream.pan.center();break;
     case 'fullscreen':streamingFullscreen();break;
     case 'audio':updateStreamingAudio();break;
+    case 'mic':
+      if(remoteMic.isActive())remoteMic.stop();
+      else void remoteMic.start(stream.pc,'streaming',{streamingActive:()=>!!activeStream});
+      break;
     case 'stats':stream.statsVisible=!stream.statsVisible;qualityField('statistics').hidden=!stream.statsVisible;qualityField('show-stats').setAttribute('aria-pressed',String(stream.statsVisible));void measureStream(stream);break;
     case 'paste-device':case 'copy-device':return crossClipboard(id);
     case 'minimize':minimizeStreaming({preferNativePip: true});break;

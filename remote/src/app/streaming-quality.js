@@ -158,7 +158,10 @@ function showStreamingQuality(quality) {
     const field=qualityField(id), value=quality[id] ?? (id==='size' ? quality.resolution : undefined);
     if (value==null) continue;
     if (!field.options || [...field.options].some(option=>option.value===String(value))) field.value = String(value);
-    if (field.options) field.parentElement.nextElementSibling.hidden = field.value!=='custom';
+    if (field.options) {
+      field.closest('label').nextElementSibling.hidden = field.value!=='custom';
+      field._syncCombobox?.();
+    }
   }
 }
 

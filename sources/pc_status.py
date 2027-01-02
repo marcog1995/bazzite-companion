@@ -222,7 +222,7 @@ def image_dimensions(data):
     return None
 
 
-def artwork(app):
+def artwork(app, *, capsule=False):
     app=steam_id(app)
     if not app:
         return ''
@@ -242,7 +242,7 @@ def artwork(app):
         if not folder.is_symlink() and folder.resolve().is_relative_to(root):
             folders.extend(p for p in sorted(folder.glob('*'))[:64]
                            if re.fullmatch('[a-fA-F0-9]{32,64}',p.name) and not p.is_symlink())
-        candidates=custom+[cache/(app+'_'+kind+'.'+ext)
+        candidates=([] if capsule else custom)+[cache/(app+'_'+kind+'.'+ext)
             for kind in ('header','library_header','library_600x900','library_capsule','library_hero')
             for ext in ('jpg','jpeg','png','webp')]
         candidates.extend(path for sub in folders if not sub.is_symlink()
@@ -262,7 +262,11 @@ def artwork(app):
                 if not 100<=w<=4096 or not 64<=h<=4096:
                     continue
                 ratio=w/h
-                if path in custom:
+                if capsule:
+                    if path in custom or abs(ratio-2/3)>.02 or w<200:
+                        continue
+                    score=0 if 'library_600x900' in path.stem or 'library_capsule' in path.stem else 1
+                elif path in custom:
                     score=0 if 1.5<=ratio<=3 else 1
                 elif path.stem.lower().endswith('header'):
                     score=2
@@ -280,6 +284,8 @@ def artwork(app):
                 continue
     if best:
         return 'data:image/'+best[1]+';base64,'+base64.b64encode(best[2]).decode()
+    if capsule:
+        return ''
     if int(app)>=2**31 and (shortcut:=shortcuts().get(app)):
         # Resolve the same dedicated game executable, never an arbitrary path
         # from shortcut metadata. Only the existing icon lookup may read art.
@@ -614,7 +620,7 @@ def playing(include_art=True, *, _proofs=None, _instances=None, _running=None):
     return game
 
 
-def sample(metrics=True,game=False,art_key=None,*,include_apps=False):
+def sample(metrics=True,game=False,art_key=None,*,include_apps=False,invalidate_game=False):
     runtime = bcm_paths.runtime_dir()
     with os.fdopen(os.open(runtime/'bcm-pc-status.json',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600),'r+') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
@@ -625,7 +631,10 @@ def sample(metrics=True,game=False,art_key=None,*,include_apps=False):
         except ValueError:
             data = {}
         now = time.monotonic()
-        changed = False
+        changed = invalidate_game
+        if invalidate_game:
+            data.pop('checked',None)
+            data.pop('appChecked',None)
         if metrics and now-data.get('sampled',-10)>=1.9:
             data['rows'],data['ticks'] = hardware(data.get('ticks'))
             data['sampled'] = now
@@ -874,93 +883,14 @@ def launch(target):
     raise UserError('The selected application is no longer available.')
 
 
-def quit_active_game(key,proofs):
-    command = bcm_paths.data_dir()/'bin/steam-ssh'
-    return subprocess.run([str(command),'force-quit-game','--selected'],timeout=7,
-                          stderr=subprocess.DEVNULL,env={**os.environ,'BCM_EXPECTED_GAME':key,
-                               'BCM_GAME_PROOFS':json.dumps(proofs)}).returncode == 0
-
-
-def quit_game(data):
-    key,token = data.get('id'),data.get('instance')
-    if (set(data)!={'op','id','instance','confirm'} or data.get('confirm') is not True
-            or not isinstance(key,str) or not re.fullmatch(r'(?:[0-9]{1,10}|app-[0-9a-f]{24})',key)
-            or not isinstance(token,str) or not re.fullmatch('[a-f0-9]{64}',token)):
-        raise UserError('Confirm a running game.')
-    try:
-        result = subprocess.run(
-            ['systemd-run','--user','--quiet','--wait','--collect','-p','NoNewPrivileges=true',
-             '-p','RuntimeMaxSec=8s','--','/usr/bin/python3','-EsB',str(Path(__file__).resolve()),
-             '--close-game',key,token],capture_output=True,timeout=10)
-        if result.returncode==0:
-            return {'message':'Game closed.'}
-    except (OSError,subprocess.SubprocessError):
-        pass
-    raise UserError('Could not verify or quit the active game. Refresh Currently Playing.')
-
-
-def request_close(key,token):
-    proofs = []
-    current = launched_app(proofs) if key.startswith('app-') else playing(False,_instances=proofs)
-    if not current or current.get('id')!=key or current.get('instance')!=token:
-        return False
-    selected = [p for p in proofs if p[0]==key]
-    if not selected or instance(key,selected)!=token:
-        return False
-    if key.startswith('app-'):
-        units = {p[4:] for p in selected}
-        if len(units)!=1:
-            return False
-        (unit,inode), = units
-        if not re.fullmatch(r'bcm-launch-'+key+r'-[0-9a-f]{16}\.service',unit):
-            return False
-        uid = os.getuid()
-        group = f'/user.slice/user-{uid}.slice/user@{uid}.service/app.slice/{unit}'
-        path = SYS/'fs/cgroup'/group.lstrip('/')
-        info = subprocess.run(['systemctl','--user','show','-p','Transient,ActiveState,ControlGroup',unit],
-                              capture_output=True,text=True,timeout=2)
-        if info.returncode or not {'Transient=yes','ActiveState=active','ControlGroup='+group}.issubset(info.stdout.splitlines()):
-            return False
-        members = set(text(path/'cgroup.procs',8192).split())
-        if path.stat().st_ino!=inode or not all(p[1] in members and _identity(key,PROC/p[1])==p[:4] for p in selected):
-            return False
-        if subprocess.run(['systemctl','--user','stop',unit],timeout=5).returncode:
-            return False
-        if path.exists() and 'populated 0' not in text(path/'cgroup.events').splitlines():
-            return False
-        return all(not same_process(p) for p in selected)
-    return quit_active_game(key,selected)
-
-
-def same_process(proof):
-    process = PROC/proof[1]
-    try:
-        fields = (process/'stat').read_bytes().rsplit(b')',1)[1].split()
-        return int(fields[19])==proof[2] and fields[0] not in (b'Z',b'X')
-    except FileNotFoundError:
-        return False
-
-
 def instance(key,proofs):
     return hashlib.sha256(repr(sorted(set(p for p in proofs if p[0]==key))).encode()).hexdigest()
-
-
-if __name__=='__main__' and len(sys.argv)==4 and sys.argv[1]=='--close-game':
-    sys.exit(0 if request_close(*sys.argv[2:]) else 1)
 
 
 if __name__ == '__main__' and sys.argv[1:] == ['--verify-games']:
     proofs = []
     playing(False, _proofs=proofs)
     print(json.dumps(proofs))
-
-
-# Manifest records are snapshots of Steam's last writes. In particular a
-# missing update flag is never proof that the download queue completed.
-_PHASES = ((8388608,'Stopping'),(512,'Paused'),(4194304,'Committing'),
-           (2097152,'Staging'),(131072,'Verifying'),(1048576,'Downloading'),
-           (524288,'Allocating'),(262144,'Installing'),(256,'Updating'),
-           (8,'Queued'),(1024,'Update started'))
 
 
 def steam_running():
@@ -974,73 +904,111 @@ def steam_running():
         return False
 
 
-@lru_cache(maxsize=4096)
-def manifest_entry(path,stamp):
-    raw = text(path,65536)
-    if not raw.endswith('}'):
-        return None
-    data = dict(re.findall(r'"(appid|name|installdir|StateFlags|BytesToDownload|BytesDownloaded)"\s+"([^"\n]+)"',raw))
-    app = data.get('appid','')
-    title = _valid_steam_name(data.get('name',''))
-    if (not title or not re.fullmatch('[1-9][0-9]{0,9}',app) or path.name!=f'appmanifest_{app}.acf'
-            or not re.fullmatch('[0-9]{1,10}',data.get('StateFlags',''))):
-        return None
-    flags = int(data['StateFlags'])
-    folder = data.get('installdir','')
-    installed = bool(flags&4 and folder not in ('','.','..') and '/' not in folder
-                     and (path.parent/'common'/folder).is_dir())
-    phase = next((name for bit,name in _PHASES if flags&bit),'')
-    if not installed and not phase:
-        return None
-    entry = dict(id=app,name=title,installed=installed,phase=phase,update=bool(flags&2),reported=int(path.stat().st_mtime))
-    if phase and all(re.fullmatch('[0-9]{1,16}',data.get(k,'')) for k in ('BytesDownloaded','BytesToDownload')):
-        done,total = int(data['BytesDownloaded']),int(data['BytesToDownload'])
-        if 0<=done<=total and total:
-            entry.update(done=done,total=total)
-    return entry
-
-
-@lru_cache(maxsize=2)
-def steam_inventory(roots,interval):
-    entries = {}
-    free = []
-    partial = not roots
-    for root in roots:
-        folder = root/'steamapps'
-        try:
-            free.append(shutil.disk_usage(folder).free)
-            for path in folder.glob('appmanifest_*.acf'):
-                if path.is_symlink() or not path.is_file():
-                    continue
-                stat = path.stat()
-                row = manifest_entry(path,(stat.st_mtime_ns,stat.st_ino,stat.st_size))
-                if row:
-                    entries[row['id']] = row
-        except OSError:
-            partial = True
-    return dict(items=sorted(entries.values(),key=lambda r:r['name'].casefold()),partial=partial,free=free)
-
-
-def steam_report_floor():
+def steam_starting():
     try:
-        return int((Path.home()/'.steam/steam.pid').stat().st_mtime)
+        stamp = (bcm_paths.runtime_dir()/'bcm-steam-launch').stat()
+        return stamp.st_size > 0 and 0 <= time.time()-stamp.st_mtime < 30
     except OSError:
-        return float('inf')
+        return False
 
 
-def steam_view(data):
-    inventory = steam_inventory(tuple(libraries()),int(time.monotonic()//8))
-    if data.get('op')=='steamArt':
+def launch_steam():
+    import remote_streaming
+    import component_state
+    if not component_state.enabled('steam-controls'):
+        raise UserError('Enable Steam Controls first.')
+    if steam_running():
+        return {'message':'Steam is already running.'}
+    if remote_streaming.session_kind() not in ('game','wayland','x11'):
+        raise UserError('Wait for a local session before starting Steam.')
+    # Serialize across Manager, Remote and shortcuts during Steam bootstrap.
+    path = bcm_paths.runtime_dir()/'bcm-steam-launch'
+    with os.fdopen(os.open(path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600),'r+') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if steam_running():
+            return {'message':'Steam is already running.'}
+        if not (lock.read() and steam_starting()):
+            result = subprocess.run(['systemd-run','--user','--quiet','--collect',
+                '--slice=app.slice','--unit=bcm-launch-steam.service','--property=Type=exec',
+                '--property=ExitType=cgroup','/usr/bin/steam'],capture_output=True,timeout=8)
+            if result.returncode:
+                raise UserError('Steam launch request failed.')
+            lock.seek(0)
+            lock.write('1')
+            lock.flush()
+    return {'pending':True,'message':'Starting Steam…'}
+
+
+if __name__=='__main__' and sys.argv[1:]==['--launch-steam']:
+    print(launch_steam()['message'])
+
+
+_last_steam_sync = 0
+
+
+def steam_view(data, scopes=None):
+    import manager_components
+    import steam_bridge
+    op = data.get('op')
+    if scopes is not None and 'steam-view' not in scopes:
+        raise PermissionError
+    global _last_steam_sync
+    if op=='launchSteam':
+        if scopes is not None and 'control' not in scopes:
+            raise PermissionError
+        return launch_steam()
+    installed = manager_components.decky_plugin_installed()
+    if op=='steamCommand':
+        cmd = steam_bridge.validate(data.get('command'),scopes)
+        if not installed or not steam_running():
+            raise UserError('Steam integration is unavailable. Check Steam and try again.')
+        if cmd['action'] in steam_bridge.DESTRUCTIVE:
+            running = []
+            game = playing(False,_running=running)
+            if str(cmd['id']) in running or game and (not game.get('id') or str(cmd['id'])==game['id']):
+                raise UserError('Close the running game first.')
+        return steam_bridge.request(cmd)
+    if not steam_running():
+        _last_steam_sync = 0
+        starting = steam_starting()
+        state = {'status':'Starting Steam…' if starting else 'Steam is closed',
+                 'connection':'starting' if starting else 'closed'}
+    elif not installed:
+        state = {'status':'Steam integration unavailable','connection':'unavailable',
+                 'detail':'Check the BC Decky plugin in Install & Updates.'}
+    else:
+        try:
+            state = steam_bridge.request(full=op!='downloads')
+        except UserError:
+            state = {'status':'Reconnecting to Steam'}
+        if state.get('status')=='Connected':
+            _last_steam_sync = time.monotonic()
+            state['connection']='connected'
+        else:
+            starting = steam_starting()
+            reconnect = bool(_last_steam_sync and time.monotonic()-_last_steam_sync<30)
+            state.update(detail=state.get('status'),connection='starting' if starting else
+                         'reconnecting' if reconnect else 'unavailable',
+                         status='Starting Steam…' if starting else 'Reconnecting to Steam…' if reconnect
+                         else 'Steam integration unavailable')
+    state.pop('notices',None)
+    state.pop('events',None)
+    state.pop('epoch',None)
+    allowed = set(scopes) if scopes is not None else set(steam_bridge.SCOPES.values())|{'steam-downloads'}
+    state['caps'] = [k for k in state.get('caps',[]) if steam_bridge.SCOPES.get(k,'steam-downloads') in allowed
+                     and (k!='cancel' or 'steam-downloads' in allowed)]
+    if op=='downloads':
+        return state
+    items = state.setdefault('items',[])
+    if op=='steamArt':
         ids = data.get('ids')
         if not isinstance(ids,list) or len(ids)>8 or not all(isinstance(k,str) for k in ids):
             raise UserError('Select up to eight games.')
-        return {r['id']:artwork(r['id']) for r in inventory['items'] if r['id'] in ids}
-    live = steam_running()
-    pending = [row for row in inventory['items'] if row['phase']] if live else []
-    if data.get('op')=='downloads':
-        floor = steam_report_floor()
-        return [r for r in pending if r['reported']>=floor][:6]
-    game = sample(False,True).get('game') if live else None
+        return {str(r['id']):artwork(str(r['id']),capsule=True) for r in items if str(r['id']) in ids}
+    if state['connection']!='connected':
+        return state
+    game = sample(False,True).get('game')
     if game:
-        game = {key:v for key,v in game.items() if key not in ('art','artKey')}
-    return dict(inventory,live=live,downloads=pending,game=game)
+        state['game'] = {k:v for k,v in game.items() if k not in ('art','artKey')}
+    items.sort(key=lambda r:r['name'].casefold())
+    return state

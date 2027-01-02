@@ -282,7 +282,7 @@ function renderDetectedDevices(payload){
    '</strong>'+rename+visibility+'</div></div>'+
    (payload.devices.some(other=>other.id!==device.id&&other.name===device.name)&&device.location?
     '<small>'+esc(device.location)+'</small>':'')+
-   '<div class="device-row-meta"><span class="chip neutral" data-device-connection data-device-role>'+esc(device.connection||'Unknown')+'</span>'+
+   '<div class="device-row-meta"><small data-device-connection data-device-role>'+esc(device.connection||'Unknown')+'</small>'+
    '<span class="badge '+(connected?'success':'neutral')+'" data-device-state>'+esc(connected?'Connected':'Disconnected')+'</span>'+
    (device.state==='Error'?'<span class="badge error">Error</span>':'')+
    deviceBatteryHTML(device,payload.devices)+'</div>'+

@@ -1,12 +1,13 @@
 export function devicesWakePage(pc, state, h, subtab = 'devices') {
   const active = subtab === 'wake' ? 'wake' : 'devices';
-  const tabs = node('div', {class:'toolbar', role:'group', 'aria-label':'Devices and Wake sections'},
+  const tabs = node('div', {class:'subtabs', role:'group', 'aria-label':'Devices and Wake sections'},
     button('Devices', () => h.devicesTab('devices'), {kind:active === 'devices' ? 'primary' : '', 'aria-pressed':String(active === 'devices')}),
     button('Wake Settings', () => h.devicesTab('wake'), {kind:active === 'wake' ? 'primary' : '', 'aria-pressed':String(active === 'wake')}),
-    button('Refresh Devices', () => h.refreshDevicesWake(true), {symbol:'sync', disabled:state.connection !== 'Online'}));
+  );
+  bcmCompanion.sectionChanged(tabs);
   const root = node('div', {class:'stack', id:'devices-wake-page'},
     title('Devices & Wake', 'Manage detected peripherals, device types, wake permissions and Startup & Wake rules.'),
-    tabs);
+    node('div',{class:'toolbar'},tabs,button('Refresh Devices', () => h.refreshDevicesWake(true), {symbol:'sync', disabled:state.connection !== 'Online'})));
   const online = state.connection === 'Online';
   if (!online) {
     root.append(card(notice('Connect to the PC to view and manage devices, wake permissions and Startup & Wake rules.')));
@@ -97,7 +98,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
             node('div', {}, node('strong', {class:'toolbar'}, bcmCompanion.deviceSymbol(d), d.name),
               items.some(other=>other!==d&&other.name===d.name)&&d.location&&node('small',{},' · '+d.location),
               node('div', {class:'toolbar'},
-                status(d.connection || 'Unknown', ''),
+                node('small',{},d.connection || 'Unknown'),
                 status(connected ? 'Connected' : 'Disconnected', connected ? 'online' : ''),
                 batText && status('Battery ' + batText, isLowBattery(bat) ? 'warn' : 'online')))),
           node('details', {'data-group':'device-'+d.id}, node('summary', {}, 'Device Details'),

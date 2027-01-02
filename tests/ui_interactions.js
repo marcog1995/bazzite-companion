@@ -55,15 +55,103 @@ try{
     custom.value=String(n);
     if(custom.checkValidity()!==[1,120,1440].includes(n))throw Error('Custom timer bounds');
   }
-  const title={name:'Sample title',id:'42',installed:true};
-  bcmCompanion.steamPage(catalog,async()=>({items:[title],downloads:[{...title,phase:'Paused',done:8,total:8}],
-    live:true,game:title,free:[]}),null,false);
+  const title={name:'Sample title',id:42,installed:true};
+  const calls=[];
+  bcmCompanion.steamPage(catalog,async data=>{
+    if(data.op==='steamCommand'){calls.push(data.command);return {message:'Confirmed'};}
+    if(data.op==='steamArt')return {};
+    return {items:[title,{id:43,name:'Other',shared:true}],downloads:[{...title,index:1,phase:'Paused',paused:true,pct:84,done:8,total:8}],
+      caps:['install','resume','resumeAll'],folders:[{index:0,name:'SSD',mounted:true,free:2000000000}],
+      status:'Connected',game:{...title,id:'42'}};
+  },null,false);
   await new Promise(resolve=>setTimeout(resolve,10));
   if(!catalog.textContent.includes(title.name))throw Error('Steam library');
+  if(catalog.querySelectorAll('.steam-tools .bcm-combo-trigger').length!==3)
+    throw Error('Steam filters and sorting must use shared selectors');
+  const steamSearch=catalog.querySelector('input[type=search]');
+  steamSearch.value='other';steamSearch.oninput();
+  if(!catalog.textContent.includes('Other')||catalog.textContent.includes(title.name)||
+     catalog.querySelector('select[aria-label="Steam destination"]'))throw Error('Steam filters or unexpected drive');
+  for(const confirm of [false,true]){
+    await clickTool('Install');
+    const dialog=document.querySelector('dialog.steam-install[open]');
+    const drive=dialog?.querySelector('select');
+    if(!drive||drive.value||!dialog.querySelector('.bcm-combo-trigger')||!dialog.textContent.includes('Other'))
+      throw Error('Expected fresh Steam library selection');
+    drive.value='0';
+    await [...dialog.querySelectorAll('button')].find(b=>b.textContent===(confirm?'Install':'Cancel')).onclick();
+    if(calls.length!==Number(confirm)||steamSearch.value!=='other')throw Error('Steam confirmation or filter lost');
+  }
+  if(JSON.stringify(calls.pop())!=='{"action":"install","id":43,"folder":0}')throw Error('Wrong install target');
   await clickTool('Downloads');
+  await clickTool('Resume');
+  if(calls.length!==1||calls[0].action!=='resume'||calls[0].id!==42)throw Error('Resume target');
   if(!catalog.querySelector('progress')||!catalog.textContent.includes('Paused'))throw Error('Steam transfer');
   await clickTool('Running');
-  if(!catalog.textContent.includes(title.name)||catalog.querySelector('progress'))throw Error('Running game');
+  if(!catalog.textContent.includes(title.name)||catalog.querySelector('progress')?.getClientRects().length)throw Error('Running game');
+  const previousAsk=bcmCompanion.ask;
+  const hostStyle=catalog.style.cssText;
+  const isManager=!document.querySelector('meta[name=bcm-remote-build]');
+  try{
+    catalog.classList.add('tool-host');
+    catalog.style.cssText='position:fixed;inset:0 auto auto 0;width:990px;max-width:none;z-index:10';
+    const game={id:'42',name:'Vampire Crawlers',instance:'example',minutes:1};
+    const transfers=[{id:43,name:'New game',phase:'Paused',index:0,paused:true,cancelable:true},
+      {id:44,name:'Existing game',phase:'Queued',index:1,cancelable:false}];
+    bcmCompanion.ask=async()=>true;
+    bcmCompanion.steamPage(catalog,async data=>{
+      if(data.op==='steamArt')return {};
+      if(data.op==='quitGame')throw Error('Wrong endpoint');
+      return {game,status:'Connected',items:[{...game,id:42},...transfers,{id:45,name:'Long title '.repeat(9),installed:true,ready:true}],
+        caps:['uninstall','cancel','install'],downloads:transfers};
+    },async()=>({}),async data=>{
+      if(data.action!=='steam-798ca80fb189'||data.confirmation!=='EXECUTE')throw Error('Wrong action');
+      throw Error('Cannot verify grant');
+    },isManager);
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const grid=catalog.querySelector('.steam-library-grid');
+    if(grid.children[0].offsetTop!==grid.children[1].offsetTop||!grid.querySelector('[aria-label^="Launch "] svg')||
+      [...grid.querySelectorAll('button')].filter(b=>b.textContent==='Cancel Installation').length!==1)
+      throw Error('Steam grid, play or cancellation');
+    if([...catalog.querySelectorAll('[role=tab]')].some(b=>b.offsetWidth>180||parseFloat(getComputedStyle(b).borderRadius)<20))throw Error('Steam tab size or shape');
+    catalog.style.width='310px';
+    if(grid.children[0].offsetTop===grid.children[1].offsetTop)throw Error('Narrow Steam grid');
+    await clickTool('Running');
+    await clickTool('Quit Game');
+    const entry=catalog.querySelector('.steam-game');
+    const copy=entry.querySelector('.automation-entry-copy').getBoundingClientRect();
+    const error=entry.querySelector(':scope > small');
+    if(copy.width<140||!error.textContent.includes('verify')||error.getBoundingClientRect().top<copy.bottom-1)
+      throw Error('Steam quit error compressed the running game');
+  }finally{
+    catalog.style.cssText=hostStyle;
+    bcmCompanion.ask=previousAsk;
+  }
+  const settings={...deviceCatalog,conditions:{desktop:'Desktop',locked:'Locked',unlocked:'Unlocked'},
+    events:{...deviceCatalog.events,'device+':'Connected','device-':'Disconnected','game+':'Game started','locked+':'Locked',desktop:'Desktop'},
+    deviceTypes:{Controller:'Controller','Audio Device':'Audio Device'},actions:[
+      {id:'switch',transition:'game',name:'Switch to Game Mode'},{id:'sink',selector:'audio',name:'Select Audio Output'},
+      {id:'display',selector:'gameDisplay',name:'Select Game Mode Display'},{id:'system-lock',name:'Screen Lock'},
+      {id:'steam-pause',name:'Pause All Steam Downloads'},{id:'mute',safeAudio:true,name:'Mute Microphone'},
+      {id:'profile',profileApply:true,name:'Apply Display Profile'},{id:'app',appKind:'App',name:'App'}]};
+  const draftSaves=[];
+  await bcmCompanion.actions(catalog,async data=>{
+    if(data.op==='save')draftSaves.push(data);
+    if(data.op==='targets')return {targets:{a:'Controller'}};
+    if(data.op==='devices')return {output:[],display:[]};
+    return settings;
+  },'profile');
+  await clickTool('Presets');
+  const presets=document.querySelector('dialog.preset-dialog[open]');
+  const presetChoices=[...presets.querySelectorAll('.preset-list button')];
+  if(presetChoices.length!==11||presetChoices.filter(b=>b.disabled).length!==1||!presetChoices[7].disabled||
+    presets.querySelectorAll('h4').length!==4||presets.scrollWidth>presets.clientWidth+1||
+    presetChoices.some(b=>!b.querySelector('svg')||!b.querySelector('small')||b.scrollWidth>b.clientWidth+1))
+    throw Error('Preset presetChoices or geometry');
+  presetChoices[2].click();
+  await new Promise(resolve=>setTimeout(resolve,100));
+  if(presets.isConnected||draftSaves.length||catalog.querySelectorAll('.tool-entry').length!==3||
+    !catalog.querySelector('input[value=a]'))throw Error('Preset draft');
   const saves=[];
   const requestTool=async data=>{
     if(data.op==='save'){saves.push(data);return {message:'Saved'};}
@@ -74,6 +162,10 @@ try{
   };
   await bcmCompanion.wakeAutomations(catalog,requestTool);
   await clickTool('Game Mode Switch');
+  await clickTool('Add step');
+  if(!catalog.dataset.dirty)throw Error('Missing added step change');
+  await [...catalog.querySelectorAll('button')].filter(b=>b.textContent==='Remove').at(-1).onclick();
+  if(catalog.dataset.dirty)throw Error('Removing added step left an unsaved change');
   const [,,filter,category]=catalog.querySelectorAll('select');
   if(category.value!=='Controller')throw Error('Missing preset filter');
   filter.value='selected';await filter.onchange();
@@ -141,6 +233,12 @@ try{
   await catalog.refreshCatalog();
   if(!catalog.querySelector('details[data-key]').open)throw Error('Lost open automation');
   await clickTool('Edit');
+  const ruleName=catalog.querySelector('input[type=text]');
+  const originalName=ruleName.value;
+  ruleName.value+=' changed';ruleName.dispatchEvent(new Event('input',{bubbles:true}));
+  if(!catalog.dataset.dirty)throw Error('Missing rule change');
+  ruleName.value=originalName;ruleName.dispatchEvent(new Event('input',{bubbles:true}));
+  if(catalog.dataset.dirty)throw Error('Loading a saved Steam target changed the baseline');
   const grouped=catalog.querySelector('select');
   if(grouped.querySelectorAll('optgroup').length!==6||grouped.value!=='game+'||
      grouped.querySelector('option[value="idle+"]'))throw Error('When groups and supported events');
@@ -343,7 +441,21 @@ try{
   if(!results.scrollTop||results.scrollWidth>results.clientWidth+1||
       controls.getBoundingClientRect().top!==top||results.getBoundingClientRect().top<controls.getBoundingClientRect().bottom-1)
     throw Error('Saved applications displaced controls or overflowed the list');
+  items=[{...original,history:[{result:'Completed',at:'Today',trace:['Long output '.repeat(30)]}]},
+    {...original,id:'plain',name:'Another 2'}];
+  await bcmCompanion.actions(catalog,async()=>({apps:[app],items}),'launch',isManager);
+  const savedRows=[...catalog.querySelectorAll('.saved-app-results .automation-entry')];
+  const history=savedRows.find(row=>row.querySelector('.runs'));
+  const fold=history.querySelector('.runs');
+  const titleOffset=row=>row.querySelector('strong').getBoundingClientRect().top-row.getBoundingClientRect().top;
+  if(fold.open||fold.parentElement!==history||Math.abs(titleOffset(savedRows[0])-titleOffset(savedRows[1]))>10||
+    fold.querySelector('small').getClientRects().length||getComputedStyle(fold.firstChild,'::before').content==='none')
+    throw Error('Collapsed application history displaced the title');
+  fold.firstChild.click();
+  await catalog.refreshCatalog();
+  if(!catalog.querySelector('.runs[open] [data-tone=success]'))throw Error('History lost during refresh');
 }finally{catalog.remove();}
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const host=document.createElement('div'),pageY=scrollY;
 host.style.cssText='position:fixed;top:80px;left:8px;z-index:20;height:280px;width:255px;overflow:auto;background:white';
 host.innerHTML='<header style="position:sticky;top:0;height:32px">Header</header><div style="height:208px"></div>'+

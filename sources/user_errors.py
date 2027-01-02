@@ -24,5 +24,5 @@ def remote_message(route,error):
     return {
         'action':'The action could not run. Check its availability in Manager.',
         'automation':'Check the selected event, conditions and actions in Manager.',
-        'pc-status':'Refresh Currently Playing and check the active game.',
+        'pc-status':'Refresh Steam Status and check the active game.',
     }.get(route,'Manager rejected the request. Check the action, session and configuration.')

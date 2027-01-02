@@ -2,7 +2,7 @@
   "name": "bazzite-companion-decky",
   "private": true,
   "type": "module",
-  "description": "Self-contained Decky Loader controller mapping panel for Bazzite Companion",
+  "description": "Controller Mappings and Steam Integration for Bazzite Companion",
   "scripts": {
     "check": "node --check dist/index.js"
   }

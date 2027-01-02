@@ -36,6 +36,12 @@
     </details>
   </header>
   <button type="button" id="timer-banner" hidden></button>
+  <div id="mic-banner" class="mic-banner" role="status" aria-live="polite" hidden>
+    <span class="mic-banner-dot" aria-hidden="true"></span>
+    <span id="mic-banner-label">Remote Microphone active</span>
+    <button type="button" class="btn tiny" id="mic-banner-mute">Mute</button>
+    <button type="button" class="btn tiny danger" id="mic-banner-stop">Stop</button>
+  </div>
   <div class="shell">
     <main id="content" tabindex="-1">
       <div id="banner" aria-live="polite"></div>

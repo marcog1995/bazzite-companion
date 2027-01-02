@@ -11,7 +11,7 @@ from webkit_update_smoke import Browser, Fixture, VERSION, site_files, remote_ac
 def run():
     fixture=Fixture(site_files(VERSION))
     fixture.manager=VERSION
-    fixture.scopes.extend(['automation','file-transfer'])
+    fixture.scopes.extend(['automation','file-transfer','steam-view'])
     fixture.virtual_realign=False
     fixture.stopped.set()
     fixture.virtual_requests=[]
@@ -31,8 +31,8 @@ def run():
                 await store.putSetting('theme','light');
                 await store.putSetting('streaming-layout:fixture',{virtualDisplay:true,orientation:'landscape',virtualSize:'auto'});
                 await store.putSetting('streaming-game-quality:fixture',{size:'720p',fps:'60',bitrate:'4000'});
-                await store.putSetting('streaming-ui:fixture',{quick:['move','file-transfer','favorite-actions','app-launcher'],
-                  bar:['file-transfer','move','reset-view'],hold:'file-transfer'});return true""")
+                await store.putSetting('streaming-ui:fixture',{quick:['move','file-transfer','favorite-actions','app-launcher','steam-control'],
+                  bar:['file-transfer','move','reset-view','steam-control','group:tools'],hold:'file-transfer'});return true""")
             web.reload()
             web.js("""window.RTCPeerConnection??=class {};bcmCompanion.ask=()=>true;
                 window.viewport=new EventTarget();
@@ -107,10 +107,19 @@ def run():
                       document.querySelectorAll(parent+' [data-command=reset-view]').length!==1)throw Error('Reset '+parent);
                 }
                 menu();btn('reset-view').click();
-                for(const key of ['favorite-actions','app-launcher','favorite-actions','app-launcher','file-transfer']){
+                for(const key of ['favorite-actions','app-launcher','steam-control','favorite-actions','app-launcher','file-transfer']){
                   menu();btn(key).click();await sleep(180);
                   const d=document.querySelector('dialog[open]');
-                  if(key==='file-transfer'){
+                  if(key==='steam-control'){
+                    const host=d.querySelector('.tool-host');
+                    if(!host||host.scrollHeight<=host.clientHeight)throw Error('Missing scrollable Steam list');
+                    host.scrollTop=100;
+                    if(!host.scrollTop)throw Error('Steam scroll');
+                    host.scrollTop=0;
+                    d.querySelectorAll('[role=tab]')[2].click();await sleep(250);
+                    [...d.querySelectorAll('button')].find(b=>b.textContent==='Quit Game').click();
+                    await sleep(250);
+                  }else if(key==='file-transfer'){
                     const file=d.querySelector('input[type=file]'),selection=new DataTransfer();
                     selection.items.add(new File(['quick'],'quick.txt'));
                     file.files=selection.files;file.dispatchEvent(new Event('change'));
@@ -133,7 +142,19 @@ def run():
                 menu();btn('bar').click();
                 document.querySelector('#streaming-function-bar [data-command=file-transfer]').click();
                 document.querySelector('#quick-picker input[type=file]').closest('dialog').close();
+                for(const grouped of [false,true]){
+                  await sleep(150);
+                  if(grouped)document.querySelector('#streaming-function-bar [data-command="group:tools"]').click();
+                  const parent=document.querySelector(grouped?'#streaming-secondary':'#streaming-function-bar');
+                  const steam=parent.querySelector('[data-command="steam-control"]');
+                  if(!steam?.getClientRects().length)throw Error('Missing Steam control '+grouped);
+                  steam.click();await sleep(250);
+                  const panel=document.querySelector('#quick-picker[open]');
+                  if(!panel?.querySelector('[role=tab]'))throw Error('Missing Steam tabs '+grouped);
+                  panel.close();
+                }
                 return viewer.isConnected&&bounds()===before;""")=='true'
+            assert fixture.last_action=={'action':'steam-798ca80fb189','confirmation':'EXECUTE'},fixture.last_action
             for width,height in [(1024,1366),(1366,1024)]+[(760,390),(390,760)]*2:
                 web.window.set_default_size(width,height)
                 wait_for(lambda:web.js(f'return innerWidth==={width}')=='true')
@@ -143,6 +164,33 @@ def run():
                     if(document.documentElement.dataset.theme!=='dark'||getComputedStyle(document.body).backgroundColor!=='rgb(9, 10, 15)')
                       throw Error('Playback background changed');
                     return true""")
+                assert web.js("""const stage=document.getElementById('streaming-stage');
+                    const build=document.querySelector('[name=bcm-remote-build]').content;
+                    const {editFloatingPreferences}=await import('./streaming-controls.js?b='+build);
+                    const wait=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+                    for(const kind of ['bar','quick']){
+                      editFloatingPreferences(stage,kind,{},()=>{throw Error('Unexpected save')});
+                      const dialog=stage.querySelector('dialog.floating-editor[open]');
+                      for(const trigger of dialog.querySelectorAll('.bcm-combo-trigger[aria-label]')){
+                        trigger.scrollIntoView({block:'center',behavior:'instant'});
+                        await wait();trigger.click();await wait();
+                        const panel=dialog.querySelector('.bcm-combo-panel');
+                        const a=trigger.getBoundingClientRect(),b=panel.getBoundingClientRect();
+                        const safe=stage.querySelector('#streaming-controls-area').getBoundingClientRect();
+                        const d=dialog.getBoundingClientRect();
+                        if(Math.abs(d.left+d.right-safe.left-safe.right)>3||Math.abs(d.top+d.bottom-safe.top-safe.bottom)>3||
+                           b.left<safe.left-1||b.right>safe.right+1||b.bottom>safe.bottom+1||b.top<safe.top-1||
+                           Math.min(Math.abs(b.bottom-a.top),Math.abs(b.top-a.bottom))>6||b.height<28||
+                           !panel.contains(document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)))
+                          throw Error(JSON.stringify({kind,a,b,safe,d}));
+                        dialog.querySelector('.bcm-combo-backdrop').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+                        if(panel.isConnected||trigger.getAttribute('aria-expanded')!=='false')throw Error('Dismiss menu');
+                        await new Promise(r=>setTimeout(r,450));
+                      }
+                      if(!dialog.querySelector('.bcm-combo-trigger[aria-label]'))throw Error('Missing selector');
+                      dialog.close();await wait();
+                    }
+                    return true""")=='true'
                 assert web.js("""const live=document.querySelector('#streaming-live-status'),toast=live.cloneNode(false);
                     toast.classList.add('stream-toast');
                     toast.innerHTML='<span></span><button class="btn icon-only">×</button>';
@@ -181,6 +229,8 @@ def run():
                 assert bool(fixture.stream_starts[-1].get('virtualDisplay'))==(mode=='wayland')
                 if mode=='game':
                     assert fixture.stream_starts[-1]['fps']==60
+                    assert web.js("""const fps=document.getElementById('streaming-fps');
+                        return fps.closest('.bcm-combo').querySelector('.bcm-combo-value').textContent""")=='60 FPS'
             print('Desktop to Game and Game to Desktop passed')
             fixture.stopping.clear()
             fixture.stopped.clear()

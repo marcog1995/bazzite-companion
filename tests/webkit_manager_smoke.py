@@ -816,11 +816,16 @@ def verify_visual_layout(run, view, window):
         for(const box of boxes){
           const r=box.getBoundingClientRect();
           if(r.left<-1||r.right>vw+1)add('box-bounds',__auditLabel(box)+' '+Math.round(r.left)+'..'+Math.round(r.right)+' vw='+vw);
-          if(box.scrollWidth>box.clientWidth+2)add('box-overflow',__auditLabel(box)+' scrollWidth='+box.scrollWidth+' clientWidth='+box.clientWidth);
+          if(box.scrollWidth>box.clientWidth+2&&!(box.matches('.subtabs')&&getComputedStyle(box).overflowX==='auto'))add('box-overflow',__auditLabel(box)+' scrollWidth='+box.scrollWidth+' clientWidth='+box.clientWidth);
         }
         const controls=[...root.querySelectorAll('button,input:not([type=hidden]),select,textarea,summary,[role=tab],a.btn')].filter(__auditVisible);
         for(const el of controls){
           const r=el.getBoundingClientRect();
+          const strip=el.closest('.subtabs,.reference-preview-tabs,.monitor-selector,.method-selector');
+          if(strip&&strip.scrollWidth>strip.clientWidth&&getComputedStyle(strip).overflowX==='auto'&&el.ariaSelected!=='true'&&el.ariaPressed!=='true'){
+            if(el.scrollWidth>el.clientWidth+2||el.offsetTop!==strip.firstElementChild.offsetTop)add('tab-clip',__auditLabel(el));
+            continue;
+          }
           if(r.left<-1||r.right>vw+1)add('control-viewport',__auditLabel(el)+' '+Math.round(r.left)+'..'+Math.round(r.right)+' vw='+vw);
           const panel=el.closest('.panel');
           if(panel&&__auditVisible(panel)){
@@ -1081,7 +1086,7 @@ def verify_visual_layout(run, view, window):
                 const article=$('guideContent');
                 if(!article.clientWidth || article.scrollWidth>article.clientWidth+1 ||
                   [...article.querySelectorAll(':scope>p,:scope>ul,:scope>ol')].some(element=>
-                    getComputedStyle(element).maxWidth!=='none'))issues.push(id);
+                    getComputedStyle(element).maxWidth==='none'))issues.push(id);
               }
               showGuide(previous);tab('overview');return issues.join(',');
             """)
@@ -1243,7 +1248,7 @@ def exercise(html, origin, width):
         !!document.querySelector('#dashboardSystemDependencies #dependencyInventory') &&
         !!document.querySelector('#dashboardManagerServices #managedServices');''') == 'true'
     assert run("return $('remoteFeatureSettingsPanel').open") == 'true'
-    assert run('''const collapsed=['screenAudioPanel','remotePairDevice','remoteAutomatic','remoteAdvanced','remoteStreamingDiagnosticsDetails','remoteStreamingCodecs',
+    assert run('''const collapsed=['remotePairDevice','remoteAutomatic','remoteAdvanced','remoteStreamingDiagnosticsDetails','remoteStreamingCodecs',
         'remoteStreamingQuality','remoteStreamingEncoderTuning','wakeAdvanced','controllerTestDetails',
         'actionCommandDetails','fileStoragePanel','resetPanel','diagnosticRawDetails',
         'bugReportDetails','detectedOtherDevices'];
@@ -1393,12 +1398,11 @@ def exercise(html, origin, width):
         !pair.open && toggle.getAttribute('aria-expanded')==='false');''') == 'true'
     run("document.querySelector('#remotePairToggle').click();return true;")
     assert run("return document.querySelector('#remotePairDevice').open && document.querySelector('#remotePairToggle').getAttribute('aria-expanded')==='true'") == 'true'
-    # Local HTTP is not encrypted: sensitive permissions start off there and on for HTTPS.
-    sensitive = "['remoteClipboard','remoteCustom','remoteStreaming','remoteFiles','remoteInput','remoteSteamView','remoteIntegrations']"
+    # All available grants are selected. HTTP retains a separate warning and confirmation.
     pair_defaults = '''const select=document.querySelector('#remotePairConnection');
       select.value=%r;select.dispatchEvent(new Event('change'));
       return [...document.querySelectorAll('#remotePairDevice input[type=checkbox]')].every(box=>
-        box.checked===!('%s'==='http'&&'''+sensitive+'''.includes(box.id))) &&
+        box.checked===!('%s'==='http'&&['remoteIntegrations','remoteOpenPath'].includes(box.id))) &&
         document.querySelector('#remoteHttpPairWarning').hidden===('%s'!=='http');'''
     for kind in ('http', 'https'):
         assert run(pair_defaults % (kind, kind, kind)) == 'true', kind
@@ -2199,7 +2203,7 @@ def exercise(html, origin, width):
          preview.getBoundingClientRect().bottom <= outputs.getBoundingClientRect().top) &&
         document.querySelectorAll('#screenOutputs [data-output]').length === 1 &&
         document.querySelector('#screenOutputs [data-output]').dataset.output === 'DP-1' &&
-        audio.tagName === 'DETAILS' && !audio.open &&
+        audio.tagName === 'DETAILS' && audio.open &&
         audio.querySelector('summary').textContent.includes('Profile Audio Output') &&
         audio.querySelector('#screenAudioMode') !== null &&
         audio.querySelector('#screenAudioDevice') !== null &&
@@ -2318,21 +2322,21 @@ def exercise(html, origin, width):
       return rotated.w===720 && rotated.h===1280 && rotated.x===10 && rotated.y===20 &&
         right.w===864 && right.h===1536;''') == 'true'
     run("document.querySelector('#displayMonitorBar [data-monitor-select=DP-1]').click();return true;")
-    assert run("return !document.querySelector('#screenAudioPanel').open && document.querySelector('#screenAudioMode').value==='auto' && document.querySelector('#screenAudioStatusChip').textContent==='Automatic' && document.querySelector('#screenAudioDevice').options.length===2 && document.querySelector('#displayMonitorBar [data-monitor-select=DP-1]').getAttribute('aria-selected')==='true'") == 'true'
+    assert run("return document.querySelector('#screenAudioPanel').open && document.querySelector('#screenAudioMode').value==='auto' && document.querySelector('#screenAudioStatusChip').textContent==='Automatic' && document.querySelector('#screenAudioDevice').options.length===2 && document.querySelector('#displayMonitorBar [data-monitor-select=DP-1]').getAttribute('aria-selected')==='true'") == 'true'
 
-    assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
+    assert run("return document.querySelector('#screenAudioPanel').open") == 'true'
     run("await loadScreens();displayScreen();return true;")
-    assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
+    assert run("return document.querySelector('#screenAudioPanel').open") == 'true'
     run("document.querySelector('#screenAudioPanel summary').click();return true;")
-    assert run("return document.querySelector('#screenAudioPanel').open") == 'true'
+    assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
     run("await loadScreens();displayScreen();return true;")
-    assert run("return document.querySelector('#screenAudioPanel').open") == 'true'
+    assert run("return !document.querySelector('#screenAudioPanel').open") == 'true'
     run("changedSections.delete('screens');changedSections.delete('screens-profiles');document.querySelector('[data-tab=overview]').click();return true;")
     run("document.querySelector('[data-tab=screens]').click();return true;")
-    assert run("return currentTab==='screens-profiles' && !document.querySelector('#screenAudioPanel').open") == 'true'
+    assert run("return currentTab==='screens-profiles' && document.querySelector('#screenAudioPanel').open") == 'true'
     run("document.querySelector('#streamType').click();document.querySelector('[data-tab=overview]').click();document.querySelector('[data-tab=screens]').click();return true;")
     assert run("return document.querySelector('#streamProfiles').hidden&&!document.querySelector('#standardProfiles').hidden")=='true'
-    assert run("return currentTab==='screens-profiles' && !document.querySelector('#screenAudioPanel').open") == 'true'
+    assert run("return currentTab==='screens-profiles' && document.querySelector('#screenAudioPanel').open") == 'true'
     run("document.querySelector('#screenAudioPanel summary').click();document.querySelector('[data-tab=overview]').click();return true;")
     # Regression guard for intermittent empty Layout preview on rapid tab / page switches.
     assert run('''

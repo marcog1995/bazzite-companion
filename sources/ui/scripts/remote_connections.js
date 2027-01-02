@@ -138,6 +138,7 @@ function renderConnections(){
   picker.dataset.options=JSON.stringify(options);
   if(options.some(([kind])=>kind===prior))picker.value=prior;
  }
+ if(picker.value!==resetPairPermissions.connection)resetPairPermissions();
  if(remoteInviteConnection&&!options.some(([kind])=>kind===remoteInviteConnection&&states[kind].address===remoteInviteAddress))clearRemoteInvite();
  $('remoteInvite').disabled=!picker.options.length||remoteInviteBusy;
  picker.disabled=!picker.options.length||remoteInviteBusy;
@@ -369,11 +370,11 @@ $('remoteRegenerateInvite')?.addEventListener('click',()=>{
  $('remoteInvite')?.click();
 });
 async function refreshRemote(){
- const {connections={},status={},backend,compatible,httpsConfig={},defaults={},setupHints=[],devices,
+ const {pairScopes,connections={},status={},backend,compatible,httpsConfig={},defaults={},setupHints=[],devices,
    qrAvailable,installed,automaticSetup,fileTransfer,streaming={},networks=[],tailscale={}}=await api('/api/lan/remote');
  if(!onRemotePage())return;
  $('remoteInstallNotice').hidden=installed;
- remoteConnection={connections,status,backend,compatible,installed,tailscale,httpsConfig,streaming,devices,fileTransfer};
+ remoteConnection={pairScopes,connections,status,backend,compatible,installed,tailscale,httpsConfig,streaming,devices,fileTransfer};
  for(const [id,kind] of [['remoteNetwork','http'],['remoteHttpsNetwork','https']]){
   const select=$(id), chosen=select.value||connections[kind]?.interface;
   select.replaceChildren(...networks.map(item=>new Option(item.interface+' · '+item.address,item.interface)));

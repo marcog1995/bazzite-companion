@@ -49,6 +49,7 @@ import remote_tailscale
 import remote_streaming as capture
 import remote_layout
 import remote_input
+import remote_mic
 import remote_sync as sync
 import wake_on_controller
 
@@ -107,6 +108,8 @@ def action_entry(action, scopes):
                   if entry['id'] == action and entry['runnable']), None)
     if entry is None or 'control' not in scopes or (entry['custom'] and 'custom' not in scopes):
         raise PermissionError
+    if entry.get('steamCommand') and not {'steam-view','steam-downloads'}.issubset(scopes):
+        raise PermissionError
     component = entry['component']
     if component == 'clipboard':
         if 'clipboard' not in scopes:
@@ -147,6 +150,7 @@ def scoped_groups(scopes, groups):
         entries = [action for action in group['entries']
                    if (not action['custom'] or 'custom' in scopes)
                    and ('clipboard' if action['component'] == 'clipboard' else 'control') in scopes
+                   and (not action.get('steamCommand') or {'steam-view','steam-downloads'}.issubset(scopes))
                    and available(action['component'])]
         if entries:
             yield {**group, 'entries': entries}
@@ -155,7 +159,7 @@ def scoped_groups(scopes, groups):
 class RemoteApplication:
     def __init__(self):
         self.streaming = capture.Sessions({},manager_displays.connected_displays,remote_layout.Layout(core.SCREENS,capture.session_kind))
-        self.attempts = {'pair':{},'auth':{},'automation':{},'management':{},'push':{},'companion':{}}
+        self.attempts = {'pair':{},'auth':{},'automation':{},'management':{},'push':{},'companion':{},'steamRead':{}}
         self.slots = threading.BoundedSemaphore(MAX_REQUESTS)
         self.idle_connections = threading.BoundedSemaphore(4)
         self.peers = {}
@@ -166,6 +170,8 @@ class RemoteApplication:
         self.transfer_slots = threading.BoundedSemaphore(3)
         self.input_slot = threading.BoundedSemaphore(1)
         self.input_active = False
+        self.mic_slot = threading.BoundedSemaphore(1)
+        self.mic_active = False
         self.download_tickets = {}
         import desktop_tools
         self.visits = desktop_tools.Connections()
@@ -458,8 +464,14 @@ def run_action(data, scopes):
     entry = action_entry(action,scopes)
     if entry['confirm'] and data.get('confirmation') != entry['confirm']:
         raise UserError('Explicit confirmation required')
+    def granted(argv):
+        import automation
+        records = automation.store()
+        if len(argv)==3 and argv[1] in records:
+            automation.config.steam_permissions(records[argv[1]],records,scopes)
+        return start_registered(argv)
     result = manager_catalog.run_test_action(action, '', True, data.get('confirmation'),
-                                             registered=start_registered)
+                                             registered=granted if entry['custom'] else start_registered)
     return {'message': result['message']} if entry['custom'] else result
 
 
@@ -621,6 +633,8 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == PREFIX + 'remote-input-socket':
             return self.remote_input_socket()
+        if self.path == PREFIX + 'remote-mic-socket':
+            return self.remote_mic_socket()
         if self.path.startswith(DOWNLOAD):
             return self.file_download()
         if self.path.startswith(capture.PREFIX):
@@ -848,22 +862,24 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
         return self.send(200, {**result, 'protocol': 1, 'manager': core.APP_VERSION})
 
     def _companion(self, route, device, scopes):
-        if not self.server.rate('companion',48,60,device):
-            return self.send(429,{'error':'Wait before retrying.'})
         data = self.content()
+        steam_read = route=='pc-status' and data.get('op') in ('steam','steamArt','downloads')
+        if not self.server.rate('steamRead' if steam_read else 'companion',120 if steam_read else 48,60,device):
+            return self.send(429,{'error':'Wait before retrying.'})
         if route=='pc-status':
             import pc_status
-            if data.get('op') in ('steam','steamArt'):
+            if data.get('op') in ('steam','steamArt','steamCommand','downloads','launchSteam'):
                 if 'steam-view' not in scopes:
                     raise PermissionError
-                return self.send(200,pc_status.steam_view(data))
+                grants = set(access.devices().get(device,{}).get('scopes',[])).intersection(scopes)
+                return self.send(200,pc_status.steam_view(data,grants))
             if 'control' not in scopes:
                 raise PermissionError
-            if data.get('op')=='quitGame':
-                return self.send(200,pc_status.quit_game(data))
+            if data.get('op'):
+                raise UserError('Unknown status request.')
             result = pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True)
-            if 'steam-view' in scopes and data.get('game') is True:
-                result['downloads'] = pc_status.steam_view({'op':'downloads'})
+            if 'steam-view' in scopes and (data.get('game') is True or data.get('steam') is True):
+                result['downloads'] = pc_status.steam_view({'op':'downloads'},scopes)
             return self.send(200,result)
         import automation
         if not automation.SCOPES.issubset(scopes):
@@ -1023,6 +1039,8 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
                 'gamepadReady':bool(remote_input.SCOPE in scopes and enabled['remote-input']
                                       and components.get('remote-input') and remote_input.pad_available()),
                 'remoteInputReady':bool(components.get('remote-input') and enabled['remote-input'] and remote_input.available(core.BIN)),
+                'remoteMicReady':bool(remote_mic.SCOPE in scopes and enabled.get('bcm-remote', True) and remote_mic.available()),
+                'remoteMicActive':bool(getattr(self.server.application, 'mic_active', False)),
                 'clipboard':'clipboard' in scopes and components['clipboard'] and enabled['remote-clipboard'],
                 'incomingCount':self.server.application.transfers.count(device) if files else 0, 'mode':access.mode(self.server.config),'session':session,
                 'streaming':streaming and capture.status(self.server.config)['available'],
@@ -1073,7 +1091,7 @@ class RemoteHandler(InputSocketHandler, FileHandler, BaseHTTPRequestHandler):
         if route == 'status':
             result = {'protocol': 1, 'manager': core.APP_VERSION, 'scopes': scopes,
                       **self.host_state(scopes, device),
-                      'features': ['clipboard-send','clipboard-paste','clipboard-insert','display-audio','remote-input'],
+                      'features': ['clipboard-send','clipboard-paste','clipboard-insert','display-audio','remote-input','remote-mic'],
                       'cursor':cursor, **sync.version_info(device)}
             if 'control' in scopes:
                 timer = manager_wake.sleep_timer_status()

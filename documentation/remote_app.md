@@ -19,13 +19,13 @@ The badge beside the PC name shows **Desktop Mode** or **Game Mode** while onlin
 - Select a waiting file to open **File Transfer**.
 - When the PC is unreachable and a saved Wake-on-LAN adapter exists, **Copy WoL MAC** copies its MAC address for a wake app or another device.
 
-### PC Status and Currently Playing
+### PC Status and Steam Status
 
 Choose **Edit Layout** to show either panel. Select readings under **PC Status metrics**. CPU usage needs two samples. Unsupported readings stay hidden.
 
-**Currently Playing** checks for games independently of Manager. Steam and Gamescope can identify a game even while the Steam menu is open. A shared launcher or a game that changes executable may leave the panel empty. Both panels require **PC actions** and an online PC.
+**Steam Status** keeps the position and visibility of the former game panel. Use **Edit Layout** to move or hide it. **View Steam** enables download status. Add download control to pause or resume the queue. With **PC actions**, the panel checks for games independently of Manager. Steam and Gamescope can identify a game even while the Steam menu is open. A shared launcher or a game that changes executable may leave the panel empty. PC Status requires **PC actions**. Both panels require an online PC.
 
-Save your progress before confirming **Quit Game**. This can force the game to stop without a save prompt. BC checks the selected Steam processes or the unique App Launcher game service and waits for exit. If identity cannot be verified, no other game is selected. Remote needs **PC actions**. If the game changed or Steam cannot identify the active game, quit from the game itself.
+Save your progress before confirming **Quit Game**. This runs **Quit active game** with **PC actions** permission in Remote. It targets the active Steam game at execution time. Check which game is active before choosing **Confirm**. An accepted request can take a moment to take effect.
 
 ### System Volume
 
@@ -54,6 +54,10 @@ Open a category to see its commands. Select **Run** to perform an action on the 
 - Use the **Clipboard** category to find text actions. **Open Clipboard** lets you review the text before sending it.
 
 ## Steam
+
+Open **Steam** after **File Transfer** or pin **Steam Controls** for a compact window. **View Steam** is required. With **PC actions**, use **Launch Steam** if the client is closed. Select a game in **Library**, press **Install**, check the destination and confirm. Use **Downloads** to monitor the queue. Manager can stay closed.
+
+New pairings start with all available permissions selected. Clear unwanted grants before creating the code. Review download control, installation and removal individually. Existing grants stay unchanged.
 
 [Steam guide](steam.md)
 
@@ -221,6 +225,7 @@ Tap the circular floating button for the default control interface, Quick Menu o
 | --- | --- |
 | **Gamepad** | The same virtual pad used during playback. Menus release held inputs. |
 | **File Transfer** | Select files, follow upload progress and check the PC’s confirmation. Requires File Transfer permission. |
+| **Steam Controls** | Open the same Steam panel as Quick Access with **View Steam**. Download and game commands keep their own permissions. |
 | **App Launcher** | The shared picker. Desktop apps require Desktop Mode and the launcher needs **Apps and automation**. |
 | **Actions** | Open favorites, search all available actions and tap the star to add or remove a favorite. |
 | **Select Audio** | The PC output and input picker. |
@@ -231,7 +236,7 @@ Choose these under **Long Press Action**, **Edit Quick Menu** or **Edit Function
 
 The **Function Bar** supports both individual commands (such as `Esc`, `Ctrl`, `Tab`, `F1` or a single shortcut) and **expandable command groups** marked with a corner indicator. Tap a group button to open its anchored popover (clamped within the safe viewport in both portrait and landscape), tap another group to switch directly, or tap the same button, outside or **Escape** to close it.
 
-Available groups include **Functions (F1–F12)** (F1–12), **Navigation** (Nav, arrow keys, `Home`, `End`, `PgUp`, `PgDn` — stays open for repeated taps and supports hold-to-repeat on arrows), **Clipboard** (`Copy`, `Copy to Device`, `Paste`, `Paste from Device`), **Shortcuts** (`Cut`, `Select All`, `Undo`, `Redo`, `Alt+Tab`, `Alt+F4`, `Ctrl+Shift+Esc`), **Special Keys** (Keys), **Modifiers** (Mod) (stays open with hold-to-lock), **View Controls**, **Input** and **Streaming**.
+Available groups include **Quick Controls** (Steam Controls, File Transfer, App Launcher, Actions and Select Audio), **Functions (F1–F12)** (F1–12), **Navigation** (Nav, arrow keys, `Home`, `End`, `PgUp`, `PgDn` — stays open for repeated taps and supports hold-to-repeat on arrows), **Clipboard** (`Copy`, `Copy to Device`, `Paste`, `Paste from Device`), **Shortcuts** (`Cut`, `Select All`, `Undo`, `Redo`, `Alt+Tab`, `Alt+F4`, `Ctrl+Shift+Esc`), **Special Keys** (Keys), **Modifiers** (Mod) (stays open with hold-to-lock), **View Controls**, **Input** and **Streaming**.
 
 In **Edit Function Bar**, use **Single command** + **Add** for individual keys or **Expandable group** + **Add Group** for full groups (shown with a **Group** badge in the list). Both **Edit Quick Menu** and **Edit Function Bar** mark already-added items as disabled **(Added)** to prevent duplicates.
 
@@ -259,7 +264,7 @@ On iPhone and iPad, use a Safari tab to try system Picture-in-Picture. Remote us
 
 ### Keyboard & Clipboard
 
-**Keyboard & Clipboard** opens or hides the device keyboard. Focus the PC field first. Copy, Cut and Paste are PC keyboard shortcuts. Tap Copy or Paste for the menu of clipboard choices beside its button. Paste from Device sends approved phone text for insertion; Copy to Device copies the current PC selection and transfers the verified new text. Cross-device transfers require Clipboard permission and browser access. Keep the PC field focused. Copying identical text requires a new clipboard offer or an X11 selection event. If the application does not publish either, Remote cannot verify the repeat. Sensitive offers and automatic Klipper restores are excluded on Plasma Wayland. If browser access is denied, use the offered manual text box. Toolbar interaction preserves the device keyboard focus where supported. Tap a modifier on the Function Bar to arm it for one combination, hold to lock it and tap again to release. Select the default control interface in Floating Controls. The Function Bar can align automatically with the nearest edge. Both surfaces have their own editable command lists. The floating button and Function Bar hide after five seconds of inactivity. Touch the streaming surface to reveal them. Playing with the virtual gamepad keeps the controls hidden.
+**Keyboard** in Quick Menu or Function Bar opens or hides the device keyboard. During streaming, **Floating Controls → Live commands** also provides keyboard, Send Keycode when supported, clipboard and mute controls. Focus the PC field first. Copy, Cut and Paste are PC keyboard shortcuts. Tap Copy or Paste for the menu of clipboard choices beside its button. Paste from Device sends approved phone text for insertion; Copy to Device copies the current PC selection and transfers the verified new text. Cross-device transfers require Clipboard permission and browser access. Keep the PC field focused. Copying identical text requires a new clipboard offer or an X11 selection event. If the application does not publish either, Remote cannot verify the repeat. Sensitive offers and automatic Klipper restores are excluded on Plasma Wayland. If browser access is denied, use the offered manual text box. Toolbar interaction preserves the device keyboard focus where supported. Tap a modifier on the Function Bar to arm it for one combination, hold to lock it and tap again to release. Select the default control interface in Floating Controls. The Function Bar can align automatically with the nearest edge. Both surfaces have their own editable command lists. The floating button and Function Bar hide after five seconds of inactivity. Touch the streaming surface to reveal them. Playing with the virtual gamepad keeps the controls hidden.
 
 On Plasma Wayland with Klipper running, the streaming keyboard and Remote Input's Device Keyboard mark typed text as sensitive to keep it out of history. Each paste allows multiple reads so web fields can request the same text again. Klipper restores the last item it retained. Items excluded from history or stored in other formats may be lost. Typing stops if the current selection is already marked sensitive. Apps that delay reading beyond the temporary selection’s lifetime can still miss text. Without Klipper, typing replaces the PC clipboard. Explicit clipboard commands and Game Mode text entry keep their usual behavior.
 
@@ -307,6 +312,7 @@ Local HTTP leaves pairing and commands unencrypted. Use a trusted HTTPS address 
 2. Open **Settings → This device → Notifications**. Choose categories and a low battery threshold from 1 to 50%. Tap **Enable notifications** and allow the browser prompt. Use **Save preferences** after making changes.
 3. Tap **Send test**. Acceptance by the push provider does not guarantee delivery. Each installation has its own choices. Use **Disable and unsubscribe** to remove them. Revoking the device in Manager also removes its subscription.
 
+- **Steam Downloads** needs **View Steam**. It covers game and queue completion and detected license prompts. Game titles can appear on the lock screen. No automation is required.
 - Low battery alerts use connected controllers with a known level and identity. Charging or going above the threshold resets the alert.
 - File Transfer alerts cover files ready to save, completed uploads and recorded failures for this device. File names stay private.
 - Power Timer alerts report a scheduled timer, early cancellation and an approaching deadline when observed in time. They cannot confirm that a powered-off PC completed an action.
@@ -357,3 +363,13 @@ Bazzite Companion checks for PC changes when you open the app, return to it or r
 With an HTTPS installation and a cached copy of the app, you can open this guide and consult synchronized controller mappings, keyboard shortcuts, display profiles and aliases offline. Actions, live status, input, transfer and streaming need an active connection. The app does not queue live commands while offline.
 
 Available pages depend on the PC's components and the permissions granted to this device. If a section you need is missing, check its availability and your pairing permissions on the PC.
+
+## Remote Microphone
+
+**Remote Microphone** lets a paired device send its microphone audio over an encrypted WebSocket (`bcm-remote-mic-v1`) using Opus (with PCM16 fallback) to the **Bazzite Companion Remote Microphone** input exposed on the PC through PipeWire (`pw-loopback`). The PC’s default microphone is never changed automatically.
+
+- **Permissions:** Enable **Remote Microphone** (`remote-mic`) for the paired device in Manager (**Remote → Paired Devices**). Existing paired devices are not granted this permission automatically.
+- **Standalone and streaming:** Start or stop the microphone from **Quick Controls / Quick Access** (`Remote Microphone`) or from the **Streaming Quick Menu** and **Function Bar** (`Microphone`). Both share one backend session. If you start the microphone before streaming, stopping the stream leaves it running. If you start it during streaming, stopping the stream stops and releases it.
+- **Automatic device routing:** Your phone, tablet or desktop browser chooses the physical microphone automatically (built-in mic, AirPods or other Bluetooth headset, or desktop default). There is no manual input picker in Remote.
+- **Known limits:** On iOS with AirPods or Bluetooth headsets, activating the microphone may raise playback volume and trigger system *voice ducking* while speaking. Mobile browsers may pause microphone capture in the background or when the screen is locked.
+- **Privacy:** The microphone is always off by default, requires explicit user activation, shows a live banner across Remote pages and never records or stores audio.

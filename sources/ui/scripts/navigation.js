@@ -222,6 +222,8 @@ function applyNavigationState(pageId,tabId){
  document.querySelectorAll('.subtabs[data-subtab-bar] [role=tab]').forEach(button=>{
   const active=button.dataset.tab===tabId;button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
  });
+ const strip=document.querySelector('.subtabs[data-subtab-bar] [aria-selected=true]')?.parentElement;
+ if(strip)bcmCompanion.sectionChanged(strip);
  updateContextGuide(pageId,tabId);
 }
 function syncHash(tabId){
@@ -457,7 +459,7 @@ function tab(which,guide,anchor,discard=false){
  stopShortcutRecording('');
  currentTab=tabId;
  if(tabId==='overview'&&desktopPreferences){$('pcPanels').replaceChildren();monitorDashboard();}
- if(tabId==='steam-library')bcmCompanion.steamPage($('steamLibrary'),data=>api('/api/pc-status',data),data=>api('/api/automation',data),true,true,guide==='downloads'?'Downloads':'Library');
+ if(tabId==='steam-library')bcmCompanion.steamPage($('steamLibrary'),data=>api('/api/pc-status',data),data=>api('/api/automation',data),quitActiveGame,true,guide==='downloads'?'Downloads':'Library');
  if(tabId==='automation')bcmCompanion.actions($('automationTools'),data=>api('/api/automation',data),guide==='profile'?'profile':'launch',true);
  if(tabId==='manager-settings')bcmCompanion.desktop($('desktopTools'),data=>api('/api/desktop',data),data=>{
    desktopPreferences=data;

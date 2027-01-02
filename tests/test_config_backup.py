@@ -668,25 +668,110 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
         for value in (0,100):
             self.assertEqual(config.parameters('volume',dict(percent=value))['percent'],value)
 
+    def test_nested_timer_uses_calling_rule_and_protects_manual_timer(self):
+        import automation_execution as exe
+        root = dict(id='rule-a',name='Rule A')
+        step = dict(id='aliases-cancel',binding='reviewed',delay=0,name='Cancel Power Timer')
+        child = dict(id='routine',name='Shared',owner=None,kind='routine',steps=[step])
+        cancel = dict(step,alias=True,cancelTimer=True,risk=False)
+        with (patch.object(exe,'verify'),patch.object(exe,'check_stop'),patch.object(exe,'require_idle'),
+              patch.object(exe,'store',return_value={}),patch.object(exe,'check_state',return_value='steps'),
+              patch.object(exe,'reviewed_actions',return_value={step['id']:cancel}),
+              patch.object(exe.manager_catalog,'run_test_action') as manual,
+              patch.object(exe.manager_wake,'cancel_sleep_timer',return_value={'protected':True}) as stop,
+              patch.object(exe.manager_wake,'start_sleep_timer') as start):
+            with self.assertRaisesRegex(exe.StepError,'protected'):
+                exe.perform(child,0,None,root)
+            stop.assert_called_once_with(automatic=True,owner_id='rule-a')
+            manual.assert_not_called()
+            stop.return_value = {'cancelled':True}
+            exe.perform(child,0,None,root)
+            stop.assert_called_with(automatic=True,owner_id='rule-a')
+            step.update(id='timer',params=dict(minutes=5,action='suspend'))
+            with patch.object(exe.config,'choices',return_value={'timer':dict(step,parameter='timer',risk=False)}):
+                exe.perform(child,0,None,root)
+            start.assert_called_once_with(5,'suspend',automatic=True,origin='automation',
+                                          owner_id='rule-a',owner_label='Rule A')
+
     def test_steam_manifest_is_not_completion_evidence(self):
         import pc_status as pc
-        path = self.home/'steamapps/appmanifest_42.acf'
-        path.parent.mkdir()
-        path.write_text('"AppState"\n{\n"appid" "42"\n"name" "Game"\n"StateFlags" "514"\n'
-                        '"BytesToDownload" "100"\n"BytesDownloaded" "100"\n}')
-        with (patch.object(pc,'libraries',return_value=[self.home]),
-              patch.object(pc,'steam_report_floor',return_value=0) as floor,
-              patch.object(pc,'steam_running',return_value=True) as live):
-            rows = pc.steam_view(dict(op='downloads'))
-            self.assertEqual(rows[0]['phase'],'Paused')
-            self.assertEqual(rows[0]['done'],rows[0]['total'])
-            floor.return_value = rows[0]['reported']+1
-            self.assertEqual(pc.steam_view(dict(op='downloads')),[])
-            floor.return_value = 0
-            live.return_value = False
-            self.assertEqual(pc.steam_view(dict(op='downloads')),[])
-            path.write_text('"AppState" {')
-            self.assertIsNone(pc.manifest_entry(path,0))
+        import manager_components
+        with patch.object(manager_components,'decky_plugin_installed',return_value=False):
+            self.assertNotIn('downloads',pc.steam_view(dict(op='downloads')))
+
+    def test_steam_steps_restore_and_energy_guard(self):
+        a,item = self.automation_fixture()
+        cfg = a.config
+        ids = {v[0]:k for k,v in cfg.PARAMETERS.items()}
+        with (patch.object(a.manager_components,'installed_components',return_value={'steam':True,'decky':True}),
+              patch.object(a.manager_components,'component_enabled',return_value=True)):
+            data = dict(op='save',kind='profile',event='download+',name='Manage downloads',
+                        conditions=dict(match='all',items=[dict(kind='downloadsActive')]),
+                        steps=[dict(id=ids['steamPause'],params=dict(id=42))],
+                        elseSteps=[dict(id=ids['steamInstall'],params=dict(id=51,folder=0))])
+            a.manage(data)
+            row = next(iter(a.imported(a.portable()).values()))
+            self.assertEqual(row['steps'][0]['params'],{'id':42})
+            self.assertEqual(row['elseSteps'][0]['params'],{'id':51,'folder':0})
+            with self.assertRaises(PermissionError):
+                cfg.steam_permissions(row,{},['steam-view','steam-downloads'])
+            for event in cfg.steam_bridge.EVENTS:
+                with self.assertRaisesRegex(ValueError,'Power and disruptive'):
+                    a.manage(dict(data,event=event,confirm=True,elseSteps=[
+                        dict(id=ids['timer'],params=dict(minutes=2,action='suspend'))]))
+            for value,expected in [(None,None),('pending',None),('inactive',True),('active',False)]:
+                snap=a.state.Snapshot()
+                snap.cache['steamDownloads']=value
+                self.assertIs(snap.predicate(dict(kind='downloadsInactive')),expected)
+            with patch.object(cfg.steam_bridge,'request') as send:
+                import automation_execution as execute
+                execute.parameter_action('steamPrioritize',{'id':42})
+                send.assert_called_once_with(dict(action='move',id=42,index=0))
+
+    def test_steam_queue_to_automation_monitor(self):
+        a,item = self.automation_fixture()
+        for event in ('download+','allFinished+'):
+            a.manage(dict(op='save',kind='profile',event=event,name=event,steps=[dict(id=item['id'])]))
+        bridge = a.config.steam_bridge
+        monitor,worker = a.Triggers(),bridge.Worker()
+        def step(now,*phases,context='same',paused=False,license=False):
+            rows = [dict(id=i,working=p=='work',error=p=='error',complete=p=='done')
+                    for i,p in enumerate(phases,1)]
+            state = dict(downloads=rows,paused=paused,idle=not any(r['working'] for r in rows),
+                         awaiting={'id':1} if license else None)
+            games = [dict(id=r['id'],installed=True,ready=r['complete']) for r in rows]
+            worker.update(dict(context=context,state=state,items=games))
+            monitor.check(None,list(a.store().values()),100+now)
+        with patch.object(bridge,'request',side_effect=lambda:worker.handle({})),patch.object(a,'submit') as submit:
+            step(0)
+            step(1,license=True)
+            step(2,'work','waiting')
+            step(3,'waiting','waiting',paused=True)
+            step(4,'work','waiting')
+            step(5,'done','work')
+            step(6,'done','done')
+            step(7,'done','done')
+            self.assertEqual([c.args[0]['event'] for c in submit.call_args_list],
+                             ['download+','download+','allFinished+'])
+            step(8,'work')
+            step(9,'error')
+            step(10)
+            step(11,'work')
+            step(12)
+            step(13,'work')
+            step(14,'done',context='restarted')
+            self.assertEqual([c.args[0]['event'] for c in submit.call_args_list].count('allFinished+'),1)
+
+    def test_steam_event_epoch_and_duplicate_delivery(self):
+        a,item = self.automation_fixture()
+        a.manage(dict(op='save',kind='profile',event='allFinished+',name='Done',steps=[dict(id=item['id'])]))
+        trigger = a.Triggers()
+        samples = [('a',[]),('a',['one']),('a',['one']),('b',['two']),('b',['two','three'])]
+        with patch.object(a.config.steam_bridge,'request') as read,patch.object(a,'submit') as submit:
+            for index,(epoch,events) in enumerate(samples):
+                read.return_value = dict(epoch=epoch,events={'allFinished+':events})
+                trigger.check(None,list(a.store().values()),100+index)
+            self.assertEqual(submit.call_count,2)
 
     def test_static_execution_matches_reviewed_catalog(self):
         import automation as a
@@ -1369,45 +1454,50 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
             edges.begin([rule],'game',121)
             self.assertFalse(observe(before,122))
 
-    def test_selected_steam_worker_uses_only_reviewed_processes(self):
-        import pc_status as pc
+    def test_quit_active_game_catalog_executes_worker(self):
+        import remote_server
+        import manager_routes
         import shutil
         import subprocess
+        catalog = self.manager.manager_catalog
         for name in ('steam-ssh','steam-actions.py'):
             shutil.copyfile(SRC_DIR/'bcm-components/bcm-toolkit/bin'/name,self.bin_dir/name)
             (self.bin_dir/name).chmod(0o700)
-        steam = self.home/'.steam/steam/steamapps'
-        folder = steam/'common/Puzzle'
-        folder.mkdir(parents=True)
-        shutil.copy('/usr/bin/sleep',folder/'puzzle')
-        (steam/'appmanifest_42.acf').write_text('"appid" "42" "name" "Puzzle" "installdir" "Puzzle" "StateFlags" "4"')
-        # Substitute only the outer user-manager boundary. A second --no-block
-        # handoff would fail, even if a different game has focus.
+        # Substitute the user unit and restrict process discovery to the disposable child.
         runner = self.bin_dir/'systemd-run'
-        runner.write_text('''#!/bin/bash
+        runner.write_text("""#!/bin/bash
 set -eu
-while [[ "$1" != -- ]]; do shift; done
-shift
-exec "$@"
-''')
+[[ "$4" == --unit=scs-force-quit-game-* && "$7" == force-quit-game && "$8" == --worker ]]
+exec "$5" -c '
+import os,runpy,sys
+sys.argv=sys.argv[1:]
+worker=runpy.run_path(sys.argv[0])
+owned=worker["owned_processes"]
+worker["main"].__globals__["owned_processes"]=lambda:(p for p in owned() if p[0]==int(os.environ["ONLY_PID"]))
+worker["main"]()
+' "$6" "$7" "$8"
+""")
         runner.chmod(0o700)
+        data = dict(action='steam-798ca80fb189',confirmation='EXECUTE',confirmed=True)
         with (patch.dict(os.environ,HOME=str(self.home),PATH=str(self.bin_dir)+':/usr/bin:/bin'),
-              patch.object(pc.bcm_paths,'data_dir',return_value=self.bin_dir.parent),
-              subprocess.Popen([folder/'puzzle','30'],env={'SteamAppId':'42'}) as game,
-              subprocess.Popen(['/usr/bin/sleep','30'],env={'SteamAppId':'43'}) as other):
-            try:
-                first = pc._identity('42',Path('/proc')/str(game.pid))
-                wrong = pc._identity('42',Path('/proc')/str(other.pid))
-                self.assertFalse(pc.quit_active_game('42',[wrong]))
-                self.assertFalse(pc.quit_active_game('42',[(*first[:2],first[2]+1,first[3])]))
-                self.assertIsNone(game.poll())
-                data = dict(op='quitGame',confirm=True,id='42',instance=pc.instance('42',[first]))
-                self.assertEqual(pc.quit_game(data)['message'],'Game closed.')
-                self.assertIsNotNone(game.poll())
-                self.assertIsNone(other.poll())
-            finally:
-                game.kill()
-                other.kill()
+              patch.object(catalog.manager_components,'installed_components',return_value={'steam':True,'displays':False}),
+              patch.object(catalog.manager_components,'component_enabled',return_value=True),
+              patch.object(catalog.manager_components,'require_component_enabled')):
+            with self.assertRaises(PermissionError):
+                remote_server.run_action(data,{'steam-view'})
+            with self.assertRaisesRegex(ValueError,'confirmation'):
+                remote_server.run_action(dict(data,confirmation=''),{'control'})
+            for mode in ('wayland','game'):
+                for remote in (True,False):
+                    with subprocess.Popen(['/usr/bin/sleep','20'],env={'SteamAppId':'42'}) as game:
+                        try:
+                            os.environ.update(ONLY_PID=str(game.pid),XDG_CURRENT_DESKTOP=mode)
+                            result = (remote_server.run_action(data,{'control'}) if remote else
+                                      manager_routes.post_actions_test_run(None,data))
+                            self.assertTrue(result['pending'])
+                            self.assertEqual(game.wait(timeout=5),-15)
+                        finally:
+                            game.kill()
 
     def test_stream_guard_is_fatal_and_preserves_reason(self):
         a,item = self.automation_fixture()
@@ -1477,43 +1567,6 @@ exec "$@"
                 window.observe(set(),final=True)
                 switch.assert_not_called()
                 self.assertIn('Session conflict',next(r['result'] for r in a.store().values() if r['event']=='wake-none'))
-
-    def test_quit_game_requires_live_instance_and_control(self):
-        import pc_status as pc
-        import remote_server
-        from unittest.mock import Mock
-        handler = Mock()
-        data = dict(op='quitGame',id='42',instance='a'*64,confirm=True)
-        handler.content.return_value=data
-        with patch.object(pc,'quit_game') as close:
-            with self.assertRaises(PermissionError):
-                remote_server.RemoteHandler._companion(handler,'pc-status','phone',[])
-            close.assert_not_called()
-            remote_server.RemoteHandler._companion(handler,'pc-status','phone',['control'])
-            close.assert_called_once_with(data)
-        with patch.object(pc.subprocess,'run') as helper:
-            for invalid in [dict(data,pid=1),dict(data,id='steam'),dict(data,confirm=False)]:
-                with self.assertRaises(ValueError):
-                    pc.quit_game(invalid)
-            helper.assert_not_called()
-            helper.return_value.returncode=1
-            with self.assertRaises(ValueError):
-                pc.quit_game(data)
-            helper.return_value.returncode=0
-            self.assertIn('closed',pc.quit_game(data)['message'])
-        proofs=[('42','5',10,'game'),('7','6',10,'other')]
-        token=pc.instance('42',proofs)
-        with patch.object(pc,'playing') as playing,patch.object(pc,'quit_active_game',return_value=True) as close:
-            playing.return_value=None
-            self.assertFalse(pc.request_close('42',token))
-            def current(*args,_instances):
-                _instances.extend(proofs)
-                return dict(id='42',instance=token)
-            playing.side_effect=current
-            self.assertFalse(pc.request_close('42','b'*64))
-            close.assert_not_called()
-            self.assertTrue(pc.request_close('42',token))
-            close.assert_called_once_with('42',proofs[:1])
 
     def test_persistent_display_identity_and_labels(self):
         a,_ = self.automation_fixture()
@@ -2525,24 +2578,6 @@ exec "$@"
             item.get_categories.return_value='Game;LogicGame;'
             game = pc.launched_app()
             self.assertEqual(game['name'],'Puzzle')
-            with patch.object(pc.subprocess,'run') as command:
-                command.return_value.returncode = 0
-                self.assertFalse(pc.request_close(key,'0'*64))
-                command.assert_not_called()
-                command.return_value.stdout='Transient=no'
-                self.assertFalse(pc.request_close(key,game['instance']))
-                self.assertEqual(command.call_args.args[0][2],'show')
-                command.return_value.stdout='Transient=yes\nActiveState=active\nControlGroup=/'+str(unit.relative_to(self.home/'fs/cgroup'))
-                self.assertFalse(pc.request_close(key,game['instance']))
-                self.assertEqual(command.call_args.args[0],['systemctl','--user','stop',unit.name])
-                def stop(args,**kwargs):
-                    if args[2]=='stop':
-                        (pid/'stat').unlink()
-                        (unit/'cgroup.events').write_text('populated 0')
-                    return command.return_value
-                command.side_effect = stop
-                self.assertTrue(pc.request_close(key,game['instance']))
-                (pid/'stat').write_text('123 (App) S '+'0 '*20)
             with patch.object(pc,'games',return_value=[]),patch.object(pc,'tracked',return_value={'42':{'123'}}), \
                     patch.object(pc,'shortcuts',return_value={'42':('Puzzle',str(target))}), \
                     patch.object(pc,'steam_roots',return_value=[]),patch.object(pc,'game_mode_apps',return_value=({'42'},'42')):

@@ -60,7 +60,7 @@ export function streamingSettingsMode(content,active){
   const picker=content.querySelector('#streaming-settings-section');
   if(picker.dataset.live===String(active))return;
   const choices=[...content.querySelectorAll('[data-stream-section]')].map(section=>[section.dataset.streamSection,section.dataset.streamLabel])
-    .filter(([id])=>active||!['keyboard','view','audio'].includes(id));
+    .filter(([id])=>active||id!=='view');
   picker.replaceChildren(...choices.map(([id,label])=>node('button',{
     type:'button',class:'stream-section-tab',role:'tab','data-section':id,'aria-selected':'false',tabindex:'-1',
     onclick:()=>selectStreamSection(content,id),
@@ -68,7 +68,7 @@ export function streamingSettingsMode(content,active){
   picker.dataset.live=String(active);
   collapseStreamingDetails(content);
   selectStreamSection(content,'display');
-  for(const id of ['gamepad','show-stats','retry-video','apply-display','apply-layout','apply-quality','live-display-note'])
+  for(const id of ['live-commands','gamepad','show-stats','retry-video','apply-display','apply-layout','apply-quality','live-display-note'])
     content.querySelector('#streaming-'+id).hidden=!active;
   if(!active)for(const id of ['lock-mouse','send-keycode'])content.querySelector('#streaming-'+id).hidden=true;
   content.querySelector('#streaming-quality-note').textContent=active?
@@ -211,12 +211,20 @@ export function streamingPage(h) {
       node('p',{id:'streaming-settings-status',class:'small',role:'status'}),
       node('p',{id:'streaming-diagnostic-values',class:'small',role:'status'})]],
     ['floating','Floating Controls',[field('Default Control Interface',select([['menu','Quick Menu'],['bar','Function Bar']],'menu',{id:'streaming-default-interface',onchange:event=>h.defaultInterface?.(event.target.value)})),
-      field('Long Press Action',select([['menu','Open Quick Menu'],['bar','Open Function Bar'],['keyboard','Open Keyboard'],['gamepad','Open Gamepad'],['app-launcher','Open App Launcher'],['favorite-actions','Open Actions'],['audio-output','Open Select Audio'],['file-transfer','Open File Transfer'],['none','None']],
+      field('Long Press Action',select([['menu','Open Quick Menu'],['bar','Open Function Bar'],['keyboard','Open Keyboard'],['gamepad','Open Gamepad'],['app-launcher','Open App Launcher'],['steam-control','Open Steam Controls'],['favorite-actions','Open Actions'],['audio-output','Open Select Audio'],['file-transfer','Open File Transfer'],['none','None']],
         'bar',{id:'streaming-long-press',onchange:event=>h.longPress?.(event.target.value)})),
       node('strong',{class:'small muted'},'Customization'),
       button('Edit Quick Menu',()=>h.editFloating?.('quick')),
       button('Edit Function Bar',()=>h.editFloating?.('bar')),
-      node('hr',{class:'floating-divider'}),button('Reset Position',()=>h.resetPosition?.())]],
+      node('hr',{class:'floating-divider'}),button('Reset Position',()=>h.resetPosition?.()),
+      node('details',{id:'streaming-live-commands'},node('summary',{},'Live commands'),
+        node('div',{class:'stack'},
+          button('Keyboard',h.keyboard,{id:'streaming-keyboard',symbol:'keyboard'}),
+          button('Send Keycode',null,{id:'streaming-send-keycode',hidden:true}),
+          row(button('Paste from Device',()=>h.command?.('paste-device'),{id:'streaming-paste-device',symbol:'paste-device'}),button('Copy to Device',()=>h.command?.('copy-device'),{id:'streaming-copy-device',symbol:'copy-device'})),
+          notice('Cross-device clipboard access requires Clipboard permission and browser support.'),
+          button('Mute Audio',h.audio,{id:'streaming-audio'}),
+          node('p',{id:'streaming-audio-status',class:'small',role:'status'})))]],
     ['mouse','Mouse & Touch',[
       field('Touchscreen',select([['mouseRelative','Trackpad'],['directPointer','Direct Pointer'],['pointAndDrag','Point and Drag'],['localCursor','Local Cursor']],'mouseRelative',
         {id:'streaming-touch-mode',onchange:event=>h.inputMode?.('touchMode',event.target.value)})),
@@ -234,10 +242,6 @@ export function streamingPage(h) {
       field('Cursor Appearance',select([['auto','Host cursor'],['browser','Show browser pointer']],'auto',
         {id:'streaming-cursor',onchange:event=>h.cursor?.(event.target.value)})),
       node('p',{id:'streaming-cursor-note',class:'small muted'})]],
-    ['keyboard','Keyboard & Clipboard',[button('Keyboard',h.keyboard,{id:'streaming-keyboard',symbol:'keyboard'}),
-      button('Send Keycode',null,{id:'streaming-send-keycode',hidden:true}),
-      row(button('Paste from Device',()=>h.command?.('paste-device'),{id:'streaming-paste-device',symbol:'paste-device'}),button('Copy to Device',()=>h.command?.('copy-device'),{id:'streaming-copy-device',symbol:'copy-device'})),
-      notice('Cross-device clipboard access requires Clipboard permission and browser support.')]],
     ['gamepad','Gamepad',[button('Gamepad',h.gamepad,{id:'streaming-gamepad',symbol:'controllers'}),
       button('Edit Gamepad',h.editPad,{id:'streaming-edit-pad',symbol:'edit'}),
       notice('Touch input stays with the pad while it is visible.')]],
@@ -247,8 +251,6 @@ export function streamingPage(h) {
         button('Reset View',h.center,{id:'streaming-reset-view'}),
         button('Fullscreen',h.fullscreen,{id:'streaming-fullscreen',symbol:'fullscreen'})),
       notice('Fit is 100%. Zoom and Move View affect only the client picture. Pinch while moving the view.')]],
-    ['audio','Audio',[button('Mute Audio',h.audio,{id:'streaming-audio'}),
-      node('p',{id:'streaming-audio-status',class:'small',role:'status'})]],
   ];
   const sectionPicker=node('div',{id:'streaming-settings-section',class:'stream-section-tabs',role:'tablist','aria-label':'Streaming settings section',onkeydown:event=>{
     const tabs=[...event.currentTarget.querySelectorAll('[role=tab]')];

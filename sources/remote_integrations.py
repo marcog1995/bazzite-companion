@@ -37,6 +37,8 @@ def registry(scopes, *, automation=False, reviewed_cec=False, include_aliases=Tr
             if (not item['runnable'] or item['component']=='clipboard' or not item.get('installed', True)
                     or item['custom'] and 'custom' not in scopes or not manager_components.component_enabled(item['component'],installed,disabled)):
                 continue
+            if item.get('steamCommand') and not {'steam-view','steam-downloads'}.issubset(scopes):
+                continue
             if automation and not item.get('automatable',True):
                 continue
             target = aliases.get(item['name']) if group['id']=='aliases' else None
@@ -71,7 +73,8 @@ def registry(scopes, *, automation=False, reviewed_cec=False, include_aliases=Tr
                                                   if item['component']=='session' and not item['custom']
                                                   and group['id']=='sessions' else None),
                                       safeAudio=item['component']=='audio' and not item['custom'] and not item['confirm'],
-                                      wrapper=wrapper, alias=group['id']=='aliases')
+                                      cancelTimer=item.get('cancelTimer',False),
+                                      power=item['component']=='power',wrapper=wrapper, alias=group['id']=='aliases')
     return result
 
 

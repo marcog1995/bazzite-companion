@@ -121,6 +121,8 @@ def action_view(action):
 def manage(data,owner=None):
     scopes = config.authority(owner)
     op = data.get('op','list')
+    if op=='steamOptions':
+        return pc_status.steam_view({'op':'steam'},scopes)
     if op=='devices':
         selected = SELECTORS.get(data.get('action'))
         if not selected:
@@ -154,6 +156,8 @@ def manage(data,owner=None):
         records = store()
         key = data.get('id')
         current = records.get(key)
+        if owner and current and op in ('enable','register','run','recover'):
+            config.steam_permissions(current,records,scopes)
         shared_app = current and current['kind']=='launch'
         if op in ('save','rename','remove','register') and (shared_app or data.get('kind')=='launch'):
             if 'catalogVersion' in data and data['catalogVersion']!=catalog_version():
@@ -185,6 +189,8 @@ def manage(data,owner=None):
             principal = current['owner'] if current else owner
             config.authority(principal)
             row = checked(data,records,principal,key)
+            if owner:
+                config.steam_permissions(row,records,scopes)
             if owner and any(s['id'] in config.LOCAL_PATHS for s in all_steps(row)):
                 if 'open-path' not in scopes or principal!=owner:
                     raise PermissionError
@@ -215,7 +221,9 @@ def manage(data,owner=None):
             revoked = set()
             for entry in records.values():
                 try:
-                    config.authority(entry['owner'])
+                    grants = config.authority(entry['owner'])
+                    if entry.get('owner'):
+                        config.steam_permissions(entry,records,grants)
                 except PermissionError:
                     revoked.add(entry['id'])
             blocked = set(revoked)
@@ -244,6 +252,8 @@ def manage(data,owner=None):
                         step.pop('params',None)
                     choice = options.get(step['id'])
                     if choice:
+                        if choice.get('alias'):
+                            step['savedAlias'] = action_view(choice)
                         step['name'] = 'Switch to Desktop Mode' if choice.get('transition')=='desktop' else choice['name']
                     else:
                         item['unavailable'] = True
@@ -263,9 +273,12 @@ def manage(data,owner=None):
             for entry in primary.values():
                 entry['copies'] = sum(r.get('app')==entry['app'] for r in records.values())
             predicates,extra = state.catalog()
+            can_steam = 'steam-view' in scopes and manager_components.decky_plugin_installed()
+            if not can_steam:
+                predicates = {k:v for k,v in predicates.items() if not k.startswith('downloads')}
             return dict(items=items,catalogVersion=catalog_version(),
                         actions=[action_view(a) for a in options.values() if not a.get('alias')],
-                        conditions=predicates,events={k:v for k,v in EVENTS.items() if k not in state.EVENTS or k in extra},deviceTypes=DEVICE_TYPES,wakeTriggers=list(WAKE_TRIGGERS),
+                        conditions=predicates,events={k:v for k,v in EVENTS.items() if (k not in state.EVENTS or k in extra) and (can_steam or k not in config.steam_bridge.EVENTS)},deviceTypes=DEVICE_TYPES,wakeTriggers=list(WAKE_TRIGGERS),
                         wakeDelays=list(WAKE_EXECUTION_DELAYS),
                         today=dt.date.today().isoformat(),zone=time.strftime('%Z · UTC%z'))
         elif not current:
@@ -377,7 +390,8 @@ class Triggers:
             self.previous.clear()
             self.due = float('inf')
             return
-        self.due = now+(3 if any(r.get('event','').startswith('device') for r in records)
+        self.due = now+(2 if any(r.get('event') in config.steam_bridge.EVENTS for r in records)
+                        else 3 if any(r.get('event','').startswith('device') for r in records)
                         else 10 if any(r['kind']=='profile' or r.get('conditions') for r in records) else 60)
         self.worker = threading.Thread(target=self.process,args=(app,records,now),daemon=True,name='Automation triggers')
         self.worker.start()
@@ -399,7 +413,10 @@ class Triggers:
             if wake.referenced_devices(record) & hidden:
                 continue
             try:
-                config.authority(record['owner'])
+                grants = config.authority(record['owner'])
+                if record.get('event') in config.steam_bridge.EVENTS and 'steam-view' not in grants:
+                    self.previous.pop(record['revision'],None)
+                    continue
             except PermissionError:
                 continue
             active.append(record)
@@ -440,6 +457,22 @@ class Triggers:
                                      for key, row in inventory.items() if row['connected']}
             except (OSError,ValueError,RuntimeError):
                 pass
+        if events.intersection(config.steam_bridge.EVENTS):
+            try:
+                report = config.steam_bridge.request()
+                native = report.get('events',{})
+            except (OSError,ValueError):
+                native = {}
+            for rule in records:
+                event = rule.get('event')
+                if event in config.steam_bridge.EVENTS:
+                    if event in native:
+                        samples[event[:-1]] = set(native[event])
+                        if getattr(self,'steam_epoch',None)!=report.get('epoch'):
+                            self.previous.pop(rule['revision'],None)
+                    else:
+                        self.previous.pop(rule['revision'],None)
+            self.steam_epoch = report.get('epoch') if native else None
         if events.intersection(('game+','game-')):
             game = pc_status.sample(False,True)['game']
             if not game and not pc_status.steam_running():
@@ -489,7 +522,7 @@ class Triggers:
                     self.previous[key] = new
                     target = event if group=='mode' else row['target']
                     selected = row.get('targets') or ([target] if target else [])
-                    due = bool(diff) and (not selected or bool(diff.intersection(selected))) and now-row.get('lastTrigger',0)>=60
+                    due = bool(diff) and (not selected or bool(diff.intersection(selected))) and (event in config.steam_bridge.EVENTS or now-row.get('lastTrigger',0)>=60)
                 if not due:
                     continue
             elif row.get('next',0)>now:

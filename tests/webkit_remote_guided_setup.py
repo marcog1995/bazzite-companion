@@ -101,6 +101,8 @@ def run(screenshots=None):
     check('guidedStep===3&&!guidedBusy')
     check("$('remotePairDevice').open&&!$('remotePairToggle').getClientRects().length")
     click('remoteInvite')
+    check("document.querySelector('dialog.bcm-question[open]')?.textContent.includes('Local HTTP')")
+    js("document.querySelector('dialog.bcm-question[open] button.primary').click();return true;")
     check("$('remoteCode').value.length===43")
     js("guidedDevices=[{id:'new',name:'New phone',realm:'http',scopes:['configuration']}];pushLocalChange(['remote-devices.json']);return true;")
     check("$('guidedPairStatus').textContent.includes('paired')&&!$('remoteCode').value")

@@ -1046,12 +1046,15 @@ Configuration file: ~/.config/bazzite-companion-manager/displays.json
         if mat:
             live[mat.group(1)]=segment
     missing=[]
+    connected={}
     resolved_modes={}
     for output_name,settings in p['outputs'].items():
         content=live.get(output_name,'')
         if not content or not re.search(r'^\s*connected\s*$',content,re.M) or re.search(r'^\s*disconnected\s*$',content,re.M):
-            missing.append(output_name)
+            if settings['enabled']:
+                missing.append(output_name)
             continue
+        connected[output_name]=settings
         if settings.get('enabled') and settings.get('mode'):
             resolved_modes[output_name]=mode_from_live_output(content,str(settings['mode']),output_name)
     if missing:
@@ -1064,7 +1067,7 @@ Configuration file: ~/.config/bazzite-companion-manager/displays.json
         pos = re.search(r'Geometry:\s*(-?\d+),(-?\d+)', content)
         if pos and re.search(r'^\s*enabled\s*$', content, re.M):
             positions[output] = tuple(map(int, pos.groups()))
-    argv=command(p,resolved_modes,positions)
+    argv=command(dict(p,outputs=connected),resolved_modes,positions)
     print('Applying:',name,flush=True)
     rc=subprocess.call(argv)
     if rc==0:

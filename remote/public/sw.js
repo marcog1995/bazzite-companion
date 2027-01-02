@@ -32,16 +32,24 @@ const baseRelease = release.split('-')[0];
 const floorCache = 'bcm-shell-version:' + scope.pathname;
 const floorKey = new URL('.bcm-activated-shell',scope).href;
 const fullFloorKey = new URL('.bcm-activated-release',scope).href;
-const releasePattern = /^(\d+)\.(\d+)\.(\d+)(?:-experimental(?:\.(\d+))?)?$/;
-const cacheVersionPattern = /^(\d+\.\d+\.\d+(?:-experimental(?:\.\d+)?)?)-[a-f0-9]{16}$/;
+const releasePattern = /^(\d+)\.(\d+)\.(\d+)(?:-experimental(?:\.(\d+))?(?:-([a-z][a-z0-9-]{0,24})(?:\.(\d+))?)?)?$/;
+const cacheVersionPattern = /^(\d+\.\d+\.\d+(?:-experimental(?:\.\d+)?(?:-[a-z][a-z0-9-]{0,24}(?:\.\d+)?)?)?)-[a-f0-9]{16}$/;
 
 function compareRelease(a,b) {
   const parts = value => {
     const match = releasePattern.exec(value);
-    return [...match.slice(1,4).map(Number),Number(match[4] ?? (value.endsWith('-experimental')?0:Infinity))];
+    if (!match) return [0,0,0,0,'',0];
+    return [...match.slice(1,4).map(Number),
+      value.includes('-experimental') ? Number(match[4] ?? 0) : Infinity,
+      match[5] || '',
+      Number(match[6] ?? 0)];
   };
-  const right = parts(b);
-  return parts(a).map((part,i) => part-right[i]).find(Boolean) || 0;
+  const left = parts(a), right = parts(b);
+  for (let i = 0; i < left.length; i++) {
+    if (left[i] === right[i]) continue;
+    return left[i] < right[i] ? -1 : 1;
+  }
+  return 0;
 }
 
 async function currentVersionAllowed() {
@@ -223,7 +231,7 @@ self.addEventListener('fetch', event => {
     event.respondWith(serveAsset(url,file));
 });
 
-const notificationPages = new Set(['dashboard','controllers','actions/power','file-transfer','settings']);
+const notificationPages = new Set(['dashboard','steam-library','controllers','actions/power','file-transfer','settings']);
 self.addEventListener('push',event=>{
   let notice;
   try {notice=event.data.json();} catch {return;}
@@ -238,7 +246,7 @@ self.addEventListener('notificationclick',event=>{
   const page=event.notification.data;
   if (!notificationPages.has(page)) return;
   event.waitUntil((async()=>{
-    const hash='#'+(['settings','dashboard'].includes(page)?'':'launch/')+page;
+    const hash='#'+(['settings','dashboard','steam-library'].includes(page)?'':'launch/')+page;
     const windows=await self.clients.matchAll({type:'window'});
     const app=windows.find(client=>client.frameType!=='nested'&&appPage(new URL(client.url)));
     if(app){

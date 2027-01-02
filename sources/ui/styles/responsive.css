@@ -13,7 +13,7 @@
 details.streaming-section>summary,.receiver-settings>summary{font-weight:650;cursor:pointer;padding:.55rem;overflow-wrap:anywhere}
 .controller-family{min-width:0;background:var(--panel);padding:.5rem;border:1px solid var(--border);border-radius:10px}
 .wake-category .device-list .controller-family .device-row{border:0;padding:.15rem}
-.controller-family .receiver-settings>summary{padding:.4rem .1rem .15rem}
+.controller-family .receiver-settings>summary{padding-block:.45rem}
 .controller-family .receiver-settings[open]{margin-top:.35rem;border-top:1px solid var(--border)}
 .controller-family p{margin:.4rem}
 meter{width:5rem;max-width:100%;margin-inline-start:.35rem}

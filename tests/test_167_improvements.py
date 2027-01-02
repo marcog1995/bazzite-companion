@@ -124,6 +124,16 @@ class Parallel167Tests(unittest.TestCase):
         self.assertEqual(desktop['id'], expected_id)
         self.assertEqual(desktop['name'], 'Switch to Desktop Mode')
 
+    def test_automatic_timer_cancellation_recognizes_the_ssh_alias(self):
+        manager = self.manager
+        known = dict(targets=manager.core.ALIASES.target_catalog(),
+                     aliases=[dict(name='MyTimer',target='builtin:CancelPowerTimer')])
+        with patch.object(manager.manager_components,'installed_components',return_value={'power':True}):
+            catalog = manager.manager_catalog.ssh_command_catalog(known)
+        marked = {entry['name'] for group in catalog['groups'] for entry in group['entries']
+                  if entry.get('cancelTimer')}
+        self.assertEqual(marked,{'Cancel Power Timer','MyTimer'})
+
     def test_action_registry_readable_labels_and_alias_deduplication(self):
         manager = self.manager
         targets = manager.core.ALIASES.target_catalog()

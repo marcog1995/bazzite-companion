@@ -1,16 +1,57 @@
 # Release notes
 
-## Unreleased (1.6.7-experimental parallel branch — Points 02–05)
+## 1.6.7-experimental.3-mic-test.1
 
-- **Power Timer**: Presets now select the duration only; press **Start** to begin the countdown. Reorganized the card into a compact active-status row and configuration controls across Manager, Quick Panel and Remote. Added ownership metadata (`origin`, `ownerId`, `ownerLabel`) and protected automated cancellation so automations never overwrite or cancel manual timers or another automation's timer. Synced Manager changes via `sleep-timer.json` watcher with a lightweight active-only countdown tick and deduplicated expiry refresh.
-- **Selectors, search & Shortcuts**: Replaced collapsible **Search** toggles with integrated, real-optgroup searchable selectors in **WHEN**, **IF**, **THEN**, **ELSE** and **Shortcuts** that never mutate the current selection or auto-select the first match. Added search and status filtering to Remote **Keyboard Shortcuts**.
-- **Canonical actions & alias deduplication**: Removed duplicate alias entries from automation choices while keeping aliases searchable and resolving legacy saved alias IDs to canonical readable names. Aligned built-in readable labels in `bcm_action_registry.py`, `custom_actions.js` and `mappings.js`. Standardized **Switch to Desktop Mode** nomenclature while preserving the canonical `sessions-*` action ID.
-- **UI, Sequence Preview, Devices & Wake & unsaved changes**: Made **Sequence Preview** more compact while preserving execution details. Removed duplicate `Disconnected` / wake-permission badges in **Devices & Wake**. Clarified the Startup (10 s) and Wake (6 s) observation windows in Manager and Remote. Excluded search/filter inputs from unsaved-changes tracking and added canonical baseline comparison to `sequenceEditor`.
-- **Uniform selectors, Sequence Preview first-open fix, delete confirmations & legacy names**: Extended the shared combobox component with optional non-searchable mode (`searchable: false`), `MutationObserver` auto-sync, keyboard navigation/typeahead, and matching native fallback styling across Manager and Remote. Switched `dialog.sequence-preview[open]` to a flexbox column pinned with `--preview-vh` from `visualViewport` and `body.scrollTop = 0` so the **Close** button is always visible on iPhone first open while keeping the sequence scrollable to **END**. Added a shared destructive `bcmCompanion.confirmDelete` confirmation dialog (Cancel + red Delete) for persistent saved items (automations, routines, schedules, saved apps, controller/keyboard shortcuts, display profiles, custom actions, saved wake devices and paired devices). Normalized legacy default `Switch to Plasma` / `Switch to KDE Plasma` controller shortcut names to **Switch to Desktop Mode** when bound to `target:builtin:PlasmaDesktop` while preserving custom names and technical IDs.
-- **Remote selector uniformity & active PWA asset sync**: Completed `bcmCompanion.enhanceSelects` coverage across Remote views (`app.js`), dialogs (`showDialog` in `companion.js`), Devices & Wake, Displays, Preferences and Streaming while preserving the native Media player selector (`data-native-select`). Rebuilt and installed `remote-app` via `remote_access.install_addon` so the active Remote PWA serves the exact updated assets and `__BUILD_ID__`.
-- **iOS native select reopen fix & dynamic Remote selectors**: Placed `.bcm-combo-trigger` before the hidden `<select>` inside `.bcm-combo`, marked the hidden `<select>` `inert` with capture-phase event guards, and mounted a transparent `.bcm-combo-backdrop` with ghost-click suppression on outside tap so scrolling and dismissing a menu on iOS Safari never reopens the native picker or activates underlying controls. Added `enhanceSelects` to `Select Display` (`remote/src/ui/dashboard.js`) and a Remote-only `MutationObserver` in `remote/public/app.js` for dynamically inserted compatible `<select>` controls while preserving OS native pickers and explicit `data-native-select` controls.
-- **Baseline-driven `Unsaved changes` tracking**: Added shared `canonicalSnapshot` and `syncDirtyFlag` helpers in `remote/public/companion.js` and replaced sticky event-based dirty flags in Manager (`keyboard.js`, `controllers.js`, `aliases.js`, `custom_actions.js`, `navigation.js`) and Remote (`mappings.js`, `displays.js`, `app.js`). Adding and removing an item or editing and reverting a value now clears the unsaved-changes state accurately while preserving real unsaved edits and order changes.
-- **Remote main menu order & group separators**: Reordered Remote navigation entries (`Dashboard` · `Remote Input`, `Streaming`, `Clipboard`, `File Transfer`, `Steam` · `Displays`, `Devices & Wake`, `Actions`, `Apps & Automation`, `Shortcuts` · `Settings`) with subtle theme-aware `<hr class="nav-separator">` dividers between visible groups and no subgroup labels. Preserved Manager navigation, icons, routes, permissions, Quick Access, Quick Controls and preferences; documented Steam placement in `.agents/power-timer-steam-contract.md`.
+### Experimental pre-release · 2027-01-02
+
+- Add shared **Remote Microphone** backend (`sources/remote_mic.py`) using authenticated WebSocket (`bcm-remote-mic-v1`), Opus decoding via `libopus.so.0` (with PCM16 fallback) and a non-virtual PipeWire `pw-loopback` source (`Bazzite Companion Remote Microphone`) visible directly in KDE Plasma without changing default audio devices.
+- Add the sensitive `remote-mic` paired-device permission in Manager (existing devices keep their current permissions unchanged).
+- Add **Remote Microphone** as a standalone Quick Control and Quick Access entry with Start/Stop, Mute/Unmute, compact live level bar, automatic OS microphone selection and a global active banner across Remote pages.
+- Integrate the same shared microphone session into the Streaming Quick Menu and configurable Function Bar (`mic`) with automatic teardown only when started exclusively for the stream.
+
+## 1.6.7-experimental.3
+
+### Experimental pre-release · 2027-01-02
+
+- Use consistent expandable headings and compact, separate cards for saved apps, sequences, Steam games, devices and transfers in Manager and Remote.
+- Keep Recent runs below the application name and controls. Show action targets, technical labels and results separately. Compact the automation toolbar and filter on phones.
+- Let Desktop & Appearance fill the window. Open Profile Audio Output on entry and respect a manual collapse during profile updates.
+- Improve long labels, reading width, preview focus, preset scrolling and Power Timer presentation in Quick Controls.
+
+## 1.6.7-experimental.2
+
+### Experimental pre-release · 2027-01-02
+
+- Send confirmed Quit Game requests through Quit active game in Manager and Remote. Open Steam Controls from both floating menus and the Quick Controls group.
+- Share compact scrolling navigation pills, themed focus and lighter nested backdrops. Keep Dashboard controls mounted through missing samples and distinguish Steam overall progress from transfer bytes.
+- Add Steam Downloads to desktop and browser notifications. Combine final game and queue completion and report identified license prompts.
+- Group editable Automation Presets by purpose and keep existing saved rules. Power Off After Downloads remains unavailable pending safety checks.
+
+## 1.6.7-experimental.1
+
+### Experimental pre-release · 2027-01-01
+
+- Rebuild Cancel Installation from native Steam download evidence. Protect updates, identify pending license prompts and label destinations by Steam library.
+- Share the Quit active game command, refresh after verified exit and keep errors below responsive game rows.
+- Combine game and download information in Steam Status. Keep Remote panel preferences and choose Manager dashboard panels in Desktop Settings.
+- Ignore absent disabled outputs in Standard profiles. Retain explicit device wake exclusions and distinguish saved settings from hardware state.
+- Anchor Floating Controls menus to the visible streaming area. Find live keyboard, clipboard and mute commands under Floating Controls.
+- Keep download-triggered power actions blocked pending hardware acceptance.
+
+## 1.6.7-experimental
+
+### Experimental pre-release · 2027-01-01
+
+- Include Steam Integration with the optional BC Decky plugin alongside Controller Mappings. Use native SteamClient events for library and download state.
+- Start consecutive installations without restarting Steam. Recognize completed installation dialogs, pauses and queue changes. Confirm a fresh Steam library choice for each game.
+- Launch Steam from Actions or the Steam page. Browse owned and shared games with vertical covers and follow download progress in Manager and Remote.
+- Preselect all available permissions for new pairings. Review grants before creating a code. Existing devices keep their permissions and Local HTTP retains its sensitive-access warning.
+- Add download events, conditions, queue actions and editable presets. Grant Remote viewing, download control, installation and removal individually.
+- Keep automatic power actions after downloads unavailable. Live acceptance of the packaged plugin in both sessions and on a paired device remains pending.
+- Select a Power Timer duration and press Start. Manager and Remote share the countdown. Automatic cancellation respects timer ownership.
+- Search grouped actions and shortcuts without changing the selection. Keep saved aliases and custom names when switching to Desktop Mode.
+- Keep Close visible while scrolling through Sequence Preview. Confirm deletion of saved items and clear Unsaved changes when edits are reversed.
+- Improve touch menus, device status badges and Startup and Wake delay descriptions. Group Remote pages with separators and place Steam after File Transfer.
 
 ## 1.6.6-experimental
 

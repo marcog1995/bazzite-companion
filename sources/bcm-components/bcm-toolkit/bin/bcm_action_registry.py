@@ -176,6 +176,9 @@ def _profiles_actions(profiles=None,actions=None):
 def available_targets(profiles=None, actions=None):
     profiles,actions=_profiles_actions(profiles,actions)
     targets={ 'builtin:'+alias:('builtin',*argv) for alias,argv in BUILTIN.items() }
+    if (HOME/'homebrew/plugins/BazziteCompanionManager/plugin.json').is_file():
+        for verb in ('Pause','Resume'):
+            targets['builtin:'+verb+'AllSteamDownloads']=('builtin','steam-ssh',verb.lower()+'All')
     for name in profiles:
         if not SAFE_PROFILE.fullmatch(name):
             raise ValueError('Invalid display profile name: '+str(name))

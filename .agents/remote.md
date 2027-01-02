@@ -1,6 +1,6 @@
 # Listeners, pairing, TLS, DNS, ACME, integrations, push, PWA updates and offline sync
 
-remote_server owns API scopes, static and same-origin viewer routes. remote_download owns streamed transfers. remote_access owns listeners and pairing. Use random single-use endpoint-bound invitations, hashed device tokens and realm-specific revocation. Keep SENSITIVE_SCOPES off for new HTTP invitations and require unencryptedConfirmed for sensitive grants. Keep integrations HTTPS-only. Share remote_sync watchers until application shutdown. Use remote_tailscale, remote_dns and remote_acme for their respective resources.
+remote_server owns API scopes, static and same-origin viewer routes. remote_download owns streamed transfers. remote_access owns listeners and pairing. Use random single-use endpoint-bound invitations, hashed device tokens and realm-specific revocation. Preselect available PAIR_SCOPES only for new invitations. Exclude HTTPS-only grants on HTTP and require unencryptedConfirmed for SENSITIVE_SCOPES. Keep existing devices unchanged. Keep integrations HTTPS-only. Share remote_sync watchers until application shutdown. Use remote_tailscale, remote_dns and remote_acme for their respective resources.
 
 Only a completed full channel switch can authorize an older cross-channel shell through the private backend receipt. Check the source, destination and worker integrity. Preserve the same-channel version floor, pairing and browser storage.
 
@@ -36,4 +36,6 @@ Keep launcher as the general Apps & Automation page and app-launcher as its only
 
 Use UserError for reviewed public validation text. Never include command output, identifiers, credentials or private paths. Keep unreviewed exceptions behind remote_message fallbacks.
 
-Keep automation drafts scoped to the pairing, retain edit stamps and recheck permissions on sync. Never enqueue live actions. Keep Steam viewing separate from game control. Opening PC paths requires an explicit HTTPS grant and automation permission.
+Keep automation drafts scoped to the pairing, retain edit stamps and recheck permissions on sync. Never enqueue live actions. Require steam-view before steam-downloads, steam-install or steam-uninstall. Cancellation requires both removal and download grants. Check direct actions, aliases and sequence owners independently. Opening PC paths requires an explicit HTTPS grant and automation permission.
+
+Steam Downloads is one notification category for desktop and Web Push. Require steam-view for browser delivery. Consume bounded success notices and identified license gates from the existing Steam worker. Persist only delivery markers, never titles or queue history. Verify final-title coalescing, fresh baselines, repeated delivery attempts and permission withdrawal.

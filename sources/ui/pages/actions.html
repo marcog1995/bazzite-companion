@@ -6,6 +6,7 @@
  <h3>Run an Action</h3>
  <input type="search" id="actionSearch" placeholder="Search actions or commands" aria-label="Search actions or commands">
  <div class="grid2"><div class="field"><label for="actionTestCategory">Category</label><select id="actionTestCategory"></select></div><div class="field"><label for="actionTestOperation">Action</label><select id="actionTestOperation"></select></div></div>
+ <button class="btn" type="button" id="steamActions" hidden>Steam Controls</button>
  <div id="actionTestDescription" class="notice">Loading available actions…</div>
  <div class="controls"><button class="btn primary" id="actionTestExecute" type="button">Run Action</button><button class="btn" id="actionTestPreview" type="button">Preview</button><button class="btn" id="actionTestFavorite" type="button" aria-pressed="false" disabled>Add favorite</button><button class="btn" id="actionTestRefresh" type="button">Refresh Actions</button></div>
  <p class="mini-note">Ordinary actions run immediately. Only Display Manager restart, power-off and reboot ask for confirmation in the browser. Preview never runs a command.</p>

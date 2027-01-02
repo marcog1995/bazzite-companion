@@ -28,7 +28,7 @@ Only the portable Manager is needed to open **Dashboard**, **System Management**
 | Keyboard shortcuts and Controller Input | Local input listeners with saved action mappings. | Each mapped action needs its corresponding component. Pausing a listener keeps the bindings. Bluetooth DualSense and DualSense Edge headphone output also needs `parec`, `libopus.so.0`, `pactl`, `systemd-run` and a writable hidraw device; missing optional tools appear in Diagnostics and in Audio Configuration. |
 | Display Manager restart | An explicit privileged restart action. | System Features setup authorizes this command separately from power controls. Restarting ends the graphical session. |
 | SSH | OpenSSH access and command aliases in compatible remote shells. | Enable the features used by your commands. |
-| Decky Plugin | Manage controller shortcuts in Game Mode. | Includes the controller runtime. Decky Loader is shared and installed independently. |
+| Decky Plugin | Controller Mappings and Steam Integration. | Includes the controller runtime. Decky Loader is shared and installed independently. |
 
 Use **System Management → Install & Updates → Manage Components → Install** and select optional components. **Install Selected** opens the plan showing needed packages. The installer stages missing supported packages and tells you if a Bazzite reboot is needed. Install Decky Loader separately to use the optional plugin.
 

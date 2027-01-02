@@ -471,7 +471,7 @@ def run(previous=None, current=None):
             assert geometry(phone=True)==phone_direct
             assert web.js("""const picker=document.getElementById('streaming-settings-section');
                 return picker.tagName!=='SELECT'&&picker.getAttribute('role')==='tablist'&&
-                    [...picker.querySelectorAll('[role=tab]')].map(option=>option.dataset.section).join(',')==='display,video,floating,mouse,keyboard,gamepad,view,audio'&&
+                    [...picker.querySelectorAll('[role=tab]')].map(option=>option.dataset.section).join(',')==='display,video,floating,mouse,gamepad,view'&&
                     !document.getElementById('streaming-show-stats').hidden;
             """)=='true'
             # Verify theme background propagation and connecting overlay hiding.
@@ -591,9 +591,10 @@ def run(previous=None, current=None):
             open_settings()
             set_field('area-mode','full')
             set_scale(200)
-            select_section('audio')
+            select_section('floating')
             web.js("window.dispatchEvent(new Event('pageshow'));return true")
-            assert section_is('audio')
+            assert section_is('floating')
+            assert web.js("return ['keyboard','send-keycode','paste-device','copy-device','audio'].every(id=>document.getElementById('streaming-'+id)?.closest('#streaming-live-commands')?.hidden===false)")== 'true'
             web.js("document.getElementById('streaming-settings-close').click();return true")
             applied_edges(96,0)
             stop()

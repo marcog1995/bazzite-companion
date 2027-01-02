@@ -267,12 +267,12 @@ def post_manager_remote_setup(server, data):
 
 def post_pc_status(server, data):
     import pc_status
-    if data.get('op') in ('steam','steamArt'):
+    if data.get('op') in ('steam','steamArt','steamCommand','downloads','launchSteam'):
         return pc_status.steam_view(data)
-    if data.get('op')=='quitGame':
-        return pc_status.quit_game(data)
+    if data.get('op'):
+        raise ValueError('Unknown status request.')
     result = pc_status.sample(data.get('metrics') is True,data.get('game') is True,data.get('artKey'),include_apps=True)
-    if data.get('game') is True:
+    if data.get('game') is True or data.get('steam') is True:
         result['downloads'] = pc_status.steam_view({'op':'downloads'})
     return result
 
@@ -486,6 +486,12 @@ def remote_input_permission(server, data, operation):
     if data.get('enabled') is True and not has_scripts(core.BIN,'remote-input'):
         raise ValueError('Install the Remote Input component to enable this permission.')
     remote_access.set_device_permission(data.get('id'),data.get('enabled'),'remote-input',
+        unencrypted_confirmed=data.get('unencryptedConfirmed'))
+    return {}
+
+
+def remote_mic_permission(server, data, operation):
+    remote_access.set_device_permission(data.get('id'),data.get('enabled'),'remote-mic',
         unencrypted_confirmed=data.get('unencryptedConfirmed'))
     return {}
 
@@ -930,7 +936,7 @@ POST_ROUTES = {
 REMOTE_OPERATIONS = {
     'open-path-permission': remote_path_permission,
     'integrations': remote_manage_integrations,
-    **{scope+'-permission':remote_base_permission for scope in ('steam-view','configuration','control','clipboard','custom')},
+    **{scope+'-permission':remote_base_permission for scope in ('steam-view','steam-downloads','steam-install','steam-uninstall','configuration','control','clipboard','custom')},
     'automation-permission': remote_automation_permission,
     'integrations-permission': remote_integrations_permission,
     'enable': remote_enable,
@@ -949,6 +955,7 @@ REMOTE_OPERATIONS = {
     'revoke': remote_revoke,
     'file-transfer-permission': remote_file_transfer_permission,
     'remote-input-permission': remote_input_permission,
+    'remote-mic-permission': remote_mic_permission,
     'streaming-permission': remote_streaming_permission,
     'streaming-configure': remote_streaming_control,
     'streaming-restart': remote_streaming_control,

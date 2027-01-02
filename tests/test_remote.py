@@ -131,7 +131,7 @@ class RemoteTests(unittest.TestCase):
             (app/name).touch()
         self.backend_metadata.with_name('file_transfer.py').touch()
         # Exercise TLS and HTTP parsing without opening a listening socket.
-        self.server = SimpleNamespace(config=self.config, attempts={'pair':deque(),'auth':deque(),'automation':{},'management':{},'push':{},'companion':{}},
+        self.server = SimpleNamespace(config=self.config, attempts={'pair':deque(),'auth':deque(),'automation':{},'management':{},'push':{},'companion':{},'steamRead':{}},
                                       session_lock=threading.RLock(), action_gate=threading.BoundedSemaphore(1))
         self.server.rate = lambda *args: self.backend.RemoteServer.rate(self.server, *args)
         self.server.application = SimpleNamespace(transfers=self.backend.transfers.Transfers(),
@@ -410,6 +410,10 @@ class RemoteTests(unittest.TestCase):
                 else:
                     client.sendall(bytes((0x88,0x80))+b'efgh')
             else:
+                # Drain the HTTP error before closing the socket pair.
+                for header in headers:
+                    if header.lower().startswith(b'content-length:'):
+                        incoming.read(int(header.split(b':',1)[1]))
                 incoming.close()
                 client.close()
             thread.join(3)
@@ -442,6 +446,59 @@ class RemoteTests(unittest.TestCase):
         response,workers = self.run_input_websocket(auth,event={'type':'click','button':'left'})
         self.assertIn(b'409 Conflict',response)
         self.assertEqual(workers,[])
+
+    def test_new_pairing_registry_preserves_old_grants(self):
+        port = self.start_https()
+        old,_ = self.pair(port,**{'steam-view':True})
+        previous = self.access.devices()
+        auth,_ = self.pair(port,**dict.fromkeys(self.access.PAIR_SCOPES,True))
+        key = auth.split()[1].split('.')[0]
+        self.assertCountEqual(self.access.devices()[key]['scopes'],self.access.PAIR_SCOPES)
+        self.access.set_device_permission(key,False,'steam-install')
+        self.pair(port,**dict.fromkeys(self.access.PAIR_SCOPES,True))
+        self.assertNotIn('steam-install',self.access.devices()[key]['scopes'])
+        old_key = old.split()[1].split('.')[0]
+        self.assertEqual(self.access.devices()[old_key],previous[old_key])
+
+    def test_steam_pairing_revocation_and_command_boundary(self):
+        import steam_bridge
+        import pc_status
+        port = self.start_https()
+        auth,_ = self.pair(port,**{'steam-view':True})
+        device = auth.split()[1].split('.')[0]
+        def call(op='steam',**params):
+            return self.send(port,'pc-status',dict(op=op,**params),auth=auth)
+        with (patch.object(self.manager.manager_components,'decky_plugin_installed',return_value=True),
+              patch.object(pc_status,'steam_running',return_value=True),
+              patch.object(pc_status,'sample',return_value={}),
+              patch.object(steam_bridge,'request',side_effect=lambda cmd=None,**kw:
+                           {'message':'Confirmed'} if cmd else {'caps':['pauseAll','install','uninstall'],'items':[]}) as send):
+            code, payload, _ = call()
+            self.assertEqual(code,200,payload)
+            self.assertEqual(payload['caps'],[])
+            with patch.object(pc_status,'launch_steam',return_value={'pending':True}) as launch:
+                self.assertEqual(call('launchSteam')[0],403)
+                launch.assert_not_called()
+                self.access.set_device_permission(device,True,'control')
+                self.assertEqual(call('launchSteam')[0],200)
+                launch.assert_called_once_with()
+            pause = dict(action='pauseAll')
+            self.assertEqual(call('steamCommand',command=pause)[0],403)
+            self.access.set_device_permission(device,True,'steam-downloads')
+            self.assertEqual(call()[1]['caps'],['pauseAll'])
+            send.reset_mock()
+            self.assertEqual(call('steamCommand',command=pause)[0],200)
+            send.assert_called_once_with(pause)
+            send.reset_mock()
+            self.assertEqual(call('steamCommand',command=dict(action='install',id=42,folder=0))[0],403)
+            self.assertEqual(call('steamCommand',command=dict(action='uninstall',id=42,confirmed=True))[0],403)
+            for cmd in [dict(action='eval'),dict(action='pause',id=0),dict(pause,javascript='invalid')]:
+                self.assertGreaterEqual(call('steamCommand',command=cmd)[0],400)
+            self.access.set_device_permission(device,False,'steam-downloads')
+            self.assertEqual(call('steamCommand',command=pause)[0],403)
+            self.access.set_device_permission(device,False,'steam-view')
+            self.assertEqual(call()[0],403)
+            send.assert_not_called()
 
     def test_clipboard_activation_and_remote_permission_are_independent(self):
         import component_state
@@ -818,6 +875,41 @@ class RemoteTests(unittest.TestCase):
             push.send(device,previous,('test','body','settings','test'))
             send.assert_not_called()
 
+    def test_steam_delivery_without_open_views(self):
+        push = self.backend.remote_push
+        origin='https://example.test'
+        paired=dict(origin=origin,sub={'endpoint':'fixture'},since=time.time()-5,
+                    categories=['steam'],state={},threshold=15)
+        self.access.write(self.access.DEVICES,{'phone':dict(scopes=['steam-view'],push=paired)})
+        worker=push.steam_bridge.Worker()
+        def update(done):
+            worker.update(dict(context='one',items=[dict(id=12,installed=True,ready=done)],
+                state=dict(status='Connected',idle=done,paused=False,downloads=[
+                    dict(id=12,name='Game',error=False,working=not done,complete=done)])))
+        def cycle():
+            notifications=push.Notifications()
+            notifications.desktop=dict(notify=True,categories=['steam'])
+            notifications.collect({origin},False,None)
+        with (patch.object(self.access,'addon_installed',return_value=True),
+              patch.object(self.manager.manager_components,'component_enabled',return_value=True),
+              patch.object(push.steam_bridge,'request',side_effect=lambda:worker.handle({})),
+              patch.object(push.desktop_tools,'notify') as desktop,
+              patch.object(push,'deliver',return_value=201) as provider):
+            update(False)
+            cycle()
+            update(True)
+            cycle()
+            cycle()
+            desktop.assert_called_once_with('Game downloaded. Steam queue complete.','steam-library')
+            self.assertEqual(provider.call_count,1)
+            self.assertEqual(provider.call_args.args[1]['body'],desktop.call_args.args[0])
+            self.assertNotIn('Game downloaded',self.access.DEVICES.read_text())
+            self.access.write(self.access.DEVICES,{'phone':dict(scopes=['control'],push=paired)})
+            update(False)
+            update(True)
+            cycle()
+            self.assertEqual(provider.call_count,1)
+
     def test_push_events_are_scoped_and_deduplicated(self):
         push = self.backend.remote_push
         settings = dict(state={'boot':'old'},since=1,threshold=15)
@@ -1012,7 +1104,7 @@ class RemoteTests(unittest.TestCase):
             status,reply,*_ = self.send(port,'automation',{'op':'save','kind':'routine','name':''},auth=privileged)
             self.assertEqual(status,422)
             self.assertIn('Enter a name',reply['error'])
-            self.assertIn('Confirm a running game',self.send(port,'pc-status',{'op':'quitGame'},auth=control)[1]['error'])
+            self.assertEqual(self.send(port,'pc-status',{'op':'quitGame'},auth=control)[0],422)
             with patch('automation.manage',side_effect=ValueError('private output')):
                 self.assertNotIn('private output',self.send(port,'automation',{'op':'list'},auth=privileged)[1]['error'])
             self.access.set_device_permission(device,False,'automation')
@@ -2486,7 +2578,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_fresh_clipboard_selection_events_and_stale_rejection(self):
         import runpy
-        toolkit = self.manager.core.BASE/'BCM-Toolkit/bin'
+        toolkit = self.manager.core.TOOLKIT/'bin'
         operation = runpy.run_path(str(toolkit/'clipboard_bridge.py'))['copy_selection_text']
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -2535,7 +2627,7 @@ class RemoteTests(unittest.TestCase):
 
     def test_x11_clipboard_repeat_requires_owner_event(self):
         import runpy
-        toolkit = self.manager.core.BASE/'BCM-Toolkit/bin'
+        toolkit = self.manager.core.TOOLKIT/'bin'
         operation = runpy.run_path(str(toolkit/'clipboard_bridge.py'))['copy_selection_text']
         formats = b'TIMESTAMP\nUTF8_STRING'
         def run(args,env,timeout):
@@ -2556,7 +2648,7 @@ class RemoteTests(unittest.TestCase):
         manager = self.manager
         bin_dir = manager.core.HOME/'.local/share/bazzite-companion-manager/bin'
         bin_dir.mkdir(parents=True)
-        toolkit = manager.core.BASE/'BCM-Toolkit/bin'
+        toolkit = manager.core.TOOLKIT/'bin'
         command = bin_dir/'clipboard-ssh'
         command.write_bytes((toolkit/'clipboard-ssh').read_bytes())
         command.chmod(0o700)

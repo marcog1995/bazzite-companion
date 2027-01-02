@@ -27,6 +27,7 @@ import wake_on_controller as wake
 
 POWER = Path('/sys/class/power_supply')
 CONDITIONS = {
+    'downloadsActive':'Steam Downloads active', 'downloadsInactive':'Steam Downloads inactive',
     'desktop':'Desktop Mode is active', 'game':'Game Mode is active',
     'running':'Steam game is running', 'stopped':'Steam game is not running',
     'connected':'Device is connected', 'absent':'Device is not connected',
@@ -151,6 +152,8 @@ def catalog():
     except ERRORS:
         disabled.add('idle')
     installed = manager_components.installed_components()
+    if not installed.get('decky'):
+        disabled.update(('downloadsActive','downloadsInactive'))
     if not manager_components.component_enabled('displays',installed):
         disabled.update(('display','missing','layout'))
     if not manager_components.component_enabled('audio',installed) or not shutil.which('pactl'):
@@ -442,6 +445,17 @@ class Snapshot:
     def predicate(self,item):
         kind = item['kind']
         ids = set(item.get('ids',[]))
+        if kind in ('downloadsActive','downloadsInactive'):
+            import steam_bridge
+            if 'steamDownloads' not in self.cache:
+                try:
+                    self.cache['steamDownloads'] = steam_bridge.request().get('activity')
+                except (OSError,ValueError):
+                    self.cache['steamDownloads'] = None
+            value = self.cache['steamDownloads']
+            if value not in ('active','inactive'):
+                return None
+            return value==('active' if kind=='downloadsActive' else 'inactive')
         if kind=='time':
             now = datetime.datetime.now().strftime('%H:%M')
             start,end = item['start'],item['end']

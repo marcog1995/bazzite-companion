@@ -92,7 +92,7 @@ def detect_system_color_scheme(home=None):
 
 
 QUICK_PANEL_QUICK_ACCESS = (
-    'search-actions', 'devices', 'app-launcher', 'sleep-timer', 'qr-pairing', 'file-transfer', 'settings', 'automation', 'steam-library', 'shortcuts', 'select-audio', 'select-display',
+    'search-actions', 'devices', 'app-launcher', 'sleep-timer', 'qr-pairing', 'file-transfer', 'settings', 'automation', 'steam-library', 'steam-control', 'shortcuts', 'select-audio', 'select-display',
 )
 DEFAULT_QUICK_ACCESS = ('search-actions', 'devices', 'app-launcher', 'sleep-timer', 'qr-pairing', 'file-transfer', 'settings')
 

@@ -77,6 +77,7 @@ function quickPages(pages,pc,state) {
     group:entry.category?'Action Categories':entry.dialog?'Quick Controls':'Application Menus',
     name:entry.category||entry.dialog?entry.name:
       (id==='displays'?'Display':id==='keyboard'?'Keyboard Shortcuts':entry.name)}]));
+  if(pages['steam-library'])pages['steam-control']={name:'Steam Controls',icon:'steam-library',picker:true,group:'Quick Controls'};
   if(pages.streaming)pages['start-streaming']={name:'Start Streaming',group:'Quick Controls',icon:'start-streaming'};
   if(pages['file-transfer'])pages['file-transfer-menu']={name:'File Transfer Menu',group:'Application Menus',icon:'file-transfer',target:'file-transfer'};
   if(pages['file-transfer'])pages['file-transfer']={name:'File Transfer',icon:'file-transfer',picker:true,group:'Quick Controls'};
@@ -84,6 +85,8 @@ function quickPages(pages,pc,state) {
     pages['audio-output']={name:'Select Audio',icon:'audio',picker:true,group:'Quick Controls'};
     pages['system-volume']={name:'System Volume',icon:'volume',span:'full',inline:true,group:'Quick Controls'};
   }
+  if(pc&&remoteMicAvailable(pc,state))
+    pages['remote-mic']={name:'Remote Microphone',icon:'mic',picker:true,group:'Quick Controls'};
   if(displayPickerAvailable(pc,state))
     pages['display-profile']={name:'Select Display',icon:'select-display',picker:true,group:'Quick Controls'};
   if(pc?.scopes.includes('automation'))

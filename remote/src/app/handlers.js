@@ -310,7 +310,7 @@ const handlers = {
     const done = completionNotice({returnToTop:true});
     const pc = current();
     if (action.clipboard === 'insert' || action.clipboard === 'read') {
-      if(activeStream&&!activeStream.minimized){streamNotice('Use Keyboard & Clipboard in Streaming Settings.');return;}
+      if(activeStream&&!activeStream.minimized){streamNotice('Open Floating Controls → Live commands in Streaming Settings.');return;}
       if (route !== 'clipboard') {
         history.pushState(null,'','#clipboard');
         if(await readRoute()===false)return;

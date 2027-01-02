@@ -470,6 +470,289 @@ function PluginHome() {
     button('View Mappings', () => UI.Navigation.Navigate(REFERENCE_ROUTE), false, 'view-reference'),
     button('Back', () => UI.Navigation.NavigateBack?.(), false, 'leave-plugin'));
 }
+// One adapter per SharedJSContext. No dependency on React mount or panel lifetime.
+function steamAdapter() {
+  const send=api.callable('steam_state'), receive=api.callable('steam_next');
+  const context=Date.now()+'-'+Math.random(), subs=[];
+  const client=window.SteamClient, D=client?.Downloads, I=client?.Installs, F=client?.InstallFolder;
+  const methods={pause:'PauseAppUpdate',resume:'ResumeAppUpdate',queue:'QueueAppUpdate',
+    move:'SetQueueIndex',pauseAll:'EnableAllDownloads',resumeAll:'EnableAllDownloads',clear:'RemoveFromDownloadList'};
+  const status={client:!!client,backend:false,count:0,last:0,error:''};
+  let stopped=false, rows=null, overview=null, folders=[], games=new Map(), dirty=true;
+  let wake, lastLibrary='', serialized='', lastScan=0, chain=Promise.resolve();
+  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  // Only the command consumer waits. Native callbacks and heartbeat stay live.
+  let notify;
+  function changeOrTimeout(ms){
+    return new Promise(resolve=>{
+      const timer=setTimeout(()=>{notify=null;resolve();},ms);
+      notify=()=>{clearTimeout(timer);notify=null;resolve();};
+    });
+  }
+  function changed(library=false){
+    notify?.();
+    if(stopped)return;
+    dirty ||= library;
+    if(!wake)wake=setTimeout(()=>{wake=null;publish().catch(()=>{});},180);
+  }
+  function subscribe(object,key,callback){
+    try{
+      const handle=object?.[key]?.(callback);
+      if(handle)subs.push(handle);
+    }catch{status.error='Some Steam APIs unavailable';}
+  }
+  subscribe(D,'RegisterForDownloadItems',(_,groups)=>{
+    const local=groups.find(g=>String(g.remote_client_id)==='0');
+    if(!Array.isArray(local?.item_data)){rows=null;changed(true);return;}
+    const previous=new Map((rows||[]).map(r=>[r.appid,r.completed_time]));
+    rows=local.item_data;
+    changed(previous.size!==rows.length||rows.some(r=>!previous.has(r.appid)||r.completed_time!==previous.get(r.appid)));
+  });
+  subscribe(D,'RegisterForDownloadOverview',value=>{
+    if(String(value.remote_client_id)==='0'){overview=value;changed();}
+  });
+  subscribe(client?.Apps,'RegisterForAppOverviewChanges',()=>changed(true));
+  async function drives(){
+    try{
+      const list=await F.GetInstallFolders();
+      const valid=list.filter(f=>Number.isInteger(f.nFolderIndex)&&f.nFolderIndex>=0&&f.nFolderIndex<65536);
+      if(new Set(valid.map(f=>f.nFolderIndex)).size!==valid.length)throw Error();
+      folders=valid.map(f=>{
+        const label=f.strUserLabel?.trim(), index=f.nFolderIndex;
+        // strDriveName can be the CEF process directory on Linux.
+        const name=label&&!label.includes('/')?label:'Library '+(index+1);
+        return {index,name,mounted:f.bIsMounted===true,primary:f.bIsDefaultFolder===true,
+          free:f.nFreeSpace==null?null:Number(f.nFreeSpace)};
+      });
+    }catch{folders=[];}
+    changed();
+  }
+  // Steam owns the global wizard and its sequence of agreements. A separate
+  // MarkEulaAccepted + ContinueInstall pair cannot bind a decision to that UI.
+  let license=null,wizardRevision=0;
+  function observeWizard(m){
+    wizardRevision++;
+    if(m?.eInstallState===8){
+      const id=m.currentAppID||m.rgApps?.[0]?.nAppID;
+      license={id:Number.isInteger(id)?id:null};
+    }else if(Number.isInteger(m?.eInstallState))license=null;
+  }
+  async function syncWizard(){
+    const revision=wizardRevision;
+    try{
+      const m=await I?.GetInstallManagerInfo?.();
+      if(revision===wizardRevision&&!stopped){observeWizard(m);changed();}
+    }catch{}
+  }
+  subscribe(I,'RegisterForShowInstallWizard',m=>{
+    if(m){observeWizard(m);changed();}else syncWizard();
+  });
+  subscribe(F,'RegisterForInstallFolderChanges',drives);
+  status.count=subs.length;
+  drives();
+  function library(){
+    const next=new Map();
+    for(const a of window.appStore?.allApps||[]){
+      if(a.app_type!==1||!a.appid||!(a.BIsOwned?.()||a.BIsBorrowed?.()))continue;
+      const local=a.per_client_data?.find(c=>String(c.clientid)==='0')||a.local_per_client_data;
+      next.set(a.appid,{id:a.appid,name:a.display_name||a.name||'Steam game',shared:!!a.BIsBorrowed?.(),
+        installed:!!local?.installed,ready:local?.display_status===11,
+        running:!!(local?.running||a.running||local?.display_status===13)});
+    }
+    games=next;
+    serialized=JSON.stringify([...games.values()]);
+    lastScan=Date.now();
+    dirty=false;
+  }
+  function snapshot(){
+    if(dirty||!games.size||Date.now()-lastScan>30000)library();
+    const o=overview, known=!!(rows&&o&&typeof o.paused==='boolean'&&typeof o.update_state==='string');
+    const caps=known?Object.keys(methods).filter(k=>typeof D?.[methods[k]]==='function'):[];
+    if(known&&!license&&folders.some(f=>f.mounted)&&['CancelInstall','OpenInstallWizard','GetInstallManagerInfo','SetInstallFolder','ContinueInstall']
+        .every(k=>typeof I?.[k]==='function'))caps.push('install');
+    if(known&&typeof I?.OpenUninstallWizard==='function')caps.push('uninstall','cancel');
+    const held=rows?.some(r=>r.paused&&!r.completed);
+    if((held&&typeof D?.PauseAppUpdate!=='function')||(o?.paused&&typeof D?.EnableAllDownloads!=='function')){
+      for(const op of ['queue','move'])if(caps.includes(op))caps.splice(caps.indexOf(op),1);
+    }
+    const downloads=known?rows.map(r=>{
+      const id=r.appid, game=games.get(id), current=o.update_appid===id;
+      // Native pause and queue preemption retain result 2 or 4 without an error.
+      const interrupted=[2,4].includes(r.update_result)&&!r.completed&&(r.paused||o.paused||r.queue_index>=0);
+      const error=!!(r.update_result&&!interrupted||r.update_error||current&&o.update_error);
+      const complete=r.completed===true&&r.active===false&&r.completed_time>0&&r.queue_index===-1&&
+        r.update_result===0&&!error&&!r.paused&&(!current||o.update_state==='None');
+      // Steam's native download store uses update_is_install for the current
+      // item and the base/target build pair for deferred or paused content.
+      const freshBuild=r.buildid===0&&r.target_buildid>0;
+      const installing=current&&typeof o.update_is_install==='boolean'?
+        o.update_is_install&&!o.update_is_workshop&&!o.update_is_shader&&!(r.buildid>0):freshBuild;
+      const paused=!complete&&(r.paused||o.paused);
+      const phase=error?'Error · Check Steam':complete?'Completed':paused?'Paused':current&&o.update_state!=='None'?
+        o.update_state:r.active?'Preparing':r.deferred_time?'Scheduled':'Queued';
+      const progress=current&&o.progress?.[2]?.bytes_total?[o.progress[2]]:(r.update_type_info||[]).map(t=>t.progress?.[2]).filter(Boolean);
+      const sum=k=>progress.reduce((n,p)=>n+Number(p[k]||0),0);
+      return {id,name:game?.name||r.name||window.appStore?.GetAppOverviewByAppID?.(id)?.display_name||'Steam content',
+        index:r.queue_index,phase,complete,error,paused:!!r.paused,active:!!r.active,
+        working:!!(current&&r.active&&!paused&&!error&&!complete&& !['None','Stopping'].includes(o.update_state)),
+        cancelable:!!(installing&&game&&!complete&&!game.ready&&!game.running&&!r.completed),
+        pct:complete?100:(current?o:r).overall_percent_complete??null,done:sum('bytes_in_progress'),total:sum('bytes_total'),
+        eta:current?o.overall_estimated_time_remaining_sec??-1:-1,
+        network:current?o.update_network_bytes_per_second:0,disk:current?o.update_disc_bytes_per_second:0};
+    }).sort((a,b)=>(a.index<0?Infinity:a.index)-(b.index<0?Infinity:b.index)):null;
+    const awaiting=license&&{...license,name:games.get(license.id)?.name||'Steam installation'};
+    return {awaiting,status:!client?'Steam client unavailable':!known?'Waiting for compatible download events':
+      !games.size?'Steam library unavailable':'Connected',downloads,caps,folders,paused:o?.paused===true,
+      idle:known&&o.update_state==='None'&&!o.update_appid&&!rows.some(r=>r.active)};
+  }
+  function publish(reply,error){
+    const task=chain.then(async()=>{
+      if(stopped)return;
+      const state=snapshot(), key=serialized;
+      const packet={context,state,reply,error};
+      if(lastLibrary!==key||Date.now()-status.last>10000)packet.items=[...games.values()];
+      if(!await send(packet))await send({...packet,items:[...games.values()]});
+      lastLibrary=key;
+      status.last=Date.now();status.backend=true;status.error=state.status==='Connected'?'':state.status;
+    });
+    chain=task.catch(()=>{status.backend=false;status.error='Backend disconnected';lastLibrary='';});
+    return task;
+  }
+  async function run(cmd){
+    const expires=Date.now()+9500;
+    async function wizard(method,...args){
+      if(stopped||Date.now()>=expires)throw Error('unconfirmed');
+      let timer;
+      try{
+        return await Promise.race([I[method](...args),new Promise((_,reject)=>{
+          timer=setTimeout(()=>reject(Error('unconfirmed')),expires-Date.now());
+        })]);
+      }finally{clearTimeout(timer);}
+    }
+    const {action:a,id,folder,index}=cmd;
+    dirty=true;
+    const before=snapshot(), game=games.get(id), row=before.downloads?.find(r=>r.id===id);
+    if(!before.caps.includes(a))throw Error();
+    let test;
+    if(a==='install'){
+      if(!game||game.installed||game.running||row&&!row.complete||!folders.some(f=>f.mounted&&f.index===folder))throw Error();
+      // GetInstallManagerInfo keeps the last terminal result, even after removal.
+      // Complete, Failed and Canceled are reusable. Never take over an active dialog.
+      const existing=await wizard('GetInstallManagerInfo');
+      if(![0,14,15,16].includes(existing?.eInstallState)||stopped)throw Error('busy');
+      const matches=m=>m?.eInstallState===7&&m.rgApps?.length===1&&m.rgApps[0].nAppID===id;
+      await wizard('OpenInstallWizard',[id],'0');
+      const until=Date.now()+3600;
+      async function configuration(selected){
+        while(!stopped){
+          const m=await wizard('GetInstallManagerInfo');
+          if(m?.eInstallState===8){observeWizard(m);throw Error('license');}
+          if(matches(m)&&(!selected||m.iInstallFolder===folder))return m;
+          if(Date.now()>=until||![0,1,2,3,5,7].includes(m?.eInstallState)||
+              m.eInstallState===7&&!matches(m))throw Error('wizard');
+          await changeOrTimeout(450);
+        }
+        throw Error('unconfirmed');
+      }
+      await configuration(false);
+      if(stopped)throw Error('unconfirmed');
+      try{
+        await wizard('SetInstallFolder',folder);
+        const info=await configuration(true);
+        const required=Number(info.nDiskSpaceRequired), available=Number(info.nDiskSpaceAvailable);
+        if(stopped||!Number.isSafeInteger(required)||required<0||!Number.isSafeInteger(available)||
+            available<0||!folders.some(f=>f.mounted&&f.index===folder))throw Error('wizard');
+        if(required>available)throw Error('space');
+      }catch(error){
+        // Release only our own configuration, never a license or another game's wizard.
+        if(!stopped&&error.message!=='unconfirmed'&&matches(await wizard('GetInstallManagerInfo')))await wizard('CancelInstall');
+        throw error;
+      }
+      const selected=await wizard('GetInstallManagerInfo');
+      if(!matches(selected)||selected.iInstallFolder!==folder)throw Error('wizard');
+      await wizard('ContinueInstall');
+      test=(s,r,g)=>!s.awaiting&&!!(r&&!r.complete&&!r.error||g?.ready);
+    }else if(a==='cancel'||a==='uninstall'){
+      if(!cmd.confirmed||!game||game.running||(a==='cancel'?!row?.cancelable:!game.installed||!game.ready||row&&!row.complete))throw Error();
+      await wizard('OpenUninstallWizard',[id],'0',true);
+      test=(s,r,g)=>g&&!g.installed&&!g.ready&&!g.running&&(a==='cancel'?!r:!r||r.complete);
+    }else if(a==='pauseAll'||a==='resumeAll'){
+      D.EnableAllDownloads(a==='resumeAll','0');
+      test=s=>s.paused===(a==='pauseAll');
+    }else{
+      if(!row||row.complete!==(a==='clear'))throw Error();
+      if(a==='move'||a==='queue'){
+        if(a==='move'&&!before.downloads.some(r=>r.index===index))throw Error();
+        if(row.paused&&!before.paused)throw Error('paused');
+        const paused=before.downloads.filter(r=>r.paused&&!r.complete);
+        if(a==='move')D.SetQueueIndex(id,index,'0');
+        else D.QueueAppUpdate(id,'0');
+        if(before.paused)D.EnableAllDownloads(false,'0');
+        for(const item of paused)D.PauseAppUpdate(item.id,'0');
+        test=(s,r)=>s.paused===before.paused&&r&&(a==='move'?r.index===index:r.index>=0)&&
+          paused.every(p=>s.downloads.some(t=>t.id===p.id&&t.paused));
+      }else{
+        if(a==='resume'&&before.paused)throw Error('paused');
+        D[methods[a]](id,'0');
+        test=(s,r)=>a==='clear'?!r:r&&!r.error&&(a==='pause'?r.paused&&!r.active:!r.paused&&(r.active||r.index>=0||r.complete));
+      }
+    }
+    const deadline=Math.min(expires,Date.now()+5000);
+    while(!stopped){
+      if(a==='install'||a==='cancel'||a==='uninstall')dirty ||= Date.now()-lastScan>750;
+      const state=snapshot(), r=state.downloads?.find(t=>t.id===id);
+      if(state.downloads&&test(state,r,games.get(id))){
+        return;
+      }
+      if(Date.now()>=deadline)break;
+      if(a==='install'){
+        const m=await wizard('GetInstallManagerInfo');
+        if(m?.currentAppID===id||m?.rgApps?.[0]?.nAppID===id){
+          if(m.eInstallState===15)throw Error('failed');
+          if(m.eInstallState===16)throw Error('cancelled');
+          if(m.eInstallState===8){observeWizard(m);throw Error('license');}
+          if([4,6,11,13].includes(m.eInstallState))throw Error('wizard');
+        }
+      }
+      await changeOrTimeout(650);
+    }
+    throw Error(a==='install'?'wizard':'unconfirmed');
+  }
+  async function listen(){
+    while(!stopped){
+      try{
+        if(!status.backend||Date.now()-status.last>4200){
+          if(license||!status.backend)syncWizard();
+          await publish();
+        }
+        const job=await receive(context);
+        if(stopped)return;
+        if(job===false)throw Error();
+        if(!job)continue;
+        if(job.context!==context||Date.now()>job.expires)continue;
+        let error='';
+        try{await run(job.command);}catch(e){error=e.message||'unconfirmed';}
+        await publish(job.ticket,error);
+      }catch{status.backend=false;lastLibrary='';await wait(3000);}
+    }
+  }
+  listen();
+  return {status,stop(){
+    stopped=true;notify?.();clearTimeout(wake);
+    for(const handle of subs){try{typeof handle==='function'?handle():handle.unregister();}catch{}}
+    subs.length=0;
+  }};
+}
+let steam;
+function SteamStatus(){
+  const [,refresh]=useState(0);
+  useEffect(()=>{const timer=setInterval(()=>refresh(Date.now()),2000);return ()=>clearInterval(timer);},[]);
+  const s=steam.status;
+  return h(PanelSection,{title:'Steam Integration'},h(PanelSectionRow,null,
+    txt(['Steam Client '+(s.client?'connected':'unavailable'),'BC Backend '+(s.backend?'connected':'connecting'),
+      s.count+' subscriptions',s.last?'Last sync '+new Date(s.last).toLocaleTimeString():'Waiting for sync',s.error].filter(Boolean).join(' · '))));
+}
+
 function QuickPanel() {
   const launch=(route)=>{
     if(route===ROUTE)editorCache=null;
@@ -477,9 +760,9 @@ function QuickPanel() {
     UI.Navigation.Navigate(HOME_ROUTE);
     UI.Navigation.CloseSideMenus?.();
   };
-  return h(PanelSection, { title: 'Controller Shortcuts' },
+  return h(React.Fragment,null,h(SteamStatus),h(PanelSection, { title: 'Controller Mappings' },
     h(PanelSectionRow, null, button('Open Mapping Editor', () => launch(ROUTE))),
-    h(PanelSectionRow, null, button('View Mappings', () => launch(REFERENCE_ROUTE))));
+    h(PanelSectionRow, null, button('View Mappings', () => launch(REFERENCE_ROUTE)))));
 }
 export default function defineCompanionPlugin() {
   if (!api.routerHook?.addRoute || !UI.Navigation?.Navigate || !UI.Navigation.NavigateBack)
@@ -489,10 +772,12 @@ export default function defineCompanionPlugin() {
   api.routerHook.addRoute(ROUTE, EditorPage);
   api.routerHook.addRoute(HOME_ROUTE, PluginHome);
   api.routerHook.addRoute(REFERENCE_ROUTE, MappingReferencePage);
+  steam?.stop();steam=steamAdapter();
   return { name: 'Bazzite Companion',
-    titleView: h('div', { style: { padding: 8, fontWeight: 'bold' } }, 'Controller shortcuts'),
+    titleView: h('div', { style: { padding: 8, fontWeight: 'bold' } }, 'Bazzite Companion'),
     icon: h(PluginIcon), content: h(QuickPanel),
     onDismount() {
+      steam?.stop();
       api.routerHook.removeRoute(PICKER_ROUTE);
       api.routerHook.removeRoute(ROUTE);
       api.routerHook.removeRoute(HOME_ROUTE);

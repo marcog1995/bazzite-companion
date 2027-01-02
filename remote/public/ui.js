@@ -4,6 +4,7 @@ import {secureSettings} from './notifications.js';
 import './companion.js';
 import {filePanels} from './file-transfer.js';
 import {textEdit} from './streaming-keyboard.js';
+import {remoteMic, remoteMicAvailable} from './remote-mic.js';
 
 /* include ui/dom.js */
 /* include ui/permissions.js */
@@ -329,6 +330,8 @@ export function actionPage(pc,state,h,expanded,category) {
       node('summary',{},icon(id==='displays'?'display-actions':Object.hasOwn(paths,id) ? id : actionIcon(group.entries[0])),node('span',{},label)),
       node('div',{class:'stack'},id==='audio' && audio && online && state.nowPlaying && systemVolume(state,h),
         id === 'audio' && audioState,
+        id==='steam' && pc.scopes.includes('steam-view') && (state.components||pc.snapshot?.components)?.decky &&
+          button('Steam Controls',()=>quickPicker(pc,state,h,'steam-control','Steam Controls'),{disabled:!online,symbol:'steam-library'}),
         id === 'displays' && displayPickerAvailable(pc,state) && displayTools(),
         id === 'power' && power && sleepTimerCard(state,h),
         node('div',{class:'action-list'},group.entries.filter(action => !action.openTimer).map(action => renderAction(group,action)))));

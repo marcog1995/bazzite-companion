@@ -45,3 +45,5 @@ Keep card and port identity across inactive audio profiles. Preserve reviewed of
 Match the system sink description to its selected port in Select Audio. Keep sink-only targets separate from card and port identities, including during verification and in conditions. Suppress unreferenced empty card ports from .1 without deleting reviewed labels. Never route a saved port to a sibling sink.
 
 For Desktop Mode entry, recheck Bluetooth card, playback profile, port and sink as separate resources. Preserve the active codec when compatible and never substitute hands-free for stereo. Bound Automatic output recovery to ten seconds without changing controller detection or Startup and Wake budgets. Keep raw device identifiers out of retry diagnostics.
+
+Reconcile explicit wake exclusions on topology changes for all eligible classifications. Retry follows the saved direction. Persist USB disable rules only for the verified device node, never a shared hub.

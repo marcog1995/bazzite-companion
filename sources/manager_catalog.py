@@ -246,6 +246,9 @@ def ssh_command_catalog(known=None, *, reviewed_cec=False):
                     desc, 'displays'))
     add('displays','Display profiles and HDR',display)
     add('steam','Steam management',[
+        item('Launch Steam','~/.local/share/bazzite-companion-manager/bin/steam-ssh launch','Start Steam in the current session.','steam'),
+        *([item(verb+' All Steam Downloads','~/.local/share/bazzite-companion-manager/bin/steam-ssh '+verb.lower()+'All',
+                verb+' the Steam download queue.','steam') for verb in ('Pause','Resume')] if state.get('decky') else []),
         item('Refresh Steam UI','~/.local/share/bazzite-companion-manager/bin/steam-ssh refresh-ui','Refresh the Steam interface.','steam'),
         item('Quit active game','~/.local/share/bazzite-companion-manager/bin/steam-ssh force-quit-game','Force termination may lose unsaved progress.','steam','', 'May lose unsaved game data'),
         item('Restart Steam','~/.local/share/bazzite-companion-manager/bin/steam-ssh restart-steam','Restart the Steam client.','steam','', 'May close running Steam games'),
@@ -333,6 +336,10 @@ def ssh_command_catalog(known=None, *, reviewed_cec=False):
             words=shlex.split(entry['command'])
             descriptor = descriptors.get(aliases.get(entry['name'])) if group['id']=='aliases' else None
             argv = ssh_target_arguments(descriptor) if descriptor else words
+            if len(argv)==2 and Path(argv[0]).name=='steam-ssh' and argv[1] in ('pauseAll','resumeAll'):
+                entry['steamCommand'] = argv[1]
+            if entry['component']=='power' and len(argv)==2 and Path(argv[0]).name=='power-ssh' and argv[1]=='cancel-timer':
+                entry['cancelTimer'] = True
             entry['automatable'] = not informational(entry['component'],argv) and entry['component']!='clipboard'
             key=shlex.join(words)
             entry['shortCommand']=entry['name'] if group['id']=='aliases' else by_command.get(key,'')
@@ -516,6 +523,13 @@ def run_test_action(action_id,text_value,confirmed=None,confirmation=None,*,regi
     # SSH and other registered action paths must not depend on an interactive
     # browser prompt. Enforce the authenticated allowlist and safe argv below.
     item,args,high,is_text=resolve_test_action(action_id,text_value)
+    if item['component']=='steam' and args[1:]==['launch'] and Path(args[0]).name=='steam-ssh':
+        import pc_status
+        return pc_status.launch_steam()
+    if item.get('steamCommand'):
+        import steam_bridge
+        manager_components.require_component_enabled('steam')
+        return steam_bridge.request({'action':item['steamCommand']})
     is_dm_restart=is_display_manager_action(item)
     manager_components.require_component_enabled(item['component'])
     if is_dm_restart:

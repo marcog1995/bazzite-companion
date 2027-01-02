@@ -1,7 +1,7 @@
 // Shared Manager and Remote components. Transport and authority stay with the host.
 globalThis.bcmCompanion = (()=>{
   const paths=Object.freeze(/* shared icons */ {
-  "steam-library": "M3 16l5 2a4 4 0 1 0 5-6l3-3a4 4 0 1 0-3-3l-5 7-5-2 M8 18l3 1a2 2 0 1 0 0-4l-3-2",
+  "steam-library": "M2 12a10 10 0 1 1 1 4 M2 12l7 3a2 2 0 1 1-2 3l-5-2 M6 13.7a3.6 3.6 0 1 1-1 5 M9 13l3-5a4 4 0 1 1 4 4l-4 4 M18 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
   "puzzle": "M3 3h6a3 3 0 1 1 6 0h5v6a3 3 0 1 1 0 6v6h-6a3 3 0 1 0-5 0H3v-6a3 3 0 1 0 0-6Z",
   "preview": "M2 12Q12 -3 22 12Q12 27 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   "search-actions": "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
@@ -19,6 +19,8 @@ globalThis.bcmCompanion = (()=>{
   "shortcuts": "M3 4h18a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M6 8h1m3 0h1m3 0h1m3 0h1M8 10.5h8 M7 15h10l1.5 4.5c.3 1-1.2 1.8-2 .9L15 19H9l-1.5 1.4c-.8.9-2.3.1-2-.9L7 15Z",
   "devices-wake": "M7.5 7h9c2.4 0 4 2.2 4.7 5.2l.6 2.7c.5 2.3-2.2 3.8-3.8 2.1l-2.3-2.3H8.3L6 17c-1.6 1.7-4.3.2-3.8-2.1l.6-2.7C3.5 9.2 5.1 7 7.5 7Z M6 11h4m-2-2v4m7-2h.01m3 2h.01 M12 2v3",
   "audio": "M3 9h4l5-4v14l-5-4H3z M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10",
+  "mic": "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v4 M8 22h8",
+  "mic-off": "M9 9v3a3 3 0 0 0 5.12 2.12 M15 9.34V5a3 3 0 0 0-5.94-.6 M19 11a7 7 0 0 1-1.36 4.16 M5 11a7 7 0 0 0 10.6 6 M12 18v4 M8 22h8 M3 3l18 18",
   "displays": "M3 3h18v14H3z M8 21h8m-4-4v4 M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M12 5v2m0 6v2M7 10h2m6 0h2M8.5 6.5l1.4 1.4m4.2 4.2 1.4 1.4m0-7-1.4 1.4m-4.2 4.2-1.4 1.4",
   "automation": "M3 7h6v6H3z M15 3h6v6h-6z M15 15h6v6h-6z M9 10h3V6h3 M12 10v8h3",
   "select-display": "M3 3h18v14H3z M8 21h8m-4-4v4 M7 10l3 3 7-7",
@@ -28,7 +30,7 @@ globalThis.bcmCompanion = (()=>{
   "settings": "M4 5h16M4 12h16M4 19h16 M8 3v4m8 3v4m-6 3v4",
   "sessions": "M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4",
   "power": "M12 2v9m-5.3-6a8 8 0 1 0 10.6 0",
-  "steam": "M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3 M3 9V5a2 2 0 0 1 2-2h3 M18 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z M11 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z M10 14l3-3M7 15l-4-2",
+  "steam": "M2 12a10 10 0 1 1 1 4 M2 12l7 3a2 2 0 1 1-2 3l-5-2 M6 13.7a3.6 3.6 0 1 1-1 5 M9 13l3-5a4 4 0 1 1 4 4l-4 4 M18 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
   "system": "M9 4H4v16h16V4h-5 M9 2h6v4H9z M7 11h10M7 15h10m-7-6v4m4 0v4",
   "custom": "M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M7 9l3 3-3 3m6 0h4",
   "sync": "M20 8a8 8 0 0 0-13-3L4 8m0-5v5h5m-5 8a8 8 0 0 0 13 3l3-3m0 5v-5h-5",
@@ -89,6 +91,25 @@ globalThis.bcmCompanion = (()=>{
   // Native selects can keep matching :focus-visible after a pointer click.
   document.addEventListener('pointerdown', () => document.documentElement.toggleAttribute('data-pointer-input', true), true);
   document.addEventListener('keydown', () => document.documentElement.removeAttribute('data-pointer-input'), true);
+  const sections='.subtabs,.reference-preview-tabs,.stream-section-tabs,.method-selector,.monitor-selector,.section-pills';
+  function revealSection(bar){
+    const active=bar.querySelector('[aria-selected=true],[aria-pressed=true]');
+    if(!active||bar.scrollWidth<=bar.clientWidth)return;
+    const rect=active.getBoundingClientRect(),bounds=bar.getBoundingClientRect();
+    bar.scrollLeft+=Math.min(0,rect.left-bounds.left-3)+Math.max(0,rect.right-bounds.right+3);
+  }
+  function sectionChanged(bar){
+    if(bar.clientWidth)revealSection(bar);
+    else requestAnimationFrame(()=>{if(bar.isConnected)revealSection(bar);});
+  }
+  window.addEventListener('resize',()=>document.querySelectorAll(sections).forEach(sectionChanged));
+  document.addEventListener('wheel',event=>{
+    const bar=event.target.closest(sections);
+    if(!bar||event.ctrlKey||event.shiftKey||event.deltaX||bar.scrollWidth<=bar.clientWidth)return;
+    const left=bar.scrollLeft;
+    bar.scrollLeft+=event.deltaY*(event.deltaMode===1?16:1);
+    if(left!==bar.scrollLeft)event.preventDefault();
+  },{passive:false});
   // Visual navigation is opt-in. A render, resize or restored open attribute is not a user gesture.
   function reveal(target){
     if(!target)return;
@@ -128,6 +149,7 @@ globalThis.bcmCompanion = (()=>{
     }));
   }
   function showDialog(dialog){
+    dialog.toggleAttribute('data-nested',!!document.querySelector('dialog[open]:not(#streaming-stage):not(.pad-screen)'));
     const heading=dialog.querySelector('h1,h2,h3,.sp-header,[data-calibration-heading]')||dialog;
     if(heading!==dialog)heading.tabIndex=-1;
     heading.setAttribute('autofocus','');
@@ -141,6 +163,7 @@ globalThis.bcmCompanion = (()=>{
         window.scrollTo(left,top);
     },{once:true});
     dialog.showModal();
+    if(document.activeElement!==heading)heading.focus({preventScroll:true});
     dialog.scrollTop=0;
   }
   function result(origin,message,error=false){
@@ -241,6 +264,20 @@ globalThis.bcmCompanion = (()=>{
     } catch {art.hidden=true;}
     return art;
   }
+  // Keep the native option and its accessible label intact. Only break at catalog separators.
+  function deviceLabel(text){
+    const status=text.match(/ (?:\(current\)|— Currently unavailable)$/)?.[0]||'';
+    const [name,...parts]=text.slice(0,text.length-status.length).split(' · ');
+    const content=el('span','','step-copy');
+    content.append(el('span',name));
+    if(parts.length)content.append(el('small',parts.join(' · ')));
+    if(status){
+      const note=el('small',status);
+      if(status===' (current)')note.dataset.tone='success';
+      content.append(note);
+    }
+    return content;
+  }
   function deviceFields(data,params,changed=()=>{},labels={}){
     const fields=stack();
     for(const [key,title] of [['output','Audio output'],['input','Audio input'],['display','Display']]){
@@ -310,6 +347,8 @@ globalThis.bcmCompanion = (()=>{
 
   function parameterLabels(step){
     const p=step.params||{};
+    if(typeof p.id==='number')return [step.labels?.id||'Saved Steam game',
+      'folder' in p?step.labels?.folder||'Saved drive':'','index' in p?'Position '+(p.index+1):''].filter(Boolean);
     if('percent' in p)return [p.percent+'%'];
     if('minutes' in p)return [p.action==='shutdown'?'Power off':'Suspend',duration(p.minutes)];
     if('path' in p||'url' in p||'title' in p)return [p.path||p.url||p.title||''].map(s=>s.slice(0,80));
@@ -336,6 +375,38 @@ globalThis.bcmCompanion = (()=>{
           update();
           return control;
         };
+        if(action.parameter.startsWith('steam')){
+          const search=input('search'),hint=el('small','Loading Steam…'),games=stack();
+          search.placeholder='Search games';search.setAttribute('aria-label',search.placeholder);
+          options.append(search,hint,games);
+          try{
+            const data=await request({op:'steamOptions'});
+            if(step.params!==values||!options.contains(games))return;
+            const draw=()=>{
+              const matches=(data.items||[]).filter(r=>r.name.toLowerCase().includes(search.value.trim().toLowerCase()));
+              const current=data.items?.find(r=>r.id===values.id);
+              if(current)(step.labels??={}).id=current.name;
+              hint.textContent=current?'Selected · '+current.name:matches.length?'Select a game':data.status;
+              games.replaceChildren(...matches.slice(0,12).map(r=>button(r.name,()=>{
+                values.id=r.id;draw();picker.refreshSummary?.();
+                options.dispatchEvent(new Event('change',{bubbles:true}));
+              })));
+            };
+            search.oninput=draw;draw();
+            if(action.parameter==='steamInstall'){
+              const drive=steamDrives(data,values.folder);
+              drive.onchange=()=>{
+                if(drive.value){values.folder=Number(drive.value);(step.labels??={}).folder=drive.selectedOptions[0].textContent;}
+                else delete values.folder;
+                picker.refreshSummary?.();
+              };
+              options.append(field('Install to',drive));
+              enhanceSelects(options);
+            }
+            if(action.parameter==='steamMove')add('index','Queue index (0 is first)','number',0,0,65535);
+          }catch(e){hint.textContent=e.message;}
+          return;
+        }
         switch(action.parameter){
           case 'timer': add('minutes','Minutes','number',5,1,1440);add('action','Action','choice','suspend');break;
           case 'volume':case 'micVolume':add('percent','Volume (%)','number',50);break;
@@ -364,15 +435,16 @@ globalThis.bcmCompanion = (()=>{
         picker.refreshSummary?.();
       }catch(error){host.replaceChildren(el('small',error.message));}
     }
-    const picker=actionPicker(()=>actions,step.id,id=>{
-      if(step.id!==id)delete step.retry;
+    const picker=actionPicker(()=>step.savedAlias?.id===step.id?
+      [...actions.filter(a=>a.id!==step.savedAlias.canonicalId),step.savedAlias]:actions,step.id,id=>{
+      if(step.id!==id){delete step.retry;delete step.savedAlias;}
       step.id=id;
       picker.updateRetry?.();
       delete step.params;
       delete step.labels;
       render(id);
       picker.refreshSummary?.();
-    },title);
+    },title,step.name&&!step.id?step.name:undefined);
     render(step.id);
     picker.parameters=options;
     picker.wrap.append(options);
@@ -523,6 +595,7 @@ globalThis.bcmCompanion = (()=>{
           if(isSelected)btn.classList.add('is-selected');
           btn.dataset.value=item.value;
           const labelSpan=el('span',item.text,'bcm-combo-option-text');
+          if(menu.dataset.parameter||menu.id==='screenAudioDevice')labelSpan.replaceChildren(deviceLabel(item.text));
           btn.append(labelSpan);
           if(isSelected){
             const check=el('span','✓','bcm-combo-check');
@@ -547,8 +620,24 @@ globalThis.bcmCompanion = (()=>{
       (search||listEl)?.removeAttribute('aria-activedescendant');
     };
 
+    const stage=trigger.closest('dialog.floating-editor')?.closest('#streaming-stage');
     const position=()=>{
       if(!panel||!trigger.isConnected)return;
+      if(stage){
+        const bounds=stage.querySelector('#streaming-controls-area').getBoundingClientRect();
+        const rect=trigger.getBoundingClientRect(),gap=4;
+        const width=Math.min(Math.max(rect.width,cfg.searchable?240:160),Math.max(0,bounds.width-2*gap));
+        const left=Math.max(bounds.left+gap,Math.min(rect.left,bounds.right-width-gap));
+        const above=Math.min(bounds.bottom,rect.top)-bounds.top-2*gap;
+        const below=bounds.bottom-Math.max(bounds.top,rect.bottom)-2*gap;
+        const up=below<200&&above>below;
+        const height=Math.max(0,Math.min(340,up?above:below));
+        Object.assign(panel.style,{width:width+'px',left:left+'px',bottom:'auto',maxHeight:height+'px'});
+        const top=up?Math.min(rect.top,bounds.bottom)-gap-panel.offsetHeight:Math.max(rect.bottom,bounds.top)+gap;
+        panel.style.top=top+'px';
+        panel.dataset.placement=up?'top':'bottom';
+        return;
+      }
       const vv=window.visualViewport;
       const vpTop=vv?.offsetTop||0;
       const vpLeft=vv?.offsetLeft||0;
@@ -564,15 +653,15 @@ globalThis.bcmCompanion = (()=>{
       const spaceBelow=vpBottom-rect.bottom-pad;
       const spaceAbove=rect.top-vpTop-pad;
       const openUp=spaceBelow<200&&spaceAbove>spaceBelow;
-      const avail=Math.max(120,Math.min(340,openUp?spaceAbove:spaceBelow));
+      const avail=Math.max(0,Math.min(340,vpHeight-2*pad,(openUp?spaceAbove:spaceBelow)-4));
       panel.style.maxHeight=avail+'px';
       if(openUp){
         panel.style.top='auto';
-        panel.style.bottom=(window.innerHeight-rect.top+4)+'px';
+        panel.style.bottom=(window.innerHeight-Math.min(rect.top,vpBottom-pad)+4)+'px';
         panel.dataset.placement='top';
       }else{
         panel.style.bottom='auto';
-        panel.style.top=(rect.bottom+4)+'px';
+        panel.style.top=(Math.max(rect.bottom,vpTop+pad)+4)+'px';
         panel.dataset.placement='bottom';
       }
     };
@@ -701,6 +790,13 @@ globalThis.bcmCompanion = (()=>{
         if(panel&&!panel.contains(ev.target)&&!trigger.contains(ev.target))dismissOutside(ev);
       };
       document.addEventListener('pointerdown',onOutside,{capture:true,signal:sig});
+      if(stage){
+        stage.addEventListener('streaming-viewport',position,{signal:sig});
+        host.addEventListener('close',()=>close(false),{once:true,signal:sig});
+        const observer=new ResizeObserver(position);
+        for(const element of [host,trigger,panel])observer.observe(element);
+        sig.addEventListener('abort',()=>observer.disconnect(),{once:true});
+      }
       window.addEventListener('resize',position,{signal:sig});
       window.addEventListener('scroll',position,{capture:true,signal:sig});
       window.visualViewport?.addEventListener('resize',position,{signal:sig});
@@ -813,130 +909,365 @@ globalThis.bcmCompanion = (()=>{
       change(defaults);
     }));
   }
-  function quitControl(game,request){
-    const note=el('small');
+  function compact(label,fn,glyph){
+    const control=button(glyph,fn);
+    if(label.startsWith('Launch '))control.replaceChildren(symbol('Play'));
+    control.title=label;
+    control.setAttribute('aria-label',label);
+    return control;
+  }
+  function quitControl(game,control,refresh,message){
+    const note=message||el('small');
     note.setAttribute('role','status');
     const quit=button('Quit Game',async()=>{
-      if(!await bcmCompanion.ask('Force quit '+game.name+'? Unsaved progress may be lost.'))return;
+      if(!await bcmCompanion.ask('Quit the active game? Unsaved progress may be lost.',undefined,'Quit Game',{confirmLabel:'Confirm'}))return;
       try{
-        const response=await request({op:'quitGame',id:game.id,instance:game.instance,confirm:true});
+        const response=await control({action:'steam-798ca80fb189',confirmation:'EXECUTE'});
         note.textContent=response.message;
+        await refresh?.();
       }catch(error){note.textContent=error.message;}
     });
-    return stack(quit,note);
+    return message?quit:stack(quit,note);
   }
-  function transfer(row){
-    const info=stack(el('strong',row.name),el('small',row.phase));
-    if(row.reported)info.append(el('small','Reported '+new Date(row.reported*1000).toLocaleString()));
-    if(row.total){
-      const meter=el('progress');
-      meter.max=row.total;meter.value=row.done;
-      meter.setAttribute('aria-label','Transferred bytes');
-      const mb=n=>(n/1048576).toLocaleString(undefined,{maximumFractionDigits:1});
-      info.append(meter,el('small',mb(row.done)+' / '+mb(row.total)+' MiB'));
+  const steamBytes=n=>n>=1073741824?(n/1073741824).toFixed(1)+' GiB':(n/1048576).toFixed(1)+' MiB';
+  function steamDrives(data,current){
+    const choices=select([['','Choose a drive'],...(data.folders||[]).map(d=>[String(d.index),
+      d.name+' · '+(!d.mounted?'Offline':Number.isFinite(d.free)&&d.free>=0?steamBytes(d.free)+' free':'Space unknown')+(d.primary?' · Default':'')])],String(current??''));
+    choices.setAttribute('aria-label','Steam destination');
+    (data.folders||[]).forEach((d,i)=>choices.options[i+1].disabled=!d.mounted);
+    return choices;
+  }
+  async function steamCommand(request,command,note,refresh){
+    if(note.dataset.pending)return;
+    note.dataset.pending='true';
+    if(command.action==='install')note.dataset.install='true';else delete note.dataset.install;
+    note.textContent='Request sent…';
+    try{
+      const answer=await request({op:'steamCommand',command});
+      note.textContent=answer.message;
+      await refresh();
+    }catch(error){
+      note.textContent=error.message;
+      if(command.action==='install')await refresh();
+    }finally{delete note.dataset.pending;}
+  }
+  function installDialog(game,data,cover,submit){
+    const dialog=el('dialog','','card bcm-question steam-install');
+    const destination=steamDrives(data,data.folders?.find(f=>f.primary&&f.mounted)?.index);
+    const error=el('output'),cancel=button('Cancel',()=>dialog.close());
+    const space=el('small');
+    function describe(){
+      const selected=data.folders?.find(f=>String(f.index)===destination.value);
+      space.textContent=selected?destination.selectedOptions[0].textContent:'';
     }
-    return info;
+    destination.addEventListener('change',describe);describe();
+    const accept=button('Install',async()=>{
+      if(!destination.value||destination.selectedOptions[0]?.disabled){
+        error.textContent='Choose an available Steam library.';return;
+      }
+      const folder=Number(destination.value);
+      dialog.close();
+      await submit(folder);
+    },true);
+    dialog.append(el('h3','Install game'),line(cover(game.id),el('strong',game.name)),
+      field('Steam library',destination),space,el('small','Steam checks required space and licenses before installation.'),
+      error,line(cancel,accept));
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog);enhanceSelects(dialog);showDialog(dialog);
   }
-  function steamPage(root,request,launch,control,desktop=false,initial='Library'){
-    let section=initial,offset=0,data,serial=0;
-    const search=input('search');
-    search.placeholder='Search installed games';
-    search.setAttribute('aria-label',search.placeholder);
-    const filter=select([['all','Installed'],['updates','Updates']]);
-    filter.setAttribute('aria-label','Library filter');
-    const tools=line(search,filter),list=stack(),status=el('small'),note=el('output');
-    const tabs=box('subtabs automation-subtabs');
-    const covers=new Map();
-    function draw(){
-      const generation=++serial;
-      for(const b of tabs.children)b.setAttribute('aria-selected',String(b.textContent===section));
-      tools.hidden=section!=='Library';
-      list.replaceChildren();
-      if(!data)return;
-      const game=data.game;
-      const running=new Set(game?.runningIds||[game?.id]);
-      status.textContent=[data.live?'Steam running':'Steam not detected',data.partial?'Some libraries unavailable':'',
-        section==='Library'&&data.free.length?'Free space · '+data.free.map(n=>(n/1073741824).toFixed(1)+' GiB').join(' / '):'',
-        section==='Downloads'?'Last reported by Steam · transfer only':''].filter(Boolean).join(' · ');
-      const query=search.value.toLowerCase().trim();
-      const rows=section==='Downloads'?data.downloads:section==='Running'?data.items.filter(r=>running.has(r.id)):
-        data.items.filter(r=>r.installed&&(filter.value==='all'||r.update)&&r.name.toLowerCase().includes(query));
-      if(section==='Running'&&game?.id&&!rows.some(r=>r.id===game.id))rows.unshift(game);
-      if(!rows.length){
-        list.append(el('small',section==='Library'?'No matching installed games.':!data.live?'Live status unavailable.':
-          section==='Downloads'?'No operations reported by local manifests.':game?'Game identity unavailable.':'No running game detected.'));
+  function cancelInstallation(game,request,message,refresh){
+    return button('Cancel Installation',async()=>{
+      if(await ask('Remove the partial installation of '+game.name+'?',undefined,'Cancel installation?',{destructive:true,confirmLabel:'Remove files'}))
+        await steamCommand(request,{action:'cancel',id:game.id,confirmed:true},message,refresh);
+    });
+  }
+  function licenseStatus(data){
+    return data.awaiting?data.awaiting.name+' · Awaiting license acceptance. Review each agreement in Steam on the PC.':'';
+  }
+  function downloadList(request,refresh,open,cover){
+    const note=el('output'),tools=line(),rows=stack(),summary=el('small'),host=stack(note,tools,summary,rows);
+    let controls;
+    const entries=new Map();
+    function draw(data){
+      const pending=open&&entries.size&&['starting','reconnecting'].includes(data.connection);
+      rows.inert=!!pending;
+      rows.classList.toggle('sample-paused',!!pending);
+      if(pending){
+        summary.textContent=data.status;
+        for(const button of tools.children)button.disabled=true;
+        controls=null;
         return;
       }
-      if(offset>=rows.length)offset=0;
-      const missing=[];
-      for(const r of rows.slice(offset,offset+8)){
-        const icon=el('span'),active=running.has(r.id);
-        const info=section==='Downloads'?transfer(r):stack(el('strong',r.name),el('small',active?'Running':r.update?'Update required':'Installed'));
-        if(active&&r.id===game?.id&&Number.isFinite(game.minutes))info.append(el('small',game.minutes+' min'));
-        const row=box('automation-entry',line(icon,info));
-        const paint=art=>icon.replaceChildren(art?gameImage(art,60,desktop):symbol('controllers'));
-        paint(covers.get(r.id));
-        if(!covers.has(r.id))missing.push([r.id,paint]);
-        if(section==='Library'&&launch&&!active&&!r.phase)row.append(button('Launch',async()=>{
-          if(await bcmCompanion.ask('Launch '+r.name+' through Steam?')){
-            try{note.textContent=(await launch({op:'launch',app:'steam-'+r.id})).message;}
-            catch(error){note.textContent=error.message;}
-          }
-        }));
-        if(section==='Running'&&control&&game?.instance&&game.id===r.id)row.append(quitControl(game,request));
-        list.append(row);
+      const caps=data.caps||[], queue=(data.downloads||[]).filter(r=>!r.complete);
+      const current=queue.find(r=>r.working)||queue[0];
+      const items=open?(current?[current]:[]):data.downloads||[];
+      summary.textContent=open?[licenseStatus(data),queue.length>1?(queue.length-1)+' more pending':''].filter(Boolean).join(' · '):'';
+      const key=JSON.stringify([caps,data.paused,items.some(r=>!r.complete)]);
+      if(key!==controls){
+        controls=key;
+        tools.replaceChildren();
+        const all=data.paused?'resumeAll':'pauseAll';
+        if(caps.includes(all)&&(data.paused||items.some(r=>!r.complete)))
+          tools.append(button(data.paused?'Resume all':'Pause all',()=>steamCommand(request,{action:all},note,refresh)));
+        if(open)tools.append(button('Open Steam',open));
       }
-      if(rows.length>8){
-        const prev=button('Previous',()=>{offset-=8;draw();}),next=button('Next',()=>{offset+=8;draw();});
-        prev.disabled=!offset;next.disabled=offset+8>=rows.length;
-        list.append(line(prev,el('small',(offset+1)+'–'+Math.min(offset+8,rows.length)+' / '+rows.length),next));
-      }
-      if(missing.length)setTimeout(async()=>{
-        if(generation!==serial||!root.isConnected)return;
-        try{
-          const art=await request({op:'steamArt',ids:missing.map(([id])=>id)});
-          if(generation!==serial)return;
-          for(const [id,paint] of missing){
-            if(covers.size>=32)covers.delete(covers.keys().next().value);
-            covers.set(id,art[id]||'');paint(art[id]);
-          }
-        }catch{/* Covers are optional. */}
-      },300);
+      const ids=new Set(items.map(r=>r.id));
+      for(const [id,entry] of entries)if(!ids.has(id)){entry.root.remove();entries.delete(id);}
+      if(!items.length){rows.textContent=!data.downloads?data.status||'Download state unknown.':data.awaiting?'':data.idle?'No downloads.':'Waiting for queue details…';return;}
+      if(!entries.size)rows.replaceChildren();
+      const last=Math.max(...items.map(r=>r.index));
+      items.forEach((r,i)=>{
+        const id=r.id;
+        let entry=entries.get(id);
+        if(!entry){
+          const title=el('strong'),phase=el('small'),stats=el('small'),bar=el('progress'),actions=line();
+          bar.max=100;bar.setAttribute('aria-label','Overall progress');
+          const message=el('small');
+          const root=box('automation-entry steam-transfer',stack(title,phase,bar,stats,message),actions);
+          if(cover)root.prepend(cover(id));
+          entry={root,title,phase,stats,bar,actions,message};entries.set(id,entry);
+        }
+        if(rows.children[i]!==entry.root)rows.insertBefore(entry.root,rows.children[i]||null);
+        entry.title.textContent=(r.index>=0?(r.index+1)+'. ':'')+r.name;
+        const measured=Number.isFinite(r.pct)&&r.pct>=0&&r.pct<=100;
+        entry.phase.dataset.tone=r.error?'error':r.complete?'success':r.paused?'warning':'';
+        entry.phase.textContent=r.phase+(measured?' · Overall '+Number(r.pct.toFixed(2))+'%':'');
+        entry.bar.hidden=!measured;
+        if(measured)entry.bar.value=r.pct;
+        entry.stats.textContent=[r.total>0&&r.done>=0&&r.done<=r.total?'Transfer '+steamBytes(r.done)+' / '+steamBytes(r.total):'',
+          r.working&&r.network>0?'Network '+steamBytes(r.network)+'/s':'',
+          r.working&&r.disk>0?'Disk '+steamBytes(r.disk)+'/s':'',
+          r.working&&Number.isFinite(r.eta)&&r.eta>0&&r.eta<604800?'ETA '+Math.floor(r.eta/60)+'m '+r.eta%60+'s':''].filter(Boolean).join(' · ');
+        const signature=JSON.stringify([key,r.index,last,r.paused,r.active,r.cancelable,r.complete,r.error,r.name]);
+        if(signature===entry.signature)return;
+        entry.signature=signature;entry.actions.replaceChildren();
+        function add(label,action,index){
+          if(!caps.includes(action))return;
+          entry.actions.append(button(label,async()=>{
+            const cmd={action,id};
+            if(index!=null)cmd.index=index;
+            await steamCommand(request,cmd,entry.message,refresh);
+          }));
+        }
+        if(r.complete){add('Clear completed','clear');return;}
+        if(!data.paused){
+          if(r.paused||r.error)add('Resume','resume');
+          else if(r.active||r.index>=0)add('Pause','pause');
+        }
+        if(open)return;
+        if(!r.paused||data.paused){
+          if(r.index<0)add('Queue','queue');
+          if(r.index>0)add('Prioritize','move',0);
+          if(r.index>1)add('Move up','move',r.index-1);
+          if(r.index>=0&&r.index<last)add('Move down','move',r.index+1);
+        }
+        if(r.cancelable&&caps.includes('cancel'))entry.actions.append(cancelInstallation(r,request,entry.message,refresh));
+      });
     }
-    const reset=()=>{offset=0;draw();};
-    search.oninput=filter.onchange=reset;
+    return {host,draw};
+  }
+  function steamPage(root,request,launch,control,desktop=false,initial='Library'){
+    let section=initial,data={},version='',timer,serial=0;
+    const search=input('search'),filter=select([['all','All games'],['yes','Installed'],['no','Not installed']]);
+    search.placeholder='Search games';search.setAttribute('aria-label',search.placeholder);
+    filter.setAttribute('aria-label','Installation');
+    const owner=select([['all','Any owner'],['mine','Owned'],['shared','Shared']]);
+    owner.setAttribute('aria-label','Ownership');
+    const sort=select([['az','Title A–Z'],['za','Title Z–A'],['installed','Installed first']]);
+    sort.setAttribute('aria-label','Sort games');
+    const tools=box('steam-filters',search,filter,owner,sort),list=stack(),status=el('small'),note=el('output');
+    const start=button('Launch Steam',async()=>{
+      const response=await request({op:'launchSteam'});
+      note.textContent=response.message;
+      await refresh();
+      if(data.connection!=='closed')note.textContent='';
+    },true);
+    const detail=el('small');
+    const info=details('Connection details',detail);
+    const tabs=box(desktop?'subtabs':'subtabs steam-remote-tabs'),downloads=downloadList(request,refresh,null,cover);
+    const body=stack(tabs,line(status,start),note,tools,list,downloads.host,info);
+    body.classList.add('steam-tools');
+    const artQueue=new Map(),cache=new Map(),messages=new Map();
+    function cover(id){
+      const icon=el('span','','steam-art');
+      const key=String(id);
+      icon.dataset.game=key;
+      icon.append(symbol('controllers'));
+      if(cache.get(key))icon.replaceChildren(gameImage(cache.get(key),48,desktop));
+      else if(!cache.has(key))observer.observe(icon);
+      return icon;
+    }
+    let limit=30,artTimer;
+    const scheduleArt=ms=>{if(!artTimer)artTimer=setTimeout(()=>{artTimer=null;paintArt();},ms);};
+    let loading=false;
+    async function paintArt(){
+      if(loading||!body.isConnected||!artQueue.size)return;
+      loading=true;
+      const group=[...artQueue].slice(0,8);
+      for(const [icon] of group)artQueue.delete(icon);
+      try{
+        const art=await request({op:'steamArt',ids:group.map(([,id])=>id)});
+        for(const [icon,id] of group){
+          observer.unobserve(icon);
+          if(cache.size>=64)cache.delete(cache.keys().next().value);
+          cache.set(id,art[id]||'');
+          if(art[id]&&icon.isConnected)icon.replaceChildren(gameImage(art[id],48,desktop));
+        }
+      }catch{/* Local covers are optional. */}
+      loading=false;
+      if(artQueue.size)scheduleArt(450);
+    }
+    const observer=new IntersectionObserver(entries=>{
+      for(const e of entries){
+        if(!e.isIntersecting)artQueue.delete(e.target);
+        else if(e.target.dataset.game)artQueue.set(e.target,e.target.dataset.game);
+        else if(e.target.isConnected){observer.unobserve(e.target);e.target.remove();e.target.more();}
+      }
+      if(artQueue.size)scheduleArt(180);
+    });
+    function draw(force=false){
+      for(const b of tabs.children){b.setAttribute('aria-selected',String(b.textContent===section));b.tabIndex=b.textContent===section?0:-1;}
+      const unavailable=data.connection&&data.connection!=='connected';
+      tools.hidden=section!=='Library'||!!unavailable;
+      list.hidden=section==='Downloads'||!!unavailable;
+      downloads.host.hidden=section!=='Downloads'||!!unavailable;
+      status.textContent=licenseStatus(data)||data.status||'Connecting to Steam…';
+      list.classList.toggle('steam-library-grid',section==='Library');
+      start.hidden=!control||data.connection!=='closed';
+      info.hidden=!data.detail;detail.textContent=data.detail||'';
+      if(unavailable){version='';return;}
+      if(section==='Downloads'){downloads.draw(data);return;}
+      const game=data.game;
+      const signature=JSON.stringify([section,data.items,data.caps,data.folders?.map(f=>[f.index,f.mounted]),game?.instance,
+        game?.runningIds,data.awaiting,data.downloads?.filter(d=>!d.complete).map(d=>[d.id,d.cancelable,d.paused])]);
+      if(!force&&signature===version){
+        if(section==='Library')status.textContent+=' · '+list.dataset.count+' games';
+        return;
+      }
+      version=signature;
+      for(const node of list.querySelectorAll('.steam-art,.steam-more')){
+        observer.unobserve(node);artQueue.delete(node);
+      }
+      list.replaceChildren();
+      const transfers=new Map(data.downloads?.filter(d=>!d.complete).map(d=>[d.id,d]));
+      const running=new Set((game?.runningIds||[game?.id]).map(String));
+      const query=search.value.toLowerCase().trim();
+      const rows=(data.items||[]).filter(r=>section==='Running'?running.has(String(r.id)):
+        (filter.value==='all'||r.installed===(filter.value==='yes'))&&(owner.value==='all'||r.shared===(owner.value==='shared'))&&
+        r.name.toLowerCase().includes(query));
+      if(sort.value==='za')rows.reverse();
+      if(sort.value==='installed')rows.sort((a,b)=>Number(b.installed)-Number(a.installed));
+      list.dataset.count=rows.length;if(section==='Library'&&data.items)status.textContent+=' · '+rows.length+' games';
+      if(section==='Running'&&game?.id&&!rows.some(r=>String(r.id)===game.id))rows.unshift(game);
+      if(!rows.length){list.append(el('small',section==='Running'?'No running game detected.':data.items?.length?'No matching games.':'Waiting for the Steam library.'));return;}
+      let offset=0;
+      function more(){
+        if(offset)limit+=30;
+        for(const r of rows.slice(offset,limit)){
+          const id=r.id, icon=cover(id),active=running.has(String(id))||r.running;
+
+          const pending=transfers.get(id);
+          const waiting=data.awaiting?.id===id;
+          const copy=box('automation-entry-copy',el('strong',r.name),el('small',
+            [active?'Running':waiting?'Awaiting license acceptance':pending?pending.phase||'In downloads':r.installed?'Installed':'Not installed',r.shared?'Shared':'Owned',
+              active&&game?.minutes!=null?game.minutes+' min':''].filter(Boolean).join(' · ')));
+          if(!messages.has(id))messages.set(id,el('small'));
+          const message=messages.get(id);
+          if(message.dataset.install&&(waiting||pending||r.ready))message.textContent='';
+          const actions=line();
+          const row=box('automation-entry steam-game',icon,copy,actions,message);
+          if(section==='Running'){
+            if(control&&String(id)===game?.id)actions.append(quitControl(game,control,refresh,message));
+          }else if(!active&&pending?.cancelable&&data.caps?.includes('cancel')){
+            actions.append(cancelInstallation(r,request,message,refresh));
+          }else if(!active&&!pending&&!waiting){
+            if(r.installed&&launch)actions.append(compact('Launch '+r.name,async()=>{
+              if(await ask('Launch '+r.name+' through Steam?',undefined,'Launch game?',{confirmLabel:'Launch'})){
+                try{note.textContent=(await launch({op:'launch',app:'steam-'+id})).message;}
+                catch(e){note.textContent=e.message;}
+              }
+            }));
+            if(!r.installed&&!data.awaiting&&data.caps?.includes('install'))actions.append(button('Install',()=>{
+              if(!message.dataset.pending)installDialog(r,data,cover,folder=>
+                steamCommand(request,{action:'install',id,folder},message,refresh));
+            }));
+            if(r.installed&&r.ready&&data.caps?.includes('uninstall'))actions.append(button('Uninstall',async()=>{
+              if(await ask('Remove local game files for '+r.name+'?',undefined,'Uninstall game?',{destructive:true,confirmLabel:'Uninstall'}))
+                await steamCommand(request,{action:'uninstall',id,confirmed:true},message,refresh);
+            }));
+          }
+          list.append(row);
+        }
+        offset=limit;
+        if(offset<rows.length){const next=el('span','Loading more…','steam-more');next.more=more;list.append(next);observer.observe(next);}
+      }
+      more();
+    }
+    search.oninput=filter.onchange=owner.onchange=sort.onchange=()=>{limit=30;draw(true);};
     tabs.setAttribute('role','tablist');
+    tabs.setAttribute('aria-label','Steam sections');
+    tabs.onkeydown=event=>{
+      const buttons=[...tabs.children],i=buttons.indexOf(event.target);
+      const next={ArrowLeft:(i+2)%3,ArrowRight:(i+1)%3,Home:0,End:2}[event.key];
+      if(next==null||i<0)return;
+      event.stopPropagation();event.preventDefault();buttons[next].click();buttons[next].focus();
+    };
     for(const key of ['Library','Downloads','Running']){
-      const b=button(key,()=>{section=key;reset();});
+      const b=button(key,async()=>{if(section===key)return;section=key;version='';draw(true);sectionChanged(tabs);await refresh();});
+      if(desktop)b.className='';
       b.setAttribute('role','tab');tabs.append(b);
     }
-    const body=stack(tabs,tools,status,list,note);
     root.replaceChildren(body);
-    status.textContent='Loading Steam…';
-    draw();
+    enhanceSelects(tools);
     async function refresh(){
+      clearTimeout(timer);
+      const token=++serial;
       try{
-        const fresh=await request({op:'steam'});
-        if(JSON.stringify(data)!==JSON.stringify(fresh)){data=fresh;draw();}
-      }catch{data=null;draw();status.textContent='Steam information unavailable.';}
-      if(body.isConnected)setTimeout(()=>{if(body.isConnected&&body.getClientRects().length)refresh();},10000);
+        const next=await request({op:section==='Downloads'?'downloads':'steam'});
+        if(token!==serial||!body.isConnected)return;
+        data=section==='Downloads'?{...next,items:data.items,game:data.game}:next;draw();
+      }catch{
+        if(token!==serial||!body.isConnected)return;
+        data={connection:'unavailable',status:'Steam connection unavailable'};draw();
+      }
+      timer=setTimeout(()=>{
+        if(body.isConnected&&body.getClientRects().length)refresh();else observer.disconnect();
+      },data.connection==='starting'||data.connection==='reconnecting'?2500:section==='Downloads'?2000:6000);
     }
-    refresh();
+    draw();sectionChanged(tabs);refresh();
   }
   let timer,generation=0,resume;
-  function monitor(root,request,preferences,arrange,desktop=false,downloads=null){
+  function monitor(root,request,preferences,arrange,desktop=false,downloads=null,control=null){
     clearTimeout(timer);
     document.removeEventListener("visibilitychange",resume);
     const version=++generation;
-    const panels=Object.fromEntries([...root.querySelectorAll(':scope > [data-panel=downloads],:scope > [data-panel=game],:scope > [data-panel=status]')]
+    const panels=Object.fromEntries([...root.querySelectorAll(':scope > [data-panel=game],:scope > [data-panel=status]')]
       .map(panel=>[panel.dataset.panel,panel]));
-    let lastGame,lastDownloads;
+    let lastGame,metricKey;
+    const cells=[];
+    const running=stack(),panel=downloads&&downloadList(request,async()=>panel.draw(await request({op:'downloads'})),downloads);
+    const steam=stack(running);
+    if(panel)steam.append(panel.host);
     function paint(key,title,node){
       if(!node){panels[key]?.remove();return;}
       const panel=panels[key] ||= el('section','',desktop?'panel':'card');
       panel.dataset.panel=key;
-      panel.replaceChildren(el(desktop?'h3':'h2',title),node);
+      if(panel.lastElementChild!==node)panel.replaceChildren(el(desktop?'h3':'h2',title),node);
       if(!panel.isConnected)root.append(panel);
+    }
+    function unavailable(key,title){
+      if(!panels[key]?.isConnected)paint(key,title,el('small'));
+      const panel=panels[key];
+      panel.classList.add('sample-missing');
+      panel.lastElementChild.inert=true;
+      panel.firstElementChild.textContent=title+' · Temporarily unavailable';
+    }
+    function ready(key,title){
+      const panel=panels[key];
+      if(!panel?.classList.contains('sample-missing'))return;
+      panel.classList.remove('sample-missing');
+      panel.lastElementChild.inert=false;
+      panel.firstElementChild.textContent=title;
     }
     let artKey='',artData='';
     const tick=async()=>{
@@ -947,33 +1278,48 @@ globalThis.bcmCompanion = (()=>{
         timer=setTimeout(run,2000);
         return;
       }
-      const visible=k=>!prefs.hidden?.includes(k);
+      const visible=k=>!prefs.hidden?.includes(k)&&(k==='game'?prefs.showSteam:prefs.showStatus)!==false;
       const selection=prefs.metrics||Object.keys(metricNames);
       const enabled=visible('status')&&selection.length>0;
+      if(!visible('game'))paint('game','',null);
+      if(!enabled)paint('status','',null);
       if(!enabled&&!visible('game'))return;
       try{
-        const data=await request({metrics:enabled,game:visible('game'),artKey});
+        const data=await request({metrics:enabled,game:visible('game'),steam:visible('game')&&!!downloads,artKey});
         if(version!==generation||!root.isConnected)return;
-        const summary=box('metric-sections');
         const rows=data.rows.filter(row=>selection.includes(row.group));
-        for(const [name,metrics] of [['Utilization',rows.filter(row=>row.percent!=null)],
-          ['Telemetry',rows.filter(row=>row.percent==null)]]){
-          if(!metrics.length)continue;
-          const values=box('metric-grid');
-          for(const row of metrics){
-            const block=stack(el('small',row.name),el('strong',row.value+(row.percent!=null&&!row.value.endsWith('%')?' · '+row.percent+'%':'')));
-            if(row.percent!=null){
-              const meter=el('progress');
-              meter.max=100;
-              meter.value=row.percent;
-              meter.setAttribute('aria-label',row.name);
-              block.append(meter);
+        if(enabled&&rows.length){
+          const ordered=[...rows.filter(r=>r.percent!=null),...rows.filter(r=>r.percent==null)];
+          const key=JSON.stringify(ordered.map(r=>[r.name,r.percent!=null]));
+          if(key!==metricKey||!panels.status?.isConnected){
+            metricKey=key;
+            cells.length=0;
+            const summary=box('metric-sections');
+            for(const name of ['Utilization','Telemetry']){
+              const grid=box('metric-grid');
+              for(const row of ordered){
+                if((row.percent!=null)!==(name==='Utilization'))continue;
+                const value=el('strong'),block=stack(el('small',row.name),value);
+                let meter;
+                if(row.percent!=null){
+                  meter=el('progress');meter.max=100;meter.setAttribute('aria-label',row.name);
+                  block.append(meter);
+                }
+                cells.push({value,meter});
+                grid.append(block);
+              }
+              if(grid.childElementCount)summary.append(box('metric-section',el('small',name),grid));
             }
-            values.append(block);
+            paint('status','PC Status',summary);
           }
-          summary.append(box('metric-section',el('small',name),values));
-        }
-        paint('status','PC Status',enabled&&summary.childElementCount?summary:null);
+          ready('status','PC Status');
+          ordered.forEach((row,i)=>{
+            const {value,meter}=cells[i];
+            const label=row.value+(meter&&!row.value.endsWith('%')?' · '+row.percent+'%':'');
+            if(value.textContent!==label)value.textContent=label;
+            if(meter&&meter.value!==row.percent)meter.value=row.percent;
+          });
+        }else if(enabled)unavailable('status','PC Status');
         const game=visible('game')?data.game:null;
         if(!game?.id){artKey='';artData='';}
         else if(Object.hasOwn(game,'art')){artKey=game.artKey||'';artData=game.art||'';}
@@ -989,18 +1335,23 @@ globalThis.bcmCompanion = (()=>{
               info.prepend(gameImage(game.art,112,desktop));
             }
           }else if(info)info.prepend(symbol('controllers'));
-          if(info&&game.instance)info.append(quitControl(game,request));
-          paint('game','Currently Playing',info);
+          const message=el('small');
+          if(info&&control)info.append(quitControl(game,control,resume,message));
+          info?.classList.add('steam-running');
+          running.replaceChildren(...(info?[info,message]:[el('small','No running game detected.')]));
+          running.hidden=prefs.gameAccess===false;
         }
-        const pending=downloads&&visible('game')?data.downloads:null;
-        const key=JSON.stringify(pending);
-        if(key!==lastDownloads){
-          lastDownloads=key;
-          paint('downloads','Active Downloads',pending?.length?stack(transfer(pending[0]),
-            ...pending.slice(1).map(r=>el('small',r.name+' · '+r.phase)),button('Downloads',downloads)):null);
+        if(visible('game')){
+          ready('game','Steam Status');
+          panel?.draw(data.downloads||{});
+          if(!steam.isConnected)paint('game','Steam Status',steam);
         }
         arrange?.();
-      }catch{lastDownloads=undefined;paint('downloads','',null);paint('status','',null);paint('game','',null);}
+      }catch{
+        if(version!==generation)return;
+        if(enabled)unavailable('status','PC Status');
+        if(visible('game'))unavailable('game','Steam Status');
+      }
       if(version===generation&&!document.hidden)timer=setTimeout(run,enabled?2000:4000);
     };
     let busy=false;
@@ -1020,7 +1371,7 @@ globalThis.bcmCompanion = (()=>{
       const data=await request({op:'get'});
       const flags={};
       const flag=(key,text)=>flags[key]=check(text,data[key]);
-      const categories=checks({files:'File transfers',connect:'Device connections',pair:'New pairings',battery:'Low battery',timer:'Power Timer',warnings:'Connection failures'},data.categories);
+      const categories=checks({steam:'Steam Downloads',files:'File transfers',connect:'Device connections',pair:'New pairings',battery:'Low battery',timer:'Power Timer',warnings:'Connection failures'},data.categories);
       const selected=checks(metricNames,data.metrics);
       root.prepend(stack(details('System tray and startup',stack(
         ...(startup?[startup]:[]),flag('autostart','Start the Manager window at KDE login'),flag('minimized','Start in the tray at login'),
@@ -1030,7 +1381,8 @@ globalThis.bcmCompanion = (()=>{
         details('Desktop Notifications',stack(flag('notify','Enable desktop notifications'),categories,
           el('small','Requires the running Remote service. Received file names can appear in notification history.'),
           line(button('Send test',async()=>{await request({op:'test'});out.textContent='Sent to the desktop.';})))),
-        details('PC Status metrics',selected),
+        details('Dashboard',stack(line(flag('showStatus','PC Status'),flag('showSteam','Steam Status')),
+          details('PC Status metrics',selected))),
         line(button('Save desktop settings',async()=>{
           const values=Object.fromEntries(Object.entries(flags).map(([key,label])=>[key,label.firstChild.checked]));
           const saved=await request({...values,op:'save',categories:categories.values(),metrics:selected.values()});
@@ -1090,6 +1442,7 @@ globalThis.bcmCompanion = (()=>{
     ['Audio',['output+','input+'],['output','notOutput','input','notInput','outputAvailable','outputUnavailable','inputAvailable','inputUnavailable']],
     ['Power Timer',[],['timer','noTimer']],
     ['Devices',['device+','device-','controllerBattery+'],['connected','absent','controller']],
+    ['Steam',['download+','finished+','allFinished+'],['downloadsActive','downloadsInactive']],
     ['Applications & Games',['app+','app-','game+','game-'],['running','stopped']],
     ['Streaming & Remote',['stream+','stream-','remote+','remote-'],['stream','offline']],
     ['Display, Network & Power',['display+','display-','layout+','network+','network-','ac+','battery+'],
@@ -1188,7 +1541,7 @@ globalThis.bcmCompanion = (()=>{
           params.append(...filter.nodes);
           read=preview=>{
             const {deviceType,targets,targetName}=filter.values(preview);
-            return {kind:k,deviceType,ids:targets,...(preview&&targetName?{labels:{selection:targetName}}:{})};
+            return {kind:k,deviceType,ids:targets,...(preview===true&&targetName?{labels:{selection:targetName}}:{})};
           };
           return;
         }
@@ -1198,6 +1551,7 @@ globalThis.bcmCompanion = (()=>{
         params.append(field('Source',menu));
         enhanceSelects(params);
         read=preview=>{
+          if(preview==='dirty')return {kind:k,ids:menu.disabled?initial.ids||[]:menu.value?[menu.value]:[]};
           if(preview)return {kind:k,labels:{source:menu.selectedOptions[0]?.text||'Unavailable'}};
           if(menu.disabled||!any&&!menu.value)throw Error('Choose an available condition source.');
           return {kind:k,ids:menu.value?[menu.value]:[]};
@@ -1227,7 +1581,10 @@ globalThis.bcmCompanion = (()=>{
       }
       for(const [value,title] of [['all','All (AND)'],['any','Any (OR)']]){
         const b=el('button',title,'btn');
-        b.type='button';b.value=value;b.onclick=()=>choose(value);
+        b.type='button';b.value=value;b.onclick=()=>{
+          choose(value);
+          policy.dispatchEvent(new Event('change',{bubbles:true}));
+        };
         policy.append(b);
       }
       choose(match);
@@ -1256,12 +1613,16 @@ globalThis.bcmCompanion = (()=>{
           row.node.remove();
           if(nested&&!rows.length)remove();
           update();
+          list.dispatchEvent(new Event('change',{bubbles:true}));
         };
         const row=data.items?group(data,true,drop):leaf(data,drop);
         rows.push(row);
         list.append(row.node);
         update();
-        if(editing)reveal(row.node);
+        if(editing){
+          list.dispatchEvent(new Event('change',{bubbles:true}));
+          reveal(row.node);
+        }
       }
       for(const row of saved.items||[])append(row,false);
       update();
@@ -1288,11 +1649,13 @@ globalThis.bcmCompanion = (()=>{
     const sources=details('Select devices',multiple);
     let boxes=[],serial=0,ready=false;
     const filter=select([['any','Any Device'],['type','Device Type'],['selected','Selected Devices']],
-      item.targets?.length||item.event==='wake-selected'||item.event==='wake-none-selected'?'selected':item.deviceType&&item.deviceType!=='any'?'type':'any');
+      item.selectDevices||item.targets?.length||item.event==='wake-selected'||item.event==='wake-none-selected'?'selected':item.deviceType&&item.deviceType!=='any'?'type':'any');
     const filterField=field('Device Filter',filter);
     function describeDevices(){
       const names=boxes.filter(b=>b.checked).map(b=>b.parentElement.textContent);
-      sources.firstChild.textContent=names.length?'Selected Devices · '+names.join(', '):'Select devices';
+      const copy=el('span','','step-copy');
+      copy.append(el('strong',names.length?'Selected Devices':'Select devices'),...names.map(deviceLabel));
+      sources.firstChild.replaceChildren(copy);
     }
     multiple.onchange=describeDevices;
     const selected=()=>!filterField.hidden&&filter.value==='selected';
@@ -1349,6 +1712,12 @@ globalThis.bcmCompanion = (()=>{
       const trigger=selected()?({'wake-any':'wake-selected','wake-none':'wake-none-selected'})[event.value]:null;
       const targetName=selected()?boxes.filter(b=>b.checked).map(b=>b.parentElement.textContent).join(', ')||'Choose devices':
         single.hidden?'':target.selectedOptions[0]?.text;
+      if(preview==='dirty'){
+        const pending=!ready&&(typeField.hidden?item.event===event.value:item.deviceType===type.value);
+        return {event:trigger||event.value,...filters(),filter:filterField.hidden?'':filter.value,
+          targets:[...(pending&&selected()?item.targets||[]:targets)].sort(),
+          target:single.hidden?'':pending?item.target||'':target.value};
+      }
       return {event:trigger||event.value,...filters(),targets,target:single.hidden?'':target.value,...(preview?{targetName}:{})};
     }};
   }
@@ -1520,7 +1889,7 @@ globalThis.bcmCompanion = (()=>{
         addElse.hidden=!hasIf||!!otherwise.length;
         elseSection.hidden=!hasIf||!otherwise.length;
       };
-      let available;
+      let available,baseline=null;
       page.refreshChoices=()=>draw();
       const draw=()=>{
         available=state.actions.filter(a=>a.automatable!==false&&(kind!=='routine'||a.group!=='Routines') &&
@@ -1528,6 +1897,9 @@ globalThis.bcmCompanion = (()=>{
         drawBranch(steps,sequence);
         if(kind==='profile')drawBranch(otherwise,alternative);
         syncElse();
+        enhanceSelects(sequence);
+        enhanceSelects(alternative);
+        if(baseline!==null)syncDirty();
       };
       function drawBranch(steps,sequence){
         const open=steps.filter(step=>step.expanded);
@@ -1554,12 +1926,20 @@ globalThis.bcmCompanion = (()=>{
               button('Remove',()=>{steps.splice(i,1);draw();})));
             part.append(options);
           }
-          const summary=()=>[(i+1)+'. '+(available.find(a=>a.id===step.id)?.name||step.name||'Select action'),
-            ...parameterLabels(step)||Object.keys(step.params||{}).map(key=>picker.parameters.querySelector('select[data-parameter="'+CSS.escape(key)+'"]')?.selectedOptions[0]?.textContent||step.labels?.[key]||'Saved device'),
-            step.delay?'Pre-run delay '+step.delay+'s':'',step.onFailure==='continue'?'Continue on failure':'',retryText(step)].filter(Boolean).join(' · ');
-          const row=details(summary(),part);
+          const summary=()=>{
+            const copy=el('span','','step-copy');
+            copy.append(el('strong',(i+1)+'. '+(available.find(a=>a.id===step.id)?.name||step.name||'Select action')));
+            const targets=parameterLabels(step)||Object.keys(step.params||{}).map(key=>picker.parameters.querySelector('select[data-parameter="'+CSS.escape(key)+'"]')?.selectedOptions[0]?.textContent||step.labels?.[key]||'Saved device');
+            copy.append(...targets.map(deviceLabel));
+            const policy=[step.delay?'Pre-run delay '+step.delay+'s':'',step.onFailure==='continue'?'Continue on failure':'',retryText(step)].filter(Boolean).join(' · ');
+            if(policy)copy.append(el('small',policy));
+            return copy;
+          };
+          const row=details('',part);
+          row.classList.add('step-detail');
           row.open=!step.id||open.includes(step);
-          picker.refreshSummary=()=>{row.firstChild.textContent=summary();};
+          picker.refreshSummary=()=>row.firstChild.replaceChildren(summary());
+          picker.refreshSummary();
           row.ontoggle=()=>{step.expanded=row.open;picker.refreshSummary();};
           return row;
         }));
@@ -1609,7 +1989,7 @@ globalThis.bcmCompanion = (()=>{
       if(modeFilter.value!=='any'){
         const legacy=line(el('small','Legacy mode restriction · '+modeFilter.selectedOptions[0].text+
           (wake?' at startup or before sleep':' after delays')),button('Remove restriction',()=>{
-            modeFilter.value='any';legacy.remove();
+            modeFilter.value='any';legacy.remove();syncDirty();
           }));
         advanced.append(legacy);
       }
@@ -1659,7 +2039,7 @@ globalThis.bcmCompanion = (()=>{
       function draft(preview=false){
         function snapshot(branch,host){
           return branch.map((step,i)=>{
-            if(!preview)return savedStep(step);
+            if(!preview||preview==='dirty')return savedStep(step);
             const labels={...step.labels};
             for(const menu of host.children[i].querySelectorAll('select[data-parameter]')){
               if(menu.value)labels[menu.dataset.parameter]=menu.selectedOptions[0].text;
@@ -1673,7 +2053,7 @@ globalThis.bcmCompanion = (()=>{
         if(kind==='profile'){
           Object.assign(data,conditions.values(preview),parameters.read());
           if(cycles[when.value])data.cycle=when.value;
-          else if(preview)data.eventLabel=when.selectedOptions[0]?.text;
+          else if(preview===true)data.eventLabel=when.selectedOptions[0]?.text;
           Object.assign(data,{modeFilter:modeFilter.value,executionDelay:Number(execDelay.value)||0});
         }
         const tree=predicates.read(preview);
@@ -1682,9 +2062,9 @@ globalThis.bcmCompanion = (()=>{
       }
       const submit=async(checkOnly=false)=>{
         const all=[...steps,...(hasIf?otherwise:[])];
-        if(!name.value.trim()||!steps.length||all.some(s=>!available.some(a=>a.id===s.id)))throw Error('Enter a name and select each action.');
+        if(!name.value.trim()||!steps.length||all.some(s=>s.savedAlias?.id!==s.id&&!available.some(a=>a.id===s.id)))throw Error('Enter a name and select each action.');
         for(const step of all){
-          const type=available.find(a=>a.id===step.id).parameter;
+          const type=(step.savedAlias||available.find(a=>a.id===step.id)).parameter;
           const valid=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
           if(type==='timer'&&!valid(step.params?.minutes,1,1440))throw Error('Choose 1 to 1440 whole minutes.');
           if(['volume','micVolume'].includes(type)&&!valid(step.params?.percent,0,100))throw Error('Choose a whole percentage from 0 to 100.');
@@ -1693,7 +2073,7 @@ globalThis.bcmCompanion = (()=>{
           if(checkOnly)throw Error('Restore a condition or save without Else.');
           if(!await bcmCompanion.ask('Save without conditions and remove all Else actions?'))return;
         }
-        if(!checkOnly&&all.some(s=>available.find(a=>a.id===s.id).risk)&&!await bcmCompanion.ask('Allow disruptive or custom actions to run without another prompt?'))return;
+        if(!checkOnly&&all.some(s=>(s.savedAlias||available.find(a=>a.id===s.id)).risk)&&!await bcmCompanion.ask('Allow disruptive or custom actions to run without another prompt?'))return;
         if(kind==='schedule'){
           normalizeTime();
           if(!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(clock.value))throw Error('Enter PC time as HH:MM.');
@@ -1707,25 +2087,11 @@ globalThis.bcmCompanion = (()=>{
         }
         return send(data);
       };
-      const safeSnapshot=()=>{
-        try{return canonicalSnapshot(draft(true));}
-        catch{return null;}
-      };
-      let baseline=null;
-      const syncDirty=()=>{
-        if(baseline===null)return;
-        const current=safeSnapshot();
-        if(current!==null&&current===baseline)delete root.dataset.dirty;
-        else root.dataset.dirty='true';
-      };
-      page.addEventListener('input',event=>{
+      const syncDirty=()=>syncDirtyFlag(root,baseline,draft('dirty'));
+      page.oninput=page.onchange=event=>{
         if(event.target?.matches?.('input[type="search"],[data-selector-search]'))return;
         syncDirty();
-      });
-      page.addEventListener('change',event=>{
-        if(event.target?.matches?.('input[type="search"],[data-selector-search]'))return;
-        syncDirty();
-      });
+      };
       page.append(line(button(kind==='routine'?'Save as action':'Save',()=>submit(),true),
         previewButton(()=>draft(true),state),button('Check sequence',()=>submit(true)),
         button('Cancel',async()=>{
@@ -1736,24 +2102,82 @@ globalThis.bcmCompanion = (()=>{
           return load();
         })));
       enhanceSelects(page);
-      baseline=safeSnapshot();
+      baseline=canonicalSnapshot(draft('dirty'));
     }
   function presets(state){
-    const list=[];
-    function add(name,event,conditions,action,options={}){
-      if(!state.events[event]||!action||conditions.some(k=>!state.conditions?.[k]))return;
-      list.push({name,event,...options,conditions:{match:'all',items:conditions.map(kind=>({kind}))},
-        steps:[{id:action.id,delay:0}]});
+    const list=[],actions=state.actions.filter(a=>a.automatable!==false);
+    const game=actions.find(a=>a.transition==='game');
+    const audio=actions.find(a=>a.selector==='audio');
+    const controller={deviceType:'Controller',selectDevices:true};
+    const headphones={deviceType:'Audio Device',selectDevices:true};
+    let category='Gaming';
+    function add(name,icon,description,event,conditions,steps,options={},reason=''){
+      const unavailable=reason||(!state.events[event]||conditions.some(k=>!state.conditions?.[k])||
+        steps.some(step=>!step)||options.deviceType&&!state.deviceTypes?.[options.deviceType]?
+        'Unavailable with current permissions or components.':'');
+      list.push({name,icon,category,description,event,unavailable,...options,
+        conditions:{match:'all',items:conditions.map(kind=>({kind}))},
+        steps:steps.map(action=>({id:action?.id||'',name:action?.hint,expanded:!!action?.selector,delay:0}))});
     }
-    const game=state.actions.find(a=>a.transition==='game');
-    const lock=state.actions.find(a=>a.name==='Screen Lock'&&a.id.startsWith('steam-'));
-    const mute=state.actions.find(a=>a.name==='Mute Microphone'&&a.safeAudio);
-    add('Switch to Game Mode','wake-any',['desktop'],game,{cycle:'both',deviceType:'Controller'});
-    add('Switch to Game Mode when locked','device+',['desktop','locked'],game,{deviceType:'Controller'});
-    add('Lock screen after startup or wake','wake',['desktop','unlocked'],lock,{cycle:'both'});
-    add('Mute microphone on startup','wake',[],mute,{cycle:'startup'});
-    add('Mute microphone when screen locks','locked+',[],mute);
+    add('Switch to Game Mode','controllers','Start Game Mode when a selected controller is present at startup or wake.',
+      'wake-any',['desktop'],[game],{...controller,cycle:'both'});
+    add('Switch to Game Mode when Locked','controllers','Switch when a selected controller connects while Desktop is locked.',
+      'device+',['desktop','locked'],[game],controller);
+    add('Living Room Gaming','select-display','Choose a controller, Game Mode display and audio output. Switch sessions last.',
+      'device+',['desktop'],[actions.find(a=>a.selector==='gameDisplay'),audio,game],controller);
+    add('Pause Steam Downloads when a Game Starts','steam-library','Pause the Steam queue when a game starts.',
+      'game+',[],[actions.find(a=>a.name==='Pause All Steam Downloads'&&a.id.startsWith('steam-'))]);
+    category='Display & Audio';
+    add('Restore Desktop Setup','displays','Apply a saved display profile and output on entering Desktop Mode.',
+      'desktop',[],[{hint:'Choose a display profile'},audio],{},
+      actions.some(a=>a.profileApply)?'':'Save a Standard display profile first.');
+    add('Automatic Headphones Audio','audio','Choose headphones and their playback output to use on connection.',
+      'device+',[],[audio],headphones);
+    add('Restore Speaker Audio','select-audio','Switch to the chosen output when selected headphones disconnect.',
+      'device-',[],[audio],headphones);
+    category='Power';
+    add('Power Off After Downloads','timer','Start a Power Timer after the queue finishes if no game is running.',
+      'allFinished+',[],[],{},'Unavailable until cancellation on new activity is verified.');
+    category='Desktop & Privacy';
+    add('Lock Desktop on Startup or Wake','system','Lock an unlocked Desktop session at startup or wake.',
+      'wake',['desktop','unlocked'],[actions.find(a=>a.name==='Screen Lock'&&a.id.startsWith('system-'))],{cycle:'both'});
+    add('Launch Apps on Startup','launcher','Choose saved apps to open at Desktop startup. Add one step per app.',
+      'wake',['desktop'],[{hint:'Choose a saved app'}],{cycle:'startup'},
+      actions.some(a=>a.appKind==='App')?'':'Save an app in App Launcher first.');
+    add('Mute Microphone when Screen Locks','audio','Mute the microphone when the screen locks.',
+      'locked+',[],[actions.find(a=>a.name==='Mute Microphone'&&a.safeAudio)]);
     return list;
+  }
+  function presetDialog(choices,edit){
+    const dialog=el('dialog','','card preset-dialog');
+    dialog.setAttribute('aria-label','Automation Presets');
+    const rows=box('preset-list');
+    dialog.append(line(el('h3','Automation Presets'),button('Close',()=>dialog.close())),rows);
+    let category,selected;
+    for(const preset of choices){
+      if(category!==preset.category)rows.append(el('h4',category=preset.category));
+      const choice=button('',()=>{selected=preset;dialog.close();});
+      choice.disabled=!!preset.unavailable;
+      choice.append(symbol(preset.icon),box('automation-entry-copy',el('strong',preset.name),
+        el('small',[preset.description,preset.unavailable].filter(Boolean).join(' '))));
+      rows.append(choice);
+    }
+    dialog.onclose=()=>{
+      dialog.remove();
+      if(selected){
+        edit(selected);
+        const title=document.querySelector('[data-editing] .rule-editor h3');
+        if(title){title.tabIndex=-1;title.focus({preventScroll:true});}
+      }
+    };
+    document.body.append(dialog);showDialog(dialog);
+  }
+  function runStatus(text,cls=''){
+    const label=el('small',text,cls);
+    if(/^(Failed|Error|Blocked)/i.test(text))label.dataset.tone='error';
+    else if(/^(Skipped|Stopped|Partial|Completed with errors)/i.test(text))label.dataset.tone='warning';
+    else if(/^(Completed|Enabled|Running)/i.test(text))label.dataset.tone='success';
+    return label;
   }
   async function actions(root,request,initial='launch',manager=false,quick=false,wakeOptions=null){
     let filterMode=wakeOptions?'wake':'all';
@@ -1762,6 +2186,9 @@ globalThis.bcmCompanion = (()=>{
     const page=stack();
     let state,kind=initial,serial=0,painted=0;
     const refreshBtn=button('Refresh',async()=>{if(!root.dataset.dirty||await bcmCompanion.ask('Discard this unsaved editor?'))return load();});
+    refreshBtn.replaceChildren(symbol('sync'),el('span','Refresh','refresh-label'));
+    refreshBtn.title='Refresh';
+    refreshBtn.setAttribute('aria-label','Refresh');
     const tabBar=box('subtabs automation-subtabs');
     tabBar.setAttribute('role','tablist');
     tabBar.setAttribute('aria-label','Apps and automation sections');
@@ -1784,7 +2211,7 @@ globalThis.bcmCompanion = (()=>{
         const active=btn.dataset.automationTab===kind;
         btn.setAttribute('aria-selected',String(active));
         btn.tabIndex=active?0:-1;
-        if(active&&tabBar.isConnected&&tabBar.scrollWidth>tabBar.clientWidth)tabBar.scrollLeft=btn.offsetLeft-tabBar.offsetLeft;
+        if(active)sectionChanged(tabBar);
       }
     };
     tabBar.append(...tabButtons);
@@ -1803,13 +2230,6 @@ globalThis.bcmCompanion = (()=>{
     root.replaceChildren(stack(box('tool-line automation-toolbar',tabBar,refreshBtn),page,out));
     const launcherPrefs={search:'',filter:''};
     const states=new Map();
-    function compact(label,fn,glyph){
-      const control=button(glyph,fn);
-      if(label.startsWith('Launch '))control.replaceChildren(symbol('Play'));
-      control.title=label;
-      control.setAttribute('aria-label',label);
-      return control;
-    }
     function appSymbol(kind,app){
       const symbol=el('span','','app-symbol');
       const fallback=bcmCompanion.symbol(kind==='Game'?'controllers':'application');
@@ -1842,15 +2262,18 @@ globalThis.bcmCompanion = (()=>{
       syncTabs();
       root.dataset.editing='';
       delete root.dataset.dirty;
+      page.oninput=page.onchange=page.refreshChoices=null;
       page.classList.remove('rule-editor');
 
+      const openKeys=()=>new Set([...page.querySelectorAll('details[open][data-key]')].map(d=>d.dataset.key));
+      const savedOpen=background?null:openKeys();
       if(!background)page.replaceChildren(el('p','Loading…'));
       try{
         const [catalog,apps]=await Promise.all([request({op:'list'}),kind==='launch'?request({op:'apps'}):null]);
         if(id!==serial||root.dataset.editing)return;
         if(background&&kind!=='launch'&&catalog.catalogVersion&&state?.catalogVersion===catalog.catalogVersion&&
           JSON.stringify(state.items)===JSON.stringify(catalog.items)&&JSON.stringify(state.actions)===JSON.stringify(catalog.actions))return;
-        const open=new Set([...page.querySelectorAll('details[open][data-key]')].map(d=>d.dataset.key));
+        const open=savedOpen||openKeys();
         const previous=page.querySelector('.automation-list:not([hidden])')?.scrollTop||0;
         const focused=page.querySelector('input[type=search]:focus');
         painted=id;
@@ -1870,10 +2293,12 @@ globalThis.bcmCompanion = (()=>{
         if(kind==='profile'&&!wakeOptions){
           const filter=select([['all','All'],['system','System & Devices'],['wake','Startup & Wake']],filterMode);
           filter.onchange=()=>{filterMode=filter.value;load();};
-          page.prepend(field('Filter',filter));
+          const filterField=field('Filter',filter);
+          filterField.classList.add('automation-filter');
+          page.prepend(filterField);
         }
         if(wakeOptions){
-          const preset=presets(state).find(p=>p.event==='wake-any');
+          const preset=presets(state).find(p=>!p.unavailable&&p.event==='wake-any');
           const tools=line();
           if(preset)tools.append(button('Game Mode Switch',()=>edit(preset)));
           if(wakeOptions.onManageAll)tools.append(button('Manage All Automations',wakeOptions.onManageAll));
@@ -1888,14 +2313,7 @@ globalThis.bcmCompanion = (()=>{
             kind==='profile'?'Runs on system, device, startup or wake events.':'Runs steps in order.'));
         if(kind==='profile'&&!wakeOptions){
           const choices=presets(state);
-          if(choices.length)page.firstChild.append(button('Presets',()=>{
-            const dialog=el('dialog');
-            dialog.append(stack(el('h3','Automation Presets'),...choices.map(p=>button(p.name,()=>{
-              dialog.close();edit(p);
-            })),button('Cancel',()=>dialog.close())));
-            dialog.onclose=()=>dialog.remove();
-            document.body.append(dialog);showDialog(dialog);
-          }));
+          page.firstChild.append(button('Presets',()=>presetDialog(choices,edit)));
         }
         if(!entries.length&&kind!=='launch')list.append(el('small','No entries yet.'));
         for(const item of entries){
@@ -1936,8 +2354,8 @@ globalThis.bcmCompanion = (()=>{
             block.append(node);
           }
           if(item.pending)block.append(el('small','Pending sync'));
-          if(item.blocked)block.append(el('small','Blocked · '+item.blocked));
-          else if(kind!=='launch'||!item.enabled)block.append(el('small',item.enabled?'Enabled':'Disabled'));
+          if(item.blocked)block.append(runStatus('Blocked · '+item.blocked));
+          else if(kind!=='launch'||!item.enabled)block.append(runStatus(item.enabled?'Enabled':'Disabled'));
           if(item.unavailable)block.append(el('small','Unavailable action — edit the sequence.'));
           if(kind==='profile'){
             const triggerText=(WAKE_EVENTS.has(item.event)?({startup:'After Startup',wake:'After Wake',both:'After Startup or Wake'}[item.cycle||'wake']+' · '):'')+(state.events[item.event]||({'idle+':'System Idle','idle-':'System Active'}[item.event]||'Unavailable event')+' — Currently unavailable');
@@ -1978,13 +2396,22 @@ globalThis.bcmCompanion = (()=>{
           if(!item.blocked&&item.enabled&&item.nextText)block.append(el('small','Next · '+item.nextText));
           if(kind==='launch'&&item.enabled)block.append(appState(app));
           if(!quick&&item.trace?.length&&!(kind==='launch'&&item.trace.join(' ')==='launch'))(kind==='launch'?block:detail).append(el('small',item.trace.join(' → ')));
-          if(kind!=='launch'&&item.last)block.append(el('small',item.result,'latest-run'));
-          if(!quick&&item.history?.length)disclosure(details('Recent runs',...item.history.map(entry=>el('small',[entry.at,entry.result,...(entry.trace||[]),...(entry.timings||[]),entry.durationMs!=null?entry.durationMs+' ms total':''].filter(Boolean).join(' · ')))),'runs');
+          if(kind!=='launch'&&item.last)block.append(runStatus(item.result,'latest-run'));
+          if(!quick&&item.history?.length)disclosure(details('Recent runs',...item.history.map(entry=>{
+            const record=el('small');
+            const meta=[entry.at,...(entry.trace||[]),...(entry.timings||[]),entry.durationMs!=null?entry.durationMs+' ms total':''].filter(Boolean);
+            record.append(runStatus(entry.result),meta.length?' · '+meta.join(' · '):'');
+            return record;
+          })),'runs');
           const row=box('automation-entry',block,controls);
           if(kind!=='launch')row.classList.add('sequence-row');
           row.dataset.name=item.name.toLowerCase();
           row.dataset.kind=app?.kind||item.appKind||'App';
-          if(kind==='launch')row.prepend(appSymbol(row.dataset.kind,app));
+          if(kind==='launch'){
+            row.prepend(appSymbol(row.dataset.kind,app));
+            const history=block.querySelector('.runs');
+            if(history)row.append(history);
+          }
           list.append(row);
         }
         if(kind==='launch')page.querySelector('input[type=search]').oninput();
@@ -2175,7 +2602,7 @@ function chordOverlapWarnings(bindings){
       };
       document.body.append(dialog);
       showDialog(dialog);
-      if(isDestructive)requestAnimationFrame(()=>cancel.focus({preventScroll:true}));
+
     });
   }
   function confirmDelete({type='item',name='',detail='',confirmLabel='Delete'}={}){
@@ -2206,5 +2633,5 @@ function chordOverlapWarnings(bindings){
     else delete node.dataset.dirty;
     return dirty;
   }
-  return {paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,shortcutMenu,enhanceSelects,canonicalSnapshot,syncDirtyFlag,duration,customTimer,timerMinutes,appLabel,ask,confirmDelete,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,steamPage,quitControl};
+  return {sectionChanged,paths,buttonVisual,chordOverlapWarnings,copyText,isLowBattery,physicalController,changeVisibility,deviceSymbol,actionIcon,actionGroups,symbol,shortcutMenu,enhanceSelects,canonicalSnapshot,syncDirtyFlag,duration,customTimer,timerMinutes,appLabel,ask,confirmDelete,reveal,showDialog,result,modalError,showError,deviceForm,actions,wakeAutomations,desktop,metrics,monitor,steamPage,quitControl};
 })();

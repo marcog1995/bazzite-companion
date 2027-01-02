@@ -28,6 +28,7 @@ const CUSTOM_METHOD_LABELS={import:'Import Script and Register',variant:'Add Var
 function selectCustomMethod(method){
  customActionMethod=['import','variant','register'].includes(method)?method:'import';
  document.querySelectorAll('#customMethodSelector [data-custom-method]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.customMethod===customActionMethod)));
+ bcmCompanion.sectionChanged($('customMethodSelector'));
  document.querySelectorAll('#customAddPanel [data-custom-method-fields]').forEach(section=>{section.hidden=section.dataset.customMethodFields!==customActionMethod;});
  const submit=$('customActionSubmit');if(submit)submit.textContent=CUSTOM_METHOD_LABELS[customActionMethod];
  const name=$('customActionName');if(name)name.placeholder=customActionMethod==='variant'?'e.g. system-task-on':customActionMethod==='register'?'e.g. launch-browser':'e.g. system-task';
