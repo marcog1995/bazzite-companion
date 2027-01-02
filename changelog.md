@@ -1,5 +1,16 @@
 # Release notes
 
+## 1.6.7-experimental.3-antigravity.4
+
+### Experimental pre-release · 2027-01-02
+
+- **Critical Remote PWA bootstrap fix**: Remove a stray closing parenthesis in `remote/src/ui/shortcut-tools.js` line 69 that caused a `SyntaxError` in built `ui.js` and left Remote stuck on `Opening saved information…`. Verified in WebKit6 with zero JS console errors and full transition to `Dashboard`.
+- **Keyboard legacy name migration**: Apply the existing idempotent `manager_controllers.normalize_legacy_binding_name` helper in `manager_keyboard.get_hotkeys()` so legacy `Switch to Plasma` defaults on Desktop Mode actions display as `Switch to Desktop Mode` while preserving custom user names and IDs.
+- **Automations & Scheduled Actions card layout**: Restructure `.sequence-row` into `.sequence-row-head` (`Toggle | Name & description | Preview / Edit / Delete`) and full-width `.sequence-row-body` (`Automation details`, results, `Recent runs`), so body disclosures use the full card width.
+- **Editor `Enabled` toggle**: Show the `Enabled` switch when creating a new Automation or Scheduled Action, omit it when editing an existing one, and preserve existing `enabled` state in `automation_config.checked()` when omitted so concurrent card toggles are never overwritten.
+- **Refresh placement & Scheduled Actions editor**: Move `Refresh` from the `.subtabs` row into each operational toolbar (hidden while editing). Give **Scheduled Actions** the same `.rule-section` card layout used by **Automations**.
+- **Shortcuts & Guide icon**: Restore compact green `Enabled` / gray `Disabled` text in closed shortcut headers across Manager and Remote, constrain `Hold Time (ms)` label/input proportions, compact PDF toolbar buttons, replace Manager's contextual `Guide` text button with the exact open-book SVG icon from the sidebar/Remote, replace sequence step `Remove` with a trash icon, and align multiline `.step-detail > summary` chevrons to the first line.
+
 ## 1.6.7-experimental.3-antigravity.3
 
 ### Experimental pre-release · 2027-01-02
