@@ -1907,7 +1907,7 @@ globalThis.bcmCompanion = (()=>{
       dialog.setAttribute('aria-label','Sequence Preview');
       const body=box('flow-scroll',el('h4',model.name),flowDiagram(model));
       body.tabIndex=0;
-      dialog.append(box('flow-header',el('h3','Sequence Preview'),button('Close',()=>dialog.close())),body);
+      dialog.append(box('flow-header',el('h3','Sequence Preview'),compact('Close',()=>dialog.close(),symbol('close'))),body);
       const syncHeight=()=>{
         const vh=Math.round(window.visualViewport?.height||window.innerHeight);
         if(vh>0)dialog.style.setProperty('--preview-vh',vh+'px');
@@ -1941,6 +1941,7 @@ globalThis.bcmCompanion = (()=>{
       const name=input('text',item.name);
       name.maxLength=64;
       const enabled=check('Enabled',item.enabled??true);
+      enabled.firstChild.setAttribute('role','switch');
       const steps=structuredClone(item.steps||[{id:'',delay:0}]);
       const sequence=stack(),alternative=stack(),otherwise=structuredClone(item.elseSteps||[]);
       let hasIf=false,elseSection,addElse;
@@ -2212,7 +2213,7 @@ globalThis.bcmCompanion = (()=>{
     const dialog=el('dialog','','card preset-dialog');
     dialog.setAttribute('aria-label','Automation Presets');
     const rows=box('preset-list');
-    dialog.append(line(el('h3','Automation Presets'),button('Close',()=>dialog.close())),rows);
+    dialog.append(line(el('h3','Automation Presets'),compact('Close',()=>dialog.close(),symbol('close'))),rows);
     let category,selected;
     for(const preset of choices){
       if(category!==preset.category)rows.append(el('h4',category=preset.category));
@@ -2245,10 +2246,7 @@ globalThis.bcmCompanion = (()=>{
     out.setAttribute('role','status');
     const page=stack();
     let state,kind=initial,serial=0,painted=0;
-    const refreshBtn=button('Refresh',async()=>{if(!root.dataset.dirty||await bcmCompanion.ask('Discard this unsaved editor?'))return load();});
-    refreshBtn.replaceChildren(symbol('sync'),el('span','Refresh','refresh-label'));
-    refreshBtn.title='Refresh';
-    refreshBtn.setAttribute('aria-label','Refresh');
+    const refreshBtn=compact('Refresh',async()=>{if(!root.dataset.dirty||await bcmCompanion.ask('Discard this unsaved editor?'))return load();},symbol('sync'));
     const tabBar=box('subtabs automation-subtabs');
     tabBar.setAttribute('role','tablist');
     tabBar.setAttribute('aria-label','Apps and automation sections');

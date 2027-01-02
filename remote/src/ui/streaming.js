@@ -79,7 +79,7 @@ export function streamingStage(h) {
   const controls=node('section',{id:'streaming-controls',hidden:'','aria-label':'Streaming Settings'},
     node('div',{class:'streaming-control-panel'},
       node('div',{class:'toolbar spread'},node('h2',{},'Streaming Settings'),
-        button('Close',h.closeControls,{id:'streaming-settings-close'})),
+        button('',h.closeControls,{id:'streaming-settings-close',symbol:'close','aria-label':'Close',title:'Close'})),
       node('div',{id:'streaming-active-quality'})));
   const miniControls=node('div',{id:'streaming-mini-controls',class:'streaming-mini-controls',hidden:'','aria-label':'Minimized stream controls'},
     node('button',{id:'streaming-mini-expand',class:'streaming-mini-btn',type:'button','aria-label':'Expand stream',title:'Expand',onclick:h.expand},

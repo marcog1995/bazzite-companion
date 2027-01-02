@@ -117,7 +117,7 @@ export function dashboard(pc, state, h, existing) {
   const pinned = visibleFavorites(pc,state);
   const selected = quickAccess(pc?.quickAccess);
   const quick = card(node('div',{class:'toolbar spread'},node('h2',{},'Quick Access'),
-    pc && button('Edit Quick Access',() => editQuickAccess(pc.id,selected,pages,h),{symbol:'edit'})),
+    pc && button('',() => editQuickAccess(pc.id,selected,pages,h),{symbol:'edit','aria-label':'Edit Quick Access',title:'Edit Quick Access'})),
     node('div',{class:'quick'},selected.filter(key => Object.hasOwn(pages,key)).map(key => {
       const entry=pages[key];
       if (entry.inline) {
@@ -188,7 +188,7 @@ export function dashboard(pc, state, h, existing) {
   root.livePC=pc;
   if(!panels.isConnected&&!root.contains(panels)){
     const heading=title('Dashboard');
-    if(pc)heading.append(button('Edit Layout',()=>editDashboard(root.livePC,h),{symbol:'edit'}));
+    if(pc)heading.append(button('',()=>editDashboard(root.livePC,h),{symbol:'edit','aria-label':'Edit Layout',title:'Edit Layout'}));
     root.prepend(heading);
     root.append(panels);
   }
@@ -216,7 +216,7 @@ export async function quickPicker(pc,state,h,key,name){
   if(document.getElementById('quick-picker'))return;
   const content=node('div',{class:'stack','aria-live':'polite'},notice('Loading…'));
   const dialog=node('dialog',{id:'quick-picker',class:'card quick-picker-dialog','aria-label':name},
-    node('div',{class:'toolbar spread'},node('h2',{},name),button('Close',()=>dialog.close())),
+    node('div',{class:'toolbar spread'},node('h2',{},name),button('',()=>dialog.close(),{symbol:'close','aria-label':'Close',title:'Close'})),
     content);
   showDialog(dialog);
   try {
