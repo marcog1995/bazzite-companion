@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.6.7-experimental.3-antigravity.3
+
+### Experimental pre-release · 2027-01-02
+
+- **App Launcher — remove Enable/Disable**: Completely remove Enable/Disable from **App Launcher** in both Manager and Remote UI (no toggle or checkbox). Saved apps remain directly launchable when available while preserving the `Unavailable` state, and existing saved `launch` entries are normalized to `enabled: True` in `automation_config.py` / `automation.py`. Enable/Disable toggles remain in **Routines**, **Scheduled Actions**, **Automations**, and **Shortcuts**.
+- **Responsive fixes**: Constrain native `Date` and `Time` inputs (`-webkit-appearance: none; max-width: 100%; min-width: 0`) so Scheduled Actions never overflow horizontally on iOS WebKit; remove the artificial `45dvh` height cap on full-page App Launcher lists; keep Quick Control App Launcher `Saved` and `All Applications` rows at the same compact single-line height; stack `Name` and `Action` vertically on smartphones in Remote Shortcuts.
+- **Universal dropdown dividers**: Extend subtle hairline dividers (`.bcm-combo-option + .bcm-combo-option`) to all custom selectors across Manager and Remote without inflating row height.
+- **Progress bars & sliders**: Fix black endcap artifacts on `<progress>` bars globally (Steam Status + Dashboard CPU/GPU/RAM/VRAM metrics) with clean rounded purple tracks/fills, and align all `input[type=range]` sliders to BC Remote's purple accent (`var(--accent)`).
+- **Button & editor polish**: Simplify verbose buttons to existing icons (`Close` → `×`, `Refresh` → sync, `Edit Layout` / `Edit Quick Access` → pencil, Remote Shortcut `Delete` → trash, `Download PDF` → download icon + `PDF`), add `role="switch"` to `Enabled` in sequence and Remote shortcut editors while keeping labels where helpful, and compact `Execution details` inside `Sequence Preview` using `.step-detail`.
+
 ## 1.6.7-experimental.3-antigravity.2
 
 ### Experimental pre-release · 2027-01-02
