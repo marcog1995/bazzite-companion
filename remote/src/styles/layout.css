@@ -220,7 +220,7 @@ html.search-dialog-open,html.search-dialog-open body {overflow:hidden;overscroll
 .search-run .icon {display:none}
 textarea {resize:vertical;min-height:130px}
 details {border:1px solid var(--line);border-radius:13px;background:var(--subtle);padding:12px}
-summary {font-weight:650;padding:.55rem .65rem}
+summary {font-weight:650;padding:.55rem .75rem}
 details[open]>summary {margin-bottom:.55rem}
 .glyph {width:29px;height:25px;padding:1px;background:var(--accent-soft);color:var(--accent);border-radius:6px;vertical-align:middle}
 .code,pre {white-space:pre-wrap;overflow-wrap:anywhere;font: .84rem/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}

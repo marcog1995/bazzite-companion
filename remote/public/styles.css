@@ -11,21 +11,24 @@
 details:not(:where(#mobile-menu,.remote-pointer-settings))>summary:not(.device-detail-visually-hidden),
 button.device-details-toggle[aria-expanded]{
  position:relative;list-style:none;cursor:pointer;min-height:2.55rem;box-sizing:border-box;
- padding-inline:2rem .65rem;border-radius:.55rem;overflow-wrap:anywhere;
+ display:flex;align-items:center;gap:.6rem;
+ padding:.55rem .75rem;border-radius:.55rem;overflow-wrap:anywhere;
  background-color:var(--panel2,var(--subtle))
 }
 details>summary::-webkit-details-marker{display:none}
 details:not(:where(#mobile-menu,.remote-pointer-settings))>summary::before,.device-details-toggle::before{
- content:"";position:absolute;inset-inline-start:.8rem;top:50%;width:.42rem;height:.42rem;
- border:solid currentColor;border-width:2px 2px 0 0;transform:translateY(-50%) rotate(45deg)
+ content:"";position:static;flex:none;display:inline-block;width:.45rem;height:.45rem;
+ margin-inline-end:.05rem;
+ border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg);
+ transition:transform .14s ease
 }
 details[open]>summary::before,.device-details-toggle[aria-expanded=true]::before{
- transform:translateY(-65%) rotate(135deg)
+ transform:translateY(-1px) rotate(135deg)
 }
 details:is(.run-disclosure,.device-secondary-details,.device-permissions,.sync-details,.alias-technical,.step-detail)>summary,
 button.device-details-toggle[aria-expanded]{
- min-height:2.15rem;font-size:.86rem;font-weight:600;padding-block:.42rem;
- display:flex;align-items:center;gap:.45rem
+ min-height:2.15rem;font-size:.86rem;font-weight:600;padding:.42rem .65rem;
+ display:flex;align-items:center;gap:.5rem
 }
 @media (pointer:coarse){:root details:not(:where(#mobile-menu,.remote-pointer-settings))>summary:not(.device-detail-visually-hidden){min-height:44px}}
 @media (hover:hover){
@@ -59,7 +62,7 @@ input[type=checkbox]:not([role=switch]):disabled{opacity:.65;cursor:default}
 .integration-row {display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;min-height:44px}
 .integration-row>label {flex:1 1 13rem;min-width:0}
 .integration-stack :is(select,input:not([type=checkbox])) {max-width:100%;width:100%;min-width:0;display:block;margin-top:.35rem}
-.integration-stack summary {min-height:42px;padding:.55rem 0;cursor:pointer;font-weight:600}
+.integration-stack summary {min-height:42px;padding:.55rem .75rem;cursor:pointer;font-weight:600}
 .integration-stack input[type=checkbox] {width:1.15rem;flex:none;margin:0}
 .integration-stack p {margin:0;line-height:1.48}
 .integration-stack label.integration-row {display:grid;grid-template-columns:auto minmax(0,1fr);text-align:left}
@@ -73,7 +76,7 @@ input[type=checkbox]:not([role=switch]):disabled{opacity:.65;cursor:default}
 .tool-stack input[type=checkbox]{width:1.15rem;flex:none;margin:0}
 .tool-entry {border-block-start:1px solid var(--border,var(--line));padding:.75rem 0}
 .tool-stack :is(p,h3,small){margin:0;line-height:1.45}
-.tool-stack summary {cursor:pointer;font-weight:600;line-height:1.45;padding:.55rem 0}
+.tool-stack summary {cursor:pointer;font-weight:600;line-height:1.45;padding:.55rem .75rem}
 .tool-host output {color:var(--ink,inherit);font-size:.97rem}
 .tool-host output:empty {display:none}
 .app-results{max-height:min(28rem,50dvh);overflow-y:auto;overscroll-behavior:contain}
@@ -103,7 +106,7 @@ progress{accent-color:var(--accent);max-width:100%}
 
 .automation-entry{display:flex;align-items:center;justify-content:space-between;gap:.45rem .8rem;flex-wrap:wrap;min-width:0}
 .automation-entry-details{border:1px solid var(--border,var(--line));border-radius:10px;padding:.2rem .7rem;margin-top:.45rem;background:var(--subtle,transparent)}
-.automation-entry-summary{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;cursor:pointer;padding:.45rem 0}
+.automation-entry-summary{display:flex;align-items:center;justify-content:flex-start;gap:.5rem;flex-wrap:wrap;cursor:pointer;padding:.45rem .65rem}
 .automation-entry-summary small{color:var(--muted);font-weight:400}
 .automation-entry-body{display:flex;align-items:center;justify-content:space-between;gap:.5rem .8rem;flex-wrap:wrap;border-top:1px solid var(--border,var(--line));padding:.55rem 0 .45rem}
 .automation-entry-copy{display:grid;align-content:start;grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere;gap:.18rem;flex:1 1 10rem;min-width:0}

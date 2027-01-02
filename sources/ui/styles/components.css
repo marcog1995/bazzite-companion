@@ -37,7 +37,7 @@
 .compact-list > p {margin:0;overflow-wrap:anywhere}
 .details-stack {grid-column:1/-1;display:grid;gap:.75rem;align-items:start;min-width:0}
 .details-card {border:1px solid var(--border);border-radius:12px;background:var(--panel);overflow:hidden;min-width:0;box-shadow:var(--shadow)}
-.details-card > summary {cursor:pointer;padding:.75rem .95rem;font-weight:700;display:flex;align-items:center;gap:.55rem;flex-wrap:wrap;list-style:none}
+.details-card > summary {cursor:pointer;padding:.75rem .95rem;font-weight:700;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;list-style:none}
 .details-card .details-body {padding:0 .95rem .95rem;display:grid;gap:.7rem;min-width:0}
 .details-card.danger-details {border-color:var(--bad)}
 .details-card.compact-details {box-shadow:none;background:var(--panel2)}
@@ -66,8 +66,8 @@
 #diagnostics {grid-template-columns:minmax(0,1fr)}
 #diagnostics > * {grid-column:1/-1;min-width:0}
 .diagnostic-category {min-width:0}
-.diagnostic-category>summary {justify-content:space-between;flex-wrap:wrap}
-.diagnostic-category-title {flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
+.diagnostic-category>summary {justify-content:flex-start;flex-wrap:wrap}
+.diagnostic-category-title {flex:1 1 12rem;min-width:0;overflow-wrap:anywhere;margin-inline-end:auto}
 .diagnostic-category>.details-body {padding-top:0}
 .diagnostic-category .check-row[data-status=passed] .check-title {font-weight:600}
 .check-list {list-style:none;padding:0;margin:0;display:grid;gap:0}
@@ -199,7 +199,7 @@
 .monitor-pill[aria-selected=true] .monitor-state{color:var(--accent)}
 .monitor-pill.disabled-monitor{border-style:dashed}
 .layout-output.selected rect{stroke:var(--accent);stroke-width:3}
-.display-audio-details>summary{display:flex;justify-content:space-between;align-items:center;gap:.55rem;font-weight:650;list-style:none}
+.display-audio-details>summary{display:flex;justify-content:flex-start;align-items:center;gap:.6rem;font-weight:650;list-style:none}
 .display-audio-body{display:grid;gap:.6rem;margin-top:.7rem;min-width:0}
 .display-audio-body .controls{margin:0}
 .display-page-actions{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.65rem .85rem;margin:.25rem 0 0;padding-top:.55rem;border-top:1px solid var(--border)}
