@@ -288,15 +288,8 @@ select, textarea, .field, .toolbar > label, .controls > label {min-width:0;max-w
 .feature-status[data-state=enabled] {color:var(--good)}
 .feature-status[data-state=attention] {color:var(--warn)}
 .feature-row input[role=switch] {
-  appearance:none;position:relative;grid-column:2;grid-row:1/span 2;align-self:center;cursor:pointer;
-  width:2.4rem;height:1.35rem;border:1px solid var(--border);border-radius:1rem;background:var(--field);
+  grid-column:2;grid-row:1/span 2;align-self:center;
 }
-.feature-row input[role=switch]::before {
-  content:"";position:absolute;inset:.17rem auto .17rem .17rem;aspect-ratio:1;border-radius:50%;background:var(--muted);
-}
-.feature-row input[role=switch]:checked {border-color:var(--accent);background:var(--accent-soft)}
-.feature-row input[role=switch]:checked::before {transform:translateX(1rem);background:var(--accent)}
-.feature-row input[role=switch]:disabled {opacity:.55;cursor:default}
 #remoteFeatureSettingsPanel {margin-top:.65rem;padding-top:.7rem;border-top:1px solid var(--border)}
 #transferPending:empty::after {content:'No active or pending files.';color:var(--muted)}
 .guide-layout {display:grid;gap:var(--gap);grid-template-columns:minmax(0,1fr)}

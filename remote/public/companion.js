@@ -931,8 +931,10 @@ globalThis.bcmCompanion = (()=>{
     }));
   }
   function compact(label,fn,glyph){
-    const control=button(glyph,fn);
+    const control=button('',fn);
     if(label.startsWith('Launch '))control.replaceChildren(symbol('Play'));
+    else if(glyph instanceof Node)control.replaceChildren(glyph);
+    else control.textContent=glyph;
     control.title=label;
     control.setAttribute('aria-label',label);
     return control;
@@ -1023,20 +1025,19 @@ globalThis.bcmCompanion = (()=>{
       const current=queue.find(r=>r.working)||queue[0];
       const items=open?(current?[current]:[]):data.downloads||[];
       summary.textContent=open?[licenseStatus(data),queue.length>1?(queue.length-1)+' more pending':''].filter(Boolean).join(' · '):'';
-      const key=JSON.stringify([caps,data.paused,items.some(r=>!r.complete)]);
+      const allPaused=Boolean(data.paused||(queue.length>0&&queue.every(r=>r.paused||r.error)));
+      const key=JSON.stringify([caps,allPaused,items.some(r=>!r.complete)]);
       if(key!==controls){
         controls=key;
         tools.replaceChildren();
-        const all=data.paused?'resumeAll':'pauseAll';
-        if(caps.includes(all)&&(data.paused||items.some(r=>!r.complete))){
-          const allBtn=button(data.paused?'Resume all':'Pause all',()=>steamCommand(request,{action:all},note,refresh));
-          allBtn.classList.add('steam-compact-btn');
-          allBtn.prepend(symbol(data.paused?'Play':'pause'));
+        const all=allPaused?'resumeAll':'pauseAll';
+        if(caps.includes(all)&&(allPaused||items.some(r=>!r.complete))){
+          const allBtn=button(allPaused?'Resume all':'Pause all',()=>steamCommand(request,{action:all},note,refresh));
+          allBtn.prepend(symbol(allPaused?'Play':'pause'));
           tools.append(allBtn);
         }
         if(open){
           const openBtn=button('Open Steam',open);
-          openBtn.classList.add('steam-compact-btn');
           openBtn.prepend(symbol('steam-library'));
           tools.append(openBtn);
         }
@@ -1079,7 +1080,6 @@ globalThis.bcmCompanion = (()=>{
             await steamCommand(request,cmd,entry.message,refresh);
           });
           if(glyph){
-            b.classList.add('steam-compact-btn');
             b.replaceChildren(symbol(glyph),el('span',label));
             b.title=label;
             b.setAttribute('aria-label',label+' '+r.name);
@@ -1446,8 +1446,7 @@ globalThis.bcmCompanion = (()=>{
     if(item.recoverable)return button('Recover',async()=>{
       if(await bcmCompanion.ask('Recover '+item.name+' using your current permissions? It will stay disabled until you enable it.'))return op('recover',{confirm:true});
     });
-    const wrap=el('label','','bcm-switch-wrap');
-    const toggle=el('input','','bcm-switch');
+    const toggle=document.createElement('input');
     toggle.type='checkbox';
     toggle.setAttribute('role','switch');
     toggle.checked=Boolean(item.enabled);
@@ -1469,8 +1468,7 @@ globalThis.bcmCompanion = (()=>{
         if(toggle.isConnected)toggle.disabled=false;
       }
     };
-    wrap.append(toggle);
-    return wrap;
+    return toggle;
   }
   const natural=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
   const byName=(a,b)=>natural.compare(a.name.toLowerCase(),b.name.toLowerCase());

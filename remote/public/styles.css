@@ -87,7 +87,7 @@ input[type=checkbox]:not([role=switch]):disabled{opacity:.65;cursor:default}
 :is(.transfer-row,.file-row)+:is(.transfer-row,.file-row){margin-top:.4rem}
 progress{accent-color:var(--accent);max-width:100%}
 .tool-host :is(.app-results,.saved-app-results) .automation-entry:not([hidden]){
- display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.25rem .5rem;align-items:center;padding:.4rem .55rem
+ display:grid;grid-template-columns:auto minmax(8rem,1fr) auto;gap:.25rem .6rem;align-items:center;padding:.5rem .6rem
 }
 .saved-app-results .runs{grid-column:2/-1}
 .tool-host .saved-app-results .run-disclosure{margin:0;padding:0;border:0;background:none}
@@ -1043,19 +1043,24 @@ dialog[autofocus]:focus,dialog [tabindex="-1"][autofocus]:focus,.rule-editor h3[
 dialog{max-width:calc(100vw - 16px);box-sizing:border-box}
 html,body{max-width:100%;overflow-x:clip}
 
-/* Shared compact Enable/Disable toggle switch (green when enabled, gray when disabled). */
-.bcm-switch-wrap{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;cursor:pointer;flex:none}
-.bcm-switch{appearance:none;-webkit-appearance:none;position:relative;width:42px;height:24px;margin:0;border-radius:999px;border:1px solid var(--border,var(--line));background:color-mix(in srgb,var(--muted) 32%,var(--subtle,var(--panel2)));cursor:pointer;transition:background-color .15s ease,border-color .15s ease;flex:none}
-.bcm-switch::before{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.28);transition:transform .15s ease}
-.bcm-switch:checked{background:var(--good,#1f9d55);border-color:var(--good,#1f9d55)}
-.bcm-switch:checked::before{transform:translateX(18px)}
-.bcm-switch:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.bcm-switch:disabled{opacity:.55;cursor:default}
+/* Shared System Settings toggle switch (reused in Manager and Remote). */
+input[type=checkbox][role=switch]{
+  appearance:none;-webkit-appearance:none;position:relative;flex:none;cursor:pointer;margin:0;
+  width:2.4rem;height:1.35rem;border:1px solid var(--border,var(--line));border-radius:1rem;
+  background:var(--field,var(--subtle,var(--panel2)));vertical-align:middle;
+  transition:background-color .14s ease,border-color .14s ease
+}
+input[type=checkbox][role=switch]::before{
+  content:"";position:absolute;inset:.17rem auto .17rem .17rem;aspect-ratio:1;border-radius:50%;
+  background:var(--muted);transition:transform .14s ease,background-color .14s ease
+}
+input[type=checkbox][role=switch]:checked{border-color:var(--good,#1f9d55);background:var(--good-bg,color-mix(in srgb,var(--good,#1f9d55) 20%,transparent))}
+input[type=checkbox][role=switch]:checked::before{transform:translateX(1rem);background:var(--good,#1f9d55)}
+input[type=checkbox][role=switch]:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input[type=checkbox][role=switch]:disabled{opacity:.55;cursor:default}
 
-/* Compact Steam Status controls & Quick Control App Launcher star button. */
-.steam-compact-btn{display:inline-flex;align-items:center;gap:.35rem;min-height:36px;padding:.35rem .6rem;font-size:.86rem;line-height:1.2}
-.steam-compact-btn .bc-symbol{width:16px;height:16px;flex:none}
-.bcm-star-btn{min-width:38px;min-height:38px;padding:6px;display:inline-flex;align-items:center;justify-content:center}
+/* Quick Control App Launcher star button & Startup & Wake toolbar. */
+.bcm-star-btn{min-width:36px;min-height:36px;padding:6px;display:inline-flex;align-items:center;justify-content:center}
 .bcm-star-btn.is-saved{color:var(--accent)}
 .wake-toolbar{gap:.5rem;align-items:center;flex-wrap:wrap}
 .wake-toolbar .btn{min-height:36px;padding:.4rem .7rem}
