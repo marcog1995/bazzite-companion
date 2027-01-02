@@ -70,7 +70,7 @@ If a controller is missing, power it on and select **Refresh Devices**. Look und
 
 ### Bluetooth adapters
 
-In Remote, **Enable Wake** needs **Shared settings** permission. The checkbox waits for the PC to confirm the change. If administrator approval is required, use **Devices & Wake → Wake Settings** in Manager. A connected Steam Controller Puck can appear under a disconnected controller. Expand the receiver to access its own settings.
+In Remote, **Enable Wake** needs **Shared settings** permission. The switch waits for confirmation from the PC. Expand **Details & verification** for driver and adapter evidence. Unsupported devices have no switch. If administrator approval is required, use **Devices & Wake → Wake Settings** in Manager. A connected Steam Controller Puck can appear under a disconnected controller. Expand the receiver to access its own settings.
 
 **Enable wake** also enables wake on the controller's adapter when Linux exposes a dedicated USB wake control and the upstream path is ready. This can let other paired devices with wake permission wake the PC. A powered-off adapter must be turned on first.
 

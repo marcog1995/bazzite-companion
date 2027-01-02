@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.6.7-experimental.4
+
+### Experimental pre-release · 2027-01-02
+
+- Use Remote Microphone over HTTPS with a paired device, standalone or while streaming. Restore the previous input without changing the PC output.
+- Keep saved application permissions and disabled states across upgrades. Simplify shared controls, integration permissions, device diagnostics and display mode selection.
+- Distinguish driver observations from network preferences and copy wired network details for an external Wake-on-LAN sender.
+- Review disruptive manual actions and open Steam license prompts through Remote Input or Streaming. Power Off After Downloads starts the shared countdown after confirmed queue success. A detected new download cancels it. Disconnection does not.
+- Check packaged JavaScript modules and require a working WebKit Dashboard before release.
+
 ## 1.6.7-experimental.3-antigravity.4
 
 ### Experimental pre-release · 2027-01-02

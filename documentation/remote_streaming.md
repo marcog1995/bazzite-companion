@@ -173,3 +173,5 @@ When a paired device has the **Remote Microphone** permission, you can toggle th
 - Bazzite Companion automatically selects **BC Remote Mic** as the PC's default input when started and restores the previous input on stop (unless you switched manually or the old input disappeared). It never changes the audio output sink.
 - Stopping a stream ends the microphone only if it was started during that stream; a standalone session started earlier stays active until you stop it.
 - On iOS with AirPods/Bluetooth headsets, simultaneous microphone capture uses the OS voice session, which can shift volume and apply voice ducking while speaking.
+
+Use **Microphone** in the Quick Menu or Function Bar with the [Remote Microphone permission](remote_app.md#remote-microphone). Start it from Quick Access before streaming to keep it active when the stream ends. A microphone started for the stream ends with it.

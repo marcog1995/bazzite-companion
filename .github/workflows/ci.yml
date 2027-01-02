@@ -82,11 +82,12 @@ jobs:
       - name: Run headless WebKitGTK smoke suites
         run: |
           # Run isolated loopback fixtures as a regular user inside the disposable container.
-          for suite in remote/tests/webkit_smoke.py remote/tests/webkit_update_smoke.py \
+          for suite in remote/tests/release_bootstrap.py remote/tests/webkit_smoke.py remote/tests/webkit_update_smoke.py \
             remote/tests/webkit_input_layout.py remote/tests/webkit_streaming_quick.py remote/tests/webkit_streaming_rotation.py \
             tests/webkit_manager_smoke.py tests/webkit_components_management.py tests/webkit_remote_guided_setup.py; do
             set --
             case "$suite" in
+              */release_bootstrap.py) set -- /tmp/bc-verified/*.pyz ;;
               */webkit_update_smoke.py) set -- /tmp/bc-legacy/previous.zip ;;
               */webkit_streaming_rotation.py) set -- /tmp/bc-legacy/previous.pyz /tmp/bc-verified/*.pyz ;;
             esac

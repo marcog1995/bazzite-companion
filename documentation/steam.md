@@ -26,7 +26,11 @@ Use the two simple queue actions in shortcuts or choose a game in a sequence ste
 
 Enable **Steam Downloads** in Desktop Notifications or in Remote notification preferences. The Remote service reads Steam Integration events even with both windows closed. BC combines the last title and queue completion in one alert. A detected license prompt needs action in Steam. Missing evidence after cancellation, restart or disconnection can prevent an alert. Saved notification automations continue to run independently.
 
-Keep power decisions manual. Automatic power actions and timers are unavailable for download events and conditions, including Else branches and nested routines. Before enabling them, verify permanent write failures, cancellation, pause, transient idle queues, lost connections and Steam or Decky restarts with real downloads in both modes. Confirm that only successful installations can trigger a countdown and that new activity or lost evidence blocks the power operation without cancelling another owner’s timer. Starting another game or download does not cancel a manual timer.
+In **Apps & Automation → Automations → Presets → Power Off After Downloads**, review the action and delay before saving. The default is shutdown after five minutes. Only an observed successful installation with the whole queue finished and Steam idle can start the shared Power Timer. A pause, error, cancellation, pending license or missing connection cannot establish success. Keep the timer as the only step. Other disruptive download rules remain unavailable.
+
+**Warning** — Once started, the countdown continues even if Steam disconnects. The PC will perform the chosen action at expiry. A detected new download cancels this automation’s timer, but Steam activity while disconnected can go undetected. Disable or delete the rule to cancel its countdown. An existing manual timer or another rule’s timer is protected.
+
+For a license prompt, open **Remote Input** or **Streaming** if authorized. Check the game and terms in Steam and respond there yourself.
 
 ## Troubleshooting
 

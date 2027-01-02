@@ -19,3 +19,5 @@ For 1.6.7-experimental.1 test migration from 1.6.7-experimental, pending license
 For 1.6.7-experimental.2 verify migration from .1, both action routes with a disposable child, inactive views with Steam alerts, shared preset editing and the blocked power preset. Distinguish WebKitGTK simulations from physical iOS and Steam acceptance.
 
 For 1.6.7-experimental.3 exercise the shared history geometry and disclosure refresh tests, both Manager themes and the tablet and phone WebKit fixtures. Verify the .2 to .3 update on the same origin. Check keyboard focus, touch targets, safe areas and long audio options on physical Apple devices separately.
+
+Run `python3 -B remote/tests/release_bootstrap.py PATH_TO_PYZ` under WebKitGTK with Node available before accepting any package. Repeat with the installed remote-app directory. Require successful module linking, matching build IDs and a rendered Dashboard without script errors or unhandled rejections. Check upgrades from both mic-test builds and all four antigravity builds, including recovery from the broken third build.

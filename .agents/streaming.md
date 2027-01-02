@@ -49,3 +49,5 @@ Keep Remote device pairing in Paired Devices. Describe local Sunshine preparatio
 Keep the live floating editor free of transforms so fixed menus use viewport coordinates. Bound them by the controls area and remeasure on streaming-viewport. Live commands belong in Floating Controls.
 
 Register steam-control in Tools and the Quick Controls expandable group. Use the same permission gate and quickPicker as Dashboard. Check scroll and viewer geometry under the visual keyboard.
+
+Share Remote Microphone between streaming and standalone controls. Release only stream-owned capture on stream exit. Never claim background capture support.

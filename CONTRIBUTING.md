@@ -81,3 +81,5 @@ If a check fails, the release stays unpublished. Rerun a transient failure. For 
 commit the fix and push a new version/tag. The workflow can resume its own draft when its existing
 assets match the verified bytes. Preserve published tags and assets. Keep `AGENTS.md` and
 `.agents/` in the collaboration tree when preparing a Stable release.
+
+Run `python3 -B remote/tests/release_bootstrap.py PATH_TO_PYZ` under WebKitGTK with Node available before accepting any package. Repeat with the installed remote-app directory. Require successful module linking, matching build IDs and a rendered Dashboard without script errors or unhandled rejections.

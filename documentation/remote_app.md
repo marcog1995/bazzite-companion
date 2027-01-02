@@ -287,7 +287,7 @@ Choose a paired PC at the top. **This device** groups appearance, navigation, st
 - **Install Remote** appears when your browser offers installation. Use a trusted HTTPS address. On Android, choose **Install** in Chrome. A shortcut can open a browser tab. On iPhone and iPad, use Safari’s **Share → Add to Home Screen**.
 - **Check aliases** opens the command alias editor. Choose **Save aliases** to update the PC. Offline, select a saved alias to copy it.
 - **Backup & reference** exports configuration and creates keyboard or controller reference sheets. **Individual profiles** imports or exports one configuration section.
-- **Host status** offers an on-demand component, service, Local HTTPS certificate and connected controller battery check. **Wake-on-LAN (Ethernet)** shows the saved MAC address and a copyable `wakeonlan` command for waking the PC from another device.
+- **Host status** offers an on-demand component, service, Local HTTPS certificate and connected controller battery check. **Wake-on-LAN (Ethernet)** keeps the last synchronized wired network details and a copyable `wakeonlan` command for an [external sender](remote.md#wake-on-lan).
 
 ## HTTPS and compatibility
 
@@ -373,5 +373,5 @@ Available pages depend on the PC's components and the permissions granted to thi
 - **Standalone and streaming:** Start or stop the microphone from **Quick Controls / Quick Access** (`Remote Microphone`) or from the **Streaming Quick Menu** and **Function Bar** (`Microphone`). Both share one session. If started before streaming, stopping the stream leaves it active. If started during streaming, stopping the stream stops and releases it.
 - **Header indicator & Mute vs Stop:** When active outside fullscreen streaming, a compact microphone control appears in the header: tap the mic icon to **Mute / Unmute** (keeps **BC Remote Mic** selected without restarting the session), or tap the chevron for **Stop**.
 - **Automatic client routing & recovery:** Your phone, tablet or desktop browser chooses the physical microphone automatically (built-in mic, AirPods or Bluetooth headset, or desktop default). If headphones connect or disconnect during a session, capture recovers automatically without restarting the PC source.
-- **Known limits:** On iOS with AirPods or Bluetooth headsets, activating the microphone may raise playback volume and trigger system *voice ducking* while speaking. Mobile browsers may pause microphone capture in the background or when the screen is locked.
+- **Known limits:** On iOS with AirPods or Bluetooth headsets, activating the microphone may raise playback volume and trigger system *voice ducking* while speaking. Use HTTPS and keep Remote visible. iOS, iPadOS and Android may suspend capture or discard the page in the background or on lock. Return to Remote and check the header indicator. If recovery fails or the session has ended, explicitly start it again. Applications using a fixed PC input may need you to select BC Remote Mic in their own settings.
 - **Privacy:** The microphone is always off by default, requires explicit user activation and never records or stores audio.

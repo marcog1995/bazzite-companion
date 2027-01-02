@@ -192,7 +192,9 @@ Grant **Remote Input** under **Pair Device** or **Paired Devices**. [Remote Inpu
 
 ## Wake-on-LAN
 
-**Settings → Wake-on-LAN (Ethernet)** shows the active physical wired interfaces, their MAC addresses and whether the driver reports Magic Packet support and enablement. If Linux restricts the driver read, Remote labels the most recent verified value or shows that the driver state is unverified. A saved NetworkManager profile can request Magic Packet wake separately from the driver. To check the driver in that case, select **Enable Wake-on-LAN** for the adapter in the KDE Manager and complete any authorization prompt. Use **Copy MAC** with a phone app, router, external automation or another device on the local network. The app labels saved information when the PC is unreachable. Use the KDE Manager to configure wake on a compatible adapter.
+Use **Settings → Wake-on-LAN (Ethernet)** to configure an external sender. Copy individual values, **Copy all details** or **Copy wakeonlan command** for a router, app or another computer. Remote cannot send UDP Magic Packets directly. Check the saved time for each PC when offline. A change to the wired network can invalidate the saved IP address, prefix or broadcast. UDP port 9 is a common choice.
+
+In Manager, check the wired profile, BC preference and driver separately. System default leaves policy to NetworkManager. Linux may restrict reading the driver with ethtool. An unknown value does not mean wake is disabled. Choose **Check driver** and authorize the read to verify without changing the network. A last verified value can be stale. Use Enable or Disable only to change policy. Restore Previous Setting returns a managed profile to its prior setting. Even a verified driver setting cannot prove physical wake from a particular power state.
 
 Wake depends on BIOS or UEFI, the wired adapter, the PC's power state and your network. To wake from another network, an online router or device at home must send the packet on the LAN. Tailscale on the powered-off PC cannot receive it.
 
@@ -203,3 +205,5 @@ The KDE Manager shows one **Operation log** above the current page. Select **×*
 ## Uninstall
 
 Use **System Management → Install & Updates → Cleanup & Restore → Uninstall Manager** to remove installed components and keep settings, certificates, pairings and copied custom actions. Use **Complete Cleanup** to also remove saved user data and certificates, restore confirmed Manager DNS changes when possible, and optionally remove tracked external dependencies. Review the preview before confirming. Tailscale accounts and unrelated Serve routes, reused Sunshine installations and original external action scripts are kept. Untracked DNS records and DuckDNS subdomains are kept. [Installation and updates](installation_and_updates.md)
+
+When editing an external integration, review the checked actions before saving. Rotation replaces the credential, so update the external app. Revoke removes access. Disable all integrations pauses access globally.
