@@ -593,8 +593,10 @@ def invite(request, *, owner=None, config=None):
                       next((row for row in connections().values() if row.get('enabled')),{}))
         if config.get('enabled') is not True or not config.get('app') or not config.get('endpoint'):
             raise ValueError('Enable Remote first')
-        if mode(config) == 'http' and 'integrations' in scopes:
-            scopes.remove('integrations')
+        if mode(config) == 'http':
+            if 'remote-mic' in scopes:
+                raise ValueError('Remote Microphone requires HTTPS.')
+            scopes = [scope for scope in scopes if scope!='integrations']
         if (mode(config) == 'http' and set(scopes).intersection(SENSITIVE_SCOPES)
                 and request.get('unencryptedConfirmed') is not True):
             raise ValueError('Confirm the permissions that this unencrypted connection would expose.')
@@ -707,6 +709,8 @@ def set_device_permission(key, enabled, permission, *, unencrypted_confirmed=Fal
         if not isinstance(key, str) or key not in registered or type(enabled) is not bool:
             raise ValueError('Choose a paired device and its permission.')
         entry = registered[key]
+        if enabled and permission=='remote-mic' and entry.get('realm')=='http':
+            raise PermissionError('Remote Microphone requires HTTPS.')
         if (enabled and permission in SENSITIVE_SCOPES and permission not in entry['scopes']
                 and entry.get('realm')=='http' and unencrypted_confirmed is not True):
             raise PermissionError('Confirm unencrypted Local HTTP access before granting this permission.')

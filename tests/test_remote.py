@@ -136,7 +136,7 @@ class RemoteTests(unittest.TestCase):
         self.server.rate = lambda *args: self.backend.RemoteServer.rate(self.server, *args)
         self.server.application = SimpleNamespace(transfers=self.backend.transfers.Transfers(),
             idle_connections=threading.BoundedSemaphore(4),
-            transfer_slots=threading.BoundedSemaphore(3), input_slot=threading.BoundedSemaphore(1),
+            transfer_slots=threading.BoundedSemaphore(3), mic_slot=threading.BoundedSemaphore(1), input_slot=threading.BoundedSemaphore(1),
             download_tickets={}, session_lock=self.server.session_lock)
         self.server.finished = threading.Event()
         (self.manager.core.BIN/'gamescope_keyboard.py').touch()
@@ -329,7 +329,7 @@ class RemoteTests(unittest.TestCase):
             self.assertEqual(reply['displayRecovery'],'clear')
             self.server.streaming.keep_current_layout.assert_called_once_with()
 
-    def run_input_websocket(self, auth, *, event=None, revoke=False, abrupt=False, idle=False, deactivate=False):
+    def run_input_websocket(self, auth, *, event=None, revoke=False, abrupt=False, idle=False, deactivate=False, mic=False, origin=None):
         import base64
         import socket
         import remote_input
@@ -350,6 +350,10 @@ class RemoteTests(unittest.TestCase):
                  'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n'
                  f'Sec-WebSocket-Key: {key}\r\n'
                  f'Sec-WebSocket-Protocol: bcm-remote-input-v1, bcm-auth.{device}.{token}\r\n\r\n').encode()
+        if mic:
+            request=request.replace(b'remote-input',b'remote-mic')
+            if origin:
+                request=request.replace(b'https://app.example.test',origin)
         client,server=socket.socketpair()
         client.settimeout(3)
         failure=[]
@@ -378,7 +382,12 @@ class RemoteTests(unittest.TestCase):
                 self.assertEqual(first[0]&0x0f,1)
                 length=first[1]&0x7f
                 ready=json.loads(incoming.read(length))
-                self.assertEqual(ready,{'type':'ready','buttonHold':True})
+                if mic:
+                    self.assertEqual(ready['type'],'ready')
+                    self.assertEqual(ready['source'],'BC Remote Mic')
+                    self.assertEqual(ready['frameSamples'],480)
+                else:
+                    self.assertEqual(ready,{'type':'ready','buttonHold':True})
                 if idle:
                     def send_frame(opcode, payload):
                         mask = b'abcd'
@@ -400,6 +409,11 @@ class RemoteTests(unittest.TestCase):
                     component_state.set_enabled('remote-input',False,self.manager.core.HOME)
                     time.sleep(.3)
                 for value in (event if isinstance(event,list) else [event] if event is not None else []):
+                    if mic and isinstance(value,bytes):
+                        mask=b'abcd'
+                        client.sendall(b'\x82\xfe'+len(value).to_bytes(2,'big')+mask+
+                                       bytes(b^mask[i%4] for i,b in enumerate(value)))
+                        continue
                     payload=json.dumps(value,separators=(',',':')).encode()
                     mask=b'abcd'
                     client.sendall(bytes((0x81,0x80|len(payload)))+mask+
@@ -423,6 +437,27 @@ class RemoteTests(unittest.TestCase):
         if failure:
             raise failure[0]
         return b''.join(headers),created
+
+    def test_remote_mic_owner_origin_scope_mute_and_revocation(self):
+        from unittest.mock import patch
+        import remote_mic
+        port=self.start_https()
+        auth,_=self.pair(port,**{'remote-mic':True})
+        other,_=self.pair(port,control=True)
+        frame=b'\x02'+bytes(12+960)
+        with patch.object(remote_mic,'available',return_value=True), patch.object(remote_mic,'AUTHORIZATION_INTERVAL',0), \
+             patch.object(remote_mic,'VirtualMicSession') as factory:
+            session=factory.return_value
+            for key,origin in [(other,None),(auth,b'https://wrong.invalid')]:
+                self.assertIn(b'403',self.run_input_websocket(key,mic=True,origin=origin)[0])
+            with self.server.application.mic_slot:
+                self.assertIn(b'409',self.run_input_websocket(auth,mic=True)[0])
+            factory.assert_not_called()
+            for payload,revoke in [([frame,{'type':'mute','muted':True},frame],False),([frame[:-2]],False),([frame],True)]:
+                self.assertIn(b'101 Switching Protocols',self.run_input_websocket(auth,mic=True,event=payload,revoke=revoke)[0])
+                self.assertFalse(self.server.application.mic_active)
+            session.write.assert_called_once_with(bytes(960))
+            self.assertEqual(session.close.call_count,3)
 
     def test_remote_input_idle_ping_leaves_the_socket_usable(self):
         port = self.start_https()
@@ -1858,7 +1893,10 @@ class RemoteTests(unittest.TestCase):
         with patch.object(access,'HTTP_PORT',port), patch.object(access,'same_lan',return_value=True):
             config = access.http_config(network)
             access.save_connections({access.mode(config):config})
-            for scope in access.SENSITIVE_SCOPES:
+            for confirmed in (True,False):
+                with self.assertRaisesRegex(ValueError,'requires HTTPS'):
+                    access.invite({'remote-mic':True,'unencryptedConfirmed':confirmed})
+            for scope in set(access.SENSITIVE_SCOPES)-{'remote-mic'}:
                 with self.subTest(scope=scope), self.assertRaisesRegex(ValueError,'Confirm'):
                     access.invite({scope:True})
             for request in ({}, {'connection':'http'}):
@@ -1893,6 +1931,8 @@ class RemoteTests(unittest.TestCase):
                 status, result, _ = check(server,'POST','/bcm/v1/pair',{'code':code,'deviceName':'Browser'})
                 self.assertEqual(status,200,result)
                 auth = 'Bearer '+result['device']+'.'+result['token']
+                with self.assertRaisesRegex(PermissionError,'requires HTTPS'):
+                    access.set_device_permission(result['device'],True,'remote-mic',unencrypted_confirmed=True)
                 self.assertEqual(check(server,'GET','/bcm/v1/status',auth=secure_device)[0],401)
                 self.assertEqual(check(server,'GET','/bcm/v1/status',auth=auth,origin='http://elsewhere.test')[0],403)
                 self.assertEqual(check(server,'GET','/api/state',auth=auth)[0],404)

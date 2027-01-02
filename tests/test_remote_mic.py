@@ -58,11 +58,6 @@ class RemoteMicVersionTests(unittest.TestCase):
 
 
 class RemoteMicBackendTests(unittest.TestCase):
-    def test_rms_level(self):
-        self.assertEqual(remote_mic.rms_level(b''), 0.0)
-        loud = struct.pack('<4h', 16384, -16384, 16384, -16384)
-        self.assertAlmostEqual(remote_mic.rms_level(loud), 1.0, places=3)
-
     def test_opus_decoder_roundtrip_or_invalid_handling(self):
         if not remote_mic.has_libopus():
             self.skipTest('libopus.so.0 not installed')

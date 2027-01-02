@@ -9,7 +9,6 @@ const UNENCRYPTED_CONFIRMATIONS={
  custom:'Other devices on this network could interfere with custom actions.',
  'file-transfer':'Other devices on this network could read or change the files you exchange.',
  'remote-input':'Other devices on this network could read what you type or control the pointer and keyboard.',
- 'remote-mic':'Other devices on this network could intercept microphone audio sent from this device.',
  streaming:'Other devices on this network could see and control the stream.'};
 function devicePermissionLabel(device,permission,label,operation,confirmEnable=''){
  const wrapper=document.createElement('label');
@@ -94,7 +93,7 @@ function selectedSensitiveScopes(){
 }
 function updatePairDependencies(){
  const base=$('remoteConfiguration').checked&&$('remoteControl').checked;
- const requirements={integrations:base&&!pairOverHttp(),automation:base&&$('remoteCustom').checked,
+ const requirements={'remote-mic':!pairOverHttp(),integrations:base&&!pairOverHttp(),automation:base&&$('remoteCustom').checked,
   'open-path':base&&$('remoteCustom').checked&&$('remoteAutomation').checked&&!pairOverHttp()};
  for(const check of pairChecks()){
   const scope=check.dataset.scope;
@@ -107,8 +106,8 @@ $('remotePairDevice').addEventListener('change',event=>{
 });
 function resetPairPermissions(){
  const http=pairOverHttp();
- $('remoteIntegrationsScope').hidden=$('remoteOpenPathScope').hidden=http;
- for(const check of pairChecks())check.checked=true;
+ $('remoteMicScope').hidden=$('remoteIntegrationsScope').hidden=$('remoteOpenPathScope').hidden=http;
+ for(const check of pairChecks())check.checked=check.dataset.scope!=='remote-mic';
  updatePairDependencies();
  $('remoteHttpPairWarning').hidden=!http;
  resetPairPermissions.connection=$('remotePairConnection').value;
@@ -154,7 +153,7 @@ function deviceCard(device,revoke,streaming){
  if(installedModules['remote-input']||device.scopes.includes('remote-input')){
   list.append(devicePermissionLabel(device,'remote-input','Remote Input','remote-input-permission'));
  }
- list.append(devicePermissionLabel(device,'remote-mic','Remote Microphone','remote-mic-permission'));
+ if(device.realm!=='http'||device.scopes.includes('remote-mic'))list.append(devicePermissionLabel(device,'remote-mic','Remote Microphone','remote-mic-permission'));
  if(device.realm!=='http'&&device.scopes.includes('control')&&device.scopes.includes('configuration')){
   list.append(devicePermissionLabel(device,'integrations','Manage external integrations','integrations-permission',
    'Allow {name} to issue automation credentials for permitted actions and switch integrations on or off globally?'));

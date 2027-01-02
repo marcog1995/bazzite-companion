@@ -64,7 +64,7 @@ function streamCommandActive(id){
   if(id==='keyboard')return !!stream?.keyboard?.active;
   if(id==='move')return !!stream?.pan?.active;
   if(id==='audio')return stream?.audio?.enabled===false;
-  if(id==='mic')return remoteMic.isActive()&&!remoteMic.muted;
+  if(id==='mic')return remoteMic.isActive()&&(remoteMic.muted?'muted':remoteMic.state);
   if(id==='stats')return !!stream?.statsVisible;
   if(id==='reset-view')return !!(stream?.pan?.active||stream?.pan?.modified);
   return false;

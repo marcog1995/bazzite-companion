@@ -6,9 +6,7 @@ provided, NEVER touches output sinks, and never records or persists audio data.
 """
 from __future__ import annotations
 
-import array
 import ctypes
-import math
 import os
 import queue
 import shutil
@@ -19,7 +17,6 @@ import time
 SCOPE = 'remote-mic'
 SUBPROTOCOL = 'bcm-remote-mic-v1'
 SOURCE_NAME = 'bcm_remote_mic'
-INTERNAL_SINK_NAME = 'bcm_remote_mic_in'
 SOURCE_DESCRIPTION = 'BC Remote Mic'
 
 RATE = 48000
@@ -29,7 +26,7 @@ MAX_FRAME_BYTES = 16384
 MAX_QUEUE_FRAMES = 32  # ~320 ms hard ceiling to avoid latency buildup
 IDLE_TIMEOUT = 15.0
 PONG_TIMEOUT = 6.0
-AUTHORIZATION_INTERVAL = 20.0
+AUTHORIZATION_INTERVAL = 5.0
 CAPTURE_LATENCY_MS = 15
 SELECT_RETRIES = 6
 SELECT_RETRY_DELAY = 0.25
@@ -61,26 +58,8 @@ def has_libopus():
         return False
 
 
-def missing_dependencies():
-    missing = [tool for tool in ('pw-loopback', 'pacat', 'pactl') if not shutil.which(tool)]
-    if not has_libopus():
-        missing.append('libopus.so.0')
-    return missing
-
-
 def available():
-    return not missing_dependencies()
-
-
-def rms_level(pcm_s16le):
-    """Return normalized RMS level in [0.0, 1.0] for mono s16le PCM."""
-    count = len(pcm_s16le) // 2
-    if count <= 0:
-        return 0.0
-    samples = array.array('h')
-    samples.frombytes(pcm_s16le[:count * 2])
-    total = sum(sample * sample for sample in samples)
-    return min(1.0, math.sqrt(total / count) / 16384.0)
+    return all(shutil.which(tool) for tool in ('pw-loopback', 'pacat', 'pactl'))
 
 
 def _run_pactl(args, timeout=4):
@@ -96,24 +75,6 @@ def _run_pactl(args, timeout=4):
         return result.returncode, result.stdout or '', result.stderr or ''
     except (OSError, subprocess.TimeoutExpired):
         return 1, '', ''
-
-
-def cleanup_stale():
-    """Stop any orphaned pw-loopback or pacat owned by Remote Microphone."""
-    if not shutil.which('pkill'):
-        return
-    for pattern in (f'pw-loopback.*node\\.name={SOURCE_NAME}( |\"|$)',
-                    f'pacat.*--device={INTERNAL_SINK_NAME}( |$)'):
-        try:
-            subprocess.run(
-                ['pkill', '-TERM', '-f', pattern],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=3,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            pass
 
 
 def _source_exists(pactl, source_name):
@@ -183,7 +144,7 @@ class VirtualMicSession:
         self._pactl = pactl or _run_pactl
         self._popen = popen or subprocess.Popen
         self._select_microphone = select_microphone
-        self._cleanup = cleanup
+        self._check_existing = cleanup
         self._loopback = None
         self._pacat = None
         self._orig_source = ''
@@ -196,8 +157,10 @@ class VirtualMicSession:
         self.written_frames = 0
 
     def start(self):
-        if self._cleanup:
-            cleanup_stale()
+        # Never kill processes by a command-line substring. The server owns
+        # only the two child handles created here.
+        if self._check_existing and _source_exists(self._pactl, self.name):
+            raise RuntimeError('Virtual microphone is already present.')
         rc_i, out_i, _ = self._pactl(['get-default-source'], timeout=3)
         current_source = out_i.strip() if rc_i == 0 else ''
         # Remember the previous input only if it is a different source.
@@ -225,6 +188,8 @@ class VirtualMicSession:
             if _source_exists(self._pactl, self.name):
                 break
             time.sleep(0.1)
+        else:
+            raise RuntimeError('Virtual microphone did not register.')
         self.input_selected = self._select_input_verified(self.name)
         self._stop.clear()
         self._thread = threading.Thread(
@@ -311,6 +276,7 @@ class VirtualMicSession:
                         env=env,
                     )
                 except OSError:
+                    self._stop.wait(0.5)
                     continue
             try:
                 if self._pacat.stdin is not None:
@@ -320,6 +286,7 @@ class VirtualMicSession:
             except (BrokenPipeError, OSError):
                 self._stop_process(self._pacat, close_stdin=True)
                 self._pacat = None
+                self._stop.wait(0.5)
         self._stop_process(self._pacat, close_stdin=True)
         self._pacat = None
 
@@ -328,13 +295,14 @@ class VirtualMicSession:
         if proc is None:
             return
         try:
+            if proc.poll() is None:
+                proc.terminate()
             if close_stdin and proc.stdin is not None:
                 try:
                     proc.stdin.close()
                 except OSError:
                     pass
             if proc.poll() is None:
-                proc.terminate()
                 try:
                     proc.wait(timeout=2.0)
                 except subprocess.TimeoutExpired:
@@ -357,6 +325,8 @@ class VirtualMicSession:
             self._thread = None
         self._stop_process(self._pacat, close_stdin=True)
         self._pacat = None
-        self._restore_previous_input()
-        self._stop_process(self._loopback)
-        self._loopback = None
+        try:
+            self._restore_previous_input()
+        finally:
+            self._stop_process(self._loopback)
+            self._loopback = None

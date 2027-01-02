@@ -551,7 +551,7 @@ export function trackStreamingControls(stage,signal,options={}){
       const active=options.active?.(id);
       b.setAttribute('aria-pressed',String(!!active));
       if(active==='locked')b.dataset.locked='';else delete b.dataset.locked;
-      const label=id==='keyboard'&&active?'Hide Keyboard':id==='audio'&&active?'Unmute Audio':
+      const label=id==='mic'?(active?'Stop Microphone · '+active:'Start Microphone'):id==='keyboard'&&active?'Hide Keyboard':id==='audio'&&active?'Unmute Audio':
         id==='gamepad'&&active?'Hide Virtual Gamepad':['copy','paste'].includes(id)?commands[id].label+' options':commands[id].label;
       b.title=label;b.setAttribute('aria-label',label);
 

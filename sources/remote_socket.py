@@ -1,4 +1,4 @@
-"""Authenticated WebSocket transport for Remote Input."""
+"""Authenticated WebSocket transport for Remote Input and Remote Microphone."""
 from __future__ import annotations
 
 import base64
@@ -20,7 +20,7 @@ import remote_mic
 
 
 class InputSocketHandler:
-    def _websocket_read(self):
+    def _websocket_read(self, max_bytes=remote_input.MAX_EVENT_BYTES):
         original_timeout = self.connection.gettimeout()
 
         def exact(size):
@@ -54,7 +54,7 @@ class InputSocketHandler:
                 length = int.from_bytes(exact(2),'big')
             elif length == 127:
                 length = int.from_bytes(exact(8),'big')
-            if length > remote_input.MAX_EVENT_BYTES or opcode >= 8 and length > 125:
+            if length > max_bytes or opcode >= 8 and length > 125:
                 raise ValueError('Oversized WebSocket frame.')
             mask = exact(4)
             payload = bytearray(exact(length))
@@ -101,7 +101,7 @@ class InputSocketHandler:
                 self.headers.get('Sec-WebSocket-Version') != '13' or upgrade != ['websocket'] or
                 'upgrade' not in connection or 'bcm-remote-input-v1' not in offered or not valid_key):
             return self.send(403,{'error':'Remote Input access denied'})
-        if authenticated != device:
+        if not device or authenticated != device:
             if not self.server.rate('auth', 40, 60, self.rate_peer()):
                 return self.send(429, {'error': 'Wait before retrying authentication'})
             return self.send(403,{'error':'Remote Input access denied'})
@@ -241,59 +241,6 @@ class InputSocketHandler:
         except (OSError, ValueError, PermissionError):
             return False
 
-    def _websocket_read_bounded(self, max_bytes):
-        original_timeout = self.connection.gettimeout()
-
-        def exact(size):
-            data = bytearray()
-            while len(data) < size:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise ValueError('WebSocket frame took too long.')
-                self.connection.settimeout(remaining)
-                try:
-                    part = self.connection.recv(size - len(data))
-                except socket.timeout as error:
-                    raise ValueError('Incomplete WebSocket frame.') from error
-                if not part:
-                    raise EOFError
-                data.extend(part)
-            return bytes(data)
-
-        first_byte = self.connection.recv(1)
-        if not first_byte:
-            raise EOFError
-        deadline = time.monotonic() + 3
-        try:
-            first, second = first_byte[0], exact(1)[0]
-            final, opcode = bool(first & 0x80), first & 0x0f
-            if first & 0x70 or not final or not second & 0x80:
-                raise ValueError('Invalid WebSocket frame.')
-            length = second & 0x7f
-            if length == 126:
-                length = int.from_bytes(exact(2), 'big')
-            elif length == 127:
-                length = int.from_bytes(exact(8), 'big')
-            if length > max_bytes or (opcode >= 8 and length > 125):
-                raise ValueError('Oversized WebSocket frame.')
-            mask = exact(4)
-            payload = bytearray(exact(length))
-        finally:
-            self.connection.settimeout(original_timeout)
-        for index in range(length):
-            payload[index] ^= mask[index & 3]
-        return opcode, bytes(payload)
-
-    def _websocket_send_binary(self, payload):
-        length = len(payload)
-        if length < 126:
-            header = bytes((0x82, length))
-        elif length < 65536:
-            header = bytes((0x82, 126)) + length.to_bytes(2, 'big')
-        else:
-            header = bytes((0x82, 127)) + length.to_bytes(8, 'big')
-        self.connection.sendall(header + payload)
-
     def remote_mic_socket(self):
         config = self.server.config
         origins = self.headers.get_all('Origin') or []
@@ -323,11 +270,11 @@ class InputSocketHandler:
                 self.headers.get('Sec-WebSocket-Version') != '13' or upgrade != ['websocket'] or
                 'upgrade' not in connection or remote_mic.SUBPROTOCOL not in offered or not valid_key):
             return self.send(403, {'error': 'Remote Microphone access denied'})
-        if authenticated != device:
+        if not device or authenticated != device:
             if not self.server.rate('auth', 40, 60, self.rate_peer()):
                 return self.send(429, {'error': 'Wait before retrying authentication'})
             return self.send(403, {'error': 'Remote Microphone access denied'})
-        if remote_mic.SCOPE not in scopes:
+        if access.mode(config) not in ('https', 'tailscale') or remote_mic.SCOPE not in scopes:
             return self.send(403, {'error': 'Remote Microphone access denied'})
         if not manager_components.component_enabled('bcm-remote'):
             return self.send(409, {'error': 'Remote is disabled in Manager Settings.'})
@@ -338,11 +285,14 @@ class InputSocketHandler:
             return self.send(409, {'error': 'Another device is using Remote Microphone.'})
         app.mic_active = True
         session = None
+        upgraded = False
         decoder = None
         try:
             selector = getattr(getattr(core, 'DISPLAY_AUDIO', None), 'select_microphone', None)
             session = remote_mic.VirtualMicSession(select_microphone=selector)
             session.start()
+            if not self._remote_mic_still_authorized(device, token, config):
+                return self.send(403, {'error': 'Remote Microphone access denied'})
             try:
                 decoder = remote_mic.OpusDecoder()
             except (OSError, RuntimeError, ValueError):
@@ -357,6 +307,7 @@ class InputSocketHandler:
                 'Cache-Control: no-store\r\n\r\n'
             ).encode('ascii'))
             self.wfile.flush()
+            upgraded = True
             self.connection.settimeout(remote_mic.IDLE_TIMEOUT)
             ready = json.dumps({
                 'type': 'ready',
@@ -374,7 +325,7 @@ class InputSocketHandler:
             interval_frames = 0
             while not self.server.finished.is_set():
                 try:
-                    opcode, payload = self._websocket_read_bounded(remote_mic.MAX_FRAME_BYTES)
+                    opcode, payload = self._websocket_read(remote_mic.MAX_FRAME_BYTES)
                 except socket.timeout:
                     if ping_sent:
                         break
@@ -391,6 +342,12 @@ class InputSocketHandler:
                         self._websocket_close(1008)
                         break
                     last_auth_check = now
+                if now - interval_start >= 1.0:
+                    interval_start, interval_frames = now, 0
+                interval_frames += 1
+                if interval_frames > 250:
+                    self._websocket_close(1013)
+                    break
                 if opcode == 8:
                     self._websocket_send(8, payload[:125])
                     break
@@ -406,7 +363,7 @@ class InputSocketHandler:
                         event = json.loads(payload.decode('utf-8'), parse_constant=lambda _v: (_ for _ in ()).throw(ValueError()))
                         if not isinstance(event, dict):
                             raise ValueError
-                        if event.get('type') == 'mute':
+                        if event.get('type') == 'mute' and isinstance(event.get('muted'), bool):
                             muted = event.get('muted') is True
                             self._websocket_send(1, json.dumps({'type': 'mute-state', 'muted': muted}).encode('utf-8'))
                         elif event.get('type') == 'keepalive':
@@ -424,33 +381,28 @@ class InputSocketHandler:
                     continue
                 kind = payload[0]
                 if kind == remote_mic.FRAME_PING and len(payload) == 13:
-                    self._websocket_send_binary(bytes((remote_mic.FRAME_PONG,)) + payload[1:13])
+                    self._websocket_send(2, bytes((remote_mic.FRAME_PONG,)) + payload[1:13])
                     continue
                 if kind not in (remote_mic.FRAME_PCM16, remote_mic.FRAME_OPUS) or len(payload) < 13:
                     self._websocket_close(1008)
-                    break
-                if now - interval_start >= 1.0:
-                    interval_start, interval_frames = now, 0
-                interval_frames += 1
-                if interval_frames > 250:
-                    self._websocket_close(1013)
                     break
                 if muted:
                     continue
                 body = payload[13:]
                 if kind == remote_mic.FRAME_OPUS:
-                    if decoder is None:
-                        continue
-                    pcm = decoder.decode(body)
+                    pcm = decoder.decode(body) if decoder else None
+                    if not pcm or len(pcm) != remote_mic.FRAME_SAMPLES * 2:
+                        self._websocket_close(1003)
+                        break
                 else:
-                    if len(body) % 2:
+                    if len(body) != remote_mic.FRAME_SAMPLES * 2:
                         self._websocket_close(1008)
                         break
                     pcm = body
                 if pcm:
                     session.write(pcm)
         except (EOFError, OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-            if session is None:
+            if not upgraded:
                 return self.send(503, {'error': 'The Remote Microphone could not start.'})
         finally:
             try:

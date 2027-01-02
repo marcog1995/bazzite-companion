@@ -28,7 +28,7 @@ function makeBinaryFrame(kind, seq, payloadBytes) {
 }
 
 export function remoteMicAvailable(pc, state) {
-  if (!pc?.scopes?.includes('remote-mic')) return false;
+  if (!pc?.scopes?.includes('remote-mic') || !pc.endpoint?.startsWith('https://')) return false;
   const enabled = state?.componentEnabled || pc.snapshot?.componentEnabled;
   if (enabled?.['bcm-remote'] === false) return false;
   if (typeof state?.remoteMicReady === 'boolean') return state.remoteMicReady;
@@ -69,8 +69,10 @@ export class RemoteMicController {
 
     this._onDeviceChange = () => {
       if (!this.desired || !this.socket || this.socket.readyState !== WebSocket.OPEN) return;
+      if(this.recovering || this.state !== 'active')return;
       clearTimeout(this.recoveryTimer);
       this.recoveryTimer = setTimeout(() => {
+        this.recoveryTimer = null;
         if (!this.desired || this.socket?.readyState !== WebSocket.OPEN) return;
         const track = this.stream?.getAudioTracks?.()[0];
         const stalled = this.lastCallbackAt > 0 && (performance.now() - this.lastCallbackAt) > 900;
@@ -122,8 +124,8 @@ export class RemoteMicController {
   }
 
   async start(pc, origin = 'standalone', { streamingActive } = {}) {
-    if (!pc?.scopes?.includes('remote-mic')) {
-      this._fail('Remote Microphone permission is not enabled for this device.');
+    if (!remoteMicAvailable(pc)) {
+      this._fail('Remote Microphone needs HTTPS and permission for this device.');
       return false;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -172,12 +174,20 @@ export class RemoteMicController {
     this.recoveryAttempts = 0;
     this.inputSelected = false;
     this.level = 0;
+    this.pc = null;
     this.codec = null;
     this.lastCallbackAt = 0;
     this.state = reason ? 'error' : 'stopped';
     this.error = reason;
     this._restoreAudioSession();
     this._emit();
+  }
+
+  foreground() {
+    if(!this.desired || this.state!=='active' || this.recovering)return;
+    const track=this.stream?.getAudioTracks()[0];
+    if(!track || track.muted || track.readyState!=='live' || this.ctx?.state!=='running')
+      void this._recoverCapture('Resuming microphone.');
   }
 
   onStreamingStopped() {
@@ -274,7 +284,9 @@ export class RemoteMicController {
   }
 
   async _recoverCapture(message) {
-    if (!this.desired || this.recovering) return;
+    if (!this.desired || this.recovering || this.state === 'connecting' || document.hidden) return;
+    clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = null;
     const socket = this.socket;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
       this._scheduleReconnect(message);
@@ -296,6 +308,7 @@ export class RemoteMicController {
       this._teardownCaptureOnly();
       const nextStream = await this._acquireStream(gen);
       if (!nextStream || gen !== this.generation || !this.desired || socket !== this.socket) {
+        nextStream?.getTracks().forEach(track=>track.stop());
         return;
       }
       this.stream = nextStream;
@@ -305,7 +318,7 @@ export class RemoteMicController {
       this.error = '';
       this._emit();
     } catch (err) {
-      if (gen !== this.generation || !this.desired) return;
+      if (gen !== this.generation || !this.desired || socket !== this.socket) return;
       if (err?.name === 'NotAllowedError' || err?.name === 'NotFoundError') {
         this._fail('Microphone permission was denied or no microphone is available.');
         return;
@@ -337,12 +350,13 @@ export class RemoteMicController {
   async _connect(gen) {
     try {
       if (!this.stream || !this.stream.getAudioTracks().some(t => t.readyState === 'live')) {
-        this.stream = await this._acquireStream(gen);
-        if (!this.stream) return false;
+        const stream = await this._acquireStream(gen);
+        if (!stream || gen !== this.generation) return false;
+        this.stream = stream;
       }
 
       const endpoint = new URL(this.pc.endpoint);
-      endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
+      endpoint.protocol = 'wss:';
       endpoint.pathname = '/bcm/v1/remote-mic-socket';
       endpoint.search = '';
       endpoint.hash = '';
@@ -354,6 +368,7 @@ export class RemoteMicController {
       socket.binaryType = 'arraybuffer';
       this.socket = socket;
 
+      let ready=false;
       await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(Error('The PC did not confirm Remote Microphone.')), 10000);
         socket.addEventListener('message', event => {
@@ -362,6 +377,7 @@ export class RemoteMicController {
             const msg = JSON.parse(event.data);
             if (msg.type === 'ready') {
               clearTimeout(timer);
+              ready=true;
               this.opusReady = msg.opus === true && typeof globalThis.AudioEncoder === 'function';
               this.inputSelected = msg.inputSelected === true;
               resolve();
@@ -373,12 +389,15 @@ export class RemoteMicController {
         });
         socket.addEventListener('close', event => {
           clearTimeout(timer);
-          if (gen !== this.generation) return;
+          if (gen !== this.generation || socket !== this.socket) {
+            reject(Error('Microphone stopped.'));
+            return;
+          }
           if (event.code === 1008 || event.code === 1003) {
             this._fail('Remote Microphone access was revoked or denied.');
             return;
           }
-          if (this.state === 'connecting' || this.state === 'reconnecting') {
+          if (!ready) {
             reject(Error('Could not connect Remote Microphone to the PC.'));
           } else if (this.desired) {
             this._scheduleReconnect('');
@@ -391,10 +410,8 @@ export class RemoteMicController {
       });
 
       if (gen !== this.generation || !this.desired) return false;
-      this.attempt = 0;
-      this.recoveryAttempts = 0;
       await this._startCapture(gen, socket);
-      if (gen !== this.generation || !this.desired) return false;
+      if (gen !== this.generation || !this.desired || socket !== this.socket) return false;
       this.state = 'active';
       this.error = '';
       clearInterval(this.heartbeatTimer);
@@ -430,7 +447,10 @@ export class RemoteMicController {
       return;
     }
     const delay = RECONNECT_DELAYS[this.attempt++];
-    this._teardownSocketOnly();
+    this.generation++;
+    this._clearTimers();
+    this.recovering = false;
+    this._teardownTransport();
     this.state = 'reconnecting';
     this.error = message || '';
     this.level = 0;
@@ -443,7 +463,7 @@ export class RemoteMicController {
   }
 
   async _initOpusEncoder(socket) {
-    if (!this.opusReady || typeof globalThis.AudioEncoder !== 'function') return null;
+    if (!this.opusReady || typeof globalThis.AudioData !== 'function' || typeof globalThis.AudioEncoder !== 'function') return null;
     try {
       const config = {
         codec: 'opus',
@@ -456,7 +476,7 @@ export class RemoteMicController {
       if (!support.supported) return null;
       const encoder = new AudioEncoder({
         output: chunk => {
-          if (socket !== this.socket || socket.readyState !== WebSocket.OPEN || this.muted) return;
+          if (this.encoder !== encoder || socket !== this.socket || socket.readyState !== WebSocket.OPEN || this.muted) return;
           if (socket.bufferedAmount > 32768) return; // bounded buffer: drop under congestion
           const bytes = new Uint8Array(chunk.byteLength);
           chunk.copyTo(bytes);
@@ -499,7 +519,12 @@ export class RemoteMicController {
       try { this.encoder.close(); } catch {}
       this.encoder = null;
     }
-    this.encoder = await this._initOpusEncoder(socket);
+    const encoder = await this._initOpusEncoder(socket);
+    if(gen !== this.generation || socket !== this.socket || !this.desired){
+      encoder?.close();
+      return;
+    }
+    this.encoder = encoder;
     this.codec = this.encoder ? 'opus' : 'pcm16';
 
     if (this.processor) { try { this.processor.disconnect(); } catch {} }
@@ -514,49 +539,49 @@ export class RemoteMicController {
     let lastEmit = 0;
     let callbackCount = 0;
 
+    const processor=this.processor;
     this.processor.onaudioprocess = event => {
-      if (!this.desired || gen !== this.generation || socket !== this.socket) return;
+      if (processor!==this.processor || !this.desired || gen !== this.generation || socket !== this.socket) return;
       const now = performance.now();
       this.lastCallbackAt = now;
       callbackCount++;
-      if (callbackCount > 25) this.recoveryAttempts = 0; // sustained healthy flow resets budget
+      if (callbackCount === 25) this.recoveryAttempts = this.attempt = 0; // sustained healthy flow resets budget
+      if(this.muted){idx=0;return;}
       const input = event.inputBuffer.getChannelData(0);
       let sum = 0;
       for (let i = 0; i < input.length; i++) {
         const s = Math.max(-1, Math.min(1, input[i]));
         sum += s * s;
-        if (!this.muted) {
-          pcmRing[idx] = s < 0 ? s * 32768 : s * 32767;
-          f32Ring[idx] = s;
-          idx++;
-          if (idx === FRAME_SAMPLES) {
-            idx = 0;
-            if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount <= 32768) {
-              if (this.encoder && typeof globalThis.AudioData === 'function') {
-                try {
-                  const frame = new AudioData({
-                    format: 'f32',
-                    sampleRate: SAMPLE_RATE,
-                    numberOfFrames: FRAME_SAMPLES,
-                    numberOfChannels: 1,
-                    timestamp: now * 1000,
-                    data: f32Ring.slice(),
-                  });
-                  this.encoder.encode(frame);
-                  frame.close();
-                } catch {
-                  const bytes = new Uint8Array(pcmRing.buffer.slice(0));
-                  try { socket.send(makeBinaryFrame(FRAME_PCM16, this.seq++, bytes)); } catch {}
-                }
-              } else {
+        pcmRing[idx] = s < 0 ? s * 32768 : s * 32767;
+        f32Ring[idx] = s;
+        idx++;
+        if (idx === FRAME_SAMPLES) {
+          idx = 0;
+          if (socket.readyState === WebSocket.OPEN && socket.bufferedAmount <= 32768) {
+            if (this.encoder && typeof globalThis.AudioData === 'function') {
+              try {
+                const frame = new AudioData({
+                  format: 'f32',
+                  sampleRate: SAMPLE_RATE,
+                  numberOfFrames: FRAME_SAMPLES,
+                  numberOfChannels: 1,
+                  timestamp: now * 1000,
+                  data: f32Ring.slice(),
+                });
+                try { if(this.encoder.encodeQueueSize < 4)this.encoder.encode(frame); }
+                finally { frame.close(); }
+              } catch {
                 const bytes = new Uint8Array(pcmRing.buffer.slice(0));
                 try { socket.send(makeBinaryFrame(FRAME_PCM16, this.seq++, bytes)); } catch {}
               }
+            } else {
+              const bytes = new Uint8Array(pcmRing.buffer.slice(0));
+              try { socket.send(makeBinaryFrame(FRAME_PCM16, this.seq++, bytes)); } catch {}
             }
           }
         }
       }
-      const nextLevel = this.muted ? 0 : Math.min(1, Math.sqrt(sum / input.length) * 3.0);
+      const nextLevel = Math.min(1, Math.sqrt(sum / input.length) * 3.0);
       if (now - lastEmit > 90) {
         lastEmit = now;
         this.level = nextLevel;

@@ -1,7 +1,7 @@
 import {physicalMode, KINDS, destinations, destinationId, quickAccess, equal, merge, request, cancelPCRequests, connectionAddress, localId, validateConfig, backup, backupPreferences,
   importBackup, favoriteEntries, favoriteMap} from './model.js';
 import {pcs, putPC, patchPreferences, removePC, getSetting, putSetting} from './storage.js';
-import {node, chrome, dashboard, quitActiveGame, dashboardLayout, updateMedia, refreshVolume, mappings, shortcutsPage, devicesWakePage, launcherPage, actionPage, fileTransferPage, displaysPage, displaySummary, connectedDisplays, gameModeDisplayPanel, hdmiCecPanel, canApplyDisplay,
+import {node, chrome, dashboard, licenseActions, quitActiveGame, dashboardLayout, updateMedia, refreshVolume, mappings, shortcutsPage, devicesWakePage, launcherPage, actionPage, fileTransferPage, displaysPage, displaySummary, connectedDisplays, gameModeDisplayPanel, hdmiCecPanel, canApplyDisplay,
   settingsPage, settingsHaveDrafts, refreshSettingsHost, actionSearch, conflictPage, streamingPage, streamingStage, streamingSettingsMode, collapseStreamingDetails, selectStreamSection, streamingInputNotes, wakeInfo, permittedSection,
   clipboardPage, remoteInputPage, padAllowed, hasSearchableActions, openGuide, sleepTimerLabel, quickPicker, audioControlsAvailable, powerControlsAvailable,
   controllerBatterySection,readPhoneClipboard,clipboardAvailable,icon} from './ui.js';
@@ -92,7 +92,7 @@ async function refreshWakeInfo(pc) {
   try {
     const info = await request(pc,'wake-on-lan');
     const latest = paired.find(entry => entry.id === pc.id);
-    if (!latest || latest.device !== pc.device || !info.observed || !Array.isArray(info.adapters)) return;
+    if (!latest || latest.device !== pc.device || !latest.scopes.includes('configuration') || !info.observed || !Array.isArray(info.adapters)) return;
     await save({...latest,wakeOnLan:{checked:new Date().toISOString(),adapters:info.adapters}});
     runtime.wakeChecked = true;
     if (selected === pc.id && route === 'settings') {
@@ -336,7 +336,7 @@ function draw(force = false) {
       host.dataset.steamGrants=pc.scopes.join(',');
       if(local.connection==='Online')bcmCompanion.steamPage(host,data=>handlers.companion(pc,'pc-status',data),
         pc.scopes.includes('automation')?data=>handlers.companion(pc,'automation',data):null,
-        quitActiveGame(pc,handlers),false,status.steamTab||'Library');
+        quitActiveGame(pc,handlers),false,status.steamTab||'Library',licenseActions(pc,local,hasStreaming(pc)));
       else host.textContent='Connect to the PC to view Steam.';
       delete status.steamTab;
       return node('div',{class:'stack'},node('h1',{},'Steam'),host);
@@ -572,6 +572,7 @@ async function choose(id) {
     stopChangeMonitor();
     clearRefresh();
   }
+  if(remoteMic.isActive()&&remoteMic.pc?.id!==id)remoteMic.stop();
   selected = id;
   newMapping = newDisplay = false;
   currentController = current()?.draft?.preferred ?? 'steam';
@@ -703,7 +704,11 @@ document.getElementById('timer-banner').onclick=()=>{
     document.addEventListener('keydown',event=>{
       if(event.key==='Escape'&&!micPopover.hidden)closePopover();
     });
+    let lastMicState;
     remoteMic.subscribe(snap=>{
+      const key=snap.state+':'+snap.muted;
+      if(key===lastMicState)return;
+      lastMicState=key;
       const visible=snap.active||snap.state==='error';
       micWrap.hidden=!visible;
       if(!visible){
@@ -913,6 +918,7 @@ async function load() {
     void request(pc,'streaming-refresh',{lease,inputId,background:true}).catch(()=>{});
   }
   window.addEventListener('pagehide',() => {
+    if(remoteMic.isActive())remoteMic.stop();
     backgroundStream();
     // The host lease expires independently if this page never returns.
     if(!activeStream?.pipActive)clearTimeout(activeStream?.timer);
@@ -923,6 +929,7 @@ async function load() {
   document.addEventListener('visibilitychange',() => {
     if(activeStream)syncPresentationMeter(activeStream);
     if(document.hidden)backgroundStream();
+    else remoteMic.foreground();
     if (document.visibilityState === 'hidden') {
       clearRefresh();
       stopChangeMonitor();
