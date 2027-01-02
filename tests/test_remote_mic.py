@@ -46,7 +46,7 @@ class RemoteMicVersionTests(unittest.TestCase):
         self.assertIn("ranked:true", upd)
         self.assertIn("event.data?.type === 'bcm-update-version'", sw)
         self.assertIn("glyph instanceof Node", comp)
-        self.assertIn("if(!quick&&kind!=='launch')controls.append(activation(item,op));", comp)
+        self.assertIn("const rowToggle=(!quick&&kind!=='launch')?activation(item,op):null;", comp)
 
     def test_scope_registered_as_sensitive(self):
         self.assertIn(remote_mic.SCOPE, remote_access.PAIR_SCOPES)

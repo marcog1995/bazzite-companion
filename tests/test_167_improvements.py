@@ -185,15 +185,16 @@ class Parallel167Tests(unittest.TestCase):
         )
         # Verify keyboard shortcut loader applies the same idempotent migration.
         import json as _json
-        conf = self.manager.manager_core.CONF
+        import manager_core as _core
+        conf = _core.CONF
         conf.mkdir(parents=True, exist_ok=True)
         (conf / 'hotkeys.json').write_text(_json.dumps({
             'version': 2,
             'bindings': [
                 {'id': 'desk', 'name': 'Switch to Plasma', 'action': 'session-plasma',
-                 'key': 'P', 'modifiers': ['CTRL', 'ALT', 'SHIFT'], 'hold_ms': 1000, 'enabled': True},
+                 'key': 'P', 'modifiers': ['CTRL', 'ALT', 'SHIFT'], 'hold_ms': 3000, 'enabled': True},
                 {'id': 'custom', 'name': 'My KDE Jump', 'action': 'session-plasma',
-                 'key': 'D', 'modifiers': ['CTRL', 'ALT', 'SHIFT'], 'hold_ms': 1000, 'enabled': False},
+                 'key': 'D', 'modifiers': ['CTRL', 'ALT', 'SHIFT'], 'hold_ms': 3000, 'enabled': False},
             ],
         }), encoding='utf-8')
         loaded = self.manager.manager_keyboard.get_hotkeys()['bindings']
