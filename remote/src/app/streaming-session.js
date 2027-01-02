@@ -202,6 +202,7 @@ function stopStreaming(message = '',next=null) {
     void exitNativePip(stream);
     try { if (navigator.mediaSession) navigator.mediaSession.playbackState = 'none'; } catch {}
     try { navigator.mediaSession?.setActionHandler('enterpictureinpicture', null); } catch {}
+    remoteMic.onStreamingStopped();
     stream.keyboard?.viewerInput?.release();
     if (qualityField('statistics')) qualityField('statistics').hidden = true;
     lockStreamOrientation(stream,'auto');

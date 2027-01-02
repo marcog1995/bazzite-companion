@@ -95,6 +95,7 @@ BACKEND_HELPERS = (
     'display_plan.py',
     'remote_download.py',
     'remote_socket.py',
+    'remote_mic.py',
 )
 SHARED_BACKEND = (
     *BACKEND_HELPERS,

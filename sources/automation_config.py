@@ -457,13 +457,20 @@ def checked(data,records,owner,key):
     kind,name = data.get('kind'),data.get('name')
     if kind not in KINDS or not isinstance(name,str) or not name.strip() or len(name)>64 or not name.isprintable():
         raise UserError('Enter a name of up to 64 characters.')
-    enabled = data.get('enabled',True)
-    if type(enabled) is not bool:
-        raise UserError('Choose an activation state.')
+    if 'enabled' in data:
+        enabled = data.get('enabled')
+        if type(enabled) is not bool:
+            raise UserError('Choose an activation state.')
+    elif key in records:
+        enabled = records[key]['enabled']
+    else:
+        enabled = True
     # Keep execution authority independent of the last editor.
     row = dict(id=key,owner=owner,kind=kind,name=name.strip(),revision=uuid.uuid4().hex,
                enabled=enabled,risk=False,steps=[])
     if kind=='launch':
+        enabled = True
+        row['enabled'] = True
         if 'elseSteps' in data:
             raise UserError('Apps cannot contain branches.')
         match = next((a for a,_ in pc_status.applications() if data.get('app')==a['id'] or data.get('app') in a.get('legacyIds',[])),None)
@@ -659,6 +666,7 @@ def imported(entries):
         elif kind=='profile':
             row.update(profile_fields(data,restoring=True))
         elif kind=='launch':
+            row['enabled'] = True
             row.update(app=reference(data.get('app'),'app-[a-f0-9]{24}|steam-[0-9]{1,20}'))
         if 'conditions' in data and kind!='launch':
             row['conditions'] = state.checked(data['conditions'],DEVICE_TYPES,restoring=True)

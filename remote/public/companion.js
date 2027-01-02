@@ -19,6 +19,8 @@ globalThis.bcmCompanion = (()=>{
   "shortcuts": "M3 4h18a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M6 8h1m3 0h1m3 0h1m3 0h1M8 10.5h8 M7 15h10l1.5 4.5c.3 1-1.2 1.8-2 .9L15 19H9l-1.5 1.4c-.8.9-2.3.1-2-.9L7 15Z",
   "devices-wake": "M7.5 7h9c2.4 0 4 2.2 4.7 5.2l.6 2.7c.5 2.3-2.2 3.8-3.8 2.1l-2.3-2.3H8.3L6 17c-1.6 1.7-4.3.2-3.8-2.1l.6-2.7C3.5 9.2 5.1 7 7.5 7Z M6 11h4m-2-2v4m7-2h.01m3 2h.01 M12 2v3",
   "audio": "M3 9h4l5-4v14l-5-4H3z M16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10",
+  "mic": "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z M5 11a7 7 0 0 0 14 0 M12 18v4 M8 22h8",
+  "mic-off": "M9 9v3a3 3 0 0 0 5.12 2.12 M15 9.34V5a3 3 0 0 0-5.94-.6 M19 11a7 7 0 0 1-1.36 4.16 M5 11a7 7 0 0 0 10.6 6 M12 18v4 M8 22h8 M3 3l18 18",
   "displays": "M3 3h18v14H3z M8 21h8m-4-4v4 M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M12 5v2m0 6v2M7 10h2m6 0h2M8.5 6.5l1.4 1.4m4.2 4.2 1.4 1.4m0-7-1.4 1.4m-4.2 4.2-1.4 1.4",
   "automation": "M3 7h6v6H3z M15 3h6v6h-6z M15 15h6v6h-6z M9 10h3V6h3 M12 10v8h3",
   "select-display": "M3 3h18v14H3z M8 21h8m-4-4v4 M7 10l3 3 7-7",
@@ -35,12 +37,21 @@ globalThis.bcmCompanion = (()=>{
   "Play": "M6 4v16l13-8z",
   "qr-pairing": "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h3v3h4v4h-7z",
   "remote-input": "M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z M8 8h.01m4 0h.01m4 0h.01M8 12h.01m4 0h.01m4 0h.01",
-  "clipboard": "M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1Z M8 12h8m-8 4h6"
+  "clipboard": "M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3 M10 3h4a1 1 0 0 1 1 1v3H9V4a1 1 0 0 1 1-1Z M8 12h8m-8 4h6",
+  "close": "M18 6 6 18M6 6l12 12",
+  "edit": "M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z",
+  "trash": "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6",
+  "download": "M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2",
+  "pause": "M6 4h4v16H6zM14 4h4v16h-4z",
+  "copy": "M9 9h10v10H9zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1",
+  "guide": "M12 5c-2-2-5-3-9-2v16c4-1 7 0 9 2m0-16c2-2 5-3 9-2v16c-4-1-7 0-9 2m0-16v16",
+  "star": "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z",
+  "star-filled": "M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"
 });
   function symbol(name,css='bc-symbol'){
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
     for(const [key,value] of Object.entries({class:css,viewBox:'0 0 24 24',width:18,height:18,
-      'aria-hidden':'true',fill:'none',stroke:'currentColor','stroke-width':1.65,
+      'aria-hidden':'true',fill:name==='star-filled'?'currentColor':'none',stroke:'currentColor','stroke-width':1.65,
       'stroke-linecap':'round','stroke-linejoin':'round'}))svg.setAttribute(key,value);
     const path=document.createElementNS(svg.namespaceURI,'path');
     path.setAttribute('d',paths[name]||paths.actions);
@@ -499,7 +510,8 @@ globalThis.bcmCompanion = (()=>{
     const syncTrigger=()=>{
       const selected=menu.selectedOptions?.[0];
       const text=selected?selected.text:(menu.options[0]?.text||'Select…');
-      valueSpan.textContent=text;
+      const shortText=selected?.dataset?.shortLabel||text;
+      valueSpan.textContent=shortText;
       valueSpan.classList.toggle('is-placeholder',!menu.value);
       trigger.disabled=Boolean(menu.disabled);
       trigger.title=text;
@@ -528,6 +540,8 @@ globalThis.bcmCompanion = (()=>{
           const items=[...child.children].filter(o=>o.tagName==='OPTION'&&!o.disabled).map(o=>({
             value:o.value,
             text:o.text,
+            shortLabel:o.dataset?.shortLabel||'',
+            description:o.dataset?.description||'',
             group:child.label,
             search:[child.label,o.text,o.dataset?.search||'',o.value].join(' ').toLowerCase(),
           }));
@@ -537,6 +551,8 @@ globalThis.bcmCompanion = (()=>{
           const item={
             value:child.value,
             text:child.text,
+            shortLabel:child.dataset?.shortLabel||'',
+            description:child.dataset?.description||'',
             group:'',
             search:[child.text,child.dataset?.search||'',child.value].join(' ').toLowerCase(),
           };
@@ -594,6 +610,13 @@ globalThis.bcmCompanion = (()=>{
           btn.dataset.value=item.value;
           const labelSpan=el('span',item.text,'bcm-combo-option-text');
           if(menu.dataset.parameter||menu.id==='screenAudioDevice')labelSpan.replaceChildren(deviceLabel(item.text));
+          else if(item.shortLabel&&item.description){
+            btn.classList.add('has-description');
+            labelSpan.replaceChildren(
+              el('span',item.shortLabel,'bcm-combo-option-title'),
+              el('small',item.description,'bcm-combo-option-desc')
+            );
+          }
           btn.append(labelSpan);
           if(isSelected){
             const check=el('span','✓','bcm-combo-check');
@@ -908,8 +931,10 @@ globalThis.bcmCompanion = (()=>{
     }));
   }
   function compact(label,fn,glyph){
-    const control=button(glyph,fn);
+    const control=button('',fn);
     if(label.startsWith('Launch '))control.replaceChildren(symbol('Play'));
+    else if(glyph instanceof Node)control.replaceChildren(glyph);
+    else control.textContent=glyph;
     control.title=label;
     control.setAttribute('aria-label',label);
     return control;
@@ -1000,14 +1025,22 @@ globalThis.bcmCompanion = (()=>{
       const current=queue.find(r=>r.working)||queue[0];
       const items=open?(current?[current]:[]):data.downloads||[];
       summary.textContent=open?[licenseStatus(data),queue.length>1?(queue.length-1)+' more pending':''].filter(Boolean).join(' · '):'';
-      const key=JSON.stringify([caps,data.paused,items.some(r=>!r.complete)]);
+      const allPaused=Boolean(data.paused||(queue.length>0&&queue.every(r=>r.paused||r.error)));
+      const key=JSON.stringify([caps,allPaused,items.some(r=>!r.complete)]);
       if(key!==controls){
         controls=key;
         tools.replaceChildren();
-        const all=data.paused?'resumeAll':'pauseAll';
-        if(caps.includes(all)&&(data.paused||items.some(r=>!r.complete)))
-          tools.append(button(data.paused?'Resume all':'Pause all',()=>steamCommand(request,{action:all},note,refresh)));
-        if(open)tools.append(button('Open Steam',open));
+        const all=allPaused?'resumeAll':'pauseAll';
+        if(caps.includes(all)&&(allPaused||items.some(r=>!r.complete))){
+          const allBtn=button(allPaused?'Resume all':'Pause all',()=>steamCommand(request,{action:all},note,refresh));
+          allBtn.prepend(symbol(allPaused?'Play':'pause'));
+          tools.append(allBtn);
+        }
+        if(open){
+          const openBtn=button('Open Steam',open);
+          openBtn.prepend(symbol('steam-library'));
+          tools.append(openBtn);
+        }
       }
       const ids=new Set(items.map(r=>r.id));
       for(const [id,entry] of entries)if(!ids.has(id)){entry.root.remove();entries.delete(id);}
@@ -1039,18 +1072,24 @@ globalThis.bcmCompanion = (()=>{
         const signature=JSON.stringify([key,r.index,last,r.paused,r.active,r.cancelable,r.complete,r.error,r.name]);
         if(signature===entry.signature)return;
         entry.signature=signature;entry.actions.replaceChildren();
-        function add(label,action,index){
+        function add(label,action,index,glyph){
           if(!caps.includes(action))return;
-          entry.actions.append(button(label,async()=>{
+          const b=button(label,async()=>{
             const cmd={action,id};
             if(index!=null)cmd.index=index;
             await steamCommand(request,cmd,entry.message,refresh);
-          }));
+          });
+          if(glyph){
+            b.replaceChildren(symbol(glyph),el('span',label));
+            b.title=label;
+            b.setAttribute('aria-label',label+' '+r.name);
+          }
+          entry.actions.append(b);
         }
         if(r.complete){add('Clear completed','clear');return;}
         if(!data.paused){
-          if(r.paused||r.error)add('Resume','resume');
-          else if(r.active||r.index>=0)add('Pause','pause');
+          if(r.paused||r.error)add('Resume','resume',undefined,'Play');
+          else if(r.active||r.index>=0)add('Pause','pause',undefined,'pause');
         }
         if(open)return;
         if(!r.paused||data.paused){
@@ -1407,10 +1446,29 @@ globalThis.bcmCompanion = (()=>{
     if(item.recoverable)return button('Recover',async()=>{
       if(await bcmCompanion.ask('Recover '+item.name+' using your current permissions? It will stay disabled until you enable it.'))return op('recover',{confirm:true});
     });
-    return button(item.enabled?'Disable':'Enable',async()=>{
-      if(!item.enabled&&item.risk&&!await bcmCompanion.ask('Allow the reviewed disruptive or custom actions to run?'))return;
-      return op(item.enabled?'disable':'enable',{confirm:true});
-    });
+    const toggle=document.createElement('input');
+    toggle.type='checkbox';
+    toggle.setAttribute('role','switch');
+    toggle.checked=Boolean(item.enabled);
+    const label=(item.enabled?'Disable ':'Enable ')+item.name;
+    toggle.setAttribute('aria-label',label);
+    toggle.title=item.enabled?'Enabled — click to disable':'Disabled — click to enable';
+    toggle.onchange=async()=>{
+      const want=toggle.checked;
+      toggle.checked=Boolean(item.enabled);
+      if(want&&item.risk&&!await bcmCompanion.ask('Allow the reviewed disruptive or custom actions to run?'))return;
+      toggle.disabled=true;
+      try{
+        await op(want?'enable':'disable',{confirm:true});
+      }catch(error){
+        toggle.checked=Boolean(item.enabled);
+        const out=toggle.closest('.tool-host')?.querySelector('output');
+        if(out)result(out,error.message||'Could not update state.',true);
+      }finally{
+        if(toggle.isConnected)toggle.disabled=false;
+      }
+    };
+    return toggle;
   }
   const natural=new Intl.Collator('en',{numeric:true,sensitivity:'base'});
   const byName=(a,b)=>natural.compare(a.name.toLowerCase(),b.name.toLowerCase());
@@ -1826,7 +1884,11 @@ globalThis.bcmCompanion = (()=>{
       const lane=box('flow-lane',el('strong',branch.title));
       for(const step of branch.nodes){
         const card=node(step.title,step.subtitle);
-        if(step.more.length)card.append(details('Execution details',...step.more.map(t=>el('p',t))));
+        if(step.more.length){
+          const execDetails=details('Execution details',...step.more.map(t=>el('p',t)));
+          execDetails.classList.add('step-detail');
+          card.append(execDetails);
+        }
         if(step.child)card.append(details('Routine · '+step.child.name,flowDiagram(step.child)));
         lane.append(card);
       }
@@ -1845,7 +1907,7 @@ globalThis.bcmCompanion = (()=>{
       dialog.setAttribute('aria-label','Sequence Preview');
       const body=box('flow-scroll',el('h4',model.name),flowDiagram(model));
       body.tabIndex=0;
-      dialog.append(box('flow-header',el('h3','Sequence Preview'),button('Close',()=>dialog.close())),body);
+      dialog.append(box('flow-header',el('h3','Sequence Preview'),compact('Close',()=>dialog.close(),symbol('close'))),body);
       const syncHeight=()=>{
         const vh=Math.round(window.visualViewport?.height||window.innerHeight);
         if(vh>0)dialog.style.setProperty('--preview-vh',vh+'px');
@@ -1879,6 +1941,7 @@ globalThis.bcmCompanion = (()=>{
       const name=input('text',item.name);
       name.maxLength=64;
       const enabled=check('Enabled',item.enabled??true);
+      enabled.firstChild.setAttribute('role','switch');
       const steps=structuredClone(item.steps||[{id:'',delay:0}]);
       const sequence=stack(),alternative=stack(),otherwise=structuredClone(item.elseSteps||[]);
       let hasIf=false,elseSection,addElse;
@@ -1921,7 +1984,7 @@ globalThis.bcmCompanion = (()=>{
             };
             part.classList.add('tool-entry');
             options.append(box('tool-line routine-order',move(-1),move(1),
-              button('Remove',()=>{steps.splice(i,1);draw();})));
+              compact('Remove step',()=>{steps.splice(i,1);draw();},symbol('trash'))));
             part.append(options);
           }
           const summary=()=>{
@@ -1942,10 +2005,19 @@ globalThis.bcmCompanion = (()=>{
           return row;
         }));
       };
+      const isNew=!item.id;
+      const showEnabled=isNew||kind==='routine';
       page.replaceChildren(el('h3',(item.id?'Edit ':'New ')+({routine:'routine',schedule:'scheduled action',profile:'automation'})[kind]),field('Name',name));
       if(kind==='profile'){
         page.classList.add('rule-editor');
-        page.append(box('rule-identity',page.lastChild,enabled));
+        const idNodes=[page.lastChild];
+        if(showEnabled)idNodes.push(enabled);
+        page.append(box('rule-identity',...idNodes));
+      }else if(kind==='schedule'){
+        page.classList.add('rule-editor');
+        const idNodes=[page.lastChild];
+        if(showEnabled)idNodes.push(enabled);
+        page.append(box('rule-identity',...idNodes));
       }
       reveal(page);
       const repeat=select([['once','Once'],['daily','Daily'],['weekly','Weekly']],item.repeat);
@@ -1966,8 +2038,12 @@ globalThis.bcmCompanion = (()=>{
         repeat.onchange=()=>{day.hidden=repeat.value!=='once';days.hidden=repeat.value!=='weekly';};
         repeat.onchange();
         const zone=el('small','PC time · '+state.zone);
-        page.append(field('Repeat',repeat),day,days,field('Time',clock));
-        page.append(zone);
+        const schedFields=box('rule-fields',field('Repeat',repeat),day,field('Time',clock));
+        const schedSection=el('div','','rule-section');
+        const schedHead=el('strong','Schedule','rule-heading');
+        schedHead.prepend(symbol('timer'));
+        schedSection.append(schedHead,schedFields,days,zone);
+        page.append(schedSection);
       }
       const cycles={startup:'After Startup',wake:'After Wake',both:'After Startup or Wake'};
       const wake=WAKE_EVENTS.has(item.event);
@@ -2032,7 +2108,13 @@ globalThis.bcmCompanion = (()=>{
           })));
         page.append(section('If (optional)','automation',predicates.node),
           section('Then','actions',sequence,addStep),elseSection,advanced);
-      }else page.append(el('strong','Conditions (optional)'),predicates.node,el('strong','Then'),sequence,addStep,enabled);
+      }else if(kind==='schedule'){
+        page.append(section('If (optional)','automation',predicates.node),
+          section('Then','actions',sequence,addStep));
+      }else{
+        page.append(el('strong','Conditions (optional)'),predicates.node,el('strong','Then'),sequence,addStep);
+        if(showEnabled)page.append(enabled);
+      }
       draw();
       function draft(preview=false){
         function snapshot(branch,host){
@@ -2045,7 +2127,9 @@ globalThis.bcmCompanion = (()=>{
             return {...step,labels};
           });
         }
-        const data={op:'save',id:item.id,kind,name:name.value,steps:snapshot(steps,sequence),enabled:enabled.firstChild.checked,register:kind==='routine'&&enabled.firstChild.checked,stamp:item.stamp,confirm:true};
+        const data={op:'save',id:item.id,kind,name:name.value,steps:snapshot(steps,sequence),stamp:item.stamp,confirm:true};
+        if(showEnabled)data.enabled=enabled.firstChild.checked;
+        if(kind==='routine')data.register=showEnabled?enabled.firstChild.checked:Boolean(item.enabled);
         if(hasIf&&otherwise.length)data.elseSteps=snapshot(otherwise,alternative);
         if(kind==='schedule')Object.assign(data,{repeat:repeat.value,date:date.value,time:clock.value,days:days.values().map(Number)});
         if(kind==='profile'){
@@ -2150,7 +2234,7 @@ globalThis.bcmCompanion = (()=>{
     const dialog=el('dialog','','card preset-dialog');
     dialog.setAttribute('aria-label','Automation Presets');
     const rows=box('preset-list');
-    dialog.append(line(el('h3','Automation Presets'),button('Close',()=>dialog.close())),rows);
+    dialog.append(line(el('h3','Automation Presets'),compact('Close',()=>dialog.close(),symbol('close'))),rows);
     let category,selected;
     for(const preset of choices){
       if(category!==preset.category)rows.append(el('h4',category=preset.category));
@@ -2183,10 +2267,7 @@ globalThis.bcmCompanion = (()=>{
     out.setAttribute('role','status');
     const page=stack();
     let state,kind=initial,serial=0,painted=0;
-    const refreshBtn=button('Refresh',async()=>{if(!root.dataset.dirty||await bcmCompanion.ask('Discard this unsaved editor?'))return load();});
-    refreshBtn.replaceChildren(symbol('sync'),el('span','Refresh','refresh-label'));
-    refreshBtn.title='Refresh';
-    refreshBtn.setAttribute('aria-label','Refresh');
+    const refreshBtn=compact('Refresh',async()=>{if(!root.dataset.dirty||await bcmCompanion.ask('Discard this unsaved editor?'))return load();},symbol('sync'));
     const tabBar=box('subtabs automation-subtabs');
     tabBar.setAttribute('role','tablist');
     tabBar.setAttribute('aria-label','Apps and automation sections');
@@ -2225,7 +2306,7 @@ globalThis.bcmCompanion = (()=>{
     });
     syncTabs();
     root.classList.add('tool-host');
-    root.replaceChildren(stack(box('tool-line automation-toolbar',tabBar,refreshBtn),page,out));
+    root.replaceChildren(stack(box('tool-line automation-toolbar',tabBar),page,out));
     const launcherPrefs={search:'',filter:''};
     const states=new Map();
     function appSymbol(kind,app){
@@ -2286,7 +2367,7 @@ globalThis.bcmCompanion = (()=>{
             if(await bcmCompanion.ask('Discard all pending automation, routine and schedule edits for this PC?'))
               return send({op:'discardDrafts'});
           })));
-        const entries=state.items.filter(item=>(!quick||item.enabled)&&item.kind===kind&&
+        const entries=state.items.filter(item=>(!quick||kind==='launch'||item.enabled)&&item.kind===kind&&
           (kind!=='profile'||filterMode==='all'||WAKE_EVENTS.has(item.event)===(filterMode==='wake')));
         if(kind==='profile'&&!wakeOptions){
           const filter=select([['all','All'],['system','System & Devices'],['wake','Startup & Wake']],filterMode);
@@ -2297,21 +2378,38 @@ globalThis.bcmCompanion = (()=>{
         }
         if(wakeOptions){
           const preset=presets(state).find(p=>!p.unavailable&&p.event==='wake-any');
-          const tools=line();
+          const tools=box('tool-line wake-toolbar');
+          tools.append(button('Add automation',()=>edit(),true));
           if(preset)tools.append(button('Game Mode Switch',()=>edit(preset)));
-          if(wakeOptions.onManageAll)tools.append(button('Manage All Automations',wakeOptions.onManageAll));
+          if(wakeOptions.onManageAll){
+            const manage=button('Manage All Automations',wakeOptions.onManageAll);
+            manage.id='wakeOpenAutomations';
+            manage.dataset.goto='automation';
+            tools.append(manage);
+          }
+          tools.append(refreshBtn);
           page.prepend(tools);
+          const topToolbar=root.querySelector('.automation-toolbar');
+          if(topToolbar&&!topToolbar.children.length)topToolbar.remove();
         }
         if(kind==='launch'){
           list.classList.add('saved-app-results');
           entries.sort(byName);
           launcher(apps.apps.sort(byName),entries,list,id);
-        }else page.prepend(line(button('Add '+({routine:'routine',profile:'automation',schedule:'schedule'})[kind],()=>edit(),true)),
-          el('small',kind==='schedule'?'PC time · '+catalog.zone+' · Missed runs are skipped.':
-            kind==='profile'?'Runs on system, device, startup or wake events.':'Runs steps in order.'));
+          if(!quick&&!wakeOptions)page.querySelector('.launcher-fields')?.append(refreshBtn);
+        }else{
+          if(!wakeOptions){
+            const opBar=line(button('Add '+({routine:'routine',profile:'automation',schedule:'schedule'})[kind],()=>edit(),true));
+            page.prepend(opBar,el('small',kind==='schedule'?'PC time · '+catalog.zone+' · Missed runs are skipped.':
+              kind==='profile'?'Runs on system, device, startup or wake events.':'Runs steps in order.'));
+          }else page.children[0].after(el('small','Runs on system, device, startup or wake events.'));
+        }
         if(kind==='profile'&&!wakeOptions){
           const choices=presets(state);
           page.firstChild.append(button('Presets',()=>presetDialog(choices,edit)));
+        }
+        if(kind!=='launch'&&!wakeOptions){
+          page.firstChild.append(refreshBtn);
         }
         if(!entries.length&&kind!=='launch')list.append(el('small','No entries yet.'));
         for(const item of entries){
@@ -2319,29 +2417,35 @@ globalThis.bcmCompanion = (()=>{
           const op=(op,extra={})=>send({op,id:item.id,stamp:item.stamp,copies:item.copies,catalogVersion,...extra});
           const controls=box('automation-controls');
           const app=apps?.apps.find(a=>a.id===item.app||a.legacyIds?.includes(item.app));
-          if(!item.blocked&&item.enabled&&['routine','launch'].includes(kind)){
+          if(!item.blocked&&['routine','launch'].includes(kind)&&(kind==='launch'||item.enabled)){
             if(kind==='launch')controls.append(launchButton(app,item,id));
             else controls.append(button('Run',async()=>{if(!item.risk||await bcmCompanion.ask('Run this disruptive action now?'))return op('run',{confirm:true});},true));
             if(kind==='routine')controls.append(button('Stop',()=>op('cancel')));
           }
           if(!quick&&kind!=='launch')controls.append(previewButton(()=>item,state));
           if(item.local&&kind!=='launch'){
-            controls.append(button('Edit',()=>edit(item)));
+            controls.append(compact('Edit '+item.name,()=>edit(item),symbol('edit')));
             if(kind==='routine')controls.append(button('Duplicate',()=>edit({...item,id:undefined,name:item.name+' copy'})));
           }
-          if(!quick&&!item.blocked&&(item.local||manager)&&item.enabled&&!item.registered&&['routine','launch'].includes(kind))
-            controls.append(kind==='launch'?compact('Save as action',()=>op('register'),'☆'):button('Save as action',()=>op('register')));
-          if(!quick)controls.append(activation(item,op));
+          if(!quick&&!item.blocked&&(item.local||manager)&&(kind==='launch'||item.enabled)&&!item.registered&&['routine','launch'].includes(kind))
+            controls.append(kind==='launch'?compact('Save as action',()=>op('register'),symbol('star')):button('Save as action',()=>op('register')));
+          const rowToggle=(!quick&&kind!=='launch')?activation(item,op):null;
+          if(quick&&kind==='launch'){
+            const unstar=compact('Remove '+item.name+' from saved apps',()=>op('remove'),symbol('star-filled'));
+            unstar.classList.add('bcm-star-btn','is-saved');
+            unstar.setAttribute('aria-pressed','true');
+            controls.append(unstar);
+          }
           if(!quick&&kind==='launch')controls.append(compact('Rename',async()=>{
             const name=await bcmCompanion.ask('Saved application name',item.name);
             if(name&&name!==item.name)return op('rename',{name});
-          },'✎'));
-          if(!quick)controls.append(compact('Delete',async()=>{
+          },symbol('edit')));
+          if(!quick)controls.append(compact('Delete '+item.name,async()=>{
             const kindLabel=({routine:'Routine',profile:'Automation',schedule:'Schedule',launch:'Saved App'})[kind]||'Entry';
             const displayName=(item.copies>1?'all '+item.copies+' saved copies of ':'')+item.name;
             const detail=(kind==='launch'?'The app will stay installed.':'')+(['routine','launch'].includes(kind)?' Its generated actions and shortcut assignments will be removed. Dependent automation will be paused.':'');
             if(await bcmCompanion.confirmDelete({type:kindLabel,name:displayName,detail:detail.trim()}))return op('remove');
-          },kind==='launch'?'×':'Delete'));
+          },symbol('trash')));
           const block=box('automation-entry-copy',el('strong',item.name));
           const count=item.steps.length+(item.elseSteps?.length||0);
           const detail=details('Automation details · '+count+(count===1?' action':' actions'));
@@ -2353,7 +2457,6 @@ globalThis.bcmCompanion = (()=>{
           }
           if(item.pending)block.append(el('small','Pending sync'));
           if(item.blocked)block.append(runStatus('Blocked · '+item.blocked));
-          else if(kind!=='launch'||!item.enabled)block.append(runStatus(item.enabled?'Enabled':'Disabled'));
           if(item.unavailable)block.append(el('small','Unavailable action — edit the sequence.'));
           if(kind==='profile'){
             const triggerText=(WAKE_EVENTS.has(item.event)?({startup:'After Startup',wake:'After Wake',both:'After Startup or Wake'}[item.cycle||'wake']+' · '):'')+(state.events[item.event]||({'idle+':'System Idle','idle-':'System Active'}[item.event]||'Unavailable event')+' — Currently unavailable');
@@ -2392,24 +2495,29 @@ globalThis.bcmCompanion = (()=>{
             detail.firstChild.addEventListener('click',()=>{if(!detail.open)reveal(detail);});
           }
           if(!item.blocked&&item.enabled&&item.nextText)block.append(el('small','Next · '+item.nextText));
-          if(kind==='launch'&&item.enabled)block.append(appState(app));
+          if(kind==='launch')block.append(appState(app));
           if(!quick&&item.trace?.length&&!(kind==='launch'&&item.trace.join(' ')==='launch'))(kind==='launch'?block:detail).append(el('small',item.trace.join(' → ')));
           if(kind!=='launch'&&item.last)block.append(runStatus(item.result,'latest-run'));
-          if(!quick&&item.history?.length)disclosure(details('Recent runs',...item.history.map(entry=>{
+          if(!quick&&kind!=='launch'&&item.history?.length)disclosure(details('Recent runs',...item.history.map(entry=>{
             const record=el('small');
             const meta=[entry.at,...(entry.trace||[]),...(entry.timings||[]),entry.durationMs!=null?entry.durationMs+' ms total':''].filter(Boolean);
             record.append(runStatus(entry.result),meta.length?' · '+meta.join(' · '):'');
             return record;
           })),'runs');
-          const row=box('automation-entry',block,controls);
-          if(kind!=='launch')row.classList.add('sequence-row');
+          let row;
+          if(kind==='launch'){
+            row=box('automation-entry',block,controls);
+            row.prepend(appSymbol(app?.kind||item.appKind||'App',app));
+          }else{
+            const headMain=box('sequence-row-title',block.firstChild);
+            const subNodes=[...block.children].filter(n=>!n.classList.contains('run-disclosure')&&!n.classList.contains('latest-run'));
+            headMain.append(...subNodes);
+            const head=box('sequence-row-head',...(rowToggle?[rowToggle]:[]),headMain,controls);
+            const body=box('sequence-row-body',...block.children);
+            row=box('automation-entry sequence-row',head,body);
+          }
           row.dataset.name=item.name.toLowerCase();
           row.dataset.kind=app?.kind||item.appKind||'App';
-          if(kind==='launch'){
-            row.prepend(appSymbol(row.dataset.kind,app));
-            const history=block.querySelector('.runs');
-            if(history)row.append(history);
-          }
           list.append(row);
         }
         if(kind==='launch')page.querySelector('input[type=search]').oninput();
@@ -2504,9 +2612,19 @@ globalThis.bcmCompanion = (()=>{
           (!filter.value||a.kind===filter.value)&&a.name.toLowerCase().includes(query));
         results.replaceChildren(...rows.slice(0,limit).map(a=>{
           const savedApp=state.items.find(item=>item.kind==='launch'&&(a.id===item.app||a.legacyIds?.includes(item.app)));
-          const controls=box('automation-controls',savedApp&&!savedApp.enabled?el('small','Disabled'):launchButton(a,null,id));
-          if(!quick&&!pins.has(a.id)&&!a.legacyIds?.some(k=>pins.has(k)))
-            controls.append(compact('Save as action',()=>send({op:'save',kind,catalogVersion,name:a.name.slice(0,64),app:a.id,register:true}),'☆'));
+          const controls=box('automation-controls',launchButton(a,null,id));
+          const isSaved=Boolean(savedApp||pins.has(a.id)||a.legacyIds?.some(k=>pins.has(k)));
+          if(!isSaved){
+            const starBtn=compact(quick?'Save '+a.name:'Save as action',()=>send({op:'save',kind,catalogVersion,name:a.name.slice(0,64),app:a.id,register:true}),symbol('star'));
+            starBtn.classList.add('bcm-star-btn');
+            starBtn.setAttribute('aria-pressed','false');
+            controls.append(starBtn);
+          }else if(quick&&savedApp){
+            const unstarBtn=compact('Remove '+a.name+' from saved apps',()=>send({op:'remove',id:savedApp.id,stamp:savedApp.stamp,copies:savedApp.copies,catalogVersion}),symbol('star-filled'));
+            unstarBtn.classList.add('bcm-star-btn','is-saved');
+            unstarBtn.setAttribute('aria-pressed','true');
+            controls.append(unstarBtn);
+          }
           return box('automation-entry',appSymbol(a.kind,a),box('automation-entry-copy',el('strong',a.name),appState(a)),controls);
         }));
         empty.hidden=pinned?[...list.children].some(row=>!row.hidden):!!rows.length;

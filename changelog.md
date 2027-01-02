@@ -1,5 +1,72 @@
 # Release notes
 
+## 1.6.7-experimental.3-antigravity.4
+
+### Experimental pre-release · 2027-01-02
+
+- **Critical Remote PWA bootstrap fix**: Remove a stray closing parenthesis in `remote/src/ui/shortcut-tools.js` line 69 that caused a `SyntaxError` in built `ui.js` and left Remote stuck on `Opening saved information…`. Verified in WebKit6 with zero JS console errors and full transition to `Dashboard`.
+- **Keyboard legacy name migration**: Apply the existing idempotent `manager_controllers.normalize_legacy_binding_name` helper in `manager_keyboard.get_hotkeys()` so legacy `Switch to Plasma` defaults on Desktop Mode actions display as `Switch to Desktop Mode` while preserving custom user names and IDs.
+- **Automations & Scheduled Actions card layout**: Restructure `.sequence-row` into `.sequence-row-head` (`Toggle | Name & description | Preview / Edit / Delete`) and full-width `.sequence-row-body` (`Automation details`, results, `Recent runs`), so body disclosures use the full card width.
+- **Editor `Enabled` toggle**: Show the `Enabled` switch when creating a new Automation or Scheduled Action, omit it when editing an existing one, and preserve existing `enabled` state in `automation_config.checked()` when omitted so concurrent card toggles are never overwritten.
+- **Refresh placement & Scheduled Actions editor**: Move `Refresh` from the `.subtabs` row into each operational toolbar (hidden while editing). Give **Scheduled Actions** the same `.rule-section` card layout used by **Automations**.
+- **Shortcuts & Guide icon**: Restore compact green `Enabled` / gray `Disabled` text in closed shortcut headers across Manager and Remote, constrain `Hold Time (ms)` label/input proportions, compact PDF toolbar buttons, replace Manager's contextual `Guide` text button with the exact open-book SVG icon from the sidebar/Remote, replace sequence step `Remove` with a trash icon, and align multiline `.step-detail > summary` chevrons to the first line.
+
+## 1.6.7-experimental.3-antigravity.3
+
+### Experimental pre-release · 2027-01-02
+
+- **App Launcher — remove Enable/Disable**: Completely remove Enable/Disable from **App Launcher** in both Manager and Remote UI (no toggle or checkbox). Saved apps remain directly launchable when available while preserving the `Unavailable` state, and existing saved `launch` entries are normalized to `enabled: True` in `automation_config.py` / `automation.py`. Enable/Disable toggles remain in **Routines**, **Scheduled Actions**, **Automations**, and **Shortcuts**.
+- **Responsive fixes**: Constrain native `Date` and `Time` inputs (`-webkit-appearance: none; max-width: 100%; min-width: 0`) so Scheduled Actions never overflow horizontally on iOS WebKit; remove the artificial `45dvh` height cap on full-page App Launcher lists; keep Quick Control App Launcher `Saved` and `All Applications` rows at the same compact single-line height; stack `Name` and `Action` vertically on smartphones in Remote Shortcuts.
+- **Universal dropdown dividers**: Extend subtle hairline dividers (`.bcm-combo-option + .bcm-combo-option`) to all custom selectors across Manager and Remote without inflating row height.
+- **Progress bars & sliders**: Fix black endcap artifacts on `<progress>` bars globally (Steam Status + Dashboard CPU/GPU/RAM/VRAM metrics) with clean rounded purple tracks/fills, and align all `input[type=range]` sliders to BC Remote's purple accent (`var(--accent)`).
+- **Button & editor polish**: Simplify verbose buttons to existing icons (`Close` → `×`, `Refresh` → sync, `Edit Layout` / `Edit Quick Access` → pencil, Remote Shortcut `Delete` → trash, `Download PDF` → download icon + `PDF`), add `role="switch"` to `Enabled` in sequence and Remote shortcut editors while keeping labels where helpful, and compact `Execution details` inside `Sequence Preview` using `.step-detail`.
+
+## 1.6.7-experimental.3-antigravity.2
+
+### Experimental pre-release · 2027-01-02
+
+- **PWA update chain fix**: Align experimental subtag ranking (`mic-test` < `antigravity`) in `remote/public/sw.js` (`compareRelease`) and `remote/public/app-update.js` (`accepts`) with `sources/release_manager.py`, and handle unranked legacy `bcm-update-version` queries so already-open `mic-test.2` tabs reload seamlessly into `antigravity.2` without clearing data or re-pairing.
+- **SVG icon rendering fix**: Fix `compact()` in `remote/public/companion.js` to mount DOM `Node` glyphs via `replaceChildren()` instead of coercing `SVGSVGElement` objects to `[object SVGSVGElement]`.
+- **App Launcher layout restored**: Restore readable card widths (`minmax(8rem, 1fr)`) with compact icon-only controls while keeping **Recent runs** removed from App Launcher UI and preserving the **Quick Control App Launcher** star button.
+- **Reuse System Settings toggle**: Remove the custom `.bcm-switch` / `.bcm-switch-wrap` styles and promote the existing System Settings `input[type=checkbox][role=switch]` component (`2.4rem × 1.35rem`, green active / gray inactive) to shared styles, reused across Automations, Routines, Scheduled Actions, Startup & Wake, Controller Mappings, and Keyboard Shortcuts.
+- **Startup & Wake toolbar**: Move `Manage All Automations` inside the unified `.wake-toolbar` alongside `Add automation`, `Game Mode Switch`, and `Refresh`.
+- **Remote Connections & Guides**: Keep the 3 connection cards horizontal with `#remoteAdvanced .grid2` using a spacious 2-column desktop grid (1 column narrow), and widen `.guide-body` editorial content to `min(100%, 74rem)`.
+- **Steam Status**: Fix `Pause all` vs `Resume all` when all queued downloads are paused, and remove redundant custom `.steam-compact-btn` CSS.
+- **Shortcuts**: Replace `Enabled` checkboxes with the shared System Settings toggle, hide redundant `Enabled` badges on Keyboard shortcuts when enabled, and compact Delete/Remove buttons with the existing trash SVG icon.
+
+## 1.6.7-experimental.3-antigravity.1
+
+### Experimental pre-release · 2027-01-02
+
+- **Remote header**: Replace the text `Guide` button with the exact open-book icon from Manager and fix `.masthead` / `.brand` responsive sizing so the Remote Microphone indicator fits comfortably on iPhone portrait screens with zero horizontal overflow across all mic states.
+- **Edit Function Bar**: Split **Expandable group** options into a bold group title and muted description with subtle row dividers inside the open menu, show only the short group name (e.g. `Quick Controls`) when closed, and fix modal/row sizing so **Add Group** stays visible with no horizontal modal scroll.
+- **Horizontal overflow prevention**: Enforce `min-width: 0; max-width: 100%` on shared flex/grid containers, selectors, and dialogs across Manager and Remote while preserving intentional horizontal scrolls (subtabs, guide tables, Function Bar items, Move View).
+- **Unified disclosure chevrons**: Convert disclosure `summary::before` indicators from absolute positioning to dedicated flex-flow markers in shared styles so chevrons stay aligned and never overlap titles or multiline text across Manager and Remote.
+- **Compact icon buttons & toggles**: Add shared vector icons (`close`, `edit`, `trash`, `download`, `pause`, `copy`, `guide`, `star`, `star-filled`), replace Enable/Disable text buttons with compact green/gray accessible toggle switches while keeping `Blocked`/`Unavailable`/`Error` distinct, and compact **Steam Status** controls (`Pause`, `Resume`, `Pause all`, `Resume all`, `Open Steam`).
+- **App Launcher**: Remove **Recent runs** from the App Launcher UI only (preserving backend history/logs and Recent runs in Routines, Schedules, and Automations) and add a save/unsave star button directly in the **Quick Control App Launcher**.
+- **Manager layouts**: Keep **Remote Connections** cards side by side when opening `Certificate & DNS setup` or `Advanced settings` (moved into a full-width panel below the grid), make **Dashboard** card heights independent (`align-items: start`), unify **Guides** editorial width (`96ch`) while hiding the redundant desktop `Guide index` toggle, and compact the **Startup & Wake** toolbar.
+- **Version ordering**: Explicitly rank experimental subtags (`mic-test` < `antigravity`) so `1.6.7-experimental.3-antigravity.1` sorts cleanly after `1.6.7-experimental.3-mic-test.2` and before `1.6.7-experimental.4`.
+
+## 1.6.7-experimental.3-mic-test.2
+
+### Experimental pre-release · 2027-01-02
+
+- Automatically select **BC Remote Mic** as the PC's default input when Remote Microphone starts (reusing Bazzite Companion's existing `select_microphone` backend with bounded retries and verification) and restore the previous input on stop only if it is still available and the user has not switched manually.
+- Fix intermittent dual audio output when stopping Remote Microphone during streaming by strictly removing all default output-sink reads/writes from `VirtualMicSession`.
+- Rename the exposed PipeWire microphone description from `Bazzite Companion Remote Microphone` to **BC Remote Mic** while keeping the internal node name (`bcm_remote_mic`) stable.
+- Add automatic client-side capture recovery on `devicechange`, track `ended`/`mute`, `AudioContext` interruption, `audioSession` state changes and callback stall watchdog (silent audio never triggers recovery) to recover after AirPods/Bluetooth disconnection without restarting the session or streaming.
+- Replace the overlapping global banner with a compact interactive microphone indicator and popover inside the main BC Remote header (hidden automatically during fullscreen streaming).
+- Refine the **Remote Microphone** Quick Control dialog with a compact `×` close button, semantic statuses (`Microphone inactive`, `Connecting…`, `Microphone active`, `Muted`, `Reconnecting…`, `Microphone unavailable`), contextual controls and a shorter automatic-routing note.
+
+## 1.6.7-experimental.3-mic-test.1
+
+### Experimental pre-release · 2027-01-02
+
+- Add shared **Remote Microphone** backend (`sources/remote_mic.py`) using authenticated WebSocket (`bcm-remote-mic-v1`), Opus decoding via `libopus.so.0` (with PCM16 fallback) and a non-virtual PipeWire `pw-loopback` source (`Bazzite Companion Remote Microphone`) visible directly in KDE Plasma without changing default audio devices.
+- Add the sensitive `remote-mic` paired-device permission in Manager (existing devices keep their current permissions unchanged).
+- Add **Remote Microphone** as a standalone Quick Control and Quick Access entry with Start/Stop, Mute/Unmute, compact live level bar, automatic OS microphone selection and a global active banner across Remote pages.
+- Integrate the same shared microphone session into the Streaming Quick Menu and configurable Function Bar (`mic`) with automatic teardown only when started exclusively for the stream.
+
 ## 1.6.7-experimental.3
 
 ### Experimental pre-release · 2027-01-02

@@ -4,6 +4,7 @@ import {secureSettings} from './notifications.js';
 import './companion.js';
 import {filePanels} from './file-transfer.js';
 import {textEdit} from './streaming-keyboard.js';
+import {remoteMic, remoteMicAvailable} from './remote-mic.js';
 
 /* include ui/dom.js */
 /* include ui/permissions.js */

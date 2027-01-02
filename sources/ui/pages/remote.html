@@ -22,6 +22,16 @@
   <p class="mini-note">Use trusted HTTPS for notifications and external integrations. Local HTTPS keeps access on your network.</p>
   <div class="controls"><button class="btn tiny primary" id="remoteConfigureHttps" type="button" disabled>Set up</button><button class="btn tiny primary" data-connection-action="connection-https" hidden>Enable</button><button class="btn tiny" data-connection-action="disable-https" hidden>Disable</button><button class="btn tiny" id="remoteCancelHttps" type="button" hidden>Cancel setup</button></div>
   <div class="notice" id="remoteDependency" hidden><span id="remoteDependencyStatus" role="status"></span></div>
+ </article>
+ <article class="remote-connection" data-remote-connection="tailscale">
+  <div class="topline"><h4>Tailscale HTTPS</h4><span class="chip" data-connection-state>Checking</span></div>
+  <code class="filename" data-connection-address hidden></code><p class="mini-note" data-connection-detail hidden></p>
+  <p class="mini-note">Use Tailscale Serve over your private tailnet with a trusted HTTPS certificate. Local listeners stay independent.</p>
+  <div class="controls"><button class="btn tiny primary" data-connection-action="connection-tailscale">Set up Tailscale HTTPS</button><button class="btn tiny" data-connection-action="disable-tailscale">Disable</button><button class="btn tiny" data-connection-action="reconfigure-tailscale">Reconfigure Tailscale</button></div>
+  <p class="mini-note"><a id="remoteTailnetDns" href="https://login.tailscale.com/admin/dns" target="_blank" rel="noopener noreferrer" hidden>Tailnet DNS settings</a></p>
+ </article>
+</div>
+<div class="remote-https-panels" id="remoteHttpsPanels">
   <details id="remoteAutomatic" class="remote-section remote-inline-details" hidden>
   <summary>Certificate &amp; DNS setup</summary>
   <div class="remote-section-content">
@@ -55,14 +65,6 @@
   </div>
   <div class="controls"><button class="btn" type="button" id="remoteEnable">Apply manual HTTPS settings</button></div>
   </div></details>
- </article>
- <article class="remote-connection" data-remote-connection="tailscale">
-  <div class="topline"><h4>Tailscale HTTPS</h4><span class="chip" data-connection-state>Checking</span></div>
-  <code class="filename" data-connection-address hidden></code><p class="mini-note" data-connection-detail hidden></p>
-  <p class="mini-note">Use Tailscale Serve over your private tailnet with a trusted HTTPS certificate. Local listeners stay independent.</p>
-  <div class="controls"><button class="btn tiny primary" data-connection-action="connection-tailscale">Set up Tailscale HTTPS</button><button class="btn tiny" data-connection-action="disable-tailscale">Disable</button><button class="btn tiny" data-connection-action="reconfigure-tailscale">Reconfigure Tailscale</button></div>
-  <p class="mini-note"><a id="remoteTailnetDns" href="https://login.tailscale.com/admin/dns" target="_blank" rel="noopener noreferrer" hidden>Tailnet DNS settings</a></p>
- </article>
 </div>
 <p class="notice" id="remoteConnectionError" role="status" hidden></p>
 </div>
@@ -86,6 +88,7 @@
  <label id="remoteStreamingScope" hidden><input id="remoteStreaming" data-scope="streaming" type="checkbox" checked><span><strong>Remote Streaming</strong><small>See, hear and control the PC.</small></span></label>
  <label id="remoteFileScope" hidden><input id="remoteFiles" data-scope="file-transfer" type="checkbox" checked><span><strong>File Transfer</strong><small>Save files directly to your PC and receive files it sends to this device.</small></span></label>
  <label id="remoteInputScope" hidden><input id="remoteInput" data-scope="remote-input" type="checkbox" checked><span><strong>Remote Input</strong><small>Move the PC pointer and send keyboard input from this device.</small></span></label>
+ <label id="remoteMicScope"><input id="remoteMic" data-scope="remote-mic" type="checkbox" checked><span><strong>Remote Microphone</strong><small>Send this device’s microphone audio to a Bazzite Companion PipeWire input.</small></span></label>
  <label id="remoteIntegrationsScope"><input id="remoteIntegrations" data-scope="integrations" type="checkbox" checked><span><strong>Manage external integrations</strong><small>Issue automation credentials and toggle integrations (HTTPS only).</small></span></label>
  <label><input id="remoteSteamView" data-scope="steam-view" type="checkbox" checked><span><strong>View Steam</strong><small>See the Steam library, downloads and running games.</small></span></label>
  <label><input id="remoteSteamUninstall" data-scope="steam-uninstall" type="checkbox" checked><span><strong>Uninstall Steam games</strong><small>Remove installed games or cancel new installations with confirmation. Requires View Steam.</small></span></label>

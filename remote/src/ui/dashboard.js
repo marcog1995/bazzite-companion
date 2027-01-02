@@ -117,7 +117,7 @@ export function dashboard(pc, state, h, existing) {
   const pinned = visibleFavorites(pc,state);
   const selected = quickAccess(pc?.quickAccess);
   const quick = card(node('div',{class:'toolbar spread'},node('h2',{},'Quick Access'),
-    pc && button('Edit Quick Access',() => editQuickAccess(pc.id,selected,pages,h),{symbol:'edit'})),
+    pc && button('',() => editQuickAccess(pc.id,selected,pages,h),{symbol:'edit','aria-label':'Edit Quick Access',title:'Edit Quick Access'})),
     node('div',{class:'quick'},selected.filter(key => Object.hasOwn(pages,key)).map(key => {
       const entry=pages[key];
       if (entry.inline) {
@@ -188,7 +188,7 @@ export function dashboard(pc, state, h, existing) {
   root.livePC=pc;
   if(!panels.isConnected&&!root.contains(panels)){
     const heading=title('Dashboard');
-    if(pc)heading.append(button('Edit Layout',()=>editDashboard(root.livePC,h),{symbol:'edit'}));
+    if(pc)heading.append(button('',()=>editDashboard(root.livePC,h),{symbol:'edit','aria-label':'Edit Layout',title:'Edit Layout'}));
     root.prepend(heading);
     root.append(panels);
   }
@@ -216,7 +216,7 @@ export async function quickPicker(pc,state,h,key,name){
   if(document.getElementById('quick-picker'))return;
   const content=node('div',{class:'stack','aria-live':'polite'},notice('Loading…'));
   const dialog=node('dialog',{id:'quick-picker',class:'card quick-picker-dialog','aria-label':name},
-    node('div',{class:'toolbar spread'},node('h2',{},name),button('Close',()=>dialog.close())),
+    node('div',{class:'toolbar spread'},node('h2',{},name),button('',()=>dialog.close(),{symbol:'close','aria-label':'Close',title:'Close'})),
     content);
   showDialog(dialog);
   try {
@@ -294,6 +294,63 @@ export async function quickPicker(pc,state,h,key,name){
       content.replaceChildren(choice,apply);
       bcmCompanion.enhanceSelects?.(content);
       if(data.message)content.append(notice(data.message));
+      return;
+    }
+    if(key==='remote-mic'){
+      content.removeAttribute('aria-live');
+      const header=dialog.querySelector('.toolbar.spread');
+      if(header){
+        header.className='mic-picker-head';
+        const closeBtn=header.querySelector('button');
+        if(closeBtn){
+          closeBtn.textContent='×';
+          closeBtn.className='btn mic-picker-close';
+          closeBtn.setAttribute('aria-label','Close');
+          closeBtn.title='Close';
+        }
+      }
+      const status=node('p',{class:'mic-picker-state stopped',role:'status'});
+      const meter=node('div',{class:'mic-meter',role:'meter','aria-label':'Microphone level','aria-valuemin':'0','aria-valuemax':'100','aria-valuenow':'0'});
+      const bar=node('div',{class:'mic-meter-bar'});
+      meter.append(bar);
+      const toggle=button('Start',async()=>{
+        if(remoteMic.isActive()&&remoteMic.pc?.id===pc.id)remoteMic.stop();
+        else await remoteMic.start(pc,'standalone');
+      },{kind:'primary',symbol:'mic'});
+      const mute=button('Mute',()=>remoteMic.toggleMute(),{symbol:'mic-off'});
+      const errorBox=notice('');
+      errorBox.hidden=true;
+      const hint=node('p',{class:'mic-picker-note'},'Uses your device’s automatic microphone. Background and lock-screen capture depend on your browser.');
+      const render=snap=>{
+        const mine=snap.pcId===pc.id||!snap.pcId;
+        const active=mine&&snap.active;
+        const isError=mine&&snap.state==='error';
+        const tone=isError?'error':
+          (mine&&(snap.state==='connecting'||snap.state==='reconnecting'))?'connecting':
+          active?(snap.muted?'muted':'active'):'stopped';
+        const label=mine&&snap.state==='connecting'?'Connecting…':
+          mine&&snap.state==='reconnecting'?'Reconnecting…':
+          active?(snap.muted?'Muted':'Microphone active'):
+          isError?'Microphone unavailable':'Microphone inactive';
+        status.className='mic-picker-state '+tone;
+        status.replaceChildren(icon(active&&!snap.muted?'mic':'mic-off'),node('span',{},label));
+        toggle.textContent=active?'Stop':'Start';
+        toggle.className='btn '+(active?'danger':'primary');
+        toggle.prepend(icon(active?'stop':'mic'));
+        mute.hidden=!active;
+        mute.disabled=!active||snap.state==='connecting';
+        mute.replaceChildren(icon(snap.muted?'mic':'mic-off'),node('span',{},snap.muted?'Unmute':'Mute'));
+        meter.hidden=!active;
+        const pct=Math.round((active&&!snap.muted?snap.level:0)*100);
+        bar.style.width=pct+'%';
+        meter.setAttribute('aria-valuenow',String(pct));
+        errorBox.textContent=isError?(snap.error||''):'';
+        errorBox.hidden=!isError||!snap.error;
+      };
+      const unsubscribe=remoteMic.subscribe(render);
+      dialog.addEventListener('close',unsubscribe,{once:true});
+      render(remoteMic.snapshot());
+      content.replaceChildren(status,meter,errorBox,row(toggle,mute),hint);
       return;
     }
     const data=await h.audioInventory(pc);

@@ -197,8 +197,11 @@ function renderNavigationShell(){
   const pageEl=$(pageId);if(!pageEl)continue;
   const header=pageEl.querySelector(':scope > .page-heading');if(!header)continue;
   const actions=header.querySelector('.page-actions')||header;
-  const button=document.createElement('button');button.type='button';button.className='btn tiny ghost context-guide';
-  button.dataset.contextGuide=pageId;button.textContent=pageId==='guides'?'Using Guides':'Guide';
+  const button=document.createElement('button');button.type='button';button.className='btn tiny ghost context-guide icon-only';
+  button.dataset.contextGuide=pageId;
+  button.innerHTML=NAV_REGISTRY.guides.icon;
+  button.title=pageId==='guides'?'Using Guides':'Guide';
+  button.setAttribute('aria-label',pageId==='guides'?'Using Guides':'Guide');
   button.onclick=()=>{const topic=button.dataset.guideTopic;if(topic)tab('guides',topic,button.dataset.guideAnchor||'');};
   actions.append(button);
  }

@@ -490,6 +490,12 @@ def remote_input_permission(server, data, operation):
     return {}
 
 
+def remote_mic_permission(server, data, operation):
+    remote_access.set_device_permission(data.get('id'),data.get('enabled'),'remote-mic',
+        unencrypted_confirmed=data.get('unencryptedConfirmed'))
+    return {}
+
+
 def remote_streaming_permission(server, data, operation):
     remote_access.streaming_permission(data.get('id'),data.get('enabled'),
         unencrypted_confirmed=data.get('unencryptedConfirmed'))
@@ -949,6 +955,7 @@ REMOTE_OPERATIONS = {
     'revoke': remote_revoke,
     'file-transfer-permission': remote_file_transfer_permission,
     'remote-input-permission': remote_input_permission,
+    'remote-mic-permission': remote_mic_permission,
     'streaming-permission': remote_streaming_permission,
     'streaming-configure': remote_streaming_control,
     'streaming-restart': remote_streaming_control,

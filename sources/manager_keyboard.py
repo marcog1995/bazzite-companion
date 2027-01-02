@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 import manager_actions
+import manager_controllers
 import manager_core as core
 import manager_displays
 
@@ -31,6 +32,7 @@ def get_hotkeys():
             binding['action']='audio:cycle-output'
         binding['action']=manager_actions.normalize_alias_action(binding.get('action'))
         binding.setdefault('name',binding.get('id','Shortcut'))
+        binding['name']=manager_controllers.normalize_legacy_binding_name(binding.get('name'),binding['action'])
     # Keep orphaned rows visible for explicit repair. Writes remain strict.
     validate_hotkeys(obj,reading=True)
     return obj

@@ -14,7 +14,7 @@ export const commandGroups={
   View:[['zoom-in','Zoom In'],['zoom-out','Zoom Out'],['move','Move View'],['fullscreen','Fullscreen']],
   Tools:[['file-transfer','File Transfer'],['app-launcher','App Launcher'],['steam-control','Steam Controls'],['favorite-actions','Actions'],['audio-output','Select Audio']],
   Input:[['mouse','Mouse Mode'],['touch','Touch Mode'],['gamepad','Gamepad']],
-  Streaming:[['audio','Mute Audio'],['stats','Statistics'],['settings','Settings'],['menu','Quick Menu'],
+  Streaming:[['audio','Mute Audio'],['mic','Microphone'],['stats','Statistics'],['settings','Settings'],['menu','Quick Menu'],
     ['bar','Function Bar'],['minimize','Picture-in-Picture'],['disconnect','Stop Streaming']]
 };
 export const barGroups={
@@ -36,8 +36,8 @@ export const barGroups={
     items:commandGroups.Tools.map(([id])=>id)},
   'group:input':{label:'Input',short:'In',icon:'pointer',layout:'list',summary:'Mouse, Touch, Gamepad',
     items:['mouse','touch','gamepad']},
-  'group:streaming':{label:'Streaming',short:'Stream',icon:'streaming',layout:'list',summary:'Audio, Stats, Settings, PiP, Stop',
-    items:['audio','stats','settings','minimize','disconnect']},
+  'group:streaming':{label:'Streaming',short:'Stream',icon:'streaming',layout:'list',summary:'Audio, Mic, Stats, Settings, PiP, Stop',
+    items:['audio','mic','stats','settings','minimize','disconnect']},
 };
 export const isBarGroup=id=>Object.hasOwn(barGroups,id);
 export const commands={...Object.fromEntries(Object.values(commandGroups).flat().map(([id,label,info])=>[id,{label,...info}])),
@@ -46,7 +46,7 @@ export const commands={...Object.fromEntries(Object.values(commandGroups).flat()
   'copy-device':{label:'Copy to Device'},'reset-view':{label:'Reset View'}};
 export const defaultQuick=['keyboard','gamepad','bar','move','minimize','settings','disconnect'];
 export const defaultBar=['esc','ctrl','copy','paste','tab','keyboard'];
-const quickLibrary=[...commandGroups.Tools.map(([id])=>id),'keyboard','gamepad','bar','move','settings','minimize','disconnect','mouse','touch','zoom-in','zoom-out','fullscreen','audio','stats','copy','paste'];
+const quickLibrary=[...commandGroups.Tools.map(([id])=>id),'keyboard','gamepad','bar','move','settings','minimize','disconnect','mouse','touch','zoom-in','zoom-out','fullscreen','audio','mic','stats','copy','paste'];
 const barLibrary=[...Object.values(commandGroups).flat().map(([key])=>key).filter(key=>!['bar','menu'].includes(key)),...Object.keys(barGroups)];
 const mandatoryQuick=['bar','settings','disconnect'];
 const limit=(n,min,max)=>Math.min(max,Math.max(min,n));
@@ -94,7 +94,7 @@ function el(tag,attrs={},...children){
 const button=(text,handler,label=text)=>el('button',{class:'btn',type:'button','aria-label':label,title:label,onclick:handler},text);
 const field=(label,control)=>el('label',{class:'field'},label,control);
 const commandIcons={'file-transfer':'file-transfer','app-launcher':'launcher','steam-control':'steam-library','favorite-actions':'actions','audio-output':'select-audio',keyboard:'keyboard',gamepad:'controllers',bar:'function-bar',menu:'quick-menu',
-  move:'move',minimize:'minimize',fullscreen:'fullscreen',audio:'audio',settings:'gear',stats:'stats',disconnect:'stop',
+  move:'move',minimize:'minimize',fullscreen:'fullscreen',audio:'audio',mic:'mic',settings:'gear',stats:'stats',disconnect:'stop',
   'zoom-in':'zoom-in','zoom-out':'zoom-out','reset-view':'sync',mouse:'mouse',touch:'touch',
   copy:'copy',cut:'cut',paste:'clipboard','paste-pc':'clipboard','paste-device':'paste-device','copy-device':'copy-device',
   up:'up',down:'down',left:'left',right:'right',enter:'enter',backspace:'backspace',delete:'clear',
@@ -183,17 +183,22 @@ export function editFloatingPreferences(parent,kind,current,save,makeIcon){
       for(const [id,info] of Object.entries(barGroups)){
         const added=order.includes(id);
         const summary=groupSummary(id);
-        const label=summary&&!info.label.includes(summary)?info.label+' — '+summary:info.label;
-        groupLibrary.append(el('option',{value:id,disabled:added},added?label+' (Added)':label));
+        const hasDesc=summary&&!info.label.includes(summary);
+        const label=hasDesc?info.label+' — '+summary:info.label;
+        const option=el('option',{value:id,disabled:added},added?label+' (Added)':label);
+        option.dataset.shortLabel=added?info.label+' (Added)':info.label;
+        if(hasDesc)option.dataset.description=summary;
+        if(added)option.dataset.added='1';
+        groupLibrary.append(option);
       }
       groupLibrary.value='';
     }
   }
   const add=button('Add',()=>{if(library.value&&!order.includes(library.value)){order.push(library.value);paint();}});
-  const addControls=quick?el('div',{class:'toolbar'},library,add):
+  const addControls=quick?el('div',{class:'toolbar floating-add-row'},library,add):
     el('div',{class:'stack floating-add-controls'},
-      field('Single command',el('div',{class:'toolbar'},library,add)),
-      field('Expandable group',el('div',{class:'toolbar'},groupLibrary,
+      field('Single command',el('div',{class:'toolbar floating-add-row'},library,add)),
+      field('Expandable group',el('div',{class:'toolbar floating-add-row'},groupLibrary,
         button('Add Group',()=>{if(groupLibrary.value&&!order.includes(groupLibrary.value)){order.push(groupLibrary.value);paint();}},'Add group'))));
   const body=el('div',{class:'stack floating-editor-body'},previewArea,addControls,selected);
   if(!quick){

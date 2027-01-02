@@ -568,8 +568,8 @@ def qr_matrix(value):
 
 # Local HTTP sends the device token unencrypted. These scopes let whoever reads it
 # type on the PC, run scripts or take files, so they need a separate confirmation.
-PAIR_SCOPES = ('configuration','control','clipboard','custom','streaming', 'file-transfer', 'remote-input','integrations','automation','steam-view','steam-downloads','steam-install','steam-uninstall','open-path')
-SENSITIVE_SCOPES = ('steam-view','steam-downloads','steam-install','steam-uninstall','clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input')
+PAIR_SCOPES = ('configuration','control','clipboard','custom','streaming', 'file-transfer', 'remote-input','remote-mic','integrations','automation','steam-view','steam-downloads','steam-install','steam-uninstall','open-path')
+SENSITIVE_SCOPES = ('steam-view','steam-downloads','steam-install','steam-uninstall','clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input','remote-mic')
 
 
 def validate_scopes(scopes,realm):

@@ -165,3 +165,11 @@ Disable **Streaming** in **System Management → Settings → Remote features** 
 [Moonlight Web Stream v3.0.2](https://github.com/MrCreativ3001/moonlight-web-stream/releases/tag/v3.0.2) is GPL-3.0. Bazzite Companion installs its upstream GNU/Linux archive for x86-64 or ARM64 after checking a pinned SHA-256. The Sunshine and Moonlight release pages contain the corresponding source. These executables are obtained separately from their upstream distributors and are absent from the Bazzite Companion archives.
 
 In Game Mode, the virtual gamepad’s Quick Access button uses the supported Steam keyboard shortcuts through the authorized host input service. Keep Steam’s default in-game Quick Access Menu shortcut (Ctrl+Shift+Tab). Ordinary Home and A inputs remain independent.
+
+## Microphone during streaming
+
+When a paired device has the **Remote Microphone** permission, you can toggle the microphone from the **Streaming Quick Menu** or add **Microphone** to the configurable **Function Bar**. It shares the same PipeWire **BC Remote Mic** input (`pw-loopback`) as the standalone Quick Control without restarting or reconfiguring video capture.
+
+- Bazzite Companion automatically selects **BC Remote Mic** as the PC's default input when started and restores the previous input on stop (unless you switched manually or the old input disappeared). It never changes the audio output sink.
+- Stopping a stream ends the microphone only if it was started during that stream; a standalone session started earlier stays active until you stop it.
+- On iOS with AirPods/Bluetooth headsets, simultaneous microphone capture uses the OS voice session, which can shift volume and apply voice ducking while speaking.

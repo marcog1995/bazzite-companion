@@ -66,7 +66,7 @@ class ProjectRuleTests(unittest.TestCase):
 
     def test_pairing_registry_and_unencrypted_confirmation(self):
         self.assertEqual(set(remote_access.SENSITIVE_SCOPES),
-                         {'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input', 'steam-view','steam-downloads','steam-install','steam-uninstall'})
+                         {'clipboard', 'custom', 'streaming', 'file-transfer', 'remote-input', 'remote-mic', 'steam-view','steam-downloads','steam-install','steam-uninstall'})
         script = (SOURCES/'ui/scripts/remote_devices.js').read_text(encoding='utf-8')
         page = (SOURCES/'ui/pages/remote.html').read_text()
         self.assertCountEqual(re.findall(r'data-scope="([a-z-]+)"',page), remote_access.PAIR_SCOPES)

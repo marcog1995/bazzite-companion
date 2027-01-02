@@ -363,3 +363,15 @@ Bazzite Companion checks for PC changes when you open the app, return to it or r
 With an HTTPS installation and a cached copy of the app, you can open this guide and consult synchronized controller mappings, keyboard shortcuts, display profiles and aliases offline. Actions, live status, input, transfer and streaming need an active connection. The app does not queue live commands while offline.
 
 Available pages depend on the PC's components and the permissions granted to this device. If a section you need is missing, check its availability and your pairing permissions on the PC.
+
+## Remote Microphone
+
+**Remote Microphone** lets a paired device send its microphone audio over an encrypted WebSocket (`bcm-remote-mic-v1`) using Opus (with PCM16 fallback) to the **BC Remote Mic** input exposed on the PC through PipeWire (`pw-loopback`).
+
+- **Permissions:** Enable **Remote Microphone** (`remote-mic`) for the paired device in Manager (**Remote → Paired Devices**). Existing paired devices are not granted this permission automatically.
+- **Automatic PC input selection:** When Remote Microphone starts, Bazzite Companion automatically selects **BC Remote Mic** as the PC's default input (using the same audio backend as Select Audio). When stopped, the previous input is restored if it is still available and you have not selected another microphone manually. Output sinks are never modified by Remote Microphone.
+- **Standalone and streaming:** Start or stop the microphone from **Quick Controls / Quick Access** (`Remote Microphone`) or from the **Streaming Quick Menu** and **Function Bar** (`Microphone`). Both share one session. If started before streaming, stopping the stream leaves it active. If started during streaming, stopping the stream stops and releases it.
+- **Header indicator & Mute vs Stop:** When active outside fullscreen streaming, a compact microphone control appears in the header: tap the mic icon to **Mute / Unmute** (keeps **BC Remote Mic** selected without restarting the session), or tap the chevron for **Stop**.
+- **Automatic client routing & recovery:** Your phone, tablet or desktop browser chooses the physical microphone automatically (built-in mic, AirPods or Bluetooth headset, or desktop default). If headphones connect or disconnect during a session, capture recovers automatically without restarting the PC source.
+- **Known limits:** On iOS with AirPods or Bluetooth headsets, activating the microphone may raise playback volume and trigger system *voice ducking* while speaking. Mobile browsers may pause microphone capture in the background or when the screen is locked.
+- **Privacy:** The microphone is always off by default, requires explicit user activation and never records or stores audio.

@@ -133,15 +133,23 @@ export function mappings(pc, state, h, kind, embedded = false) {
       if (!keyboard && !doc.controllerSync && current[id].action !== binding.action) delete current[id].sync_id;
     }, true);
     const baseline = fresh ? null : bcmCompanion.canonicalSnapshot(currentState());
+    const identityGrid = grid(field('Name', name), field('Action', bcmCompanion.shortcutMenu(action,catalog.targets)));
+    identityGrid.classList.add('mapping-identity-grid');
+    enabled.setAttribute('role', 'switch');
+    const delBtn = button(fresh ? 'Cancel' : '', fresh ? h.cancelMapping : async () => {
+      if (await bcmCompanion.confirmDelete({type:keyboard ? 'Keyboard Shortcut' : 'Controller Shortcut', name: displayName || binding.action})) h.edit(doc => {
+        delete (keyboard ? doc.keyboard : doc.controllers[kind])[id];
+      }, true);
+    }, {kind:'danger'});
+    if (!fresh) {
+      delBtn.replaceChildren(bcmCompanion.symbol('trash'));
+      delBtn.title = 'Delete shortcut';
+      delBtn.setAttribute('aria-label', 'Delete shortcut');
+    }
     const details = node('details', {open:fresh,'data-editor-key':kind+'-'+id,...(fresh?{'data-new-editor':''}:{})}, node('summary', {}, displayName || (fresh ? 'New shortcut' : binding.action),
-      node('span', {class:'muted'}, binding.enabled === false ? ' · Disabled' : '')),
-      node('div', {class:'stack'}, summary, grid(field('Name', name), field('Action', bcmCompanion.shortcutMenu(action,catalog.targets))), comboInput, timing,
-        enabledLabel, row(button('Save locally', save, {kind:'primary'}),
-          button(fresh ? 'Cancel' : 'Delete', fresh ? h.cancelMapping : async () => {
-            if (await bcmCompanion.confirmDelete({type:keyboard ? 'Keyboard Shortcut' : 'Controller Shortcut', name: displayName || binding.action})) h.edit(doc => {
-              delete (keyboard ? doc.keyboard : doc.controllers[kind])[id];
-            }, true);
-          }, {kind:'danger'}))));
+      node('span', {class:'shortcut-state ' + (binding.enabled === false ? 'is-disabled' : 'is-enabled')}, binding.enabled === false ? 'Disabled' : 'Enabled')),
+      node('div', {class:'stack'}, summary, identityGrid, comboInput, timing,
+        enabledLabel, row(button('Save locally', save, {kind:'primary'}), delBtn)));
     details._syncDirty = () => {
       if (fresh) { details.dataset.dirty = '1'; return; }
       bcmCompanion.syncDirtyFlag(details, baseline, currentState());

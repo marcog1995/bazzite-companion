@@ -53,6 +53,8 @@ const paths = {
   minimize:'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Z M12 12h7v5h-7z',
   expand:'M12 5v14M5 12h14',
   star:'m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
+  close:'M18 6 6 18M6 6l12 12',
+  download:'M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
 };
 const SVG = 'http://www.w3.org/2000/svg';
 

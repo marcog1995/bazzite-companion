@@ -34,7 +34,7 @@ REPOSITORY = 'marcog1995/bazzite-companion'
 REPOSITORY_URL = 'https://github.com/' + REPOSITORY
 RELEASE_BRANCHES = {'stable': 'main', 'experimental': 'experimental'}
 _NUMBER = r'(?:0|[1-9][0-9]{0,8})'
-RELEASE_VERSION = rf'{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-experimental(?:\.[1-9][0-9]{{0,8}})?)?'
+RELEASE_VERSION = rf'{_NUMBER}\.{_NUMBER}\.{_NUMBER}(?:-experimental(?:\.[1-9][0-9]{{0,8}})?(?:-[a-z][a-z0-9-]{{0,24}}(?:\.[1-9][0-9]{{0,8}})?)?)?'
 APP_DIR = bcm_paths.app_dir()
 APP_FILE = APP_DIR/bcm_paths.APP_FILE_NAME
 WINDOW_CLASS = bcm_paths.SLUG
@@ -106,7 +106,7 @@ REMOTE_ASSETS['streaming-keyboard.js'] = 'text/javascript'
 STREAM_CONTROL_ASSETS = {'streaming-controls.js','streaming-input.js'}
 REMOTE_ASSETS.update({name:'text/javascript' for name in STREAM_CONTROL_ASSETS})
 REMOTE_ASSETS.update({'streaming-audio.js':'text/javascript','qr-worker.js':'text/javascript',
-                      'remote-input.js':'text/javascript'})
+                      'remote-input.js':'text/javascript','remote-mic.js':'text/javascript'})
 MINIMUM_CONTENT = {
     '__main__.py','manager.py','release_manager.py','update_install.py',
     'decky_installer.py','reset_tool.py','selective_uninstall.py','service_maintenance.py','ui.html','button_glyphs.json',
@@ -186,10 +186,21 @@ def version_tuple(value):
     return tuple(map(int, value.partition('-')[0].split('.')))
 
 
+_EXPERIMENTAL_TAG_RANK = {'': 0, 'mic-test': 1, 'antigravity': 2}
+
+
 def version_order(value):
     base = version_tuple(value)
-    _, _, revision = value.partition('-experimental.')
-    return (*base, "-experimental" not in value, int(revision or '0'))
+    if '-experimental' not in value:
+        return (*base, True, 0, 0, '', 0)
+    _, _, tail = value.partition('-experimental')
+    match = re.fullmatch(r'(?:\.([1-9][0-9]{0,8}))?(?:-([a-z][a-z0-9-]{0,24})(?:\.([1-9][0-9]{0,8}))?)?', tail)
+    if not match:
+        raise ValueError('Expected a version such as 1.2.3 or 1.2.3-experimental.1')
+    revision = int(match.group(1) or '0')
+    tag = match.group(2) or ''
+    tag_rev = int(match.group(3) or '0')
+    return (*base, False, revision, _EXPERIMENTAL_TAG_RANK.get(tag, 3), tag, tag_rev)
 
 
 def version_channel(version):
@@ -259,6 +270,8 @@ def inspect_pyz(pyz):
             # its component registry is incomplete.
             if version_order(version) >= version_order('1.6.3-experimental.5'):
                 required_content.update(BACKEND_HELPERS)
+                if version_order(version) < version_order('1.6.7-experimental.3-mic-test.1'):
+                    required_content.discard('remote_mic.py')
                 if version_order(version) < version_order('1.6.7-experimental'):
                     required_content.discard('steam_bridge.py')
                 if version_order(version) < version_order('1.6.5-experimental.5'):
@@ -284,6 +297,8 @@ def inspect_pyz(pyz):
                          name.encode() in z.read('BCM-Remote/streaming-viewer.js')))
                        for name in STREAM_CONTROL_ASSETS):
                 assets.difference_update(STREAM_CONTROL_ASSETS)
+            if 'BCM-Remote/remote-mic.js' not in names and b'remote-mic.js' not in z.read('BCM-Remote/app.js'):
+                assets.discard('remote-mic.js')
             manual = json.loads(z.read('guides.json'))
             if manual.get('version') != version or not manual.get('guides'):
                 raise ValueError('The integrated guides do not match the Manager release')
@@ -631,7 +646,7 @@ def _owned_executable(value, home):
         app = bcm_paths.app_dir(root)
         data = bcm_paths.data_dir(root)
         if path.parent == app and re.fullmatch(
-                r'Bazzite-Companion(?:-Manager)?(?:-\d+\.\d+\.\d+(?:-experimental(?:\.[1-9][0-9]{0,8})?)?)?\.pyz',path.name,re.I):
+                rf'Bazzite-Companion(?:-Manager)?(?:-{RELEASE_VERSION})?\.pyz',path.name,re.I):
             return True
         if path.is_relative_to(bcm_paths.streaming_dir(data)) and path.name == 'sunshine':
             return True
@@ -721,7 +736,7 @@ def _remove_obsolete_versioned_bundles():
     for old in APP_DIR.iterdir():
         if old==APP_FILE or old.is_symlink() or not old.is_file():
             continue
-        if not re.fullmatch(r'Bazzite-Companion-\d+\.\d+\.\d+(?:-experimental(?:\.[1-9][0-9]{0,8})?)?\.pyz', old.name, re.I):
+        if not re.fullmatch(rf'Bazzite-Companion-{RELEASE_VERSION}\.pyz', old.name, re.I):
             continue
         try:
             if inspect_pyz(old)['app_id']!=APP_ID:

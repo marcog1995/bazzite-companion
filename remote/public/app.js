@@ -15,6 +15,7 @@ import {scanInvitation} from './scanner.js';
 import {appUpdates} from './app-update.js';
 import {gamepads,streamingSink,touchPad,editLayout,calibrate} from './gamepad.js';
 import {RemoteInputSession} from './remote-input.js';
+import {remoteMic, remoteMicAvailable} from './remote-mic.js';
 
 const view = document.getElementById('view');
 const banner = document.getElementById('banner');
@@ -22,7 +23,7 @@ const menu = document.getElementById('mobile-menu');
 const wideNavigation = matchMedia('(min-width: 1000px)');
 /* include app/state.js */
 const updates = appUpdates(() => !pendingStart && !activeStream && !streamingClosing && !updateHolds && !inFlight.size &&
-  !remoteInputSession?.desired && !pairing && !scanner && !invitation && !newMapping && !newDisplay && !document.querySelector('dialog[open]') &&
+  !remoteInputSession?.desired && !remoteMic.isActive() && !pairing && !scanner && !invitation && !newMapping && !newDisplay && !document.querySelector('dialog[open]') &&
   (route === 'clipboard' ? !document.getElementById('clipboard-text')?.value :
     route === 'file-transfer' ? !document.getElementById('file-transfer-panel')?.hasSelectedFiles :
     !hasEditorChanges() && !(formRoutes.has(route) && view.querySelector('details[open]'))),
@@ -674,6 +675,62 @@ document.getElementById('timer-banner').onclick=()=>{
   const pc=current();
   if(powerControlsAvailable(pc,state()))void quickPicker(pc,state(),handlers,'sleep-timer','Power Timer');
 };
+{
+  const micWrap=document.getElementById('header-mic');
+  const micMuteBtn=document.getElementById('header-mic-mute');
+  const micToggleBtn=document.getElementById('header-mic-toggle');
+  const micPopover=document.getElementById('header-mic-popover');
+  const micStatus=document.getElementById('header-mic-status');
+  const micPopMute=document.getElementById('header-mic-popover-mute');
+  const micStopBtn=document.getElementById('header-mic-stop');
+  if(micWrap){
+    const closePopover=()=>{
+      micPopover.hidden=true;
+      micToggleBtn.setAttribute('aria-expanded','false');
+    };
+    micMuteBtn.onclick=()=>remoteMic.toggleMute();
+    micPopMute.onclick=()=>remoteMic.toggleMute();
+    micStopBtn.onclick=()=>{ closePopover(); remoteMic.stop(); };
+    micToggleBtn.onclick=event=>{
+      event.stopPropagation();
+      const open=micPopover.hidden;
+      micPopover.hidden=!open;
+      micToggleBtn.setAttribute('aria-expanded',String(open));
+    };
+    document.addEventListener('click',event=>{
+      if(!micPopover.hidden&&!micWrap.contains(event.target))closePopover();
+    });
+    document.addEventListener('keydown',event=>{
+      if(event.key==='Escape'&&!micPopover.hidden)closePopover();
+    });
+    remoteMic.subscribe(snap=>{
+      const visible=snap.active||snap.state==='error';
+      micWrap.hidden=!visible;
+      if(!visible){
+        closePopover();
+      }else{
+        const tone=snap.state==='error'?'error':
+          (snap.state==='connecting'||snap.state==='reconnecting')?'connecting':
+          snap.muted?'muted':'active';
+        micWrap.className='header-mic '+tone;
+        micMuteBtn.replaceChildren(icon(snap.muted||snap.state==='error'?'mic-off':'mic'));
+        const actionLabel=snap.muted?'Unmute Remote Microphone':'Mute Remote Microphone';
+        micMuteBtn.setAttribute('aria-label',actionLabel);
+        micMuteBtn.title=actionLabel;
+        micMuteBtn.disabled=!snap.active||snap.state==='connecting';
+        const statusText=snap.state==='connecting'?'Connecting…':
+          snap.state==='reconnecting'?'Reconnecting…':
+          snap.state==='error'?'Microphone unavailable':
+          snap.muted?'Muted':'Microphone active';
+        micStatus.textContent=statusText;
+        micPopMute.textContent=snap.muted?'Unmute':'Mute';
+        micPopMute.disabled=!snap.active||snap.state==='connecting';
+      }
+      activeStream?.controls?.refresh?.();
+      updates.changed();
+    });
+  }
+}
 
 async function refreshSleepTimer(force = false) {
   const pc = current();

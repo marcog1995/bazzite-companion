@@ -49,7 +49,7 @@ function openJsonExchangeDialog(section, online, h) {
           };
           picker.click();
         }, {disabled:!online}),
-        button('Close', close))));
+        button('', close, {symbol:'close','aria-label':'Close',title:'Close'}))));
   dialog.addEventListener('cancel', close);
   document.body.append(dialog);
   bcmCompanion.showDialog(dialog);
@@ -66,7 +66,7 @@ function shortcutAvailability(components,enabled) {
 function shortcutTools(pc,state,h,active,currentController) {
   return pc?.draft ? node('div', {class:'toolbar'},
     button('Import / Export Configuration', () => openJsonExchangeDialog(active, state.connection === 'Online', h), {disabled:state.connection !== 'Online'}),
-    button('Download PDF', () => openPdfPickerDialog(active === 'keyboard' ? 'keyboard' : currentController, sections => h.pdf(sections)))) : null;
+    button('PDF', () => openPdfPickerDialog(active === 'keyboard' ? 'keyboard' : currentController, sections => h.pdf(sections)), {symbol:'download','aria-label':'Download PDF',title:'Download PDF'})) : null;
 }
 
 export function shortcutsPage(pc, state, h, subtab, currentController) {

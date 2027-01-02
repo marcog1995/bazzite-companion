@@ -1,5 +1,5 @@
 const scopeLabels={'steam-uninstall':'Uninstall Steam games','steam-install':'Install Steam games','steam-downloads':'Control Steam downloads','open-path':'Open PC paths','steam-view':'View Steam',automation:'Manage automation',integrations:'Manage integrations',configuration:'Shared settings',control:'PC actions',clipboard:'Clipboard',
- custom:'Custom actions',streaming:'Remote Streaming','file-transfer':'File Transfer','remote-input':'Remote Input'};
+ custom:'Custom actions',streaming:'Remote Streaming','file-transfer':'File Transfer','remote-input':'Remote Input','remote-mic':'Remote Microphone'};
 const UNENCRYPTED_CONFIRMATIONS={
  'steam-downloads':'Pause, resume and reorder downloads.',
  'steam-install':'Start installations on available Steam drives.',
@@ -9,6 +9,7 @@ const UNENCRYPTED_CONFIRMATIONS={
  custom:'Other devices on this network could interfere with custom actions.',
  'file-transfer':'Other devices on this network could read or change the files you exchange.',
  'remote-input':'Other devices on this network could read what you type or control the pointer and keyboard.',
+ 'remote-mic':'Other devices on this network could intercept microphone audio sent from this device.',
  streaming:'Other devices on this network could see and control the stream.'};
 function devicePermissionLabel(device,permission,label,operation,confirmEnable=''){
  const wrapper=document.createElement('label');
@@ -153,6 +154,7 @@ function deviceCard(device,revoke,streaming){
  if(installedModules['remote-input']||device.scopes.includes('remote-input')){
   list.append(devicePermissionLabel(device,'remote-input','Remote Input','remote-input-permission'));
  }
+ list.append(devicePermissionLabel(device,'remote-mic','Remote Microphone','remote-mic-permission'));
  if(device.realm!=='http'&&device.scopes.includes('control')&&device.scopes.includes('configuration')){
   list.append(devicePermissionLabel(device,'integrations','Manage external integrations','integrations-permission',
    'Allow {name} to issue automation credentials for permitted actions and switch integrations on or off globally?'));

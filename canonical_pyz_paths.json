@@ -119,6 +119,7 @@
   "remote_push.py": "remote_push.py",
   "remote_server.py": "remote_server.py",
   "remote_socket.py": "remote_socket.py",
+  "remote_mic.py": "remote_mic.py",
   "remote_streaming.py": "remote_streaming.py",
   "remote_sync.py": "remote_sync.py",
   "remote_tailscale.py": "remote_tailscale.py",

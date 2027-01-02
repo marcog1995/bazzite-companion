@@ -85,6 +85,8 @@ function quickPages(pages,pc,state) {
     pages['audio-output']={name:'Select Audio',icon:'audio',picker:true,group:'Quick Controls'};
     pages['system-volume']={name:'System Volume',icon:'volume',span:'full',inline:true,group:'Quick Controls'};
   }
+  if(pc&&remoteMicAvailable(pc,state))
+    pages['remote-mic']={name:'Remote Microphone',icon:'mic',picker:true,group:'Quick Controls'};
   if(displayPickerAvailable(pc,state))
     pages['display-profile']={name:'Select Display',icon:'select-display',picker:true,group:'Quick Controls'};
   if(pc?.scopes.includes('automation'))
