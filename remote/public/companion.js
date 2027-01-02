@@ -2357,18 +2357,25 @@ globalThis.bcmCompanion = (()=>{
         }
         if(wakeOptions){
           const preset=presets(state).find(p=>!p.unavailable&&p.event==='wake-any');
-          const tools=line();
+          const tools=box('tool-line wake-toolbar');
+          tools.append(button('Add automation',()=>edit(),true));
           if(preset)tools.append(button('Game Mode Switch',()=>edit(preset)));
           if(wakeOptions.onManageAll)tools.append(button('Manage All Automations',wakeOptions.onManageAll));
+          tools.append(refreshBtn);
           page.prepend(tools);
+          const topToolbar=root.querySelector('.automation-toolbar');
+          if(topToolbar&&!topToolbar.children.length)topToolbar.remove();
         }
         if(kind==='launch'){
           list.classList.add('saved-app-results');
           entries.sort(byName);
           launcher(apps.apps.sort(byName),entries,list,id);
-        }else page.prepend(line(button('Add '+({routine:'routine',profile:'automation',schedule:'schedule'})[kind],()=>edit(),true)),
-          el('small',kind==='schedule'?'PC time · '+catalog.zone+' · Missed runs are skipped.':
-            kind==='profile'?'Runs on system, device, startup or wake events.':'Runs steps in order.'));
+        }else{
+          if(!wakeOptions)page.prepend(line(button('Add '+({routine:'routine',profile:'automation',schedule:'schedule'})[kind],()=>edit(),true)),
+            el('small',kind==='schedule'?'PC time · '+catalog.zone+' · Missed runs are skipped.':
+              kind==='profile'?'Runs on system, device, startup or wake events.':'Runs steps in order.'));
+          else page.children[0].after(el('small','Runs on system, device, startup or wake events.'));
+        }
         if(kind==='profile'&&!wakeOptions){
           const choices=presets(state);
           page.firstChild.append(button('Presets',()=>presetDialog(choices,edit)));

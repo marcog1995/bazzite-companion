@@ -1057,3 +1057,5 @@ html,body{max-width:100%;overflow-x:clip}
 .steam-compact-btn .bc-symbol{width:16px;height:16px;flex:none}
 .bcm-star-btn{min-width:38px;min-height:38px;padding:6px;display:inline-flex;align-items:center;justify-content:center}
 .bcm-star-btn.is-saved{color:var(--accent)}
+.wake-toolbar{gap:.5rem;align-items:center;flex-wrap:wrap}
+.wake-toolbar .btn{min-height:36px;padding:.4rem .7rem}

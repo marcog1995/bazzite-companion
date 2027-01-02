@@ -22,6 +22,15 @@
   <p class="mini-note">Use trusted HTTPS for notifications and external integrations. Local HTTPS keeps access on your network.</p>
   <div class="controls"><button class="btn tiny primary" id="remoteConfigureHttps" type="button" disabled>Set up</button><button class="btn tiny primary" data-connection-action="connection-https" hidden>Enable</button><button class="btn tiny" data-connection-action="disable-https" hidden>Disable</button><button class="btn tiny" id="remoteCancelHttps" type="button" hidden>Cancel setup</button></div>
   <div class="notice" id="remoteDependency" hidden><span id="remoteDependencyStatus" role="status"></span></div>
+ </article>
+ <article class="remote-connection" data-remote-connection="tailscale">
+  <div class="topline"><h4>Tailscale HTTPS</h4><span class="chip" data-connection-state>Checking</span></div>
+  <code class="filename" data-connection-address hidden></code><p class="mini-note" data-connection-detail hidden></p>
+  <p class="mini-note">Use Tailscale Serve over your private tailnet with a trusted HTTPS certificate. Local listeners stay independent.</p>
+  <div class="controls"><button class="btn tiny primary" data-connection-action="connection-tailscale">Set up Tailscale HTTPS</button><button class="btn tiny" data-connection-action="disable-tailscale">Disable</button><button class="btn tiny" data-connection-action="reconfigure-tailscale">Reconfigure Tailscale</button></div>
+  <p class="mini-note"><a id="remoteTailnetDns" href="https://login.tailscale.com/admin/dns" target="_blank" rel="noopener noreferrer" hidden>Tailnet DNS settings</a></p>
+ </article>
+ <div class="remote-https-panels" id="remoteHttpsPanels">
   <details id="remoteAutomatic" class="remote-section remote-inline-details" hidden>
   <summary>Certificate &amp; DNS setup</summary>
   <div class="remote-section-content">
@@ -55,14 +64,7 @@
   </div>
   <div class="controls"><button class="btn" type="button" id="remoteEnable">Apply manual HTTPS settings</button></div>
   </div></details>
- </article>
- <article class="remote-connection" data-remote-connection="tailscale">
-  <div class="topline"><h4>Tailscale HTTPS</h4><span class="chip" data-connection-state>Checking</span></div>
-  <code class="filename" data-connection-address hidden></code><p class="mini-note" data-connection-detail hidden></p>
-  <p class="mini-note">Use Tailscale Serve over your private tailnet with a trusted HTTPS certificate. Local listeners stay independent.</p>
-  <div class="controls"><button class="btn tiny primary" data-connection-action="connection-tailscale">Set up Tailscale HTTPS</button><button class="btn tiny" data-connection-action="disable-tailscale">Disable</button><button class="btn tiny" data-connection-action="reconfigure-tailscale">Reconfigure Tailscale</button></div>
-  <p class="mini-note"><a id="remoteTailnetDns" href="https://login.tailscale.com/admin/dns" target="_blank" rel="noopener noreferrer" hidden>Tailnet DNS settings</a></p>
- </article>
+ </div>
 </div>
 <p class="notice" id="remoteConnectionError" role="status" hidden></p>
 </div>
