@@ -457,9 +457,14 @@ def checked(data,records,owner,key):
     kind,name = data.get('kind'),data.get('name')
     if kind not in KINDS or not isinstance(name,str) or not name.strip() or len(name)>64 or not name.isprintable():
         raise UserError('Enter a name of up to 64 characters.')
-    enabled = data.get('enabled',True)
-    if type(enabled) is not bool:
-        raise UserError('Choose an activation state.')
+    if 'enabled' in data:
+        enabled = data.get('enabled')
+        if type(enabled) is not bool:
+            raise UserError('Choose an activation state.')
+    elif key in records:
+        enabled = records[key]['enabled']
+    else:
+        enabled = True
     # Keep execution authority independent of the last editor.
     row = dict(id=key,owner=owner,kind=kind,name=name.strip(),revision=uuid.uuid4().hex,
                enabled=enabled,risk=False,steps=[])

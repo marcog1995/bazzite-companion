@@ -1984,7 +1984,7 @@ globalThis.bcmCompanion = (()=>{
             };
             part.classList.add('tool-entry');
             options.append(box('tool-line routine-order',move(-1),move(1),
-              button('Remove',()=>{steps.splice(i,1);draw();})));
+              compact('Remove step',()=>{steps.splice(i,1);draw();},symbol('trash'))));
             part.append(options);
           }
           const summary=()=>{
@@ -2005,10 +2005,19 @@ globalThis.bcmCompanion = (()=>{
           return row;
         }));
       };
+      const isNew=!item.id;
+      const showEnabled=isNew||kind==='routine';
       page.replaceChildren(el('h3',(item.id?'Edit ':'New ')+({routine:'routine',schedule:'scheduled action',profile:'automation'})[kind]),field('Name',name));
       if(kind==='profile'){
         page.classList.add('rule-editor');
-        page.append(box('rule-identity',page.lastChild,enabled));
+        const idNodes=[page.lastChild];
+        if(showEnabled)idNodes.push(enabled);
+        page.append(box('rule-identity',...idNodes));
+      }else if(kind==='schedule'){
+        page.classList.add('rule-editor');
+        const idNodes=[page.lastChild];
+        if(showEnabled)idNodes.push(enabled);
+        page.append(box('rule-identity',...idNodes));
       }
       reveal(page);
       const repeat=select([['once','Once'],['daily','Daily'],['weekly','Weekly']],item.repeat);
@@ -2029,8 +2038,12 @@ globalThis.bcmCompanion = (()=>{
         repeat.onchange=()=>{day.hidden=repeat.value!=='once';days.hidden=repeat.value!=='weekly';};
         repeat.onchange();
         const zone=el('small','PC time · '+state.zone);
-        page.append(field('Repeat',repeat),day,days,field('Time',clock));
-        page.append(zone);
+        const schedFields=box('rule-fields',field('Repeat',repeat),day,field('Time',clock));
+        const schedSection=el('div','','rule-section');
+        const schedHead=el('strong','Schedule','rule-heading');
+        schedHead.prepend(symbol('timer'));
+        schedSection.append(schedHead,schedFields,days,zone);
+        page.append(schedSection);
       }
       const cycles={startup:'After Startup',wake:'After Wake',both:'After Startup or Wake'};
       const wake=WAKE_EVENTS.has(item.event);
@@ -2095,7 +2108,13 @@ globalThis.bcmCompanion = (()=>{
           })));
         page.append(section('If (optional)','automation',predicates.node),
           section('Then','actions',sequence,addStep),elseSection,advanced);
-      }else page.append(el('strong','Conditions (optional)'),predicates.node,el('strong','Then'),sequence,addStep,enabled);
+      }else if(kind==='schedule'){
+        page.append(section('If (optional)','automation',predicates.node),
+          section('Then','actions',sequence,addStep));
+      }else{
+        page.append(el('strong','Conditions (optional)'),predicates.node,el('strong','Then'),sequence,addStep);
+        if(showEnabled)page.append(enabled);
+      }
       draw();
       function draft(preview=false){
         function snapshot(branch,host){
@@ -2108,7 +2127,9 @@ globalThis.bcmCompanion = (()=>{
             return {...step,labels};
           });
         }
-        const data={op:'save',id:item.id,kind,name:name.value,steps:snapshot(steps,sequence),enabled:enabled.firstChild.checked,register:kind==='routine'&&enabled.firstChild.checked,stamp:item.stamp,confirm:true};
+        const data={op:'save',id:item.id,kind,name:name.value,steps:snapshot(steps,sequence),stamp:item.stamp,confirm:true};
+        if(showEnabled)data.enabled=enabled.firstChild.checked;
+        if(kind==='routine')data.register=showEnabled?enabled.firstChild.checked:Boolean(item.enabled);
         if(hasIf&&otherwise.length)data.elseSteps=snapshot(otherwise,alternative);
         if(kind==='schedule')Object.assign(data,{repeat:repeat.value,date:date.value,time:clock.value,days:days.values().map(Number)});
         if(kind==='profile'){
@@ -2285,7 +2306,7 @@ globalThis.bcmCompanion = (()=>{
     });
     syncTabs();
     root.classList.add('tool-host');
-    root.replaceChildren(stack(box('tool-line automation-toolbar',tabBar,refreshBtn),page,out));
+    root.replaceChildren(stack(box('tool-line automation-toolbar',tabBar),page,out));
     const launcherPrefs={search:'',filter:''};
     const states=new Map();
     function appSymbol(kind,app){
@@ -2375,15 +2396,20 @@ globalThis.bcmCompanion = (()=>{
           list.classList.add('saved-app-results');
           entries.sort(byName);
           launcher(apps.apps.sort(byName),entries,list,id);
+          if(!quick&&!wakeOptions)page.querySelector('.launcher-fields')?.append(refreshBtn);
         }else{
-          if(!wakeOptions)page.prepend(line(button('Add '+({routine:'routine',profile:'automation',schedule:'schedule'})[kind],()=>edit(),true)),
-            el('small',kind==='schedule'?'PC time · '+catalog.zone+' · Missed runs are skipped.':
+          if(!wakeOptions){
+            const opBar=line(button('Add '+({routine:'routine',profile:'automation',schedule:'schedule'})[kind],()=>edit(),true));
+            page.prepend(opBar,el('small',kind==='schedule'?'PC time · '+catalog.zone+' · Missed runs are skipped.':
               kind==='profile'?'Runs on system, device, startup or wake events.':'Runs steps in order.'));
-          else page.children[0].after(el('small','Runs on system, device, startup or wake events.'));
+          }else page.children[0].after(el('small','Runs on system, device, startup or wake events.'));
         }
         if(kind==='profile'&&!wakeOptions){
           const choices=presets(state);
           page.firstChild.append(button('Presets',()=>presetDialog(choices,edit)));
+        }
+        if(kind!=='launch'&&!wakeOptions){
+          page.firstChild.append(refreshBtn);
         }
         if(!entries.length&&kind!=='launch')list.append(el('small','No entries yet.'));
         for(const item of entries){
@@ -2403,7 +2429,7 @@ globalThis.bcmCompanion = (()=>{
           }
           if(!quick&&!item.blocked&&(item.local||manager)&&(kind==='launch'||item.enabled)&&!item.registered&&['routine','launch'].includes(kind))
             controls.append(kind==='launch'?compact('Save as action',()=>op('register'),symbol('star')):button('Save as action',()=>op('register')));
-          if(!quick&&kind!=='launch')controls.append(activation(item,op));
+          const rowToggle=(!quick&&kind!=='launch')?activation(item,op):null;
           if(quick&&kind==='launch'){
             const unstar=compact('Remove '+item.name+' from saved apps',()=>op('remove'),symbol('star-filled'));
             unstar.classList.add('bcm-star-btn','is-saved');
@@ -2478,15 +2504,20 @@ globalThis.bcmCompanion = (()=>{
             record.append(runStatus(entry.result),meta.length?' · '+meta.join(' · '):'');
             return record;
           })),'runs');
-          const row=box('automation-entry',block,controls);
-          if(kind!=='launch')row.classList.add('sequence-row');
+          let row;
+          if(kind==='launch'){
+            row=box('automation-entry',block,controls);
+            row.prepend(appSymbol(app?.kind||item.appKind||'App',app));
+          }else{
+            const headMain=box('sequence-row-title',block.firstChild);
+            const subNodes=[...block.children].filter(n=>!n.classList.contains('run-disclosure')&&!n.classList.contains('latest-run'));
+            headMain.append(...subNodes);
+            const head=box('sequence-row-head',...(rowToggle?[rowToggle]:[]),headMain,controls);
+            const body=box('sequence-row-body',...block.children);
+            row=box('automation-entry sequence-row',head,body);
+          }
           row.dataset.name=item.name.toLowerCase();
           row.dataset.kind=app?.kind||item.appKind||'App';
-          if(kind==='launch'){
-            row.prepend(appSymbol(row.dataset.kind,app));
-            const history=block.querySelector('.runs');
-            if(history)row.append(history);
-          }
           list.append(row);
         }
         if(kind==='launch')page.querySelector('input[type=search]').oninput();

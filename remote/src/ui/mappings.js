@@ -147,7 +147,7 @@ export function mappings(pc, state, h, kind, embedded = false) {
       delBtn.setAttribute('aria-label', 'Delete shortcut');
     }
     const details = node('details', {open:fresh,'data-editor-key':kind+'-'+id,...(fresh?{'data-new-editor':''}:{})}, node('summary', {}, displayName || (fresh ? 'New shortcut' : binding.action),
-      node('span', {class:'muted'}, binding.enabled === false ? ' · Disabled' : '')),
+      node('span', {class:'shortcut-state ' + (binding.enabled === false ? 'is-disabled' : 'is-enabled')}, binding.enabled === false ? 'Disabled' : 'Enabled')),
       node('div', {class:'stack'}, summary, identityGrid, comboInput, timing,
         enabledLabel, row(button('Save locally', save, {kind:'primary'}), delBtn)));
     details._syncDirty = () => {

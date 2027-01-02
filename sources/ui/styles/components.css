@@ -139,6 +139,13 @@
 }
 
 /* Phase 2 Manager UI/UX revision. */
+.shortcut-state{font-size:.82rem;font-weight:650;margin-inline-start:auto;white-space:nowrap}
+.shortcut-state.is-enabled{color:var(--good)}
+.shortcut-state.is-disabled{color:var(--muted)}
+.shortcut-hold-field{max-width:12rem}
+.shortcut-hold-field>label{white-space:nowrap}
+.context-guide.icon-only{min-width:36px;min-height:36px;padding:6px;display:inline-flex;align-items:center;justify-content:center}
+.context-guide.icon-only .nav-icon{width:18px;height:18px}
 .remote-connections{grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));align-items:start}
 .remote-https-panels{grid-column:1/-1;display:grid;gap:.65rem;margin-top:.25rem;min-width:0}
 .remote-https-panels:not(:has(>details:not([hidden]))){display:none}
