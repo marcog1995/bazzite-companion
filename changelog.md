@@ -1,5 +1,18 @@
 # Release notes
 
+## 1.6.7-experimental.3-antigravity.2
+
+### Experimental pre-release · 2027-01-02
+
+- **PWA update chain fix**: Align experimental subtag ranking (`mic-test` < `antigravity`) in `remote/public/sw.js` (`compareRelease`) and `remote/public/app-update.js` (`accepts`) with `sources/release_manager.py`, and handle unranked legacy `bcm-update-version` queries so already-open `mic-test.2` tabs reload seamlessly into `antigravity.2` without clearing data or re-pairing.
+- **SVG icon rendering fix**: Fix `compact()` in `remote/public/companion.js` to mount DOM `Node` glyphs via `replaceChildren()` instead of coercing `SVGSVGElement` objects to `[object SVGSVGElement]`.
+- **App Launcher layout restored**: Restore readable card widths (`minmax(8rem, 1fr)`) with compact icon-only controls while keeping **Recent runs** removed from App Launcher UI and preserving the **Quick Control App Launcher** star button.
+- **Reuse System Settings toggle**: Remove the custom `.bcm-switch` / `.bcm-switch-wrap` styles and promote the existing System Settings `input[type=checkbox][role=switch]` component (`2.4rem × 1.35rem`, green active / gray inactive) to shared styles, reused across Automations, Routines, Scheduled Actions, Startup & Wake, Controller Mappings, and Keyboard Shortcuts.
+- **Startup & Wake toolbar**: Move `Manage All Automations` inside the unified `.wake-toolbar` alongside `Add automation`, `Game Mode Switch`, and `Refresh`.
+- **Remote Connections & Guides**: Keep the 3 connection cards horizontal with `#remoteAdvanced .grid2` using a spacious 2-column desktop grid (1 column narrow), and widen `.guide-body` editorial content to `min(100%, 74rem)`.
+- **Steam Status**: Fix `Pause all` vs `Resume all` when all queued downloads are paused, and remove redundant custom `.steam-compact-btn` CSS.
+- **Shortcuts**: Replace `Enabled` checkboxes with the shared System Settings toggle, hide redundant `Enabled` badges on Keyboard shortcuts when enabled, and compact Delete/Remove buttons with the existing trash SVG icon.
+
 ## 1.6.7-experimental.3-antigravity.1
 
 ### Experimental pre-release · 2027-01-02

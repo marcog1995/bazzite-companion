@@ -22,16 +22,28 @@ class RemoteMicVersionTests(unittest.TestCase):
     def test_experimental_subtag_version_ordering(self):
         self.assertEqual(release_manager.version_channel('1.6.7-experimental.3-mic-test.2'), 'experimental')
         self.assertEqual(release_manager.version_channel('1.6.7-experimental.3-antigravity.1'), 'experimental')
-        self.assertEqual(release_manager.version_tuple('1.6.7-experimental.3-antigravity.1'), (1, 6, 7))
+        self.assertEqual(release_manager.version_channel('1.6.7-experimental.3-antigravity.2'), 'experimental')
+        self.assertEqual(release_manager.version_tuple('1.6.7-experimental.3-antigravity.2'), (1, 6, 7))
         order = [
             '1.6.7-experimental.3',
             '1.6.7-experimental.3-mic-test.1',
             '1.6.7-experimental.3-mic-test.2',
             '1.6.7-experimental.3-antigravity.1',
+            '1.6.7-experimental.3-antigravity.2',
             '1.6.7-experimental.4',
             '1.6.7',
         ]
         self.assertEqual(sorted(order, key=release_manager.version_order), order)
+
+    def test_pwa_version_ranking_and_compact_svg_guard(self):
+        sw = (ROOT / 'remote' / 'public' / 'sw.js').read_text(encoding='utf-8')
+        upd = (ROOT / 'remote' / 'public' / 'app-update.js').read_text(encoding='utf-8')
+        comp = (ROOT / 'remote' / 'public' / 'companion.js').read_text(encoding='utf-8')
+        self.assertIn("'mic-test': 1, 'antigravity': 2", sw)
+        self.assertIn("'mic-test': 1, 'antigravity': 2", upd)
+        self.assertIn("ranked:true", upd)
+        self.assertIn("event.data?.type === 'bcm-update-version'", sw)
+        self.assertIn("glyph instanceof Node", comp)
 
     def test_scope_registered_as_sensitive(self):
         self.assertIn(remote_mic.SCOPE, remote_access.PAIR_SCOPES)
