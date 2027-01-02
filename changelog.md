@@ -1,5 +1,18 @@
 # Release notes
 
+## 1.6.7-experimental.3-antigravity.1
+
+### Experimental pre-release · 2027-01-02
+
+- **Remote header**: Replace the text `Guide` button with the exact open-book icon from Manager and fix `.masthead` / `.brand` responsive sizing so the Remote Microphone indicator fits comfortably on iPhone portrait screens with zero horizontal overflow across all mic states.
+- **Edit Function Bar**: Split **Expandable group** options into a bold group title and muted description with subtle row dividers inside the open menu, show only the short group name (e.g. `Quick Controls`) when closed, and fix modal/row sizing so **Add Group** stays visible with no horizontal modal scroll.
+- **Horizontal overflow prevention**: Enforce `min-width: 0; max-width: 100%` on shared flex/grid containers, selectors, and dialogs across Manager and Remote while preserving intentional horizontal scrolls (subtabs, guide tables, Function Bar items, Move View).
+- **Unified disclosure chevrons**: Convert disclosure `summary::before` indicators from absolute positioning to dedicated flex-flow markers in shared styles so chevrons stay aligned and never overlap titles or multiline text across Manager and Remote.
+- **Compact icon buttons & toggles**: Add shared vector icons (`close`, `edit`, `trash`, `download`, `pause`, `copy`, `guide`, `star`, `star-filled`), replace Enable/Disable text buttons with compact green/gray accessible toggle switches while keeping `Blocked`/`Unavailable`/`Error` distinct, and compact **Steam Status** controls (`Pause`, `Resume`, `Pause all`, `Resume all`, `Open Steam`).
+- **App Launcher**: Remove **Recent runs** from the App Launcher UI only (preserving backend history/logs and Recent runs in Routines, Schedules, and Automations) and add a save/unsave star button directly in the **Quick Control App Launcher**.
+- **Manager layouts**: Keep **Remote Connections** cards side by side when opening `Certificate & DNS setup` or `Advanced settings` (moved into a full-width panel below the grid), make **Dashboard** card heights independent (`align-items: start`), unify **Guides** editorial width (`96ch`) while hiding the redundant desktop `Guide index` toggle, and compact the **Startup & Wake** toolbar.
+- **Version ordering**: Explicitly rank experimental subtags (`mic-test` < `antigravity`) so `1.6.7-experimental.3-antigravity.1` sorts cleanly after `1.6.7-experimental.3-mic-test.2` and before `1.6.7-experimental.4`.
+
 ## 1.6.7-experimental.3-mic-test.2
 
 ### Experimental pre-release · 2027-01-02

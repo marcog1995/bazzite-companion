@@ -186,10 +186,13 @@ def version_tuple(value):
     return tuple(map(int, value.partition('-')[0].split('.')))
 
 
+_EXPERIMENTAL_TAG_RANK = {'': 0, 'mic-test': 1, 'antigravity': 2}
+
+
 def version_order(value):
     base = version_tuple(value)
     if '-experimental' not in value:
-        return (*base, True, 0, '', 0)
+        return (*base, True, 0, 0, '', 0)
     _, _, tail = value.partition('-experimental')
     match = re.fullmatch(r'(?:\.([1-9][0-9]{0,8}))?(?:-([a-z][a-z0-9-]{0,24})(?:\.([1-9][0-9]{0,8}))?)?', tail)
     if not match:
@@ -197,7 +200,7 @@ def version_order(value):
     revision = int(match.group(1) or '0')
     tag = match.group(2) or ''
     tag_rev = int(match.group(3) or '0')
-    return (*base, False, revision, tag, tag_rev)
+    return (*base, False, revision, _EXPERIMENTAL_TAG_RANK.get(tag, 3), tag, tag_rev)
 
 
 def version_channel(version):

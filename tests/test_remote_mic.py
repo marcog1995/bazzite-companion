@@ -21,11 +21,13 @@ import remote_mic  # noqa: E402
 class RemoteMicVersionTests(unittest.TestCase):
     def test_experimental_subtag_version_ordering(self):
         self.assertEqual(release_manager.version_channel('1.6.7-experimental.3-mic-test.2'), 'experimental')
-        self.assertEqual(release_manager.version_tuple('1.6.7-experimental.3-mic-test.2'), (1, 6, 7))
+        self.assertEqual(release_manager.version_channel('1.6.7-experimental.3-antigravity.1'), 'experimental')
+        self.assertEqual(release_manager.version_tuple('1.6.7-experimental.3-antigravity.1'), (1, 6, 7))
         order = [
             '1.6.7-experimental.3',
             '1.6.7-experimental.3-mic-test.1',
             '1.6.7-experimental.3-mic-test.2',
+            '1.6.7-experimental.3-antigravity.1',
             '1.6.7-experimental.4',
             '1.6.7',
         ]
