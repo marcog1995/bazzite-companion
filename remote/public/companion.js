@@ -1884,7 +1884,11 @@ globalThis.bcmCompanion = (()=>{
       const lane=box('flow-lane',el('strong',branch.title));
       for(const step of branch.nodes){
         const card=node(step.title,step.subtitle);
-        if(step.more.length)card.append(details('Execution details',...step.more.map(t=>el('p',t))));
+        if(step.more.length){
+          const execDetails=details('Execution details',...step.more.map(t=>el('p',t)));
+          execDetails.classList.add('step-detail');
+          card.append(execDetails);
+        }
         if(step.child)card.append(details('Routine · '+step.child.name,flowDiagram(step.child)));
         lane.append(card);
       }

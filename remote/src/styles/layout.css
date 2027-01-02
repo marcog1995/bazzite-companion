@@ -116,6 +116,9 @@
 .streaming-mini-btn.danger:is(:hover,:focus-visible) {background:#a52836}
 .streaming-mini-btn .icon {width:17px;height:17px;pointer-events:none}
 .mapping-pickers.grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}
+@media (max-width:560px) {
+  .mapping-identity-grid {grid-template-columns:1fr}
+}
 .controller-battery-level {color:var(--muted);font-size:.88rem;font-variant-numeric:tabular-nums}
 .controller-battery-badges {display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0}
 .controller-battery-badges .pill {min-height:24px;padding:2px 8px;font-size:.74rem}
