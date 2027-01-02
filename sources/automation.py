@@ -301,6 +301,9 @@ def manage(data,owner=None):
             else:
                 raise UserError('This entry already has a valid authorization.')
         elif op in ('enable','disable'):
+            if current['kind']=='launch':
+                current['enabled'] = True
+                return {'message':'Saved apps are always enabled when available.'}
             if op=='enable':
                 config.authority(current['owner'])
                 if current.get('conditions'):

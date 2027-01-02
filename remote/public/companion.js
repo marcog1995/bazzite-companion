@@ -2344,7 +2344,7 @@ globalThis.bcmCompanion = (()=>{
             if(await bcmCompanion.ask('Discard all pending automation, routine and schedule edits for this PC?'))
               return send({op:'discardDrafts'});
           })));
-        const entries=state.items.filter(item=>(!quick||item.enabled)&&item.kind===kind&&
+        const entries=state.items.filter(item=>(!quick||kind==='launch'||item.enabled)&&item.kind===kind&&
           (kind!=='profile'||filterMode==='all'||WAKE_EVENTS.has(item.event)===(filterMode==='wake')));
         if(kind==='profile'&&!wakeOptions){
           const filter=select([['all','All'],['system','System & Devices'],['wake','Startup & Wake']],filterMode);
@@ -2389,7 +2389,7 @@ globalThis.bcmCompanion = (()=>{
           const op=(op,extra={})=>send({op,id:item.id,stamp:item.stamp,copies:item.copies,catalogVersion,...extra});
           const controls=box('automation-controls');
           const app=apps?.apps.find(a=>a.id===item.app||a.legacyIds?.includes(item.app));
-          if(!item.blocked&&item.enabled&&['routine','launch'].includes(kind)){
+          if(!item.blocked&&['routine','launch'].includes(kind)&&(kind==='launch'||item.enabled)){
             if(kind==='launch')controls.append(launchButton(app,item,id));
             else controls.append(button('Run',async()=>{if(!item.risk||await bcmCompanion.ask('Run this disruptive action now?'))return op('run',{confirm:true});},true));
             if(kind==='routine')controls.append(button('Stop',()=>op('cancel')));
@@ -2399,9 +2399,9 @@ globalThis.bcmCompanion = (()=>{
             controls.append(compact('Edit '+item.name,()=>edit(item),symbol('edit')));
             if(kind==='routine')controls.append(button('Duplicate',()=>edit({...item,id:undefined,name:item.name+' copy'})));
           }
-          if(!quick&&!item.blocked&&(item.local||manager)&&item.enabled&&!item.registered&&['routine','launch'].includes(kind))
+          if(!quick&&!item.blocked&&(item.local||manager)&&(kind==='launch'||item.enabled)&&!item.registered&&['routine','launch'].includes(kind))
             controls.append(kind==='launch'?compact('Save as action',()=>op('register'),symbol('star')):button('Save as action',()=>op('register')));
-          if(!quick)controls.append(activation(item,op));
+          if(!quick&&kind!=='launch')controls.append(activation(item,op));
           if(quick&&kind==='launch'){
             const unstar=compact('Remove '+item.name+' from saved apps',()=>op('remove'),symbol('star-filled'));
             unstar.classList.add('bcm-star-btn','is-saved');
@@ -2467,7 +2467,7 @@ globalThis.bcmCompanion = (()=>{
             detail.firstChild.addEventListener('click',()=>{if(!detail.open)reveal(detail);});
           }
           if(!item.blocked&&item.enabled&&item.nextText)block.append(el('small','Next · '+item.nextText));
-          if(kind==='launch'&&item.enabled)block.append(appState(app));
+          if(kind==='launch')block.append(appState(app));
           if(!quick&&item.trace?.length&&!(kind==='launch'&&item.trace.join(' ')==='launch'))(kind==='launch'?block:detail).append(el('small',item.trace.join(' → ')));
           if(kind!=='launch'&&item.last)block.append(runStatus(item.result,'latest-run'));
           if(!quick&&kind!=='launch'&&item.history?.length)disclosure(details('Recent runs',...item.history.map(entry=>{
@@ -2579,7 +2579,7 @@ globalThis.bcmCompanion = (()=>{
           (!filter.value||a.kind===filter.value)&&a.name.toLowerCase().includes(query));
         results.replaceChildren(...rows.slice(0,limit).map(a=>{
           const savedApp=state.items.find(item=>item.kind==='launch'&&(a.id===item.app||a.legacyIds?.includes(item.app)));
-          const controls=box('automation-controls',savedApp&&!savedApp.enabled?el('small','Disabled'):launchButton(a,null,id));
+          const controls=box('automation-controls',launchButton(a,null,id));
           const isSaved=Boolean(savedApp||pins.has(a.id)||a.legacyIds?.some(k=>pins.has(k)));
           if(!isSaved){
             const starBtn=compact(quick?'Save '+a.name:'Save as action',()=>send({op:'save',kind,catalogVersion,name:a.name.slice(0,64),app:a.id,register:true}),symbol('star'));
