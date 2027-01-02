@@ -262,6 +262,20 @@ globalThis.bcmCompanion = (()=>{
     } catch {art.hidden=true;}
     return art;
   }
+  // Keep the native option and its accessible label intact. Only break at catalog separators.
+  function deviceLabel(text){
+    const status=text.match(/ (?:\(current\)|— Currently unavailable)$/)?.[0]||'';
+    const [name,...parts]=text.slice(0,text.length-status.length).split(' · ');
+    const content=el('span','','step-copy');
+    content.append(el('span',name));
+    if(parts.length)content.append(el('small',parts.join(' · ')));
+    if(status){
+      const note=el('small',status);
+      if(status===' (current)')note.dataset.tone='success';
+      content.append(note);
+    }
+    return content;
+  }
   function deviceFields(data,params,changed=()=>{},labels={}){
     const fields=stack();
     for(const [key,title] of [['output','Audio output'],['input','Audio input'],['display','Display']]){
@@ -579,6 +593,7 @@ globalThis.bcmCompanion = (()=>{
           if(isSelected)btn.classList.add('is-selected');
           btn.dataset.value=item.value;
           const labelSpan=el('span',item.text,'bcm-combo-option-text');
+          if(menu.dataset.parameter||menu.id==='screenAudioDevice')labelSpan.replaceChildren(deviceLabel(item.text));
           btn.append(labelSpan);
           if(isSelected){
             const check=el('span','✓','bcm-combo-check');
@@ -636,15 +651,15 @@ globalThis.bcmCompanion = (()=>{
       const spaceBelow=vpBottom-rect.bottom-pad;
       const spaceAbove=rect.top-vpTop-pad;
       const openUp=spaceBelow<200&&spaceAbove>spaceBelow;
-      const avail=Math.max(120,Math.min(340,openUp?spaceAbove:spaceBelow));
+      const avail=Math.max(0,Math.min(340,vpHeight-2*pad,(openUp?spaceAbove:spaceBelow)-4));
       panel.style.maxHeight=avail+'px';
       if(openUp){
         panel.style.top='auto';
-        panel.style.bottom=(window.innerHeight-rect.top+4)+'px';
+        panel.style.bottom=(window.innerHeight-Math.min(rect.top,vpBottom-pad)+4)+'px';
         panel.dataset.placement='top';
       }else{
         panel.style.bottom='auto';
-        panel.style.top=(rect.bottom+4)+'px';
+        panel.style.top=(Math.max(rect.bottom,vpTop+pad)+4)+'px';
         panel.dataset.placement='bottom';
       }
     };
@@ -1013,6 +1028,7 @@ globalThis.bcmCompanion = (()=>{
         if(rows.children[i]!==entry.root)rows.insertBefore(entry.root,rows.children[i]||null);
         entry.title.textContent=(r.index>=0?(r.index+1)+'. ':'')+r.name;
         const measured=Number.isFinite(r.pct)&&r.pct>=0&&r.pct<=100;
+        entry.phase.dataset.tone=r.error?'error':r.complete?'success':r.paused?'warning':'';
         entry.phase.textContent=r.phase+(measured?' · Overall '+Number(r.pct.toFixed(2))+'%':'');
         entry.bar.hidden=!measured;
         if(measured)entry.bar.value=r.pct;
@@ -1635,7 +1651,9 @@ globalThis.bcmCompanion = (()=>{
     const filterField=field('Device Filter',filter);
     function describeDevices(){
       const names=boxes.filter(b=>b.checked).map(b=>b.parentElement.textContent);
-      sources.firstChild.textContent=names.length?'Selected Devices · '+names.join(', '):'Select devices';
+      const copy=el('span','','step-copy');
+      copy.append(el('strong',names.length?'Selected Devices':'Select devices'),...names.map(deviceLabel));
+      sources.firstChild.replaceChildren(copy);
     }
     multiple.onchange=describeDevices;
     const selected=()=>!filterField.hidden&&filter.value==='selected';
@@ -1906,12 +1924,20 @@ globalThis.bcmCompanion = (()=>{
               button('Remove',()=>{steps.splice(i,1);draw();})));
             part.append(options);
           }
-          const summary=()=>[(i+1)+'. '+(available.find(a=>a.id===step.id)?.name||step.name||'Select action'),
-            ...parameterLabels(step)||Object.keys(step.params||{}).map(key=>picker.parameters.querySelector('select[data-parameter="'+CSS.escape(key)+'"]')?.selectedOptions[0]?.textContent||step.labels?.[key]||'Saved device'),
-            step.delay?'Pre-run delay '+step.delay+'s':'',step.onFailure==='continue'?'Continue on failure':'',retryText(step)].filter(Boolean).join(' · ');
-          const row=details(summary(),part);
+          const summary=()=>{
+            const copy=el('span','','step-copy');
+            copy.append(el('strong',(i+1)+'. '+(available.find(a=>a.id===step.id)?.name||step.name||'Select action')));
+            const targets=parameterLabels(step)||Object.keys(step.params||{}).map(key=>picker.parameters.querySelector('select[data-parameter="'+CSS.escape(key)+'"]')?.selectedOptions[0]?.textContent||step.labels?.[key]||'Saved device');
+            copy.append(...targets.map(deviceLabel));
+            const policy=[step.delay?'Pre-run delay '+step.delay+'s':'',step.onFailure==='continue'?'Continue on failure':'',retryText(step)].filter(Boolean).join(' · ');
+            if(policy)copy.append(el('small',policy));
+            return copy;
+          };
+          const row=details('',part);
+          row.classList.add('step-detail');
           row.open=!step.id||open.includes(step);
-          picker.refreshSummary=()=>{row.firstChild.textContent=summary();};
+          picker.refreshSummary=()=>row.firstChild.replaceChildren(summary());
+          picker.refreshSummary();
           row.ontoggle=()=>{step.expanded=row.open;picker.refreshSummary();};
           return row;
         }));
@@ -2144,6 +2170,13 @@ globalThis.bcmCompanion = (()=>{
     };
     document.body.append(dialog);showDialog(dialog);
   }
+  function runStatus(text,cls=''){
+    const label=el('small',text,cls);
+    if(/^(Failed|Error|Blocked)/i.test(text))label.dataset.tone='error';
+    else if(/^(Skipped|Stopped|Partial|Completed with errors)/i.test(text))label.dataset.tone='warning';
+    else if(/^(Completed|Enabled|Running)/i.test(text))label.dataset.tone='success';
+    return label;
+  }
   async function actions(root,request,initial='launch',manager=false,quick=false,wakeOptions=null){
     let filterMode=wakeOptions?'wake':'all';
     const out=el('output');
@@ -2151,6 +2184,9 @@ globalThis.bcmCompanion = (()=>{
     const page=stack();
     let state,kind=initial,serial=0,painted=0;
     const refreshBtn=button('Refresh',async()=>{if(!root.dataset.dirty||await bcmCompanion.ask('Discard this unsaved editor?'))return load();});
+    refreshBtn.replaceChildren(symbol('sync'),el('span','Refresh','refresh-label'));
+    refreshBtn.title='Refresh';
+    refreshBtn.setAttribute('aria-label','Refresh');
     const tabBar=box('subtabs automation-subtabs');
     tabBar.setAttribute('role','tablist');
     tabBar.setAttribute('aria-label','Apps and automation sections');
@@ -2227,13 +2263,15 @@ globalThis.bcmCompanion = (()=>{
       page.oninput=page.onchange=page.refreshChoices=null;
       page.classList.remove('rule-editor');
 
+      const openKeys=()=>new Set([...page.querySelectorAll('details[open][data-key]')].map(d=>d.dataset.key));
+      const savedOpen=background?null:openKeys();
       if(!background)page.replaceChildren(el('p','Loading…'));
       try{
         const [catalog,apps]=await Promise.all([request({op:'list'}),kind==='launch'?request({op:'apps'}):null]);
         if(id!==serial||root.dataset.editing)return;
         if(background&&kind!=='launch'&&catalog.catalogVersion&&state?.catalogVersion===catalog.catalogVersion&&
           JSON.stringify(state.items)===JSON.stringify(catalog.items)&&JSON.stringify(state.actions)===JSON.stringify(catalog.actions))return;
-        const open=new Set([...page.querySelectorAll('details[open][data-key]')].map(d=>d.dataset.key));
+        const open=savedOpen||openKeys();
         const previous=page.querySelector('.automation-list:not([hidden])')?.scrollTop||0;
         const focused=page.querySelector('input[type=search]:focus');
         painted=id;
@@ -2253,7 +2291,9 @@ globalThis.bcmCompanion = (()=>{
         if(kind==='profile'&&!wakeOptions){
           const filter=select([['all','All'],['system','System & Devices'],['wake','Startup & Wake']],filterMode);
           filter.onchange=()=>{filterMode=filter.value;load();};
-          page.prepend(field('Filter',filter));
+          const filterField=field('Filter',filter);
+          filterField.classList.add('automation-filter');
+          page.prepend(filterField);
         }
         if(wakeOptions){
           const preset=presets(state).find(p=>!p.unavailable&&p.event==='wake-any');
@@ -2312,8 +2352,8 @@ globalThis.bcmCompanion = (()=>{
             block.append(node);
           }
           if(item.pending)block.append(el('small','Pending sync'));
-          if(item.blocked)block.append(el('small','Blocked · '+item.blocked));
-          else if(kind!=='launch'||!item.enabled)block.append(el('small',item.enabled?'Enabled':'Disabled'));
+          if(item.blocked)block.append(runStatus('Blocked · '+item.blocked));
+          else if(kind!=='launch'||!item.enabled)block.append(runStatus(item.enabled?'Enabled':'Disabled'));
           if(item.unavailable)block.append(el('small','Unavailable action — edit the sequence.'));
           if(kind==='profile'){
             const triggerText=(WAKE_EVENTS.has(item.event)?({startup:'After Startup',wake:'After Wake',both:'After Startup or Wake'}[item.cycle||'wake']+' · '):'')+(state.events[item.event]||({'idle+':'System Idle','idle-':'System Active'}[item.event]||'Unavailable event')+' — Currently unavailable');
@@ -2354,13 +2394,22 @@ globalThis.bcmCompanion = (()=>{
           if(!item.blocked&&item.enabled&&item.nextText)block.append(el('small','Next · '+item.nextText));
           if(kind==='launch'&&item.enabled)block.append(appState(app));
           if(!quick&&item.trace?.length&&!(kind==='launch'&&item.trace.join(' ')==='launch'))(kind==='launch'?block:detail).append(el('small',item.trace.join(' → ')));
-          if(kind!=='launch'&&item.last)block.append(el('small',item.result,'latest-run'));
-          if(!quick&&item.history?.length)disclosure(details('Recent runs',...item.history.map(entry=>el('small',[entry.at,entry.result,...(entry.trace||[]),...(entry.timings||[]),entry.durationMs!=null?entry.durationMs+' ms total':''].filter(Boolean).join(' · ')))),'runs');
+          if(kind!=='launch'&&item.last)block.append(runStatus(item.result,'latest-run'));
+          if(!quick&&item.history?.length)disclosure(details('Recent runs',...item.history.map(entry=>{
+            const record=el('small');
+            const meta=[entry.at,...(entry.trace||[]),...(entry.timings||[]),entry.durationMs!=null?entry.durationMs+' ms total':''].filter(Boolean);
+            record.append(runStatus(entry.result),meta.length?' · '+meta.join(' · '):'');
+            return record;
+          })),'runs');
           const row=box('automation-entry',block,controls);
           if(kind!=='launch')row.classList.add('sequence-row');
           row.dataset.name=item.name.toLowerCase();
           row.dataset.kind=app?.kind||item.appKind||'App';
-          if(kind==='launch')row.prepend(appSymbol(row.dataset.kind,app));
+          if(kind==='launch'){
+            row.prepend(appSymbol(row.dataset.kind,app));
+            const history=block.querySelector('.runs');
+            if(history)row.append(history);
+          }
           list.append(row);
         }
         if(kind==='launch')page.querySelector('input[type=search]').oninput();

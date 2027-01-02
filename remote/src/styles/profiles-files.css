@@ -62,8 +62,7 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: .35rem .7rem;
-  padding-block: .4rem;
-  border-bottom: 1px solid var(--line);
+
 }
 .file-row > div { min-width: 0; overflow-wrap: anywhere; }
 #transfer-files { max-width: 100%; }

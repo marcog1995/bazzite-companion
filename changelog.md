@@ -1,5 +1,14 @@
 # Release notes
 
+## 1.6.7-experimental.3
+
+### Experimental pre-release · 2027-01-02
+
+- Use consistent expandable headings and compact, separate cards for saved apps, sequences, Steam games, devices and transfers in Manager and Remote.
+- Keep Recent runs below the application name and controls. Show action targets, technical labels and results separately. Compact the automation toolbar and filter on phones.
+- Let Desktop & Appearance fill the window. Open Profile Audio Output on entry and respect a manual collapse during profile updates.
+- Improve long labels, reading width, preview focus, preset scrolling and Power Timer presentation in Quick Controls.
+
 ## 1.6.7-experimental.2
 
 ### Experimental pre-release · 2027-01-02

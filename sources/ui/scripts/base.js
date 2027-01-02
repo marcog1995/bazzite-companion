@@ -147,7 +147,7 @@ async function api(path,data,keepalive=false,signal){const opts={keepalive,signa
 const revealContext=bcmCompanion.reveal;
 function completed(message,section){
  if(section){
-  for(const detail of section.querySelectorAll('details[open]'))detail.open=false;
+  for(const detail of section.querySelectorAll('details[open]:not([data-keep-open])'))detail.open=false;
   if(section.matches('details'))section.open=false;
  }
  notify(message);

@@ -441,6 +441,19 @@ try{
   if(!results.scrollTop||results.scrollWidth>results.clientWidth+1||
       controls.getBoundingClientRect().top!==top||results.getBoundingClientRect().top<controls.getBoundingClientRect().bottom-1)
     throw Error('Saved applications displaced controls or overflowed the list');
+  items=[{...original,history:[{result:'Completed',at:'Today',trace:['Long output '.repeat(30)]}]},
+    {...original,id:'plain',name:'Another 2'}];
+  await bcmCompanion.actions(catalog,async()=>({apps:[app],items}),'launch',isManager);
+  const savedRows=[...catalog.querySelectorAll('.saved-app-results .automation-entry')];
+  const history=savedRows.find(row=>row.querySelector('.runs'));
+  const fold=history.querySelector('.runs');
+  const titleOffset=row=>row.querySelector('strong').getBoundingClientRect().top-row.getBoundingClientRect().top;
+  if(fold.open||fold.parentElement!==history||Math.abs(titleOffset(savedRows[0])-titleOffset(savedRows[1]))>10||
+    fold.querySelector('small').getClientRects().length||getComputedStyle(fold.firstChild,'::before').content==='none')
+    throw Error('Collapsed application history displaced the title');
+  fold.firstChild.click();
+  await catalog.refreshCatalog();
+  if(!catalog.querySelector('.runs[open] [data-tone=success]'))throw Error('History lost during refresh');
 }finally{catalog.remove();}
 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const host=document.createElement('div'),pageY=scrollY;

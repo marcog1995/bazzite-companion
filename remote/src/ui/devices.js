@@ -98,7 +98,7 @@ export function devicesWakePage(pc, state, h, subtab = 'devices') {
             node('div', {}, node('strong', {class:'toolbar'}, bcmCompanion.deviceSymbol(d), d.name),
               items.some(other=>other!==d&&other.name===d.name)&&d.location&&node('small',{},' · '+d.location),
               node('div', {class:'toolbar'},
-                status(d.connection || 'Unknown', ''),
+                node('small',{},d.connection || 'Unknown'),
                 status(connected ? 'Connected' : 'Disconnected', connected ? 'online' : ''),
                 batText && status('Battery ' + batText, isLowBattery(bat) ? 'warn' : 'online')))),
           node('details', {'data-group':'device-'+d.id}, node('summary', {}, 'Device Details'),
