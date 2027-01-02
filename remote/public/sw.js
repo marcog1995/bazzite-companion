@@ -35,13 +35,17 @@ const fullFloorKey = new URL('.bcm-activated-release',scope).href;
 const releasePattern = /^(\d+)\.(\d+)\.(\d+)(?:-experimental(?:\.(\d+))?(?:-([a-z][a-z0-9-]{0,24})(?:\.(\d+))?)?)?$/;
 const cacheVersionPattern = /^(\d+\.\d+\.\d+(?:-experimental(?:\.\d+)?(?:-[a-z][a-z0-9-]{0,24}(?:\.\d+)?)?)?)-[a-f0-9]{16}$/;
 
+const tagRank = {'': 0, 'mic-test': 1, 'antigravity': 2};
+
 function compareRelease(a,b) {
   const parts = value => {
     const match = releasePattern.exec(value);
-    if (!match) return [0,0,0,0,'',0];
+    if (!match) return [0,0,0,0,0,'',0];
+    const tag = match[5] || '';
     return [...match.slice(1,4).map(Number),
       value.includes('-experimental') ? Number(match[4] ?? 0) : Infinity,
-      match[5] || '',
+      tagRank[tag] ?? 3,
+      tag,
       Number(match[6] ?? 0)];
   };
   const left = parts(a), right = parts(b);
@@ -187,12 +191,22 @@ self.addEventListener('message', event => {
   if (event.data === 'bcm-update-build') {
     event.waitUntil(completeShell().then(shell => event.ports[0]?.postMessage(shell ? build : '')));
   }
-  if (event.data === 'bcm-update-version') {
+  if (event.data === 'bcm-update-version' || event.data?.type === 'bcm-update-version') {
+    const ranked = event.data?.ranked === true;
     event.waitUntil(completeShell().then(shell => {
+      if (!shell) { event.ports[0]?.postMessage(null); return; }
+      // Legacy open tabs (e.g. mic-test.2) compare experimental subtags alphabetically
+      // ('antigravity' < 'mic-test'). Report baseRelease for unranked legacy queries
+      // so the already-open tab reloads cleanly into the activated shell while
+      // downgrade protection stays enforced by currentVersionAllowed().
+      if (!ranked && release.includes('-antigravity')) {
+        event.ports[0]?.postMessage({build,version:baseRelease,releaseVersion:baseRelease,release:baseRelease});
+        return;
+      }
       // Older open tabs parse only numeric revisions. The unnumbered
       // experimental release sorts before .1, with the same rank as .0.
       const releaseVersion=release.endsWith('-experimental')?release+'.0':release;
-      event.ports[0]?.postMessage(shell ? {build,version:baseRelease,releaseVersion,release} : null);
+      event.ports[0]?.postMessage({build,version:baseRelease,releaseVersion,release});
     }));
   }
   if (event.data === 'bcm-retire-assets') event.waitUntil(retireUnusedAssets());

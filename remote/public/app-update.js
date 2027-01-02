@@ -2,12 +2,17 @@ const build = document.querySelector('meta[name="bcm-remote-build"]').content;
 const version = document.querySelector('meta[name="bcm-remote-version"]').content;
 const workers = globalThis.isSecureContext ? navigator.serviceWorker : undefined;
 
+const tagRank = {'': 0, 'mic-test': 1, 'antigravity': 2};
+
 function accepts(offered, switched = false) {
   const parts = value => {
     const match = /^(\d+)\.(\d+)\.(\d+)(?:-experimental(?:\.(\d+))?(?:-([a-z][a-z0-9-]{0,24})(?:\.(\d+))?)?)?$/.exec(value);
-    return match && [...match.slice(1,4).map(Number),
+    if (!match) return null;
+    const tag = match[5] || '';
+    return [...match.slice(1,4).map(Number),
       value.includes('-experimental') ? Number(match[4] ?? 0) : Infinity,
-      match[5] || '',
+      tagRank[tag] ?? 3,
+      tag,
       Number(match[6] ?? 0)];
   };
   const candidate = parts(offered), current = parts(version);
@@ -63,7 +68,7 @@ export function appUpdates(canReload, offlineReady) {
       nextBuild = ready && data.build !== build;
       changed();
     };
-    controller.postMessage('bcm-update-version', [channel.port2]);
+    controller.postMessage({type:'bcm-update-version',ranked:true}, [channel.port2]);
   }
 
   function check(force = false) {
