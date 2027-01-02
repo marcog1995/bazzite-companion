@@ -265,6 +265,18 @@ def select_device(root,row,i,steps,item,actions,cancel):
             (None if row is root else row,i+1,step,item,plan,ticket))
 
 
+def start_download_timer(row, values):
+    # Recheck the exact completion after any worker or editor-configured delay.
+    with core.controller_config_lock():
+        verify(row)
+        config.steam_permissions(row,store(),config.authority(row['owner']))
+        report = config.steam_bridge.request()
+        if (not row.get('_completion') or report.get('completion')!=row['_completion']
+                or report.get('activity')!='inactive'):
+            raise StepError('Steam queue changed or completion could not be verified.')
+        return parameter_action('timer',values,'steam-downloads:'+row['id'],row['name'])
+
+
 def parameter_action(operation,values,owner_id=None,owner_label=None):
     config.parameters(operation,values)
     if operation in config.STEAM_PARAMS:
@@ -427,7 +439,10 @@ def perform(row,started,cancel,parent=None):
                 trace.append('cancelled' if status['cancelled'] else 'already inactive')
                 continue
             if item.get('parameter'):
-                requested = action_call(parameter_action,item['parameter'],step['params'],root['id'],root['name'])
+                if config.download_timer(root):
+                    requested = action_call(start_download_timer,root,step['params'])
+                else:
+                    requested = action_call(parameter_action,item['parameter'],step['params'],root['id'],root['name'])
                 trace.append('requested' if requested else 'ok')
                 pending |= requested
                 continue

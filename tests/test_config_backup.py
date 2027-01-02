@@ -728,6 +728,81 @@ class ConfigBackupAndDiagnosticsTests(unittest.TestCase):
                 execute.parameter_action('steamPrioritize',{'id':42})
                 send.assert_called_once_with(dict(action='move',id=42,index=0))
 
+    def test_download_power_timer_end_to_end(self):
+        import automation_execution as exe
+        a,_ = self.automation_fixture()
+        bridge = a.config.steam_bridge
+        timer = next(k for k,v in a.config.PARAMETERS.items() if v[0]=='timer')
+        data = dict(op='save',kind='profile',event='allFinished+',name='After downloads',confirm=True,
+                    steps=[dict(id=timer,params=dict(minutes=7,action='shutdown'))])
+        monitor,worker = a.Triggers(),bridge.Worker()
+        now = 100
+        def step(*phases,context='same',paused=False,license=False):
+            nonlocal now
+            now += 3
+            rows = [dict(id=i,working=p=='work',error=p=='error',complete=p=='done')
+                    for i,p in enumerate(phases,1)]
+            state = dict(downloads=rows,paused=paused,idle='work' not in phases,
+                         awaiting={'id':1} if license else None)
+            games = [dict(id=r['id'],installed=True,ready=r['complete']) for r in rows]
+            worker.update(dict(context=context,state=state,items=games))
+            monitor.check(None,list(a.store().values()),now)
+        with (patch.object(a.manager_components,'component_enabled',return_value=True),
+              patch.object(a.manager_components,'installed_components',return_value={'steam':True,'decky':True,'power':True}),
+              patch.object(bridge,'request',side_effect=lambda:worker.handle({})) as request,
+              patch.object(exe,"require_idle"),
+              patch.object(a.manager_wake,'start_sleep_timer') as start,
+              patch.object(a.manager_wake,'download_timer_owner',return_value=None) as owner,
+              patch.object(a.manager_wake,'cancel_sleep_timer',return_value={'cancelled':True}) as cancel,
+              patch.object(a,'submit',side_effect=lambda row:exe.submit(row,wait=True)) as submit):
+            a.manage(data)
+            key = next(iter(a.store()))
+            identity = 'steam-downloads:'+key
+            step()
+            step('work','queued')
+            step('done','queued')
+            step('done','queued',paused=True)
+            step('done','work')
+            start.assert_not_called()
+            step('done','done')
+            step('done','done')
+            start.assert_called_once_with(7,'shutdown',automatic=True,origin='automation',
+                                          owner_id=identity,owner_label='After downloads')
+            claimed = submit.call_args.args[0]
+            owner.return_value = (identity,worker.queue.last_download+0.000001)
+            request.side_effect = ValueError('Disconnected')
+            monitor.check(None,list(a.store().values()),now+1)
+            request.side_effect = lambda:worker.handle({})
+            step(context='restart')
+            cancel.assert_not_called()
+            # A brief addition can come and go between monitor samples.
+            worker.update(dict(context='restart',state=dict(downloads=[dict(id=3,working=False,error=False,
+                               complete=False)],idle=True,paused=False)))
+            step(context='restart')
+            cancel.assert_called_once_with(automatic=True,owner_id=identity)
+            with self.assertRaises((ValueError,exe.StepError)):
+                exe.start_download_timer(claimed,data['steps'][0]['params'])
+            owner.return_value = None
+            step()
+            for phase in ('error','cancel','restart','license'):
+                step('work')
+                if phase=='error':
+                    step('error')
+                elif phase=='cancel':
+                    step()
+                elif phase=='restart':
+                    step('done',context='new')
+                else:
+                    step('done',license=True)
+                step('done')
+                step()
+            start.assert_called_once()
+            a.manage(dict(op='disable',id=key))
+            self.assertEqual(cancel.call_count,2)
+            a.manage(dict(op='remove',id=key))
+            self.assertEqual(cancel.call_count,3)
+            cancel.assert_called_with(automatic=True,owner_id=identity)
+
     def test_steam_queue_to_automation_monitor(self):
         a,item = self.automation_fixture()
         for event in ('download+','allFinished+'):
@@ -1935,6 +2010,21 @@ worker["main"]()
         entries[0]['steps'][0]['id']='../../sh'
         with self.assertRaises(ValueError):
             a.imported(entries)
+
+    def test_disabled_app_stays_disabled_on_edit_and_import(self):
+        import automation as a
+        target = dict(id='app-'+'c'*24,name='App',kind='App')
+        data = dict(op='save',kind='launch',app=target['id'],name='App')
+        with patch.object(a.pc_status,'applications',return_value=[(target,None)]):
+            a.manage({**data,'enabled':False})
+            key, = a.store()
+            a.manage({**data,'id':key})
+            self.assertFalse(a.store()[key]['enabled'])
+            self.assertFalse(a.imported(a.portable())[key]['enabled'])
+            with self.assertRaises(ValueError):
+                a.manage(dict(op='launch',app=target['id']))
+            a.manage(dict(op='enable',id=key))
+            self.assertTrue(a.store()[key]['enabled'])
 
     def test_registered_app_uses_reviewed_revision_and_real_catalog(self):
         import automation as a

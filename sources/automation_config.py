@@ -469,8 +469,6 @@ def checked(data,records,owner,key):
     row = dict(id=key,owner=owner,kind=kind,name=name.strip(),revision=uuid.uuid4().hex,
                enabled=enabled,risk=False,steps=[])
     if kind=='launch':
-        enabled = True
-        row['enabled'] = True
         if 'elseSteps' in data:
             raise UserError('Apps cannot contain branches.')
         match = next((a for a,_ in pc_status.applications() if data.get('app')==a['id'] or data.get('app') in a.get('legacyIds',[])),None)
@@ -666,7 +664,6 @@ def imported(entries):
         elif kind=='profile':
             row.update(profile_fields(data,restoring=True))
         elif kind=='launch':
-            row['enabled'] = True
             row.update(app=reference(data.get('app'),'app-[a-f0-9]{24}|steam-[0-9]{1,20}'))
         if 'conditions' in data and kind!='launch':
             row['conditions'] = state.checked(data['conditions'],DEVICE_TYPES,restoring=True)
@@ -859,6 +856,12 @@ def verify(row):
         raise UserError('Entry changed or disabled.')
 
 
+def download_timer(row):
+    steps = row.get('steps',[])
+    return (row.get('event')=='allFinished+' and len(steps)==1 and not row.get('elseSteps')
+            and PARAMETERS.get(steps[0]['id'],(None,))[0]=='timer')
+
+
 def validate_sequence(row, records, ancestors=(), *, warnings=None):
     check_visibility(row)
     if row.get('owner'):
@@ -907,7 +910,7 @@ def validate_sequence(row, records, ancestors=(), *, warnings=None):
                 expanded.append(item)
         steam_rule = row.get('event') in steam_bridge.EVENTS or any(
             c['kind'] in ('downloadsActive','downloadsInactive') for c in state.leaves(row.get('conditions',{})))
-        if steam_rule and any(
+        if steam_rule and not download_timer(row) and any(
                 item.get('parameter')=='timer' or item.get('power') or item.get('risk') or item.get('group') in ('Power','Power actions')
                 or item.get('id','').startswith('power-') for item in expanded):
             raise UserError('Power and disruptive actions are unavailable for Steam download events.')

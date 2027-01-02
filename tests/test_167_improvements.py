@@ -63,6 +63,7 @@ class Parallel167Tests(unittest.TestCase):
             self.assertEqual(started['ownerLabel'], 'Steam queue finished')
             self.assertEqual(started['action'], 'shutdown')
 
+            self.assertIsNone(manager.manager_wake.download_timer_owner())
             # Automation B cannot overwrite Automation A's timer.
             with self.assertRaisesRegex(manager.manager_wake.UserError, 'already active'):
                 manager.manager_wake.start_sleep_timer(

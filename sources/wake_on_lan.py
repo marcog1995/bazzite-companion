@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import ipaddress
 import json
+import socket
 from pathlib import Path
 
 import bcm_paths
@@ -64,6 +66,25 @@ class Host:
                 profiles[uuid] = Profile(uuid, interface, mac.upper())
         return profiles
 
+    def network_details(self, profile):
+        details = {'hostname':socket.gethostname(), 'port':9}
+        try:
+            addresses = json.loads(command('/usr/bin/ip','-j','-4','address','show','dev',profile.interface))
+            for link in addresses:
+                if link.get('ifname') != profile.interface:
+                    continue
+                for address in link.get('addr_info', []):
+                    if address.get('scope') != 'global' or address.get('secondary'):
+                        continue
+                    ip = ipaddress.IPv4Interface(f"{address['local']}/{address['prefixlen']}")
+                    details.update(ip=str(ip.ip),prefix=ip.network.prefixlen)
+                    if ip.network.prefixlen < 31:
+                        details['broadcast'] = str(ipaddress.IPv4Address(address.get('broadcast',ip.network.broadcast_address)))
+                    return details
+        except (*ERRORS, KeyError, TypeError):
+            pass
+        return details
+
     def connection_ids(self):
         return set(self.nm('--get-values', 'UUID', 'connection', 'show').splitlines())
 
@@ -122,6 +143,7 @@ def records(home):
         if (not UUID.fullmatch(uuid) or not isinstance(record, dict)
                 or not IFACE.fullmatch(record.get('interface', '')) or not MAC.fullmatch(record.get('mac', ''))
                 or not re.fullmatch(r'[a-z0-9 ,_-]+', record.get('mode', ''))
+                or record.get('applied','magic') not in ('magic','none')
                 or not FLAGS.fullmatch(record.get('flags', ''))):
             raise ValueError('Invalid saved Wake-on-LAN preference.')
     return data
@@ -162,14 +184,18 @@ def inventory(home, host=None):
         diagnostics.append(f'NetworkManager could not list active Ethernet connections. {exc}')
     if not host.ethtool:
         diagnostics.append('ethtool is required to check and apply Ethernet wake on this host.')
+    observed = {row['interface']:row for row in public_inventory(host,home=home,profiles=active).get('adapters',[])}
     for uuid, profile in sorted(active.items(), key=lambda item: item[1].interface):
         try:
             mode = host.mode(uuid)
         except ERRORS as exc:
             diagnostics.append(f'{profile.interface}: {exc}')
             continue
-        adapters.append({'id': uuid, 'interface': profile.interface, 'mac': profile.mac,
-                         'state': profile_status(mode), 'canEnable': bool(host.ethtool),
+        live = observed[profile.interface]
+        configurable = bool(host.ethtool) and live['supported'] is not False
+        adapters.append({**live, 'id': uuid, 'managed':saved.get(uuid,{}).get('applied','magic' if uuid in saved else None),
+                         'state': profile_status(mode), 'canEnable': configurable,
+                         'canDisable': configurable, 'canVerify': bool(host.ethtool) and live['source']!='driver',
                          'canRestore': uuid in saved})
     for uuid in saved.keys() - active.keys():
         item = saved[uuid]
@@ -190,11 +216,12 @@ def save_observation(home, profile, mode, flags):
         save_text(verified_file(home),json.dumps(observations),0o600)
 
 
-def public_inventory(host=None, *, home=None):
+def public_inventory(host=None, *, home=None, profiles=None):
     """Read live Ethernet wake status without elevation or disclosing profile IDs."""
     host = host or Host()
     try:
-        profiles = host.profiles()
+        if profiles is None:
+            profiles = host.profiles()
     except ERRORS:
         return {'observed':False,'adapters':[]}
     history = load_json(verified_file(home or Path.home()), {})
@@ -204,8 +231,8 @@ def public_inventory(host=None, *, home=None):
             mode = host.mode(profile.uuid)
         except ERRORS:
             mode = None
-        row = {'interface':profile.interface,'mac':profile.mac,'supported':None,'enabled':None,
-               'profileMagic':magic_configured(mode) if mode is not None else None,'source':'unverified'}
+        row = {**host.network_details(profile), 'interface':profile.interface,'mac':profile.mac,'supported':None,'enabled':None,
+               'profileMagic':magic_configured(mode) if mode not in (None,'default','ignore') else None,'source':'unverified'}
         try:
             flags, current = ethernet_flags(command(host.ethtool,profile.interface)) if host.ethtool else ('','')
             if flags:
@@ -221,7 +248,19 @@ def public_inventory(host=None, *, home=None):
 
 
 
-def enable(home, host, uuid):
+def verify(home, host, uuid):
+    profile = host.profiles().get(uuid)
+    if not profile:
+        raise ValueError('Select an active Ethernet connection.')
+    mode = host.mode(uuid)
+    flags = host.device_flags(profile)
+    if profile != host.profiles().get(uuid) or mode != host.mode(uuid):
+        raise ValueError('The Ethernet connection changed. Refresh and retry.')
+    save_observation(home,profile,mode,flags)
+    return 'Driver settings checked. No network settings changed.'
+
+
+def enable(home, host, uuid, *, enabled=True):
     profile = host.profiles().get(uuid)
     if not profile:
         raise ValueError('Connect the Ethernet cable and select an active wired connection.')
@@ -232,7 +271,12 @@ def enable(home, host, uuid):
     if 'g' not in supported:
         save_observation(home,profile,mode,(supported,current))
         raise ValueError('This Ethernet adapter does not support Magic Packet wake.')
-    if magic_configured(mode):
+    target = 'magic' if enabled else 'none'
+    if previous and (previous['mac'] != profile.mac or mode not in (previous.get('applied','magic'),previous['mode'])):
+        raise ValueError('This profile changed outside Manager. Review the saved setting before changing wake.')
+    if 's' in current and (not enabled or not magic_configured(mode)):
+        raise ValueError('An existing SecureOn policy protects this adapter. Configure its wake settings in NetworkManager.')
+    if enabled and magic_configured(mode):
         if 'g' in current:
             save_observation(home,profile,mode,(supported,current))
             return 'Magic Packet wake is enabled on this Ethernet connection.'
@@ -242,29 +286,32 @@ def enable(home, host, uuid):
             raise ValueError('The network driver did not enable Magic Packet wake.')
         save_observation(home,profile,mode,verified)
         return 'Applied the saved Wake-on-LAN setting to this Ethernet connection.'
-    if 's' in current:
-        raise ValueError('An existing SecureOn policy protects this adapter. Configure its wake settings in NetworkManager.')
-    data[uuid] = {'interface': profile.interface, 'mac': profile.mac, 'mode': mode, 'flags': current}
+    if not enabled and (mode not in ('default','ignore','magic','none','0') or set(current)-set('gd')):
+        raise ValueError('This adapter uses additional wake policies. Review them in NetworkManager.')
+    data[uuid] = {**(previous or {'interface':profile.interface,'mac':profile.mac,'mode':mode,'flags':current}),
+                  'applied':target}
     write_records(home, data)
     try:
-        host.set_mode(uuid, 'magic')
-        host.apply_mode(profile, 'magic')
+        host.set_mode(uuid, target)
+        host.apply_mode(profile, target)
         verified = host.device_flags(profile)
-        if 'g' not in verified[1]:
-            raise ValueError('The network driver did not enable Magic Packet wake.')
+        if ('g' in verified[1]) != enabled:
+            raise ValueError('The network driver did not apply the requested wake setting.')
     except ERRORS as exc:
         # Keep the prior setting available if NetworkManager saved the profile
         # but the cable, driver or applied connection changed during the job.
-        if host.mode(uuid) != 'magic':
+        if host.mode(uuid) != target:
             if previous:
                 data[uuid] = previous
             else:
                 data.pop(uuid)
             write_records(home, data)
             raise
-        return ('Magic Packet is saved in the Ethernet profile. '
+        return ('The requested Magic Packet setting is saved in the Ethernet profile. '
                 f'The driver setting could not be verified. {exc}')
-    save_observation(home,profile,'magic',verified)
+    save_observation(home,profile,target,verified)
+    if not enabled:
+        return 'Magic Packet wake is disabled on this connection and saved in its profile.'
     return 'Magic Packet wake is enabled on this Ethernet connection and saved in its profile.'
 
 
@@ -276,7 +323,7 @@ def restore(home, host, uuid):
     message = 'Previous Wake-on-LAN setting restored.'
     if uuid in host.connection_ids():
         current_mode = host.mode(uuid)
-        if current_mode in ('magic', record['mode']):
+        if current_mode in (record.get('applied','magic'), record['mode']):
             if current_mode != record['mode']:
                 host.set_mode(uuid, record['mode'])
             profile = host.profiles().get(uuid)
@@ -284,7 +331,7 @@ def restore(home, host, uuid):
                 # Restore the previous active driver flags only while this
                 # profile and its original Ethernet adapter are still in use.
                 _, flags = host.device_flags(profile)
-                if flags == 'g':
+                if flags == ('g' if record.get('applied','magic')=='magic' else 'd'):
                     host.apply_mode(profile, record['mode'])
                     if host.device_flags(profile)[1] != record['flags']:
                         host.restore_flags(profile, record['flags'])
@@ -305,7 +352,7 @@ def cleanup(home):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('enable', 'restore'))
+    parser.add_argument('action', choices=('enable', 'disable', 'restore', 'verify'))
     parser.add_argument('profile', type=str)
     args = parser.parse_args()
     if not UUID.fullmatch(args.profile):
@@ -313,8 +360,11 @@ def main():
     try:
         from release_manager import installation_lock
         with installation_lock():
-            operation = enable if args.action == 'enable' else restore
-            print(operation(Path.home(), Host(), args.profile), flush=True)
+            if args.action in ('restore','verify'):
+                result = (restore if args.action=='restore' else verify)(Path.home(),Host(),args.profile)
+            else:
+                result = enable(Path.home(),Host(),args.profile,enabled=args.action=='enable')
+            print(result, flush=True)
     except ERRORS as exc:
         print(f'Wake-on-LAN: {exc}', file=sys.stderr, flush=True)
         return 1

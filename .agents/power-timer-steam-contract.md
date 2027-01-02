@@ -78,6 +78,6 @@ Alongside existing `sleepTimer`, `sleepTimerAction`, and `timerUnknown`, the `st
 ## 5. Rules for Steam Integration consolidation
 
 1. Do **not** create a second timer unit or parallel countdown file; reuse `manager_wake.start_sleep_timer` / `cancel_sleep_timer` on `bcm-sleep-timer.service`.
-2. Keep automatic power actions disabled for Steam download events and conditions until the hardware checks in documentation/steam.md pass. For explicit automatic cancellation call `cancel_sleep_timer(automatic=True, owner_id=<same-id>)` — never call bare `cancel_sleep_timer()`.
+2. Allow only a single direct timer step on allFinished+ with fresh whole-queue completion evidence. Use steam-downloads:<rule-id> for start and owner-only cancellation. Cancel on detected new downloads, disabling or removing the rule. A disconnection after start leaves the timer running through expiry. Never require Steam at expiry.
 3. Handle `protected=True` and `UserError('Power Timer already active.')` gracefully without retrying destructively.
 4. **Remote main menu placement (`remote/public/model.js` & `remote/public/ui.js`)**: During the final merge, keep **Steam** (`steam-library`) immediately after **File Transfer** (`file-transfer`) and before the separator preceding **Displays** (`displays`). Do not add subgroup titles or labels.

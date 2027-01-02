@@ -23,6 +23,9 @@ class FakeHost(wol.Host):
         self.error = False
         self.writes = []
 
+    def network_details(self, profile):
+        return {}
+
     def profiles(self):
         return {self.profile.uuid: self.profile} if self.active else {}
 
@@ -43,6 +46,8 @@ class FakeHost(wol.Host):
         self.writes.append(('device', profile.interface, mode))
         if self.error:
             raise ValueError('Driver unavailable')
+        if mode == 'none':
+            self.flags = 'd'
         if mode == 'magic':
             self.flags = 'g'
 
@@ -56,6 +61,17 @@ class WakeLanTests(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.host = FakeHost()
         self.uuid = self.host.profile.uuid
+
+    def test_external_sender_fields_and_managed_disable(self):
+        with patch.object(wol,'command',return_value='[{"ifname":"eno1","addr_info":[{"scope":"global","local":"192.0.2.65","prefixlen":26}]}]'):
+            info=wol.Host().network_details(self.host.profile)
+        self.assertEqual((info['ip'],info['prefix'],info['broadcast'],info['port']),('192.0.2.65',26,'192.0.2.127',9))
+        self.host.flags='g'
+        wol.enable(self.root,self.host,self.uuid,enabled=False)
+        self.assertEqual((self.host.setting,self.host.flags),('none','d'))
+        wol.enable(self.root,self.host,self.uuid)
+        wol.restore(self.root,self.host,self.uuid)
+        self.assertEqual((self.host.setting,self.host.flags),('default','g'))
 
     def test_inventory_only_includes_physical_wired_profiles(self):
         sysfs = self.root/'net'
@@ -77,7 +93,7 @@ class WakeLanTests(unittest.TestCase):
         with patch.object(wol,'command',return_value='Supports Wake-on: pg\nWake-on: g\n') as run:
             report = wol.public_inventory(self.host,home=self.root)
         self.assertEqual(report,{'observed':True,'adapters':[{
-            'interface':'eno1','mac':'02:00:00:00:00:01','enabled':True,'supported':True,'source':'driver','profileMagic':False}]})
+            'interface':'eno1','mac':'02:00:00:00:00:01','enabled':True,'supported':True,'source':'driver','profileMagic':None}]})
         run.assert_called_once_with('fixture','eno1')
         self.assertFalse(self.host.writes)
         with patch.object(wol,'command',side_effect=wol.PermissionNeeded('Privilege needed')) as run:
@@ -96,6 +112,15 @@ class WakeLanTests(unittest.TestCase):
             self.host.setting = 'default'
             adapter, = wol.public_inventory(self.host,home=self.root)['adapters']
             self.assertEqual((adapter['enabled'],adapter['source']),(None,'unverified'))
+
+    def test_check_driver_preserves_external_policy(self):
+        self.host.flags = 'g'
+        wol.verify(self.root,self.host,self.uuid)
+        self.assertEqual(self.host.writes,[])
+        with patch.object(wol,'command',side_effect=wol.PermissionNeeded('Privilege needed')):
+            adapter, = wol.inventory(self.root,self.host)['adapters']
+        self.assertEqual((adapter['enabled'],adapter['source'],adapter['managed']),(True,'saved',None))
+        self.assertTrue(adapter['canVerify'])
 
     def test_enables_magic_live_and_in_profile_and_restores_both(self):
         adapter, = wol.inventory(self.root, self.host)['adapters']

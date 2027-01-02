@@ -21,10 +21,10 @@ import wake_on_lan
 def lan_wake_change(profile, action):
     if not isinstance(profile, str) or not wake_on_lan.UUID.fullmatch(profile):
         raise UserError('Choose an active Ethernet profile.')
-    if action not in ('enable', 'restore'):
+    if action not in ('enable', 'disable', 'restore', 'verify'):
         raise UserError('Choose a valid Wake-on-LAN operation.')
     adapter = next((row for row in wake_on_lan.inventory(core.HOME)['adapters'] if row['id'] == profile), None)
-    if not adapter or not adapter['canEnable' if action == 'enable' else 'canRestore']:
+    if not adapter or not adapter.get('can'+action.title()):
         raise UserError('This Wake-on-LAN setting is unavailable. Refresh the Ethernet connections and try again.')
     result = manager_jobs.terminal_action([sys.executable, str(core.LAN_WAKE_HELPER), action, profile],
                              'Wake-on-LAN', track_completion=True)
@@ -237,6 +237,22 @@ def _start_timer(minutes,action,*,automatic=False,origin=None,owner_id=None,owne
     return status
 
 
+def download_timer_owner():
+    # Cheap prefilter for the automation monitor. Cancellation checks the live
+    # unit and its current owner again under timer_lock.
+    path = _sleep_timer_path()
+    if not path.is_file() or path.is_symlink():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+        owner = data.get('ownerId') if isinstance(data,dict) else None
+        if data.get('origin')=='automation' and isinstance(owner,str) and owner.startswith('steam-downloads:'):
+            return owner, data['monotonicDeadline']-60*data['minutes']
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+        return None
+    return None
+
+
 def cancel_sleep_timer(*, automatic=False, owner_id=None):
     with release_manager.timer_lock():
         if automatic:
@@ -372,7 +388,7 @@ def wake_change(key, action, confirmed=False, interval=None):
             raise UserError('Enable wake for a Bluetooth controller first.')
         return wake_terminal([sys.executable,str(core.WAKE_HELPER),'--desktop-scan',key,
                               str(interval) if action == 'interval' else action])
-    if action not in ('enable', 'disable', 'restore'):
+    if action not in ('enable', 'disable', 'restore', 'verify'):
         raise UserError('Choose a valid wake operation.')
     adapter = key.startswith('adapter-')
     if not adapter:

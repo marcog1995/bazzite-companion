@@ -17,6 +17,7 @@ import manager_actions
 import manager_components
 import manager_core as core
 import manager_displays
+import manager_wake
 import pc_status
 import remote_access as access
 import remote_layout
@@ -156,6 +157,7 @@ def manage(data,owner=None):
         records = store()
         key = data.get('id')
         current = records.get(key)
+        was_download_timer = current and config.download_timer(current)
         if owner and current and op in ('enable','register','run','recover'):
             config.steam_permissions(current,records,scopes)
         shared_app = current and current['kind']=='launch'
@@ -289,6 +291,8 @@ def manage(data,owner=None):
                 if len(copies)>1 and data.get('copies')!=len(copies):
                     raise UserError('Review all saved copies before deleting.')
                 return remove(current,records,copies)
+            if was_download_timer:
+                cancel_download_timer(key)
             return remove(current,records)
         elif op=='recover':
             if data.get('confirm') is not True or data.get('stamp')!=edit_stamp(current):
@@ -301,9 +305,6 @@ def manage(data,owner=None):
             else:
                 raise UserError('This entry already has a valid authorization.')
         elif op in ('enable','disable'):
-            if current['kind']=='launch':
-                current['enabled'] = True
-                return {'message':'Saved apps are always enabled when available.'}
             if op=='enable':
                 config.authority(current['owner'])
                 if current.get('conditions'):
@@ -338,8 +339,16 @@ def manage(data,owner=None):
             return register(current,records)
         else:
             raise UserError('Unknown automation request.')
+        if was_download_timer and (not records[key]['enabled'] or not config.download_timer(records[key])):
+            cancel_download_timer(key)
         access.write(access.ROOT/FILE,records)
     return {'message':'Saved.'}
+
+
+def cancel_download_timer(key):
+    status = manager_wake.cancel_sleep_timer(automatic=True,owner_id='steam-downloads:'+key)
+    if status.get('unknown'):
+        raise UserError('Cannot verify Power Timer. Check it before retrying.')
 
 
 class Triggers:
@@ -464,6 +473,14 @@ class Triggers:
             try:
                 report = config.steam_bridge.request()
                 native = report.get('events',{})
+                if report.get('lastDownload') and any(config.download_timer(r) for r in records):
+                    with core.controller_config_lock():
+                        timer = manager_wake.download_timer_owner()
+                        if timer and report['lastDownload']>=timer[1]:
+                            for rule in records:
+                                if config.download_timer(rule) and timer[0]=='steam-downloads:'+rule['id']:
+                                    cancel_download_timer(rule['id'])
+                                    break
             except (OSError,ValueError):
                 native = {}
             for rule in records:
@@ -528,6 +545,9 @@ class Triggers:
                     due = bool(diff) and (not selected or bool(diff.intersection(selected))) and (event in config.steam_bridge.EVENTS or now-row.get('lastTrigger',0)>=60)
                 if not due:
                     continue
+                if config.download_timer(row):
+                    if report.get('completion') not in diff or report.get('activity')!='inactive':
+                        continue
             elif row.get('next',0)>now:
                 self.due = min(self.due,row['next'])
                 continue
@@ -545,6 +565,8 @@ class Triggers:
                 access.write(access.ROOT/FILE,records_now)
             if due:
                 try:
+                    if config.download_timer(row):
+                        row['_completion'] = report['completion']
                     row['_claim'] = now
                     row['_batch'] = batch
                     if row.get('event') in ('device+','device-'):

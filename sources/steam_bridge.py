@@ -99,10 +99,12 @@ class Queue:
         self.rows = None
         self.notices = []
         self.last_title = None
+        self.last_download = 0
+        self.completion = None
 
     def observe(self, data, installed):
         rows = data.get('downloads')
-        if rows is None:
+        if rows is None or data.get('status','Connected')!='Connected':
             self.__init__()
             return
         ids = {r['id'] for r in rows}
@@ -142,11 +144,19 @@ class Queue:
             both = done and index==len(completed)-1
             self.notices.append((secrets.token_hex(12),time.time(),title,both))
         self.notices = self.notices[-32:]
+        # Keep evidence across bridge polls, including a short-lived addition.
+        if any(not row['complete'] for row in rows) or data.get('awaiting'):
+            self.last_download = time.monotonic()
+        if not idle:
+            self.completion = None
         if idle:
             if done:
                 self.emit('allFinished+')
+                self.completion = self.events['allFinished+'][-1]
             self.finished.clear()
             self.blocked = False
+        data['lastDownload'] = self.last_download
+        data['completion'] = self.completion
         self.pending = pending
         self.rows = rows
         data['activity'] = ('active' if any(r['working'] for r in rows) and not data['paused']
